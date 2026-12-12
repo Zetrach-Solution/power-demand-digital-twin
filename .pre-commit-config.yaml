@@ -545,7 +545,7 @@ repos:
       # flag (a shell line, a YAML step, a Python string), or a call of dt.db's escape hatch `psql(`. SQL built by string formatting is
       # ruff's S608 (pyproject.toml). tests/ plants the patterns on purpose.
       - id: psql-shell-out
-        name: no new psql shell-out (bind values through dt/db, #345)
+        name: no new psql shell-out (bind values through dt/db)
         entry: >-
           (?ix)
           ["'](?:[^"'\s]*[\\/])?psql(?:\.exe)?["']
