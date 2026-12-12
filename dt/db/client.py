@@ -42,8 +42,8 @@ for `%s` placeholders or a mapping for `%(name)s`, bound by psycopg's client-sid
 binding (`psycopg.sql.Literal`, the adapters `ClientCursor` uses), so both routes
 send the server the same statement. Identifiers are composed with `psycopg.sql`
 (`sql.Identifier`, `sql.SQL`); every shape also takes such a composed query.
-`governance/lint_ratchet.py` keeps the rest of the repository from adding a psql
-shell-out or SQL built by string formatting.
+The `psql-shell-out` hook of `.pre-commit-config.yaml` and ruff's S608 keep the rest of the
+repository from adding a psql shell-out or SQL built by string formatting.
 
 Three shapes, matching what the code already does:
 
@@ -613,8 +613,8 @@ def psql(
     also brings its own stdin cannot be served and stops, saying why.
 
     This is a shell-out to psql on both routes, kept for its existing callers (#345):
-    a new caller uses text, rows, frame or copy_from_csv, and governance/lint_ratchet.py
-    stops a file from adding a call.
+    a new caller uses text, rows, frame or copy_from_csv, and the psql-shell-out hook
+    (.pre-commit-config.yaml) stops a new file from adding a call.
     """
     cmd, env, command_in = _argv(args, options)
     if command_in is not None:

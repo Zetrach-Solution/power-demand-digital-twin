@@ -129,7 +129,7 @@ def parse_labeled(fp, enc="cp932", rows=None):
                 hi = i
                 break
     # Hokuriku's files before FY2023 (choryuYYYY.csv, juyouYYYY.csv) label the row "line number" and "substation
-    # number" (_NUMBER_ROW, as escapes for the language ratchet). Tried only after the two passes above, so every
+    # number" (_NUMBER_ROW, as escapes for the language rule). Tried only after the two passes above, so every
     # file those passes find keeps the row it had.
     if hi is None:
         for i, r in enumerate(rows[:12]):
@@ -207,7 +207,7 @@ def parse_labeled(fp, enc="cp932", rows=None):
     return out
 
 
-# OKINAWA's workbooks before FY2024, as escapes (the language ratchet). In English: _OK_DATE "date", _OK_DATETIME "date and
+# OKINAWA's workbooks before FY2024, as escapes (the language rule). In English: _OK_DATE "date", _OK_DATETIME "date and
 # time", _OK_LINE "transmission line", _OK_SUB "substation", _OK_ARROW the arrow between a flow's two ends.
 _OK_DATE, _OK_DATETIME = "\u65e5\u4ed8", "\u65e5\u6642"
 _OK_LINE, _OK_SUB, _OK_ARROW = "\u9001\u96fb\u7dda", "\u5909\u96fb\u6240", "\u2192"

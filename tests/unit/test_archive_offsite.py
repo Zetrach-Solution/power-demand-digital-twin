@@ -84,7 +84,7 @@ def test_each_kind_of_backup_has_its_folder_on_the_remote():
 
 
 def test_the_backups_entry_point_hands_offsite_and_the_rest_to_the_off_site_copy(monkeypatch):
-    """No runnable script of its own (the entry-point ratchet): `db/archive_warehouse.py offsite ...` runs it, and nothing else does."""
+    """No runnable script of its own (the entry-point hook): `db/archive_warehouse.py offsite ...` runs it, and nothing else does."""
     seen = []
     monkeypatch.setattr(oc, "main", lambda argv: seen.append(argv) or 7)
     assert w.main(["offsite", "--dry-run", "--log", "x.log"]) == 7 and seen == [["--dry-run", "--log", "x.log"]]

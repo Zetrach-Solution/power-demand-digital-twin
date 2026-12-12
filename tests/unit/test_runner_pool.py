@@ -704,10 +704,8 @@ def test_the_scaler_parses_as_the_hosts_python_3_10(rel):
     ast.parse((ROOT / rel).read_text(encoding="utf-8"), rel, feature_version=(3, 10))
 
 
-def test_the_scaler_is_no_new_entry_point_and_imports_only_the_standard_library():
-    import lint_ratchet
-    for rel in ("orchestration/runners/scaler.py", "orchestration/runners/__main__.py", "orchestration/runners/__init__.py"):
-        assert not lint_ratchet.has_main_guard((ROOT / rel).read_text(encoding="utf-8")), rel
+def test_the_scaler_imports_only_the_standard_library():
+    """It is no new entry point either: the no-new-entry-point hook of .pre-commit-config.yaml reads orchestration/runners/."""
     tree = ast.parse((ROOT / "orchestration" / "runners" / "scaler.py").read_text(encoding="utf-8"))
     mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}

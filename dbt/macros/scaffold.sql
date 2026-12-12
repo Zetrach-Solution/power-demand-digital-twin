@@ -1,5 +1,5 @@
 {#- The starting files of a new model or a new declared source, so that the target path (a dbt model or a declared source) is the easy one: the
-    entry-point ratchet stops a new script (governance/lint_ratchet.py), and these macros are the path beside it. They print; they write no file
+    entry-point hook stops a new script (no-new-entry-point in .pre-commit-config.yaml), and these macros are the path beside it. They print; they write no file
     and read no table. `dbt run-operation` still opens a connection (an empty transaction), so they prove the target first, as every run does.
 
     The mainstream equivalent is dbt-codegen's generate_model_yaml and generate_source. They read a relation's columns from the database, but

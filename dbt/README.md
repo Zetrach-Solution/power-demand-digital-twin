@@ -73,7 +73,7 @@ production reads.
 
 ## Adding a model or a source
 
-New work goes here, not into a script: the entry-point ratchet (`entry_points` in `governance/lint_baseline.json`) stops a new
+New work goes here, not into a script: the entry-point hook (`no-new-entry-point` in `.pre-commit-config.yaml`) stops a new
 `__main__`. Two macros in `macros/scaffold.sql` print the starting files. They write no file and read no table, but `run-operation`
 connects, so set the dev connection as for a manual run; they prove the target first, as every run does.
 

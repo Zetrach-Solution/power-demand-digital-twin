@@ -1,8 +1,9 @@
-"""The database layer's pygrep hooks in .pre-commit-config.yaml (#869; they replaced contract C20 and governance/db_layer.py).
+"""The pattern hooks of .pre-commit-config.yaml: the database layer's (#869; they replaced contract C20 and governance/db_layer.py) and the
+language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline).
 
-Each hook is judged the way pre-commit's pygrep runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]`
-as the .py suffix, and the entry compiled as bytes (with re.MULTILINE | re.DOTALL under --multiline) and searched in the file's bytes. Planted
-lines, no subprocess.
+Each hook is judged the way pre-commit runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]` as the .py
+suffix, a `fail` hook failing every file its filters let through, and a pygrep entry compiled as bytes and searched in each line of the file's
+bytes (in the whole file, with re.MULTILINE | re.DOTALL, under --multiline). Planted lines; the one subprocess is ruff, for S608.
 """
 import pathlib
 import re
@@ -26,8 +27,15 @@ def reads(hook, path):
     return bool(re.search(hook.get("files", ""), path)) and not re.search(hook.get("exclude", "^$"), path)
 
 
+def hits(hook, data, entry=None):
+    rx = pattern(hook, entry)
+    if "--multiline" in hook.get("args", []):
+        return rx.search(data) is not None
+    return any(rx.search(line) for line in data.splitlines(keepends=True))
+
+
 def flags(hook, path, text, entry=None):
-    return reads(hook, path) and pattern(hook, entry).search(text.encode()) is not None
+    return reads(hook, path) and hits(hook, text.encode(), entry)
 
 
 def test_both_hooks_are_pygrep_on_files_in_every_stage():
@@ -145,3 +153,223 @@ def test_the_hooks_read_files_that_exist_in_every_scanned_directory():
         here = [p for p in (ROOT / directory).rglob("*") if p.is_file() and reads(SUPERUSER, p.relative_to(ROOT).as_posix())]
         assert here, f"{directory}/ gives the superuser hook no file"
     assert any(reads(DOCKER, p.relative_to(ROOT).as_posix()) for p in (ROOT / "pipelines").rglob("*.py"))
+
+
+# ---- the rules of governance/lint_ratchet.py (#878): language, file names, retired names, psql shell-outs, entry points -------------------
+#
+# Each `exclude` list holds a fixed part (where the rule does not apply by rule) and the files that broke the rule on the day the hook replaced
+# the old per-file counts. Those files leave the list as they are cleaned and none joins it: a listed file must exist and still break the rule,
+# so a cleaned file fails here until its line is deleted. A planted text names no retired name, psql call or CJK character itself: each is
+# built from parts or code points, because the hooks read this file too.
+
+ENGLISH, VERSION, RETIRED, RETIRED_PATH, PSQL, ENTRY = (HOOKS[h] for h in ("english-only", "no-version-in-file-name", "retired-names",
+                                                                         "retired-names-in-paths", "psql-shell-out", "no-new-entry-point"))
+RETIRED_WORD = "la" + "b"
+PSQL_NAME = "ps" + "ql"
+
+
+def listed(hook, fixed):
+    """The files of a hook's exclude list after its fixed part, as paths."""
+    alts = [a.strip().removesuffix("|") for a in hook["exclude"].strip().removeprefix("(?x)^(").removesuffix(")").splitlines() if a.strip()]
+    assert len(alts) > fixed and all(alts), hook["id"]
+    return [re.sub(r"\\(.)", r"\1", a.removesuffix("$")) for a in alts[fixed:]]
+
+
+def test_the_moved_rules_are_pygrep_or_fail_hooks_on_files_in_every_stage():
+    for h in (ENGLISH, VERSION, RETIRED, RETIRED_PATH, PSQL, ENTRY):
+        assert h["language"] in ("pygrep", "fail") and "stages" not in h and "always_run" not in h and "pass_filenames" not in h, h["id"]
+    assert VERSION["language"] == RETIRED_PATH["language"] == "fail"
+
+
+@pytest.mark.parametrize("hook, fixed", [(ENGLISH, 5), (VERSION, 0), (RETIRED, 14), (RETIRED_PATH, 14), (PSQL, 1), (ENTRY, 1)])
+def test_each_listed_file_exists_and_still_breaks_the_rule(hook, fixed):
+    """The exclude list only shrinks: a cleaned or deleted file fails here until its line goes; a listed file is one file, not a folder."""
+    for path in listed(hook, fixed):
+        assert (ROOT / path).is_file(), f"{hook['id']}: {path} is gone: delete its line"
+        assert reads({**hook, "exclude": "^$"}, path), f"{hook['id']}: {path} is not a file the hook reads"
+        if hook["language"] == "pygrep":
+            assert hits(hook, (ROOT / path).read_bytes()), f"{hook['id']}: {path} is clean now: delete its line"
+        folder, suffix = (path.rsplit("/", 1)[0] + "/" if "/" in path else ""), pathlib.PurePosixPath(path).suffix
+        sibling = folder + {"no-version-in-file-name": "added_v9", "retired-names-in-paths": "added-" + RETIRED_WORD}.get(hook["id"], "added_file") + suffix
+        assert not reads(hook, path) and reads(hook, sibling), (hook["id"], path, sibling)
+
+
+# The language rule: kana, CJK ideographs and halfwidth katakana, the code points operator/cjk_check.py named, as UTF-8 bytes.
+CJK = re.compile("[" + "".join(chr(a) + "-" + chr(b) for a, b in ((0x3040, 0x30FF), (0x3400, 0x9FFF), (0xFF66, 0xFF9F))) + "]")
+
+
+def test_the_byte_pattern_is_exactly_the_cjk_code_points():
+    """Every code point of the Basic Multilingual Plane, and a sample above it: the byte pattern matches its UTF-8 iff the code point is CJK."""
+    rx = pattern(ENGLISH)
+    for cp in [*range(0x80, 0xD800), *range(0xE000, 0x10000), 0x1F600, 0x20000, 0x2A6DF, 0x10FFFF]:
+        assert bool(rx.search(chr(cp).encode())) is bool(CJK.match(chr(cp))), hex(cp)
+
+
+@pytest.mark.parametrize("path", ["dt/x.py", "docs/x.md", "web/src/x.ts", "web/src/x.tsx", "db/x.sql", "conf/x.yaml", "governance/x.ps1", "x.toml"])
+@pytest.mark.parametrize("cps", [(0x65E5, 0x672C, 0x8A9E), (0x3072, 0x3089, 0x304C, 0x306A), (0x30AB, 0x30BF, 0x30AB, 0x30CA),
+                                 (0xFF8A, 0xFF9D, 0xFF76, 0xFF78), (0x4E2D, 0x6587)])
+def test_a_japanese_or_chinese_word_in_a_text_file_is_flagged(path, cps):
+    word = "".join(chr(c) for c in cps)
+    assert flags(ENGLISH, path, f"# a comment: {word}\n") and flags(ENGLISH, path, f"x = 1  # cjk-ok: ja-ui {word}\n")   # a marker exempts no new file
+
+
+@pytest.mark.parametrize("text", ["ASCII only", "caf" + chr(0xE9) + " " + chr(0xFC), chr(0x3001) + chr(0x300C), chr(0xFF01) + chr(0xFF21), ""])
+def test_latin_accents_and_cjk_punctuation_are_not_flagged(text):
+    assert not flags(ENGLISH, "docs/x.md", text + "\n")
+
+
+@pytest.mark.parametrize("path", ["docs/GLOSSARY.md", "dt/publish/map.template.html", "data/raw/x.csv.md", "output/vendor/lib.js",
+                                  "web/src/data/strings.served.ts", "web/src/data/strings.buildtime.ts", "web/public/x.png", "docs/x.pdf"])
+def test_the_places_japanese_is_allowed_and_other_types_are_not_read(path):
+    assert not reads(ENGLISH, path), path
+
+
+# File names: a version or a state word as a part of the file name (split on _ - .), never a folder (decision 0026).
+
+@pytest.mark.parametrize("name, bad", [("build_v2.py", True), ("report-new.md", True), ("x.final.md", True), ("data_old.sql", True),
+                                       ("m_bak.sh", True), ("tables_v5r.py", True), ("estimate-0.6.5.md", False), ("v65_note.md", True),
+                                       ("review.py", False), ("convert.py", False), ("renew.py", False), ("Draft.MD", True), ("x.tmp", True),
+                                       ("migrate_023_latest_ingestion_view.sql", True), ("newton.py", False), ("covenant.py", False),
+                                       ("flow_2026-10-20.md", False), ("wip", True), (".backup", True), ("copy_of_x.py", True)])
+def test_a_version_or_state_word_in_a_file_name_fails(name, bad):
+    assert reads(VERSION, "some/dir/" + name) is bad and reads(VERSION, name) is bad, name
+
+
+@pytest.mark.parametrize("path", ["docs/method_v65/summary.md", "old/x.py", "a_new/b.py", "tmp/new_dir/x.md"])
+def test_only_the_file_name_is_read_not_the_folders(path):
+    assert not reads(VERSION, path), path
+
+
+# Retired names: the registry (`names` of docs/architecture/model.yaml) and the pattern are held to each other.
+
+REGISTRY = yaml.safe_load((ROOT / "docs" / "architecture" / "model.yaml").read_text(encoding="utf-8"))["names"]
+
+
+@pytest.mark.parametrize("src, want", [
+    ("DT_DB_CONTAINER=pgdt-db python governance/verify.py", False), (f"docker exec pgdt-db {PSQL_NAME} -d {RETIRED_WORD}_database", True),
+    (f"FROM {RETIRED_WORD}_data.substation_master", True), (f"the {RETIRED_WORD} database", True), (f"the Windows account {RETIRED_WORD}-db", True),
+    (f"task PGDT_Start{RETIRED_WORD.title()}Stack", True), (f"the {RETIRED_WORD}_stack folder", True), (f"{RETIRED_WORD.title()} list", True),
+    ("label, labels, collaboration, laboratory", False), ("pgdt-db, pgdt_db", False)])
+def test_a_retired_name_is_flagged_and_the_kept_name_and_lookalikes_are_not(src, want):
+    assert flags(RETIRED, "docs/x.md", src + "\n") is want and flags(RETIRED, "dt/x.py", f"X = {src!r}\n") is want
+
+
+def test_the_registry_and_the_hook_agree():
+    for e in REGISTRY["retired"]:
+        assert {"name", "kind", "target", "stage"} <= set(e) and e["stage"] in (1, 2, 3), e
+        assert e["target"] != "open" or e.get("decide"), f"{e['name']}: an open target names who decides"
+        if e.get("ratchet", True):
+            assert pattern(RETIRED).search(e["name"].encode()), f"{e['name']}: retired, but the hook's pattern does not see it"
+            assert re.search(RETIRED["entry"], e["name"]) and RETIRED_PATH["files"] == RETIRED["entry"]
+    for glob in REGISTRY["unchanged"]["paths"]:                                     # a record the registry keeps unchanged is not read
+        sample = glob.replace("**", "x/y.md").replace("*", "x")
+        assert not reads(RETIRED, sample) and not reads(RETIRED_PATH, sample.replace("y.md", f"{RETIRED_WORD}_data.md")), glob
+    assert not reads(RETIRED, "dt/archive/x.py") and not reads(RETIRED, "archive/x.md") and reads(RETIRED, "dt/archived.py")
+
+
+@pytest.mark.parametrize("path, bad", [(f"db/init/09_{RETIRED_WORD}_data_more.sql", True), (f"governance/start_{RETIRED_WORD}_stack_too.ps1", True),
+                                       (f"web/{RETIRED_WORD}.png", True), ("dt/label.py", False), ("docs/collaboration.md", False)])
+def test_a_retired_name_in_a_path_fails(path, bad):
+    assert reads(RETIRED_PATH, path) is bad, path
+
+
+def test_the_alias_map_is_the_registry_s_targets_and_nothing_else():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("retired_names", ROOT / "dt" / "db" / "retired_names.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    pairs = {**m.LIVE, **m.SETTINGS}
+    targets = {e["name"]: e["target"] for e in REGISTRY["retired"]}
+    for new, old in pairs.items():
+        assert targets.get(old) == new, f"{old} -> {new}: the registry gives {targets.get(old)!r}"
+        assert not re.search(RETIRED["entry"], new) and re.search(RETIRED["entry"], old)
+    assert len(set(pairs.values())) == len(pairs)                                                 # one new name per retired one
+    by_target = {e["target"]: e for e in REGISTRY["retired"] if e.get("host_setting")}
+    for new, setting in m.HOST_NAMED.items():                                                       # a name a host gives is the registry's too
+        assert by_target[new]["host_setting"] == setting and by_target[new].get("ratchet") is False, new
+
+
+def test_live_docker_targets_are_not_throwaway_names():
+    """The separator rule: a live container or volume never matches the throwaway grammar, read from the two places that enforce it."""
+    features = (ROOT / "dt" / "grid" / "features.py").read_text(encoding="utf-8")
+    rehearsal = (ROOT / "db" / "rehearsal" / "lib.sh").read_text(encoding="utf-8")
+    grammars = re.findall(r'THROWAWAY_NAME = re\.compile\(r"([^"]+)"\)', features) + re.findall(r'reh_name_ok\(\) \{\n.*?=~ \^?([^ $]+)\$? \]\]',
+                                                                                                  rehearsal, re.S)
+    assert len(grammars) == 2, "the throwaway grammar moved: read it again from dt/grid/features.py and db/rehearsal/lib.sh"
+    live = [e["target"] for e in REGISTRY["retired"] if e["kind"] in ("container", "volume") and e["target"] != "open"]
+    assert live == ["pgdt-db", "pgdt-db-data"]
+    for g in grammars:
+        assert re.fullmatch(g, "pgdt_db") and not any(re.fullmatch(g, t) for t in live), (g, live)
+
+
+# psql shell-outs (#345): the program as a string, the program run with a flag, or a call of dt.db's escape hatch.
+
+@pytest.mark.parametrize("path, src", [
+    ("dt/x.py", f"run(['docker', 'exec', '-i', c, '{PSQL_NAME}', '-U', u])\n"),
+    ("dt/x.py", f"exe = shutil.which('{PSQL_NAME}')\n"),
+    ("dt/x.py", f"subprocess.run(['/usr/bin/{PSQL_NAME}', '-d', d])\n"),
+    ("dt/x.py", f"os.system('{PSQL_NAME} -d x -c q')\n"),
+    ("dt/x.py", f"os.system(f'docker exec {{c}} {PSQL_NAME} -U {{u}} -c q')\n"),
+    ("dt/x.py", f"from dt import db\ndb.{PSQL_NAME}(['-tAc', q])\n"),
+    ("dt/x.py", f"from dt.db import {PSQL_NAME} as run_it\nrows = {PSQL_NAME}(['-tAc', q])\n"),
+    ("dt/x.py", f"# a comment that runs {PSQL_NAME} -U x reads as one too: reword it\n"),
+    ("db/run.sh", f"{PSQL_NAME} -U x -c 'select 1'\n"),
+    ("db/run.ps1", f"& {PSQL_NAME}.exe -d x\n"),
+    (".github/workflows/w.yml", f"  run: docker exec -i db {PSQL_NAME} -d x\n"),
+    ("conf/run.bat", f"C:\\pg\\bin\\{PSQL_NAME}.exe -d x\n"),
+])
+def test_a_psql_shell_out_is_flagged(path, src):
+    assert flags(PSQL, path, src), (path, src)
+
+
+@pytest.mark.parametrize("src", [
+    "q = 'SELECT a FROM t WHERE k = %s'\nrows(q, params=[k])\n", f"msg = f'no {PSQL_NAME} client on {{path}}'\n",
+    f"# see the {PSQL_NAME} manual\n", f"BIN = '{PSQL_NAME}_helper'\n", f"x = {PSQL_NAME}_args\n"])
+def test_prose_and_bound_queries_are_not_flagged(src):
+    assert not flags(PSQL, "dt/x.py", src) and not flags(PSQL, "db/x.sh", src), src
+
+
+@pytest.mark.parametrize("path", ["tests/unit/test_x.py", "docs/x.md", "dt/x.sql", "web/x.ts"])
+def test_tests_documents_and_other_types_are_not_read_for_psql(path):
+    assert not reads(PSQL, path), path
+
+
+# ---- SQL built by string formatting: ruff's S608 over the repository; pyproject.toml lists the files that still do it --------------------
+
+def test_sql_built_from_a_string_is_ruff_s608_and_the_listed_files_still_build_it():
+    """One ruff run: a planted f-string statement fails in a new file and a listed file still has a finding (the list only shrinks)."""
+    import subprocess
+    import sys
+    import tomllib
+    ignores = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["per-file-ignores"]
+    assert "S608" in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["select"]
+    assert not any(k.startswith("!") for k in ignores) and ignores["tests/**"] == ["S608"]
+    files = sorted(k for k, v in ignores.items() if "S608" in v and k != "tests/**")
+    assert all((ROOT / f).is_file() for f in files), [f for f in files if not (ROOT / f).is_file()]
+    p = subprocess.run([sys.executable, "-m", "ruff", "check", "--select", "S608", "--config", "lint.per-file-ignores = {}", "--output-format", "concise",
+                        "--no-cache", "-q", *files], cwd=ROOT, capture_output=True, text=True)
+    found = {line.split(":", 1)[0].replace("\\", "/") for line in p.stdout.splitlines() if "S608" in line}
+    assert found == set(files), f"clean now, delete the line: {sorted(set(files) - found)}"
+    planted = subprocess.run([sys.executable, "-m", "ruff", "check", "--stdin-filename", "dt/new_module.py", "--select", "S608", "--no-cache", "-q", "-"],
+                             cwd=ROOT, input="def q(t, k):\n    return f'SELECT a FROM {t} WHERE k = {k}'\n", capture_output=True, text=True)
+    assert planted.returncode == 1 and "S608" in planted.stdout
+
+
+# Entry points: an `if __name__ == "__main__":` line, either operand order, at any indent (the project lead's rule of 2026-11-30).
+
+GUARD = 'if __name__ == "__main__":\n    main()\n'
+
+
+@pytest.mark.parametrize("src, want", [
+    (GUARD, True), ("if __name__=='__main__': main()\n", True), ("if '__main__' == __name__:\n    run()\n", True),
+    ("def f():\n    return 1\n\n" + GUARD, True), ("def g():\n    " + GUARD, True), ("x = (\n" + GUARD, True),
+    ("x = 1\n", False), ("# " + GUARD, False), ("src = 'if __name__ == \"__main__\":'\n", False),
+    ("runpy.run_path(p, run_name='__main__')\n", False), ("ns = {'__name__': '__main__'}\n", False),
+    ("if __name__ != '__main__':\n    x = 1\n", False)])
+def test_a_main_guard_line_is_flagged(src, want):
+    assert flags(ENTRY, "dt/new_job.py", src) is want and flags(ENTRY, "tests/unit/test_x.py", src) is want     # tests are judged alike
+
+
+@pytest.mark.parametrize("path", ["dt/archive/old_job.py", "archive/x.py", "dt/new_job.sh", "docs/x.md"])
+def test_history_and_other_types_are_not_read_for_entry_points(path):
+    assert not reads(ENTRY, path), path

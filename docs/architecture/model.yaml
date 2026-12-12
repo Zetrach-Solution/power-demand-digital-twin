@@ -1151,21 +1151,21 @@ names:
   # academic setting, and a new name enters this section before code or a document uses it. `retired` holds each name in use today that the
   # ruling retires, with its target and the stage that renames it; `unchanged` holds what is never renamed. Until its stage lands, code and
   # documents keep naming the real object, because a document states what is true now: the role name in prose, the physical name as a
-  # caption, as in "the warehouse database (today: lab_database)". governance/lint_ratchet.py counts the retired names in each file (the `naming`
-  # section of governance/lint_baseline.json) and a count may only fall; tests/unit/test_lint_ratchet.py holds this section and that scan to
-  # each other. These lines are the one place the retired names are written on purpose, so the scan does not count them; the other is the
+  # caption, as in "the warehouse database (today: lab_database)". The `retired-names` hook of .pre-commit-config.yaml refuses the retired names in
+  # any file outside its `exclude` list, which may only shrink; tests/unit/test_precommit_hooks.py holds this section and the hook's pattern to
+  # each other. These lines are the one place the retired names are written on purpose, so this file is out of the hook; the other is the
   # alias map of stage 2, dt/db/retired_names.py, which maps each pgdt name to the retired name its object carries until the cut-over and is
-  # held to the `target` given here (the scan skips its marked block, and the block may hold the map's strings only).
+  # held to the `target` given here (tests/unit/test_precommit_hooks.py).
   #
   # Stages. 1: text only (prose, comments, docstrings, test and local names), no behaviour change. 2: configuration and host objects, old and
   # new name both accepted for one release, every guard and deny-list learning the new name before any object carries it. 3: stateful, on the
   # cut-over day: the move to WSL restores the warehouse, which is born with its new names; each step keeps its undo, and the old objects
   # leave only through retention. Fields: name; kind; target (a name, `retire`, or `open` with `decide`); stage; note. `ratchet: false`
-  # marks a name outside the scan's pattern.
+  # marks a name outside the hook's pattern.
   #
   # A name that carries a person's name is not written here or anywhere in the tree (the project lead's ruling of 2026-12-03). Its entry
   # describes the object by its role, `host_setting` names the host setting (conf/deploy/host.env.template) that gives the name the object
-  # carries on a host until its stage, and `ratchet: false` because the counting scan cannot see it: `forbidden` below refuses the name in
+  # carries on a host until its stage, and `ratchet: false` because the retired-names hook cannot see it: `forbidden` below refuses the name in
   # every file instead.
   separator:
     docker: >-
@@ -1262,7 +1262,7 @@ names:
          why: "the private repository's history before the product repository's root commit, archived read-only with its pull requests and the issues that stayed; old links and references (Zetrach-Solution/power-grid-dt-history#N) resolve there, so it is never renamed again"}
     readers: >-
       Material for the professor is composed in Japanese (decision 0025): the professor is a reader, not a name in the system.
-    # Records never rewritten for a name; the scan does not count them (NAMING_EXEMPT in governance/lint_ratchet.py, with any archive folder).
+    # Records never rewritten for a name; the retired-names hook does not read them (its `exclude` list, with any archive folder).
     paths: ["db/migrate_*.sql", "db/pub/migrate_pub_*.sql", "db/rollback/**", "docs/decisions/**", "docs/changelog/**", "changelog.d/**",
             "contracts/CHANGELOG.md", "docs/incidents.md", "docs/knowledge/**", "output/**", "artifacts/**", "data/**"]
   new:
@@ -1284,8 +1284,8 @@ names:
        note: "the changelog fragments of decision 0072, one folder per product (changelog.d/<product>/) with its towncrier.toml, and the release entry's template"}
   forbidden:
     # Names that appear nowhere in the tree, in any case: not in a file, not in a path, not here (the project lead's ruling of 2026-12-03, before
-    # the publication freeze). Each is held as its length in characters and the sha256 of its lowercase UTF-8 text; governance/lint_ratchet.py
-    # (FORBIDDEN_NAMES) holds the same pairs and refuses any word that contains one, and tests/unit/test_lint_ratchet.py holds the two equal.
+    # the publication freeze). Each is held as its length in characters and the sha256 of its lowercase UTF-8 text; tests/unit/test_forbidden_text.py
+    # reads these pairs and refuses any word of a tracked file or path that contains one.
     # A host that still carries the name on an object sets it in its host settings, outside the tree.
     - {what: "the professor's surname, in Latin letters", length: 7, sha256: e925f18c750f324da52c8c586d718147359121abafbf46330fb532b337aa7ca3}
     - {what: "the professor's surname, in kanji", length: 2, sha256: 51a52fb060853a06649581b16db033ac31ad1e87bd6f3673dadbcc51a6a108db}

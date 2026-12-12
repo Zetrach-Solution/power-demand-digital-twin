@@ -2,7 +2,7 @@
 
     sops exec-env --same-process ~/.config/pgdt/staging.sops.env 'PYTHONPATH=conf/gateway python -c "import sys, staging_client; sys.exit(staging_client.main(sys.argv[1:]))" staging [--check]'
 
-This module has no `__main__` guard on purpose: the entry-point ratchet (governance/lint_ratchet.py) admits no new runnable script, so the launcher above calls `main`.
+This module has no `__main__` guard on purpose: the entry-point hook (`no-new-entry-point` in .pre-commit-config.yaml) admits no new runnable script, so the launcher above calls `main`.
 
 Why a script: `start --import-realm` skips a realm that already exists, so a new client in a realm file reaches an empty store only. The client is in realm-pgdt.staging.json, a
 Keycloak partial import (`ifResourceExists: SKIP`) that no compose file mounts: the members' site (`lan`) imports realm-pgdt.json alone and never holds a localhost address

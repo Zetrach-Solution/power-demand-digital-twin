@@ -86,9 +86,7 @@ paths:
   governance/provenance_debt.txt: {owner: platform, tier: full}   # a ratchet: an added line lets code through, so it gets a full review (Reviewer, Zetrach-Solution/power-grid-dt-history#187)
   governance/provenance_archive.txt: {owner: platform, tier: full}   # C21's list of archived-history commits: an added line accepts a run's provenance, so it gets a full review
   governance/undeclared_tables_baseline.txt: {owner: platform, tier: full}   # C43's baseline (decision 0049): a ratchet that may only shrink, so a change to it gets a full review
-  governance/lint_baseline.json:      {owner: platform, tier: full}   # a ratchet: raising the baseline lets CJK and versioned names through (Reviewer on Zetrach-Solution/power-grid-dt-history#686, 2026-10-20)
-  governance/lint_ratchet.py:         {owner: platform, tier: full}   # the ratchet's checker; a weakened check lets CJK through silently (Reviewer on Zetrach-Solution/power-grid-dt-history#686, 2026-10-20)
-  tests/unit/test_lint_ratchet.py:    {owner: platform, tier: full}   # carries the base-branch comparison; weakening it lets the baseline rise unseen (Reviewer on Zetrach-Solution/power-grid-dt-history#686, 2026-10-20)
+  tests/unit/test_forbidden_text.py:  {owner: platform, tier: full}   # refuses the forbidden names and networks the tree holds only as digests; a weakened test lets one through unseen (#878)
   governance/host_paths.py:           {owner: platform, tier: full}   # a ratchet: an allow-list entry lets a host path literal through (Zetrach-Solution/power-grid-dt-history#1841)
   governance/concern_registry.py:     {owner: platform, tier: full}   # C44's checker: a weakened signature lets a second mechanism through unseen
   governance/policies/roles.yaml:      {owner: lead, tier: full, reserved: lead_assistant_pr}   # charter §5 as data; a change that moves who approves is authority, which the reviewer approves
@@ -149,7 +147,7 @@ paths:
   conf/observability/: {owner: platform, decide: "the metrics store and its collectors of decision 0058 (concern telemetry)"}
   artifacts/flow_fy2024_manifest.csv: {owner: platform, decide: "flow data manifest"}
   requirements_lock.txt: {owner: platform, tier: full}      # the only source of dependency truth
-  pyproject.toml:    {owner: platform}
+  pyproject.toml:    {owner: platform, tier: full}   # ruff's per-file-ignores (S608) are a ratchet: an added path lets SQL built by string formatting through, so it gets a full review (#878)
   docker-compose.yml: {owner: platform}
   Makefile:          {owner: platform}
   .gitignore:        {owner: platform}

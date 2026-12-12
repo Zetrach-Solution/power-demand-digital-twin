@@ -163,7 +163,7 @@ def call(run, args=""):
     """The command that runs `run` of the checkout with `args`, in the Linux project environment.
 
     `run` names a callable, "pkg.mod:name", imported and called with `args` in sys.argv[1:] and its return value as the exit code, so new
-    work needs no `__main__` guard (the entry-point ratchet of governance/lint_ratchet.py); or a module that is already an entry point,
+    work needs no `__main__` guard (the entry-point hook of .pre-commit-config.yaml); or a module that is already an entry point,
     "pkg.mod", run as `python -m pkg.mod args`. A path to a script is refused."""
     if not RUNNABLE.fullmatch(run) or run.partition(":")[0].endswith(".py"):
         raise ValueError(f"{run!r}: a task runs a callable ('pkg.mod:name') or a module ('pkg.mod') of the checkout, never a script path")

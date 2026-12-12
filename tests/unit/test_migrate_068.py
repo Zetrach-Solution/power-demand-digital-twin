@@ -5,7 +5,7 @@ These tests keep the refusal and the preconditions first, the identity check of 
 pins and migrate_029's decider, a reason on every row, no change to the view or the membership, the closing assertions and the correction_log line, the
 rollback limited to the rows this file wrote; and they hold what the file says of its readers: both residuals read the line flows through the view that
 applies the hold, and each held line has an end that both key functions turn into one of the six distribution keys.
-No CJK character is written here (the lint ratchet): names are given as escapes.
+No CJK character is written here (the language rule): names are given as escapes.
 """
 
 import hashlib

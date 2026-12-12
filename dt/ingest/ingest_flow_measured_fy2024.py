@@ -316,7 +316,7 @@ def parse_chubu_combined_xlsx(fp, scope):
     return out
 
 
-# KYUSHU before FY2024: the publisher's td_<token> files. Labels as escapes (the language ratchet); in English:
+# KYUSHU before FY2024: the publisher's td_<token> files. Labels as escapes (the language rule); in English:
 # _KY_LINE_NO "transmission line No" (full-width), _KY_SUB_NO "substation No" (full-width, and "No."), _KY_AREA "grid
 # area", _KY_KV "voltage", _KY_KV1 and _KY_KV2 "primary voltage" and "secondary voltage" (two spellings each),
 # _KY_LINE_NAME "transmission line name", _KY_SUB_NAME "substation name" and "substation", _KY_DIR "flow direction",

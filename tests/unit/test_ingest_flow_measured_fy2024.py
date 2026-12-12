@@ -4,7 +4,7 @@ layouts. parse_tohoku_csv: the Tohoku-layout csv, read from a synthetic file in 
 dt/ingest/ingest_flow_measured_fy2024.py runs a database load at import, so the parser and what it calls are taken
 out of its source text (never a hand-copied second version), as test_flow_chubu_scope.py does.
 
-The publisher's header terms are written as escapes (the language ratchet). In English: LINE_NO "transmission line
+The publisher's header terms are written as escapes (the language rule). In English: LINE_NO "transmission line
 No", TR_NO "substation No", MEASURED_AT "measuring end", KV "voltage (kV)", KV1/KV2 "primary/secondary voltage (kV)",
 LINE_NAME "line name", DIRECTION "positive flow direction", SUB_NAME "substation name".
 """

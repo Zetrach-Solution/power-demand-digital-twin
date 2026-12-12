@@ -47,8 +47,8 @@ history keeps them.
 
 ### 2. Rewrite the remaining documents in English
 
-Lines containing kana, of total, as measured on 2026-08-05 (the live per-file count is
-`python governance/lint_ratchet.py --report`):
+Lines containing kana, of total, as measured on 2026-08-05 (the files that still carry any are the `exclude` list of
+the `english-only` hook in `.pre-commit-config.yaml`):
 
 | file | |
 |---|---|

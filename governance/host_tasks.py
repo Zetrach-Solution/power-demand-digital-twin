@@ -1381,7 +1381,7 @@ MIGRATOR_ROLE = "pgdt_migrator"
 MIGRATE_STEPS = ("validate", "migrate", "info")                                  # in this order; the first failure stops the release
 MIGRATE_HOST = "127.0.0.1"                                                        # the account migrates the database it owns, on this host
 LOCK_STATE_SETTING = "PGDT_DAG_STATE_DIR"     # the state folder the account's Airflow tasks take the database lock in, when PGDT_STATE_DIR is unset
-# Run as `python -I -c MIGRATE_LAUNCHER <db/flyway> --target <target> --release <step>`: migrate.py has no __main__ guard (the entry-point ratchet).
+# Run as `python -I -c MIGRATE_LAUNCHER <db/flyway> --target <target> --release <step>`: migrate.py has no __main__ guard (the entry-point hook).
 MIGRATE_LAUNCHER = "import sys; sys.path.insert(0, sys.argv.pop(1)); import migrate; sys.exit(migrate.main(sys.argv[1:]))"
 
 

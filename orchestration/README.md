@@ -65,8 +65,8 @@ hand and under Airflow.
 
 New production work is a task here, a dbt model (`dbt/README.md`, "Adding a model or a
 source", which `pgdt_dbt` then builds with no task of its own) or a page through the API,
-never a new script: the entry-point ratchet (`entry_points` in
-`governance/lint_baseline.json`) stops a new `__main__`. Write the work as a function in
+never a new script: the entry-point hook (`no-new-entry-point` in
+`.pre-commit-config.yaml`) stops a new `__main__`. Write the work as a function in
 the package, `def main(): ... return 0`, reading any arguments with argparse, then add one
 line to the DAG it belongs to, inside its `with DAG(...)`:
 

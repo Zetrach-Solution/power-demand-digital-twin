@@ -847,8 +847,8 @@ HAS_HISTORY_SQL = "SELECT 'history|' || (to_regclass('metadata.flyway_schema_his
 HISTORY_SQL = "SELECT type || '|' || coalesce(version, '') FROM metadata.flyway_schema_history WHERE success ORDER BY installed_rank;"
 LEDGER_SQL = "SELECT 'version|' || version FROM metadata.schema_migrations ORDER BY 1;"
 LEDGER_KIND_SQL = "SELECT 'kind|' || relkind::text FROM pg_class WHERE oid = 'metadata.schema_migrations'::regclass;"
-# The statements below name db/flyway/migrate.py's MIGRATOR_ROLE as written, pgdt_migrator, so that none is built by string formatting (lint_ratchet's
-# database ratchet); a test holds the name equal to MIGRATOR_ROLE.
+# The statements below name db/flyway/migrate.py's MIGRATOR_ROLE as written, pgdt_migrator, so that none is built by string formatting (ruff's
+# S608); a test holds the name equal to MIGRATOR_ROLE.
 # What pgdt_migrator owns per schema after the handover (it owned nothing before: the handover creates it): relations, functions and schemas.
 OWNED_SQL = """
 SELECT n.nspname || '|' || count(*) FROM (
