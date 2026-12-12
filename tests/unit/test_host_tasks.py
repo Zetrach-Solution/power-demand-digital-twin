@@ -1127,8 +1127,9 @@ def test_a_malformed_user_host_timer_is_refused(tmp_path, change, message):
 
 
 def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume(monkeypatch, capsys):
-    """Docker hygiene is Docker Engine's native prune, run by a systemd user timer on every role (#879): the units render as declared and no
-    command reaches a volume."""
+    """Docker hygiene is Docker Engine's native prune, run by a systemd user timer on every role (#879): the units render as declared, no
+    command reaches a volume or a container, and the image prune is never --all, so only dangling images are in reach and no tagged image,
+    a recorded one among them (RUNBOOK, "Images are built once per merge"), is ever removed."""
     d = ht.load(DECLARED)
     units = d[ht.USER_HOST_SECTION]["Docker hygiene"]["units"]
     assert list(units) == ["pgdt-docker-hygiene.service", "pgdt-docker-hygiene.timer"]
@@ -1137,10 +1138,13 @@ def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume
         assert rc == 0 and out == text, unit
         assert "--volumes" not in out and "volume" not in out.lower(), unit
     service = units["pgdt-docker-hygiene.service"]
-    assert ("ExecStart=%h/bin/docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision\n"
-            in service)                                                          # a recorded image carries the label: no prune removes it
-    assert "ExecStart=%h/bin/docker buildx prune --force --max-used-space 20gb\n" in service
+    runs = [line.split("=", 1)[1] for line in service.splitlines() if line.startswith("ExecStart=")]
+    assert runs == ["%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision",
+                    "%h/bin/docker buildx prune --force --max-used-space 20gb"]
+    for run in runs:                                                             # dangling only: neither spelling of --all, on any command
+        assert not {"--all", "-a"} & set(run.split()), run
     assert "orchestration" not in service and "system prune" not in service
+    assert not [r for r in runs if re.search(r"\bcontainers?\b", r)]             # no container command (the OCI label is not one)
     for role in ht.HOST_ROLES:
         assert "pgdt-docker-hygiene.timer" in ht.enabled_host_timers(d, role), role
 

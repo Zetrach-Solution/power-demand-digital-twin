@@ -403,7 +403,7 @@ def test_docker_hygiene_is_dockers_own_prune_of_images_and_build_cache_never_a_v
     before; no command names a volume, a container or `system prune`."""
     service = _sections(HOST_UNITS["pgdt-docker-hygiene.service"])["Service"]
     runs = [v for k, v in service if k == "ExecStart"]
-    assert runs == ["%h/bin/docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision",
+    assert runs == ["%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision",
                     "%h/bin/docker buildx prune --force --max-used-space 20gb"]
     assert not [r for r in runs if re.search(r"volume|\bcontainer\b|system prune|--dry-run", r)]
     assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service

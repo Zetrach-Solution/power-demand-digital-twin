@@ -31,7 +31,7 @@ Read from `conf/deploy/host_tasks.yaml` on main. A unit's name is its systemd fi
 | Unit | Runs (`ExecStart`) | Class | Destination |
 |---|---|---|---|
 | **user_host_timers** | | | |
-| pgdt-docker-hygiene (Docker hygiene) | `~/bin/docker image prune --all` and `docker buildx prune`: Docker's own prune of unused images and the build cache | host upkeep | stays |
+| pgdt-docker-hygiene (Docker hygiene) | `~/bin/docker image prune` (dangling only, never `--all`) and `docker buildx prune`: Docker's own prune of dangling images and the build cache | host upkeep | stays |
 | pgdt-disk-budget (disk budget) | `install_user_env.sh --disk-budget`: ~/pgdt and the Docker data root against the budget | host upkeep | stays |
 | **user_host_services** | | | |
 | pgdt-runner-scaler (runner pool scaler) | `python3 -m orchestration.runners --docker ~/bin/docker --warm-runners`: an ephemeral runner container for each queued job | service | stays |

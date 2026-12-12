@@ -1673,7 +1673,7 @@ it is put in place, and a file it replaces is kept beside it as `<file>.before_<
 
 | timer | when | what |
 |---|---|---|
-| `pgdt-docker-hygiene.timer` | daily 04:30 Tokyo time, up to 30 minutes later | Docker's own prune: `docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision` (every image older than 24 hours that no container, running or stopped, uses, but for a recorded one: "Images are built once per merge"), then `docker buildx prune --force --max-used-space 20gb`; never a volume, never a container ("Runner pool on ESI") |
+| `pgdt-docker-hygiene.timer` | daily 04:30 Tokyo time, up to 30 minutes later | Docker's own prune: `docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision` (the dangling images older than 24 hours that no container, running or stopped, uses; never `--all`, so no tagged image and no recorded one goes: "Images are built once per merge"), then `docker buildx prune --force --max-used-space 20gb`; never a volume, never a container ("Runner pool on ESI") |
 | `pgdt-disk-budget.timer` | daily 05:30 Tokyo time | `install_user_env.sh --disk-budget`: `du` of `~/pgdt` and of Docker's data root (inside rootless Docker's user namespace, where every file can be read) against `PGDT_DISK_BUDGET_GB`, 500 GB by default; over it, the unit fails |
 | `systemd-tmpfiles-clean.timer` | daily | the retention in `~/.config/user-tmpfiles.d/pgdt.conf`: `~/pgdt/setup` 14 days, `~/pgdt/logs` 30 days, by age; `~/pgdt/repo` has none |
 | `systemd-tmpfiles-clean.timer` (role `svc` only) | daily | Airflow's task logs, `~/airflow-pgdt/logs` of `pgdt-svc`: files older than 30 days are removed, the folder is kept; Airflow writes one file per task try and removes none |
@@ -1830,11 +1830,13 @@ docker ps --filter label=pgdt.runner-pool=esi-db               # the pool's cont
 
 **Retention of the account's Docker stores.** The pool's builds and runs fill this account's rootless Docker; `pgdt-docker-hygiene.timer`
 ("A user-space host (no sudo)") trims it daily at 04:30 with Docker Engine's own prune commands, no program of ours:
-`docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision` removes every image older than
-24 hours that no container, running or stopped, uses and that carries no revision label, so no recorded image goes ("Images are built once
-per merge"); then `docker buildx prune --force --max-used-space 20gb` trims the build cache to 20 GB, least recently used first, so a rebuild of
-`pgdt-runner` reuses its layers. An unlabelled image that only a rollback would need (`pgdt-runner:prev`) and no container uses goes after
-24 hours like any other. **Volumes and containers are excluded**: no command names `--volumes`, `docker volume` or
+`docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision` removes the dangling images (no tag
+names them: a rebuild's leftover, or the old `pgdt-runner:prev` once a rebuild moves the tags) older than 24 hours that no container, running
+or stopped, uses; then `docker buildx prune --force --max-used-space 20gb` trims the build cache to 20 GB, least recently used first, so a
+rebuild of `pgdt-runner` reuses its layers. **Never `--all`**: a recorded image keeps its tag `<name>:<commit>`, so it is never dangling and
+no prune reaches it ("Images are built once per merge"); the revision label is a second guard, keeping a dangling image that carries it, such
+as a published image a deploy pulled by digest. A named image that nothing uses (`pgdt-runner:prev`, a base image after its pin moved) stays
+until a person removes it by name; `pgdt-disk-budget.timer` fails when the stores outgrow their budget. **Volumes and containers are excluded**: no command names `--volumes`, `docker volume` or
 `docker system prune`, so the development database's data and its stopped container are never in reach. A dangling anonymous volume is a
 throwaway's, left by a `docker rm` without `-v` or a `docker run` without `--rm`: fix that job, then delete it by name after reading the list,
 `docker volume ls --filter dangling=true` and `docker volume rm <name>`. What Docker removed is in the unit's journal:
