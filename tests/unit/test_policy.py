@@ -91,7 +91,7 @@ def _ingest_only_tests(pol, paths):
     for p in paths:
         if not (p.startswith("tests/") and p.endswith(".py") and pathlib.PurePosixPath(p).name.startswith("test_")):
             continue
-        if p == "tests/unit/test_policy.py":      # this file quotes the import forms it looks for
+        if p in ("tests/unit/test_policy.py", "tests/unit/test_english_only_markers.py"):      # this file quotes the import forms it looks for; the marker test lists paths as data, not code under test
             continue
         text = (REPO / p).read_text(encoding="utf-8")
         named = set(re.findall(r"dt/ingest/(\w+)\.py", text))
