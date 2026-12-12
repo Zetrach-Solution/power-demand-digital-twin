@@ -1126,6 +1126,25 @@ def test_a_malformed_user_host_timer_is_refused(tmp_path, change, message):
         ht.load(p)
 
 
+def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume(monkeypatch, capsys):
+    """Docker hygiene is Docker Engine's native prune, run by a systemd user timer on every role (#879): the units render as declared and no
+    command reaches a volume."""
+    d = ht.load(DECLARED)
+    units = d[ht.USER_HOST_SECTION]["Docker hygiene"]["units"]
+    assert list(units) == ["pgdt-docker-hygiene.service", "pgdt-docker-hygiene.timer"]
+    for unit, text in units.items():
+        rc, out = _run(monkeypatch, capsys, ["render", unit])
+        assert rc == 0 and out == text, unit
+        assert "--volumes" not in out and "volume" not in out.lower(), unit
+    service = units["pgdt-docker-hygiene.service"]
+    assert ("ExecStart=%h/bin/docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision\n"
+            in service)                                                          # a recorded image carries the label: no prune removes it
+    assert "ExecStart=%h/bin/docker buildx prune --force --max-used-space 20gb\n" in service
+    assert "orchestration" not in service and "system prune" not in service
+    for role in ht.HOST_ROLES:
+        assert "pgdt-docker-hygiene.timer" in ht.enabled_host_timers(d, role), role
+
+
 def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enables_the_housekeeping_timers_and_the_backups(monkeypatch, capsys):
     """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are. Its role has the
     housekeeping timers of user_host_timers, then svc_host_timers, the three backups enabled and the restore drill written disabled, then
@@ -2098,7 +2117,7 @@ def test_the_plan_runs_the_env_installer_then_imports_the_roles_scripts_in_the_c
     checkout = tmp_path / "repo"
     (checkout / "conf" / "deploy").mkdir(parents=True)
     unit = ("[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py record\n"
-            "ExecStart=/usr/bin/python3 -m orchestration.docker_hygiene\n")
+            "ExecStart=/usr/bin/python3 -m orchestration.runners\n")
     other = "[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python orchestration/other_role.py\n"
     doc = {"user_host_timers": {"a": {"enabled": True, "units": {"a.service": "[Service]\nExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget\n"}}},
            "svc_host_timers": {"b": {"enabled": True, "units": {"b.service": unit}}},

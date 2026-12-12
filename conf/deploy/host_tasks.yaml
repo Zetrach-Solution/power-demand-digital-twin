@@ -431,27 +431,25 @@ wsl_timers:
 user_host_timers:
   Docker hygiene:
     schedule: daily 04:30 Tokyo time, up to 30 minutes later at random, Persistent=true
-    command: python3 -m orchestration.docker_hygiene (orchestration/docker_hygiene/prune.py), the clone ~/pgdt/repo's copy, with the host's own Python 3 (standard library only); dangling images and named images nothing keeps, each older than 24 hours, then the build cache down to 20 GB, then a report (no removal) of dangling anonymous volumes older than 24 hours
+    command: Docker's own prune commands through ~/bin/docker; docker image prune --all --filter until=24h --filter label!=org.opencontainers.image.revision, then docker buildx prune down to 20 GB of build cache; never a volume, never a container
     healthchecks: []
     enabled: true
-    # The retention of the account's Docker stores, one line per image removed or kept in the unit's journal. A named image goes only when no
-    # container uses it and the keep list does not name it: the runner image's latest and prev, every image and digest the compose files,
-    # Dockerfiles and these units name (the development database's image among them), every recorded digest of RUNBOOK, "Images are built
-    # once per merge", which no prune may remove, and every digest of a staging or production deploy log. A source it cannot read keeps
-    # every named image and fails the unit. Never a volume, never `system prune`, never --all or --force: the dangling anonymous volumes
-    # older than 24 hours (a throwaway removed without --rm or rm -v) are only reported, and a report that lists any fails the unit, so a
-    # person reads it and deletes them. --max-used-space is buildx's budget for the build cache (it replaced --keep-storage).
+    # Docker Engine's native retention, no program of ours. `image prune --all --filter until=24h` removes every image older than 24 hours
+    # that no container, running or stopped, uses, but for one carrying the label org.opencontainers.image.revision: every image the build
+    # of RUNBOOK, "Images are built once per merge", records carries it, and no prune may remove a recorded image; `buildx prune --max-used-space` trims the build cache to 20 GB, least recently used
+    # first, so a rebuild of the runner image reuses its layers. No `system prune`: it would remove the stopped containers, such as
+    # pgdt-dev-db, which its unit restarts with `docker start`. No command names --volumes, so no volume is ever in reach.
     units:
       pgdt-docker-hygiene.service: |
         [Unit]
-        Description=PGDT Docker hygiene: dangling and unkept named images older than 24 hours removed, the build cache down to 20 GB, stale anonymous volumes reported
+        Description=PGDT Docker hygiene: Docker's own prune of the images no container uses, older than 24 hours, and of the build cache down to 20 GB
         After=docker.service
 
         [Service]
         Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=/usr/bin/python3 -s -E -m orchestration.docker_hygiene --docker %h/bin/docker
+        ExecStart=%h/bin/docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision
+        ExecStart=%h/bin/docker buildx prune --force --max-used-space 20gb
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=1h

@@ -398,15 +398,15 @@ def test_the_origin_the_installer_accepts_is_the_one_checkout_clone_accepts():
     assert _setting("CLONE_ORIGIN") == ht.CLONE_ORIGIN_NAME
 
 
-def test_docker_hygiene_runs_the_retention_module_from_the_clone_with_the_hosts_python():
-    """The unit runs orchestration/docker_hygiene (its own tests: test_docker_hygiene.py) from the clone, as the scaler runs, with no flag that
-    could widen it: no --dry-run, no --all, no --force, no volume, no system prune."""
+def test_docker_hygiene_is_dockers_own_prune_of_images_and_build_cache_never_a_volume_or_container():
+    """The unit runs Docker's native prune commands with the account's rootless client, the same 24-hour age and 20 GB build cache budget as
+    before; no command names a volume, a container or `system prune`."""
     service = _sections(HOST_UNITS["pgdt-docker-hygiene.service"])["Service"]
     runs = [v for k, v in service if k == "ExecStart"]
-    assert runs == ["/usr/bin/python3 -s -E -m orchestration.docker_hygiene --docker %h/bin/docker"]
-    assert not [r for r in runs if re.search(r"\s(-a|--all|-f|--force|--dry-run)\b|volume|system prune", r)]
-    assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ("WorkingDirectory", "%h/pgdt/repo") in service
-    assert (REPO / "orchestration" / "docker_hygiene" / "__main__.py").is_file()
+    assert runs == ["%h/bin/docker image prune --all --force --filter until=24h --filter label!=org.opencontainers.image.revision",
+                    "%h/bin/docker buildx prune --force --max-used-space 20gb"]
+    assert not [r for r in runs if re.search(r"volume|\bcontainer\b|system prune|--dry-run", r)]
+    assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service
 
 
 def test_the_disk_budget_unit_runs_this_script_with_its_default():
