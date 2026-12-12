@@ -74,11 +74,14 @@ repos:
       # ---- #878 begin
       # The language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline). Each `exclude` list
       # holds, after its fixed part, the files that broke the rule on the day the hook replaced the per-file counts of the old baseline: a
-      # file leaves the list in the pull request that cleans it, and no file joins it (a per-file count became presence or absence).
+      # file leaves the list in the pull request that cleans it, and no file joins it: tests/unit/test_precommit_hooks.py fails when a hook
+      # stops reading a tracked file the same hook read at the merge base with origin/main.
       # The language rule (CLAUDE.md, the glossary's language rule): no Japanese or Chinese character (kana, CJK ideographs, halfwidth
       # katakana) in a tracked text file. The entry is those code points as UTF-8 bytes, because pygrep matches bytes. The fixed part of
       # the exclude list is where Japanese is allowed by rule: the glossary's source-term column, the map's page templates, data, vendored
-      # code and the generated interface strings. A file in the list keeps marking its allowed lines (`cjk-ok: <class>`).
+      # code and the generated interface strings. The listed files, which pygrep cannot judge, are held to the rule exactly by
+      # tests/unit/test_english_only_markers.py: every character on a `cjk-ok: <class>` line, in a cjk-ok-begin/end block or in a copy
+      # document's `JA UI copy` block, and no more marked characters than its table records.
       - id: english-only
         name: no Japanese or Chinese character in a tracked text file (the language rule)
         entry: '\xe3[\x81-\x83][\x80-\xbf]|\xe3[\x90-\xbf][\x80-\xbf]|[\xe4-\xe9][\x80-\xbf][\x80-\xbf]|\xef\xbd[\xa6-\xbf]|\xef\xbe[\x80-\x9f]'

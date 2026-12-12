@@ -3,10 +3,14 @@ language, naming and entry-point rules (#878; they replaced governance/lint_ratc
 
 Each hook is judged the way pre-commit runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]` as the .py
 suffix, a `fail` hook failing every file its filters let through, and a pygrep entry compiled as bytes and searched in each line of the file's
-bytes (in the whole file, with re.MULTILINE | re.DOTALL, under --multiline). Planted lines; the one subprocess is ruff, for S608.
+bytes (in the whole file, with re.MULTILINE | re.DOTALL, under --multiline). Planted lines; the subprocesses are ruff, for S608, and git,
+for the base the lists may only shrink against.
 """
+import fnmatch
 import pathlib
 import re
+import subprocess
+import tomllib
 
 import pytest
 import yaml
@@ -338,9 +342,7 @@ def test_tests_documents_and_other_types_are_not_read_for_psql(path):
 
 def test_sql_built_from_a_string_is_ruff_s608_and_the_listed_files_still_build_it():
     """One ruff run: a planted f-string statement fails in a new file and a listed file still has a finding (the list only shrinks)."""
-    import subprocess
     import sys
-    import tomllib
     ignores = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["per-file-ignores"]
     assert "S608" in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["select"]
     assert not any(k.startswith("!") for k in ignores) and ignores["tests/**"] == ["S608"]
@@ -373,3 +375,65 @@ def test_a_main_guard_line_is_flagged(src, want):
 @pytest.mark.parametrize("path", ["dt/archive/old_job.py", "archive/x.py", "dt/new_job.sh", "docs/x.md"])
 def test_history_and_other_types_are_not_read_for_entry_points(path):
     assert not reads(ENTRY, path), path
+
+
+# ---- the lists only shrink: a file may leave an exclude list or S608's per-file-ignores, never join one -----------------------------------
+#
+# Judged against the merge base with origin/main (what governance/lint_ratchet.py's compare_*_to_base did): every tracked file a hook of the base
+# reads, this tree's hook of the same id still reads, and every tracked Python file S608 held at the base, it still holds. A hook or the S608
+# rule that the base does not have is its own introduction, so there is nothing to compare it with.
+
+def _git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+
+
+def base_text(path):
+    """The file at the merge base of HEAD and origin/main, or None when it is not there; skips when the clone has no origin/main."""
+    if _git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main").returncode != 0:
+        pytest.skip("no origin/main ref in this clone: the lists cannot be compared with the base (git fetch origin main)")
+    mb = _git("merge-base", "HEAD", "origin/main")
+    assert mb.returncode == 0, f"no merge base of HEAD and origin/main: {mb.stderr.strip()}"
+    shown = _git("show", f"{mb.stdout.strip()}:{path}")
+    return shown.stdout if shown.returncode == 0 else None
+
+
+TRACKED = [p for p in _git("ls-files", "-z").stdout.split("\0") if p]
+
+
+def test_no_hook_stops_reading_a_file_its_base_read():
+    base = base_text(".pre-commit-config.yaml")
+    assert base is not None, ".pre-commit-config.yaml is not at the merge base"
+    base_hooks = {h["id"]: h for r in yaml.safe_load(base)["repos"] for h in r["hooks"]}
+    joined = {hid: sorted(p for p in TRACKED if reads(base_hooks[hid], p) and not reads(HOOKS[hid], p))
+              for hid in set(HOOKS) & set(base_hooks)}
+    assert not any(joined.values()), {hid: paths[:20] for hid, paths in joined.items() if paths}
+
+
+def s608_held(pyproject, paths):
+    """The Python files of `paths` that ruff's S608 checks under a pyproject.toml text (a `!pattern` key ignores every file outside it)."""
+    lint = tomllib.loads(pyproject).get("tool", {}).get("ruff", {}).get("lint", {})
+    if "S608" not in lint.get("select", []):
+        return set()
+    keys = [k for k, v in lint.get("per-file-ignores", {}).items() if "S608" in v]
+
+    def ignored(p, k):          # fnmatch's `*` also crosses `/`: a key reads at least the files ruff's glob does, never fewer
+        return not fnmatch.fnmatchcase(p, k[1:]) if k.startswith("!") else fnmatch.fnmatchcase(p, k)
+    return {p for p in paths if p.endswith(".py") and not any(ignored(p, k) for k in keys)}
+
+
+def test_s608_holds_every_file_it_held_at_the_base():
+    base = base_text("pyproject.toml")
+    assert base is not None, "pyproject.toml is not at the merge base"
+    was = s608_held(base, TRACKED)
+    if not was:
+        pytest.skip("the base does not select S608: this tree introduces it")
+    dropped = sorted(was - s608_held((ROOT / "pyproject.toml").read_text(encoding="utf-8"), TRACKED))
+    assert not dropped, f"per-file-ignores widened against the base: S608 no longer reads {dropped[:20]}"
+
+
+def test_s608_held_reads_ruff_s_keys():
+    toml = '[tool.ruff.lint]\nselect = ["S608"]\n[tool.ruff.lint.per-file-ignores]\n"tests/**" = ["S608"]\n"db/pub/x.py" = ["S608", "E501"]\n'
+    assert s608_held(toml, ["tests/unit/t.py", "db/pub/x.py", "db/pub/y.py", "dt/a.py", "README.md"]) == {"db/pub/y.py", "dt/a.py"}
+    neg = '[tool.ruff.lint]\nselect = ["S608"]\n[tool.ruff.lint.per-file-ignores]\n"!dt/api/**" = ["S608"]\n'
+    assert s608_held(neg, ["dt/api/a.py", "dt/b.py"]) == {"dt/api/a.py"}
+    assert s608_held('[tool.ruff.lint]\nselect = ["F401"]\n', ["dt/a.py"]) == set()

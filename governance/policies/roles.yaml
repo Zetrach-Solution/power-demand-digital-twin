@@ -87,6 +87,8 @@ paths:
   governance/provenance_archive.txt: {owner: platform, tier: full}   # C21's list of archived-history commits: an added line accepts a run's provenance, so it gets a full review
   governance/undeclared_tables_baseline.txt: {owner: platform, tier: full}   # C43's baseline (decision 0049): a ratchet that may only shrink, so a change to it gets a full review
   tests/unit/test_forbidden_text.py:  {owner: platform, tier: full}   # refuses the forbidden names and networks the tree holds only as digests; a weakened test lets one through unseen (#878)
+  tests/unit/test_precommit_hooks.py: {owner: platform, tier: full}   # pins the pattern hooks and holds their exclude lists and S608's per-file-ignores to the merge base; a weakened test lets a list grow unseen (#878)
+  tests/unit/test_english_only_markers.py: {owner: platform, tier: full}   # the language rule for the files the english-only hook cannot read: its MARKED table is a ratchet, so a raised count gets a full review (#878)
   governance/host_paths.py:           {owner: platform, tier: full}   # a ratchet: an allow-list entry lets a host path literal through (Zetrach-Solution/power-grid-dt-history#1841)
   governance/concern_registry.py:     {owner: platform, tier: full}   # C44's checker: a weakened signature lets a second mechanism through unseen
   governance/policies/roles.yaml:      {owner: lead, tier: full, reserved: lead_assistant_pr}   # charter §5 as data; a change that moves who approves is authority, which the reviewer approves
