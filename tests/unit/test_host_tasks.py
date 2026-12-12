@@ -1145,6 +1145,9 @@ def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume
         assert not {"--all", "-a"} & set(run.split()), run
     assert "orchestration" not in service and "system prune" not in service
     assert not [r for r in runs if re.search(r"\bcontainers?\b", r)]             # no container command (the OCI label is not one)
+    row = next(line for line in (ROOT / "RUNBOOK.md").read_text(encoding="utf-8").splitlines() if line.startswith("| `pgdt-docker-hygiene.timer` |"))
+    for run in runs:                                                             # RUNBOOK's timer table names the very commands the unit runs
+        assert run.replace("%h/bin/docker ", "docker ") in row, run
     for role in ht.HOST_ROLES:
         assert "pgdt-docker-hygiene.timer" in ht.enabled_host_timers(d, role), role
 

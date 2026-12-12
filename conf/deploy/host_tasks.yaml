@@ -431,16 +431,17 @@ wsl_timers:
 user_host_timers:
   Docker hygiene:
     schedule: daily 04:30 Tokyo time, up to 30 minutes later at random, Persistent=true
-    command: Docker's own prune commands through ~/bin/docker; docker image prune of the dangling images older than 24 hours (never --all), then docker buildx prune down to 20 GB of build cache; never a volume, never a container
+    command: Docker's own prune commands through ~/bin/docker; docker image prune of the dangling images older than 24 hours without the revision label (never --all), then docker buildx prune down to 20 GB of build cache; never a volume, never a container
     healthchecks: []
     enabled: true
-    # Docker Engine's native retention, no program of ours. `image prune` without --all removes only dangling images, the ones no tag names
-    # (a rebuild's leftover, the runner image's old `prev` once a rebuild moves the tags), older than 24 hours and used by no container, running
-    # or stopped. Never --all: then every image no container uses would be in reach, and RUNBOOK, "Images are built once per merge", says no
-    # prune may remove a recorded image, which is tagged `<name>:<commit>` and so never dangling. The label filter is a second guard, not the
-    # first: a dangling image that carries org.opencontainers.image.revision (every image the build records, and the published ones a deploy
-    # pulls by digest) stays too. A named image nothing uses stays until a person removes it; pgdt-disk-budget.timer fails when the stores
-    # outgrow their budget. `buildx prune --max-used-space` trims the build cache to 20 GB, least recently used first, so a rebuild of the
+    # Docker Engine's native retention, no program of ours. What stays: every tagged image, a recorded `<name>:<commit>` among them (RUNBOOK,
+    # "Images are built once per merge": no prune may remove a recorded image, and never --all keeps every tagged image out of reach); every
+    # image a container uses, running or stopped (Docker never prunes one); and every dangling image that carries the label
+    # org.opencontainers.image.revision. What goes: a dangling image (no tag names it) older than 24 hours, by its creation time, that no
+    # container uses and that has no such label: a rebuild's leftover, the runner image's old `prev` once a rebuild moves the tags, and an
+    # image pulled by digest only (Docker counts it as dangling), such as a third-party image a compose file pins by digest while no
+    # container of it exists. That one is pulled again byte for byte by its digest when it is next needed. pgdt-disk-budget.timer fails when
+    # the stores outgrow their budget. `buildx prune --max-used-space` trims the build cache to 20 GB, least recently used first, so a rebuild of the
     # runner image reuses its layers. No `system prune`: it would remove the stopped containers, such as pgdt-dev-db, which its unit restarts
     # with `docker start`. No command names --volumes, so no volume is ever in reach.
     units:
