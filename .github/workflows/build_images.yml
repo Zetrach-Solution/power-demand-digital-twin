@@ -10,11 +10,15 @@
 #
 # GHCR (#497; decision 0051, slice 7): the `publish` job builds the same two images again on a GitHub-hosted runner (the repository is public, so it costs
 # nothing), pushes them to ghcr.io/zetrach-solution/pgdt-api and pgdt-web tagged by the commit, attests each digest's build provenance with GitHub's artifact
-# attestations (Sigstore, stored with this repository and pushed beside the image) and uploads the record `image-digests.json` (the commit, each image and its
+# attestations (actions/attest; Sigstore, stored with this repository and pushed beside the image) and uploads the record `image-digests.json` (the commit, each image and its
 # digest; conf/deploy/image_digests.py `published`) as the run artifact `image-digests`. A later job reads it by run id with its own job token. The
 # images are built from the same commit and Dockerfiles as the host's, but they are a second build with digests of their own: until the Windows staging
 # deploy and the promotion record retire (#803, #799 slice 2), the host build and its records stay, and they are what staging (18443) and `promote` read.
-# The retire condition of `build` and `deploy`: no job and no tool reads PGDT_IMAGE_RECORDS any more. The SBOM and the scan stay on the host build until then.
+# The retire condition of `build` and `deploy`: no job and no tool reads PGDT_IMAGE_RECORDS any more; the host's fetch of syft and grype goes with `build`.
+# The GHCR images' own supply chain, in `publish`: an SPDX JSON SBOM of each pushed digest (anchore/sbom-action, syft), attested as an SBOM attestation (actions/attest,
+# stored with this repository; pushed beside the image only when the repository variable PGDT_SBOM_PUSH_TO_REGISTRY is `true`, unset until the project lead's GO for
+# that push) and scanned by grype (anchore/scan-action), which reports only, as the host's SCAN_FAIL_ON `none` does, and never holds the record. The SBOMs and the
+# findings are the run artifact `image-supply-chain`. syft and grype are the versions the two actions pin at their pinned commits.
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
 # https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
 # the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds both build contexts to that.
@@ -202,18 +206,55 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
       - name: attest the build provenance of pgdt-api
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/pgdt-api
           subject-digest: ${{ steps.api.outputs.digest }}
           push-to-registry: true
 
       - name: attest the build provenance of pgdt-web
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/pgdt-web
           subject-digest: ${{ steps.web.outputs.digest }}
           push-to-registry: true
+
+      # The SBOM of each pushed digest, read from GHCR by digest with the login above, and its attestation. The SBOM attestation goes beside the image in GHCR only
+      # when the repository variable PGDT_SBOM_PUSH_TO_REGISTRY is `true` (the project lead's GO for that push); either way it is stored with this repository,
+      # where `gh attestation verify --predicate-type https://spdx.dev/Document/v2.3` finds it.
+      - name: the SBOM of pgdt-api
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56   # v0.24.4
+        with:
+          image: ${{ env.REGISTRY }}/pgdt-api@${{ steps.api.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-pgdt-api.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: the SBOM of pgdt-web
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56   # v0.24.4
+        with:
+          image: ${{ env.REGISTRY }}/pgdt-web@${{ steps.web.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-pgdt-web.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: attest the SBOM of pgdt-api
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pgdt-api
+          subject-digest: ${{ steps.api.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom-pgdt-api.spdx.json
+          push-to-registry: ${{ vars.PGDT_SBOM_PUSH_TO_REGISTRY == 'true' }}
+
+      - name: attest the SBOM of pgdt-web
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pgdt-web
+          subject-digest: ${{ steps.web.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom-pgdt-web.spdx.json
+          push-to-registry: ${{ vars.PGDT_SBOM_PUSH_TO_REGISTRY == 'true' }}
 
       - name: write the digest record
         env:
@@ -232,6 +273,38 @@ jobs:
           name: image-digests
           path: ${{ runner.temp }}/image-digests/image-digests.json
           if-no-files-found: error
+          retention-days: 90
+
+      # The findings report only (fail-build false), after the record, and a scan that cannot be made (grype's database unreachable) leaves the job green: a scanner
+      # outage never holds a merge's digests from a deploy. The SBOMs and the findings are kept as one artifact, also when a scan failed.
+      - name: scan the SBOM of pgdt-api
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          sbom: ${{ runner.temp }}/sbom-pgdt-api.spdx.json
+          fail-build: false
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-pgdt-api.json
+
+      - name: scan the SBOM of pgdt-web
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          sbom: ${{ runner.temp }}/sbom-pgdt-web.spdx.json
+          fail-build: false
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-pgdt-web.json
+
+      - name: keep the SBOMs and the findings as the run artifact image-supply-chain
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: image-supply-chain
+          path: |
+            ${{ runner.temp }}/sbom-pgdt-*.spdx.json
+            ${{ runner.temp }}/grype-pgdt-*.json
+          if-no-files-found: warn
           retention-days: 90
 
   deploy:
