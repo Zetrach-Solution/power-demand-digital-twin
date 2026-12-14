@@ -24,7 +24,7 @@ name: agent dispatch
 on:
   issues:
     types: [labeled, closed]
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] only a slot-freed signal: checks out main's merge_gate.yaml alone, reads nothing of the run
     workflows: [claude, "claude (database)"]   # the `name:` of claude.yml and of claude_db.yml
     types: [completed]
   workflow_dispatch:
