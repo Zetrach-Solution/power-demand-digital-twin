@@ -1085,14 +1085,17 @@ concerns:
   locking:
     description: the write lock that keeps two jobs off one database or one check run
     target:
-      tool: "Postgres advisory locks, Actions concurrency groups"
+      tool: "Postgres advisory locks, Actions concurrency groups, py-filelock (machine-local locks)"
       ring: trial
       replaces: [dt/db/lock.py, orchestration/with_db_lock.py, governance/contracts_lock.py]
       row: "none yet"
     canonical: [dt/db/lock.py, orchestration/with_db_lock.py, governance/contracts_lock.py]
     owns: "the database write lock and the contracts' lock"
     check: manual
-    allow: []
+    allow:
+      - path: governance/declared_tables.py
+        decision: "0059"
+        why: "the checkout's dbt lock (_checkout_lock), one dbt command at a time in a checkout's dbt/ folder; machine-local, so it is a py-filelock lock, as decision 0059 point 3 names the target tool"
     elsewhere: []
   ingestion:
     description: how a public source is fetched and loaded into the warehouse

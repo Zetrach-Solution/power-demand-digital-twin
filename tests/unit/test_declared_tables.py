@@ -10,6 +10,7 @@ import types
 
 import pytest
 import yaml
+from filelock import FileLock, Timeout
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
@@ -333,21 +334,17 @@ def test_the_locked_packages_are_installed_before_the_parse(tmp_path, monkeypatc
     assert ran == [["deps"]]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the checkout's dbt lock is POSIX only")
 def test_no_other_dbt_deps_can_run_while_the_packages_are_in_use(tmp_path, monkeypatch):
     """`dbt deps` removes a package before it unpacks it again: while one command uses the packages, another process cannot take the lock
     (pgdt_verify's manual run of 2026-12-10 failed the C36 `dbt ls` test beside C43's parse in another pytest worker)."""
-    import fcntl
     ran = _stand_in_dbt(tmp_path, monkeypatch)
 
     def free():
-        with open(dtb.lock_path(tmp_path), "a") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)        # a separate open file description: blocked by the holder's flock
-            except BlockingIOError:
-                return False
-            fcntl.flock(f, fcntl.LOCK_UN)
-            return True
+        try:
+            with FileLock(dtb.lock_path(tmp_path), timeout=0):       # a separate lock object and file handle: blocked by the holder's
+                return True
+        except Timeout:
+            return False
 
     with dtb.packages_installed(tmp_path) as exe:
         assert exe == dtb.dbt_executable(tmp_path) and ran == [["deps"]]
