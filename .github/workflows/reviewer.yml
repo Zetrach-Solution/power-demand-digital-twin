@@ -319,6 +319,7 @@ jobs:
             while IFS=$'\t' read -r id name; do
               log="$(gh api "repos/${REPO}/actions/jobs/${id}/logs" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' | sed '/Post job cleanup\./,$d' | tail -n 80)" \
                 || log="(the job's log could not be read)"
+              # shellcheck disable=SC2016  # the backticks are a Markdown code fence, printed as they are
               printf '### %s\n\n```text\n%s\n```\n\n' "$name" "$log"
             done < "$t/failed.tsv" > "$t/what.md"
           fi
