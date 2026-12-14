@@ -68,11 +68,13 @@ def _load(monkeypatch):
 
 
 STAND_IN_STATE_DIR = "/srv/pgdt_state"     # the host setting PGDT_DAG_STATE_DIR in these tests; the host's own env file is never read (conftest.py)
+STAND_IN_PASSWORD_FILE = "/srv/secrets/dbt.txt"     # the host setting PGDT_DBT_PASSWORD_FILE, which dbt_contracts reads
 
 
 @pytest.fixture(autouse=True)
 def _state_dir_stand_in(monkeypatch):
     monkeypatch.setenv("PGDT_DAG_STATE_DIR", STAND_IN_STATE_DIR)
+    monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", STAND_IN_PASSWORD_FILE)
 
 
 @pytest.fixture
@@ -83,15 +85,16 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a project script; sync_clone runs the clone's own sync script."""
-    return {k: t for k, t in tasks.items() if k != "sync_clone"}
+    """The tasks that run a project script; sync_clone runs the clone's own sync script, and dbt_contracts dbt's own environment."""
+    return {k: t for k, t in tasks.items() if k not in ("sync_clone", "dbt_contracts")}
 
 
-def test_five_tasks_in_order_and_the_clone_is_synced_first(dag):
+def test_six_tasks_the_clone_synced_first_and_dbt_s_contract_tests_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["sync_clone", "check_contracts", "golden_check", "verify", "ping_alive"]
+    assert list(tasks) == ["sync_clone", "check_contracts", "golden_check", "verify", "ping_alive", "dbt_contracts"]
     assert _Task.edges == [("sync_clone", "check_contracts"), ("check_contracts", "golden_check"),
-                           ("golden_check", "verify"), ("verify", "ping_alive")]
+                           ("golden_check", "verify"), ("verify", "ping_alive"),
+                           ("sync_clone", "dbt_contracts"), ("dbt_contracts", "ping_alive")]     # beside the runner; the ping waits for both
     assert "orchestration/wsl/sync_clone.sh" in tasks["sync_clone"].kw["bash_command"]
     assert "orchestration/liveness_ping.py verify" in tasks["ping_alive"].kw["bash_command"]      # the nightly ping names the check "verify", not "t0"
 
@@ -197,6 +200,48 @@ def test_a_missing_linux_environment_fails_the_task(monkeypatch, tmp_path):
     r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
     assert r.returncode == 1
     assert "no Linux project environment" in r.stderr
+
+
+# ---- dbt_contracts: the contracts dbt's tests hold, read only, on production (#492) ---------------------------
+
+def test_dbt_contracts_runs_the_contract_tests_on_the_prod_target_through_the_one_dbt_task(dag):
+    """The contracts that left the runner for dbt (C10, C2, ...) have their nightly check here: the folder by its path selector, never a list of
+    files, so a contract that moves into it is checked the next night. Built by pgdt_pins.dbt_task, as pgdt_dbt's tasks are, in the same pool."""
+    module, tasks = dag
+    import pgdt_pins
+    t = tasks["dbt_contracts"]
+    cmd = t.kw["bash_command"]
+    assert cmd.endswith('/dbt/.venv/bin/dbt" test --select path:tests/contracts --target prod')
+    assert '/dbt/.venv/bin/dbt" deps && ' in cmd                                     # the locked packages the project parses with
+    assert {"task_id": t.task_id, **t.kw} == pgdt_pins.dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
+    assert t.kw["pool"] == "pgdt_warehouse_write"                                    # never beside a dbt build: dbt_runner's connection limit is 2
+    assert t.kw["skip_on_exit_code"] is None and t.kw["append_env"] is True           # a failed test fails the task, and the night
+
+
+def test_dbt_contracts_is_read_only_and_takes_no_lock(dag):
+    """The session is read only at the server (PGOPTIONS), which dbt/macros/guards.sql asks for before the first test; read-only work neither
+    takes nor checks the development database's lock (dt/db/lock.py), so a gate holding it does not turn the night red."""
+    _, tasks = dag
+    t = tasks["dbt_contracts"]
+    assert "default_transaction_read_only=on" in t.kw["env"]["PGOPTIONS"] and "PGOPTIONS" in t.kw["env"]["WSLENV"].split(":")
+    assert "dt.db.lock" not in t.kw["bash_command"]
+    assert "--store-failures" not in t.kw["bash_command"]
+    for name, other in tasks.items():
+        if name != "dbt_contracts":
+            assert other.kw["env"].get("PGOPTIONS", "") == "", name                   # no other task gets a server option
+
+
+def test_dbt_contracts_reads_the_dbt_runner_password_from_its_file_and_refuses_without_it(monkeypatch):
+    for name in ("PGDT_REPO", "PGDT_PYTHON"):
+        monkeypatch.delenv(name, raising=False)
+    _, tasks = _load(monkeypatch)
+    cmd = tasks["dbt_contracts"].kw["bash_command"]
+    assert f'PWF="{STAND_IN_PASSWORD_FILE}"' in cmd and "set +x" in cmd and cmd.index("PWF=") < cmd.index('dbt" deps')
+    assert tasks["dbt_contracts"].kw["env"]["DBT_ENV_SECRET_PASSWORD"] == ""          # an inherited value is never used
+    monkeypatch.delenv("PGDT_DBT_PASSWORD_FILE")
+    _, tasks = _load(monkeypatch)
+    cmd = tasks["dbt_contracts"].kw["bash_command"]
+    assert "refusing to run" in cmd and "PGDT_DBT_PASSWORD_FILE" in cmd and cmd.rstrip().endswith("exit 1") and "dbt\" test" not in cmd
 
 
 # ---- orchestration/wsl/sync_clone.sh, against throwaway repositories ---------------------------

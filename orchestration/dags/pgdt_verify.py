@@ -1,18 +1,23 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Five tasks, in order; a red task skips the ones after it:
+Six tasks. Five run in order, and a red task skips the ones after it; dbt_contracts runs beside check_contracts, after the sync:
 
 1. **sync_clone**: `orchestration/wsl/sync_clone.sh`, which fast-forwards a clone on `main` (the WSL
    host) so the checks never run stale code, and leaves a clone pinned to a release tag (an ESI account,
    RUNBOOK "The clone of an ESI account") at that tag, saying so. It changes the clone's code and, after a
    change of `requirements_lock.txt`, rebuilds the clone's `.venv` from it; nothing else.
-2. **check_contracts**: `governance/check_contracts.py`, every contract.
+2. **check_contracts**: `governance/check_contracts.py`, every contract the runner holds.
+   **dbt_contracts**, beside it: `dbt test --target prod --select path:tests/contracts`, the contracts that dbt's tests hold (#492), through
+   `dbt_task` of orchestration/pgdt_pins.py, the one way a DAG runs dbt, in the warehouse writers' pool. It writes nothing: the session is
+   read only (`default_transaction_read_only`, from PGOPTIONS), and `dbt/macros/guards.sql` admits the prod target here for `dbt test` alone,
+   never storing failures, on a read-only session. It logs in as the prod target's dbt_runner with pgdt_dbt's password file
+   (`PGDT_DBT_PASSWORD_FILE`). A failed test fails the task, and ping_alive waits for it.
 3. **golden_check**: `governance/golden.py --check`, which re-reads the stored state
    and compares it with the frozen golden reference.
 4. **verify**: `governance/verify.py --no-contracts`, the handover check: environment, host,
    role permissions, the unit test suite (pytest), published figures and a live engine run.
 5. **ping_alive**: `orchestration/liveness_ping.py verify`, one HTTPS GET to the outside dead-man switch (Healthchecks.io) saying the night finished. It runs only when every
-   task before it passed, so a red night sends no ping and the missing ping is the alarm. Nothing but the request leaves the host.
+   task before it passed, dbt_contracts included, so a red night sends no ping and the missing ping is the alarm. Nothing but the request leaves the host.
    The check is `pgdt-verify` of `infra/terraform/healthchecks`, and its URL file is `$PGDT_STATE_DIR/secrets/healthchecks_verify.url`,
    in the pinned state folder below; the task prints whether the ping went out, never the URL.
 
@@ -73,6 +78,7 @@ from pgdt_pins import (  # noqa: E402,F401
     STATE_DIR,
     SYNC_MINUTES,
     _interop,
+    dbt_task,
     sync_command,
 )
 
@@ -140,7 +146,7 @@ HEARTBEAT = "0 5 * * *"
 
 with DAG(
     dag_id="pgdt_verify",
-    description="Sync the clone, then contracts, golden --check and verify.py, daily at 05:00 JST (IWA-120)",
+    description="Sync the clone, then contracts (the runner's and dbt's tests), golden --check and verify.py, daily at 05:00 JST (IWA-120)",
     schedule=HEARTBEAT,
     start_date=pendulum.datetime(2026, 9, 13, tz="Asia/Tokyo"),
     catchup=False,
@@ -158,5 +164,8 @@ with DAG(
     verify = step("verify", "governance/verify.py --no-contracts", 30)
     # the outside dead-man switch: the night finished; silence is the alarm
     alive = step("ping_alive", "orchestration/liveness_ping.py verify", 2)
+    # the contracts dbt's tests hold (#492), read only, beside the runner's; each query is bounded by dbt_runner's statement_timeout (15 min)
+    dbt_contracts = BashOperator(**dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True))
     sync >> contracts >> golden >> verify >> alive
+    sync >> dbt_contracts >> alive
     lineage.enable(dag)

@@ -226,7 +226,7 @@ def test_the_ui_port_is_the_host_setting_else_8080_and_an_airflow_port_already_s
 
 @pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 def test_dbts_port_is_the_host_setting_when_set_the_records_port_otherwise_and_a_dbt_port_already_set_wins(tmp_path):
-    """PGDT_DBT_PORT, when set, names dbt's port; the DAG pgdt_dbt passes DBT_PORT to dbt, and keeps its own default when the scheduler's
+    """PGDT_DBT_PORT, when set, names dbt's port; every dbt task (pgdt_pins.dbt_task) passes DBT_PORT to dbt, and keeps its own default when the scheduler's
     environment has none: the warehouse of record's port, the one db/dev_database.py's profile record publishes and dbt's pinned_port."""
     sys.path.insert(0, str(REPO / "db"))
     try:
@@ -239,7 +239,7 @@ def test_dbts_port_is_the_host_setting_when_set_the_records_port_otherwise_and_a
     assert _sourced(tmp_path, name)[0] == {"DBT_PORT": "<unset>"}
     assert _sourced(tmp_path, name, f"PGDT_DBT_PORT={record_port}   # ESI, pgdt-svc\n")[0] == {"DBT_PORT": record_port}
     assert _sourced(tmp_path, name, f"PGDT_DBT_PORT={record_port}\n", DBT_PORT="5432")[0] == {"DBT_PORT": "5432"}
-    dag = (REPO / "orchestration" / "dags" / "pgdt_dbt.py").read_text(encoding="utf-8")
+    dag = (REPO / "orchestration" / "pgdt_pins.py").read_text(encoding="utf-8")
     assert f'"DBT_PORT": os.environ.get("DBT_PORT") or "{record_port}",' in dag
     pins = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
     assert str(pins["pinned_port"]) == record_port                                  # the port dbt's guard holds every run to
