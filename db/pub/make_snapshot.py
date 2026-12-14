@@ -59,11 +59,8 @@ def stop(message):
 
 
 def sha256_of(path):
-    h = hashlib.sha256()
     with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 # Every session of this tool, and of the restore, is read-only on the source and has the same text rendering, so that t::text (which the fingerprints hash) does not depend on the
