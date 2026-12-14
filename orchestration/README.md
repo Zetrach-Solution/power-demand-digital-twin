@@ -18,7 +18,6 @@ dags/                  the DAGs Airflow loads (AIRFLOW__CORE__DAGS_FOLDER points
   pgdt_pipeline.py       the production pipeline of RUNBOOK.md in one run: the estimate (a param, skipped by default), canonical,
                          capture, a run of pgdt_dbt, blind validation, published figures, claims accounts, contracts; daily at
                          07:00 Tokyo time, and by hand for a run that replaces the estimate
-  pgdt_research_compare.py  the research lane's weekly comparison; read-only, weekly (IWA-147)
 airflow_conf/
   pgdt_airflow_db.py     the connection to Airflow's metadata database (PostgreSQL, the container pgdt_airflow_db of
                          docker-compose.yml), from the host settings; Airflow runs it for its URL (airflow_env.sh)
@@ -29,7 +28,7 @@ freshness.py           what the platform holds per utility and fiscal year, besi
                          each page lists is in the dbt catalogue, dbt/models/sources.yml)
 scoring_service.py     the research lane's scoring service (IWA-147): an estimate
                          export in, dt/validate's own metrics out; never writes
-weekly_compare.py      scores every registered candidate, posts the summary to Linear
+weekly_compare.py      scores every registered candidate, posts the summary to Linear; run by hand (no DAG schedules it)
 research_candidates.yaml  the candidates the weekly comparison scores; add one to register it
 post_to_linear.py      posts one markdown comment to a Linear issue (needs LINEAR_API_KEY)
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)

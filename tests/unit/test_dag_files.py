@@ -191,8 +191,6 @@ KNOWN_GAPS = {
     "pgdt_dbt.confirm_fresh": ("runs a script path",),
     **{f"pgdt_pipeline.{t}": ("runs a script path",) for t in ("estimate", "sync_canonical", "publish_capture", "monthly_blend", "key_numbers",
                                                                 "claims_accounts", "check_contracts")},
-    # built before `with DAG`, so not attached and never run; attaching it starts weekly Linear posts (Lead backlog row 58)
-    "pgdt_research_compare.weekly_compare": ("no owner", "outside its DAG", "runs a script path"),
 }
 
 
