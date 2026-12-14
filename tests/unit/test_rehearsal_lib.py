@@ -273,6 +273,17 @@ def test_the_live_source_takes_the_host_s_name_and_refuses_one_that_could_be_an_
     assert rc == 2 and calls == []
 
 
+def test_reh_rm_refuses_the_live_name_of_the_environment_and_of_the_host_file_when_they_disagree(sh, tmp_path):
+    host_env = tmp_path / "host.env"
+    host_env.write_text("PGDT_DB_CONTAINER_NAME=pgdt_file_db\n", encoding="utf-8")
+    env = {"PGDT_HOST_ENV": host_env.as_posix(), "PGDT_DB_CONTAINER_NAME": "pgdt_env_db"}
+    for name in ("pgdt_file_db", "pgdt_env_db", "pgdt-db"):
+        rc, err, calls = sh(f"reh_rm {name}", existing=name, labeled=name, env_extra=env)
+        assert rc == 2 and calls == [], (name, err)
+    rc, _, calls = sh("reh_rm pgdt_x", existing="pgdt_x", labeled="pgdt_x", env_extra=env)
+    assert rc == 0 and calls == ["rm -fv pgdt_x"], calls
+
+
 def test_reh_exec_refuses_a_live_target_and_runs_in_a_throwaway(sh):
     rc, _, calls = sh("reh_exec pgdt-db pg_restore x")
     assert rc == 2 and calls == []
