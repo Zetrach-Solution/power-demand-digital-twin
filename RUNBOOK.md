@@ -3507,6 +3507,8 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 
+Four login roles join no layer and hold their own grants by decision (`role_probes.DIRECT_HOLDERS`): `pgdt_engine` (0065, 0075), `pgdt_estimation` (0065), `pgdt_migrator` and `postgres` (0064); `check_role_grants.py --container` fails on any other login role outside the table above, and names it.
+
 The row-level policies on the two row-secured tables (the run register and the
 distribution register) name the layer role, and apply to its member. What a login role owns stays its
 own (the tables `pgdt_platform` created in `public_data`, `raw_data` and `staging`).
