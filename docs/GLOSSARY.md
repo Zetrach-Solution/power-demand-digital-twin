@@ -511,7 +511,7 @@ that is worth knowing before claiming novelty.
 | hard boundary / soft boundary (decision 0023) | technical control / administrative (procedural) control | A soft boundary binds an agent only while it is in the agent's context |
 | mainstream equivalent (decision 0023) | choose boring technology; paved road, golden path | The standard tool a new mechanism must name, with the reason it is not used |
 | `dt/disclosure` rules, audience × grain | access policy; data-sharing controls | |
-| C22 refuses when unsure | deny by default; fail-closed | |
+| the disclosure rules refuse when unsure (`tests/unit/test_disclosure.py`) | deny by default; fail-closed | |
 | run registry, `governance/provenance_debt.txt` | model inventory; lineage | |
 | archived history; `governance/provenance_archive.txt` (C21, decision 0056) | archived repository; lineage across a re-rooted repository | The history before the public root of 2026-12-04, kept read-only and never pushed. The file lists the commits of it that published runs were made at, each with the root that superseded it. **Not** a debt ledger: that code exists, in the archive |
 | `docs/key_numbers.json` | single source of truth for published figures | |

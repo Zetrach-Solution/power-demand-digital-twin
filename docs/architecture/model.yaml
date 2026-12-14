@@ -1140,7 +1140,7 @@ concerns:
       row: "none yet"
       why: "each one encodes a rule of this project (the answer key, the sealed result, the published figures); no standard tool does it"
     canonical: [docs/key_numbers.json, dt/publish/gen_key_numbers.py]
-    owns: "the published figures and their generator; the golden and engine equivalence checks and the seal are held by their own contracts"
+    owns: "the published figures and their generator; the golden and engine equivalence checks and the seal are held by their own contracts; the disclosure rule (dt/core/disclosure_rules.py, applied from governance/policies/disclosure.yaml) is held by tests/unit/test_disclosure.py in the unit job"
     check: manual
     allow: []
     elsewhere: []
