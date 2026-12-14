@@ -78,10 +78,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-  # The agent sandbox and runner image. Its base images are pinned by digest in ARG lines with the tag in a comment (the file's header says why);
-  # Dependabot reads FROM lines that name an image by tag, or by tag and digest, so it proposes a base image only once a FROM line names one.
+  # Base images in FROM lines, written name:tag@sha256 (#799): the agent sandbox, the API and the gateway's web image. Python stays on 3.12.
   - package-ecosystem: docker
-    directory: /.devcontainer
+    directories: ["/.devcontainer", "/conf/deploy", "/conf/gateway"]
     schedule:
       interval: weekly
       day: monday
@@ -89,6 +88,28 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      devcontainer:
+      images:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "*python"
+        update-types: ["version-update:semver-minor"]
+  # Compose images, name:tag@sha256 (#799). conf/gateway/compose.yaml waits: conf/deploy/host_tasks.yaml repeats its postgres and keycloak
+  # digests in the production units, which Dependabot cannot read, so raising compose.yaml alone would leave production behind it.
+  - package-ecosystem: docker-compose
+    directories: ["/orchestration/lineage", "/orchestration/devlake"]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+    groups:
+      compose:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -15,19 +15,18 @@
 # The user is `dev` (uid 1000), not root. sudo lets `dev` run one command, /usr/local/bin/egress-allowlist.sh, and nothing else: the egress
 # allowlist is set by root at each start, and the agent inside cannot widen it. The script and the sudoers file are root's and read-only.
 #
-# Every base image is pinned by digest: a tag can move, a digest cannot. Raising a pin is a change to this file, reviewed like any other.
+# Every base image is pinned by digest: a tag can move, a digest cannot. Each FROM names its tag and its digest (name:tag@sha256), the
+# form Dependabot's docker ecosystem reads and raises (#799); raising a pin is a change to this file, reviewed like any other.
 # Python is the same digest as conf/deploy/api.Dockerfile (python:3.12-slim, Debian 13, Python 3.12.16), so the sandbox runs the API's
 # interpreter; the two are raised together. Node.js is on Debian 13 too. The Docker Hub digests are read through mirror.gcr.io, Google's
 # public read-through mirror of Docker Hub, because anonymous pulls from Docker Hub are rate-limited; a digest names the same bytes on
 # either registry. uv's image is Astral's own, on ghcr.io, at the version orchestration/wsl/install_linux_env.sh pins.
-ARG PYTHON_IMAGE=mirror.gcr.io/library/python@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b   # python:3.12-slim (3.12.16, Debian 13)
-ARG NODE_IMAGE=mirror.gcr.io/library/node@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143   # node:24.23.0-trixie-slim (also 24-trixie-slim on 2026-12-02)
-ARG UV_IMAGE=ghcr.io/astral-sh/uv@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6   # ghcr.io/astral-sh/uv:0.12.13
+# node:24.23.0-trixie-slim was also 24-trixie-slim on 2026-12-02.
+FROM mirror.gcr.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
+FROM ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 AS uv
 
-FROM ${NODE_IMAGE} AS node
-FROM ${UV_IMAGE} AS uv
-
-FROM ${PYTHON_IMAGE} AS sandbox
+# python:3.12-slim is Python 3.12.16 on Debian 13.
+FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS sandbox
 ARG CLAUDE_CODE_VERSION=2.1.334
 
 RUN apt-get update \
