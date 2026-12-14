@@ -145,7 +145,7 @@ def test_the_assertions_check_the_declared_relations_of_canonical():
     assert len(blocks) == 1
     assert sorted(re.findall(r"[(]'canonical', '([a-z_0-9]+)'[)]", blocks[0])) == [t.split(".")[1] for t in declared]
     assert "can write in canonical" in code and "can create objects in canonical" in code
-    assert "(VALUES ('validation'), ('proprietary'))" in code
+    assert "(VALUES ('validation'), ('proprietary'))" in code and "CASE WHEN to_regnamespace(w.s) IS NULL THEN false" in code   # proprietary may not exist (#552)
 
 
 def test_the_source_rides_083_and_the_contract_tests_read_it():

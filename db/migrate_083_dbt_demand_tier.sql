@@ -170,9 +170,11 @@ BEGIN
     RAISE EXCEPTION 'migrate_083: dbt_runner is granted canonical.v_demand_tier but reads no row of it';
   END IF;
 
-  -- and still nothing on the schemas it must not touch
-  SELECT string_agg(v.r || ' ' || s, ', ') INTO bad FROM (VALUES ('validation'), ('proprietary')) w(s), (VALUES ('dbt_runner'), ('pgdt_transform')) v(r)
-   WHERE has_schema_privilege(v.r, s, 'USAGE') OR has_schema_privilege(v.r, s, 'CREATE');
+  -- and still nothing on the schemas it must not touch. A schema that does not exist (proprietary, since #728) grants nothing; the CASE asks
+  -- has_schema_privilege, which raises on a missing name, only of one that exists (#552)
+  SELECT string_agg(v.r || ' ' || w.s, ', ') INTO bad FROM (VALUES ('validation'), ('proprietary')) w(s), (VALUES ('dbt_runner'), ('pgdt_transform')) v(r)
+   WHERE CASE WHEN to_regnamespace(w.s) IS NULL THEN false
+              ELSE has_schema_privilege(v.r, w.s, 'USAGE') OR has_schema_privilege(v.r, w.s, 'CREATE') END;
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'migrate_083: a privilege on a schema it must not touch: %', bad;
   END IF;
