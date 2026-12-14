@@ -2,8 +2,7 @@
 # firing alert to Alertmanager (conf/observability/alertmanager.yml; decision 0077). Every alert carries three routing labels:
 #   severity  page (the service is down or burns its error budget fast: act within the hour) or ticket (act within the working day);
 #   team      the owner: the product whose changelog records the fix, data-platform or grid;
-#   service   what is affected. Alertmanager groups by it with the alert's name, and a PgdtTargetDown of a service inhibits that service's
-#             SLO alerts (the alerts with the label `slo`).
+#   service   what is affected; Alertmanager groups by it with the alert's name.
 # Checked by tests/unit/test_observability_config.py, and by `promtool check rules` where promtool is installed.
 groups:
   # The ESI host, from the gateway collector's hostmetrics receiver, and every scrape target's `up`.
@@ -53,13 +52,13 @@ groups:
           pgdt:http_server_errors:ratio_rate1h > (14.4 * 0.01)
           and pgdt:http_server_errors:ratio_rate5m > (14.4 * 0.01)
           and pgdt:http_server_requests:increase1h >= 20
-        labels: {severity: page, team: grid, service: "{{ $labels.job }}", slo: members-availability}
+        labels: {severity: page, team: grid, service: "{{ $labels.job }}"}
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) spends its 30-day error budget at 14.4 times the sustainable rate"
       - alert: PgdtMembersApiSlow
         expr: pgdt:http_server_request_duration_seconds:p95_rate5m > 0.25
         for: 15m
-        labels: {severity: ticket, team: grid, service: "{{ $labels.job }}", slo: members-latency}
+        labels: {severity: ticket, team: grid, service: "{{ $labels.job }}"}
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) p95 is {{ $value | humanizeDuration }}, over 250 ms"
 

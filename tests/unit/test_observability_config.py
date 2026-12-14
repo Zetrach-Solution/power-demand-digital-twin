@@ -94,11 +94,9 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
         labels = rule["labels"]
         assert labels["team"] in {"data-platform", "grid"} and labels["service"], name
         assert not {"check", "incident"} & set(labels), name                          # no bridge to Healthchecks, no routing by kind
-        assert set(labels) <= {"severity", "team", "service", "slo"}, name
-    slo = {name for name, rule in ALERTS.items() if "slo" in rule["labels"]}
-    assert slo == {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow"}
-    assert {ALERTS[n]["labels"]["service"] for n in slo | {"PgdtTargetDown"}} == {"{{ $labels.job }}"}   # so the inhibition can match
-    assert all(ALERTS[n]["labels"]["team"] == "grid" for n in slo)                                    # the members' API is the grid product's
+        assert set(labels) == {"severity", "team", "service"}, name
+    api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow"}
+    assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' API is the grid product's
 
 
 def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_silent_default():
@@ -116,12 +114,6 @@ def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_sil
     assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket"}                          # every severity has a route
     assert by_severity["page"]["repeat_interval"] == "1h" and by_severity["page"]["group_wait"] == "30s"
     assert by_severity["ticket"]["repeat_interval"] == "24h" and by_severity["ticket"]["group_wait"] == "5m"
-
-
-def test_a_target_down_inhibits_the_slo_alerts_of_the_same_service():
-    assert ALERTMANAGER["inhibit_rules"] == [{"source_matchers": ['alertname="PgdtTargetDown"'], "target_matchers": ['slo=~".+"'],
-                                              "equal": ["service"]}]
-    assert "PgdtTargetDown" in ALERTS and "slo" not in ALERTS["PgdtTargetDown"]["labels"]               # it never inhibits itself
 
 
 def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():

@@ -22,17 +22,17 @@ uses all 20 checks of its free plan, so it cannot take them. They were seen only
 2. **Alertmanager routes by severity, and its default is the issue receiver.** There is no receiver that drops an alert. Both routes
    go to the incident issue receiver, grouped by `alertname` and `service`: a page notifies after 30 s and repeats hourly, a ticket after
    5 minutes and repeats daily.
-3. **A target down inhibits the SLO alerts of the same service** (an alert with the label `slo`): one cause, one issue.
-4. **The receiver labels every issue `incident/alert`**, titled `[<severity>] <alertname> on <service>`
+3. **The receiver labels every issue `incident/alert`**, titled `[<severity>] <alertname> on <service>`
    (`conf/observability/github-issue-title.tmpl`), the key by which it finds the open issue of a group.
-5. **A paging product is a later choice of the project lead.** Until then a page is an issue like a ticket; adopting one changes only
+4. **A paging product is a later choice of the project lead.** Until then a page is an issue like a ticket; adopting one changes only
    the page route's receiver.
 
 ## Mainstream equivalent
 
-Severity labels with an owner, a routing tree whose root has a real receiver, grouping and inhibition rules is Alertmanager's standard
-configuration (the Prometheus documentation; kube-prometheus's `severity` and inhibition rules). Page versus ticket is the SRE Workbook's
-split ("Alerting on SLOs").
+Severity labels with an owner, a routing tree whose root has a real receiver, and grouping is Alertmanager's standard configuration
+(the Prometheus documentation; kube-prometheus's `severity` labels). Page versus ticket is the SRE Workbook's split ("Alerting on
+SLOs"). The standard configuration also has inhibition rules; none is set, because the members' API sends no metrics and has no
+liveness series before slice 3 of 0058, so a rule muting its SLO alerts could never apply.
 
 ## Consequences
 

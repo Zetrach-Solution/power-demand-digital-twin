@@ -1249,8 +1249,6 @@ Every alert of `conf/observability/rules.yaml` carries three labels: `severity` 
 | `page` | 30 s | every hour | `PgdtFilesystemNearlyFull` (90 % or more, 10 min), `PgdtTargetDown` (a scrape target of the store, 10 min), `PgdtMembersApiErrorBudgetFastBurn` (14.4 times the budget over 1 h and 5 min) | acts within the hour: takes the issue (assignee), restores the service first (free the disk, restart the unit, roll back the last promotion), then records the cause and the fix in the issue; the issue closes itself when the alert resolves |
 | `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtVerifyDown`, `PgdtVerifyUnseen` | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
 
-**Inhibition.** While `PgdtTargetDown` fires for a service, that service's SLO alerts (label `slo`: the members' API's fast burn and latency) send nothing: the target down is the alert to act on.
-
 **Silencing** is for planned work only, from the router's API or UI through the store's login (`ssh -L 19093:127.0.0.1:19093`), with an end time and a comment that names the issue or the change; never to quiet an alert that is right.
 
 **A new alert** names its `severity`, `team` and `service` in `rules.yaml`; `tests/unit/test_observability_config.py` fails on an alert without them.
@@ -3218,7 +3216,8 @@ change to the rules, `systemctl --user reload pgdt-prometheus.service` once the 
 
 **Not yet**: the agent collectors of `pgdt-prd`, `pgdt-stg` and the personal account, the ACL that opens the socket's folder to them, and
 the API's `OTEL_EXPORTER_OTLP_ENDPOINT` (slice 3), after which the API's two SLO alerts can fire and the hand-run latency sample of
-"Service levels" leaves this file; Grafana (slice 2).
+"Service levels" leaves this file; Grafana (slice 2). An inhibition of the API's SLO alerts by the API's liveness comes with slice 3,
+when the API's metrics and a liveness series exist.
 
 **Retire** with decision 0058: the two units and `conf/observability/` leave in one pull request, then `systemctl --user disable --now`
 both and remove `~/pgdt/prometheus` (one-way: the series are gone).

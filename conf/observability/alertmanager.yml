@@ -22,12 +22,6 @@ route:
       group_wait: 5m
       repeat_interval: 24h
 
-inhibit_rules:
-  # A service whose scrape target is down cannot be judged by its SLO alerts: the target-down alert is the one to act on.
-  - source_matchers: ['alertname="PgdtTargetDown"']
-    target_matchers: ['slo=~".+"']
-    equal: [service]
-
 receivers:
   - name: github-issues
     webhook_configs:
