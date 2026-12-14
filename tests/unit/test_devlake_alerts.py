@@ -1,5 +1,8 @@
-"""DevLake's compose, DORA record and the two Grafana alert queries (orchestration/devlake/). File-only: nothing here starts Docker.
-The alert queries run against an in-memory SQLite copy of the two DevLake tables they read (SQLite 3.25+ has the window function)."""
+"""DevLake's compose, DORA record, the Grafana alert queries and the aging-WIP panel (orchestration/devlake/). File-only: nothing here starts
+Docker. The queries run against an in-memory SQLite copy of the DevLake tables they read (SQLite 3.25+ has the window functions), with MySQL's
+time functions replaced by SQLite's."""
+import datetime
+import json
 import pathlib
 import re
 import sqlite3
@@ -81,19 +84,39 @@ def test_dora_reads_the_incident_label_and_the_workflows_exist():
     assert set(DORA["alerts"]["required_workflows_on_main"]) <= names
 
 
-def _db(rows):
+def _db(rows=(), issues=()):
+    """`rows` are pipelines (name, result, created, finished, branch); `issues` are (url, status, created, resolved, lead_time_minutes, labels)."""
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE cicd_pipelines (id TEXT, name TEXT, result TEXT, status TEXT, created_date TEXT, finished_date TEXT)")
     con.execute("CREATE TABLE cicd_pipeline_commits (pipeline_id TEXT, branch TEXT)")
     for i, (name, result, created, finished, branch) in enumerate(rows):
         con.execute("INSERT INTO cicd_pipelines VALUES (?,?,?,?,?,?)", (str(i), name, result, "DONE", created, finished))
         con.execute("INSERT INTO cicd_pipeline_commits VALUES (?,?)", (str(i), branch))
+    con.execute("CREATE TABLE issues (id TEXT, url TEXT, title TEXT, status TEXT, created_date TEXT, resolution_date TEXT, lead_time_minutes INTEGER)")
+    con.execute("CREATE TABLE issue_labels (issue_id TEXT, label_name TEXT)")
+    for i, (url, status, created, resolved, lead, labels) in enumerate(issues):
+        con.execute("INSERT INTO issues VALUES (?,?,?,?,?,?,?)", (str(i), url, f"item {i}", status, created, resolved, lead))
+        con.executemany("INSERT INTO issue_labels VALUES (?,?)", [(str(i), label) for label in labels])
     return con
 
 
+# MySQL's time functions, as the queries write them, and their SQLite equivalents.
+_SQLITE = {
+    "TIMESTAMPDIFF(MINUTE, i.created_date, NOW())": "((julianday('now') - julianday(i.created_date)) * 1440)",
+    "NOW() - INTERVAL 4 HOUR": "datetime('now', '-4 hours')",
+    f"NOW() - INTERVAL {DORA['sle']['window_days']} DAY": f"datetime('now', '-{DORA['sle']['window_days']} days')",
+}
+
+
+def _sqlite(sql):
+    for mysql, sqlite in _SQLITE.items():
+        sql = sql.replace(mysql, sqlite)
+    assert "NOW()" not in sql, sql
+    return sql
+
+
 def _run(con, uid):
-    sql = _sql(uid).replace("NOW() - INTERVAL 4 HOUR", "datetime('now', '-4 hours')")
-    return con.execute(sql).fetchone()[0]
+    return con.execute(_sqlite(_sql(uid))).fetchone()[0]
 
 
 def test_reviewer_alert_fires_on_three_failures_in_a_row_only():
@@ -120,3 +143,99 @@ def test_required_red_alert_waits_four_hours_and_clears_when_a_later_run_passes(
     assert _run(branch, uid) <= _threshold(uid)                 # only main counts
     notrequired = _db([("e2e", "FAILURE", "2020-01-01 00:00:00", "2020-01-01 00:10:00", "main")])
     assert _run(notrequired, uid) <= _threshold(uid)
+
+
+# Aging WIP against the service level expectation (issue #582): dora.yml's `sle:`, the alert and the dashboard's panel.
+SLE = DORA["sle"]
+SLE_UID = "pgdt-agent-item-past-sle"
+DASHBOARD_FILE = DIR / "dashboards" / "agent_item_aging.json"
+DASHBOARD = json.loads(DASHBOARD_FILE.read_text(encoding="utf-8"))
+ISSUE = "https://github.com/o/r/issues/"
+
+
+def _ago(hours):
+    return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _history(n, resolved_hours_ago=24):
+    """n agent items resolved within the window, lead times 1 h, 2 h, ... n h: for n = 20, p50 = 11 h and p85 = 18 h."""
+    return [(f"{ISSUE}{i}", "DONE", _ago(resolved_hours_ago + i), _ago(resolved_hours_ago), 60 * i, [SLE["label"]]) for i in range(1, n + 1)]
+
+
+def _open(hours, url=f"{ISSUE}900", labels=None, status="TODO"):
+    return (url, status, _ago(hours), None, None, [SLE["label"]] if labels is None else labels)
+
+
+def _panel_sql():
+    (panel,) = DASHBOARD["panels"]
+    return panel["targets"][0]["rawSql"]
+
+
+def test_sle_parameters_are_the_ones_the_queries_carry():
+    assert SLE == {"label": "agent:work", "window_days": 90, "percentiles": [50, 85], "min_sample": 10}
+    for sql in (_sql(SLE_UID), _panel_sql()):
+        assert f"l.label_name = '{SLE['label']}'" in sql
+        assert f"INTERVAL {SLE['window_days']} DAY" in sql
+        assert f"n >= {SLE['min_sample']}" in sql
+        for p in SLE["percentiles"]:
+            assert f"pr >= {p / 100:.2f}" in sql
+        assert "PERCENT_RANK()" in sql and "status = 'TODO'" in sql and "NOT LIKE '%/pull/%'" in sql
+
+
+def test_sle_alert_is_a_routed_ticket_in_the_delivery_group():
+    rule = RULES[SLE_UID]
+    assert rule["labels"] == {"severity": "ticket", "team": "data-platform", "service": "agent-pipeline"}
+    assert rule["noDataState"] == "OK" and rule["condition"] == "C" and _threshold(SLE_UID) == 0.5
+    assert any(r["uid"] == SLE_UID for g in ALERTS["groups"] if g["name"] == "pgdt-delivery" for r in g["rules"])
+
+
+def test_sle_alert_fires_for_an_open_item_older_than_p85():
+    assert _run(_db(issues=_history(20) + [_open(100)]), SLE_UID) > _threshold(SLE_UID)
+    assert _run(_db(issues=_history(20) + [_open(15)]), SLE_UID) <= _threshold(SLE_UID)  # past p50, not p85
+
+
+def test_sle_alert_stays_quiet_below_min_sample_and_for_other_items():
+    old = 1000
+    assert _run(_db(issues=_history(SLE["min_sample"] - 1) + [_open(old)]), SLE_UID) <= _threshold(SLE_UID)
+    stale = _history(20, resolved_hours_ago=24 * (SLE["window_days"] + 1))  # resolved before the window
+    assert _run(_db(issues=stale + [_open(old)]), SLE_UID) <= _threshold(SLE_UID)
+    history = _history(20)
+    assert _run(_db(issues=history + [_open(old, labels=["bug"])]), SLE_UID) <= _threshold(SLE_UID)
+    assert _run(_db(issues=history + [_open(old, url="https://github.com/o/r/pull/900")]), SLE_UID) <= _threshold(SLE_UID)
+    assert _run(_db(issues=history + [_open(old, status="DONE")]), SLE_UID) <= _threshold(SLE_UID)
+
+
+def _panel_rows(con, sql):
+    cur = con.execute(_sqlite(sql))
+    return [dict(zip([c[0] for c in cur.description], r, strict=True)) for r in cur.fetchall()]
+
+
+def test_panel_reads_the_mysql_source_and_returns_all_three_states():
+    (panel,) = DASHBOARD["panels"]
+    assert panel["type"] == "table" and panel["datasource"]["uid"] == "mysql"
+    con = _db(issues=_history(20) + [_open(100, f"{ISSUE}901"), _open(15, f"{ISSUE}902"), _open(1, f"{ISSUE}903")])
+    rows = _panel_rows(con, _panel_sql())
+    assert [r["issue"] for r in rows] == [f"{ISSUE}901", f"{ISSUE}902", f"{ISSUE}903"]
+    assert [r["state"] for r in rows] == ["past p85", "past p50", "within"]
+    assert {(r["p50_hours"], r["p85_hours"]) for r in rows} == {(11.0, 18.0)}
+    assert 99.9 <= rows[0]["age_hours"] <= 100.1
+    few = _panel_rows(_db(issues=_history(SLE["min_sample"] - 1) + [_open(100)]), _panel_sql())
+    assert [(r["state"], r["p85_hours"]) for r in few] == [("within", None)]  # no SLE below the minimum sample
+    mapped = {
+        k
+        for o in panel["fieldConfig"]["overrides"]
+        if o["matcher"]["options"] == "state"
+        for p in o["properties"]
+        if p["id"] == "mappings"
+        for m in p["value"]
+        for k in m["options"]
+    }
+    assert mapped == {"past p85", "past p50", "within"}
+
+
+def test_dashboard_is_mounted_read_only_where_the_image_provider_reads():
+    volumes = COMPOSE["services"]["grafana"]["volumes"]
+    mount = "./dashboards/agent_item_aging.json:/etc/grafana/dashboards/pgdt/agent_item_aging.json:ro"
+    assert mount in volumes
+    assert (DIR / mount.split(":")[0]).resolve() == DASHBOARD_FILE.resolve()
+    assert all(v.endswith(":ro") for v in volumes if v.startswith("./"))
