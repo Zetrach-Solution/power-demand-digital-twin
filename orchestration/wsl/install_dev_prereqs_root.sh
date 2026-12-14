@@ -352,10 +352,10 @@ apt-get update
 apt-get install -y python3.12-venv postgresql-client openssl ca-certificates curl gnupg
 
 # rclone: its own release, pinned (header). A new pin takes the version and the two lines of https://downloads.rclone.org/v<version>/SHA256SUMS
-RCLONE_VERSION=1.75.2
+RCLONE_VERSION=1.76.1
 case "$(dpkg --print-architecture)" in
-  amd64) rclone_deb=rclone-v$RCLONE_VERSION-linux-amd64.deb; rclone_sum=efbfe852181f7191eb3c9043ed1ab49c9b2d0ba045c61c926a5da111c939ec5c ;;
-  arm64) rclone_deb=rclone-v$RCLONE_VERSION-linux-arm64.deb; rclone_sum=b8ba161d5c837206fad79ff1aabf0a81aa02a5fb164cdbc0ff5db4160aecd278 ;;
+  amd64) rclone_deb=rclone-v$RCLONE_VERSION-linux-amd64.deb; rclone_sum=4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108 ;;
+  arm64) rclone_deb=rclone-v$RCLONE_VERSION-linux-arm64.deb; rclone_sum=9265560cfed1f2aad3f1db645cc807df1d635e7d0db276343f1f5d3dd94b9163 ;;
   *) echo "rclone: no pinned release for $(dpkg --print-architecture)" >&2; exit 1 ;;
 esac
 if [ "$(rclone version 2> /dev/null | head -n 1)" = "rclone v$RCLONE_VERSION" ]; then

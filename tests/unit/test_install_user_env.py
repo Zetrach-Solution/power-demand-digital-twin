@@ -103,7 +103,7 @@ def test_every_pinned_tool_has_its_version_checksum_and_source_in_one_table():
     assert _setting("AGE_URL") == "https://github.com/FiloSottile/age/releases/download/v$AGE_VERSION/age-v$AGE_VERSION-linux-amd64.tar.gz"
     # rclone (the role svc's off-site copy): the .deb the root installer of the WSL host pins, the same version and the same sha256
     m = re.search(r"^RCLONE_SHA256=([0-9a-f]{64})\s+# (.*)$", table, re.M)
-    assert m and "SHA256SUMS" in m.group(2) and "rclone-v1.75.2-linux-amd64.deb" in m.group(2)
+    assert m and "SHA256SUMS" in m.group(2) and "rclone-v1.76.1-linux-amd64.deb" in m.group(2)
     assert _setting("RCLONE_URL") == "https://downloads.rclone.org/v$RCLONE_VERSION/rclone-v$RCLONE_VERSION-linux-amd64.deb"
     root = (REPO / "orchestration" / "wsl" / "install_dev_prereqs_root.sh").read_text(encoding="utf-8")
     assert f"\nRCLONE_VERSION={_setting('RCLONE_VERSION')}\n" in root
@@ -1050,7 +1050,7 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
     assert r.returncode == 1, r.stdout + r.stderr
     assert "was called" not in r.stderr and _tree(home) == before    # no download, no unpacking, nothing written
     out = r.stdout
-    assert "+ download https://downloads.rclone.org/v1.75.2/rclone-v1.75.2-linux-amd64.deb, then check its sha256" in out
+    assert "+ download https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-linux-amd64.deb, then check its sha256" in out
     assert re.search(r"^\+ install -D -m 755 \S+/rclone/usr/bin/rclone \S+/home/\.local/bin/rclone$", out, re.M)
     assert ("+ download https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz, then check its sha256" in out)
     assert re.search(r"^\+ install -D -m 755 \S+/7z/7zz \S+/home/\.local/bin/7zz$", out, re.M)
@@ -1127,7 +1127,7 @@ def _backup_tools(home, payloads, seven_pin, rclone_pin, restic_pin="", restic_v
               f'*restic.bz2) cp "{payloads["restic"].as_posix()}" "$2" ;; '
               f'*) cp "{payloads["rclone"].as_posix()}" "$2" ;; esac; echo "$2" >> "$HOME/fetched"; }}\n'
               'tar() { mkdir -p "$4"; printf \'#!/bin/sh\\necho "7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov"\\n\' > "$4/7zz"; }\n'
-              'dpkg-deb() { mkdir -p "$3/usr/bin"; printf \'#!/bin/sh\\necho "rclone v1.75.2"\\n\' > "$3/usr/bin/rclone"; }\n'
+              'dpkg-deb() { mkdir -p "$3/usr/bin"; printf \'#!/bin/sh\\necho "rclone v1.76.1"\\n\' > "$3/usr/bin/rclone"; }\n'
               f'bzip2() {{ printf \'#!/bin/sh\\necho "restic {restic_version} compiled with go1.23.3 on linux/amd64"\\n\'; }}\n'
               'backup_tools\nprintf "failed: %s\\n" "${failed[@]}"\n')
     return subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=dict(os.environ, HOME=home.as_posix()), timeout=60)
@@ -1154,7 +1154,7 @@ def test_7zz_and_rclone_are_put_in_place_only_with_their_pinned_checksums_and_th
     fetched = [pathlib.PurePosixPath(f).name for f in (home / "fetched").read_text(encoding="utf-8").splitlines()]
     assert fetched == ["7z.tar.xz", "7z.tar.xz", "rclone.deb", "rclone.deb", "restic.bz2"]
     r = _backup_tools(home, payloads, pins["7z"], pins["rclone"], pins["restic"])
-    assert r.returncode == 0 and "ok: 7zz 26.06" in r.stdout and "ok: rclone 1.75.2" in r.stdout and "+ download" not in r.stdout
+    assert r.returncode == 0 and "ok: 7zz 26.06" in r.stdout and "ok: rclone 1.76.1" in r.stdout and "+ download" not in r.stdout
     assert f"ok: restic {RESTIC_TEST_VERSION}" in r.stdout
     assert len((home / "fetched").read_text(encoding="utf-8").splitlines()) == 5                 # in place: nothing fetched again
 
@@ -1315,7 +1315,7 @@ def test_check_of_the_role_prd_plans_its_units_and_the_backup_tools_and_enables_
     out = r.stdout
     assert r.returncode == 1 and "was called" not in r.stderr and _tree(home) == before, out + r.stderr
     assert "summary (check, role prd):" in out
-    assert "/7z2606-linux-x64.tar.xz, then check its sha256" in out and "/rclone-v1.75.2-linux-amd64.deb, then check its sha256" in out   # backup_tools
+    assert "/7z2606-linux-x64.tar.xz, then check its sha256" in out and "/rclone-v1.76.1-linux-amd64.deb, then check its sha256" in out   # backup_tools
     assert "devcontainers/cli" not in out and "modprobe" not in out                                  # the role user's alone
     assert "prometheus" not in out and "otelcol" not in out                                          # the role svc's alone
     for unit in PRD_UNITS:
