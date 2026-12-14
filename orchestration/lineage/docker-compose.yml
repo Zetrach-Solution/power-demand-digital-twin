@@ -6,14 +6,14 @@
 # the gateway or the demo. Marquez has no login, so every published port is bound to 127.0.0.1 (tests/unit/test_lineage_compose.py
 # checks that). The Marquez database has no published port at all.
 #
-# Images are pinned by digest: what runs is what the project lead approved on 2026-11-06 (marquez and marquez-web 0.51.1;
+# Images are pinned by tag and digest (the digest decides; the tag lets Dependabot propose a raise): what runs is what the project lead approved on 2026-11-06 (marquez and marquez-web 0.51.1;
 # postgres 16 is the image already on this host). The database password is not in this file: the RUNBOOK block writes it, once,
 # to PGDT_state/control_plane/lineage/.env, outside the repository, and passes that file with --env-file.
 name: pgdt_lineage
 
 services:
   db:
-    image: postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94      # postgres:16
+    image: postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
     restart: unless-stopped
     environment:
       POSTGRES_USER: marquez
@@ -28,7 +28,7 @@ services:
       retries: 20
 
   api:
-    image: marquezproject/marquez@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50      # 0.51.1
+    image: marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
     restart: unless-stopped
     depends_on:
       db:
@@ -46,7 +46,7 @@ services:
       - "127.0.0.1:15001:5001"
 
   web:
-    image: marquezproject/marquez-web@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b      # 0.51.1
+    image: marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
     restart: unless-stopped
     depends_on:
       - api

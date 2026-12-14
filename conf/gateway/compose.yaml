@@ -73,7 +73,7 @@ services:
 
   keycloak-db:
     # Keycloak's accounts live here and nowhere else, in every environment (the embedded file store is for development). Reachable from Keycloak only.
-    image: postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94   # 16
+    image: postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
@@ -89,7 +89,7 @@ services:
     expose: ["5432"]
 
   keycloak:
-    image: quay.io/keycloak/keycloak@sha256:0aae0de7fca85525f727d3354df17896092de8bb26ae4c12d89c77e5df8cbce4   # 26.6
+    image: quay.io/keycloak/keycloak:26.6@sha256:0aae0de7fca85525f727d3354df17896092de8bb26ae4c12d89c77e5df8cbce4
     command: ["start", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?set KEYCLOAK_ADMIN in the env file}

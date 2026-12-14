@@ -29,6 +29,7 @@ env_check = _load("env_check", ROOT / "conf" / "gateway" / "env_check.py")
 A = "a" * 40
 B = "b" * 40
 C = "c" * 40
+TAG_AND_DIGEST = re.compile(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}")      # a third-party reference as Dependabot reads and raises it (#799)
 BLOB1 = "1" * 40
 BLOB2 = "2" * 40
 
@@ -589,7 +590,8 @@ def test_the_base_images_are_read_from_the_from_lines_and_each_must_be_pinned_by
     with pytest.raises(idg.RecordError, match="not pinned by digest"):
         idg.base_images("ARG LATER=python@sha256:" + "7" * 64 + "\nFROM ${UNSET}\n")
     for name, (dockerfile, _, _) in FakeBundle.OWN_IMAGES.items():                                                # the committed Dockerfiles hold today
-        assert idg.base_images((ROOT / dockerfile).read_text(encoding="utf-8"), dockerfile), name
+        refs = idg.base_images((ROOT / dockerfile).read_text(encoding="utf-8"), dockerfile)
+        assert refs and all(TAG_AND_DIGEST.fullmatch(r) for r in refs), (name, refs)                             # each with the tag Dependabot reads (#799)
 
 
 def test_the_agent_sandbox_dockerfile_is_pinned_like_the_released_ones_and_runs_the_apis_python():
@@ -597,9 +599,12 @@ def test_the_agent_sandbox_dockerfile_is_pinned_like_the_released_ones_and_runs_
     text = (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8")
     sandbox = idg.base_images(text, ".devcontainer/Dockerfile")
     api = idg.base_images((ROOT / "conf" / "deploy" / "api.Dockerfile").read_text(encoding="utf-8"), "conf/deploy/api.Dockerfile")
-    assert len(sandbox) == 3 and set(api) <= set(sandbox), sandbox                                               # python, node, uv; python is the API's digest
+    assert all(TAG_AND_DIGEST.fullmatch(r) for r in api), api                                                    # name:tag@sha256:<digest> (#799)
+    digest = {r.split("@", 1)[1] for r in api}
+    assert len(sandbox) == 3 and digest <= {r.split("@", 1)[1] for r in sandbox}, sandbox                     # python, node, uv; python is the API's digest
     pins = [ln for ln in text.splitlines() if "@sha256:" in ln and not ln.lstrip().startswith("#")]
-    assert len(pins) == 3 and all(re.search(r"#\s*\S+:\S+", ln) for ln in pins), pins                         # each pin names its tag line beside it
+    # each pin carries its tag: in the reference itself, or (the ARG form .devcontainer/ still has until the Lead moves it) in a comment beside it
+    assert len(pins) == 3 and all(re.search(r"\S+:[\w.-]+@sha256:|#\s*\S+:\S+", ln) for ln in pins), pins
 
 
 def test_findings_count_each_vulnerability_once_per_package_by_severity_and_by_fix():

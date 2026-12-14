@@ -125,7 +125,10 @@ def test_the_checks_catalogue_starts_from_the_images_files_alone(tmp_path):
 
 
 def test_the_dockerfile_pins_the_base_by_digest_installs_with_hashes_and_holds_no_host_path():
-    assert len(re.findall(r"^FROM mirror\.gcr\.io/library/python@sha256:[0-9a-f]{64}", DOCKERFILE, re.M)) == 2
+    refs = re.findall(r"^FROM (\S+) AS \w+$", DOCKERFILE, re.M)
+    assert len(refs) == 2 and len(set(refs)) == 1, refs                                      # both stages name the same reference
+    assert all(re.fullmatch(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}", r) for r in refs), refs       # name:tag@sha256:<digest>, the form Dependabot raises (#799)
+    assert refs[0].startswith("mirror.gcr.io/library/python:3.12-slim@sha256:"), refs
     assert "--require-hashes" in DOCKERFILE and "--no-index" in DOCKERFILE and "api_closure.py --out" in DOCKERFILE
     code = "\n".join(line for line in DOCKERFILE.splitlines() if not line.lstrip().startswith("#"))
     bs = chr(92)

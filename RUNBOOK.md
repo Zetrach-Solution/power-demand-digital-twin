@@ -2325,7 +2325,7 @@ for the server's name, production is not deployed.
 `conf/gateway/compose.yaml`, which the units take (`--pull never` makes a missing one an error), and the database volume is made once:
 
 ```bash
-cd ~/pgdt/repo && sed -n 's/^ *image: \(postgres@sha256:[0-9a-f]*\|quay.io\/keycloak\/keycloak@sha256:[0-9a-f]*\).*/\1/p' conf/gateway/compose.yaml | xargs -n 1 docker pull
+cd ~/pgdt/repo && sed -n 's/^ *image: \(postgres:[^@ ]*@sha256:[0-9a-f]*\|quay.io\/keycloak\/keycloak:[^@ ]*@sha256:[0-9a-f]*\).*/\1/p' conf/gateway/compose.yaml | xargs -n 1 docker pull
 docker volume create pgdt-prd-keycloak-pg
 systemctl --user enable --now pgdt-prd-kcdb.service
 ```

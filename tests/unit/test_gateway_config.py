@@ -204,8 +204,16 @@ def test_the_committed_files_pass_their_own_checks():
 def test_the_images_are_the_official_ones():
     images = [s["image"] for s in load_compose()["services"].values()]
     # decision 0033 item 7: no image but ours (tagged with the release) and the two official ones, Keycloak and the `postgres` image for Keycloak's own database, both pinned by digest.
-    kinds = [own_image(i) or re.sub(r":\$\{.*$", "", i.split("@")[0]) for i in images]
+    kinds = [own_image(i) or i.split("@")[0].rsplit(":", 1)[0] for i in images]
     assert kinds == ["pgdt-pubdb", "pgdt-pubdb", "pgdt-api", "postgres", "quay.io/keycloak/keycloak", "pgdt-web"], images
+
+
+def test_every_third_party_image_is_written_with_tag_and_digest_in_every_compose_file():
+    """#799: name:tag@sha256:<digest>. The digest decides what runs; the tag is what Dependabot reads to propose a raise, so a pin without it is never raised."""
+    for f in ("compose.yaml", "compose.lan.yaml"):
+        c = yaml.safe_load((GW / f).read_text(encoding="utf-8"))
+        theirs = [s["image"] for s in c["services"].values() if not own_image(s["image"])]
+        assert theirs and all(re.fullmatch(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}", i) for i in theirs), (f, theirs)
 
 
 def test_our_images_take_a_pin_by_digest_or_the_release_tag_in_every_compose_file():
