@@ -93,38 +93,25 @@ FLYWAY_NOTE = "in Flyway's history, whose checksums `flyway validate` checks, no
 
 def test_a_pre_handover_archive_has_no_flyway_versions_and_a_file_above_the_baseline_is_applied_next(tmp_path):
     files = {"pub_011": b"a", "pub_012": b"b"}
-    failures, notes = d.compare_migrations({"pub_011": sha(b"a")}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files), set())
+    failures, notes = d.compare_migrations({"pub_011": sha(b"a")}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files))
     assert failures == [] and notes == ["pub_012: in this repository, not in the archive: a recovery applies it next"]
 
 
-def test_a_post_handover_archive_holds_pub_012_in_flyways_history_by_presence_without_a_sha256(tmp_path):
-    # the ledger's sha256 rows stop at the baseline (Flyway's rows have none); pub_012 is in Flyway's history, so it is no pending migration
+def test_a_post_handover_archive_holds_pub_012_by_presence_without_a_sha256(tmp_path):
+    # the ledger records Flyway's versions with sha256 "" (apply_pub.applied); pub_012 is in the archive, so it is no pending migration
     files = {"pub_011": b"a", "pub_012": b"b"}
-    failures, notes = d.compare_migrations({"pub_011": sha(b"a")}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files), {"pub_012"})
+    failures, notes = d.compare_migrations({"pub_011": sha(b"a"), "pub_012": ""}, [f"pub_011|{sha(b'a')}", "pub_012|"], repo_of(tmp_path, files))
     assert failures == [] and notes == [f"pub_012: {FLYWAY_NOTE}"]
 
 
 def test_a_migration_missing_from_the_archive_or_from_this_checkout_is_a_note_after_the_handover(tmp_path):
     files = {"pub_011": b"a", "pub_012": b"b", "pub_013": b"c"}
-    failures, notes = d.compare_migrations({"pub_011": sha(b"a")}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files), {"pub_012", "pub_014"})
+    done = {"pub_011": sha(b"a"), "pub_012": "", "pub_014": ""}
+    failures, notes = d.compare_migrations(done, [f"{v}|{h}" for v, h in done.items()], repo_of(tmp_path, files))
     assert failures == [] and notes == ["pub_013: in this repository, not in the archive: a recovery applies it next",
                                         "pub_014: recorded in the archive, with no file in this checkout", f"pub_012, pub_014: {FLYWAY_NOTE}"]
-    failures, _ = d.compare_migrations({}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files), {"pub_012"})   # the ledger lacks a row the manifest lists
-    assert failures and "lacks ['pub_011|" in failures[0]
-
-
-@pytest.mark.parametrize("history, expected", [([], set()), ([("BASELINE", 11), ("SQL", 12), ("SQL", 13)], {"pub_012", "pub_013"})])
-def test_flyways_versions_are_read_from_its_history_and_none_before_the_handover(monkeypatch, history, expected):
-    sent = []
-
-    def copy_sql(target, sql):
-        sent.append(sql)
-        if sql == d.HAS_HISTORY_SQL:
-            return f"history|{'true' if history else 'false'}\n"
-        return "".join(f"{k}|{v:03d}\n" for k, v in history)
-    monkeypatch.setattr(d, "copy_sql", copy_sql)
-    assert d.flyway_applied() == expected
-    assert sent == ([d.HAS_HISTORY_SQL, d.HISTORY_SQL] if history else [d.HAS_HISTORY_SQL])     # a copy without the table is never asked for it
+    failures, _ = d.compare_migrations(done, [f"pub_011|{sha(b'a')}", "pub_012|"], repo_of(tmp_path, files))   # the manifest lacks a Flyway version
+    assert failures and "records ['pub_014|']" in failures[0]
 
 
 def test_restore_check_judges_the_newest_run_with_key_numbers_when_none_is_named(monkeypatch):
@@ -190,21 +177,16 @@ class Docker(Daemon):
     """subprocess.run for the drill: Docker, the drill's psql sessions and the running database's read-only ones, all faked. It records every command; the
     drill runs no child process."""
 
-    def __init__(self, archived, live=None, containers=None, history=()):
+    def __init__(self, archived, live=None, containers=None):
         super().__init__(containers)
         self.drill = dict(archived)
         self.live = dict(archived if live is None else live)
-        self.history = list(history)                  # Flyway's history in the copy, [(type, version)]: empty for an archive taken before the handover
 
     def psql(self, cmd, data):
         container = container_of(cmd)
         sql = cmd[cmd.index("-c") + 1] if "-c" in cmd else (data or b"").decode("utf-8")
         if container != d.DRILL:
             assert container == LIVE and apply_pub.READ_ONLY_OPTIONS in cmd, cmd
-        if sql == d.HAS_HISTORY_SQL:
-            return ok(f"history|{'true' if self.history else 'false'}\n".encode())
-        if sql == d.HISTORY_SQL:
-            return ok("".join(f"{k}|{v:03d}\n" for k, v in self.history).encode())
         if "to_regclass('metadata.schema_migrations')" in sql:
             return ok(b"t\n")
         if "FROM metadata.schema_migrations" in sql:
@@ -1291,17 +1273,18 @@ def test_a_pub_rehearsal_that_goes_wrong_fails_naming_its_step(monkeypatch, tmp_
 
 
 @pytest.mark.parametrize("handed_over", [False, True])
-def test_step_4_reads_the_versions_above_the_baseline_from_flyways_history_of_a_post_handover_archive(monkeypatch, tmp_path, capsys, handed_over):
-    # #876: Flyway's rows carry no sha256, so the sha256 ledger alone made every file above the baseline look pending on a post-handover archive
+def test_step_4_counts_the_versions_flyway_applied_by_presence_on_a_post_handover_archive(monkeypatch, tmp_path, capsys, handed_over):
+    # #876: Flyway's rows carry no sha256, so `version || '|' || sha256` made every file above the baseline look pending on a post-handover archive
+    above = [f"pub_{v:03d}" for v in NEW_PUB]
     ledger = {apply_pub.version_of(f): apply_pub.sha256(f) for f in apply_pub.files() if int(apply_pub.version_of(f)[4:]) <= PUB_BASE}
-    docker = Docker(ledger, history=[("BASELINE", PUB_BASE), *(("SQL", v) for v in NEW_PUB)] if handed_over else [])
+    ledger |= dict.fromkeys(above, "") if handed_over else {}                        # the view's Flyway rows, sha256 null, read as ""
+    docker = Docker(ledger)
     assert drill(monkeypatch, tmp_path, docker, listed=ledger) == 0
     out = capsys.readouterr().out
-    above = [f"pub_{v:03d}" for v in NEW_PUB]
     expected = [f"   note: {', '.join(above)}: {FLYWAY_NOTE}"] if handed_over else \
         [f"   note: {v}: in this repository, not in the archive: a recovery applies it next" for v in above]
     assert [line for line in out.splitlines() if line.startswith("   note: pub_")] == expected
-    assert f"read {len(ledger)} recorded migrations and {len(above) if handed_over else 0} in Flyway's history" in out
+    assert f"read {len(ledger)} recorded migrations, {len(above) if handed_over else 0} of them Flyway's" in out
     assert "FAIL" not in out and out.splitlines()[-1].startswith("restore drill clean")
 
 
@@ -1561,3 +1544,13 @@ def test_the_policies_are_judged_against_the_running_warehouse_not_a_count_of_th
     failures, _ = d.judge_warehouse(dict(same, policy_names="estimation_run.p_a,substation_master.p_c"), live, 0.0, 2000.0, {}, {})
     assert failures == ["the row-security policies on substation_master and estimation_run are not the running warehouse's, by name"]
     assert not hasattr(d, "WH_POLICIES")
+
+def test_a_manifest_written_before_flyways_versions_were_listed_still_passes_with_a_note():
+    # Review of #922: an archive taken after the handover but before this fix lists only the sha256 lines; it must not fail the drill.
+    done = {"pub_011": "a" * 64, "pub_012": ""}
+    repo = {"pub_011": lambda h: "disk", "pub_012": lambda h: "disk"}
+    failures, notes = d.compare_migrations(done, ["pub_011|" + "a" * 64], repo)
+    assert failures == []
+    assert any("pub_012" in n and "predates" in n for n in notes)
+    failures, _ = d.compare_migrations(done, ["pub_011|" + "a" * 64, "pub_013|"], repo)
+    assert failures and "pub_012|" in failures[0]   # a new-style manifest is still compared in full

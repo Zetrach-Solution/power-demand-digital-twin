@@ -251,11 +251,15 @@ def test_the_library_applies_lists_and_validates_nothing_flyway_does():
     assert "__main__" not in pathlib.Path(apply_pub.__file__).read_text(encoding="utf-8")
 
 
-def test_the_ledger_reader_returns_the_rows_with_a_sha256_and_not_flyways(monkeypatch):
-    # Flyway's rows have sha256 null in the view (migrate_pub_012), so their concatenation is null and psql prints an empty line
-    answers = iter(["t\n", "pub_001|aa\n\npub_011|bb\n"])
-    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: next(answers))
-    assert apply_pub.applied("pgdt_pub") == {"pub_001": "aa", "pub_011": "bb"}
+def test_the_ledger_reader_returns_every_recorded_version_flyways_with_an_empty_sha256(monkeypatch):
+    # #876: Flyway's rows have sha256 null in the view (migrate_pub_012); the reader coalesces it, so they are not dropped as a null concatenation
+    seen = []
+    answers = iter(["t\n", "pub_001|aa\npub_011|bb\npub_012|\n"])
+    monkeypatch.setattr(apply_pub, "psql", lambda name, sql, **k: seen.append((sql, k)) or next(answers))
+    assert apply_pub.applied("pgdt_pub", read_only=True) == {"pub_001": "aa", "pub_011": "bb", "pub_012": ""}
+    assert "coalesce(sha256, '')" in seen[1][0] and all(k == {"read_only": True} for _, k in seen)
+    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: "f\n")                       # a database without the ledger records nothing
+    assert apply_pub.applied("pgdt_pub") == {}
 
 
 def test_psql_runs_stdin_in_one_transaction_only_when_asked(monkeypatch):
