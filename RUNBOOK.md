@@ -597,14 +597,17 @@ decodes a key it reads that way by the console's code page.
    pgdt_pub_<stamp>.dump`. Check the dump's sha256 against `manifest.json` first.
 4. Set the role passwords (`ALTER ROLE ... PASSWORD ...`, over stdin, never in a file of the
    repository): `pub_api_ro`, `pub_api_internal`, `pub_log_w`, `pub_log_r`.
-5. Compare the migrations the restored database records with the manifest and with this repository
-   (`DT_PUB_CONTAINER=<the restored container> python db/pub/apply_pub.py --verify`). Migration
-   `migrate_pub_003` is not re-applied to a restored copy: later migrations moved tables it names, so it
-   fails there. A migration newer than the archive is applied next by Flyway (`db/flyway/migrate.py --target pub migrate`,
-   "Migrations through Flyway").
+5. Check the migrations the restored database records, in two parts. **Above Flyway's baseline** (pub_012 on), on a copy
+   taken after pgdt_pub's handover: `db/flyway/migrate.py --target pub info`, then `validate` ("Migrations through Flyway"),
+   with `PGDT_PUB_MIGRATOR_DSN_FILE` naming a DSN for the restored copy and `pgdt_migrator` given a password as in step 4;
+   by hand, `validate` also reports a file newer than the archive as pending, which `migrate` applies next. **At or below the
+   baseline (pub_001 to pub_011) Flyway checks nothing**: those files are not handed to it, and their sha256 is in the ledger
+   alone. Only the drill compares it with `manifest.json` and this repository:
+   `DT_PUB_CONTAINER=<the restored container> python db/pub/restore_drill.py --archive <the same archive>` (its step 4).
    A recorded hash counts as equal when it is the file's sha256 with LF or with CRLF line ends (a database
-   built from a Windows checkout records the CRLF one); the drill and `--verify` share that rule
-   (`apply_pub.recorded_form`), and the drill notes the form. Any other hash is a failure.
+   built from a Windows checkout records the CRLF one; `apply_pub.recorded_form`), and the drill notes the form. Any
+   other hash is a failure. Migration `migrate_pub_003` is not re-applied to a restored copy: later migrations moved
+   tables it names, so it fails there.
 `db/pub/restore_check.py` does steps 1 to 5 from a live container into a throwaway (it compares the
 migrations and the table privileges with the source) and proves the key numbers; run it after a restore to
 the real container's data.
@@ -3681,7 +3684,8 @@ A migration above the baseline has no psql meta-command, no superuser statement,
 `CREATE INDEX CONCURRENTLY` has a Flyway script configuration file beside it (`<file>.sql.conf`); `tests/unit/test_flyway_config.py`
 checks all of it. Flyway is the only route that applies a migration. 013 and 014 (the incident of 2026-07-28 and its reversal) are
 below the warehouse's baseline, so Flyway is never handed them; contract C26 holds that. `db/pub/apply_pub.py` is the pgdt_pub library
-the loaders share, with a read-only `--status` and `--verify`; it applies nothing. `db/rehearsal/migration_rehearsal.sh VERSION`
+the loaders share; it applies, lists and validates no migration. Flyway does not checksum pgdt_pub's files at or below its baseline
+(pub_001 to pub_011): the restore drill compares their recorded sha256 with this repository ("The publication database backup", step 5). `db/rehearsal/migration_rehearsal.sh VERSION`
 rehearses a file above the baseline on a throwaway copy of the touched tables; the release's own sequence is rehearsed below.
 
 **Admit `pgdt_migrator` and `pgdt_engine` in `pg_hba.conf` (#552, #807).** `record_hba.sh` wrote `pgdt-db`'s `pg_hba.conf` at the

@@ -48,7 +48,7 @@ def check(ro, internal, env=os.environ):
     if not sealed:
         latest = one(ro, "SELECT run_id FROM metadata.build_info ORDER BY built_at DESC, run_id DESC LIMIT 1")
         out.append(("MISSING", "a sealed run", f"the API serves nothing; the newest run is {latest[0][0]!r}, unsealed. Seal it with db/pub/seal_run.py after the Validator's acceptance and the Lead's GO"
-                    if latest else "no run at all in metadata.build_info: load fill 1 first (db/pub/apply_pub.py and the loaders)"))
+                    if latest else "no run at all in metadata.build_info: load fill 1 first (the loaders under db/pub/)"))
         run = latest[0][0] if latest else None
     else:
         run = sealed[0][0]
