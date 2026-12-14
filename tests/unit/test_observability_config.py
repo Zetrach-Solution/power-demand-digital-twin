@@ -2,7 +2,8 @@
 svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc. Read as files: no listener beyond the loopback
 or a Unix socket, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
-memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, only that it names every rule.
+memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
+config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, and are skipped elsewhere.
 """
 import configparser
 import json
@@ -330,3 +331,17 @@ def test_the_collector_shell_reads_the_password_into_its_environment_and_refuses
     assert "not-in-argv" not in (home / "argv").read_text(encoding="utf-8")
     seen = (home / "env").read_text(encoding="utf-8").splitlines()
     assert "PGDT_PROMETHEUS_PASSWORD=not-in-argv" in seen and f"XDG_RUNTIME_DIR={run.as_posix()}" in seen
+
+
+PROMTOOL = shutil.which("promtool")
+
+
+@pytest.mark.skipif(PROMTOOL is None, reason="promtool is not on PATH")
+@pytest.mark.parametrize("args", [
+    ["check", "config", "--syntax-only", "prometheus.yml"],
+    ["check", "rules", "rules.yaml"],
+    ["test", "rules", "rules.test.yaml"],                                                          # the alerts' firing cases and near misses
+])
+def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_pass(args):
+    r = subprocess.run([PROMTOOL, *args], capture_output=True, text=True, cwd=OBS, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr

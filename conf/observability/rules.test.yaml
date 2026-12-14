@@ -1,5 +1,5 @@
-# Prometheus's own unit tests of rules.yaml (#482): `promtool test rules conf/observability/rules.test.yaml`, the pre-commit hook `promtool`
-# (.pre-commit-config.yaml, manual stage) that the required gate runs when conf/observability/ changes. Every alert has one firing case, with
+# Prometheus's own unit tests of rules.yaml (#482): `promtool test rules conf/observability/rules.test.yaml`, which
+# tests/unit/test_observability_config.py runs where promtool is on PATH. Every alert has one firing case, with
 # its full labels and annotation, and one near miss; every recording rule has one expression test showing that /healthz and /v1/export/*
 # are left out. tests/unit/test_observability_config.py fails when an alert or a recorded series of rules.yaml is not named here.
 #
