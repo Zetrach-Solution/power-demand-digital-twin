@@ -47,7 +47,8 @@ reh_name_ok() {
   local n="$1"
   [[ "$n" =~ ^pgdt_[a-z0-9_]+$ ]] || reh_die "'$n' is not a throwaway name (pgdt_ then lowercase letters, digits, underscores)"
   local x
-  for x in $REH_NEVER "$(pgdt_setting PGDT_DB_CONTAINER_NAME)"; do
+  # The environment's name and the host env file's (the one reh_live_name reads) are both refused, even where they disagree.
+  for x in $REH_NEVER "$(pgdt_setting PGDT_DB_CONTAINER_NAME)" "$(PGDT_DB_CONTAINER_NAME='' pgdt_setting PGDT_DB_CONTAINER_NAME)"; do
     if [ -n "$x" ] && [ "$n" = "$x" ]; then reh_die "'$n' is a live database container"; fi
   done
   return 0
