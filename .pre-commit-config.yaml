@@ -606,7 +606,6 @@ repos:
             conf/gateway/release_up\.sh$|
             db/dev_database\.py$|
             db/pub/apply_pub\.py$|
-            db/pub/archive_pub\.py$|
             db/pub/hash_fill1\.py$|
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
