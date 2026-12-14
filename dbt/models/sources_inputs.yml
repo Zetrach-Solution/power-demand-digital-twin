@@ -394,6 +394,6 @@ sources:
           - name: table_name
             description: "The name of the classified relation."
           - name: sensitivity
-            description: "Who may see it: public or lab (migrate_017)."
+            description: "Who may see it: public, or the value that keeps it internal (migrate_017)."
           - name: usage
             description: "What it may be used for (decision 0020, migrate_028): estimation_input, evaluation_only, source, reference or retired; null when unset."
