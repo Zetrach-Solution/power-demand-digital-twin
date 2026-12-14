@@ -1537,12 +1537,12 @@ DECISION_LAYER_TESTS = {
 }
 
 
-def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner_and_c4_stays_there():
+def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner():
     """A check of a dataset is a dbt test (decision 0049). Each moved contract is one test file that names where it came from, and its section is gone from the
-    runner. C4 stays: it counts the stations of canonical.demand's valid_tier, which says which stations have a station-level answer key, and dbt_runner never reads it."""
+    runner. C4 left last (#926): it counts the stations of canonical.demand's valid_tier, which dbt reads only through the view canonical.v_demand_tier (migrate_083)."""
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     heads = set(re.findall(r"^# (C\d+)[  ]", runner, re.M))
-    assert not heads & {"C3", "C5", "C6", "C7", "C9", "C11"} and "C4" in heads
+    assert not heads & {"C3", "C4", "C5", "C6", "C7", "C9", "C11"} and "C4 " not in runner
     for name, origin in DECISION_LAYER_TESTS.items():
         text = _text(f"tests/{name}")
         assert (f"formerly contract {origin}" in text or f"formerly contracts {origin}" in text) if origin.startswith("C") else origin in text, name
@@ -1551,8 +1551,11 @@ def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner_and_c4_stays_
                      for t in s["tables"] if t["name"] == "v_estimation_run_published")
     (c5,) = (t["dbt_utils.expression_is_true"] for t in published["data_tests"])           # C5 is a generic test on its source
     assert "formerly contract C5" in c5["description"] and c5["config"] == {"where": "is_published"}
-    every = "".join(f.read_text(encoding="utf-8") for f in list(DBT.rglob("*.sql")) + list((DBT / "models").glob("*.yml")) if ".venv" not in f.parts and "target" not in f.parts)
-    assert "valid_tier" not in every                                                         # nothing in the project reads the tier
+    sql = {f: f.read_text(encoding="utf-8") for f in DBT.rglob("*.sql") if not {".venv", "target", "dbt_packages"} & set(f.parts)}
+    reading = sorted(f.name for f, text in sql.items() if "valid_tier" in text)
+    assert reading == ["c04_t1_stations_are_no_more_than_the_station_features.sql", "c14_register_holds_the_estimate_holds_the_decision_layer.sql"]   # the two contract tests alone read the tier
+    for f, text in sql.items():
+        assert "canonical.demand" not in re.sub(r"--[^\n]*", "", text), f.name                # and only through the views of 065 and 083
 
 
 def test_the_drift_test_names_the_champion_runs_by_the_runs_configuration():

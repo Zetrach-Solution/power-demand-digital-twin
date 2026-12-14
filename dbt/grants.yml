@@ -72,7 +72,7 @@ select_by_migration:
     - public_data.input_coverage                  # the coverage of the flow input under its readers' name: since migrate_058 a view over the model input_coverage, declared for C43; read only
   "065":
     - canonical.hosting_capacity                  # the headroom screen per station: what the test of its coverage (formerly contract C9) counts; read only
-    - canonical.v_demand_values                   # the view below over canonical.demand, without valid_tier and confidence: the tests of its generation and of its drift from the estimate
+    - canonical.v_demand_values                   # the view below over canonical.demand, without valid_tier and confidence (the tier rides 083): the tests of its generation and of its drift from the estimate
     - canonical.v_estimation_run_published        # the view below over lab_data.estimation_run, two columns: the test of the published flag (formerly contract C5)
   "073":
     - grid.feature_dwelling_500m                  # the grid feature tables of migrate_032: what the tests of contract C36 read; read only
@@ -81,6 +81,8 @@ select_by_migration:
     - grid.feature_climate_500m
     - grid.feature_report                         # the loader's report: its one 'loaded' row is C36's readiness
     - public_data.climate_mesh_1km                # the 1 km climate normals the 500 m climate table copies
+  "083":
+    - canonical.v_demand_tier                     # the view below over canonical.demand, node_id and valid_tier: the tests of contract C4 and of C14's tier part (#926)
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
@@ -97,13 +99,18 @@ views_by_migration:
       from: staging.fit_city_xwalk
       columns: [fit_name, pref_name, city_name, rule]
   "065":                      # two tables reached only through these views, every row and no filter, with the columns the dbt tests read. dbt_runner gets neither table itself:
-                              # canonical.demand's valid_tier and confidence say which stations have a station-level answer key, and the run register holds figures the validation side writes
+                              # canonical.demand's valid_tier and confidence said which stations have a station-level answer key (the tier: view "083"), and the run register holds figures the validation side writes
     canonical.v_demand_values:
       from: canonical.demand
       columns: [node_id, run_id, ts, demand_mw]
     canonical.v_estimation_run_published:
       from: lab_data.estimation_run
       columns: [run_id, is_published]
+  "083":                      # the decision layer's tier, every row and no filter. Since #727 the validation firewall is a research rule, not a PGDT gate, and a test that
+                              # checks the tier reads truth to analyse (CLAUDE.md, discipline 1). dbt_runner still gets nothing on canonical.demand itself
+    canonical.v_demand_tier:
+      from: canonical.demand
+      columns: [node_id, valid_tier]
 
 # The schemas it owns and may create in, one per target of profiles.yml. Nothing else is writable. Migration 030 reads `owns_schema`
 # (the dev target's, dbt_dev); the prod target's schema rides migration 061, which creates it the same way (owned by the role, nothing for PUBLIC).

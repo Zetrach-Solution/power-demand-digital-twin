@@ -45,11 +45,12 @@ def _values(view):
 
 
 def _declared_select():
-    return list(GRANTS["select"]) + [rel for rels in (GRANTS.get("select_by_migration") or {}).values() for rel in rels]
+    """What grants.yml declares up to 079: the file is history, and a later migration (083) asserts its own grant."""
+    return list(GRANTS["select"]) + [rel for m, rels in (GRANTS.get("select_by_migration") or {}).items() if m <= "079" for rel in rels]
 
 
 def _declared_usage():
-    return list(GRANTS["usage"]) + [s for names in (GRANTS.get("usage_by_migration") or {}).values() for s in names]
+    return list(GRANTS["usage"]) + [s for m, names in (GRANTS.get("usage_by_migration") or {}).items() if m <= "079" for s in names]
 
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
@@ -153,7 +154,7 @@ def test_the_header_names_every_migration_that_granted_to_dbt_runner():
     header = _header()
     for number in granted:
         assert re.search(rf"(?<!\d){number}(?!\d)", header), number
-    later = set(GRANTS.get("select_by_migration") or {}) | set(GRANTS.get("usage_by_migration") or {})
+    later = {m for m in set(GRANTS.get("select_by_migration") or {}) | set(GRANTS.get("usage_by_migration") or {}) if m <= "079"}
     for number in later:                                                     # and every migration grants.yml keys a grant by
         assert re.search(rf"(?<!\d){number}(?!\d)", header), number
 
