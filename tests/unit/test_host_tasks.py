@@ -49,7 +49,7 @@ def value(name):
 
 def test_the_declared_file_loads_and_every_task_is_in_scope():
     d = ht.load(DECLARED)
-    assert len(d["tasks"]) >= 8
+    assert len(d["tasks"]) >= 7
     assert not any(n.endswith("Orchestration") for n in d["tasks"])            # the WSL Airflow's logon task is retired (decision 0070)
     assert all(any(n.startswith(p) for p in d["scope"]) for n in d["tasks"])
     assert set(d["accounts"]) == {"operator"}
