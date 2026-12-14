@@ -266,17 +266,6 @@ else:
     r = q("SELECT count(*) FROM public_data.flow_estimation_input WHERE is_lt_truth")
     check("C1 the estimation input holds no evaluation-set device and no undeclared or held year", r[0][0] == "0", f"{r[0][0]} ground-truth rows in the input")
 
-# C8 No retired object has come back
-#   ★The schema must be named: the first version named none and raised a false alarm on a table of the same name in another
-#   schema (2026-07-20): a contract has to be checked against evidence too.
-#   ★2026-07-20 migrate_008: `lab_data.estimated_demand` reuses the name as the **canonical table**, independent of the fiscal
-#     year, so it left the forbidden list (the old table of that name is retired; dbt/tests/contracts/c10_*.sql hold the structure).
-r = q("""SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-         WHERE (n.nspname='public_data' AND c.relname='utility_flow')
-            OR (n.nspname='lab_data' AND c.relname IN
-                ('estimated_demand_caplf','estimated_demand_fy2024_wls','estimated_demand_fy2024_old'))""")
-check("C8 no retired table has come back", r[0][0] == "0", f"{r[0][0]} back")
-
 # C14 ★The station-count ladder loses no station to an empty name key (DATA_CONTRACT §2). The ladder's order and decision layer = T1+T2+T3 are
 #   dbt's test dbt/tests/contracts/c14_*.sql (#492); the empty keys stay here, judged in Python (governance/empty_keys.py).
 # ★2026-09-12 (IWA-105): the ladder's first rung leaked without a word. norm2 turns a

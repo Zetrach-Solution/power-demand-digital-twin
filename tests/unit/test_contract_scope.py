@@ -44,10 +44,10 @@ def test_a_section_that_a_kept_section_reads_from_is_kept_too_so_no_name_is_unde
     kept = [cid for cid, _, _ in secs if cid not in skip]
     assert all(not (deps.get(c, set()) & set(skip)) for c in kept)
     # the property itself: planting a dependency of a kept section on a database one keeps that one
-    src = "x = 1\n# C8 a\nv = q('a')\ncheck('C8', v)\n# C16 b\ncheck('C16', v)\n# end of contracts\n"
-    assert cs.plan(src, ["web/a.ts"])[0] == [] and cs.dependencies(src, cs.sections(src))["C16"] == {"C8"}
-    src2 = "x = 1\n# C8 a\nv = q('a')\ncheck('C8', v)\n# C16 b\ncheck('C16', x)\n# end of contracts\n"
-    assert cs.plan(src2, ["web/a.ts"])[0] == ["C8"]
+    src = "x = 1\n# C14 a\nv = q('a')\ncheck('C14', v)\n# C16 b\ncheck('C16', v)\n# end of contracts\n"
+    assert cs.plan(src, ["web/a.ts"])[0] == [] and cs.dependencies(src, cs.sections(src))["C16"] == {"C14"}
+    src2 = "x = 1\n# C14 a\nv = q('a')\ncheck('C14', v)\n# C16 b\ncheck('C16', x)\n# end of contracts\n"
+    assert cs.plan(src2, ["web/a.ts"])[0] == ["C14"]
 
 
 def test_the_launcher_is_in_front_of_the_lock_and_runs_the_cut_source_once():
@@ -93,7 +93,7 @@ def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_d
 def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
     header = SRC[:SRC.index("# C1 ")]
     assert "_m028 = False if _NO_DB else q(" in header and "_PENDING = " in header and "_fy" not in header.split("print(", 1)[1]
-    assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C8 ")]
+    assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C14 ")]
 
 
 def test_the_runner_turns_the_state_cut_on_for_a_pull_request_in_ci_and_on_request():

@@ -86,6 +86,18 @@ stations are the distinct `node_id` of `canonical.demand` with `valid_tier = 'T1
 |---|---|---|
 | T1 stations ≤ station features | `c04_t1_stations_are_no_more_than_the_station_features.sql` | the distinct `node_id` of `source('canonical_tier', 'v_demand_tier')` with `valid_tier = 'T1_measured'` are more than the rows of `source('canonical_inputs', 'station_features')` with `product = 'v5_blind'` |
 
+## C8: no retired table has come back
+
+Four retired relations stay gone: `utility_flow` in the schema of `source('public_data', 'flow_estimation_input')`, and `estimated_demand_caplf`,
+`estimated_demand_fy2024_wls` and `estimated_demand_fy2024_old` in the schema of `source('estimates', 'estimated_demand_fy2024')`. Each is named with
+its schema: the first version named none and raised a false alarm on a table of the same name in another schema (2026-07-20). migrate_008 took
+`estimated_demand` off the list, since the year-agnostic estimate table reuses that name (C10, below). The test reads the system catalogue, which needs
+no grant. C8 is not in `governance/check_contracts.py`: this test is its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| no retired table is back | `c08_no_retired_table_has_come_back.sql` | a relation of any `relkind` exists in `pg_class` under one of the four retired names in its schema |
+
 ## C10: the estimate table does not depend on the fiscal year
 
 The estimate table, `estimated_demand`, is the year-agnostic table behind the declared view `estimated_demand_fy2024` (migrate_008). It is partitioned

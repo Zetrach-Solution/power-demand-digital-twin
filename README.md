@@ -95,7 +95,7 @@ make reproduce RUN=stage2_pvaware_fy2024_tepco
 
 | | |
 |---|---|
-| contracts | 19 |
+| contracts | 18 |
 | tests | 66 |
 | stations (published headline) | 5,968 |
 | station-level measured validation | 1,279 |
