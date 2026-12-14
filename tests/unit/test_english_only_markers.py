@@ -191,7 +191,6 @@ MARKED = {
     "dt/validate/truth_completeness.py": 9,
     "dt/validate/uncertainty_band.py": 6,
     "governance/empty_key_ledger.txt": 27,
-    "governance/empty_keys.py": 16,
     "orchestration/freshness.py": 96,
     "pipelines/sync_canonical.py": 83,
     "tests/unit/test_compute_pv_regional.py": 45,
