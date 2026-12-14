@@ -36,9 +36,8 @@ Two kinds of evidence on the superuser side:
              privilege to anyone but its owner (IWA-100, migrate_024): lab_data's
              default privileges give every new view the warehouse roles' table writes, so
              each migration that creates a view there must revoke them.
-             pgdt_platform and pgdt_ci_ro inherit their layer roles (pgdt_ingest,
-             pgdt_read; decision 0065, migrate_078) and hold no table or column
-             privilege directly: all of it comes through the layer role.
+             pgdt_platform and pgdt_ci_ro inherit their layer roles (pgdt_ingest, pgdt_read; decision 0065,
+             migrate_078) and hold no privilege directly on a schema, relation, column or routine.
   behaviour  real statements: each role's own probes from governance/role_probes.py,
              which the agent side runs too, and the two probes that need both roles.
 
@@ -136,17 +135,14 @@ def hidden_rows(run, role, schemas):
 
 
 def layer_coverage(run, report):
-    """Decision 0065 (db/migrate_078): each login role of LAYERS inherits its layer role, and holds no table or column privilege directly.
-
-    `run(sql)` executes as the superuser and returns (returncode, output); a role that does not exist makes the query fail, and that fails the
-    check. A grant Flyway could not move (its grantor is another role) shows here until the superuser runs migrate_082 once.
-    """
+    """Decision 0065 (db/migrate_078, 082): each login role of LAYERS inherits its layer role, and holds no privilege directly on a schema,
+    relation, column or routine. `run(sql)` executes as the superuser and returns (returncode, output); a role that does not exist fails."""
     rc_direct, direct = run(DIRECT_GRANTS_SQL + ";")
     for role, layer in LAYERS.items():
         rc, out = run(f"SELECT pg_has_role('{role}', '{layer}', 'USAGE');")
         report(rc == 0 and out == "t", f"{role} inherits the privileges of its layer role {layer}", "" if rc == 0 and out == "t" else out[:160])
-        held = " ".join(o.split(":", 1)[1] for o in direct.split() if o.startswith(role + ":")) if rc_direct == 0 else direct
-        report(rc_direct == 0 and held == "", f"{role} holds no direct table privilege: all of it comes through {layer}", held[:300])
+        held = "; ".join(o.split(":", 1)[1] for o in sorted(direct.splitlines()) if o.startswith(role + ":")) if rc_direct == 0 else direct
+        report(rc_direct == 0 and held == "", f"{role} holds no direct privilege: all of it comes through {layer}", held[:300])
 
 
 # Each role's own probes, taken as that role; then the two that need both roles.

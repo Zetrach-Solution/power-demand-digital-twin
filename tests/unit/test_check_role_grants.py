@@ -184,14 +184,15 @@ def test_each_login_role_has_the_layer_role_of_decision_0065():
     assert EST not in LAYERS                                   # the research lane's role joins no layer role
 
 
-def test_the_direct_grant_query_reads_table_and_column_grants_of_the_login_roles_and_leaves_out_what_they_own():
+def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_of_the_login_roles_and_leaves_out_what_they_own():
     sql = DIRECT_GRANTS_SQL
-    assert "aclexplode(c.relacl)" in sql and "aclexplode(a.attacl)" in sql
+    for kind, owner, acl in (("schema", "nspowner", "nspacl"), ("relation", "relowner", "relacl"), ("column", "c.relowner", "a.attacl"),
+                             ("routine", "proowner", "proacl")):
+        assert re.search(rf"SELECT '{kind} ' \|\| .+, {owner}, {acl}\s", sql), kind
     roles = ", ".join(f"'{r}'::regrole" for r in LAYERS)                # an unknown role is an error, never an empty answer
-    assert sql.count(f"x.grantee IN ({roles})") == 2
-    assert sql.count("x.grantee <> c.relowner") == 2
-    assert sql.count("x.grantee::regrole::text || ':' ||") == 2
-    assert "coalesce(string_agg(DISTINCT obj, ' ' ORDER BY obj), '')" in sql
+    assert sql.count(f"x.grantee IN ({roles})") == 1 and sql.count("aclexplode(") == 1
+    assert "x.grantee <> o.owner" in sql                                # an owner's rights are not grants
+    assert "string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n')" in sql      # one per line: a routine's name has spaces
 
 
 def _layer_run(member, direct):
@@ -215,13 +216,15 @@ def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
     assert len(seen) == 4 and all(ok for ok, _, _ in seen)
 
 
-def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_only():
+def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_only_whatever_the_object():
     seen, report = _report()
     c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: (0, "t")},
-                                (0, f"{CI_RO}:metadata.raw_ingestion.status {CI_RO}:public_data.some_table")), report)
+                                (0, f"{CI_RO}:relation public_data.some_table\n{PLAT}:routine public_data.f(integer, text)\n"
+                                    f"{CI_RO}:column metadata.raw_ingestion.status\n{CI_RO}:schema validation")), report)
     failed = [(what, detail) for ok, what, detail in seen if not ok]
-    assert failed == [(f"{CI_RO} holds no direct table privilege: all of it comes through pgdt_read",
-                       "metadata.raw_ingestion.status public_data.some_table")]
+    assert failed == [(f"{PLAT} holds no direct privilege: all of it comes through pgdt_ingest", "routine public_data.f(integer, text)"),
+                      (f"{CI_RO} holds no direct privilege: all of it comes through pgdt_read",
+                       "column metadata.raw_ingestion.status; relation public_data.some_table; schema validation")]
 
 
 @pytest.mark.parametrize("answer", [(0, "f"), (1, 'ERROR:  role "pgdt_read" does not exist')])
@@ -234,8 +237,8 @@ def test_a_login_role_outside_its_layer_or_a_missing_layer_fails(answer):
 def test_a_direct_grant_query_that_errors_fails_for_both_roles():
     seen, report = _report()
     c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: (0, "t")}, (1, 'ERROR:  role "pgdt_ci_ro" does not exist')), report)
-    assert [what for ok, what, _ in seen if not ok] == [f"{PLAT} holds no direct table privilege: all of it comes through pgdt_ingest",
-                                                        f"{CI_RO} holds no direct table privilege: all of it comes through pgdt_read"]
+    assert [what for ok, what, _ in seen if not ok] == [f"{PLAT} holds no direct privilege: all of it comes through pgdt_ingest",
+                                                        f"{CI_RO} holds no direct privilege: all of it comes through pgdt_read"]
 
 
 # ---- the agent side as a role that does not read the grid, over a DSN (#559) --------------------------------------------------------
