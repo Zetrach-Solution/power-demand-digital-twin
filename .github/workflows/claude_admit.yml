@@ -1,4 +1,4 @@
-# Who may start an agent job (decision 0066; RUNBOOK.md, "Agent jobs"), the first job of claude.yml and claude_db.yml. GitHub-hosted, no secret.
+# Who may start an agent job (decision 0066, amended by 0078 for the reviewer App; RUNBOOK.md, "Agent jobs"), the first job of claude.yml and claude_db.yml. GitHub-hosted, no secret.
 # The trust list is governance/policies/merge_gate.yaml, read here with yq: the account that asked (the event's sender, or, when none is given,
 # the last account that added `agent:work` to the issue) must be its project_lead_login or bot_login, or, on an agent pull request only, the
 # reviewer App (reviewer_login, whose automatic revision request is reviewer.yml's job `revise`). The issue's or the pull request's author
