@@ -113,3 +113,7 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # DevLake's database stays on the 8.0 line its release was tested with: 8.4 is a new LTS line (another default
+      # authentication plugin), raised by hand with DevLake, never as a minor bump (#971).
+      - dependency-name: "mysql"
+        update-types: ["version-update:semver-minor"]
