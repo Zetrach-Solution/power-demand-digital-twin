@@ -1054,11 +1054,36 @@ def test_a_failed_restic_drill_says_why_and_still_removes_its_copy(monkeypatch, 
 
 
 @pytest.mark.parametrize("argv", [["--restic", "airflow", "--pgbackrest", "s", "--container", "c"], ["--restic", "airflow", "--keycloak", "prd"],
-                                  ["--restic", "airflow", "--archive", "x.7z"], ["--restic", "airflow", "--rehearse-handover"], ["--restic", "pub"]])
+                                  ["--restic", "airflow", "--archive", "x.7z"], ["--restic", "airflow", "--rehearse-handover"], ["--restic", "warehouse"]])
 def test_the_restic_drill_goes_with_env_file_only(argv, capsys):
     with pytest.raises(SystemExit) as e:
         d.main(argv)
     assert e.value.code == 2
+
+
+def test_pgdt_prds_restic_drills_reuse_the_archives_drill_copies_and_pubs_gets_its_roles_and_compares_its_four_schemas(monkeypatch, capsys):
+    """Slice 2: keycloak and pub restore into the drill copies of the 7-Zip drills (one at a time in the monthly unit); pub's copy gets grants.yml's
+    roles before pg_restore, as roles.sql does in the archive's drill, and only its four schemas are counted on both sides."""
+    assert {k: (s["live"], s["drill"]) for k, s in d.RESTIC_DRILLS.items()} == {
+        "airflow": ("pgdt_airflow_db", "pgdt_airflow_drill"), "keycloak": ("pgdt-prd-kcdb", d.KC_DRILL), "pub": ("pgdt_pub_prd", d.DRILL)}
+    assert d.restic_restore_argv("keycloak") == ["docker", "exec", "-i", "pgdt_kc_drill", "pg_restore", "-U", "keycloak", "-d", "keycloak", "--exit-on-error"]
+    assert d.RESTIC_DRILLS["pub"]["schemas"] == d.SCHEMAS and d.RESTIC_DRILLS["pub"]["user"] == d.apply_pub.ADMIN
+    out = "pub.station|3\npublic.spatial_ref_sys|8500\ntenancy.member|2\n"
+    monkeypatch.setattr(d, "psql_run", lambda container, data, **session: (0, out, ""))
+    assert d.restic_tables("pgdt_pub_drill", d.RESTIC_DRILLS["pub"]) == {"pub.station": 3, "tenancy.member": 2}
+    assert d.restic_tables("pgdt-prd-kcdb", d.RESTIC_DRILLS["keycloak"]) == {"pub.station": 3, "public.spatial_ref_sys": 8500, "tenancy.member": 2}
+    calls, sql = [], []
+    monkeypatch.setattr(d, "docker_answers", lambda: None)
+    monkeypatch.setattr(d, "wh_run", lambda argv, timeout, what, env=None: RESTIC_IMAGE + "\n")
+    monkeypatch.setattr(d, "remove_drill", lambda name: calls.append(("remove", name)))
+    monkeypatch.setattr(d, "start_drill", lambda name, image, settings: calls.append(("start", name)))
+    monkeypatch.setattr(d, "psql_in", lambda container, text=None, **_: calls.append(("roles", container)) or sql.append(text))
+    monkeypatch.setattr(d, "restic_tables", lambda container, spec: {"pub.station": 3})
+    rstore = FakeResticStore([_snapshot(2)])
+    rc = d.restic_drill(d.argparse.Namespace(restic="pub", env_file=None), lambda label, since: time.monotonic(), store=rstore)
+    assert rc == 0 and calls == [("remove", "pgdt_pub_drill"), ("start", "pgdt_pub_drill"), ("roles", "pgdt_pub_drill"), ("remove", "pgdt_pub_drill")]
+    assert sql == [d.ap.roles_sql()] and "CREATE ROLE pub_api_ro" in sql[0] and rstore.consumers == [("pub", d.restic_restore_argv("pub"))]
+    assert capsys.readouterr().out.rstrip().endswith("restic restore drill of pub clean: 3 rows in 1 tables")
 
 
 def test_the_rehearsals_statements_name_the_migrator_role_of_migrate_py():

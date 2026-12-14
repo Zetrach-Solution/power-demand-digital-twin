@@ -52,11 +52,11 @@
 #      the same two timers, the timers of svc_host_timers (the backups, the off-site copy, the restore drill, the restic backup and check) and the services of
 #      svc_host_services (pgdt-db, the warehouse of record, pgdt-airflow-db, pgdt-airflow, pgdt-mlflow, and the metrics store's
 #      pgdt-prometheus and pgdt-otelcol, the deploy runner pgdt-svc-runner of decision 0073); for prd, the same two timers,
-#      the timers of prd_host_timers (the Keycloak, publication and off-site backups, the check results, the availability ping, the restore drill) and the services of
+#      the timers of prd_host_timers (the Keycloak, publication and off-site backups, the check results, the availability ping, the restore drill, the two restic backups and the restic check) and the services of
 #      prd_host_services (the three production units and the two Keycloak units). Each unit's text from
 #      governance/host_tasks.py render, written into ~/.config/systemd/user, then each timer the file declares enabled is enabled
 #      (ROLE_TIMERS: of svc_host_timers the three backups; the restore drill and the two restic timers are written disabled; of prd_host_timers the three backups and the check results;
-#      the availability ping and the restore drill are written disabled). A service is written and never enabled here: RUNBOOK does it,
+#      the availability ping, the restore drill and the three restic timers are written disabled). A service is written and never enabled here: RUNBOOK does it,
 #      in "Runner pool on ESI", "Staging on ESI", "Development database on ESI", "Warehouse of record on ESI", "The data platform on
 #      ESI", "Observability on ESI (decision 0058)" and "Production on ESI".
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
@@ -130,7 +130,7 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 declare -A ROLE_UNITS=(
   [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-dev-db.service"
   [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-warehouse-backup.service pgdt-warehouse-backup.timer pgdt-airflow-db-backup.service pgdt-airflow-db-backup.timer pgdt-offsite-backup.service pgdt-offsite-backup.timer pgdt-warehouse-pitr-full.service pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.service pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.service pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.service pgdt-warehouse-pitr-check.timer pgdt-restore-drill.service pgdt-restore-drill.timer pgdt-airflow-db-restic.service pgdt-airflow-db-restic.timer pgdt-restic-check.service pgdt-restic-check.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow.service pgdt-prometheus.service pgdt-otelcol.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-svc-runner.service"
-  [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-availability-ping.service pgdt-prd-availability-ping.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
+  [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-availability-ping.service pgdt-prd-availability-ping.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-keycloak-restic.service pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.service pgdt-prd-pub-restic.timer pgdt-prd-restic-check.service pgdt-prd-restic-check.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
 declare -A ROLE_TIMERS=(
   [user]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
@@ -637,7 +637,7 @@ install_units() {
     return 0
   fi
   if [ "$role" = prd ]; then
-    summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-availability-ping written, disabled until its checks; pgdt-prd-restore-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run (host_tasks.yaml prd_host_timers)")
+    summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-availability-ping written, disabled until its checks; pgdt-prd-restore-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run; pgdt-prd-keycloak-restic (02:05), pgdt-prd-pub-restic (02:30) and pgdt-prd-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores; host_tasks.yaml prd_host_timers)")
     summary+=("services: pgdt-prd-pubdb, pgdt-prd-api, pgdt-prd-web, pgdt-prd-kcdb and pgdt-prd-keycloak written, enabled by hand (RUNBOOK, Production on ESI)")
     return 0
   fi

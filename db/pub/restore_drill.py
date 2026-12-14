@@ -5,7 +5,7 @@
     python db/pub/restore_drill.py --keycloak STACK [--archive FILE] [--stage DIR] [--env-file FILE]       # Keycloak's PostgreSQL of a stack (prd)
     python db/pub/restore_drill.py --pgbackrest STANZA --container NAME [--env-file FILE] [--rehearse-handover]   # the warehouse of record's pgBackRest repository (pgdt-db)
     python db/pub/restore_drill.py --pgbackrest STANZA --container NAME --upgrade-to 18 [--build] --upgrade-image TAG --new-image TAG   # and the major upgrade on its copy
-    python db/pub/restore_drill.py --restic airflow [--env-file FILE]                                          # a small store's restic repository (pgdt_airflow_db)
+    python db/pub/restore_drill.py --restic KIND [--env-file FILE]                                             # a small store's restic repository (airflow, keycloak, pub)
 
 A backup nobody has restored is a hope. This does RUNBOOK.md's "Restore" end to end and says how long it took, so the recovery time is measured, not guessed, and how
 old the archive was, so the recovery point is too. It runs on any host that takes the backups (the WSL account, the production account pgdt-prd of ESI): the archive
@@ -75,15 +75,11 @@ server image (the --new-image tag without its -pgbackrest<v> suffix), --upgrade-
   U6. a full backup of the 18 copy into the throwaway stanza, whose `info` must show the database histories 16 then 18;
   U7. print the downtime as the operator sees it (stop, move, pg_upgrade, start, extension updates, and their total), ANALYZE and pgBackRest apart, and the
       columns with an explicit collation other than C or POSIX (expected: none).
-A small store's restic repository (--restic KIND, decision 0071; Airflow's metadata database, `airflow`, by hand as pgdt-svc):
-  1. read the newest snapshot of the kind (db/restic_store.py snapshots, the backups' key as RESTIC_PASSWORD in restic's environment only): its age at
-     the drill's start is the recovery point;
-  2. start pgdt_airflow_drill from the running container's own image (docker inspect), as the other drill copies are started: labelled
-     pgdt.throwaway=true, --network none, no published port, only its own anonymous data volume;
-  3. `restic dump latest <kind>.dump --tag <kind>` streamed into `pg_restore --exit-on-error` in the copy (no file on disk);
-  4. count the rows of every table on both sides, the running side in read-only sessions: a missing table or more rows in the copy fails, fewer is
-     information (Airflow writes all the time);
-  5. print the recovery time (restore, counts, total) and the recovery point.
+A small store's restic repository (--restic KIND, decision 0071; RESTIC_DRILLS: airflow of pgdt-svc, keycloak and pub of pgdt-prd): the newest snapshot (db/restic_store.py, the
+key as RESTIC_PASSWORD in restic's environment only; its age at the start is the recovery point) is streamed by `restic dump latest <kind>.dump --tag <kind>` into
+`pg_restore --exit-on-error` in the kind's drill copy, started from the running container's own image as the other copies are (pub's gets grants.yml's roles first, as roles.sql does above),
+with no file on disk; then the rows of every table (pub's: of its four schemas) are counted on both sides, the running side read-only: a missing table or more rows in the copy
+fails, fewer is information (the stores are written all the time). It prints the recovery time and the recovery point.
 Only a drill container is ever written, started or removed (DRILL_CONTAINERS: pgdt_pub_drill, pgdt_kc_drill, pgdt_wh_drill, pgdt_wh_upgrade, pgdt_airflow_drill), by its own
 name, and only when it carries the label pgdt.throwaway=true that db/rehearsal/lib.sh gives every throwaway: an unlabelled container of that name is left alone and the
 drill stops. `docker rm -v` removes its anonymous data volume with it; the two named volumes of --upgrade-to (WH_VOLUMES) are removed after the containers, by the
@@ -123,8 +119,10 @@ DRILL = "pgdt_pub_drill"
 KC_DRILL = "pgdt_kc_drill"
 WH_DRILL = "pgdt_wh_drill"                      # the warehouse of record's restore drill from its pgBackRest repository (--pgbackrest)
 WH_UPGRADE = "pgdt_wh_upgrade"                  # the pg_upgrade throwaway of the major upgrade rehearsal (--upgrade-to)
-# The small stores' restic drills (--restic KIND, decision 0071): {kind: the running container, the drill copy, the role and the database}.
-RESTIC_DRILLS = {"airflow": {"live": "pgdt_airflow_db", "drill": "pgdt_airflow_drill", "user": "airflow", "db": "airflow"}}
+# The small stores' restic drills (--restic KIND, decision 0071): {kind: the running container, the drill copy, the role, the database[, the schemas compared]}.
+RESTIC_DRILLS = {"airflow": {"live": "pgdt_airflow_db", "drill": "pgdt_airflow_drill", "user": "airflow", "db": "airflow"},
+                 "keycloak": {"live": "pgdt-prd-kcdb", "drill": KC_DRILL, "user": "keycloak", "db": "keycloak"},
+                 "pub": {"live": "pgdt_pub_prd", "drill": DRILL, "user": apply_pub.ADMIN, "db": apply_pub.DATABASE, "schemas": ap.SCHEMAS}}
 DRILL_CONTAINERS = (DRILL, KC_DRILL, WH_DRILL, WH_UPGRADE, *(d["drill"] for d in RESTIC_DRILLS.values()))   # the only containers this script starts or removes
 WH_VOLUME = "pgdt_wh_drill_data"                # --upgrade-to: the copy's named data volume, the 16 PGDATA at its root as on the record's data volume
 WH_UPGRADE_REPO = "pgdt_wh_drill_repo"          # --upgrade-to: a throwaway pgBackRest repository, never the live one
@@ -1049,7 +1047,7 @@ def restic_tables(container, d):
     code, out, err = psql_run(container, WH_TABLES_SQL.encode("utf-8"), user=d["user"], database=d["db"])
     if code != 0:
         sys.exit(f"psql failed in {container}: " + err[-400:])
-    return {k: int(v) for k, v in wh_pairs(out).items()}
+    return {k: int(v) for k, v in wh_pairs(out).items() if "schemas" not in d or k.split(".", 1)[0] in d["schemas"]}
 
 
 def restic_drill(a, step, store=None):
@@ -1074,6 +1072,8 @@ def restic_drill(a, step, store=None):
     try:
         t = time.monotonic()
         start_drill(d["drill"], image, {"POSTGRES_PASSWORD": secrets.token_hex(16), "POSTGRES_USER": d["user"], "POSTGRES_DB": d["db"]})
+        if "schemas" in d:                                # pub: grants.yml's roles first, no password, as roles.sql in the archive's drill
+            psql_in(d["drill"], ap.roles_sql())
         t = step(f"container {d['drill']} up from {image}, no network", t)
         source, sink, source_err, sink_err = store.dump_into(kind, restic_restore_argv(kind))
         if source != 0:
@@ -1192,7 +1192,7 @@ def main(argv=None):
     p.add_argument("--keycloak", metavar="STACK", choices=akc.stacks(), help="drill the newest Keycloak archive of this stack (prd on ESI) instead of the publication database")
     p.add_argument("--pgbackrest", metavar="STANZA", help="drill the warehouse of record's pgBackRest repository: restore to the end of the archive into a throwaway "
                                                           "(pgdt_wh_drill) and check it against the running container named by --container")
-    p.add_argument("--restic", metavar="KIND", choices=sorted(RESTIC_DRILLS), help="drill the newest restic snapshot of a small store (airflow) into its "
+    p.add_argument("--restic", metavar="KIND", choices=sorted(RESTIC_DRILLS), help="drill the newest restic snapshot of a small store (airflow, keycloak, pub) into its "
                                                                                    "throwaway and check it against the running container")
     p.add_argument("--container", default=None, help="--pgbackrest: the running warehouse's container (pgdt-db on ESI)")
     p.add_argument("--archive", default=None)
