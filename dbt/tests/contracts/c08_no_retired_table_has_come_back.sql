@@ -1,6 +1,6 @@
 -- Contract C8: no retired table has come back. Each retired relation is named with its schema: the first version named none and raised a false
 -- alarm on a table of the same name in another schema (2026-07-20), so a contract is checked against evidence too. migrate_008 (2026-07-20) took
--- lab_data.estimated_demand off the list: the name is reused by the year-agnostic estimate table (the old table of that name is retired;
+-- estimated_demand, in the estimate's schema, off the list: the name is reused by the year-agnostic estimate table (the old table of that name is retired;
 -- c10_*.sql hold its structure). Read from the system catalogue, which needs no grant; each schema is taken from a declared source, never written.
 -- Returns one row per retired relation that exists, of any relkind.
 with retired(schema_name, relation_name) as (
