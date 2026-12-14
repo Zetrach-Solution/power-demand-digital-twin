@@ -21,9 +21,14 @@ Needs: Docker, Git, and `uv`, which creates the Python environment.
 ```bash
 docker exec -i "$PGDT_DB" pg_dump -U postgres -d lab_database -Fc -Z 6 \
   > lab_database_$(date +%Y%m%d).dump
+docker exec -i "$PGDT_DB" pg_dumpall -U postgres --globals-only --no-role-passwords \
+  > lab_database_$(date +%Y%m%d).globals.sql
 ```
 
-`-Fc` is the compressed custom format; `pg_restore` can restore it in parallel (`-j`).
+`-Fc` is the compressed custom format; `pg_restore` can restore it in parallel (`-j`). A dump holds no role: the
+`.globals.sql` file holds the cluster's roles, their memberships and settings, with no password hash. Without it a restore
+fails every grant, owner change and row-level security policy that names a role, and comes up without the policies
+([#357](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/357)). The nightly archive (`db/archive_warehouse.py`) holds both files.
 
 ## 3. Start the new host
 
@@ -43,13 +48,18 @@ docker compose logs -f db     # wait for "database system is ready"
 ## 4. Restore the contents
 
 ```bash
+docker cp lab_database_YYYYMMDD.globals.sql "$PGDT_DB":/tmp/db.globals.sql
+docker exec -i "$PGDT_DB" psql -U postgres -d postgres -X -f /tmp/db.globals.sql   # the roles first
 docker cp lab_database_YYYYMMDD.dump "$PGDT_DB":/tmp/db.dump
 docker exec -i "$PGDT_DB" pg_restore -U postgres -d lab_database \
-  --no-owner --clean --if-exists -j 4 /tmp/db.dump
-docker exec -i "$PGDT_DB" rm /tmp/db.dump
+  --clean --if-exists -j 4 /tmp/db.dump
+docker exec -i "$PGDT_DB" rm /tmp/db.dump /tmp/db.globals.sql
 ```
 
-`-j 4` is the number of parallel jobs; raise it to match the CPUs.
+The roles go first, so the owners, the grants and the row-level security policies come back with the dump; `psql` reports
+`already exists` for `postgres` and for the roles `db/init/` made, and nothing else. `-j 4` is the number of parallel jobs;
+raise it to match the CPUs. Then check the policies as RUNBOOK.md's "The restore order, on any host" says, and give each login
+role its password from its own secret (`ALTER ROLE ... PASSWORD`): the roles file carries none.
 
 ## 5. Apply the performance settings
 

@@ -411,6 +411,8 @@ def test_the_roles_are_dumped_without_passwords_by_the_same_route_as_pg_dump(hos
     assert by_step["cp roles"][2] == f"pgdt-db:{roles_in_container}"
     assert roles_in_container in by_step["rm"]                                  # removed inside the container with the dump
     assert w.TIMEOUT["pg_dumpall"] == 600
+    steps = [step_of(c) for c, _ in host["fake"].calls]
+    assert steps.index("pg_dump") < steps.index("pg_dumpall") < steps.index("cp roles") < steps.index("7z a")   # written before it is sealed
 
 
 def test_the_roles_file_lands_in_the_same_archive_as_the_dump_and_no_plain_copy_is_left(host):
@@ -697,3 +699,58 @@ def test_a_night_whose_archive_is_cut_short_pings_fail_never_success_and_keeps_b
     assert w.main(host["args"] + ["--healthcheck", "warehouse-backup-wsl"]) == 1
     assert pings["calls"][-1][:2] == ("warehouse-backup-wsl", "fail") and "the check of the archive" in pings["calls"][-1][2]
     assert len(list(host["folder"].glob("lab_database_*.7z"))) == 2         # the retention did not run
+
+
+# ---- every written restore of the logical dump creates the roles before pg_restore (#357) ---------------------------------------
+# {document: (the heading of its restore, the heading of its dump or None when the dump is the nightly archive)}
+RESTORES = {"db/BOOTSTRAP.md": ("## 4. Restore the contents", "## 2. Take a dump on the current host"),
+            "PORTABILITY.md": ("## A: whole project to another host", None),
+            "RUNBOOK.md": ("## The lab_database restore drill", None)}
+
+
+def first_block(text, heading):
+    """The lines of the first fenced block under `heading`, or [] when there is none."""
+    if heading not in text:
+        return []
+    block = text[text.index(heading):].split("```")[1:2]
+    return block[0].splitlines() if block else []
+
+
+def restore_problems(text, restore, dump=None):
+    """What is wrong with a document's written restore of the warehouse dump, as sentences: the roles file must be run before the first
+    pg_restore, the restore must keep owners (no --no-owner), and the dump step, when the document has one, must write the roles file
+    with pg_dumpall --globals-only --no-role-passwords."""
+    out, lines = [], first_block(text, restore)
+    roles = [i for i, l in enumerate(lines) if "psql" in l and w.GLOBALS_SUFFIX[1:] in l]
+    restores = [i for i, l in enumerate(lines) if "pg_restore" in l.split("#")[0]]
+    if not restores:
+        out.append("no pg_restore in the restore's first block")
+    elif not roles or roles[0] > restores[0]:
+        out.append("the roles file is not run before pg_restore: every policy, grant and owner that names a role is lost")
+    if restores and any("--no-owner" in l for l in lines[restores[0]:restores[0] + 2]):
+        out.append("pg_restore drops the owners (--no-owner)")
+    if dump:
+        dumps = [l for l in first_block(text, dump) if "pg_dumpall" in l]
+        if not dumps or not all(f in " ".join(dumps) for f in ("--globals-only", "--no-role-passwords")):
+            out.append("the dump step writes no roles file (pg_dumpall --globals-only --no-role-passwords)")
+    return out
+
+
+@pytest.mark.parametrize("rel", sorted(RESTORES))
+def test_every_written_restore_runs_the_roles_before_pg_restore(rel):
+    """Issue #357: a restore without the roles lost 12 row-level security policies and 302 grants, and nothing reported it."""
+    assert restore_problems((REPO / rel).read_text(encoding="utf-8"), *RESTORES[rel]) == []
+
+
+def test_the_restore_check_bites():
+    restore, dump = "## R", "## D"
+    good = (f"{dump}\n```\npg_dump -Fc > x.dump\npg_dumpall --globals-only --no-role-passwords > x.globals.sql\n```\n"
+            f"{restore}\n```\npsql -f x.globals.sql\npg_restore -d db \\\n  -j 4 x.dump\n```\n")
+    assert restore_problems(good, restore, dump) == []
+    late = good.replace("psql -f x.globals.sql\npg_restore -d db \\\n  -j 4 x.dump", "pg_restore -d db \\\n  -j 4 x.dump\npsql -f x.globals.sql")
+    assert any("not run before" in p for p in restore_problems(late, restore, dump))
+    assert any("not run before" in p for p in restore_problems(good.replace("psql -f x.globals.sql\n", ""), restore, dump))
+    assert any("--no-owner" in p for p in restore_problems(good.replace("  -j 4", "  --no-owner -j 4"), restore, dump))
+    assert any("writes no roles file" in p for p in restore_problems(good.replace(" --no-role-passwords", ""), restore, dump))
+    assert any("writes no roles file" in p for p in restore_problems(good.replace("pg_dumpall", "true"), restore, dump))
+    assert any("no pg_restore" in p for p in restore_problems(good, "## missing", dump))

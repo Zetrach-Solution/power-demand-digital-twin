@@ -539,7 +539,9 @@ owners. (4) Check that `pg_policies` has the 14 policies of `lab_data.substation
 (6; migrate_072 added one read policy to each for `pgdt_ci_ro`), and that no `pg_restore` error line says `role ... does not exist`. (5) Set each login role's password from its own
 secret (`ALTER ROLE ... PASSWORD`, over stdin, never in a file of the repository). An archive written by `backup.ps1` has no
 `.globals.sql`; its restore cannot carry the policies or the grants, and the drill reports that rather than calls it a
-restore of production. `PGDT_state/platform/drill_wsl.ps1` lives outside this repository and does not do this yet; to
+restore of production. `db/BOOTSTRAP.md` (sections 2 and 4) and `PORTABILITY.md` take a dump and restore it in the same
+order. A pgBackRest restore ("Point-in-time recovery of the warehouse (pgBackRest)") is physical: the roles and the policies
+come back with the cluster, so it has no roles step, and its drill checks the policies by name. `PGDT_state/platform/drill_wsl.ps1` lives outside this repository and does not do this yet; to
 take the same order it must copy the `.globals.sql` in, run it before `pg_restore`, drop `--no-owner`, and fail unless the
 policy count is 14 and no error line names a missing role ([#357](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/357)).
 
@@ -2912,7 +2914,8 @@ docker exec pgdt_restore_by_hand psql -U postgres -d "$DB" -At -c 'select pg_is_
 ```
 
 `--type=time --target` takes a time with its offset; `--target-action=promote` ends recovery there, and `--archive-mode=off` keeps the
-copy from ever writing WAL into the live stanza. The repository is mounted read-only, so the restore cannot change it. When the copy is
+copy from ever writing WAL into the live stanza. The restore is physical: the roles and the row-level security policies come back with
+the cluster, so there is no roles step (a logical restore has one: "The restore order, on any host"). The repository is mounted read-only, so the restore cannot change it. When the copy is
 the state wanted, stop `pgdt-db.service`, set `pgdt-db` aside as `record upgrade` does (a rename, never a removal), create the
 container on the new volume with `archive_mode=on` and the other settings, and start the unit: the next archive then needs a new
 stanza or `stanza-upgrade` and a new full backup, since the timeline changed. That step is the Lead's decision.

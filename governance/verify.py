@@ -175,7 +175,7 @@ def handover(report, warn, container):
     r = psql(container, "SELECT pg_size_pretty(pg_database_size(current_database()))") if container else None
     held = bool(r) and r.returncode == 0 and "GB" in r.stdout
     report("the database holds data", held, (r.stdout.strip() if r and r.returncode == 0 else "it did not answer")
-           + ("" if held else "; restore it with pg_restore (db/BOOTSTRAP.md, section 4)"))
+           + ("" if held else "; restore the roles, then the dump with pg_restore (db/BOOTSTRAP.md, section 4)"))
     status = git("status", "--porcelain").stdout.strip()
     warn("the working tree is clean", not status, f"{len(status.splitlines())} uncommitted changes; commit them, or know why they stay" if status else "")
     current = git("branch", "--show-current").stdout.strip()
