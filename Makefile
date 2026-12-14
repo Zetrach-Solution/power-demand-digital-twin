@@ -4,7 +4,7 @@
 PY ?= .venv/Scripts/python.exe
 export PYTHONUTF8 = 1
 
-.PHONY: help verify contracts golden tests imports reproduce fingerprint handover
+.PHONY: help verify contracts golden tests reproduce fingerprint handover
 
 help:              ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -20,9 +20,6 @@ golden:            ## prove the numbers have not moved
 
 tests:             ## unit tests for dt/core
 	$(PY) -m pytest tests/unit -q
-
-imports:           ## prove every script can still resolve its imports
-	$(PY) governance/check_imports.py
 
 reproduce:         ## write a run's reproduce.json    make reproduce RUN=<run_id>
 	$(PY) -m dt reproduce --run $(RUN)

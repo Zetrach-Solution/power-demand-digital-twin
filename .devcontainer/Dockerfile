@@ -89,7 +89,7 @@ WORKDIR /workspace
 # RUNNER_SHA256 is the release notes' "BEGIN SHA linux-x64" line of v2.338.2 (published 2026-10-26), the same as the asset's digest that
 # GitHub shows on the release; both read on 2026-12-02. Raise the version and the hash together.
 # The second apt line is what the locked wheels load and the slim base lacks (ldd over site-packages, 2026-12-03): opencv
-# needs libxcb, libGL, glib and the X11 client libraries; check_imports fails on a missing one. The third is the psql client, Debian's own:
+# needs libxcb, libGL, glib and the X11 client libraries; importing it fails on a missing one. The third is the psql client, Debian's own:
 # the gates workflow's database job (label esi-db) reads the development database through dt/db's DSN route, which runs a local psql for
 # the contracts' and the golden reference's queries (dt/db/client.py, psql()), and stops by name when there is none.
 FROM sandbox AS runner

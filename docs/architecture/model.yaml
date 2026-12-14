@@ -1110,12 +1110,12 @@ concerns:
   code_structure_rules:
     description: the rules the code's own structure must keep, checked without a database
     target:
-      tool: "import-linter, ruff, semgrep, pre-commit pygrep hooks"
+      tool: "import-linter, ruff, mypy, semgrep, pre-commit pygrep hooks"
       ring: trial
-      replaces: [governance/host_paths.py, governance/check_imports.py]
+      replaces: [governance/host_paths.py]
       row: "none yet"
-    canonical: [{path: .pre-commit-config.yaml, extends: governance/db_layer.py}, governance/host_paths.py, governance/check_imports.py, {path: tests/unit/test_import_contracts.py, decision: "0059"}]
-    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers; the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule and the import rule"
+    canonical: [{path: .pre-commit-config.yaml, extends: governance/db_layer.py}, governance/host_paths.py, {path: tests/unit/test_import_contracts.py, decision: "0059"}]
+    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers; the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule and the import rule (the pre-commit mypy hook: every import of dt/ and pipelines/ resolves, pyproject.toml [tool.mypy])"
     check: manual
     allow: []
     elsewhere: []

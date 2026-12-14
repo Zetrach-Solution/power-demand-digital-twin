@@ -1293,7 +1293,7 @@ out of these folders to escape the sum is a review finding. The agent brief, the
 
 | Tier | Runs on | Content |
 |---|---|---|
-| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: the imports check, the contracts that read no database (`check_contracts.py --no-db`) and the suite in shards |
+| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: ruff, mypy (which also holds that every import resolves), the contracts that read no database (`check_contracts.py --no-db`) and the suite in shards |
 | T3, after the merge | a push to `main`, the schedule | `full_suite.yml`, `build_images.yml` and the staging deploy, the scans |
 
 The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27 counts them against the runner; the count does not change): the no-database half on a pull request, every contract in the database job. The unit tests the change reaches (#547) are not chosen by path yet, so T1 still runs the whole suite, about a minute in parallel shards.
@@ -1703,9 +1703,9 @@ names them). The label `esi` is retired: no workflow selects it and `.github/run
 
 **One unit job** (2026-12-09): the required check `unit tests (no database)` is the single job `unit` of `gates.yml`, on a GitHub-hosted
 runner. It sets the Python environment up once (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`,
-then the venv from the lock and the editable install of the repository), then runs the imports check and the contracts that read no
-database in the background beside pytest with pytest-xdist, each over the runner's CPUs (`nproc`). Each is reported, so one failure never
-hides another. A pull request runs only the tests its change reaches: on `pull_request` the step adds `--changed-from "$BASE_SHA"` (the
+then the venv from the lock and the editable install of the repository), then runs pre-commit's manual stage (ruff; mypy, which also holds
+that every import of `dt/` and `pipelines/` resolves, `pyproject.toml` `[tool.mypy]`; the contracts that read no database) in the background
+beside pytest with pytest-xdist over the runner's CPUs (`nproc`). Each is reported, so one failure never hides the other. A pull request runs only the tests its change reaches: on `pull_request` the step adds `--changed-from "$BASE_SHA"` (the
 pull request's base), and `tests/conftest.py` lists `git diff --name-only BASE...HEAD`, asks `contract_scope.tests_needed` (the import
 graph of `import_closure`, plus the tests that name a changed file in their text) and skips the other test files before importing them.
 The first line of the pytest output says how many test files were selected, or why the whole suite runs: a change to a non-Python file, to

@@ -166,7 +166,7 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db"]
 exclude = [
     "conf/**", "db/**", "dbt/**", "docs/**", "governance/**", "pipelines/**", "web/**",
     "orchestration/airflow_conf/**", "orchestration/docker_hygiene/**", "orchestration/lake/**", "orchestration/runners/**",
-    "orchestration/availability_ping.py", "orchestration/coverage_summary.py", "orchestration/freshness.py",
+    "orchestration/availability_ping.py", "orchestration/freshness.py",
     "orchestration/lineage_datasets.py", "orchestration/liveness_ping.py", "orchestration/pgdt_pins.py", "orchestration/post_to_linear.py",
     "orchestration/scoring_service.py", "orchestration/weekly_compare.py", "orchestration/with_db_lock.py",
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",
@@ -176,8 +176,8 @@ exclude = [
 # A `*` in these patterns also matches `/` (orchestration/*.py would take orchestration/dags/ with it), hence the files named one by one.
 
 # Type checking (decision 0037 point 4): plain `python -m mypy`, over the `files` of [tool.mypy] below. mypy is pure Python (pyright downloads a Node
-# binary at first run, which a CI runner without network would fail on). It is not run over the repository: the engine seam's new modules are checked
-# by name, so a legacy module is never a reason to relax the check. Widen it by naming more modules.
+# binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/: it type-checks them and is
+# the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
 # code_structure_rules (decision 0059): only dt.db imports a database driver. `lint-imports` reads the source and runs nothing; the unit job
 # runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
@@ -214,32 +214,71 @@ ignore_imports = [
 
 [tool.mypy]
 python_version = "3.12"
-ignore_missing_imports = true
 follow_imports = "silent"
 check_untyped_defs = true
 warn_unused_ignores = true
-# The paths mypy holds at zero errors (python -m mypy; the unit job of gates.yml runs it on every pull request). A path that is a package
-# directory covers every module under it (mypy walks it), so a module added there is checked with no new entry. The modules the override below
-# names are the strict set: checked with disallow_untyped_defs and disallow_incomplete_defs, and a new module is written to pass them. The other
-# paths are the legacy set (their functions are not all annotated yet): a module leaves it by being annotated and put under the override.
-files = [
-    "dt/engine/__init__.py",
-    "dt/engine/interface.py",
-    "dt/engine/registry.py",
-    "dt/engine/mlflow_registry.py",
-    "dt/api",
-    "dt/db",
-    "dt/registry",
-]
+# The paths mypy holds at zero errors (python -m mypy; the unit job of gates.yml runs it on every pull request, through pre-commit). A package
+# directory covers every module under it (mypy walks it), so a module added there is checked with no new entry, at the default level below.
+# Every import must resolve: no ignore_missing_imports, so a first-party module that moved or a package missing from the lock is an error
+# (import-not-found), and `from m import name` with no such name is one (attr-defined). This replaced governance/check_imports.py (#876).
+files = ["dt", "pipelines"]
+# dt/ingest/fetch_flow_sources.py puts governance/ on sys.path and imports check_flow_sources from it.
+mypy_path = "governance"
 
+# The strict set: checked with disallow_untyped_defs and disallow_incomplete_defs, and a new module there is written to pass them.
 [[tool.mypy.overrides]]
 module = ["dt.api", "dt.api.*", "dt.db", "dt.db.*", "dt.registry", "dt.registry.*"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
+# Installed packages that ship no type information. mypy names a package it knows stubs for as import-untyped whether or not it is installed;
+# following it (follow_untyped_imports) and then skipping it (follow_imports = skip, so it is Any and costs nothing) is silent when it is
+# installed and still an error when it is not. A newly imported untyped package is added here, or its stubs to the lock.
+[[tool.mypy.overrides]]
+module = ["eccodes.*", "geopandas.*", "openpyxl.*", "pandas.*", "scipy.*", "shapely.*", "sklearn.*", "yaml.*"]
+follow_untyped_imports = true
+follow_imports = "skip"
+
+# The legacy set, the modules with type errors on 2026-12-14 (#876): only their imports are held. The bodies of their unannotated functions
+# are not checked, and the error codes their other code raises today are off; the import codes (import-not-found, import-untyped and, but in
+# the three modules of the next block, attr-defined) stay on. This list only shrinks: a module leaves it when it passes the default check.
+[[tool.mypy.overrides]]
+module = [
+    "dt.calib.dd_monthly_factor", "dt.calib.p0_phantom_lf", "dt.calib.p3_meti_spatial", "dt.calib.p5_station_lf", "dt.calib.p7_hourshape_tepco",
+    "dt.engine.estimate.v6_5.engine", "dt.foundation.apply_okinawa_official_load", "dt.foundation.area_allocation",
+    "dt.foundation.build_canonical_roster", "dt.foundation.build_capacity_crosswalk", "dt.foundation.build_fit_regional",
+    "dt.foundation.build_isj_chomoku", "dt.foundation.build_mesh_allocation_v2", "dt.foundation.build_pv_com_mesh", "dt.foundation.build_v5r_reconciled",
+    "dt.foundation.compute_pv_regional_fy2024", "dt.foundation.fetch_fit_national", "dt.foundation.keitozu_far_solve", "dt.foundation.keitozu_integrate",
+    "dt.foundation.keitozu_ocr", "dt.foundation.p4_hokuriku_repair", "dt.foundation.pv1_haihen_alloc", "dt.foundation.pv1_national",
+    "dt.foundation.reaggregate_fit_dc", "dt.foundation.tepco_amatrix_build", "dt.foundation.tepco_amatrix_kcl", "dt.foundation.tepco_far_resolve_v2",
+    "dt.grid.aggregate", "dt.grid.features", "dt.grid.jis_mesh", "dt.ingest.etl_msm_gpv", "dt.ingest.fetch_flow_sources", "dt.ingest.fit_area_tables",
+    "dt.ingest.flow_declaration", "dt.ingest.flow_reload", "dt.ingest.grib2_sections", "dt.ingest.ingest_chugoku_syscapa",
+    "dt.ingest.ingest_climate_mesh_national", "dt.ingest.ingest_dwelling_mesh", "dt.ingest.ingest_econ_mesh_national",
+    "dt.ingest.ingest_flow_measured_fy2024", "dt.ingest.ingest_flow_measured_rest", "dt.ingest.ingest_flow_measured_tepco",
+    "dt.ingest.ingest_kansai_official_roster", "dt.ingest.ingest_landuse_mesh_national", "dt.ingest.ingest_matsuo_capacity",
+    "dt.ingest.ingest_meti_fy2024", "dt.ingest.ingest_official_syscapa", "dt.ingest.ingest_tepco_yosochoryu", "dt.ingest.jepx_spot",
+    "dt.ingest.msm_as_issued", "dt.ingest.national_holidays", "dt.ingest.polite_http", "dt.paths", "dt.publish.claims_check", "dt.publish.findings",
+    "dt.publish.freshness_rows", "dt.publish.gen_key_numbers", "dt.publish.grid_platform", "dt.publish.headroom", "dt.publish.hourly_export",
+    "dt.publish.lens", "dt.publish.lens_geometry", "dt.publish.lens_inputs", "dt.publish.panel_key_numbers", "dt.publish.product_text",
+    "dt.publish.register_municipality", "dt.publish.register_page", "dt.publish.register_sources", "dt.publish.serve_map", "dt.publish.service_areas",
+    "dt.publish.station_card", "dt.validate.accuracy_panel", "dt.validate.apply_h0_registry", "dt.validate.examiner_harmonize",
+    "dt.validate.gen_val_daily_fy2024", "dt.validate.h0_compare", "dt.validate.h0_rescore", "dt.validate.stage2_monthly_blend",
+    "dt.validate.station_scores", "dt.validate.t2_capture", "dt.validate.tepco_tier1_fullyear_validate", "dt.validate.tier_notes",
+    "dt.validate.truth_completeness", "dt.validate.uncertainty_band", "persist_stage2_fy2024",
+]
+check_untyped_defs = false
+disable_error_code = ["arg-type", "assignment", "call-overload", "index", "misc", "type-var", "union-attr", "var-annotated"]
+
+# The legacy modules whose own code raises attr-defined today: in these three a `from m import name` with no such name is not reported.
+[[tool.mypy.overrides]]
+module = ["dt.core.pdf_read", "dt.ingest.fetch_flow_fy2024", "dt.validate.coverage_reconcile"]
+check_untyped_defs = false
+disable_error_code = ["arg-type", "assignment", "attr-defined", "call-overload", "index", "misc", "type-var", "union-attr", "var-annotated"]
+
 # Unit-test coverage (2026-11-24). The full suite (.github/workflows/full_suite.yml: push to main, nightly, by hand) runs under pytest-cov with these
-# settings, prints a per-package table (orchestration/coverage_summary.py) and keeps coverage.xml as a workflow artifact. It is measured and reported,
-# never a gate: there is no fail_under here and none on the command line. Code a test runs in a subprocess is not measured, so the numbers undercount.
+# settings, prints coverage.py's own report (one row per file; `coverage report --format=markdown` to the step summary) and keeps coverage.xml as a
+# workflow artifact. It is measured and reported, never a gate: there is no fail_under here and none on the command line. Code a test runs in a
+# subprocess is not measured, so the numbers undercount. coverage.py groups by file only; the per-package table of 2026-11-24 was dropped (#876).
 [tool.coverage.run]
 source = ["dt", "pipelines", "governance", "orchestration"]
 branch = true

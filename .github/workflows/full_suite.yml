@@ -10,8 +10,9 @@
 # merges tests only the newest main (cancel-in-progress for the push group); the nightly stays as the backstop and is never cancelled by a push. The paths
 # are the ones a unit test can depend on, not documents: a docs-only merge does not take a runner for 7 minutes.
 #
-# Coverage (2026-11-24): the run is measured with pytest-cov under pyproject.toml's [tool.coverage] settings. The per-package table goes to the log and
-# the step summary (orchestration/coverage_summary.py), and coverage.xml is kept as a run artifact for 30 days. It reports only and gates nothing.
+# Coverage (2026-11-24): the run is measured with pytest-cov under pyproject.toml's [tool.coverage] settings. coverage.py's own report, one row per file and
+# the total, goes to the log and, as Markdown (`coverage report --format=markdown`), to the step summary (#876); coverage.xml is kept as a run artifact for
+# 30 days. It reports only and gates nothing.
 
 name: full unit suite
 
@@ -64,12 +65,14 @@ jobs:
           DT_DB_CONTAINER: none-no-db
           DT_DSN: ""
         # One worker per CPU of the runner, as in the pull request's unit job.
-        run: .venv/bin/python -m pytest tests -q -n "$(nproc)" -p no:cacheprovider --cov --cov-report=xml --cov-report=json
-      # Coverage is reported, never a gate: no threshold, and neither step below can fail the job.
-      - name: coverage per package, in the log and the step summary
+        run: .venv/bin/python -m pytest tests -q -n "$(nproc)" -p no:cacheprovider --cov --cov-report=xml
+      # Coverage is reported, never a gate: no threshold, and neither step below can fail the job. coverage.py reads the data file pytest-cov combined (.coverage).
+      - name: coverage per file, in the log and the step summary
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: .venv/bin/python orchestration/coverage_summary.py coverage.json --markdown-file "$GITHUB_STEP_SUMMARY"
+        run: |
+          .venv/bin/python -m coverage report
+          { echo "## Unit-test coverage, whole suite"; echo; .venv/bin/python -m coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY"
       - name: keep coverage.xml as a run artifact
         if: ${{ !cancelled() }}
         continue-on-error: true
