@@ -206,7 +206,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 stack's two scheduled tasks and the runner of the logged-on session still carry, on this host, names that hold a person's
 name. The tree names them by role (`pgdt-db`, `pgdt-db-data`) and never spells the names they carry; each
 host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`;
-`governance/lint_ratchet.py --check` refuses the name in any tracked file). Set them in the host env file of every account that
+`tests/unit/test_forbidden_text.py` refuses the name in any tracked file). Set them in the host env file of every account that
 runs PGDT code against the warehouse, the WSL account that runs Airflow included:
 
 ```
@@ -229,7 +229,7 @@ PGDT_DB=$(python -I dt/paths.py PGDT_DB_CONTAINER_NAME)           # the warehous
 ```
 
 **The members' site's address.** The members' site listens on the host's one address on the IIS network, and its firewall rule
-admits the IIS network range. Neither is written in the repository (`governance/lint_ratchet.py --check` refuses them); each
+admits the IIS network range. Neither is written in the repository (`tests/unit/test_forbidden_text.py` refuses them); each
 is a host setting, and every reader refuses to open anything while it is unset:
 
 ```
@@ -3545,7 +3545,7 @@ The operator calls the same file by hand:
 PYTHONPATH=db/flyway python -c "import sys, migrate; sys.exit(migrate.main(sys.argv[1:]))" --target warehouse|pub info|validate|migrate|baseline
 ```
 
-The module has no `__main__` guard (the entry-point ratchet admits no new runnable script), so the launcher calls `main`.
+The module has no `__main__` guard (the entry-point hook admits no new runnable script), so the launcher calls `main`.
 
 - `info` lists what Flyway knows of the target: the history table `metadata.flyway_schema_history`, and the pending files.
 - `validate` checks the applied entries against the files and the file names (`validateMigrationNaming`), and changes nothing.

@@ -176,10 +176,12 @@ def test_the_unit_checks_run_pre_commit_and_the_imports_beside_pytest_and_none_h
 
 def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_repository_whatever_the_change():
     """The gate's SKIP leaves ruff, mypy and the contracts that read no database; each always runs and takes no file names, so a pull request's range
-    narrows none of them: ruff checks `.` and mypy its configured files, as the gate did before it ran pre-commit. The two pygrep hooks act on
-    files, so the range narrows them to the changed files (tests/unit/test_precommit_hooks.py)."""
+    narrows none of them: ruff checks `.` and mypy its configured files, as the gate did before it ran pre-commit. The pattern hooks (pygrep and
+    fail) act on files, so the range narrows them to the changed files (tests/unit/test_precommit_hooks.py)."""
     hooks = {h["id"]: h for r in yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"] for h in r["hooks"]}
-    assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal"}
+    assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal",
+                                                             "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
+                                                             "psql-shell-out", "no-new-entry-point"}
     for hid in ("ruff-check", "ruff-format", "mypy", "contracts-no-db"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid
         assert "manual" in hooks[hid].get("stages", ["manual"]), hid                             # no `stages`: every stage

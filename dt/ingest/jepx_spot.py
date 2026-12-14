@@ -29,7 +29,7 @@ import hashlib
 import re
 
 # The file's own header, built from parts written as escapes so that no literal CJK character is in the code (the
-# language ratchet). In English: delivery date, slot number, sell-bid volume, buy-bid volume and cleared volume (kWh),
+# language rule). In English: delivery date, slot number, sell-bid volume, buy-bid volume and cleared volume (kWh),
 # the system price (yen/kWh), the area price of each area in AREA_NAMES_JA order (yen/kWh), sell block bids, sell
 # block cleared, buy block bids and buy block cleared (kWh). The area columns are named from AREA_NAMES_JA, so the
 # order of AREAS is checked against the file's own header and cannot drift from it.

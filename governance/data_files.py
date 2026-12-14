@@ -173,7 +173,7 @@ STORE_SETTING = "PGDT_PRIVATE_STORE"
 RESTORE_COMMAND = "python governance/data_manifest.py --restore-private"
 
 # The station key columns, compared lower-cased after stripping quotes and spaces. The two Japanese names (the haihen list's and the
-# utilities' station name headers) are written as escapes, so that this file holds no CJK character (governance/lint_ratchet.py).
+# utilities' station name headers) are written as escapes, so that this file holds no CJK character (the english-only hook).
 KEY_COLUMNS = frozenset({
     "key", "station_key", "sid", "name_norm",                                # the pipelines' and the engine's keys
     "station_id", "src_name", "national_id",                                 # the register's keys (substation_master, station_key_map, the roster)

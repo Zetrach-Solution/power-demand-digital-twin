@@ -1,5 +1,5 @@
 """Build db/Dockerfile for one PostgreSQL major, its base image and digest taken from db/base_images.json (#786). A module, not a program: the entry
-point that needs the images builds them through it (the lint ratchet's rule of 2026-11-30 admits no new runnable script).
+point that needs the images builds them through it (the entry-point hook (`no-new-entry-point` in .pre-commit-config.yaml) admits no new runnable script).
 
 The major upgrade rehearsal builds the three images it runs, then rehearses (RUNBOOK, "Major upgrade rehearsal"):
 

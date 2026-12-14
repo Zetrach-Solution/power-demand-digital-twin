@@ -69,7 +69,7 @@ NOT_AVAILABLE = {
 NO_COVARIATES = {
     "en": "No series of its own: the estimate holds no data about this substation's surroundings, so its series is not specific to it.",
     "ja": "\u72ec\u81ea\u306e\u7cfb\u5217\u306a\u3057:\u63a8\u8a08\u306b\u3053\u306e\u914d\u5909\u306e\u5468\u8fba\u306e\u30c7\u30fc\u30bf\u304c\u306a\u304f\u3001\u7cfb\u5217\u306f\u3053\u306e\u914d\u5909\u306b\u56fa\u6709\u306e\u3082\u306e\u3067\u306f\u3042\u308a\u307e\u305b\u3093\u3002",
-}  # the Japanese is written as code points (the lint ratchet counts CJK characters in code)
+}  # the Japanese is written as code points (the english-only hook refuses CJK characters in code)
 SERIES_STATE = {"available": "own", "shared": "shared", "not available": "not_available"}
 
 

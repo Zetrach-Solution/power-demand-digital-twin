@@ -359,12 +359,9 @@ def test_the_records_setting_and_the_grace_filter_are_their_owners():
 
 
 @pytest.mark.parametrize("rel", ["orchestration/docker_hygiene/prune.py", "orchestration/docker_hygiene/__main__.py", "orchestration/docker_hygiene/__init__.py"])
-def test_it_parses_as_the_hosts_python_3_10_and_is_no_new_entry_point(rel):
-    sys.path.insert(0, str(ROOT / "governance"))
-    import lint_ratchet
-    text = (ROOT / rel).read_text(encoding="utf-8")
-    ast.parse(text, rel, feature_version=(3, 10))
-    assert not lint_ratchet.has_main_guard(text)
+def test_it_parses_as_the_hosts_python_3_10(rel):
+    """No new entry point either: the no-new-entry-point hook of .pre-commit-config.yaml reads these files."""
+    ast.parse((ROOT / rel).read_text(encoding="utf-8"), rel, feature_version=(3, 10))
 
 
 def test_it_imports_only_the_standard_library():

@@ -8,7 +8,7 @@
 
 The workflow `reviewer.yml` reads the diff once, the model reviews it once, and this file turns the model's findings and the changed paths into
 one action. It reads no network and runs nothing; it uses the standard library alone, because the runner image's `python3 -I -S` runs it.
-This file has no `if __name__ == "__main__":` guard on purpose: the entry-point ratchet (governance/lint_ratchet.py) takes no new runnable
+This file has no `if __name__ == "__main__":` guard on purpose: the entry-point hook (.pre-commit-config.yaml) takes no new runnable
 script, so the workflow imports the module and calls `main`.
 
 The reviewer App approves only when the review's `blocking` list is empty, and only at the head that was reviewed.

@@ -11,7 +11,7 @@ temporary folder (the checkout that holds this file is never touched), as the ag
 Prints one JSON object: `state` (`current`, `rebased` or `conflict`), `head` (the commit to check and push), `base` (the commit the checks
 compare it with: the base itself, or for a conflict the commit where the model's work leaves it) and `onto` (the base's commit). Exits 1
 when the commits share no history with the base. It reads no network and uses the standard library alone, because the runner image's
-`python3 -I -S` runs it. No `if __name__ == "__main__":` guard, on purpose: the entry-point ratchet (governance/lint_ratchet.py) takes no new
+`python3 -I -S` runs it. No `if __name__ == "__main__":` guard, on purpose: the entry-point hook (.pre-commit-config.yaml) takes no new
 runnable script, so the workflow imports the module and calls `main`.
 """
 import argparse

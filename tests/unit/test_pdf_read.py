@@ -3,7 +3,7 @@
 The utilities' own files are not in the repository, and no name or number of theirs is used here: the stations, lines and values are made
 up. The comparison of the port with pymupdf on the real files (every page of the Kansai roster, the fourteen TEPCO forecast flow tables
 and the fifteen system diagrams) is in the pull request that made it. The Japanese words the parsers look for, and the placeholder names,
-are built from code points, so this file adds no CJK characters (governance/lint_ratchet.py).
+are built from code points, so this file adds no CJK characters (the english-only hook).
 """
 
 import io

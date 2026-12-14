@@ -5,7 +5,7 @@
 `--release` is the release step's call (governance/host_tasks.py migrate): it adds release_flags(command), which admits pending migrations to
 `validate` and changes no other command. An operator's own `validate`, without it, still reports pending migrations as errors.
 
-This module has no `__main__` guard on purpose: the entry-point ratchet (governance/lint_ratchet.py) admits no new runnable script, so the launcher
+This module has no `__main__` guard on purpose: the entry-point hook (`no-new-entry-point` in .pre-commit-config.yaml) admits no new runnable script, so the launcher
 above calls `main`, as the CI job of decision 0064's slice 4 does.
 
 What it does, in this order, and what stops it before Flyway starts:

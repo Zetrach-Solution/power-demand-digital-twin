@@ -4,7 +4,7 @@ loader's parse_labeled and named by its scope_of.
 dt/ingest/ingest_flow_measured_rest.py runs a database load at import, so the functions are taken out of its source
 text (never a hand-copied second version), as test_rest_scope.py does.
 
-The publisher's labels are written as escapes (the language ratchet). In English: UNIT "[unit: MW]", LINE_NUMBER "line
+The publisher's labels are written as escapes (the language rule). In English: UNIT "[unit: MW]", LINE_NUMBER "line
 number", SUB_NUMBER "substation number", NAME "name"; the names themselves are placeholders.
 """
 import ast

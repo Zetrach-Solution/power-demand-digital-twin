@@ -95,7 +95,7 @@ def test_build_prints_and_runs_each_command_in_order_and_stops_at_the_first_fail
 
 
 def test_build_image_is_a_module_and_the_restore_drill_is_its_entry_point():
-    """No new runnable script (the lint ratchet's rule of 2026-11-30): the builds are reached through db/pub/restore_drill.py --build."""
+    """No new runnable script (the entry-point hook's rule of 2026-11-30): the builds are reached through db/pub/restore_drill.py --build."""
     text = (REPO / "db" / "build_image.py").read_text(encoding="utf-8")
     assert "__main__" not in text and "argparse" not in text
     drill = (REPO / "db" / "pub" / "restore_drill.py").read_text(encoding="utf-8")

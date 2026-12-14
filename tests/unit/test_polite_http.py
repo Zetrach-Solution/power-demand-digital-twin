@@ -1,6 +1,5 @@
 """dt/ingest/polite_http.py: the rules every fetcher keeps against a publisher's site (data-engineer charter
 section 3). No network: the opener, the clock and the sleep are injected."""
-import importlib.util
 import io
 import pathlib
 import re
@@ -8,6 +7,7 @@ import sys
 import urllib.error
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from dt.ingest import polite_http as ph  # noqa: E402
@@ -64,10 +64,9 @@ def _client(site, gap=6.0):
 def test_the_user_agent_names_the_project_and_is_not_a_browser():
     assert ph.USER_AGENT.startswith("PGDT-data-engineer/") and "+https://" in ph.USER_AGENT        # the project, and where to reach it
     assert not re.search(r"laborator|universit", ph.USER_AGENT, re.I)                                   # no academic setting (naming registry)
-    spec = importlib.util.spec_from_file_location("lint_ratchet", pathlib.Path(__file__).resolve().parents[2] / "governance" / "lint_ratchet.py")
-    lr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(lr)
-    assert not lr.NAMING_RETIRED.search(ph.USER_AGENT)                                                     # and none of the retired names
+    config = yaml.safe_load((pathlib.Path(__file__).resolve().parents[2] / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    retired = next(h["entry"] for r in config["repos"] for h in r["hooks"] if h["id"] == "retired-names")
+    assert not re.search(retired, ph.USER_AGENT)                                                           # and none of the retired names
     assert "Mozilla" not in ph.USER_AGENT and "Chrome" not in ph.USER_AGENT
 
 

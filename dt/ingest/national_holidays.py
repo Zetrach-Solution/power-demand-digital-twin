@@ -29,7 +29,7 @@ import hashlib
 import re
 
 # The values below are the file's own Japanese text, written as escapes so that no literal CJK character is in the
-# code (the language ratchet). In English, in order: the header 'national holiday or holiday: date, name'; the label
+# code (the language rule). In English, in order: the header 'national holiday or holiday: date, name'; the label
 # 'holiday' that the file gives both a substitute holiday and a citizens' holiday; and the four names of days made
 # holidays by their own act: 'the wedding ceremony', 'the funeral ceremony', 'the enthronement ceremony', and
 # 'holiday (treated as a national holiday)', the 2019 enthronement-year days.

@@ -37,7 +37,7 @@ def test_each_word_names_the_days_it_loads(word, day, due):
     assert cadence.is_due(word, day) is due
 
 
-OLD_WORD = "\u5e74\u6b21"  # the catalogue's earlier free text for "yearly", the Japanese word the init files wrote (escaped: the language ratchet)
+OLD_WORD = "\u5e74\u6b21"  # the catalogue's earlier free text for "yearly", the Japanese word the init files wrote (escaped: the language rule)
 
 
 @pytest.mark.parametrize("word", ["", "Monthly", "yearly", "yearly in april", "yearly in Smarch", OLD_WORD, "weekly"])
