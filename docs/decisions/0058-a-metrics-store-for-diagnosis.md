@@ -2,7 +2,8 @@
 
 - Date: 2026-12-04
 - Decided by: the project lead, in the Lead session (to-do row E28); recorded by the Lead
-- Status: accepted when this pull request merges
+- Status: accepted when this pull request merges; amended by 0076 (points 1 and 3: Alertmanager routes alerts) and by 0077 (point 3: no
+  bridge from `ALERTS` to Healthchecks; every alert goes to an issue)
 - Amends: decision 0049. A new store or surface carries a decision record first; this is that record for one metrics store and one
   diagnosis surface. Everything else in 0049 stands, the check-result table and the Healthchecks alert channel included.
 

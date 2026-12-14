@@ -1,7 +1,7 @@
 """The one metrics store of decision 0058 (E28 slice 1, #482): conf/observability/ and the two units of conf/deploy/host_tasks.yaml
 svc_host_services that run it on the data platform account pgdt-svc. Read as files: no listener beyond the loopback or a Unix socket, the
-retention flags, exactly the six attributes of decision 0058 point 4, a Healthchecks check named by every alert, and the units written
-disabled with a memory limit. `promtool check config` and `promtool check rules` run where promtool is on PATH, and are skipped elsewhere.
+retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert (decision 0077),
+and the units written disabled with a memory limit. `promtool check config` and `promtool check rules` run where promtool is on PATH, and are skipped elsewhere.
 """
 import os
 import pathlib
@@ -47,8 +47,8 @@ def _exec_start(unit):
 
 
 def test_the_folder_holds_the_four_files_and_the_two_templates_and_no_secret():
-    assert sorted(p.name for p in OBS.iterdir()) == ["alertmanager.yml", "healthchecks.scrape.template.yml", "otelcol-gateway.yaml",
-                                                     "prometheus.yml", "rules.yaml", "web-config.template.yml"]
+    assert sorted(p.name for p in OBS.iterdir()) == ["alertmanager.yml", "github-issue-title.tmpl", "healthchecks.scrape.template.yml",
+                                                     "otelcol-gateway.yaml", "prometheus.yml", "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -80,15 +80,55 @@ def test_the_healthchecks_scrape_is_a_template_with_placeholders_over_https():
     assert job["metrics_path"] == "/projects/REPLACE-project-uuid/metrics/REPLACE-read-only-key"     # a placeholder, never a real key
 
 
-def test_alertmanager_routes_only_incident_alerts_to_the_github_receiver():
-    am = yaml.safe_load((OBS / "alertmanager.yml").read_text(encoding="utf-8"))
-    assert am["route"]["receiver"] == "none" and am["route"]["group_by"] == ["alertname"]
-    assert am["route"]["routes"] == [{"matchers": ['incident="data-check"'], "receiver": "github-issues"}]
-    receivers = {r["name"]: r for r in am["receivers"]}
-    assert receivers["none"] == {"name": "none"}
+ALERTMANAGER = yaml.safe_load((OBS / "alertmanager.yml").read_text(encoding="utf-8"))
+ALERTS = {r["alert"]: r for g in RULES["groups"] for r in g["rules"] if "alert" in r}
+SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticket", "PgdtTargetDown": "page",
+            "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
+            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket"}
+
+
+def test_every_alert_has_a_severity_an_owner_and_a_service():
+    """The routing labels of rules.yaml's header: no alert reaches Alertmanager without them, and none is read only in the store."""
+    assert {name: rule["labels"]["severity"] for name, rule in ALERTS.items()} == SEVERITY
+    for name, rule in ALERTS.items():
+        labels = rule["labels"]
+        assert labels["team"] in {"data-platform", "grid"} and labels["service"], name
+        assert not {"check", "incident"} & set(labels), name                          # no bridge to Healthchecks, no routing by kind
+        assert set(labels) <= {"severity", "team", "service", "slo"}, name
+    slo = {name for name, rule in ALERTS.items() if "slo" in rule["labels"]}
+    assert slo == {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow"}
+    assert {ALERTS[n]["labels"]["service"] for n in slo | {"PgdtTargetDown"}} == {"{{ $labels.job }}"}   # so the inhibition can match
+    assert all(ALERTS[n]["labels"]["team"] == "grid" for n in slo)                                    # the members' API is the grid product's
+
+
+def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_silent_default():
+    route = ALERTMANAGER["route"]
+    receivers = {r["name"]: r for r in ALERTMANAGER["receivers"]}
+    assert set(receivers) == {"github-issues"}                                                        # no receiver that drops an alert
     assert receivers["github-issues"]["webhook_configs"] == [{"url": "http://pgdt-alert-github:9393/v1/receiver", "send_resolved": True}]
-    incidents = {r["alert"]: r for g in RULES["groups"] if g["name"] == "pgdt-incidents" for r in g["rules"]}
-    assert {r["labels"]["incident"] for r in incidents.values()} == {"data-check"}                  # every incident alert has a route
+    assert route["receiver"] == "github-issues" and route["group_by"] == ["alertname", "service"]
+    by_severity = {}
+    for child in route["routes"]:
+        [matcher] = child["matchers"]
+        m = re.fullmatch(r'severity="(\w+)"', matcher)
+        assert m and child["receiver"] in receivers and "continue" not in child, child
+        by_severity[m.group(1)] = child
+    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket"}                          # every severity has a route
+    assert by_severity["page"]["repeat_interval"] == "1h" and by_severity["page"]["group_wait"] == "30s"
+    assert by_severity["ticket"]["repeat_interval"] == "24h" and by_severity["ticket"]["group_wait"] == "5m"
+
+
+def test_a_target_down_inhibits_the_slo_alerts_of_the_same_service():
+    assert ALERTMANAGER["inhibit_rules"] == [{"source_matchers": ['alertname="PgdtTargetDown"'], "target_matchers": ['slo=~".+"'],
+                                              "equal": ["service"]}]
+    assert "PgdtTargetDown" in ALERTS and "slo" not in ALERTS["PgdtTargetDown"]["labels"]               # it never inhibits itself
+
+
+def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():
+    """The receiver finds an open issue by its title, so the title is the group's key: group_by's two labels, and no newline."""
+    text = (OBS / "github-issue-title.tmpl").read_text(encoding="utf-8")
+    assert text.startswith("[{{ .Data.CommonLabels.severity }}] {{ .Data.GroupLabels.alertname }} on {{ .Data.GroupLabels.service }}{{- ")
+    assert text.endswith("-}}\n") and text.count("\n") == 1                                          # the trim drops the final newline
 
 
 def test_the_store_unit_listens_on_the_loopback_with_its_otlp_receiver_retention_and_login():
@@ -140,17 +180,13 @@ def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_rec
         assert p["processors"][0] == "memory_limiter" and p["processors"][-1] == "batch" and p["exporters"] == ["otlphttp/prometheus"]
 
 
-def test_every_alert_names_its_healthchecks_check_or_its_incident_and_the_groups_are_the_issues():
+def test_the_rule_groups_and_their_expressions():
     groups = {g["name"]: g["rules"] for g in RULES["groups"]}
     assert list(groups) == ["pgdt-platform-esi", "pgdt-slo-members", "pgdt-incidents"]
-    alerts = [r for name, rules in groups.items() if name != "pgdt-incidents" for r in rules if "alert" in r]
-    assert len(alerts) == 5
-    for rule in alerts:
-        assert re.fullmatch(r"[a-z0-9-]+", rule["labels"]["check"]) and "incident" not in rule["labels"], rule["alert"]
     incidents = {r["alert"]: r for r in groups["pgdt-incidents"]}
     assert set(incidents) == {"PgdtVerifyDown", "PgdtVerifyUnseen"}
-    for rule in incidents.values():                                       # no `check`: availability_ping.py never pings pgdt-verify too
-        assert rule["labels"] == {"incident": "data-check"}, rule["alert"]
+    for rule in incidents.values():
+        assert rule["labels"] == {"severity": "ticket", "team": "data-platform", "service": "pgdt-verify"}, rule["alert"]
     assert incidents["PgdtVerifyDown"]["expr"] == 'hc_check_up{job="healthchecks", name="pgdt-verify"} == 0'
     assert incidents["PgdtVerifyDown"]["keep_firing_for"] == "15m"                                  # auto-close must not reopen on a blip
     assert incidents["PgdtVerifyUnseen"]["expr"] == 'absent(hc_check_up{job="healthchecks", name="pgdt-verify"})'
@@ -209,7 +245,9 @@ def test_the_alert_containers_publish_only_the_routers_loopback_port_and_read_th
     for name in ("PGDT_ALERT_GITHUB_IMAGE", "PGDT_ALERT_GITHUB_TOKEN_FILE", "PGDT_ALERTMANAGER_IMAGE"):
         assert name in ht.host_setting_names() and f'"$$(pgdt_setting {name})"' in receiver + router, name
     assert '--volume "$$token":/run/secrets/github-token:ro' in receiver and "-authtoken-file=/run/secrets/github-token" in receiver
-    assert "-alertlabel=incident/data-check" in receiver and "-enable-auto-close" in receiver
+    assert "-alertlabel=incident/alert" in receiver and "-enable-auto-close" in receiver
+    assert ("--volume %h/pgdt/repo/conf/observability/github-issue-title.tmpl:/etc/alert-github/title.tmpl:ro" in receiver
+            and "-title-template-file=/etc/alert-github/title.tmpl" in receiver)                     # the title is the group's key
     assert '--volume "$$web":/etc/alertmanager/web-config.yml:ro' in router and "--web.config.file=/etc/alertmanager/web-config.yml" in router
     assert "%h/pgdt/repo/conf/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" in router
     assert router.endswith("--cluster.listen-address='")                                           # empty: no gossip listener

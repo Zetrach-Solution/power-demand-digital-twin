@@ -1,8 +1,9 @@
-# The rules of the one metrics store (decision 0058 point 1): evaluated by Prometheus (conf/observability/prometheus.yml). An alert of the
-# first two groups is read from its ALERTS series; slice 4 of E28 makes orchestration/availability_ping.py the bridge, pinging the
-# Healthchecks check each alert's label `check` names (decision 0058 point 3). Those two checks are slice 4's to add to
-# infra/terraform/healthchecks local.checks; until then such an alert is seen only in the store. An alert of the group pgdt-incidents has
-# the label `incident` and no `check`: Alertmanager routes it into a GitHub issue (decision 0076, conf/observability/alertmanager.yml).
+# The rules of the one metrics store (decision 0058 point 1): evaluated by Prometheus (conf/observability/prometheus.yml), which sends every
+# firing alert to Alertmanager (conf/observability/alertmanager.yml; decision 0077). Every alert carries three routing labels:
+#   severity  page (the service is down or burns its error budget fast: act within the hour) or ticket (act within the working day);
+#   team      the owner: the product whose changelog records the fix, data-platform or grid;
+#   service   what is affected. Alertmanager groups by it with the alert's name, and a PgdtTargetDown of a service inhibits that service's
+#             SLO alerts (the alerts with the label `slo`).
 # Checked by tests/unit/test_observability_config.py, and by `promtool check rules` where promtool is installed.
 groups:
   # The ESI host, from the gateway collector's hostmetrics receiver, and every scrape target's `up`.
@@ -11,19 +12,19 @@ groups:
       - alert: PgdtFilesystemNearlyFull
         expr: system_filesystem_utilization_ratio >= 0.90
         for: 10m
-        labels: {check: esi-platform}
+        labels: {severity: page, team: data-platform, service: esi-host}
         annotations:
           summary: "{{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
       - alert: PgdtMemoryAvailableLow
         expr: system_linux_memory_available_bytes / system_memory_limit_bytes < 0.10
         for: 10m
-        labels: {check: esi-platform}
+        labels: {severity: ticket, team: data-platform, service: esi-host}
         annotations:
           summary: "available memory is {{ $value | humanizePercentage }} of the host's"
       - alert: PgdtTargetDown
         expr: up == 0
         for: 10m
-        labels: {check: esi-platform}
+        labels: {severity: page, team: data-platform, service: "{{ $labels.job }}"}   # each target is the production store's own feed
         annotations:
           summary: "the scrape target {{ $labels.job }} ({{ $labels.instance }}) does not answer"
 
@@ -52,31 +53,30 @@ groups:
           pgdt:http_server_errors:ratio_rate1h > (14.4 * 0.01)
           and pgdt:http_server_errors:ratio_rate5m > (14.4 * 0.01)
           and pgdt:http_server_requests:increase1h >= 20
-        labels: {check: members-slo}
+        labels: {severity: page, team: grid, service: "{{ $labels.job }}", slo: members-availability}
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) spends its 30-day error budget at 14.4 times the sustainable rate"
       - alert: PgdtMembersApiSlow
         expr: pgdt:http_server_request_duration_seconds:p95_rate5m > 0.25
         for: 15m
-        labels: {check: members-slo}
+        labels: {severity: ticket, team: grid, service: "{{ $labels.job }}", slo: members-latency}
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) p95 is {{ $value | humanizeDuration }}, over 250 ms"
 
-  # Incident issues (decision 0076): a production check's state as Healthchecks judges it (hc_check_up, scraped by the job healthchecks of
+  # A red production check (decision 0076): its state as Healthchecks judges it (hc_check_up, scraped by the job healthchecks of
   # healthchecks.scrape.yml), so the check keeps its one pinger. Down is a /fail ping or a ping later than the check's grace; unseen is a
-  # store that has read no state of the check for 30 minutes, so a broken scrape opens an issue too. The label `incident` is the issue's
-  # label after `incident/`.
+  # store that has read no state of the check for 30 minutes, so a broken scrape opens an issue too.
   - name: pgdt-incidents
     rules:
       - alert: PgdtVerifyDown
         expr: hc_check_up{job="healthchecks", name="pgdt-verify"} == 0
         keep_firing_for: 15m           # a missed scrape or a short blip does not resolve it, so auto-close never opens a second issue
-        labels: {incident: data-check}
+        labels: {severity: ticket, team: data-platform, service: pgdt-verify}
         annotations:
           summary: "Healthchecks holds pgdt-verify down: the nightly data check failed or did not report in time"
       - alert: PgdtVerifyUnseen
         expr: absent(hc_check_up{job="healthchecks", name="pgdt-verify"})
         for: 30m
-        labels: {incident: data-check}
+        labels: {severity: ticket, team: data-platform, service: pgdt-verify}
         annotations:
           summary: "the metrics store has read no state of pgdt-verify from Healthchecks for 30 minutes"

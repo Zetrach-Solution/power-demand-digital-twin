@@ -1,21 +1,34 @@
-# The alert router of decision 0076: Prometheus Alertmanager of the data platform account pgdt-svc, the container of the unit
+# The alert router of decisions 0076 and 0077: Prometheus Alertmanager of the data platform account pgdt-svc, the container of the unit
 # pgdt-alertmanager.service (conf/deploy/host_tasks.yaml svc_host_services), published on 127.0.0.1:19093 behind the metrics store's login.
-# Only an alert with the label `incident` is routed, to the incident issue receiver alertmanager-github-receiver (the container pgdt-alert-github on the Docker
-# network pgdt-alerts, no published port), which opens one GitHub issue per alert, reuses it while it is open and closes it on resolve.
-# Every other alert of conf/observability/rules.yaml goes nowhere from here: it keeps decision 0058's path to Healthchecks.
-# Checked by tests/unit/test_observability_config.py, and by `amtool check-config` where amtool is installed.
+# Every alert of conf/observability/rules.yaml is routed by its label `severity` to the incident issue receiver alertmanager-github-receiver
+# (the container pgdt-alert-github on the Docker network pgdt-alerts, no published port), which opens one GitHub issue labelled
+# incident/alert per group, titled "[<severity>] <alertname> on <service>" (github-issue-title.tmpl), reuses it while it is open and closes
+# it on resolve. A page and a ticket differ in how soon and how often they notify; a paging product (on-call rota, phone push) is a later
+# choice of the project lead, and only the page route's receiver changes then. The root's receiver is the same, so an alert without a
+# severity still opens an issue. Checked by tests/unit/test_observability_config.py, and by `amtool check-config` where amtool is installed.
 route:
-  receiver: none
-  group_by: [alertname]
+  receiver: github-issues
+  group_by: [alertname, service]
   group_wait: 30s
   group_interval: 5m
-  repeat_interval: 1h
+  repeat_interval: 24h
   routes:
-    - matchers: ['incident="data-check"']
+    - matchers: ['severity="page"']     # down, or the error budget burning fast: act within the hour
       receiver: github-issues
+      group_wait: 30s
+      repeat_interval: 1h
+    - matchers: ['severity="ticket"']   # act within the working day
+      receiver: github-issues
+      group_wait: 5m
+      repeat_interval: 24h
+
+inhibit_rules:
+  # A service whose scrape target is down cannot be judged by its SLO alerts: the target-down alert is the one to act on.
+  - source_matchers: ['alertname="PgdtTargetDown"']
+    target_matchers: ['slo=~".+"']
+    equal: [service]
 
 receivers:
-  - name: none
   - name: github-issues
     webhook_configs:
       - url: http://pgdt-alert-github:9393/v1/receiver
