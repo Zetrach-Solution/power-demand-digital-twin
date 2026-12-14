@@ -2,8 +2,8 @@
 # claude.yml or claude_db.yml completes, so GitHub runs main's copy of it by construction. GitHub's security research pattern for an unprivileged
 # job followed by a privileged one, and the "safe outputs" pattern of GitHub Agentic Workflows: the model's job holds no write credential and
 # hands over its commits as a git bundle in the artifact agent-<run id>; this job, on a fresh GitHub-hosted runner, downloads it from the
-# triggering run, reads it as data (a bundle is fetched, never checked out or run), pushes the commits as the model made them (no rebase when
-# main moved during the run: the required check is not strict, so the pull request merges as it is), refuses them on any rule below, and only then mints the agents
+# triggering run, reads it as data (a bundle is fetched, never checked out or run), pushes the commits as the model made them (replayed onto main as it is now,
+# with git replay, when main moved during the run of a new pull request), refuses them on any rule below, and only then mints the agents
 # App's token, pushes, opens the pull request and turns auto-merge on. What it acts on, the issue's `number` (an integer) and `revision` (true
 # or false), comes only from the artifact admit-<run id>, which the job `admit` (claude_admit.yml) uploads from the event before the model runs
 # (checked to be one artifact created before the model's job started, and downloaded by its id), each validated as data; the model's result.json gives the pull request's title and body only, and a number in it that differs from admit's
@@ -168,11 +168,21 @@ jobs:
           }
           fork="$(git merge-base "$base" "$head")" || fail "the commits share no history with ${base}"
           commits_refused "${fork}..${head}"
-          # No rebase when the base moved during the run. A new pull request's commits are pushed as the model made them: the required check is
-          # not strict (infra/terraform/github/main.tf), so the pull request merges as it is and its checks run on the merge commit; a conflict
-          # with main shows on the pull request. A revision's commits go onto its branch as a fast-forward only.
+          # A revision's commits go onto its branch as a fast-forward only. A new pull request's commits are replayed onto main as it is now when
+          # main moved during the run: GitHub refuses an App without the workflows permission a new branch that is behind main on a workflow
+          # file (#961, 2026-12-14). The replay keeps each commit's author and message, is committed by the bot, and runs the refusals again.
           if [ "$REVISION" = "true" ] && [ "$fork" != "$(git rev-parse "$base")" ]; then
             fail "${branch} moved during the run: the revision is no fast-forward of it; ask again with a comment that begins @claude"
+          fi
+          if [ "$REVISION" != "true" ] && [ "$fork" != "$(git rev-parse "$base")" ]; then
+            # git replay rewrites the commits in the object store only: the bundle's tree is still never checked out.
+            git update-ref refs/heads/agent-replay "$head"
+            out="$(git -c user.name='pgdt-agents[bot]' -c user.email="$bot" replay --onto "$base" "${fork}..agent-replay")" \
+              || fail "the commits do not apply to ${base} as it is now: ask again with a comment that begins @claude"
+            # Older git prints the ref updates and newer git (2.52+) makes them itself; either way the ref ends at the replayed commits.
+            [ -z "$out" ] || git update-ref --stdin <<< "$out"
+            head="$(git rev-parse refs/heads/agent-replay)"; fork="$(git rev-parse "$base")"
+            commits_refused "${fork}..${head}"
           fi
           diff="$(git diff "${fork}...${head}")"
           [ "${#diff}" -le 5000000 ] || fail "the diff is larger than 5 MB"
