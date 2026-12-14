@@ -177,8 +177,8 @@ exclude = [
 # Type checking (decision 0037 point 4): plain `python -m mypy`, over the `files` of [tool.mypy] below. mypy is pure Python (pyright downloads a Node
 # binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/: it type-checks them and is
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
-# code_structure_rules (decision 0059): only dt.db imports a database driver. `lint-imports` reads the source and runs nothing; the unit job
-# runs it on every pull request through tests/unit/test_import_contracts.py.
+# code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), and dt.db imports nothing else of dt (db-leaf).
+# `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
 root_package = "dt"
 include_external_packages = true
@@ -209,6 +209,28 @@ ignore_imports = [
     "dt.core.eccodes_import -> psycopg",     # loader order only: psycopg must load before eccodes (see the module docstring); nothing uses the name
     "dt.api.store -> psycopg",               # debt: the API store opens its own connection; it moves onto dt/db
     "dt.publish.gen_key_numbers -> psycopg", # debt: the key-numbers generator opens its own connection; it moves onto dt/db
+]
+
+[[tool.importlinter.contracts]]
+id = "db-leaf"
+name = "dt.db imports nothing of dt but itself"
+type = "forbidden"
+source_modules = ["dt.db"]
+forbidden_modules = [
+    "dt.__main__",
+    "dt.api",
+    "dt.calib",
+    "dt.config",
+    "dt.core",
+    "dt.disclosure",
+    "dt.engine",
+    "dt.foundation",
+    "dt.grid",
+    "dt.ingest",
+    "dt.paths",
+    "dt.publish",
+    "dt.registry",
+    "dt.validate",
 ]
 
 [tool.mypy]
