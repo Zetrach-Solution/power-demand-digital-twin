@@ -49,6 +49,8 @@ ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's USAGE and CREATE on dbt_dev (migrate_081, dbt/grants.yml).
 LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",)}
+# The login roles that join no layer and hold their own grants, each by its decision; check_role_grants fails any other login outside LAYERS.
+DIRECT_HOLDERS = {ENGINE: "decision 0065 point 4, 0075", EST: "decision 0065 points 2 and 4", "pgdt_migrator": "decision 0064, the owner", "postgres": "decision 0064, break-glass"}
 
 # Each schema, relation, column and routine a login of LAYERS holds a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
 DIRECT_GRANTS_SQL = f"""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')

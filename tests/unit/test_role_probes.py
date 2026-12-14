@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
 from role_probes import (  # noqa: E402
     APPENDS,
+    DIRECT_HOLDERS,
     ENGINE,
     ENGINE_PRESENT_SQL,
     EST,
@@ -146,6 +147,19 @@ def test_the_engine_joins_no_layer_writes_no_append_and_its_probes_need_the_role
     assert READS[ENGINE] == (ESTIMATES,)                                        # where its two row-secured tables are
     assert ENGINE_PRESENT_SQL == "SELECT to_regrole('pgdt_engine') IS NOT NULL"
     assert not [sql for _, _, sql in PROBES[ENGINE] if needs_grid(sql)]
+
+
+def test_the_direct_holders_are_the_four_of_their_decisions_and_join_no_layer():
+    assert set(DIRECT_HOLDERS) == {ENGINE, EST, "pgdt_migrator", "postgres"}
+    assert not set(DIRECT_HOLDERS) & set(LAYERS)                                # a login is a layer member or a holder, never both
+
+
+def test_each_decision_a_direct_holder_cites_exists():
+    decisions = pathlib.Path(__file__).resolve().parents[2] / "docs" / "decisions"
+    for role, why in DIRECT_HOLDERS.items():
+        cited = re.findall(r"\b\d{4}\b", why)
+        assert cited and why.startswith("decision "), role
+        assert all(list(decisions.glob(f"{n}-*.md")) for n in cited), (role, cited)
 
 
 def test_needs_grid_matches_the_schema_name_only():

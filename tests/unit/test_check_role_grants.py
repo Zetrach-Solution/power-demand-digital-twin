@@ -17,7 +17,17 @@ import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
 import check_role_grants as c  # noqa: E402
-from role_probes import CI_RO, DECLARED_DIRECT, DIRECT_GRANTS_SQL, ENGINE, EST, LAYERS, PLAT, READS  # noqa: E402
+from role_probes import (  # noqa: E402
+    CI_RO,
+    DECLARED_DIRECT,
+    DIRECT_GRANTS_SQL,
+    DIRECT_HOLDERS,
+    ENGINE,
+    EST,
+    LAYERS,
+    PLAT,
+    READS,
+)
 
 KV = "host=localhost port=5432 dbname=lab_database user=pgdt_estimation"
 
@@ -216,7 +226,7 @@ def _layer_run(member, direct):
 
 def _report():
     seen = []
-    return seen, (lambda ok, what, detail="": seen.append((ok, what, detail)))
+    return seen, (lambda ok, what, detail="": seen.append((ok, what, detail)) or ok)     # returns ok, as reporter()'s report does
 
 
 MEMBERS = {role: (0, "t") for role in LAYERS}
@@ -278,6 +288,40 @@ def test_a_direct_grant_query_that_errors_fails_for_every_login_role():
     c.layer_coverage(_layer_run(MEMBERS, (1, 'ERROR:  role "dbt_dev_runner" does not exist')), report)
     assert [what for ok, what, _ in seen if not ok] == [f"{role} holds no direct privilege: all of it comes through {layer}"
                                                         for role, layer in LAYERS.items()]
+
+
+# ---- every login role of the cluster: a layer member or a declared direct holder (#479) -----------------------------------------------
+
+STOP, EVERY = "both roles exist, can log in, are not superusers", "every login role is a layer member or a declared direct holder"
+
+
+def _logins(*roles, rc=0):
+    """A stand-in for run(sql) on the pg_authid query: each role a non-superuser login, as the query prints it."""
+    def run(sql):
+        assert "FROM pg_authid WHERE rolcanlogin OR rolname IN" in sql
+        return rc, " ".join(f"{r}:login=true,super={str(r == 'postgres').lower()},password=true" for r in sorted(roles))
+    return run
+
+
+def test_the_layer_members_and_the_direct_holders_pass():
+    seen, report = _report()
+    assert c.login_coverage(_logins(*LAYERS, *DIRECT_HOLDERS), report) is True
+    assert seen == [(True, STOP, seen[0][2]), (True, EVERY, "")]
+
+
+@pytest.mark.parametrize("extra", [("pub_restored",), ("pgdt_old", "zz_by_hand")])
+def test_an_unlisted_login_fails_and_is_named(extra):
+    seen, report = _report()
+    assert c.login_coverage(_logins(*LAYERS, *DIRECT_HOLDERS, *extra), report) is True      # reported, not a stop
+    assert [(what, detail) for ok, what, detail in seen if not ok] == [(EVERY, " ".join(sorted(extra)))]
+
+
+@pytest.mark.parametrize("run", [_logins(PLAT), _logins(EST, PLAT, rc=1),
+                                 lambda sql: (0, f"{EST}:login=true,super=true,password=true {PLAT}:login=true,super=false")])
+def test_missing_or_superuser_agent_roles_stop_before_the_login_check(run):
+    seen, report = _report()
+    assert c.login_coverage(run, report) is False
+    assert [(ok, what) for ok, what, _ in seen] == [(False, STOP)]
 
 
 # ---- the agent side as a role that does not read the grid, over a DSN (#559) --------------------------------------------------------

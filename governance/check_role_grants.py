@@ -1,43 +1,28 @@
 #!/usr/bin/env python3
 """Probe what each agent role can and cannot do, and leave nothing behind.
 
-The roles are pgdt_estimation and pgdt_platform (db/migrate_018_agent_roles.sql), and
-pgdt_engine, the published estimate's login (db/migrate_080_engine_role.sql), whose
-probes are skipped, loudly, while the role does not exist. A probe that names the grid schema or
-exp_estimation is skipped, loudly, on a database without that schema (the ESI warehouse of
-record has no exp_estimation, #842); a skip is never counted as a pass.
-One checker, two sides, one list of probes (governance/role_probes.py), so the two
-sides cannot come to assert different things:
+The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. pgdt_engine's probes are skipped, loudly, while it does not
+exist, and so is a probe naming the grid or exp_estimation on a database without that schema (#842); a skip is never a pass.
+One checker, two sides, one list of probes (governance/role_probes.py), so the two sides cannot come to assert different things:
 
-  --container NAME  the superuser side. Each probe runs as the superuser inside
-                    BEGIN ... ROLLBACK, takes the role's identity with SET ROLE, and
-                    attempts one thing. SET ROLE applies the role's privileges exactly
-                    as a login would, and the rollback means a probe that succeeds
-                    still writes nothing. So the same check runs against a rehearsal
-                    container before the migration is applied, and against the
-                    development database after. The container is required: this
-                    tool does not guess a database.
-  --agent           the agent's own session, run by the agent once the project lead
-                    has set up its login (RUNBOOK.md, "Per-role database login").
-                    Everything goes through dt.db, the way the agent's modules reach
-                    the database, on both routes: psycopg (text) and the psql client
-                    (psql). It stops before touching the database when DT_DSN is not
-                    set (the session would not be the role this check is about),
-                    or when DT_DSN carries a password (passwords live in pgpass.conf,
-                    never in a DSN, a settings file or the repository); dt.db stops
-                    its first query when there is no psql client on PATH.
+  --container NAME  the superuser side. Each probe runs as the superuser inside BEGIN ... ROLLBACK, takes the role's identity with
+                    SET ROLE, and attempts one thing. SET ROLE applies the role's privileges exactly as a login would, and the rollback
+                    means a probe that succeeds still writes nothing. So the same check runs against a rehearsal container before the
+                    migration is applied, and against the development database after. The container is required: no database is guessed.
+  --agent           the agent's own session, run by the agent once the project lead has set up its login (RUNBOOK.md, "Per-role
+                    database login"). Everything goes through dt.db, the way the agent's modules reach the database, on both routes:
+                    psycopg (text) and the psql client (psql). It stops before touching the database when DT_DSN is not set (the
+                    session would not be the role this check is about), or when DT_DSN carries a password (passwords live in
+                    pgpass.conf, never in a DSN, a settings file or the repository); dt.db stops its first query without a psql client.
 
 Two kinds of evidence on the superuser side:
-  coverage   has_table_privilege over every table, and the catalogue's grants. Estimation reads everything in
-             canonical, lab_data, public_data and validation, with nothing withheld
-             (decision 0003), and no write privilege on any table outside
-             exp_estimation except INSERT on the two run-registry logs
-             (role_probes.APPENDS, migrate_019). No view in lab_data grants a write
-             privilege to anyone but its owner (IWA-100, migrate_024): lab_data's
-             default privileges give every new view the warehouse roles' table writes, so
-             each migration that creates a view there must revoke them.
-             pgdt_platform, pgdt_ci_ro, dbt_runner and dbt_dev_runner inherit their layer roles (pgdt_ingest, pgdt_read, pgdt_transform;
-             decision 0065, migrate_078, 079, 081) and hold no direct privilege but role_probes.DECLARED_DIRECT.
+  coverage   has_table_privilege over every table, and the catalogue's grants. Estimation reads everything in canonical, lab_data,
+             public_data and validation, with nothing withheld (decision 0003), and no write privilege on any table outside
+             exp_estimation except INSERT on the two run-registry logs (role_probes.APPENDS, migrate_019). No view in lab_data grants a
+             write privilege to anyone but its owner (IWA-100, migrate_024): lab_data's default privileges give every new view the
+             warehouse roles' table writes, so each migration that creates a view there must revoke them.
+             Each login of role_probes.LAYERS inherits its layer role (decision 0065) and holds no direct privilege but DECLARED_DIRECT;
+             every other login role is one of role_probes.DIRECT_HOLDERS.
   behaviour  real statements: each role's own probes from governance/role_probes.py,
              which the agent side runs too, and the two probes that need both roles.
 
@@ -69,6 +54,7 @@ from role_probes import (  # noqa: E402
     APPENDS,
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
+    DIRECT_HOLDERS,
     ENGINE,
     ENGINE_PRESENT_SQL,
     EST,
@@ -145,6 +131,19 @@ def layer_coverage(run, report):
         mine = (o.split(":", 1)[1] for o in sorted(direct.splitlines()) if o.startswith(role + ":"))
         held = "; ".join(o for o in mine if o not in DECLARED_DIRECT.get(role, ())) if rc_direct == 0 else direct
         report(rc_direct == 0 and held == "", f"{role} holds no direct privilege: all of it comes through {layer}", held[:300])
+
+
+def login_coverage(run, report):
+    """False, the stop, when the roles of migrate_018 are missing, cannot log in or are superusers; else reports each login role of
+    pg_authid in neither LAYERS nor DIRECT_HOLDERS (decision 0065) and returns True. `run(sql)` runs as the superuser."""
+    rc, out = run(f"""SELECT string_agg(rolname||':login='||rolcanlogin||',super='||rolsuper||',password='||(rolpassword IS NOT NULL),
+                      ' ' ORDER BY rolname) FROM pg_authid WHERE rolcanlogin OR rolname IN ('{EST}','{PLAT}');""")
+    if not report(rc == 0 and all(f" {r}:login=true,super=false" in f" {out}" for r in (EST, PLAT)),
+                  "both roles exist, can log in, are not superusers", out or "no such roles"):
+        return False
+    other = [r for r in (o.split(":")[0] for o in out.split()) if r not in LAYERS and r not in DIRECT_HOLDERS]
+    report(not other, "every login role is a layer member or a declared direct holder", " ".join(other))
+    return True
 
 
 # Each role's own probes, taken as that role; then the two that need both roles.
@@ -312,12 +311,7 @@ def superuser_main(container):
     report, fails = reporter()
 
     print(f"=== roles on {container}")
-    rc, out = run(f"""SELECT string_agg(rolname||':login='||rolcanlogin||',super='||rolsuper
-                      ||',password='||(rolpassword IS NOT NULL), ' ' ORDER BY rolname)
-                      FROM pg_authid WHERE rolname IN ('{EST}','{PLAT}');""")
-    if not report(rc == 0 and f"{EST}:login=true,super=false" in out
-                  and f"{PLAT}:login=true,super=false" in out,
-                  "both roles exist, can log in, are not superusers", out or "no such roles"):
+    if not login_coverage(run, report):
         print(f"\n1 FAILED - the agent roles are not set up on {container}. Apply "
               "db/migrate_018_agent_roles.sql. Every check below would fail on the missing "
               "roles, so it stops here rather than print them.")
