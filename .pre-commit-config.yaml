@@ -628,7 +628,6 @@ repos:
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
-            db/pub/set_api_passwords\.py$|
             db/rehearsal/lib\.sh$|
             db/tuning\.py$|
             docker-compose\.yml$|
@@ -746,7 +745,6 @@ repos:
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
-            db/pub/set_api_passwords\.py$|
             db/rehearsal/migration_touches\.py$|
             db/tuning\.py$|
             dbt/catalogue_facts\.py$|
