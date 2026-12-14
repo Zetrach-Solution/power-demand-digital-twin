@@ -456,20 +456,18 @@ def test_a_status_that_names_no_run_is_never_followed():
 
 def test_the_appended_status_wins_and_only_a_still_later_attempt_follows_it():
     ds = failed_at_attempt_1()
-    ds[0]["statuses"].append({"id": 99, "state": "success", "created_at": "2026-12-14T03:00:00Z", "log_url": pr.attempt_url(RUN_URL, (RUN, 2))})
+    ds[0]["statuses"].append({"id": 99, "state": "success", "created_at": "2026-12-14T03:00:00Z", "log_url": pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "2"})})
     assert pr.outcome(ds[0]) == "success" and [s["state"] for s in ds[0]["statuses"]] == ["in_progress", "failure", "success"]
     with pytest.raises(pr.Refused, match=f"already ended as success \\(run {RUN} attempt 2\\)"):
         pr.plan_finish(ds, 8487134893, "failure", run=(RUN, 2))
     assert pr.plan_finish(ds, 8487134893, "failure", run=(RUN, 3))["follows"] == "success"
 
 
-def test_the_run_and_its_attempt_come_from_the_actions_environment():
-    assert pr.current_run({"GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "2"}) == (RUN, 2)
-    assert pr.current_run({"GITHUB_RUN_ID": str(RUN)}) == (RUN, 1)
-    assert pr.current_run({}) is None and pr.current_run({"GITHUB_RUN_ID": "x"}) is None
-    assert pr.attempt_url(RUN_URL, (RUN, 2)) == RUN_URL + "/attempts/2" and pr.attempt_url("", (RUN, 2)) == ""
-    assert pr.run_of({"log_url": RUN_URL + "/attempts/2"}) == (RUN, 2) and pr.run_of({"log_url": RUN_URL}) == (RUN, 1)
-    assert pr.run_of({}) is None and pr.run_of({"log_url": "https://run"}) is None
+def test_the_run_and_its_attempt_come_from_the_run_url_and_the_actions_environment():
+    assert pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "2"}) == RUN_URL + "/attempts/2" and pr.run_of(RUN_URL + "/attempts/2") == (RUN, 2)
+    assert pr.attempt_url(RUN_URL, {}) == RUN_URL and pr.run_of(RUN_URL) == (RUN, 1)                 # outside Actions, or a status written before
+    assert pr.attempt_url("", {"GITHUB_RUN_ATTEMPT": "2"}) == "" and pr.run_of("") is None and pr.run_of(None) is None
+    assert pr.run_of("https://run") is None and pr.run_of(pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "x"})) is None
 
 
 def test_the_members_probe_needs_every_url_to_answer_200(monkeypatch):
@@ -519,7 +517,7 @@ def test_the_members_probe_is_the_probe_modules_with_15_s_and_its_own_user_agent
         return R()
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setenv(pr.MEMBERS_SITE_SETTING, SITE)
-    assert pr.PROBES == ROOT / "orchestration" / "availability_ping.py" and hasattr(pr.load_probes(), "probe_urls")
+    assert pr.PROBES == ROOT / "orchestration" / "availability_ping.py" and hasattr(pr.load(pr.PROBES), "probe_urls")
     assert pr.probe_members() == (True, "answered 200 200")
     assert seen == [(u, "GET", "pgdt-promote", ssl.CERT_NONE, False, 15) for u in pr.members_probe()]
 
@@ -595,14 +593,14 @@ class FakeGitHub:
 def test_a_rerun_of_the_failed_deploy_job_finishes_the_deployment_its_first_attempt_failed(monkeypatch, capsys):
     gh = FakeGitHub(deployments=failed_at_attempt_1())
     monkeypatch.setattr(pr, "GitHub", lambda repo, token: gh)
-    for k, v in {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t", "RUN_URL": RUN_URL, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "2"}.items():
+    for k, v in {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t", "RUN_URL": RUN_URL, "GITHUB_RUN_ATTEMPT": "2"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert pr.main(["finish", "--deployment-id", "8487134893", "--outcome", "success"]) == 0
     assert gh.calls == [("status", 8487134893, "success")]
     assert gh.statuses == [("promote of data-platform-0.6.10: success; not probed; attempt 2", RUN_URL + "/attempts/2")]
     assert "after the earlier attempt's failure" in capsys.readouterr().out
-    monkeypatch.setenv("GITHUB_RUN_ID", str(RUN + 1))                          # a finish dispatched as another run writes nothing
+    monkeypatch.setenv("RUN_URL", f"https://github.com/o/r/actions/runs/{RUN + 1}")      # a finish dispatched as another run writes nothing
     gh.calls.clear()
     assert pr.main(["finish", "--deployment-id", "8487134893", "--outcome", "success"]) == 2
     assert gh.calls == [] and "already ended as failure" in capsys.readouterr().out

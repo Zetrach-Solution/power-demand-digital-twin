@@ -222,7 +222,7 @@ jobs:
           done
           echo "::error::Airflow is not healthy after 5 minutes"; exit 1
       - name: finish
-        # Actions sets GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT: after a re-run of failed jobs, the later attempt appends its status to the deployment the
+        # RUN_URL names the run and Actions sets GITHUB_RUN_ATTEMPT: after a re-run of failed jobs, the later attempt appends its status to the deployment the
         # earlier attempt ended (promote.py plan_finish); a finish dispatched as another run cannot.
         if: ${{ !cancelled() }}
         env:
