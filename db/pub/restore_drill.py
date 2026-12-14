@@ -239,26 +239,19 @@ def compare(restored, live):
     return failures, notes
 
 
-def compare_migrations(done, manifest_migrations, repo):
+def compare_migrations(done, manifest_migrations, repo, flyway=()):
     """(failures, notes): {version: sha256} the restored database records, manifest.json's `version|sha256` lines, and {version: f} for the repository's files, f(recorded sha256) being "disk", "LF", "CRLF" or None
     (`apply_pub.recorded_form`): a hash equal in either line-end form is a note, any other is a failure."""
     recorded = {f"{v}|{h}" for v, h in done.items()}
     listed = {str(m) for m in manifest_migrations or []}
-    failures = []
-    if not listed:
-        failures.append("manifest.json lists no migrations")
-    elif recorded != listed:
-        failures.append(f"the restored database records {sorted(recorded - listed)} that manifest.json does not list, and lacks {sorted(listed - recorded)}")
-    notes = []
-    for v in sorted(done):
-        if v in repo:
-            form = repo[v](done[v])
-            if form is None:
-                failures.append(f"{v}: recorded with a different hash than the file in this repository")
-            elif form != "disk":
-                notes.append(f"{v}: recorded with {form} line ends, the file here has the other; the content is the same")
-    notes += [f"{v}: in this repository, not in the archive: a recovery applies it next" for v in sorted(repo) if v not in done]
-    notes += [f"{v}: recorded in the archive, with no file in this checkout" for v in sorted(done) if v not in repo]
+    failures = ["manifest.json lists no migrations"] if not listed else [] if recorded == listed else [
+        f"the restored database records {sorted(recorded - listed)} that manifest.json does not list, and lacks {sorted(listed - recorded)}"]
+    forms = {v: repo[v](h) for v, h in sorted(done.items()) if v in repo}
+    failures += [f"{v}: recorded with a different hash than the file in this repository" for v, form in forms.items() if form is None]
+    notes = [f"{v}: recorded with {form} line ends, the file here has the other; the content is the same" for v, form in forms.items() if form not in (None, "disk")]
+    notes += [f"{v}: in this repository, not in the archive: a recovery applies it next" for v in sorted(repo) if v not in done and v not in flyway]
+    notes += [f"{v}: recorded in the archive, with no file in this checkout" for v in sorted({*done, *flyway}) if v not in repo]
+    notes += [f"{', '.join(sorted(flyway))}: in Flyway's history, whose checksums `flyway validate` checks, not this drill"] if flyway else []
     return failures, notes
 
 
@@ -945,6 +938,13 @@ def history(target="warehouse"):
     return [(k, int(v)) for k, v in rows]
 
 
+def flyway_applied(target="pub"):
+    """The versions Flyway applied on the copy (its successful SQL rows, all above the baseline), as the ledger writes them; none on a copy of an archive
+    taken before the handover, which has no history table. They carry Flyway's checksum, not a sha256: the drill reads their presence only."""
+    handed_over = wh_pairs(copy_sql(target, HAS_HISTORY_SQL)).get("history") == "true"
+    return {rehearsal(target)["version"].format(v) for k, v in history(target) if k == "SQL"} if handed_over else set()
+
+
 def ledger(target="warehouse"):
     return {line.split("|", 1)[1] for line in copy_sql(target, LEDGER_SQL).splitlines() if line.startswith("version|")}
 
@@ -1153,10 +1153,10 @@ def pub_drill(a, step):
         if r.returncode != 0:
             sys.exit("pg_restore failed: " + r.stderr.decode("utf-8", "replace")[-800:])
         t = step("roles created and dump restored", t)
-        done = apply_pub.applied(DRILL)
+        done, flyway = apply_pub.applied(DRILL), flyway_applied()      # pub_001 to pub_011 by sha256; above the baseline, Flyway's history
         repo = {apply_pub.version_of(f): functools.partial(apply_pub.recorded_form, path=f) for f in apply_pub.files()}
-        mfailures, mnotes = compare_migrations(done, manifest.get("migrations"), repo)
-        t = step(f"read {len(done)} recorded migrations from the restored database", t)
+        mfailures, mnotes = compare_migrations(done, manifest.get("migrations"), repo, flyway)
+        t = step(f"read {len(done)} recorded migrations and {len(flyway)} in Flyway's history from the restored database", t)
         live = {tb: count(live_name, tb) for tb in tables(live_name)}
         restored = {tb: count(DRILL, tb) for tb in tables(DRILL)}
         t = step(f"counted {len(restored)} restored tables against {len(live)} in {live_name}", t)
