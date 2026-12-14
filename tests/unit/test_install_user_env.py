@@ -1198,6 +1198,23 @@ def _prd_exec(unit):
     return next(v for k, v in _sections(PRD_UNITS[unit])["Service"] if k == "ExecStart")
 
 
+PRD_RESTIC = {"pgdt-prd-keycloak-restic": ("*-*-* 02:05:00 Asia/Tokyo", "15min"), "pgdt-prd-pub-restic": ("*-*-* 02:30:00 Asia/Tokyo", "2h"),
+              "pgdt-prd-restic-check": ("Sun *-*-* 05:00:00 Asia/Tokyo", "50min")}
+
+
+def test_the_prd_restic_units_are_written_disabled_ping_nothing_and_never_hold_the_repository_at_once():
+    """Decision 0071, slice 2: pgdt-prd's two stores and its repository's check, as pgdt-svc's pilot: written disabled for the Lead's first run by
+    hand, no Healthchecks check (the free plan's 20 are in use), the account's own Docker. Keycloak's run (02:05, 15 min) ends before pub's starts
+    (02:30, 2 h), which ends before Sunday's check (05:00, 50 min), which ends before the monthly drill (06:00) that reads the repository."""
+    enabled = ht.enabled_host_timers(DECLARED, "prd")
+    for stem, (when, limit) in PRD_RESTIC.items():
+        service, timer = _sections(PRD_UNITS[stem + ".service"])["Service"], _sections(PRD_UNITS[stem + ".timer"])
+        assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and stem + ".timer" not in enabled, stem
+        assert ("Type", "oneshot") in service and ("TimeoutStartSec", limit) in service and "liveness_ping" not in PRD_UNITS[stem + ".service"], stem
+        assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ht.unit_scripts(PRD_UNITS[stem + ".service"]) == ["db/archive_warehouse.py"]
+    assert _prd_exec("pgdt-prd-restic-check.service") == "%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic check --log %h/pgdt/logs/restic_check.log"
+
+
 def test_the_production_units_are_stagings_under_the_production_profile_and_publish_on_the_site_address_only():
     assert list(DECLARED[ht.PRD_HOST_SERVICES]["production"]["units"]) == list(PRODUCTION)
     assert list(DECLARED[ht.PRD_HOST_SERVICES]["Keycloak"]["units"]) == list(KEYCLOAK_UNITS)

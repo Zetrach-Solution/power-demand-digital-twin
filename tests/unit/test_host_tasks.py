@@ -1195,7 +1195,7 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_
                                                                                    "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer"]
     assert {name: t["enabled"] for name, t in d[ht.PRD_HOST_SECTION].items()} == {
         "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True, "availability ping": False,
-        "restore drill": False, "quarantine expiry": False}
+        "restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False, "publication restic backup": False, "restic check": False}
     for name, twin in (("Keycloak backup", "Keycloak backup"), ("publication backup", "publication backup"), ("off-site copy", "off-site copy")):
         when = [ln for u, x in d[ht.PRD_HOST_SECTION][name]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
         twin_when = [ln for u, x in d["wsl_timers"][twin]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
@@ -1233,7 +1233,9 @@ def test_the_prd_restore_drill_runs_both_drills_against_the_production_container
     units = ht.user_host_units(d, "prd")
     service, timer = units["pgdt-prd-restore-drill.service"][1], units["pgdt-prd-restore-drill.timer"][1]
     assert [ln for ln in service.splitlines() if ln.startswith("ExecStart=")] == [
-        "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd", "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py"]
+        "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd", "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py",
+        "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic keycloak",
+        "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic pub"]
     assert ht.unit_scripts(service) == ["db/pub/restore_drill.py"] and (ROOT / "db" / "pub" / "restore_drill.py").is_file()
     assert ht.unit_environment(service) == ["DOCKER_HOST", "DT_PUB_CONTAINER"] and "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in service
     assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in service and "Type=oneshot\n" in service and "Nice=" not in service

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """restic for the small stores (decision 0071): the one wrapper every small store's backup, freshness check and restore drill goes through.
 
-    python db/archive_warehouse.py restic airflow [--log FILE]   # Airflow's metadata database into the repository, then the retention (archive_warehouse)
-    python db/archive_warehouse.py restic check [--log FILE]     # the weekly integrity check: `check --read-data-subset=10%`
-    python db/archive_warehouse.py restic snapshots airflow      # the snapshots of one kind, newest last: time, id, size
+    python db/archive_warehouse.py restic <kind> [--log FILE]   # a small store (airflow; keycloak, pub on pgdt-prd) into the repository, then the retention
+    python db/archive_warehouse.py restic check [--log FILE]    # the weekly integrity check: `check --read-data-subset=10%`
+    python db/archive_warehouse.py restic snapshots <kind>      # the snapshots of one kind, newest last: time, id, size
 
 The repository is local, one per account: REPOSITORY, ~/pgdt/backups/restic. restic is the binary of ~/.local/bin (RESTIC), which
 orchestration/host/install_user_env.sh installs for the roles svc and prd from its pin. Every call runs restic from an argument list, with a

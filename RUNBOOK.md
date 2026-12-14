@@ -2247,7 +2247,7 @@ on every `staging_deploy.py` command. Until the cut-over, the members' site on t
 | listener | 127.0.0.1:18443, Caddy's internal CA | port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate. Nothing listens on the loopback |
 | origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN` (https://<members-site-host>:8443, never written in the repository): the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to `PGDT_MEMBERS_SITE_ADDRESS` with the origin's host name for TLS and `Host` (as `curl --resolve`) |
 | secrets | the four database passwords | those four and `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`; none shared with staging or the Windows host |
-| timers | the housekeeping two | and `prd_host_timers`: the Keycloak backup (01:45), the publication backup (02:50) and the off-site copy (04:00), enabled; the availability ping, written disabled until it has Healthchecks checks of its own |
+| timers | the housekeeping two | and `prd_host_timers`: the Keycloak backup (01:45), the publication backup (02:50) and the off-site copy (04:00), enabled; the availability ping, written disabled until it has Healthchecks checks of its own; the restic backups of Keycloak (02:05) and the publication database (02:30) and the restic check (Sunday 05:00), written disabled until the Lead's first run by hand ("restic for the small stores") |
 
 **Set it up, once, as `pgdt-prd`.** After an administrator has made the account (subordinate ids, linger) and opened TCP 8443 in
 firewalld to the campus and VPN sources (rootless Docker listens in user space, so firewalld filters it): staging's setup with
@@ -2351,8 +2351,9 @@ any `FAIL:` line is not. **Record each run** in the table below: the date, the d
 |---|---|---|---|---|
 | not run yet | | | | |
 
-After both have run clean by hand, one pull request sets `enabled: true` on `prd_host_timers` "restore drill" in `conf/deploy/host_tasks.yaml`
-and adds `pgdt-prd-restore-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run enables it: both drills on the
+The unit runs these two, then the restic drills of the same two stores (`--restic keycloak`, `--restic pub`: "restic for the small
+stores"). After the four have run clean by hand, one pull request sets `enabled: true` on `prd_host_timers` "restore drill" in `conf/deploy/host_tasks.yaml`
+and adds `pgdt-prd-restore-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run enables it: the four drills on the
 first Sunday of each month at 06:00, the result in `journalctl --user -u pgdt-prd-restore-drill.service`; a failed run shows in
 `systemctl --user --failed`.
 
@@ -3058,10 +3059,24 @@ recovery of the warehouse (pgBackRest)"); the first restic run and the enabling 
 
 restic backs up the small stores into one local repository per account, `~/pgdt/backups/restic`, with the backups' key
 (`BACKUP_ENCRYPT_PASSWORD` of the `.env` the host setting `PGDT_BACKUP_ENV_FILE` names, handed to restic as `RESTIC_PASSWORD` in its
-environment only). Each store is a kind; its snapshots hold one file, `<kind>.dump`, tagged `<kind>` (the glossary has restic
-repository, restic snapshot and forget policy). The pilot is Airflow's metadata database on `pgdt-svc`; the 7-Zip run of 03:15 stays the
-backup of record until two clean monthly drills, and the follow-up that retires its timer comes after them. Like the pgBackRest
-repository, this one is on the same server as the data: it is **not** an off-site copy.
+environment only). Each store is a kind; its snapshots hold one file, `<kind>.dump`, tagged `<kind>`: an uncompressed `pg_dump -Fc`,
+which restic compresses and deduplicates against the night before (the glossary has restic repository, restic snapshot and forget
+policy). The kinds are `airflow` on `pgdt-svc` (the pilot) and, on `pgdt-prd` (slice 2), `keycloak` (Keycloak's database in
+`pgdt-prd-kcdb`) and `pub` (the four schemas of `pgdt_pub_prd` that its 7-Zip backup holds). Each store's 7-Zip backup stays the backup
+of record and the off-site copy's only feed (decision 0054 sends 7-Zip archives alone) until two clean monthly restic drills of that
+store; the follow-up that retires its timer comes after them. Like the pgBackRest repository, this one is on the same server as the
+data: it is **not** an off-site copy.
+
+| account | timer | runs | limit |
+|---|---|---|---|
+| `pgdt-svc` | `pgdt-airflow-db-restic` 03:45 | `db/archive_warehouse.py restic airflow`, log `~/pgdt/logs/restic_airflow.log` | 30 min |
+| `pgdt-svc` | `pgdt-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 6 h |
+| `pgdt-prd` | `pgdt-prd-keycloak-restic` 02:05 | `db/archive_warehouse.py restic keycloak`, log `~/pgdt/logs/restic_keycloak.log` | 15 min |
+| `pgdt-prd` | `pgdt-prd-pub-restic` 02:30 | `db/archive_warehouse.py restic pub`, log `~/pgdt/logs/restic_pub.log` | 2 h |
+| `pgdt-prd` | `pgdt-prd-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 50 min, so the repository is free for the 06:00 drill |
+
+`install_user_env.sh --role svc` and `--role prd` write them all disabled; none pings Healthchecks (the free plan's 20 are in use).
+Every backup runs `forget --keep-daily 7 --keep-monthly 12 --prune` on its own kind after it.
 
 **The first run**, as `pgdt-svc`, the clone at a commit with this change and `install_user_env.sh --role svc` run (restic in
 `~/.local/bin`):
@@ -3075,6 +3090,24 @@ cd ~/pgdt/repo
 systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer   # after the drill ended clean
 ```
 
+**On `pgdt-prd`**, the same, with its two kinds, once the clone is at a release with this change (`checkout --target clone --role prd`,
+"The clone of an ESI account") and `install_user_env.sh --role prd` has run; the host env file already names `PGDT_BACKUP_ENV_FILE`
+for the 7-Zip backups:
+
+```bash
+sudo -iu pgdt-prd
+export XDG_RUNTIME_DIR=/run/user/$(id -u) && export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role prd      # restic in ~/.local/bin, the three units written disabled
+.venv/bin/python db/archive_warehouse.py restic keycloak                      # the first run makes the repository, then backs up and forgets
+.venv/bin/python db/archive_warehouse.py restic pub
+.venv/bin/python db/archive_warehouse.py restic snapshots keycloak; .venv/bin/python db/archive_warehouse.py restic snapshots pub
+.venv/bin/python governance/check_backup_fresh.py --restic keycloak; .venv/bin/python governance/check_backup_fresh.py --restic pub
+.venv/bin/python db/pub/restore_drill.py --restic keycloak                    # last line: restic restore drill of keycloak clean: ...
+.venv/bin/python db/pub/restore_drill.py --restic pub                         # last line: restic restore drill of pub clean: ...
+.venv/bin/python db/archive_warehouse.py restic check
+systemctl --user enable --now pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.timer pgdt-prd-restic-check.timer
+```
+
 Each run ends with one line, `ok: ...` or `FAILED: ...`, in its log under `~/pgdt/logs`. A failed run leaves its unit failed
 (`systemctl --user --failed`); the two units ping no Healthchecks check (the free plan's 20 are in use).
 
@@ -3082,8 +3115,11 @@ Each run ends with one line, `ok: ...` or `FAILED: ...`, in its log under `~/pgd
 `pgdt_airflow_db`'s own image (labelled `pgdt.throwaway=true`, `--network none`, no published port, only its anonymous volume), streams
 `restic dump latest airflow.dump --tag airflow` into `pg_restore` there, counts the rows of every table on both sides (the running side
 in read-only sessions), prints the recovery time and the recovery point, and removes only its own labelled container with its volume.
-A missing table or more rows in the copy fails; fewer rows is a note, since Airflow writes all the time. Run it by hand once a month;
-record two clean runs in the follow-up issue that retires the Airflow store's 7-Zip timer.
+A missing table or more rows in the copy fails; fewer rows is a note, since Airflow writes all the time. `--restic keycloak` and
+`--restic pub` do the same against `pgdt-prd-kcdb` and `pgdt_pub_prd`, in the 7-Zip drills' copies `pgdt_kc_drill` and `pgdt_pub_drill`;
+`pub`'s copy gets `db/pub/grants.yml`'s roles before `pg_restore` (no password), and only its four schemas are counted. On `pgdt-svc`
+run the drill by hand once a month; on `pgdt-prd` the monthly drill unit runs both ("Restore drills on ESI"). Record two clean runs of
+a store in the follow-up issue that retires its 7-Zip timer.
 
 **A restore by hand**, never over the running database. Into a new throwaway, then look at it with the Lead before anything replaces
 anything:
@@ -3100,12 +3136,16 @@ docker run -d --name pgdt_airflow_restore --label pgdt.throwaway=true --network 
 unset RESTIC_PASSWORD
 ```
 
+For `keycloak` and `pub` on `pgdt-prd`, the same with that kind's tag and file name, the image of `pgdt-prd-kcdb` or `pgdt_pub_prd`, and
+its role and database (`keycloak`, or the publication database's administrative role and `pgdt_pub`); for `pub`, create `grants.yml`'s
+roles in the throwaway first, as the drill does.
+
 **Integrity.** `pgdt-restic-check` runs `restic check --read-data-subset=10%` each Sunday: the repository's structure, and a tenth of
 its data read back. A failure there is a stop: run `restic check --read-data` by hand (all of it), and do not forget or prune until it
 passes.
 
-**Not here**: the publication database and Keycloak on `pgdt-prd` (slice 2), removing any 7-Zip writer, the off-site copy (E24) and
-key escrow (E19).
+**Not here**: removing a 7-Zip writer (after the drills above; the warehouse's stays, decision 0062), an off-site copy of the restic
+repositories (E24) and key escrow (E19).
 
 ### The cut-over (to-do E13)
 

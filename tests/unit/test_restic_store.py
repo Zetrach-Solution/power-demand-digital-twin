@@ -81,7 +81,7 @@ def test_backup_streams_the_dump_command_with_its_kinds_name_and_tag(tmp_path, r
     rec = Recorder()
     store(tmp_path, restic, rec).backup("airflow", aw.RESTIC_STORES["airflow"])
     assert rec.calls[0]["argv"][3:] == ["backup", "--stdin-from-command", "--stdin-filename", "airflow.dump", "--tag", "airflow", "--",
-                                        "docker", "exec", "pgdt_airflow_db", "pg_dump", "-Fc", "-U", "airflow", "airflow"]
+                                        "docker", "exec", "pgdt_airflow_db", "pg_dump", "-Fc", "-Z", "0", "-U", "airflow", "airflow"]
 
 
 def test_forget_check_and_snapshots_are_the_decisions_commands(tmp_path, restic):
@@ -179,4 +179,28 @@ def test_the_wrapper_and_its_callers_agree_on_the_repository_and_the_binary():
     assert rs.REPOSITORY == pathlib.Path.home() / "pgdt" / "backups" / "restic"
     assert rs.RESTIC == pathlib.Path.home() / ".local" / "bin" / "restic"
     assert rs.CHECK_SUBSET == "10%" and rs.KEY_ENV == "RESTIC_PASSWORD"
-    assert aw.RESTIC_STORES == {"airflow": ["docker", "exec", "pgdt_airflow_db", "pg_dump", "-Fc", "-U", "airflow", "airflow"]}
+    assert aw.RESTIC_STORES == {"airflow": ["docker", "exec", "pgdt_airflow_db", "pg_dump", "-Fc", "-Z", "0", "-U", "airflow", "airflow"],
+                                "keycloak": ["docker", "exec", "pgdt-prd-kcdb", "pg_dump", "-Fc", "-Z", "0", "-U", "keycloak", "keycloak"]}
+
+
+def test_the_pub_store_dumps_the_7zip_backups_schemas_as_apply_pubs_role_from_pgdt_pub_prd(tmp_path, restic, monkeypatch):
+    """Slice 2 (pgdt-prd): `restic pub` streams pg_dump of the four schemas archive_pub.py backs up, as apply_pub's administrative role (a named
+    setting, decision 0023), from the production container; the keycloak and pub kinds are the units' own (conf/deploy/host_tasks.yaml)."""
+    sys.path.insert(0, str(ROOT / "db" / "pub"))
+    import apply_pub
+    import archive_pub
+
+    assert aw.PUB_SCHEMAS == archive_pub.SCHEMAS
+    env_file = tmp_path / "backup.env"
+    env_file.write_text(f"{aw.KEY_NAME}={KEY}\n", encoding="utf-8")
+    rec = Recorder()
+    monkeypatch.setattr(rs, "RESTIC", restic)
+    monkeypatch.setattr(rs, "REPOSITORY", tmp_path / "repo")
+    monkeypatch.setattr(rs.aw, "run", rec)
+    assert aw.main(["restic", "pub", "--env-file", str(env_file)]) == 0
+    backup = rec.calls[1]["argv"]
+    assert backup[backup.index("--") + 1:] == ["docker", "exec", "pgdt_pub_prd", "pg_dump", "-Fc", "-Z", "0", "-U", apply_pub.ADMIN, "-d", "pgdt_pub",
+                                               "-n", "pub", "-n", "pub_internal", "-n", "metadata", "-n", "tenancy"]
+    assert backup[backup.index("--stdin-filename") + 1] == "pub.dump" and backup[backup.index("--tag") + 1] == "pub"
+    for unit, kind in (("pgdt-prd-keycloak-restic.service", "keycloak"), ("pgdt-prd-pub-restic.service", "pub")):
+        assert f"db/archive_warehouse.py restic {kind} --log %h/pgdt/logs/restic_{kind}.log" in (ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"), unit

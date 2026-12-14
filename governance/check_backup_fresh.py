@@ -44,7 +44,7 @@ older than MAX_AGE; the newest full is older than FULL_MAX_AGE (8 days); the rep
 last_archived_time; or archive_mode is not on. It prints the newest full, differential and incremental, the WAL range and the archive's lag.
 On Windows nothing of this changes.
 
-A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow): db/restic_store.py reads `restic snapshots --tag
+A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow, keycloak, pub): db/restic_store.py reads `restic snapshots --tag
 <kind> --json` in the account's repository with the backups' key, and the check fails when the repository cannot be read, the kind has no
 snapshot, or its newest snapshot is older than MAX_AGE. It prints the newest snapshot's age and the bytes its backup read. Without the
 option nothing of the above changes.
@@ -55,7 +55,7 @@ summary, which counts the two apart).
 
     python governance/check_backup_fresh.py
     python governance/check_backup_fresh.py --pgbackrest pgdt-db       # Linux: the pgBackRest repository of the warehouse of record
-    python governance/check_backup_fresh.py --restic airflow           # Linux: the restic repository's snapshots of a small store
+    python governance/check_backup_fresh.py --restic <kind>            # Linux: the restic repository's snapshots of a small store
 """
 import datetime as dt
 import hashlib
@@ -554,7 +554,7 @@ def main(is_windows=None, argv=()):
                  if a == "--restic" or a.startswith("--restic=")), None)
     if kind is not None:
         if not kind:
-            print("  FAIL  --restic needs a kind (airflow)")
+            print("  FAIL  --restic needs a kind (airflow, keycloak, pub)")
             return 1
         return main_restic(kind)
     if is_windows is None:
