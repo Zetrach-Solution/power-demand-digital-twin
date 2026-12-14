@@ -1527,6 +1527,9 @@ moved clone, so a re-run follows a failure only for a tag whose `promote.py` car
 - **The hook.** `~/actions-runner/.env` holds
   `ACTIONS_RUNNER_HOOK_JOB_STARTED=/home/pgdt-svc/pgdt/repo/orchestration/host/deploy_runner_hook.sh`. The runner runs it before every
   job and fails any job that is not `promote.yml` on `main` of this repository, started by `workflow_dispatch` or `workflow_run`.
+  For a job it accepts, it first moves a `.git/config.lock` or `.git/index.lock` that a cancelled job left (#355), in the job's workspace
+  or in this clone, to that checkout's `.git/archive/` with a UTC stamp, one log line each: only a lock older than 10 minutes that no
+  running git process names. It never deletes one.
   Try it: `GITHUB_EVENT_NAME=pull_request bash ~/pgdt/repo/orchestration/host/deploy_runner_hook.sh` exits 1.
 - **Rollback**: dispatch `promote.yml` with `rollback`. It records the previous successful target, and the same deploy job moves the
   account there.

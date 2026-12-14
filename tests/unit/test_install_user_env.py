@@ -160,8 +160,7 @@ def test_flyway_is_pinned_checked_before_it_is_unpacked_and_installed_for_the_ro
     assert m and "flyway-commandline-13.13.0-linux-x64.tar.gz" in m.group(2)
     assert m.group(1) == "f803cf630f721446877b0b8ad5cd15742cbc856560f8ec96e415abc3be53d97e"      # #761's Dockerfile stage, 13c6632b
     tool = SCRIPT.split("flyway_tool() {", 1)[1].split("\n}\n", 1)[0]
-    assert tool.index('fetch "$FLYWAY_URL" "$work/flyway.tar.gz" sha256 "$FLYWAY_SHA256"') < tool.index("tar -xzf") < tool.index('run mv "$work/flyway" "$FLYWAY_DIR"')
-    assert '"$(cat "$FLYWAY_DIR/.pgdt-sha256" 2> /dev/null)" = "$FLYWAY_SHA256"' in tool          # the same pin again: nothing fetched
+    assert 'unpack_tool flyway "$FLYWAY_VERSION" "$FLYWAY_URL" "$FLYWAY_SHA256" "$FLYWAY_DIR" 1 flyway' in tool   # checked, then unpacked
     assert "REDGATE_DISABLE_TELEMETRY=true exec" in tool and 'put_file "$FLYWAY_BIN" 755' in tool
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then flyway_tool; fi' in tools
