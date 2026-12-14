@@ -20,7 +20,8 @@ decision is closed by default. Findings that cannot be read ask for no revision 
 
 Actions: `approve`; `revise` (a review with changes requested); `none`.
 
-The revision loop (decision 0078 (amends 0066)): when the review asks for changes, or a check of gates.yml
+The revision loop (decision 0078, amending 0066; docs/decisions/0078-agent-jobs-are-dispatched-and-revised-by-github-events.md, merged by
+the project lead in #895): when the review asks for changes, or a check of gates.yml
 fails, on an agent pull request (author pgdt-agents[bot], branch claude/... of this repository), reviewer.yml's job `revise` posts, as the
 reviewer App, a comment that begins `@claude`; claude.yml takes it as a revision run. `revision` decides: one request per head, at most CAP
 rounds per pull request, counted as the reviewer App's comments that begin `@claude`; at the cap the label NEEDS_HUMAN, and no more.
