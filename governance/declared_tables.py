@@ -44,10 +44,10 @@ import os
 import pathlib
 import re
 import subprocess
-import sys
 import tempfile
 
 import yaml
+from filelock import FileLock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LAB = "lab_database"
@@ -319,17 +319,9 @@ def lock_path(root=ROOT):
 def _checkout_lock(root):
     """One dbt command at a time in a checkout's dbt/ folder, across processes. `dbt deps` deletes dbt/dbt_packages/<package> before it
     unpacks it again, so a parse or an `ls` that ran beside it, as two pytest workers of verify.py do, could find no dbt_utils and fail
-    (pgdt_verify, manual run of 2026-12-10). POSIX only; elsewhere it holds nothing."""
-    if sys.platform == "win32":
+    (pgdt_verify, manual run of 2026-12-10)."""
+    with FileLock(lock_path(root)):
         yield
-        return
-    import fcntl
-    with open(lock_path(root), "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager

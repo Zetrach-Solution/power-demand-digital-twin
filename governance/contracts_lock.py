@@ -23,6 +23,8 @@ import pathlib
 import sys
 import time
 
+from filelock import FileLock, Timeout
+
 WAIT_S = 2700            # a run that cannot start within 45 minutes is reported, not waited for forever
 CI_WAIT_S = 900          # in CI the wait is bounded well below the job's 45-minute timeout, which also has to hold the setup and the run itself: a job that waited longer
                          # was cancelled by the timeout inside acquire() with no message (2026-11-03, Zetrach-Solution/power-grid-dt-history#1018, behind the merge gate's hold of this lock since Zetrach-Solution/power-grid-dt-history#1029).
@@ -71,39 +73,9 @@ class Held(Exception):
     """The lock stayed taken for the whole wait."""
 
 
-def _try_lock(fh):
-    if os.name == "nt":
-        import msvcrt
-        try:
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-            return True
-        except OSError:
-            return False
-    import fcntl
-    try:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
-
-
-def _unlock(fh):
-    try:
-        if os.name == "nt":
-            import msvcrt
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-    except OSError:
-        pass
-
-
 class Handle:
-    def __init__(self, fh, info_path):
-        self._fh, self._info = fh, info_path
+    def __init__(self, lock, info_path):
+        self._fh, self._info = lock, info_path        # _fh: the held FileLock, None when nothing is held
 
     def close(self):
         if self._fh is not None:
@@ -111,8 +83,7 @@ class Handle:
                 self._info.unlink()
             except OSError:
                 pass
-            _unlock(self._fh)
-            self._fh.close()
+            self._fh.release()
             self._fh = None
 
     __enter__ = lambda self: self
@@ -141,13 +112,15 @@ def acquire(name="contracts", wait_s=WAIT_S, poll_s=POLL_S, say=None, state=None
     told = False
     while True:
         for path, info in paths:
-            fh = open(path, "a+b")
-            if _try_lock(fh):
-                if told:
-                    say(f"[{name}] a slot is free after {int(clock() - start)} s; starting")
-                info.write_text(json.dumps({"pid": os.getpid(), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "cwd": os.getcwd()}), encoding="utf-8")
-                return Handle(fh, info)
-            fh.close()
+            lock = FileLock(path, timeout=0)
+            try:
+                lock.acquire()
+            except Timeout:
+                continue
+            if told:
+                say(f"[{name}] a slot is free after {int(clock() - start)} s; starting")
+            info.write_text(json.dumps({"pid": os.getpid(), "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "cwd": os.getcwd()}), encoding="utf-8")
+            return Handle(lock, info)
         now = clock()
         who = "; ".join(f"pid {holder(i).get('pid', '?')}, started {holder(i).get('started', '?')}, in {holder(i).get('cwd', '?')}" for _, i in paths)
         if now - start > wait_s:
@@ -169,10 +142,11 @@ def main(argv=None):
     for path, info in slot_paths(d, "contracts", slots()):
         if not path.exists():
             continue
-        with open(path, "a+b") as fh:
-            if _try_lock(fh):
-                _unlock(fh)
+        try:
+            with FileLock(path, timeout=0):
                 continue
+        except Timeout:
+            pass
         h = holder(info)
         held.append(f"pid {h.get('pid', '?')} since {h.get('started', '?')} in {h.get('cwd', '?')}")
     if not held:
