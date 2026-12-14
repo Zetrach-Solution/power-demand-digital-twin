@@ -1054,7 +1054,7 @@ concerns:
       replaces: none
       row: "E38"
     canonical: [infra/terraform/github/main.tf]
-    owns: "the GitHub repository settings, the ruleset of main, the labels and the environments (infra/terraform/github); Keycloak, Grafana and buckets follow in later issues"
+    owns: "the GitHub repository settings, the ruleset of main, the labels and the environments (infra/terraform/github); Keycloak and buckets follow in later issues (Grafana is file-provisioned, decision 0059)"
     check: manual
     allow: []
     elsewhere: []

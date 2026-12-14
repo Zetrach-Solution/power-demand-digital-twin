@@ -85,7 +85,7 @@ concern registry (`concerns` in `docs/architecture/model.yaml`, held by contract
 
    | layer | tool | owns |
    |---|---|---|
-   | provisioning through an API | Terraform | GitHub repository settings, the ruleset of main, labels, environments; the Keycloak realm, clients and roles; Grafana folders, data sources and alert rules (with E28); buckets and their policies on the object store (with E33) |
+   | provisioning through an API | Terraform | GitHub repository settings, the ruleset of main, labels, environments; the Keycloak realm, clients and roles; buckets and their policies on the object store (with E33) |
    | host configuration | Ansible | user-level packages, systemd user units, files on the ESI host |
    | running containers | Docker Compose | the services on ESI |
    | database schema and grants | Flyway | schemas, tables, roles and grants inside Postgres (S2, V9) |
@@ -98,7 +98,9 @@ concern registry (`concerns` in `docs/architecture/model.yaml`, held by contract
    so that changing the tool is a change of CLI.
 
    **Later, separate issues:** Keycloak through the `keycloak/keycloak` provider (this replaces the plan of V7, keycloak-config-cli);
-   Grafana with E28; buckets with E33.
+   buckets with E33. Grafana is not provisioned through its API: its data source and dashboards are files in this repository
+   (`conf/observability/grafana/`, read-only in the browser, decision 0058 point 2), and alert rules live in Prometheus (decisions 0076,
+   0077). Amended 2026-12-14 (#482).
 
 ## Mainstream equivalent
 
