@@ -167,7 +167,7 @@ def schema(ds: datasets.Dataset, metadata: dict[str, str] | None = None) -> pa.S
 def guarded(column: pa.ChunkedArray) -> pa.Array:
     """A text column as a spreadsheet may open it: a value that would be read as a formula gets a leading apostrophe, the headroom export's rule
     (dt/api/export.py `cell`). Each distinct value is checked once, so a chunk of millions of rows costs its distinct keys and names."""
-    encoded = pc.dictionary_encode(column.combine_chunks())  # type: ignore[attr-defined]  # generated at import, unseen by mypy
+    encoded = pc.dictionary_encode(column.combine_chunks())
     values = [None if v is None else export.cell(v) for v in encoded.dictionary.to_pylist()]
     return pa.DictionaryArray.from_arrays(encoded.indices, pa.array(values, pa.string())).cast(
         pa.string()
@@ -182,7 +182,7 @@ def csv_table(table: pa.Table) -> pa.Table:
         if pa.types.is_string(field.type):
             table = table.set_column(i, field.name, guarded(table.column(i)))
         elif pa.types.is_timestamp(field.type):
-            encoded = pc.dictionary_encode(table.column(i).combine_chunks().cast(pa.int64()))  # type: ignore[attr-defined]  # generated at import, unseen by mypy
+            encoded = pc.dictionary_encode(table.column(i).combine_chunks().cast(pa.int64()))
             text = pa.array(hour_strings(encoded.dictionary.to_numpy(zero_copy_only=False)))
             table = table.set_column(
                 i,

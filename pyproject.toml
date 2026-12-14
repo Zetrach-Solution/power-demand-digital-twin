@@ -237,7 +237,7 @@ disallow_incomplete_defs = true
 # following it (follow_untyped_imports) and then skipping it (follow_imports = skip, so it is Any and costs nothing) is silent when it is
 # installed and still an error when it is not. A newly imported untyped package is added here, or its stubs to the lock.
 [[tool.mypy.overrides]]
-module = ["eccodes.*", "geopandas.*", "openpyxl.*", "pandas.*", "scipy.*", "shapely.*", "sklearn.*", "yaml.*"]
+module = ["eccodes.*", "geopandas.*", "openpyxl.*", "pandas.*", "pyarrow.*", "scipy.*", "shapely.*", "sklearn.*", "yaml.*"]
 follow_untyped_imports = true
 follow_imports = "skip"
 
