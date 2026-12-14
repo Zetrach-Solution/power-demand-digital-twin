@@ -1,6 +1,9 @@
 # requirements_lock.txt: every pin carries the sha256 of each file the index publishes for it (all platforms), so uv checks hashes on install.
 # Regenerate after editing the plain pins (keep them in a scratch copy named requirements_lock.in):
 #   uv pip compile requirements_lock.in --universal --generate-hashes --no-deps --no-annotate --no-header --python-version 3.12 -o requirements_lock.txt
+# The compile does not check the pins against each other (--no-deps): first `uv pip compile requirements_lock.in --universal --python-version 3.12` must resolve and add no package.
+# requirements_lock.in also carries these constraints, each kept until its reason goes (issue #341):
+#   python-dateutil<4    # graphene 3.4.3 (an mlflow dependency) and botocore 1.44 require python-dateutil<3; with 4.0.0 the set has no solution
 aiohappyeyeballs==2.7.1 \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
     --hash=sha256:9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
