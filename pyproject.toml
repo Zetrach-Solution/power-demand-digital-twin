@@ -51,7 +51,6 @@ ignore = [
 known-first-party = ["dt", "governance", "tests", "orchestration", "db"]
 
 # `eccodes` is imported only through dt/core/eccodes_import.py, which imports psycopg first (a Linux loader crash otherwise: rc 139 at exit).
-# tests/unit/test_eccodes_choke_point.py enforces the same rule without ruff.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "eccodes".msg = "Import it as `from dt.core import eccodes_import as ec`: psycopg must be imported before eccodes (see dt/core/eccodes_import.py)."
 # PDFs are read through dt/core/pdf_read.py (pypdf), the one reader. pymupdf (import name `fitz` or `pymupdf`) is AGPL-3.0, which cannot be
