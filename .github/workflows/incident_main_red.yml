@@ -1,22 +1,32 @@
-# Incident issues for red on main (issue #747; RUNBOOK.md, "Incident issues").
+# Incident issues for red on main (issues #747 and #577; RUNBOOK.md, "Incident issues").
 #
-# A run of `gates` or `build images` that a push to main started and that ends red (failure, timed_out, startup_failure) opens one GitHub issue labelled
-# incident/main-red, titled "Red on main: <workflow name>", or adds a comment to that workflow's open one. The next green run of the same workflow on a push
-# to main closes it, with a comment naming the green run's commit. A cancelled or skipped run changes nothing. Apache DevLake reads the label as its DORA
-# incident source (orchestration/devlake/dora.yml, dora.incidents): change failure rate, and time to restore as the issue's closed time minus its created time.
+# A run of `gates`, `full unit suite` or `build images` on main, started by a push (or by the full suite's nightly schedule), that ends red (failure,
+# timed_out, startup_failure) opens one GitHub issue labelled incident/main-red, titled "Red on main: <workflow name>", or adds a comment to that
+# workflow's open one. The next green push or scheduled run of the same workflow closes it, with a comment naming the green run's commit. A cancelled or
+# skipped run, and a manual dispatch, change nothing. Apache DevLake reads the label as its DORA incident source (orchestration/devlake/dora.yml,
+# dora.incidents): change failure rate, and time to restore as the issue's closed time minus its created time.
+#
+# The agent queue (decision 0078; issue #577, step 2): a new incident issue is opened by the agents App with `agent:ready` beside the incident label, so
+# the agent dispatcher (agent_dispatch.yml) starts an agent job on it under AGENT_JOB_MAX_RUNNING; the issue's Task section is the job's spec. The App,
+# not this job's token, writes it: claude_admit.yml admits an issue only when its author is bot_login or a member, the dispatcher takes `agent:ready`
+# only from bot_login or the project lead (governance/policies/merge_gate.yaml), and a label added with the job's own token starts no workflow. A
+# comment on an open incident does not queue it again: one agent job per incident. Should the App's token not be made, the issue is opened all the
+# same with the job's token, without `agent:ready`, and says that it is not queued.
 #
 # The standard workflow_run pattern. Main's copy of this file runs with a token of this repository, so nothing is checked out and nothing of the run's head
 # is executed. The event's values reach the script through `env:` only, never as an expression inside `run:` (script-injection hardening: the head branch
-# and the display title are set by whoever pushes). GitHub-hosted, no secret, no action: `gh` and `jq` are on the runner image.
+# and the display title are set by whoever pushes). GitHub-hosted; `gh` and `jq` are on the runner image. The one action is the pinned
+# actions/create-github-app-token, on a red run only; the agents App's key reaches it as an input from the environment `agent-job` and is never written
+# to disk, and its token may write issues and nothing else.
 #
-# The job and log reads (`gh run view`) go through the same token, which holds `actions: read` for them. Should a read still fail, the issue is opened
+# The job and log reads (`gh run view`) go through the job's token, which holds `actions: read` for them. Should a read still fail, the issue is opened
 # or commented on all the same, and says that the jobs or the log could not be read.
 
 name: incident main red
 
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] main's copy; checks out nothing, and the event's values reach run: through env only
-    workflows: [gates, build images]
+    workflows: [gates, full unit suite, build images]
     types: [completed]
     branches: [main]
 
@@ -34,17 +44,29 @@ concurrency:
 jobs:
   incident:
     name: open, comment on or close the workflow's incident issue
-    # Pushes to main only: a manual dispatch from main is not a change that reached main.
-    if: github.event.workflow_run.event == 'push'
+    # Main as it is: a push, or the full suite's nightly run. A manual dispatch from main is not a change that reached main.
+    if: contains(fromJSON('["push", "schedule"]'), github.event.workflow_run.event)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: agent-job   # PGDT_AGENTS_KEY_PEM; deployment branches main only
     steps:
+      - name: a token for the agents App, issues only, on a red run (the key is an input, never written to disk)
+        id: app
+        if: contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+        continue-on-error: true   # without it the incident is still recorded, only not queued
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: "4929812"
+          private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
+          permission-issues: write   # the incident issue and its labels
       - name: open, comment on or close the incident issue
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
           LABEL: incident/main-red
+          QUEUE: agent:ready
           WORKFLOW: ${{ github.event.workflow_run.name }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
@@ -89,8 +111,24 @@ jobs:
                 gh issue comment "$open" --body-file "$body"
                 echo "commented on #${open}"
               else
+                {
+                  echo
+                  echo "## Task"
+                  echo
+                  echo "Make **${WORKFLOW}** green on main again. Reproduce the failed jobs above at \`${HEAD_SHA}\` or at the newest main, find the change"
+                  echo "that turned it red, and fix the cause in one pull request: a broken test is fixed, or its subject is, never skipped, deleted or"
+                  echo "loosened to pass. Done when the next run of ${WORKFLOW} on main is green; \`incident_main_red.yml\` then closes this issue."
+                } >> "$body"
+                labels=(--label "$LABEL")
+                if [ -n "${APP_TOKEN:-}" ]; then
+                  export GH_TOKEN="$APP_TOKEN"     # the author and the labeller that the admit check and the dispatcher trust
+                  labels+=(--label "$QUEUE")
+                  gh label create "$QUEUE" --color 0E8A16 --description "Queued for an agent job (decision 0078)" || true
+                else
+                  printf '\nThe agents App token could not be made, so this issue is not queued for an agent job.\n' >> "$body"
+                fi
                 gh label create "$LABEL" --color B60205 --description "A delivery workflow is red on main (DevLake's DORA incident source)" || true
-                gh issue create --title "$title" --label "$LABEL" --body-file "$body"
+                gh issue create --title "$title" "${labels[@]}" --body-file "$body"
               fi
               ;;
             *)
