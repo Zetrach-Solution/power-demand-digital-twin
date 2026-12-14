@@ -740,11 +740,13 @@ project lead's own files included; a night that would not fit is refused and pag
 **The one-time setup on ESI, by the project lead** (the sign-in to Microsoft is theirs; the token never passes through an agent),
 as `pgdt-svc` (`sudo -iu pgdt-svc`, then `export XDG_RUNTIME_DIR=/run/user/$(id -u)`), before the timer's first run at 04:00:
 
-1. rclone 1.75.2, rclone's own release (Ubuntu 24.04's 1.60.1 lacks `--onedrive-hard-delete` and still asks OneDrive personal for
+1. rclone 1.76.1, rclone's own release (Ubuntu 24.04's 1.60.1 lacks `--onedrive-hard-delete` and still asks OneDrive personal for
    SHA-1, which Microsoft has been phasing out since July 2023): `install_user_env.sh --role svc` puts it in `~/.local/bin`, checked
    against the SHA-256 pinned for the `.deb` ("The data platform on ESI"). On Windows, the same version for the sign-in in step 2:
-   the zip `rclone-v1.75.2-windows-amd64.zip` from `https://downloads.rclone.org/v1.75.2/`, its `Get-FileHash` against that folder's
-   `SHA256SUMS` (rclone's documentation recommends the same version on both machines).
+   the zip `rclone-v1.76.1-windows-amd64.zip` from `https://downloads.rclone.org/v1.76.1/`, its `Get-FileHash` against that folder's
+   `SHA256SUMS` (rclone's documentation recommends the same version on both machines). A OneDrive for Business or SharePoint remote
+   needs 1.76 or later from 2027-04-01, when Microsoft retires the pre-authenticated URLs older versions download and upload by
+   (rclone's OneDrive page, "Pre-authenticated URLs"); OneDrive personal is not affected.
 2. The remote, written straight into the account's own configuration folder (0700), as `~/.config/pgdt/rclone.conf`: the file
    `PGDT_RCLONE_CONFIG_FILE` names (step 3), mode 0600, owned by `pgdt-svc`:
 
@@ -3043,7 +3045,7 @@ with `PGDT_OFFSITE_KINDS=warehouse,airflow` ("Off-site copy (OneDrive)", the one
 the DAG `pgdt_dbt` then connects to 15432, the port the warehouse of record publishes and dbt's `pinned_port`.
 
 The installer puts 7-Zip 26.06 (`7zz`, from 7-Zip's own GitHub release `ip7z/7zip`, sha256 as GitHub publishes it for the asset
-`7z2606-linux-x64.tar.xz`) and rclone 1.75.2 (the `.deb` the WSL root installer pins, unpacked with `dpkg-deb -x`) into `~/.local/bin`,
+`7z2606-linux-x64.tar.xz`) and rclone 1.76.1 (the `.deb` the WSL root installer pins, unpacked with `dpkg-deb -x`) into `~/.local/bin`,
 where the backup units find them on PATH, and restic (its release's `restic_<version>_linux_amd64.bz2`, sha256 from the release's
 `SHA256SUMS`) as `~/.local/bin/restic`, once its pin is filled in: while `RESTIC_VERSION` or `RESTIC_SHA256` is empty, the summary's
 `not done` names restic and nothing of it is installed.
