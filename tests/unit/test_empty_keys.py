@@ -65,11 +65,12 @@ def test_the_ledger_needs_a_side_an_id_and_a_reason(tmp_path):
             ek.read_ledger(p)
 
 
-# The planted faults that were empty_keys.self_test() (#956): real register names, and the ledger each case judges against.
-_REG = [("X", "0740", "4707"), ("X", "9320", "中間変電所"), ("X", "0401", "瀬辺地変電所")]   # cjk-ok: data (real register names)
+# The planted faults that were empty_keys.self_test() (#956): real register names, and the ledger each case judges against. The two
+# Japanese names (Nakama's "intermediate substation" and Sebechi substation) are written as escapes, so this file gains no CJK character.
+_NAKAMA, _SEBECHI = "\u4e2d\u9593\u5909\u96fb\u6240", "\u702c\u8fba\u5730\u5909\u96fb\u6240"
+_REG = [("X", "0740", "4707"), ("X", "9320", _NAKAMA), ("X", "0401", _SEBECHI)]
 _FOUND = ek.empty_keys(_REG, [("X", "20693", "7306")])
-_LISTED = {("register", "X", "0740"): "4707", ("register", "X", "9320"): "中間変電所",   # cjk-ok: data
-           ("roster", "X", "20693"): "7306"}
+_LISTED = {("register", "X", "0740"): "4707", ("register", "X", "9320"): _NAKAMA, ("roster", "X", "20693"): "7306"}
 PLANTED = [
     ("every empty key is found, and only those", lambda: _FOUND == _LISTED),
     ("nothing listed: all fail", lambda: len(ek.problems(_FOUND, {})) == 3),
