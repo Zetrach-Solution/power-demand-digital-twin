@@ -76,6 +76,13 @@ def test_a_frame_unit_has_a_series_and_a_place_or_it_is_a_gap_and_the_capacity_d
     assert disclosure_rules.station_grain(False, True) is None and disclosure_rules.station_grain(True, False) is None and disclosure_rules.station_grain(True, None) is None
 
 
+def test_the_policy_the_rules_are_applied_from_is_there_and_parses():
+    # dt/disclosure loads it for the API and every export; a missing or broken policy hands nothing out under a declared rule.
+    path = pathlib.Path(__file__).resolve().parents[2] / "governance" / "policies" / "disclosure.yaml"
+    assert disclosure.POLICY == path and path.is_file()
+    assert isinstance(disclosure.policy(), dict) and disclosure.policy()
+
+
 def test_a_held_back_family_is_held_for_its_keys_and_its_check_ids_and_nothing_else_is():
     assert disclosure_rules.key_number_held_back("freshness")
     assert disclosure_rules.key_number_held_back("freshness.TEPCO.status") and disclosure_rules.key_number_held_back("freshness.loaded_vs_published")

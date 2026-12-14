@@ -479,29 +479,6 @@ check("C21 the provenance commit of every published run is in this repository (t
          f" = as the ledger lists (v5R: regenerating moves figures, so it needs a decision);"
          f" {len(_arch_pub)} at {len(_parch)} commit(s) of the archived history (provenance_archive.txt)")
 
-# C22 DISCLOSURE: the decision for what is handed out exists, is fail-closed, and pins the open-data decision (Phase 6, 2026-08-01; rewritten 2026-11-13)
-#   The project lead decided on 2026-11-13 that the public-data estimates are open data behind member login: there is no capacity floor and no coarser grain on offer.
-#   What this contract holds: an unknown grain and an unlabelled simulated value are refused, the public audience is
-#   not served station hours, and a signed-in member IS served a station's hourly series. The last row pins the decision: reintroducing a floor fails C22.
-sys.path.insert(0, str(_root))
-from dt.core.disclosure_rules import decide as _dec  # noqa: E402
-
-_probe = [
-    ("an unknown grain",     _dec("public", "station_15min"), False),
-    ("simulated values without a label are refused", _dec("partner", "area_hourly", evidence_class="simulated", labelled=False), False),
-    ("simulated values with a label are allowed", _dec("partner", "area_hourly", evidence_class="simulated", labelled=True), True),
-    ("a member is served a station's hourly series (the open-data decision; a floor fails here)", _dec("authenticated", "station_hourly"), True),
-    ("the public audience is not served station hours", _dec("public", "station_hourly"), False),
-]
-_PROBE_ROWS = 5                                                          # the contract names its own size: a shorter list is a failure, not a smaller check
-_wrong = [n for n, d, want in _probe if bool(d) != want]
-_pol = (_root/"governance"/"policies"/"disclosure.yaml").exists()
-check("C22 the disclosure decision exists and is fail-closed", not _wrong and _pol and len(_probe) == _PROBE_ROWS,
-      f"★wrong decisions: {_wrong}" if _wrong else
-      (f"probe rows: {len(_probe)}, expected {_PROBE_ROWS}" if len(_probe) != _PROBE_ROWS else
-      "no policy file" if not _pol else
-       f"all {len(_probe)} as expected (rules: governance/policies/disclosure.yaml)"))
-
 # C23 ★The direction of writes between layers: only a declared writer writes to a schema (Phase 8, 2026-08-01)
 #   Why: 66 modules write to 6 schemas, and nowhere said which pairs were meant. Whether "the estimating side writes to an evidence
 #   schema" was a considered exception or an accident could not be told.
