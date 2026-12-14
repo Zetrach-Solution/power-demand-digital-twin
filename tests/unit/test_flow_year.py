@@ -120,7 +120,7 @@ def test_each_planted_year_is_caught_by_the_contract_that_owns_it_and_a_mutant_t
 
 
 def test_c1_and_c33_use_this_judgement_and_fail_on_it():
-    c1 = CC[CC.index("# C1 "):CC.index("# C2 ")]
+    c1 = CC[CC.index("# C1 "):CC.index("# C4 ")]
     assert "_fy.bad(_year_problems, _fy.C1_NAMES)" in c1 and "and not _c1_years" in c1
     c33 = CC[CC.index("# C33 "):CC.index("# C34 ")]
     assert "_fy.bad(_year_problems, _fy.C33_NAMES)" in c33 and "_ok33" in c33
@@ -128,7 +128,7 @@ def test_c1_and_c33_use_this_judgement_and_fail_on_it():
 
 
 def test_the_loaded_years_are_read_with_the_views_year_so_spill_rows_count():
-    block = CC[CC.index("import flow_year as _fy"):CC.index("# C2 ")]            # read inside C1 (a pull request in CI runs neither C1 nor C33)
+    block = CC[CC.index("import flow_year as _fy"):CC.index("# C4 ")]            # read inside C1 (a pull request in CI runs neither C1 nor C33)
     # every (utility, year) of the primary key whose rows keep their year, and Kyushu 2024 when a spill row exists: DISTINCT (utility, {_KY}) without reading every row
     assert "({_KY_SPILL}) IS NOT TRUE" in block and "SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {_KY_SPILL})" in block
     assert '_KY = f"CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END"' in block        # the spill rule and the year it gives are one text

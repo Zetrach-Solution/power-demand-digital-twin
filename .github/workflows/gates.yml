@@ -245,8 +245,8 @@ jobs:
     # scaler; no Docker in the container. The scaler starts at most two (one database), so a third database job waits in GitHub's queue, not on a lock.
     # The egress allowlist admits that one address and port beside what every pool runner may reach.
     runs-on: [self-hosted, linux, x64, esi-db]
-    # 120, not 45 (2026-12-03): a run that touches the inputs of the five state contracts runs them in full; they took 1,269 s on the Windows
-    # runner and outran 45 minutes on ESI's rotational disk (C2 alone over 33 minutes). The state cache and a faster C2 are the follow-up.
+    # 120, not 45 (2026-12-03): a run that touches the inputs of the state contracts runs them in full; the five of that day took 1,269 s on the Windows
+    # runner and outran 45 minutes on ESI's rotational disk (C2 alone over 33 minutes; C2 is now dbt's test c02_*.sql, which runs beside them, #492). The state cache is the follow-up.
     timeout-minutes: 120
     # On request only (the project lead, 2026-12-09): ESI's disk is rotational and the job held every database runner, so no pull request or push starts it; the
     # project lead runs it by hand (workflow_dispatch) on a schedule of their own, and it runs every contract in full. It is no required check, so a pull request's
@@ -348,7 +348,7 @@ jobs:
       # Contract C43 (decision 0049, the declared-table contract) compares the database's tables with dbt's declarations, from a `dbt parse` of this checkout.
       # dbt has its own locked environment (dbt/uv.lock, kept apart from requirements_lock.txt: dbt/pyproject.toml says why); `dbt parse` reads no database.
       # uv is the runner image's (the setup action's Linux step uses it too), so nothing is downloaded but the locked packages.
-      # A pull request runs the contracts that read the database (`--db-only`; the others ran in the unit job). A push: every contract, the five state contracts under the
+      # A pull request runs the contracts that read the database (`--db-only`; the others ran in the unit job). A push: every contract, the state contracts under the
       # pull request's state rule, applied to what the merge brought (`--skip-state`, contract_scope.change_base; no base lists nothing and cuts nothing). A manual run: every contract.
       # dbt's tests of the contracts run beside both (E29, 2026-12-04): `dbt test --target ci --select path:tests/contracts`, the data tests that take over contracts, on
       # the same database, so a contract and the test that replaces it give their verdicts in the same run. They start in the background as soon as dbt's environment

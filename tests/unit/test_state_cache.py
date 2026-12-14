@@ -137,8 +137,8 @@ def test_finish_writes_a_record_only_for_a_clean_pass_and_removes_the_old_one_ot
 
 
 def test_failed_state_ids_reads_the_contract_id_from_the_check_name():
-    fails = [("C30 flows", "x"), ("C2a part", "y"), ("C15 other", "z"), ("C20 layer", "w")]
-    assert sc.failed_state_ids(fails, cs.STATE_CONTRACTS) == {"C30", "C2"}
+    fails = [("C30 flows", "x"), ("C1a part", "y"), ("C15 other", "z"), ("C20 layer", "w")]
+    assert sc.failed_state_ids(fails, cs.STATE_CONTRACTS) == {"C30", "C1"}
 
 
 def test_the_runner_wires_the_cache_in_and_the_inputs_include_the_runner_itself():
