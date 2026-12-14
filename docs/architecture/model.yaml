@@ -1094,6 +1094,7 @@ concerns:
     check: manual
     allow:
       - path: governance/declared_tables.py
+        decision: "0059"
         why: "the checkout's dbt lock (_checkout_lock), one dbt command at a time in a checkout's dbt/ folder; machine-local, so it is a py-filelock lock, as decision 0059 point 3 names the target tool"
     elsewhere: []
   ingestion:
