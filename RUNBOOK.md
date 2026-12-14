@@ -121,7 +121,7 @@ fails on a new tracked table or JSON file anywhere that has a station key column
 (`docs/DATA_CONTRACT.md` §5.4). Check before you push:
 
 ```bash
-python governance/check_contracts.py --no-db     # C16b is among the checks that read no database
+python -m pytest tests/unit/test_data_files.py -q    # C16b
 ```
 
 **The private data root.** The per-station estimates, truth and scores of record (`PRIVATE` in

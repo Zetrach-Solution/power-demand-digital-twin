@@ -38,7 +38,7 @@ present file whose hash under the "lf" rule equals its pin (or, unpinned, the so
 hashes are named. Afterwards every pinned file must be present and hash-equal to its pin. It prints counts and hashes, never content.
 `python governance/data_manifest.py --restore-private` runs it: host_tasks.py checkout --target clone after each move (a deploy), sync_clone.sh after a fast-forward.
 
-check_contracts.py runs judge() as C16b. The faults it must catch are planted in tests/unit/test_data_files.py, which also restores a planted root.
+test_the_real_tree_passes_c16b runs judge() as C16b. The faults it must catch are planted in tests/unit/test_data_files.py, which also restores a planted root.
 """
 import csv
 import hashlib

@@ -14,7 +14,6 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import concern_registry as cr  # noqa: E402
-import contract_scope as cs  # noqa: E402
 
 SIG = cr.SIGNATURES
 
@@ -37,7 +36,7 @@ def test_every_signature_belongs_to_a_scanned_concern_and_every_delegated_concer
             assert c["checked_by"] in contracts and cid not in SIG, cid
         if c["check"] == "manual":
             assert cid not in SIG, cid
-    assert {"C16b", "C43", "C44"} <= contracts
+    assert "C43" in contracts
 
 
 def test_the_telemetry_concerns_canonical_list_grew_by_its_decision_record():
@@ -45,14 +44,6 @@ def test_the_telemetry_concerns_canonical_list_grew_by_its_decision_record():
     entry = next(e for e in cr.load(REPO)["telemetry"]["canonical"] if isinstance(e, dict) and e["path"] == "conf/observability/")
     assert entry["decision"] == "0058" and (REPO / "conf" / "observability").is_dir()
     assert list((REPO / "docs" / "decisions").glob("0058-*.md"))
-
-
-def test_the_runner_runs_it_as_c44_before_c27_and_it_reads_no_database():
-    src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8").replace("\r\n", "\n")
-    sec = src[src.index("# C44 "):src.index("# C27 ")]
-    assert "import concern_registry as _crg" in sec and "_crg.scan(" in sec and "self_test(" not in sec
-    assert src.index("# C43 ") < src.index("# C44 ") < src.index("# C27 ")
-    assert "C44" in cs.no_db_ids(src) and "C44" not in cs.DB_CONTRACTS
 
 
 # ---------------------------------------------------------------- the planted faults, in a scratch tree

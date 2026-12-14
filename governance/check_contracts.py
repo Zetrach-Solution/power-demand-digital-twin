@@ -119,6 +119,7 @@ except _cl.Held as _e:
 # carries today).
 _DB_CONTAINER = _dbc.container()
 _sp = subprocess
+_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C21, C42 and C27
 
 
 def _pyrun(argv, **kw):
@@ -311,38 +312,6 @@ _tail = (_p.stdout + _p.stderr).strip().splitlines()
 check("C15 key_numbers.json = database (one source for the published figures)", _p.returncode == 0,
       _tail[-1] if _tail else "no output")
 
-# C16 ★Self-contained: nothing depends on the old pipeline (the migration audit of 2026-07-28)
-#   Why: right after the clean-room migration the explorer called the venv and db_inventory.py of the sibling worktree it was
-#   migrated from by subprocess, five inputs it needed to run had not been carried over, and vendor/ and data/ were left out
-#   by .gitignore. It ran only on a development machine with the old pipeline next door; this forbids that by machine:
-#   the required inputs are tracked by git. No literal of the old pipeline or of a host path in code or configuration is the
-#   pre-commit hook no-host-path's (#880; it replaced C16a and governance/host_paths.py). That the engine imports is
-#   tests/unit/test_engine_smoke.py's, in the unit job (issue 492).
-_root = _pl.Path(__file__).resolve().parent.parent
-
-# 2026-12-02 (the public repository plan, pull request 1): C16b also holds the tracked data files to a shrink-only allowlist and sniffs every
-# tracked CSV, JSON and Parquet file for a station key beside numeric columns, so no per-station file enters Git unseen. The required
-# inputs (REQUIRED) stay tracked. Pull requests 2 and 3 and B5: the per-station files of record, the register and topology files and the
-# third-party files left Git; those still kept or read went to the private data root (PRIVATE), and where a checkout has that root, each
-# pinned one must be present and hash-equal to its pin. The rule and both lists: governance/data_files.py, governance/data_files_baseline.txt.
-import data_files as _df
-
-_df_files = _df.tracked(_root)
-_df_base, _df_probs = _df.load()
-_df_found, _df_unread = _df.per_station(_root, _df_files)
-_df_private = _df.private_state(_root)
-_df_bad = _df.judge(_df_files, _df_base, _df.first(), _df_found, _df_unread, private=_df_private)
-_df_here = sum(now is not None for _, now in _df_private.values())
-if _df_probs:
-    _df_bad["the baseline does not parse"] = _df_probs
-check("C16b self-contained: the required inputs are tracked; the tracked data files only shrink and no new one is per-station; "
-      "the private data root, where present, holds its pinned files", not _df_bad,
-      "; ".join(f"{k}: {v[:4]}" + (f" and {len(v) - 4} more" if len(v) > 4 else "") for k, v in _df_bad.items())
-      or f"{len(_df.REQUIRED)} required inputs tracked; {len(_df_base)} tracked data files, as the baseline lists (none added); "
-         f"{sum(_df_base.values())} known per-station files (none added); private data root: "
-         + (f"{_df_here} of {len(_df_private)} files present, {sum(1 for pin, _ in _df_private.values() if pin)} pinned ones hash-equal"
-            if _df_here else f"absent ({len(_df_private)} files not checked: a clone without it)"))
-
 # C21 ★Where the provenance lives: the code that made each published run is in this repository (Phase 5, 2026-08-01)
 #   Why: on 2026-07-31 the published estimates in the database turned out not to be reproducible from this repository. The commits
 #   their provenance records (5751d25 and others) **were not in this repository's history**: values made by the old pipeline, before
@@ -392,39 +361,6 @@ check("C21 the provenance commit of every published run is in this repository (t
       or f"{sum(1 for r in _rows if r[2]=='t')} published, {len(_orphan_pub)} without provenance"
          f" = as the ledger lists (v5R: regenerating moves figures, so it needs a decision);"
          f" {len(_arch_pub)} at {len(_parch)} commit(s) of the archived history (provenance_archive.txt)")
-
-# C29 ★Every tracked path has exactly one owner (decision 0015 §3, 2026-09-15)
-#   Charter §5 as data: governance/policies/roles.yaml maps each path to its owning role,
-#   its review tier and, where decision 0010 §2 reserves it, a reserved class. The longest
-#   matching rule wins, so a path has one owner by construction; this fails on a path no
-#   rule reaches, on an owner, tier or reserved class the file does not declare, and on a
-#   .github/CODEOWNERS that roles.yaml would not generate. Its self-test must bite first:
-#   an ownership check that passes by checking nothing is the failure CLAUDE.md warns of.
-import importlib.util as _ilu
-
-_ps = _ilu.spec_from_file_location("_policy", _root / "governance" / "policy.py")
-_pol = _ilu.module_from_spec(_ps)
-_ps.loader.exec_module(_pol)
-_pol_ok, _pol_lines = _pol.self_test()
-_tracked_all = _pol.tracked_paths(_root)
-_pol_probs = _pol.problems(_tracked_all)
-# The guarded paths are their own file (governance/policies/guarded_paths.yaml): well formed, and every rule matches a tracked path.
-sys.path.insert(0, str(_root / "governance"))
-import guarded_paths as _gp
-
-_gp_ok, _gp_lines = _gp.self_test()
-_pol_ok = _pol_ok and _gp_ok
-_pol_lines = _pol_lines + _gp_lines
-if _gp.FILE.is_file():
-    _pol_probs += _gp.problems(_gp.load(), _tracked_all)
-_co = _root / ".github" / "CODEOWNERS"
-if not _co.exists() or _co.read_text(encoding="utf-8") != _pol.codeowners():
-    _pol_probs.append(".github/CODEOWNERS is not what roles.yaml generates (governance/policy.py --codeowners)")
-check("C29 every tracked path has exactly one owner (governance/policies/roles.yaml)",
-      _pol_ok and not _pol_probs,
-      ("★the self-test does not bite: " + "; ".join(l.strip() for l in _pol_lines if "FAILED" in l)) if not _pol_ok
-      else ("★" + "; ".join(_pol_probs[:5]) if _pol_probs
-            else f"{len(_tracked_all)} paths, one owner each; CODEOWNERS generated; self-test bites"))
 
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input
@@ -659,25 +595,6 @@ else:
           + (f"; not judged gone here: {len(_c43_unheld)} listed lines of {', '.join(_c43_absent)}, which this server, the development copy, "
              f"withholds; judged on the warehouse" if _c43_unheld else "")
           + ("" if _c43_copy else f"; the copy's mark {_c43_setting} is not set on this server: every line judged, as on the warehouse"))
-
-# C44 One canonical mechanism per registered concern (the concern registry, `concerns` in docs/architecture/model.yaml; the architecture review of 2026-11-26)
-#   For each concern with a signature (a backup is a call of pg_dump, a scheduled task is a registration, an alert is a Slack, mail or Healthchecks
-#   ping, a stack is a compose file, a lock is a lock file, a record is a numbered decision file), a tracked file outside the concern's canonical
-#   mechanism and allow-list that implements it fails. Known second mechanisms are on the allow-list with their issue, and the list only shrinks:
-#   an entry the concern's first committed version did not hold needs a decision record, and a new second mechanism always fails. What each
-#   signature reads, and what is out of scope, is governance/concern_registry.py. No database; tests/unit/test_concern_registry.py plants each kind.
-_C44 = "C44 each registered concern has one canonical mechanism: no file outside its allow-list implements it, and the list only shrinks"
-import concern_registry as _crg
-
-try:
-    _c44_bad, _c44_sum = _crg.scan(_pl.Path(__file__).resolve().parent.parent)
-except RuntimeError as _c44_exc:
-    _c44_bad, _c44_sum = [f"the registry's first version could not be read, so its growth cannot be judged: {_c44_exc}"], None
-check(_C44, not _c44_bad,
-      ("★" + "; ".join(_c44_bad[:4]) + (f" (and {len(_c44_bad) - 4} more)" if len(_c44_bad) > 4 else "")) if _c44_bad else
-      f"{_c44_sum['concerns']} concerns: {_c44_sum['scanned']} scanned in {_c44_sum['files']} files, {_c44_sum['delegated']} held by another contract, "
-      f"{_c44_sum['manual']} manual; {_c44_sum['second_in_tree']} known second mechanisms in the tree and {_c44_sum['second_elsewhere']} elsewhere; "
-      + (f"growth judged against {_c44_sum['first']}" if _c44_sum["first"] else "not committed yet: the working copy is the first version"))
 
 # C27 ★What the repository says about itself matches the real count (2026-08-05)
 #   Why: README and CLAUDE.md still said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but

@@ -4,7 +4,7 @@
 The registry is the section `concerns` of docs/architecture/model.yaml. Each concern the project already handles names its one canonical
 mechanism, what it owns, the other files that may carry its signature (`allow`, each with why), and its known second mechanisms (an
 `allow` entry with `second`, or an `elsewhere` entry for what no scan here lists). This module holds the tree to it and reads no
-database; contract C44 runs it, so CI fails when a second mechanism appears, and the subagent briefs say which mechanism to extend.
+database; a unit test runs it as C44, so CI fails when a second mechanism appears, and the subagent briefs say which mechanism to extend.
 
   check: auto    with a signature in SIGNATURES below: every tracked file of code or configuration that implements the signature is part
                  of the canonical mechanism or listed under `allow`, or C44 fails. An `allow` entry whose file no longer implements it fails

@@ -30,7 +30,7 @@ def test_the_two_tiers_partition_every_contract_section_and_the_split_is_derived
     no_db = cs.no_db_ids(SRC)
     assert len(ids) == len(set(ids)) and set(no_db) | cs.DB_CONTRACTS == set(ids)
     assert not set(no_db) & cs.DB_CONTRACTS and cs.DB_CONTRACTS <= set(ids)                  # a database contract is a section; no section is in both
-    assert len(no_db) == 4 and {"C27", "C29", "C44"} <= set(no_db)      # 4 sections hold the 4 file-only checks
+    assert no_db == ["C27"]      # the one file-only check left in the runner; the others are unit tests (#492)
     assert "no_db_ids" in (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8") and "NO_DB_CONTRACTS" not in SRC     # no second list
 
 
@@ -40,7 +40,7 @@ def test_each_tier_cuts_exactly_the_other_half_and_the_cut_source_is_valid():
     skip_db_only, _ = cs.plan(SRC, None, state=False, fast=False, tier="db-only")
     assert set(skip_no_db) == cs.DB_CONTRACTS                                                       # nothing a database contract reads from was kept alive: the no-database half is independent
     kept_for_a_reader = ids - cs.DB_CONTRACTS - set(skip_db_only)
-    assert set(skip_db_only) <= ids - cs.DB_CONTRACTS and kept_for_a_reader <= {"C16"}       # a database contract reads a name it defines (`_root`), so the database job runs it as well (a few seconds)
+    assert set(skip_db_only) <= ids - cs.DB_CONTRACTS and not kept_for_a_reader       # no file-only contract defines a name a database contract reads: `_root` is in the header
     assert set(skip_no_db) | (ids - cs.DB_CONTRACTS) == ids                                         # together: every contract runs at least once
     assert "no-database tier" in why
     for skip in (skip_no_db, skip_db_only):
@@ -66,12 +66,15 @@ def _undefined_names(source):
 
 
 def test_no_kept_section_of_either_tier_reads_a_name_that_only_a_cut_section_defines():
-    """The database job once died with `NameError: _root` (2026-11-24): C16 defines it, the db-only tier cut C16, a later section read it. The cut source must have no undefined name."""
+    """The database job once died with `NameError: _root` (2026-11-24): C16 defined it, the db-only tier cut C16, a later section read it. The cut source must have no undefined name."""
     for tier in ("no-db", "db-only"):
         skip, _ = cs.plan(SRC, None, state=False, fast=False, tier=tier)
         rc, out = _undefined_names(cs.cut(SRC, skip, state_ids=skip, state_label="not run in this job"))
         assert rc == 0, (tier, out)
-    rc, out = _undefined_names(cs.cut(SRC, ["C16"], state_ids=["C16"], state_label="x"))      # the check can see the failure it is there for
+    root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
+    assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
+    planted = SRC.replace(root_line, "\n#").replace("\n# C21 ", root_line + "\n# C21 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
+    rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
 
 
@@ -106,7 +109,7 @@ def test_a_clean_no_database_run_passes_every_contract_of_its_half_and_cuts_the_
     r = subprocess.run([sys.executable, str(REPO / "governance" / "check_contracts.py"), "--no-db"], cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                        env={**os.environ, "PYTHONUTF8": "1", "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""})
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and "all 3 mentions say 13" in r.stdout
+    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and f"all 3 mentions say {len(cs.sections(SRC))}" in r.stdout
 
 
 def test_the_database_job_condition_and_the_push_trigger():
