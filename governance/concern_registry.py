@@ -32,13 +32,14 @@ version named under `elsewhere` (a known second mechanism outside the tree) and 
 second mechanism to retire. A concern once registered is never removed.
 
     python governance/concern_registry.py      prints each finding, and exits 1 if there is one
+
+The faults it must catch are planted in tests/unit/test_concern_registry.py.
 """
 import ast
 import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 from typing import NamedTuple
 
 import yaml
@@ -365,61 +366,8 @@ def scan(root=ROOT, files=None, registry=None, past=None, signatures=None):
     return bad, summary
 
 
-def self_test():
-    """(ok, lines): each fault is planted in a scratch tree and must be found; a clean tree must give nothing. A check that cannot see a
-    planted mechanism would let every real one through."""
-    sigs = {"backups": SIGNATURES["backups"], "alerting": SIGNATURES["alerting"], "stack_definitions": SIGNATURES["stack_definitions"]}
-    reg = {"backups": {"description": "d", "owns": "o", "check": "auto", "canonical": ["db/backup.py"], "allow": []},
-           "alerting": {"description": "d", "owns": "o", "check": "auto", "canonical": ["ops/ping.py"], "allow": []},
-           "stack_definitions": {"description": "d", "owns": "o", "check": "auto", "canonical": ["docker-compose.yml"], "allow": []}}
-    plants = {
-        "a program in a Python argv": ("tools/copy.py", 'import subprocess\nsubprocess.run(["docker", "exec", "db", "pg_' + 'dump", "-Fc"])\n'),
-        "a program on a shell line": ("tools/copy.sh", "docker exec db pg_" + "restore -d x /tmp/a\n"),
-        "a text signature in PowerShell": ("ops/notify.ps1", "Invoke-RestMethod -Uri $u  # to hooks.slack.com\n$u = 'https://hooks.sl" + "ack.com/x'\n"),
-        "a module import": ("ops/mail.py", "import smtp" + "lib\n"),
-        "a filename": ("infra/compose.extra.yaml", "services: {}\n"),
-    }
-    base = {"db/backup.py": '"""Takes the pg_' + 'dump."""\nARGV = ["pg_' + 'dump", "-Fc"]\n', "ops/ping.py": "import smtp" + "lib\n",
-            "docker-compose.yml": "services: {}\n", "tools/clean.py": '"""Mentions pg_' + 'dump in a docstring only."""\n# pg_' + 'dump -Fc in a comment\n'}
-    lines, ok = [], True
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            for rel, body in base.items():
-                (pathlib.Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
-                (pathlib.Path(tmp) / rel).write_text(body, encoding="utf-8")
-            clean, _ = scan(tmp, files=list(base), registry=reg, past=[], signatures=sigs)
-            lines.append(("  ok      " if not clean else "  FAILED  ") + "a clean tree gives nothing" + (f": {clean}" if clean else ""))
-            ok = ok and not clean
-            for what, (rel, body) in plants.items():
-                (pathlib.Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
-                (pathlib.Path(tmp) / rel).write_text(body, encoding="utf-8")
-                got, _ = scan(tmp, files=list(base) + [rel], registry=reg, past=[], signatures=sigs)
-                hit = any(rel in g for g in got)
-                lines.append(("  ok      " if hit else "  FAILED  ") + what + " is found")
-                ok = ok and hit
-            grown = {k: dict(v) for k, v in reg.items()}
-            grown["backups"]["allow"] = [{"path": "tools/copy.py", "why": "a second route for the sake of the self-test", "second": "untracked"}]
-            got, _ = scan(tmp, files=list(base) + ["tools/copy.py"], registry=grown, past=[("0" * 40, reg)], signatures=sigs)
-            hit = any("new second mechanism" in g for g in got)
-            lines.append(("  ok      " if hit else "  FAILED  ") + "a second mechanism added to the allow-list is found")
-            ok = ok and hit
-            known = {k: dict(v) for k, v in reg.items()}
-            known["backups"]["elsewhere"] = [{"where": "a dump script in another folder, my_copy.py", "why": "w", "second": "untracked"}]
-            got, _ = scan(tmp, files=list(base) + ["tools/copy.py"], registry=grown, past=[("0" * 40, known)], signatures=sigs)
-            hit = any("new second mechanism" in g for g in got)
-            lines.append(("  ok      " if hit else "  FAILED  ") + "a file `elsewhere` does not name is still a new second mechanism")
-            ok = ok and hit
-    except OSError as e:
-        return False, [f"  FAILED  the scratch tree could not be written: {e}"]
-    return ok, ["concern registry self-test"] + lines
-
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    ok, lines = self_test()
-    if not ok:
-        print("\n".join(lines))
-        return 1
     try:
         bad, summary = scan()
     except RuntimeError as e:

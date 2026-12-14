@@ -34,6 +34,8 @@ owner, a role of governance/policies/roles.yaml. A listed relation that has sinc
 is deleted, so the list shrinks as the work is done. A line that the list's first committed version did not hold fails too: the list never
 grows (first_version reads that version from git). On the development copy, told by its own mark (COPY_SQL), which the warehouse never carries, a
 baseline line of a withheld schema the copy lacks is not judged gone, and the verdict says how many were set aside (unheld).
+
+The faults it must catch are planted in tests/unit/test_declared_tables.py.
 """
 import contextlib
 import functools
@@ -272,36 +274,6 @@ def judge(catalogue, dbt_declared, baseline, first=None, owners=(), unjudged=())
         "owner is not a role": sorted(r for r, o in baseline.items() if owners and o not in owners),
     }
     return {k: v for k, v in out.items() if v}
-
-
-def self_test():
-    """(ok, lines): plants each fault the contract must see and requires each to fail, and a clean case to stay clean."""
-    cat = {f"{LAB}.canonical.node", f"{LAB}.canonical.demand", f"{PUB}.pub.station"}
-    dec = {f"{LAB}.canonical.node", f"{PUB}.pub.station"}
-    base = {f"{LAB}.canonical.demand": "platform"}
-    withheld = {r.replace(".canonical.", ".exp_estimation."): o for r, o in base.items()}     # the same database, a schema the copy withholds
-    cases = [
-        ("a clean catalogue", judge(cat, dec, base, base, ("platform",)), None),
-        ("an undeclared table", judge(cat | {f"{LAB}.canonical.planted"}, dec, base, base, ("platform",)), "undeclared"),
-        ("an undeclared publish table", judge(cat | {f"{PUB}.pub.planted"}, dec, base, base, ("platform",)), "undeclared"),
-        ("a listed table that is now declared", judge(cat, dec | {f"{LAB}.canonical.demand"}, base, base, ("platform",)), "declared now, delete the line"),
-        ("a listed table that is gone", judge(cat - {f"{LAB}.canonical.demand"}, dec, base, base, ("platform",)), "gone from the catalogue, delete the line"),
-        ("a listed table gone from a schema the server has", judge(cat - set(base), dec, base, base, ("platform",),
-                                                                   unheld(base, ("exp_estimation",), True)), "gone from the catalogue, delete the line"),
-        ("a listed table of a withheld schema the copy lacks", judge(cat, dec, {**base, **withheld}, {**base, **withheld}, ("platform",),
-                                                                     unheld(withheld, ("exp_estimation",), True)), None),
-        ("the same schema gone from a server without the copy's mark", judge(cat, dec, {**base, **withheld}, {**base, **withheld}, ("platform",),
-                                                                             unheld(withheld, ("exp_estimation",), False)),
-         "gone from the catalogue, delete the line"),
-        ("a list that grew", judge(cat | {f"{LAB}.canonical.planted"}, dec, {**base, f"{LAB}.canonical.planted": "platform"}, base, ("platform",)), "the list grew"),
-        ("an owner that is not a role", judge(cat, dec, {f"{LAB}.canonical.demand": "somebody"}, {f"{LAB}.canonical.demand": "somebody"}, ("platform",)), "owner is not a role"),
-    ]
-    ok, lines = True, []
-    for label, got, want in cases:
-        bites = (not got) if want is None else (want in got)
-        ok = ok and bites
-        lines.append(f"  {'ok' if bites else 'FAILED'}: {label} -> {sorted(got) or 'clean'}")
-    return ok, lines
 
 
 def dbt_executable(root=ROOT):

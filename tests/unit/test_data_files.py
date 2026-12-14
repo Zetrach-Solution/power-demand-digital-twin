@@ -106,6 +106,36 @@ def test_a_required_input_must_stay_tracked():
     assert got == {"required input not tracked": ["data/b.csv"]}
 
 
+# ---- the planted faults, on judge() alone: each must be named, and the clean cases must stay clean ------------------------------------
+_T = {"data/a.csv", "artifacts/s.csv", "docs/x.md"}
+_B = {"data/a.csv": False, "artifacts/s.csv": True}
+_F = {"artifacts/s.csv": (["key"], ["level"])}
+_R = ("data/a.csv",)
+# (id, tracked, baseline, found, required, private, the words a problem kind must hold, or None where the verdict must be clean)
+PLANTED = [
+    ("a clean tree", _T, _B, _F, _R, None, None),
+    ("a new data file", _T | {"output/new.json"}, _B, _F, _R, None, "new tracked data file"),
+    ("an untracked file left on the list", _T - {"data/a.csv"}, _B, _F, (), None, "on the baseline but not tracked"),
+    ("a list that grew", _T | {"data/b.csv"}, {**_B, "data/b.csv": False}, _F, _R, None, "the baseline grew"),
+    ("a new per-station file", _T | {"dt/t.csv"}, _B, {**_F, "dt/t.csv": (["sid"], ["mw"])}, _R, None, "new per-station file"),
+    ("a mark added", _T, {**_B, "data/a.csv": True}, {**_F, "data/a.csv": (["sid"], ["mw"])}, _R, None,
+     f"marked {df.MARK} but not at its first"),
+    ("a stale mark", _T, _B, {}, _R, None, "drop the mark"),
+    ("a required input untracked", _T, _B, _F, _R + ("data/gone.csv",), None, "required input not tracked"),
+    ("a clone without the private data root", _T, _B, _F, _R, {"out/p.csv": ("aa", None), "out/q.csv": (None, None)}, None),
+    ("the private data root as pinned", _T, _B, _F, _R, {"out/p.csv": ("aa", "aa"), "out/q.csv": (None, "bb")}, None),
+    ("a pinned private file missing", _T, _B, _F, _R, {"out/p.csv": ("aa", None), "out/q.csv": (None, "bb")}, "missing from the private"),
+    ("a private file that moved from its pin", _T, _B, _F, _R, {"out/p.csv": ("aa", "ab"), "out/q.csv": (None, "bb")}, "not equal to its pin"),
+]
+
+
+@pytest.mark.parametrize("tracked,base,found,required,private,want", [c[1:] for c in PLANTED], ids=[c[0] for c in PLANTED])
+def test_judge_names_each_planted_fault(tracked, base, found, required, private, want):
+    """The first committed baseline is the start's (_B) in every case: a grown list or an added mark is judged against it."""
+    got = df.judge(tracked, base, _B, found, required=required, private=private)
+    assert (got == {}) if want is None else any(want in k for k in got), got
+
+
 # ---- the sniff: cheap, and it finds a station key beside a number in each form ------------------------------------------------------
 
 @pytest.mark.parametrize("text", [
@@ -178,11 +208,6 @@ def test_a_file_the_sniff_cannot_read_is_reported_not_passed(tmp_path):
 
 # ---- the real repository ------------------------------------------------------------------------------------------------------------
 
-def test_the_self_test_bites():
-    ok, lines = df.self_test()
-    assert ok, lines
-
-
 def test_the_real_baseline_parses_names_only_data_files_and_holds_the_required_inputs():
     base, probs = df.load()
     assert probs == [] and base
@@ -203,6 +228,7 @@ def test_the_runner_runs_the_rule_as_c16b():
     sec = src[src.index("import data_files as _df"):src.index("# C21 ")]
     assert "_df.judge(" in sec and "_df.first()" in sec and "_df.per_station(" in sec and 'check("C16b' in sec
     assert "_df.private_state(" in sec and "private=_df_private" in sec
+    assert "self_test(" not in sec
 
 
 # ---- the private data root: untracked, ignored, and checked where a checkout has it ------------------------------------------------

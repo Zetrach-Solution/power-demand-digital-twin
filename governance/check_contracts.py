@@ -272,8 +272,8 @@ else:
 #   name that is only a number (Tohoku publishes some stations that way), or only a
 #   suffix it strips, into an empty key, and the engine drops the row: 56 Tohoku
 #   substations never reached the estimate. Every empty key on a row the engine reads
-#   must now be on the ratchet ledger governance/empty_key_ledger.txt, after a
-#   self-test that proves the check bites. The ledger's size is pinned, and the row
+#   must now be on the ratchet ledger governance/empty_key_ledger.txt; the faults it
+#   must catch are planted in tests/unit/test_empty_keys.py. The ledger's size is pinned, and the row
 #   counts have floors, here, so growth or a query that reads nothing has to touch
 #   this file. The size is pinned, not capped: with a ceiling, lines deleted from the
 #   ledger could be added back up to it without anyone touching this file.
@@ -282,7 +282,6 @@ _EK_MIN_REGISTER = 6000     # register rows read (7,277 on 2026-09-12)
 _EK_MIN_ROSTER = 6000       # roster rows with capacity (6,613 on 2026-09-12)
 import empty_keys as _ek
 
-_ek_bites = _ek.self_test()
 # q() splits psql's lines on '|'; rejoined, each is the line psql printed, and empty_keys.parse() splits it.
 _ek_found, _ek_nreg, _ek_nros = _ek.collect(lambda sql: ["|".join(r) for r in q(sql)])
 _ek_ledger = _ek.read_ledger()
@@ -293,8 +292,6 @@ if len(_ek_ledger) != _EK_LEDGER_MAX:
 if _ek_nreg < _EK_MIN_REGISTER or _ek_nros < _EK_MIN_ROSTER:
     _ek_probs.append(f"read {_ek_nreg} register and {_ek_nros} roster rows, under the floors "
                      f"{_EK_MIN_REGISTER}/{_EK_MIN_ROSTER}: the query read (almost) nothing")
-if not _ek_bites:
-    _ek_probs.insert(0, "★the empty-key check does not bite")
 check("C14 station-count ladder: no station dropped for an empty name key", not _ek_probs,
       f"empty keys {len(_ek_found)} of {_ek_nreg} register + {_ek_nros} roster rows, ledger "
       f"{len(_ek_ledger)}/{_EK_LEDGER_MAX}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
@@ -338,9 +335,6 @@ _df_bad = _df.judge(_df_files, _df_base, _df.first(), _df_found, _df_unread, pri
 _df_here = sum(now is not None for _, now in _df_private.values())
 if _df_probs:
     _df_bad["the baseline does not parse"] = _df_probs
-_df_bites, _df_lines = _df.self_test()
-if not _df_bites:
-    _df_bad["the self-test missed a planted fault"] = [l.strip() for l in _df_lines if "FAILED" in l]
 check("C16b self-contained: the required inputs are tracked; the tracked data files only shrink and no new one is per-station; "
       "the private data root, where present, holds its pinned files", not _df_bad,
       "; ".join(f"{k}: {v[:4]}" + (f" and {len(v) - 4} more" if len(v) > 4 else "") for k, v in _df_bad.items())
@@ -615,21 +609,18 @@ else:
 #   A table that is not declared, and is not on the baseline list (governance/undeclared_tables_baseline.txt), fails. The baseline list may shrink and never grow:
 #   a line its first committed version did not hold fails, and so does a listed table that is now declared or gone. The catalogue is the warehouse database's, read
 #   here through q() (read-only, as every database contract reads), with the publish schema from db/pub/grants.yml; the declarations are dbt's sources and models
-#   from a fresh `dbt parse` (dbt/.venv). What is out of scope, and why, is governance/declared_tables.py. Its self-test plants each fault and must see it fail first.
+#   from a fresh `dbt parse` (dbt/.venv). What is out of scope, and why, is governance/declared_tables.py; tests/unit/test_declared_tables.py plants each fault.
 _C43 = "C43 every table in the lab and publish schemas is declared in dbt, or is on the baseline list, which only shrinks"
 import declared_tables as _dtb
 import yaml as _c43_yaml
 
 _c43_root = _pl.Path(__file__).resolve().parent.parent
-_c43_st_ok, _c43_st = _dtb.self_test()
 _c43_err = None
 try:
     _c43_manifest = _dtb.parse_manifest(_c43_root)
 except _dtb.ManifestError as _c43_exc:
     _c43_manifest, _c43_err = None, str(_c43_exc)
-if not _c43_st_ok:
-    check(_C43, False, "★the self-test does not bite: " + "; ".join(l.strip() for l in _c43_st if "FAILED" in l))
-elif _c43_manifest is None:
+if _c43_manifest is None:
     check(_C43, False, f"★dbt's declarations could not be read: {_c43_err}")
 else:
     _c43_lab, _c43_left, _c43_hidden = _dtb.lab_catalogue(q(_dtb.CATALOGUE_SQL, _dtb.CATALOGUE_PARAMS))
@@ -664,7 +655,7 @@ else:
           ("★" + "; ".join(_c43_fail)) if _c43_fail else
           f"{len(_c43_lab)} lab relations ({len(_c43_hidden)} hidden from this role by information_schema, read from pg_class) and {len(_c43_pub)} of the publish schema; "
           f"{len(_c43_dec)} declared by dbt; baseline of {_c43_asof}, {len(_c43_base)} undeclared and listed ({_c43_listed}); {_c43_growth}; "
-          f"left out: the schemas {', '.join(sorted(_dtb.OUT_OF_SCOPE_SCHEMAS))} and pg_*, then {_c43_out}; self-test bites ({len(_c43_st) - 1} faults)"
+          f"left out: the schemas {', '.join(sorted(_dtb.OUT_OF_SCOPE_SCHEMAS))} and pg_*, then {_c43_out}"
           + (f"; not judged gone here: {len(_c43_unheld)} listed lines of {', '.join(_c43_absent)}, which this server, the development copy, "
              f"withholds; judged on the warehouse" if _c43_unheld else "")
           + ("" if _c43_copy else f"; the copy's mark {_c43_setting} is not set on this server: every line judged, as on the warehouse"))
@@ -674,24 +665,19 @@ else:
 #   ping, a stack is a compose file, a lock is a lock file, a record is a numbered decision file), a tracked file outside the concern's canonical
 #   mechanism and allow-list that implements it fails. Known second mechanisms are on the allow-list with their issue, and the list only shrinks:
 #   an entry the concern's first committed version did not hold needs a decision record, and a new second mechanism always fails. What each
-#   signature reads, and what is out of scope, is governance/concern_registry.py. No database; its self-test plants each kind and must see it first.
+#   signature reads, and what is out of scope, is governance/concern_registry.py. No database; tests/unit/test_concern_registry.py plants each kind.
 _C44 = "C44 each registered concern has one canonical mechanism: no file outside its allow-list implements it, and the list only shrinks"
 import concern_registry as _crg
 
-_c44_st_ok, _c44_st = _crg.self_test()
-if not _c44_st_ok:
-    check(_C44, False, "★the self-test does not bite: " + "; ".join(l.strip() for l in _c44_st if "FAILED" in l))
-else:
-    try:
-        _c44_bad, _c44_sum = _crg.scan(_pl.Path(__file__).resolve().parent.parent)
-    except RuntimeError as _c44_exc:
-        _c44_bad, _c44_sum = [f"the registry's first version could not be read, so its growth cannot be judged: {_c44_exc}"], None
-    check(_C44, not _c44_bad,
-          ("★" + "; ".join(_c44_bad[:4]) + (f" (and {len(_c44_bad) - 4} more)" if len(_c44_bad) > 4 else "")) if _c44_bad else
-          f"{_c44_sum['concerns']} concerns: {_c44_sum['scanned']} scanned in {_c44_sum['files']} files, {_c44_sum['delegated']} held by another contract, "
-          f"{_c44_sum['manual']} manual; {_c44_sum['second_in_tree']} known second mechanisms in the tree and {_c44_sum['second_elsewhere']} elsewhere; "
-          + (f"growth judged against {_c44_sum['first']}" if _c44_sum["first"] else "not committed yet: the working copy is the first version")
-          + f"; self-test bites ({sum(1 for l in _c44_st if ' is found' in l)} faults)")
+try:
+    _c44_bad, _c44_sum = _crg.scan(_pl.Path(__file__).resolve().parent.parent)
+except RuntimeError as _c44_exc:
+    _c44_bad, _c44_sum = [f"the registry's first version could not be read, so its growth cannot be judged: {_c44_exc}"], None
+check(_C44, not _c44_bad,
+      ("★" + "; ".join(_c44_bad[:4]) + (f" (and {len(_c44_bad) - 4} more)" if len(_c44_bad) > 4 else "")) if _c44_bad else
+      f"{_c44_sum['concerns']} concerns: {_c44_sum['scanned']} scanned in {_c44_sum['files']} files, {_c44_sum['delegated']} held by another contract, "
+      f"{_c44_sum['manual']} manual; {_c44_sum['second_in_tree']} known second mechanisms in the tree and {_c44_sum['second_elsewhere']} elsewhere; "
+      + (f"growth judged against {_c44_sum['first']}" if _c44_sum["first"] else "not committed yet: the working copy is the first version"))
 
 # C27 ★What the repository says about itself matches the real count (2026-08-05)
 #   Why: README and CLAUDE.md still said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but

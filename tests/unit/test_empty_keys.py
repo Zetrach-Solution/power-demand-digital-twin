@@ -65,8 +65,31 @@ def test_the_ledger_needs_a_side_an_id_and_a_reason(tmp_path):
             ek.read_ledger(p)
 
 
-def test_the_self_test_bites():
-    assert ek.self_test() is True
+# The planted faults that were empty_keys.self_test() (#956): real register names, and the ledger each case judges against. The two
+# Japanese names (Nakama's "intermediate substation" and Sebechi substation) are written as escapes, so this file gains no CJK character.
+_NAKAMA, _SEBECHI = "\u4e2d\u9593\u5909\u96fb\u6240", "\u702c\u8fba\u5730\u5909\u96fb\u6240"
+_REG = [("X", "0740", "4707"), ("X", "9320", _NAKAMA), ("X", "0401", _SEBECHI)]
+_FOUND = ek.empty_keys(_REG, [("X", "20693", "7306")])
+_LISTED = {("register", "X", "0740"): "4707", ("register", "X", "9320"): _NAKAMA, ("roster", "X", "20693"): "7306"}
+PLANTED = [
+    ("every empty key is found, and only those", lambda: _FOUND == _LISTED),
+    ("nothing listed: all fail", lambda: len(ek.problems(_FOUND, {})) == 3),
+    ("all listed: passes", lambda: ek.problems(_FOUND, _LISTED) == []),
+    ("a stale line fails", lambda: len(ek.problems(_FOUND, {**_LISTED, ("roster", "X", "1"): "gone"})) == 1),
+]
+
+
+@pytest.mark.parametrize("holds", [c[1] for c in PLANTED], ids=[c[0] for c in PLANTED])
+def test_the_check_catches_each_planted_fault(holds):
+    assert holds()
+
+
+def test_the_runner_section_keeps_its_data_checks_and_runs_no_self_test():
+    src = (ek.ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
+    sec = src[src.index("# C14 "):src.index("# C15 ")]
+    assert "_ek.collect(" in sec and "_ek.problems(_ek_found, _ek_ledger)" in sec
+    assert "len(_ek_ledger) != _EK_LEDGER_MAX" in sec and "_EK_MIN_REGISTER" in sec and "_EK_MIN_ROSTER" in sec
+    assert "self_test(" not in sec
 
 
 def test_one_parser_for_every_caller():
