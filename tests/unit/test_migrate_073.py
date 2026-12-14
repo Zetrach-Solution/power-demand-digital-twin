@@ -11,10 +11,8 @@ import sys
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "db"))
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-import migration_txn  # noqa: E402
 
 FILE = REPO / "db" / "migrate_073_dbt_c36_inputs.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -36,7 +34,6 @@ def _before_assertions():
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
     assert mer.refusals(SQL) == []
-    assert migration_txn.plan(SQL) == "single"
 
 
 def test_no_other_file_claims_the_number():

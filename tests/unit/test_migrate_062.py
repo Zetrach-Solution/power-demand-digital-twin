@@ -12,10 +12,8 @@ import sys
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "db"))
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-import migration_txn  # noqa: E402
 
 FILE = REPO / "db" / "migrate_062_input_coverage_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "062_input_coverage_from_dbt_prod_before.sql"
@@ -41,7 +39,6 @@ def test_it_reads_the_schema_of_the_prod_target():
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
     assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
-    assert migration_txn.plan(SQL) == "single"
 
 
 def test_the_hash_the_ledger_records_is_the_hash_of_the_committed_lf_blob_on_an_lf_or_a_crlf_checkout():

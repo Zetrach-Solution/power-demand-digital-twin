@@ -1,0 +1,60 @@
+# Squawk's configuration for the migration files (#814): the pre-commit hook `squawk` reads it (.pre-commit-config.yaml). The gate is that each
+# file runs in Flyway's one transaction with its history row (decision 0064), and nothing wider: every rule Squawk turns on by default is
+# excluded below except the four that judge that, and no opt-in rule is included. The statements PostgreSQL refuses inside a transaction,
+# which these rules cover only in part, are held whole by the pygrep hook migration-not-in-a-transaction beside it.
+#   transaction-nesting                           BEGIN, START TRANSACTION, COMMIT, END, ROLLBACK, ABORT: Flyway's transaction is assumed
+#   ban-uncommitted-transaction                   a BEGIN with no COMMIT or ROLLBACK after it
+#   ban-concurrent-index-creation-in-transaction  CREATE INDEX, DROP INDEX, REINDEX and DETACH PARTITION ... CONCURRENTLY
+#   ban-drop-database                             DROP DATABASE
+# unused-ignore stays on as well: it reports only a squawk-ignore comment that ignores nothing, and the configuration cannot name it.
+assume_in_transaction = true
+pg_version = "16.0"      # the major db/Dockerfile builds (ARG PG_MAJOR)
+
+excluded_rules = [
+    "adding-field-with-default",
+    "adding-foreign-key-constraint",
+    "adding-not-nullable-field",
+    "adding-required-field",
+    "adding-serial-primary-key-field",
+    "ban-alter-domain-with-add-constraint",
+    "ban-alter-identity",
+    "ban-char-field",
+    "ban-create-domain-with-constraint",
+    "ban-drop-column",
+    "ban-drop-constraint",
+    "ban-drop-default",
+    "ban-drop-domain",
+    "ban-drop-extension",
+    "ban-drop-function",
+    "ban-drop-generated-expression",
+    "ban-drop-not-null",
+    "ban-drop-schema",
+    "ban-drop-sequence",
+    "ban-drop-table",
+    "ban-drop-type",
+    "ban-drop-view",
+    "ban-duplicate-column-assignments",
+    "ban-set-schema",
+    "ban-truncate-cascade",
+    "changing-column-type",
+    "constraint-missing-not-valid",
+    "disallowed-unique-constraint",
+    "identifier-too-long",
+    "prefer-bigint-over-int",
+    "prefer-bigint-over-smallint",
+    "prefer-identity",
+    "prefer-repack",
+    "prefer-robust-stmts",
+    "prefer-text-field",
+    "prefer-timestamp-tz",
+    "renaming-column",
+    "renaming-object",
+    "renaming-table",
+    "require-concurrent-index-creation",
+    "require-concurrent-index-deletion",
+    "require-concurrent-partition-detach",
+    "require-concurrent-reindex",
+    "require-enum-value-ordering",
+    "require-lock-timeout",
+    "require-statement-timeout",
+]

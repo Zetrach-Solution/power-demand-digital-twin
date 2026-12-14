@@ -884,3 +884,48 @@ repos:
     rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
     hooks:
       - id: actionlint
+  # Static analysis of each migration file before any database sees it (#814; they replaced db/migration_txn.py and its calls in the
+  # migration tests). Flyway runs each file in one transaction with its history row (decision 0064), so a file may neither control its own
+  # transaction nor hold a statement PostgreSQL refuses inside one. Squawk, the PostgreSQL migration linter, parses the file with
+  # db/squawk.toml: Flyway's transaction assumed, and only its transaction rules on. Pinned to one release on PyPI (squawk-cli), the newest
+  # past dependabot.yml's 7-day cooldown; every stage, the gate's manual one included. A finding is fixed in the file, never ignored. The
+  # exclude list is history: the files at or below Flyway's baselines that open their own transaction (BEGIN ... COMMIT), applied by the
+  # retired runners before Flyway and never run by it, which their checksums forbid editing. It only shrinks.
+  # migration-not-in-a-transaction keeps the statements Squawk has no rule for, the planner's own pattern: CONCURRENTLY (Squawk's rule
+  # passes a one-statement file), VACUUM, ALTER SYSTEM, CREATE or DROP DATABASE, ALTER TYPE ... ADD VALUE, CREATE TABLESPACE and a psql
+  # meta-command. Like every pygrep hook it reads comments too: reword the prose, never the pattern.
+  - repo: local
+    hooks:
+      - id: squawk
+        name: squawk, each migration file runs in Flyway's transaction (db/squawk.toml)
+        entry: squawk --config=db/squawk.toml
+        language: python
+        additional_dependencies: [squawk-cli==2.75.0]
+        files: &migrations ^db/(migrate_[^/]+|pub/migrate_pub_[^/]+|rollback/[^/]+)\.sql
+        exclude: |
+          (?x)^(
+            db/migrate_002_flow_measured\.sql$|
+            db/migrate_009_msm_site\.sql$|
+            db/migrate_010_smartmeter_proprietary\.sql$|
+            db/migrate_026_grid_registry\.sql$|
+            db/migrate_027_grid_crosswalks\.sql$|
+            db/migrate_031_grid_pv_capacity\.sql$|
+            db/migrate_032_grid_features\.sql$|
+            db/migrate_033_pv_weights\.sql$|
+            db/rollback/e13_freeze_before\.sql$
+          )
+      - id: migration-not-in-a-transaction
+        name: no migration statement that PostgreSQL refuses inside a transaction
+        entry: >-
+          (?ix)
+          CONCURRENTLY
+          | ^\s*VACUUM\b
+          | ALTER\s+SYSTEM
+          | CREATE\s+DATABASE
+          | DROP\s+DATABASE
+          | ALTER\s+TYPE\b[^;]*\bADD\s+VALUE
+          | CREATE\s+TABLESPACE
+          | ^\s*[\x5c]\w+
+        language: pygrep
+        args: [--multiline]
+        files: *migrations

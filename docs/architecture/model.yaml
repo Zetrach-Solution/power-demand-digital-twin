@@ -1073,12 +1073,12 @@ concerns:
   migrations:
     description: how a schema change reaches a database
     target:
-      tool: "Flyway"
+      tool: "Flyway; Squawk (static lint of each migration file)"
       ring: trial
       replaces: none      # decision 0064: a CI job applies them as pgdt_migrator; the hand-written runners retired with #553
       row: "S2"
-    canonical: [{path: db/flyway/, decision: "0064"}]
-    owns: "the ordered, transactional application of the migrations of the warehouse and of pgdt_pub"
+    canonical: [{path: db/flyway/, decision: "0064"}, {path: db/squawk.toml, decision: "0059"}]
+    owns: "the ordered, transactional application of the migrations of the warehouse and of pgdt_pub, and the lint that each file runs in one transaction"
     check: manual
     allow: []
     elsewhere: []
