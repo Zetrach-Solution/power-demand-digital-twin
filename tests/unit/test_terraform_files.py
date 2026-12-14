@@ -140,8 +140,65 @@ def test_auto_merge_is_allowed():
 
 
 def test_environments_match_the_snapshot():
-    m = re.search(r"environments\s*=\s*\[([^\]]*)\]", _main_tf())
+    m = re.search(r"\benvironments\s*=\s*\[([^\]]*)\]", _main_tf())
     assert m and sorted(re.findall(r'"([^"]+)"', m.group(1))) == sorted(SNAP["environments"])
+
+
+# ---- production guardrails as code (set by hand on 2026-12-12, declared here since) ------------------------------------------------------
+
+def _imports_tf() -> str:
+    return (GH / "imports.tf").read_text(encoding="utf-8")
+
+
+def _list_local(name: str) -> list[str]:
+    m = re.search(rf"\b{name}\s*=\s*\[([^\]]*)\]", _main_tf())
+    assert m, f"main.tf has no local {name}"
+    return re.findall(r'"([^"]+)"', m.group(1))
+
+
+def test_production_has_its_required_reviewers_from_a_variable_and_self_review_allowed():
+    env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
+    assert _attr(env, "prevent_self_review") == "false"                                    # one person may promote and approve
+    reviewers = _block(env, 'dynamic "reviewers"')
+    assert re.search(r'for_each\s*=\s*each\.key\s*==\s*"production"\s*\?\s*\[var\.production_reviewer_ids\]\s*:\s*\[\]', reviewers)
+    assert re.search(r"users\s*=\s*reviewers\.value", reviewers)
+
+
+def test_the_reviewer_ids_are_a_variable_with_no_default_and_no_id_is_in_a_file():
+    var = _block((GH / "variables.tf").read_text(encoding="utf-8"), 'variable "production_reviewer_ids"')
+    assert re.search(r"type\s*=\s*list\(number\)", var) and "default" not in var
+    for path in TF_FILES:
+        assert not re.search(r"\b(users|teams)\s*=\s*\[\s*\d", path.read_text(encoding="utf-8")), f"{path.name}: a reviewer id typed into a file"
+
+
+def test_production_and_agent_job_deploy_from_main_only():
+    assert set(_list_local("main_only_environments")) == {"agent-job", "production"} <= set(SNAP["environments"])
+    env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
+    policy = _block(env, 'dynamic "deployment_branch_policy"')
+    assert "contains(local.main_only_environments, each.key)" in policy
+    assert _attr(policy, "protected_branches") == "false" and _attr(policy, "custom_branch_policies") == "true"
+    pattern = _block(_main_tf(), 'resource "github_repository_environment_deployment_policy" "main"')
+    assert re.search(r"for_each\s*=\s*toset\(local\.main_only_environments\)", pattern)
+    assert _attr(pattern, "branch_pattern") == "main" and "tag_pattern" not in pattern
+
+
+def test_the_deploy_runner_group_admits_promote_on_main_of_this_repository_alone():
+    group = _block(_main_tf(), 'resource "github_actions_runner_group" "deploy"')
+    assert _attr(group, "name") == "pgdt-deploy" and _attr(group, "visibility") == "selected"
+    assert re.search(r"selected_repository_ids\s*=\s*\[github_repository\.this\.repo_id\]", group)
+    assert _attr(group, "allows_public_repositories") == "true"                             # the repository is public
+    assert _attr(group, "restricted_to_workflows") == "true"
+    m = re.search(r"selected_workflows\s*=\s*\[([^\]]*)\]", group)
+    assert m and re.findall(r'"([^"]+)"', m.group(1)) == ["${var.owner}/${var.repository}/.github/workflows/promote.yml@refs/heads/main"]
+    assert (ROOT / ".github" / "workflows" / "promote.yml").is_file()
+
+
+def test_the_first_apply_adopts_the_live_guardrails():
+    imports = _imports_tf()
+    assert re.search(r'import\s*\{\s*to\s*=\s*github_actions_runner_group\.deploy\s*id\s*=\s*"4"\s*\}', imports)
+    assert dict(re.findall(r'"([\w-]+)"\s*=\s*"(\d+)"', imports)) == {"agent-job": "69496854", "production": "70587265"}
+    assert re.search(r'to\s*=\s*github_repository_environment_deployment_policy\.main\[each\.key\]\s*id\s*=\s*"\$\{var\.repository\}:\$\{each\.key\}:\$\{each\.value\}"', imports)
+    assert re.search(r"to\s*=\s*github_repository_environment\.this\[each\.key\]", imports)          # the environments, production included
 
 
 

@@ -36,7 +36,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: ./.github/workflows/claude_admit.yml
+    uses: ./.github/workflows/claude_admit.yml  # zizmor: ignore[self-repository] a local reusable workflow resolves at the caller's own commit
     with:
       number: ${{ inputs.issue }}
 
@@ -61,7 +61,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-pgdt
+      - uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
       - name: the session is pgdt_ci_ro and read only; the task, the branch and the image's Claude Code
         id: prep
         env:

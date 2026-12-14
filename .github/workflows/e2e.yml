@@ -48,6 +48,8 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
@@ -59,7 +61,7 @@ jobs:
       # web/scripts/bundle_rows.py, whose dt.core imports numpy). Those scripts run isolated (-I) and put the repository on sys.path themselves, so the locked
       # packages are all they need: no repository install.
       - name: the Python environment from the lock file, for the product copy's reader (no repository install)
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
         with:
           install-repository: "false"
 

@@ -79,6 +79,10 @@ locals {
   }
 
   environments = ["agent-job", "production", "staging"]
+
+  # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key
+  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs. Each policy's live id is in imports.tf.
+  main_only_environments = ["agent-job", "production"]
 }
 
 resource "github_issue_label" "this" {
@@ -93,4 +97,45 @@ resource "github_repository_environment" "this" {
   for_each    = toset(local.environments)
   repository  = github_repository.this.name
   environment = each.key
+
+  # production: a promotion waits for one of its reviewers, who may approve a run they dispatched themselves (one person promotes and approves).
+  prevent_self_review = false
+
+  dynamic "reviewers" {
+    for_each = each.key == "production" ? [var.production_reviewer_ids] : []
+    content {
+      users = reviewers.value
+    }
+  }
+
+  dynamic "deployment_branch_policy" {
+    for_each = contains(local.main_only_environments, each.key) ? [true] : []
+    content {
+      protected_branches     = false
+      custom_branch_policies = true
+    }
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "main" {
+  for_each       = toset(local.main_only_environments)
+  repository     = github_repository.this.name
+  environment    = github_repository_environment.this[each.key].environment
+  branch_pattern = "main"
+}
+
+# The organisation's runner group of the deploy runner pgdt-svc (decision 0073): this repository alone, and only promote.yml as main holds it.
+# The repository is public (decisions 0056 and 0057), so the group must allow public repositories to admit it; the workflow restriction keeps
+# every other workflow, and every other ref of promote.yml, off the runner. The runner's job-started hook (orchestration/host/deploy_runner_hook.sh)
+# refuses the same jobs on the host, as defence in depth.
+# Not here: the repository's approval of workflow runs from fork pull requests ("Require approval for all external contributors"). Provider
+# 6.6.0 has no resource for it, nor has any release up to 6.13.0 (integrations/terraform-provider-github#2108): it stays a repository setting
+# (RUNBOOK, "GitHub settings as code (OpenTofu)").
+resource "github_actions_runner_group" "deploy" {
+  name                       = "pgdt-deploy"
+  visibility                 = "selected"
+  selected_repository_ids    = [github_repository.this.repo_id]
+  allows_public_repositories = true
+  restricted_to_workflows    = true
+  selected_workflows         = ["${var.owner}/${var.repository}/.github/workflows/promote.yml@refs/heads/main"]
 }

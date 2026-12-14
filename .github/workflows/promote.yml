@@ -15,7 +15,8 @@
 # the images by digest; the job holds no secrets file, and for grid the deploy is the Lead's step until the gated job of slice 4 (SO-10 B); a data-platform release is deployed by the job deploy-svc below (decision 0073). The summary prints the exact steps.
 # promote reads the digests from the image record of the commit (conf/deploy/image_digests.py), in the host folder PGDT_IMAGE_RECORDS names, and refuses a commit
 # with no record; so the record job runs on the runner that writes those records.
-# The environment `production` is where its reviewer is set (repository settings, the project lead's click). Actions also records its own deployment of
+# The environment `production` (its required reviewer, deployment from main only) and deploy-svc's runner group `pgdt-deploy` (this repository and this
+# workflow on main only) are declared in infra/terraform/github and applied with OpenTofu (RUNBOOK, "GitHub settings as code (OpenTofu)"). Actions also records its own deployment of
 # the job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA
 # metrics count runs of this workflow by the record job's name (orchestration/devlake/dora.yml): renaming that job changes what DevLake counts.
 name: promote
@@ -85,8 +86,10 @@ jobs:
       deployments: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
       - name: list
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -116,8 +119,10 @@ jobs:
       deployments: write       # the deployment and its statuses; also reads the staging deployment record of the sha
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
       - name: record
         id: record
         # The inputs reach the script through the environment, not through the script text: a value with a quote or a dollar sign is only a value.
@@ -182,7 +187,7 @@ jobs:
           count() {   # stdin: Airflow CLI output whose last line is a JSON list; prints its length, or exits 1
             tail -n 1 | .venv/bin/python -c 'import json, sys; v = json.loads(sys.stdin.read()); assert isinstance(v, list); print(len(v))'
           }
-          for i in $(seq 1 72); do
+          for _ in $(seq 1 72); do
             hm=$(TZ=Asia/Tokyo date +%H%M)
             busy=0
             if [ "$hm" -ge 0145 ] && [ "$hm" -lt 0700 ]; then busy=1; echo "waiting: $hm Tokyo time is inside 01:45-07:00"; fi
@@ -215,7 +220,7 @@ jobs:
       - name: restart Airflow and wait for its health
         run: |
           systemctl --user restart pgdt-airflow.service
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:18080/api/v2/monitor/health | grep -q '"scheduler":{"status":"healthy"'; then echo "Airflow healthy"; exit 0; fi
             sleep 5
           done

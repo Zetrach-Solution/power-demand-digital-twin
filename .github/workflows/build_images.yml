@@ -74,9 +74,11 @@ jobs:
       SCAN_FAIL_ON: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       - name: fetch syft and grype and check them against their pinned sha256
         # The zip is kept in the runner's tool cache and checked again on every run; the binaries are unpacked from the checked zip each time, so a changed file in the
@@ -152,9 +154,11 @@ jobs:
       web-digest: ${{ steps.web.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       - name: the build inputs beyond the checkout (the dataset definitions and the glyph folder)
         id: inputs
@@ -242,9 +246,11 @@ jobs:
       deployments: write          # the staging deployment record, and nothing else
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       - name: start staging at this commit's digests, probe it and record it
         env:

@@ -19,7 +19,7 @@ name: claude
 on:
   issues:
     types: [labeled]
-  issue_comment:
+  issue_comment:  # zizmor: ignore[dangerous-triggers] admit (claude_admit.yml) lets in only trusted accounts; no self-hosted job, no write token
     types: [created]
 
 permissions: {}
@@ -34,7 +34,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: ./.github/workflows/claude_admit.yml
+    uses: ./.github/workflows/claude_admit.yml  # zizmor: ignore[self-repository] a local reusable workflow resolves at the caller's own commit
     with:
       number: ${{ github.event.issue.number }}
       sender: ${{ github.event.sender.login }}
@@ -90,7 +90,7 @@ jobs:
           ref: ${{ needs.admit.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-pgdt
+      - uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the agent builds and tests the checked-out branch by design; admit lets in trusted authors only
       # The pre-commit hooks (rule 8 of the agent prompt) call the `python` on PATH: the locked venv's, as in the ESI image.
       - name: the locked venv first on PATH
         run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
@@ -100,7 +100,7 @@ jobs:
           TITLE: ${{ github.event.issue.title }}
           BODY: ${{ github.event.issue.body }}
           COMMENT: ${{ github.event.comment.body }}
-        run: |
+        run: |  # zizmor: ignore[adhoc-packages] one CLI at the version .devcontainer/Dockerfile pins (CLAUDE_CODE_VERSION); no lockfile holds a global tool
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/agent" "$RUNNER_TEMP/out"
           { printf '# %s\n\n%s\n' "$TITLE" "$BODY"; [ -z "$COMMENT" ] || printf '\n## The request of the comment\n\n%s\n' "$COMMENT"; } > "$RUNNER_TEMP/agent/task.md"

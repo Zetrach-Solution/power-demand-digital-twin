@@ -128,6 +128,8 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
         with:
@@ -139,7 +141,7 @@ jobs:
       # web/scripts/bundle_rows.py, whose dt.core imports numpy). Those scripts run isolated (-I) and put the repository on sys.path themselves, so the locked
       # packages are all they need: no repository install.
       - name: the Python environment from the lock file, for the product copy's reader (no repository install)
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
         with:
           install-repository: "false"
 
@@ -183,6 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
+          persist-credentials: false
           # Full history, not the default shallow clone: contract C21 asks whether each published run's provenance commit exists in this repository, and it answers
           # with git cat-file, which finds nothing in a clone one commit deep; a test may read the history too.
           fetch-depth: 0
@@ -204,10 +207,11 @@ jobs:
           fi
 
       - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       # The fast checks are declared once, in .pre-commit-config.yaml (#869): its manual stage, less pytest (the foreground here) and the web checks (the web job),
-      # is ruff, mypy and the contracts that read no database. pre-commit and the imports check run in the background while pytest runs in the foreground
+      # is ruff, mypy, the contracts that read no database, the database layer's pattern rules and the workflow linters zizmor and actionlint (on the changed
+      # workflow files). pre-commit and the imports check run in the background while pytest runs in the foreground
       # (2026-12-09: in sequence they took about 60 s before the tests started). Its hooks call the `python` on PATH, so the venv's bin comes first. A pull request
       # gives pre-commit its range (--from-ref/--to-ref); a manual run, where BASE_SHA is empty, gives --all-files. The logs are printed whole afterwards; the step
       # fails when any of the three failed.
@@ -233,9 +237,9 @@ jobs:
           wait "$hpid" || hooks=$?
           imports=0
           wait "$ipid" || imports=$?
-          echo "==== pre-commit, manual stage: ruff check, ruff format --check, mypy, contracts that read no database (exit $hooks)"; cat "$RUNNER_TEMP/precommit.log"
+          echo "==== pre-commit, manual stage: ruff check, ruff format --check, mypy, contracts that read no database, zizmor, actionlint (exit $hooks)"; cat "$RUNNER_TEMP/precommit.log"
           echo "==== imports resolve (exit $imports)"; cat "$RUNNER_TEMP/imports.log"
-          if [ "$hooks" != 0 ]; then echo "::error::pre-commit (ruff, mypy or the contracts that read no database): exit $hooks"; fi
+          if [ "$hooks" != 0 ]; then echo "::error::pre-commit (ruff, mypy, the contracts that read no database or a workflow linter): exit $hooks"; fi
           if [ "$imports" != 0 ]; then echo "::error::imports resolve: exit $imports"; fi
           if [ "$tests" != 0 ]; then echo "::error::pytest: exit $tests"; fi
           [ "$hooks" = 0 ] && [ "$imports" = 0 ] && [ "$tests" = 0 ]
@@ -267,6 +271,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
+          persist-credentials: false
           # Full history, not the default shallow clone. Contract C21 asks whether
           # each published run's provenance commit exists in this repository, and
           # it answers with git cat-file -- which finds nothing in a clone one
@@ -297,7 +302,7 @@ jobs:
 
       - name: the Python environment from the lock file, the repository installed
         if: ${{ steps.scope.outputs.needed != 'false' }}
-        uses: ./.github/actions/setup-pgdt
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       - name: the database must be reachable, as the read-only role
         if: ${{ steps.scope.outputs.needed != 'false' }}
