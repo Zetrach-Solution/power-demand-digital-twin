@@ -47,17 +47,55 @@ def test_the_telemetry_concerns_canonical_list_grew_by_its_decision_record():
     assert list((REPO / "docs" / "decisions").glob("0058-*.md"))
 
 
-def test_the_self_test_bites():
-    ok, lines = cr.self_test()
-    assert ok, lines
-    assert sum(" is found" in ln for ln in lines) >= 6
-
-
 def test_the_runner_runs_it_as_c44_before_c27_and_it_reads_no_database():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8").replace("\r\n", "\n")
-    assert "import concern_registry as _crg" in src and "_crg.self_test()" in src and "_crg.scan(" in src
+    sec = src[src.index("# C44 "):src.index("# C27 ")]
+    assert "import concern_registry as _crg" in sec and "_crg.scan(" in sec and "self_test(" not in sec
     assert src.index("# C43 ") < src.index("# C44 ") < src.index("# C27 ")
     assert "C44" in cs.no_db_ids(src) and "C44" not in cs.DB_CONTRACTS
+
+
+# ---------------------------------------------------------------- the planted faults, in a scratch tree
+# Each kind of signature is planted beside a clean tree and must be found; a clean tree must give nothing. A check that cannot see a
+# planted mechanism would let every real one through.
+_SIGS = {"backups": SIG["backups"], "alerting": SIG["alerting"], "stack_definitions": SIG["stack_definitions"]}
+_REG = {"backups": {"description": "d", "owns": "o", "check": "auto", "canonical": ["db/backup.py"], "allow": []},
+        "alerting": {"description": "d", "owns": "o", "check": "auto", "canonical": ["ops/ping.py"], "allow": []},
+        "stack_definitions": {"description": "d", "owns": "o", "check": "auto", "canonical": ["docker-compose.yml"], "allow": []}}
+_BASE = {"db/backup.py": '"""Takes the pg_' + 'dump."""\nARGV = ["pg_' + 'dump", "-Fc"]\n', "ops/ping.py": "import smtp" + "lib\n",
+         "docker-compose.yml": "services: {}\n", "tools/clean.py": '"""Mentions pg_' + 'dump in a docstring only."""\n# pg_' + 'dump -Fc in a comment\n'}
+_PLANTS = {
+    "a program in a Python argv": ("tools/copy.py", 'import subprocess\nsubprocess.run(["docker", "exec", "db", "pg_' + 'dump", "-Fc"])\n'),
+    "a program on a shell line": ("tools/copy.sh", "docker exec db pg_" + "restore -d x /tmp/a\n"),
+    "a text signature in PowerShell": ("ops/notify.ps1", "Invoke-RestMethod -Uri $u  # to hooks.slack.com\n$u = 'https://hooks.sl" + "ack.com/x'\n"),
+    "a module import": ("ops/mail.py", "import smtp" + "lib\n"),
+    "a filename": ("infra/compose.extra.yaml", "services: {}\n"),
+}
+
+
+_GROWN = yaml.safe_load(yaml.safe_dump(_REG))
+_GROWN["backups"]["allow"] = [{"path": "tools/copy.py", "why": "a second route for the sake of the planted fault", "second": "untracked"}]
+_KNOWN = yaml.safe_load(yaml.safe_dump(_REG))
+_KNOWN["backups"]["elsewhere"] = [{"where": "a dump script in another folder, my_copy.py", "why": "w", "second": "untracked"}]
+# (id, the planted file or None, registry, past, the words a finding must hold, or None where the scan must find nothing)
+PLANTED = ([("a clean tree gives nothing", None, _REG, [], None)]
+           + [(f"{what} is found", (rel, body), _REG, [], rel) for what, (rel, body) in _PLANTS.items()]
+           + [("a second mechanism added to the allow-list is found", _PLANTS["a program in a Python argv"], _GROWN, [("0" * 40, _REG)],
+               "new second mechanism"),
+              ("a file `elsewhere` does not name is still a new second mechanism", _PLANTS["a program in a Python argv"], _GROWN,
+               [("0" * 40, _KNOWN)], "new second mechanism")])
+
+
+@pytest.mark.parametrize("plant, reg, past, want", [c[1:] for c in PLANTED], ids=[c[0] for c in PLANTED])
+def test_the_scan_catches_each_planted_fault(tmp_path, plant, reg, past, want):
+    for rel, body in _BASE.items():
+        _write(tmp_path, rel, body)
+    files = list(_BASE)
+    if plant:
+        _write(tmp_path, *plant)
+        files.append(plant[0])
+    got, _ = cr.scan(tmp_path, files=files, registry=reg, past=past, signatures=_SIGS)
+    assert (got == []) if want is None else any(want in g for g in got), got
 
 
 # ---------------------------------------------------------------- what each signature finds, and what it leaves alone

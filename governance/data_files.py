@@ -38,7 +38,7 @@ present file whose hash under the "lf" rule equals its pin (or, unpinned, the so
 hashes are named. Afterwards every pinned file must be present and hash-equal to its pin. It prints counts and hashes, never content.
 `python governance/data_manifest.py --restore-private` runs it: host_tasks.py checkout --target clone after each move (a deploy), sync_clone.sh after a fast-forward.
 
-check_contracts.py runs judge() as C16b; tests/unit/test_data_files.py plants each fault and restores a planted root.
+check_contracts.py runs judge() as C16b. The faults it must catch are planted in tests/unit/test_data_files.py, which also restores a planted root.
 """
 import csv
 import hashlib
@@ -516,37 +516,3 @@ def judge(tracked, baseline, first_baseline, found, unread=(), required=REQUIRED
         out["in the private data root but not equal to its pin"] = sorted(
             p for p, (pin, now) in private.items() if pin and now is not None and now != pin)
     return {k: v for k, v in out.items() if v}
-
-
-def self_test():
-    """(ok, lines): plants each fault judge() must see and requires each to be caught, and a clean case to stay clean."""
-    tracked = {"data/a.csv", "artifacts/s.csv", "docs/x.md"}
-    base = {"data/a.csv": False, "artifacts/s.csv": True}
-    found = {"artifacts/s.csv": (["key"], ["level"])}
-    req = ("data/a.csv",)
-    cases = [
-        ("a clean tree", judge(tracked, base, base, found, required=req), None),
-        ("a new data file", judge(tracked | {"output/new.json"}, base, base, found, required=req), "new tracked data file"),
-        ("an untracked file left on the list", judge(tracked - {"data/a.csv"}, base, base, found, required=()), "on the baseline but not tracked"),
-        ("a list that grew", judge(tracked | {"data/b.csv"}, {**base, "data/b.csv": False}, base, found, required=req), "the baseline grew"),
-        ("a new per-station file", judge(tracked | {"dt/t.csv"}, base, base, {**found, "dt/t.csv": (["sid"], ["mw"])}, required=req),
-         "new per-station file"),
-        ("a mark added", judge(tracked, {**base, "data/a.csv": True}, base, {**found, "data/a.csv": (["sid"], ["mw"])}, required=req),
-         f"marked {MARK} but not at its first"),
-        ("a stale mark", judge(tracked, base, base, {}, required=req), "drop the mark"),
-        ("a required input untracked", judge(tracked, base, base, found, required=req + ("data/gone.csv",)), "required input not tracked"),
-        ("a clone without the private data root", judge(tracked, base, base, found, required=req,
-                                                         private={"out/p.csv": ("aa", None), "out/q.csv": (None, None)}), None),
-        ("the private data root as pinned", judge(tracked, base, base, found, required=req,
-                                                  private={"out/p.csv": ("aa", "aa"), "out/q.csv": (None, "bb")}), None),
-        ("a pinned private file missing", judge(tracked, base, base, found, required=req,
-                                                private={"out/p.csv": ("aa", None), "out/q.csv": (None, "bb")}), "missing from the private"),
-        ("a private file that moved from its pin", judge(tracked, base, base, found, required=req,
-                                                         private={"out/p.csv": ("aa", "ab"), "out/q.csv": (None, "bb")}), "not equal to its pin"),
-    ]
-    ok, lines = True, []
-    for label, got, want in cases:
-        bites = (not got) if want is None else any(want in k for k in got)
-        ok = ok and bites
-        lines.append(f"  {'ok' if bites else 'FAILED'}: {label} -> {sorted(got) or 'clean'}")
-    return ok, lines

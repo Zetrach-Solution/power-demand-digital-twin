@@ -24,8 +24,8 @@ The two sides are exactly what the engine reads, keyed by a stable id:
 Every empty key must be listed in governance/empty_key_ledger.txt. The ledger is a
 ratchet, like C21's: a row may leave it, never join it, and a listed row
 that is gone or no longer empty fails until its line is deleted. Contract C14 runs
-self_test() first, then this, and holds the ledger's size and the row counts to
-limits written in check_contracts.py.
+this and holds the ledger's size and the row counts to limits written in
+check_contracts.py. The faults it must catch are planted in tests/unit/test_empty_keys.py.
 """
 import pathlib
 import sys
@@ -112,18 +112,6 @@ def collect(lines_of):
     return empty_keys(reg, ros), len(reg), len(ros)
 
 
-def self_test():
-    """True when the check bites: an unlisted empty key and a stale line both fail, a listed one passes."""
-    reg = [("X", "0740", "4707"), ("X", "9320", "中間変電所"), ("X", "0401", "瀬辺地変電所")]   # cjk-ok: data (real register names)
-    found = empty_keys(reg, [("X", "20693", "7306")])
-    listed = {("register", "X", "0740"): "4707", ("register", "X", "9320"): "中間変電所",   # cjk-ok: data
-              ("roster", "X", "20693"): "7306"}
-    return (found == listed
-            and len(problems(found, {})) == 3                                     # nothing listed: all fail
-            and problems(found, listed) == []                                     # all listed: passes
-            and len(problems(found, {**listed, ("roster", "X", "1"): "gone"})) == 1)   # a stale line fails
-
-
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     from dt import db as _db
@@ -134,8 +122,7 @@ if __name__ == "__main__":
 
     found, n_reg, n_ros = collect(_lines)
     probs = problems(found, read_ledger())
-    print(f"self-test: {'bites' if self_test() else 'DOES NOT BITE'}")
     print(f"{n_reg} register rows, {n_ros} roster rows with capacity; {len(found)} empty keys")
     for p in probs:
         print("  FAIL", p)
-    sys.exit(1 if probs or not self_test() else 0)
+    sys.exit(1 if probs else 0)

@@ -122,8 +122,8 @@ estimate holds, and those are at least the stations of the decision layer, which
 One part of C14 has no test here, so the runner's C14 holds it alone:
 
 - **No station is dropped for an empty name key.** The runner normalises the names in Python (`governance/empty_keys.py`). It compares the empty keys
-  with the ratchet ledger `governance/empty_key_ledger.txt`, after a self-test that plants a fault. Neither the normalisation nor the ledger is a
-  source.
+  with the ratchet ledger `governance/empty_key_ledger.txt`; the faults the check must catch are planted in `tests/unit/test_empty_keys.py`.
+  Neither the normalisation nor the ledger is a source.
 
 ## C28: the publication surface is classified
 

@@ -212,10 +212,38 @@ def test_growth_is_judged_against_the_first_commit_of_the_list(tmp_path):
     assert verdict(rows=rows, baseline=now, first=first) == {"the list grew": ["lab_database.lab_data.new"]}
 
 
-# ---- the self-test, and a mutant without the comparison ----------------------------------------------------------------------------------------
-def test_the_self_test_bites():
-    ok, lines = dtb.self_test()
-    assert ok and len(lines) == 10 and all(l.strip().startswith("ok") for l in lines)
+# ---- the planted faults, and a mutant without the comparison -----------------------------------------------------------------------------------
+def planted(m):
+    """{id: (verdict, the problem kind it must hold, or None where it must be clean)}, judged by the module `m` (declared_tables or its mutant)."""
+    cat = {f"{LAB}.canonical.node", f"{LAB}.canonical.demand", f"{PUB}.pub.station"}
+    dec = {f"{LAB}.canonical.node", f"{PUB}.pub.station"}
+    base = {f"{LAB}.canonical.demand": "platform"}
+    withheld = {r.replace(".canonical.", ".exp_estimation."): o for r, o in base.items()}     # the same database, a schema the copy withholds
+    both, own = {**base, **withheld}, ("platform",)
+    gone = "gone from the catalogue, delete the line"
+    return {
+        "a clean catalogue": (m.judge(cat, dec, base, base, own), None),
+        "an undeclared table": (m.judge(cat | {f"{LAB}.canonical.planted"}, dec, base, base, own), "undeclared"),
+        "an undeclared publish table": (m.judge(cat | {f"{PUB}.pub.planted"}, dec, base, base, own), "undeclared"),
+        "a listed table that is now declared": (m.judge(cat, dec | {f"{LAB}.canonical.demand"}, base, base, own), "declared now, delete the line"),
+        "a listed table that is gone": (m.judge(cat - {f"{LAB}.canonical.demand"}, dec, base, base, own), gone),
+        "a listed table gone from a schema the server has": (m.judge(cat - set(base), dec, base, base, own, m.unheld(base, ("exp_estimation",), True)), gone),
+        "a listed table of a withheld schema the copy lacks": (m.judge(cat, dec, both, both, own, m.unheld(withheld, ("exp_estimation",), True)), None),
+        "the same schema gone from a server without the copy's mark": (m.judge(cat, dec, both, both, own, m.unheld(withheld, ("exp_estimation",), False)), gone),
+        "a list that grew": (m.judge(cat | {f"{LAB}.canonical.planted"}, dec, {**base, f"{LAB}.canonical.planted": "platform"}, base, own), "the list grew"),
+        "an owner that is not a role": (m.judge(cat, dec, {f"{LAB}.canonical.demand": "somebody"}, {f"{LAB}.canonical.demand": "somebody"}, own),
+                                        "owner is not a role"),
+    }
+
+
+def caught(got, want):
+    return (not got) if want is None else (want in got)
+
+
+@pytest.mark.parametrize("label", list(planted(dtb)))
+def test_the_contract_catches_each_planted_fault(label):
+    got, want = planted(dtb)[label]
+    assert caught(got, want), got
 
 
 # ---- the development copy on ESI, which withholds schemas (db/dev_database.py) ------------------------------------------------------------------
@@ -263,10 +291,10 @@ def mutant():
     return mod
 
 
-def test_a_mutant_without_the_comparison_is_caught_by_its_self_test_and_by_these_tests():
+def test_a_mutant_without_the_comparison_is_caught_by_the_planted_faults_and_by_these_tests():
     m = mutant()
-    ok, lines = m.self_test()
-    assert not ok and any("FAILED: an undeclared table" in l for l in lines)
+    missed = [label for label, (got, want) in planted(m).items() if not caught(got, want)]
+    assert "an undeclared table" in missed
     lab, _, _ = m.lab_catalogue(CATALOGUE + [row("lab_data", "planted")])
     assert m.judge(lab, m.declared(MANIFEST), {}, None, ()) == {}           # the mutant lets the planted table through, which the tests above refuse
     with pytest.raises(AssertionError):
@@ -359,13 +387,15 @@ def test_a_missing_dbt_environment_is_an_error_not_an_empty_declaration(tmp_path
     assert "uv sync --frozen" in str(err.value)
 
 
-def test_the_runner_section_is_a_database_contract_that_bites_first_and_sits_before_c27():
+def test_the_runner_section_is_a_database_contract_that_sits_before_c27_and_runs_no_self_test():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     import contract_scope as cs
-    sec = src[src.index("# C43 "):src.index("# C27 ")]
+    sec = src[src.index("# C43 "):src.index("# C44 ")]
     assert "C43" in cs.DB_CONTRACTS and "C43" not in cs.STATE_CONTRACTS
-    assert sec.index("_dtb.self_test()") < sec.index("q(_dtb.CATALOGUE_SQL, _dtb.CATALOGUE_PARAMS)") and "not _c43_st_ok" in sec
+    assert src.index("# C43 ") < src.index("# C27 ")
+    assert "q(_dtb.CATALOGUE_SQL, _dtb.CATALOGUE_PARAMS)" in sec and "_dtb.judge(" in sec
     assert "_dtb.first_version(" in sec and "_dtb.roles()" in sec and "a set is empty" in sec
+    assert "self_test(" not in sec
 
 
 def test_a_server_without_the_copys_mark_is_not_the_copy():
