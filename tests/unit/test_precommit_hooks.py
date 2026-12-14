@@ -1,15 +1,16 @@
 """The pattern hooks of .pre-commit-config.yaml: the database layer's (#869; they replaced contract C20 and governance/db_layer.py), the
-language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline) and the host path rule (#880; it
-replaced contract C16a and governance/host_paths.py).
+language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline), the host path rule (#880; it
+replaced contract C16a and governance/host_paths.py), and the migration linters (#814; Squawk and a pygrep line replaced db/migration_txn.py).
 
 Each hook is judged the way pre-commit runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]` as the .py
 suffix, a `fail` hook failing every file its filters let through, and a pygrep entry compiled as bytes and searched in each line of the file's
-bytes (in the whole file, with re.MULTILINE | re.DOTALL, under --multiline). Planted lines; the subprocesses are ruff, for S608, and git,
-for the base the lists may only shrink against.
+bytes (in the whole file, with re.MULTILINE | re.DOTALL, under --multiline). Planted lines; the subprocesses are ruff, for S608, git,
+for the base the lists may only shrink against, and squawk where it is on PATH.
 """
 import fnmatch
 import pathlib
 import re
+import shutil
 import subprocess
 import tomllib
 import warnings
@@ -580,3 +581,102 @@ def test_actionlint_knows_every_self_hosted_label_the_workflows_ask_for():
             if isinstance(labels, list) and "self-hosted" in labels:
                 asked |= set(labels) - {"self-hosted", "linux", "x64", "windows"}
     assert asked and asked == known, (asked, known)
+
+
+# ---- the migration linters (#814; they replaced db/migration_txn.py): Squawk, and the planner's statement list as pygrep ------------
+#
+# Flyway runs each migration file in one transaction with its history row (decision 0064). Squawk parses the file under db/squawk.toml; the
+# pygrep line holds the statements PostgreSQL refuses inside a transaction. The planted files run through squawk only where it is on PATH
+# (the hook installs its own copy), as the promtool tests do; the rest is read from the configuration.
+
+SQUAWK, NOT_IN_TXN = HOOKS["squawk"], HOOKS["migration-not-in-a-transaction"]
+SQUAWK_TOML = tomllib.loads((ROOT / "db" / "squawk.toml").read_text(encoding="utf-8"))
+TXN_RULES = {"transaction-nesting", "ban-uncommitted-transaction", "ban-concurrent-index-creation-in-transaction", "ban-drop-database"}
+MIGRATION_FILES = [p for p in TRACKED if re.fullmatch(r"db/(migrate_[^/]+|pub/migrate_pub_[^/]+|rollback/[^/]+)\.sql", p)]
+OWN_TRANSACTION = ["BEGIN;\nCREATE TABLE t (a int);\nCOMMIT;\n", "  start transaction;\nSELECT 1;\ncommit;\n", "SELECT 1;\nEND;\n",
+                   "CREATE TABLE t (a int);\nROLLBACK;\n", "BEGIN;\nCREATE TABLE t (a int);\n"]
+# One planted statement per alternative of the pygrep entry, in its order: each is flagged, and each goes unseen without its own alternative.
+NOT_IN_A_TRANSACTION = ["CREATE INDEX CONCURRENTLY i ON t (a);", "VACUUM t;", "ALTER SYSTEM SET work_mem = '1GB';", "CREATE DATABASE d;",
+                        "DROP DATABASE d;", "ALTER TYPE mood\n  ADD VALUE 'ok';", "CREATE TABLESPACE s LOCATION '/x';", "\x5cconnect other\nSELECT 1;"]
+SINGLE = "CREATE TABLE t (a int);\nINSERT INTO t VALUES (1);\nDO $$\nBEGIN\n  PERFORM 1;\nEND;\n$$;\n"     # a plpgsql END; is no COMMIT
+
+
+def test_squawk_is_pinned_to_one_release_and_both_hooks_run_in_every_stage():
+    """An exact release from PyPI, never a range; no `stages`, so the gate's manual stage runs both; the files reach them one by one."""
+    (dep,) = SQUAWK["additional_dependencies"]
+    assert re.fullmatch(r"squawk-cli==\d+\.\d+\.\d+", dep), dep
+    assert SQUAWK["language"] == "python" and SQUAWK["entry"] == "squawk --config=db/squawk.toml"
+    assert NOT_IN_TXN["language"] == "pygrep" and NOT_IN_TXN["args"] == ["--multiline"] and NOT_IN_TXN["files"] == SQUAWK["files"]
+    for h in (SQUAWK, NOT_IN_TXN):
+        assert "stages" not in h and "always_run" not in h and "pass_filenames" not in h, h["id"]
+
+
+@pytest.mark.parametrize("path, read", [("db/migrate_099_x.sql", True), ("db/pub/migrate_pub_099_x.sql", True), ("db/rollback/099_x_before.sql", True),
+                                        ("db/init/02_schemas.sql", False), ("db/pub/build_values.sql", False), ("db/migrate_099_x.py", False),
+                                        ("dbt/models/x.sql", False), ("db/rehearsal/window2_checksums.sql", False)])
+def test_the_hooks_read_the_three_kinds_of_migration_file_and_nothing_else(path, read):
+    assert reads(SQUAWK, path) is read and reads(NOT_IN_TXN, path) is read, path
+
+
+def test_the_exclude_list_is_the_old_files_with_their_own_transaction_at_or_below_flyway_s_baselines():
+    """History, and it only shrinks: each entry is one tracked file that Flyway never runs (a rollback file, or a version at or below its
+    configuration's baselineVersion), so its checksum forbids the edit; a new file beside it is read."""
+    base = {name: int(tomllib.loads((ROOT / "db" / "flyway" / f"{name}.toml").read_text(encoding="utf-8"))["flyway"]["baselineVersion"])
+            for name in ("warehouse", "pub")}
+    paths = listed(SQUAWK, 0)
+    assert paths and len(set(paths)) == len(paths)
+    for path in paths:
+        assert path in MIGRATION_FILES and not reads(SQUAWK, path) and reads(NOT_IN_TXN, path), path
+        m = re.fullmatch(r"db/(pub/migrate_pub_|migrate_)(\d+)_[^/]+\.sql", path)
+        assert path.startswith("db/rollback/") or int(m.group(2)) <= base["pub" if m.group(1).startswith("pub") else "warehouse"], path
+        assert reads(SQUAWK, path.rsplit("/", 1)[0] + "/migrate_999_added.sql")
+
+
+def test_squawk_assumes_flyway_s_transaction_and_keeps_only_the_transaction_rules():
+    pg_major = re.search(r"^ARG PG_MAJOR=(\d+)$", (ROOT / "db" / "Dockerfile").read_text(encoding="utf-8"), re.M).group(1)
+    assert SQUAWK_TOML["assume_in_transaction"] is True and SQUAWK_TOML["pg_version"].split(".")[0] == pg_major
+    excluded = SQUAWK_TOML["excluded_rules"]
+    assert not TXN_RULES & set(excluded) and len(set(excluded)) == len(excluded) and "included_rules" not in SQUAWK_TOML
+    assert set(SQUAWK_TOML) == {"assume_in_transaction", "pg_version", "excluded_rules"}            # no excluded_paths: the hook's list is the one
+
+
+def test_the_entry_has_one_alternative_per_statement_and_each_is_needed():
+    alts = [a.strip() for a in NOT_IN_TXN["entry"].removeprefix("(?ix)").split(" | ")]
+    assert len(alts) == len(NOT_IN_A_TRANSACTION)
+    for i, sql in enumerate(NOT_IN_A_TRANSACTION):
+        text = f"CREATE TABLE t (a int);\n{sql}\n"
+        assert flags(NOT_IN_TXN, "db/migrate_999_x.sql", text), sql
+        assert flags(NOT_IN_TXN, "db/migrate_999_x.sql", text.lower()), sql                       # any case, as PostgreSQL reads it
+        assert not hits(NOT_IN_TXN, text.encode(), entry="(?ix)" + " | ".join(a for j, a in enumerate(alts) if j != i)), sql
+
+
+def test_a_file_that_runs_in_one_transaction_is_clean_and_so_is_every_tracked_migration():
+    assert not flags(NOT_IN_TXN, "db/migrate_999_x.sql", SINGLE) and not flags(NOT_IN_TXN, "db/rollback/999_x_before.sql", SINGLE)
+    assert len(MIGRATION_FILES) >= 100
+    assert [p for p in MIGRATION_FILES if not reads(NOT_IN_TXN, p)] == []
+    assert [p for p in MIGRATION_FILES if hits(NOT_IN_TXN, (ROOT / p).read_bytes())] == []
+
+
+SQUAWK_BIN = shutil.which("squawk")
+
+
+def squawk(*paths):
+    return subprocess.run([SQUAWK_BIN, "--config=db/squawk.toml", *map(str, paths)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+
+
+@pytest.mark.skipif(SQUAWK_BIN is None, reason="squawk is not on PATH")
+def test_squawk_fails_a_file_with_its_own_transaction_or_a_concurrent_index_and_passes_a_plain_one(tmp_path):
+    for i, sql in enumerate([*OWN_TRANSACTION, "CREATE TABLE t (a int);\nCREATE INDEX CONCURRENTLY i ON t (a);\n", "DROP DATABASE d;\n"]):
+        (tmp_path / f"bad_{i}.sql").write_text(sql, encoding="utf-8")
+        assert squawk(tmp_path / f"bad_{i}.sql").returncode == 1, sql
+    (tmp_path / "single.sql").write_text(SINGLE, encoding="utf-8")
+    run = squawk(tmp_path / "single.sql")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+@pytest.mark.skipif(SQUAWK_BIN is None, reason="squawk is not on PATH")
+def test_squawk_passes_every_tracked_migration_it_reads_and_fails_each_listed_one():
+    run = squawk(*[p for p in MIGRATION_FILES if reads(SQUAWK, p)])
+    assert run.returncode == 0, run.stdout + run.stderr
+    clean = [p for p in listed(SQUAWK, 0) if squawk(p).returncode == 0]
+    assert clean == [], f"clean now, delete the line: {clean}"

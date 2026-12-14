@@ -185,7 +185,7 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
     assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal",
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
                                                              "psql-shell-out", "no-new-entry-point", "no-host-path",
-                                                             "zizmor", "actionlint"}
+                                                             "zizmor", "actionlint", "squawk", "migration-not-in-a-transaction"}
     for hid in ("ruff-check", "ruff-format", "mypy", "contracts-no-db"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid
         assert "manual" in hooks[hid].get("stages", ["manual"]), hid                             # no `stages`: every stage

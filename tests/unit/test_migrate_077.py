@@ -10,10 +10,8 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "db"))
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-import migration_txn  # noqa: E402
 
 FILE = REPO / "db" / "migrate_077_schema_migrations_view.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -32,7 +30,6 @@ FLAT = " ".join(CODE.split())
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_runs_in_one():
     assert mer.refusals(SQL) == []
-    assert migration_txn.plan(SQL) == "single"
 
 
 def test_no_other_file_claims_the_number():

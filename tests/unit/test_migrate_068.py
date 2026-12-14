@@ -15,10 +15,8 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "db"))
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-import migration_txn  # noqa: E402
 
 from dt.core.naming import norm2, norm2_blend  # noqa: E402
 
@@ -59,7 +57,8 @@ COLUMNS = [n for n, *_ in LINES]
 
 def _code(sql):
     """The statements without comments; string literals and DO bodies kept (mer.code_only blanks them, which would hide a DO block's writes)."""
-    return migration_txn.code_only(sql)
+    sql = re.sub(r"/\*.*?\*/", "", sql, flags=re.S)
+    return "\n".join(line.split("--")[0] for line in sql.splitlines())
 
 
 def _rows(sql):
@@ -69,7 +68,6 @@ def _rows(sql):
 
 def test_it_can_be_rehearsed_and_runs_in_one_transaction_with_its_ledger_row():
     assert mer.refusals(SQL) == []
-    assert migration_txn.plan(SQL) == "single"
 
 
 def test_the_refusal_comes_first_and_pins_the_warehouse():
@@ -185,4 +183,3 @@ def test_no_other_file_claims_the_number_and_the_rollback_is_not_a_migration():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(68) == 1
     assert not ROLLBACK_FILE.name.startswith("migrate_")                 # Flyway reads db/migrate_*.sql only (db/flyway/migrate.py)
-    assert migration_txn.plan(ROLLBACK) == "single"

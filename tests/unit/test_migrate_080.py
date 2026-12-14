@@ -12,10 +12,8 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "db"))
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-import migration_txn  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
 
@@ -81,7 +79,6 @@ def _python_code(path):
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
     assert mer.refusals(SQL) == []
-    assert migration_txn.plan(SQL) == "single"
 
 
 def test_no_other_file_claims_the_number_and_it_follows_079():
