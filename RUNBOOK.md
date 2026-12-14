@@ -3454,11 +3454,11 @@ distribution register) name the layer role, and apply to its member. What a logi
 own (the tables `pgdt_platform` created in `public_data`, `raw_data` and `staging`).
 So do its attributes (`default_transaction_read_only`, its connection limit, NOINHERIT
 on `pgdt_ci_ro`) and `pgdt_platform`'s EXECUTE on `public_data.refresh_input_coverage()`.
-A grant whose grantor is another role, and a default privilege `FOR ROLE pgdt_platform`
-or `FOR ROLE postgres`, cannot be moved by `pgdt_migrator`: the migration's closing
-notices list them, with the statements for the operator to run as that role or a
-superuser. Until they are run, `check_role_grants.py --container` reports the grants
-that are left as a FAIL ("holds no direct table privilege"). Grant a new privilege
+A grant whose grantor is the superuser or another login role, and a default privilege
+of another creator, cannot be moved by `pgdt_migrator`. `db/migrate_082_layer_role_grants.sql`
+moves them when the superuser runs it once (`DT_DB_SUPERUSER=1`, `psql -1 -v ON_ERROR_STOP=1 -f`);
+Flyway's run of the same file lists what is left in a notice and does not stop. Until then,
+`check_role_grants.py --container` reports those grants as a FAIL ("holds no direct table privilege"). Grant a new privilege
 for these login roles to the layer role, never to the login role.
 
 **What the roles stop, and what they do not.** They stop accidents: an agent

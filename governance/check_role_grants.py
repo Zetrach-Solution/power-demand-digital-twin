@@ -139,7 +139,7 @@ def layer_coverage(run, report):
     """Decision 0065 (db/migrate_078): each login role of LAYERS inherits its layer role, and holds no table or column privilege directly.
 
     `run(sql)` executes as the superuser and returns (returncode, output); a role that does not exist makes the query fail, and that fails the
-    check. A grant the migration could not move (its grantor is another role) shows here until the operator moves it.
+    check. A grant Flyway could not move (its grantor is another role) shows here until the superuser runs migrate_082 once.
     """
     rc_direct, direct = run(DIRECT_GRANTS_SQL + ";")
     for role, layer in LAYERS.items():
