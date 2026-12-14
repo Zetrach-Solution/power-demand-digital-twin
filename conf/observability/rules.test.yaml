@@ -1,0 +1,188 @@
+# Prometheus's own unit tests of rules.yaml (#482): `promtool test rules conf/observability/rules.test.yaml`, the pre-commit hook `promtool`
+# (.pre-commit-config.yaml, manual stage) that the required gate runs when conf/observability/ changes. Every alert has one firing case, with
+# its full labels and annotation, and one near miss; every recording rule has one expression test showing that /healthz and /v1/export/*
+# are left out. tests/unit/test_observability_config.py fails when an alert or a recorded series of rules.yaml is not named here.
+#
+# Times are from the start of the test (0m), one evaluation a minute. A counter that is 0 at the first sample of a window has no
+# extrapolation at that end, so the members' API series stay 0 until 11m: at 70m, the hour's window (10m, 70m] starts on a 0 and its
+# increase is the counter's own difference.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  # PgdtFilesystemNearlyFull: 90 % for 10 minutes pages; 89 % never does.
+  - interval: 1m
+    input_series:
+      - series: 'system_filesystem_utilization_ratio{mountpoint="/"}'
+        values: '0.90+0x20'
+      - series: 'system_filesystem_utilization_ratio{mountpoint="/data"}'
+        values: '0.89+0x20'
+    alert_rule_test:
+      - eval_time: 5m                       # pending: under the `for` of 10m
+        alertname: PgdtFilesystemNearlyFull
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PgdtFilesystemNearlyFull
+        exp_alerts:
+          - exp_labels: {mountpoint: /, severity: page, team: data-platform, service: esi-host}
+            exp_annotations:
+              summary: "/ is 90% full"
+
+  # PgdtMemoryAvailableLow: under 10 % for 10 minutes; exactly 10 % is not under.
+  - interval: 1m
+    input_series:
+      - series: 'system_linux_memory_available_bytes{host_name="low"}'
+        values: '1500000000+0x20'
+      - series: 'system_memory_limit_bytes{host_name="low"}'
+        values: '16000000000+0x20'
+      - series: 'system_linux_memory_available_bytes{host_name="even"}'
+        values: '1600000000+0x20'
+      - series: 'system_memory_limit_bytes{host_name="even"}'
+        values: '16000000000+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PgdtMemoryAvailableLow
+        exp_alerts:
+          - exp_labels: {host_name: low, severity: ticket, team: data-platform, service: esi-host}
+            exp_annotations:
+              summary: "available memory is 9.375% of the host's"
+
+  # PgdtTargetDown: the service is the target's job; a target down for 9 minutes that answers again never pages.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="otelcol", instance="127.0.0.1:18888"}'
+        values: '0+0x20'
+      - series: 'up{job="prometheus", instance="127.0.0.1:19090"}'
+        values: '0+0x8 1+0x11'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PgdtTargetDown
+        exp_alerts:
+          - exp_labels: {job: otelcol, instance: "127.0.0.1:18888", severity: page, team: data-platform, service: otelcol}
+            exp_annotations:
+              summary: "the scrape target otelcol (127.0.0.1:18888) does not answer"
+
+  # The members' API. production: 1 request a second on /v1/stations and 1 error a second there, all between 250 and 500 ms, beside
+  # 10 a second on /healthz and on /v1/export/frames, all errors, which the rules leave out (counted in, the error ratio would be 21/22,
+  # not 0.5). The /healthz requests are fast and the exports slow: either one counted in would move the p95 out of (0.25, 0.5).
+  # staging: 19 requests in the hour, every one an error, and all under 250 ms.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="500"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", http_response_status_code="503"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", http_response_status_code="500"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.1"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.25"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.5"}'
+        values: '0+0x11 120+120x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="+Inf"}'
+        values: '0+0x11 120+120x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="0.1"}'
+        values: '0+0x11 600000+600000x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="0.25"}'
+        values: '0+0x11 600000+600000x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="0.5"}'
+        values: '0+0x11 600000+600000x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="+Inf"}'
+        values: '0+0x11 600000+600000x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="0.1"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="0.25"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="0.5"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="+Inf"}'
+        values: '0+0x11 600000+600000x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", http_response_status_code="500"}'
+        values: '0+0x51 1+1x18'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.1"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.25"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.5"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="+Inf"}'
+        values: '0+0x11 60+60x58'
+    promql_expr_test:
+      - expr: 'round(pgdt:http_server_requests:rate5m{deployment_environment_name="production"}, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 2
+      - expr: 'pgdt:http_server_requests:increase1h'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_requests:increase1h{job="pgdt-api", deployment_environment_name="production"}'
+            value: 7080
+          - labels: 'pgdt:http_server_requests:increase1h{job="pgdt-api", deployment_environment_name="staging"}'
+            value: 19
+      - expr: 'pgdt:http_server_errors:ratio_rate5m{deployment_environment_name="production"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_errors:ratio_rate5m{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.5
+      - expr: 'pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"}'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_errors:ratio_rate1h{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.5
+      - expr: '(pgdt:http_server_request_duration_seconds:p95_rate5m{deployment_environment_name="production"} > 0.25) < bool 0.5'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 70m                      # staging: 19 requests in the hour, all errors, stays silent
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) spends its 30-day error budget at 14.4 times the sustainable rate"
+      - eval_time: 70m                      # staging: a p95 of 242.5 ms stays silent
+        alertname: PgdtMembersApiSlow
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: ticket, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) p95 is 487.5ms, over 250 ms"
+
+  # PgdtVerifyDown: down for 5 minutes, then up again; it keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves.
+  - interval: 1m
+    input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-verify"}'
+        values: '0+0x4 1+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PgdtVerifyDown
+        exp_alerts:
+          - exp_labels: {job: healthchecks, name: pgdt-verify, severity: ticket, team: data-platform, service: pgdt-verify}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-verify down: the nightly data check failed or did not report in time"
+      - eval_time: 25m
+        alertname: PgdtVerifyDown
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PgdtVerifyUnseen
+        exp_alerts: []
+
+  # PgdtVerifyUnseen: the store reads another check but never pgdt-verify; it fires once that has lasted 30 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-other"}'
+        values: '1+0x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PgdtVerifyUnseen
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: PgdtVerifyUnseen
+        exp_alerts:
+          - exp_labels: {job: healthchecks, name: pgdt-verify, severity: ticket, team: data-platform, service: pgdt-verify}
+            exp_annotations:
+              summary: "the metrics store has read no state of pgdt-verify from Healthchecks for 30 minutes"

@@ -3,7 +3,7 @@
 # --web.enable-otlp-receiver (the gateway collector, conf/observability/otelcol-gateway.yaml, writes to /api/v1/otlp), the retention of
 # 35 days or 10 GB, whichever comes first, and --web.config.file, the basic-auth file the host setting PGDT_PROMETHEUS_WEB_CONFIG names
 # (the loopback is shared by every account of the host; conf/observability/web-config.template.yml). Checked by
-# tests/unit/test_observability_config.py, and by `promtool check config` where promtool is installed.
+# tests/unit/test_observability_config.py, and by `promtool check config --syntax-only`.
 #
 # The unit links this file and rules.yaml into the folder of that web config file and starts Prometheus on the link, so a relative path here
 # is read in that folder: rules.yaml (the link) and client.password (the account's own password for the store, beside the web config,

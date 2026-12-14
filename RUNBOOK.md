@@ -3268,6 +3268,8 @@ store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHu
 "Alert handling"; decisions 0076 and 0077). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
 dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
+**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss and every recorded series an expression test.
+
 | unit | listens on | runs | memory |
 |---|---|---|---|
 | `pgdt-prometheus.service` | `127.0.0.1:19090`, behind a login | `~/.local/lib/pgdt/prometheus/prometheus`, `conf/observability/prometheus.yml`, data in `~/pgdt/prometheus` | `MemoryMax=1G` |
