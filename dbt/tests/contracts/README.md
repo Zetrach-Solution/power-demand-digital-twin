@@ -136,6 +136,21 @@ schema hides a table the role holds no grant on), and reads the catalogue throug
 |---|---|---|
 | every base table of canonical and release is classified | `c28_publication_tables_are_classified.sql` | a relation of `relkind` `'r'` or `'p'` in the schema of `source('canonical_catalog', 'v_table_classification')` or in `release` has no row of that source with its schema and name |
 
+## C30: a measured device with a secondary voltage is a transformer
+
+Only a transformer has two sides, so a secondary voltage on a measured row typed anything else means the type is wrong (decision 0020, the guard for
+the Kansai retype). One direction only: a transformer with no secondary voltage is allowed. A device is `(utility, fiscal_year, equipment_id)`. The
+test reads the view `canonical.v_flow_secondary_voltage` (migrate_085: `utility`, `fiscal_year`, `equipment_id` and `equipment_type` of the rows of
+`public_data.flow_measured` whose `voltage_kv_sec` is not null), so a row with no secondary voltage never reaches it; the migration and
+`tests/unit/test_migrate_085.py` pin that filter. Inline VALUES rows go through the same grouping first, as in `strangler_tolerance_selftest.sql`, so a
+predicate that stops biting fails the test. C30 is not in `governance/check_contracts.py`: this test is its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| the self-test bites | `c30_a_device_with_a_secondary_voltage_is_a_transformer.sql` | on the inline rows, a device typed `line` or a NULL type is not one violation, a `transformer` is not none, or three rows that differ by year or utility are not three |
+| every device with a secondary voltage is a transformer | the same file | a device of `source('canonical_flow', 'v_flow_secondary_voltage')` has a row with `equipment_type IS DISTINCT FROM 'transformer'` (one row per device) |
+| the test looks at something | the same file | fewer than 100 devices of that source carry a secondary voltage |
+
 ## C32: the usage of each relation
 
 Decision 0020 records what each relation may be used for in the catalogue's `usage` (migrate_028). Two things hold: what an evaluation-only relation

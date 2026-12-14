@@ -1542,8 +1542,9 @@ def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner():
     runner. C4 left last (#926): it counts the stations of canonical.demand's valid_tier, which dbt reads only through the view canonical.v_demand_tier (migrate_083)."""
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     heads = set(re.findall(r"^# (C\d+)[  ]", runner, re.M))
-    assert not heads & {"C3", "C4", "C5", "C6", "C7", "C8", "C9", "C11", "C28", "C32"} and "C4 " not in runner
+    assert not heads & {"C3", "C4", "C5", "C6", "C7", "C8", "C9", "C11", "C28", "C30", "C32"} and "C4 " not in runner
     assert "metadata.table_catalog" not in runner                                            # C28 and C32 read it through canonical.v_table_classification (migrate_084)
+    assert "voltage_kv_sec" not in runner                                                    # C30 reads it through canonical.v_flow_secondary_voltage (migrate_085)
     for name, origin in DECISION_LAYER_TESTS.items():
         text = _text(f"tests/{name}")
         assert (f"formerly contract {origin}" in text or f"formerly contracts {origin}" in text) if origin.startswith("C") else origin in text, name

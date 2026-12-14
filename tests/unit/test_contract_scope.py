@@ -55,10 +55,10 @@ def test_the_launcher_is_in_front_of_the_lock_and_runs_the_cut_source_once():
     assert '("--changed-from" in sys.argv or _STATE_OFF or _NO_DB or _DB_ONLY) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
 
 
-STATE = {"C1", "C30", "C33", "C34"}
+STATE = {"C1", "C33", "C34"}                      # C30 left the runner for dbt (#945)
 
 
-def test_the_state_contracts_are_exactly_the_four_and_database_contracts():
+def test_the_state_contracts_are_exactly_the_three_and_database_contracts():
     assert cs.STATE_CONTRACTS == STATE and STATE <= cs.DB_CONTRACTS
 
 
@@ -103,7 +103,7 @@ def test_the_runner_turns_the_state_cut_on_for_a_pull_request_in_ci_and_on_reque
 
 
 def test_an_edit_to_a_state_contract_itself_makes_it_run_on_the_pull_request():
-    # C1's section, C30's section and their self-tests live in the runner; the judgement modules are what they call
+    # C1's section and its self-test live in the runner; the judgement modules are what they call
     for planted in ("governance/check_contracts.py", "governance/contract_scope.py", "governance/flow_year.py", "governance/hold_rows.py", "dt/db/client.py"):
         skip, why = cs.plan(SRC, ["dt/api/app.py", planted], state=True, fast=False)
         assert STATE.isdisjoint(skip), (planted, skip)
