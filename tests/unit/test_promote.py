@@ -41,8 +41,9 @@ def records(*shas):
 
 
 def dep(id_, ref, sha, created, states=(), task="promote", payload=None, environment="production"):
+    """states: (state, created_at) or (state, created_at, log_url), oldest first."""
     return {"id": id_, "ref": ref, "sha": sha, "task": task, "environment": environment, "created_at": created, "payload": payload or {},
-            "statuses": [{"id": id_ * 10 + i, "state": s, "created_at": t} for i, (s, t) in enumerate(states)]}
+            "statuses": [{"id": id_ * 10 + i, "state": s[0], "created_at": s[1], **({"log_url": s[2]} if len(s) > 2 else {})} for i, s in enumerate(states)]}
 
 
 def gdep(id_, ref, sha, created, states=(), task="promote", payload=None):
@@ -420,6 +421,55 @@ def test_finish_refuses_an_unknown_or_ended_deployment_and_an_unknown_outcome():
         pr.plan_finish(pending(), 1, "inactive")
 
 
+# The incident of 2026-12-14: run 48907372706's deploy-svc failed at attempt 1 and recorded failure on 8487134893; attempt 2 (re-run of failed jobs) deployed,
+# and its finish was refused because the deployment had ended.
+RUN, RUN_URL = 48907372706, "https://github.com/o/r/actions/runs/48907372706"
+
+
+def failed_at_attempt_1(log_url=RUN_URL):
+    return [dep(8487134893, "data-platform-0.6.10", A, "2026-12-12T00:00:00Z",
+                [("in_progress", "2026-12-12T00:00:01Z", RUN_URL), ("failure", "2026-12-12T00:30:00Z", log_url)])]
+
+
+@pytest.mark.parametrize("log_url", [RUN_URL, RUN_URL + "/attempts/1"])         # written before the attempt was recorded, and since
+def test_a_later_attempt_of_the_run_that_ended_a_deployment_appends_its_result(log_url):
+    p = pr.plan_finish(failed_at_attempt_1(log_url), 8487134893, "success", probe=None, run=(RUN, 2))
+    assert p["state"] == "success" and p["follows"] == "failure"
+    assert p["description"] == "promote of data-platform-0.6.10: success; not probed; attempt 2"
+
+
+def test_a_pending_deployment_is_finished_by_any_run_and_names_the_attempt():
+    p = pr.plan_finish(pending(), 2, "failure", run=(7, 1))                     # grid's finish is its own dispatch: another run than the record's
+    assert p["follows"] is None and p["description"].endswith("not probed; attempt 1")
+
+
+@pytest.mark.parametrize("run", [(RUN + 1, 1), (RUN + 1, 3), (RUN, 1), None])
+def test_an_ended_deployment_refuses_another_run_the_same_attempt_and_a_caller_outside_actions(run):
+    with pytest.raises(pr.Refused, match=f"already ended as failure \\(run {RUN} attempt 1\\)"):
+        pr.plan_finish(failed_at_attempt_1(), 8487134893, "success", run=run)
+
+
+def test_a_status_that_names_no_run_is_never_followed():
+    with pytest.raises(pr.Refused, match="already ended as failure \\(a status that names no run\\)"):
+        pr.plan_finish(failed_at_attempt_1(log_url=""), 8487134893, "success", run=(RUN, 2))
+
+
+def test_the_appended_status_wins_and_only_a_still_later_attempt_follows_it():
+    ds = failed_at_attempt_1()
+    ds[0]["statuses"].append({"id": 99, "state": "success", "created_at": "2026-12-14T03:00:00Z", "log_url": pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "2"})})
+    assert pr.outcome(ds[0]) == "success" and [s["state"] for s in ds[0]["statuses"]] == ["in_progress", "failure", "success"]
+    with pytest.raises(pr.Refused, match=f"already ended as success \\(run {RUN} attempt 2\\)"):
+        pr.plan_finish(ds, 8487134893, "failure", run=(RUN, 2))
+    assert pr.plan_finish(ds, 8487134893, "failure", run=(RUN, 3))["follows"] == "success"
+
+
+def test_the_run_and_its_attempt_come_from_the_run_url_and_the_actions_environment():
+    assert pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "2"}) == RUN_URL + "/attempts/2" and pr.run_of(RUN_URL + "/attempts/2") == (RUN, 2)
+    assert pr.attempt_url(RUN_URL, {}) == RUN_URL and pr.run_of(RUN_URL) == (RUN, 1)                 # outside Actions, or a status written before
+    assert pr.attempt_url("", {"GITHUB_RUN_ATTEMPT": "2"}) == "" and pr.run_of("") is None and pr.run_of(None) is None
+    assert pr.run_of("https://run") is None and pr.run_of(pr.attempt_url(RUN_URL, {"GITHUB_RUN_ATTEMPT": "x"})) is None
+
+
 def test_the_members_probe_needs_every_url_to_answer_200(monkeypatch):
     monkeypatch.setenv(pr.MEMBERS_SITE_SETTING, SITE)
     class R:
@@ -467,7 +517,7 @@ def test_the_members_probe_is_the_probe_modules_with_15_s_and_its_own_user_agent
         return R()
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setenv(pr.MEMBERS_SITE_SETTING, SITE)
-    assert pr.PROBES == ROOT / "orchestration" / "availability_ping.py" and hasattr(pr.load_probes(), "probe_urls")
+    assert pr.PROBES == ROOT / "orchestration" / "availability_ping.py" and hasattr(pr.load(pr.PROBES), "probe_urls")
     assert pr.probe_members() == (True, "answered 200 200")
     assert seen == [(u, "GET", "pgdt-promote", ssl.CERT_NONE, False, 15) for u in pr.members_probe()]
 
@@ -537,6 +587,23 @@ class FakeGitHub:
 
     def set_status(self, deployment_id, state, description, run_url):
         self.calls.append(("status", deployment_id, state))
+        self.statuses = getattr(self, "statuses", []) + [(description, run_url)]
+
+
+def test_a_rerun_of_the_failed_deploy_job_finishes_the_deployment_its_first_attempt_failed(monkeypatch, capsys):
+    gh = FakeGitHub(deployments=failed_at_attempt_1())
+    monkeypatch.setattr(pr, "GitHub", lambda repo, token: gh)
+    for k, v in {"GITHUB_REPOSITORY": "o/r", "GITHUB_TOKEN": "t", "RUN_URL": RUN_URL, "GITHUB_RUN_ATTEMPT": "2"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert pr.main(["finish", "--deployment-id", "8487134893", "--outcome", "success"]) == 0
+    assert gh.calls == [("status", 8487134893, "success")]
+    assert gh.statuses == [("promote of data-platform-0.6.10: success; not probed; attempt 2", RUN_URL + "/attempts/2")]
+    assert "after the earlier attempt's failure" in capsys.readouterr().out
+    monkeypatch.setenv("RUN_URL", f"https://github.com/o/r/actions/runs/{RUN + 1}")      # a finish dispatched as another run writes nothing
+    gh.calls.clear()
+    assert pr.main(["finish", "--deployment-id", "8487134893", "--outcome", "success"]) == 2
+    assert gh.calls == [] and "already ended as failure" in capsys.readouterr().out
 
 
 def test_promote_cuts_the_tag_then_records_the_deployment_in_progress_and_prints_the_host_steps(capsys, monkeypatch, tmp_path):

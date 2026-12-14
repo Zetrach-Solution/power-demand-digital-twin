@@ -16,33 +16,24 @@ digest. A GitHub job holds no secrets file, and the deploy is the Lead's step un
 records the promotion, prints the exact host steps for the deploy (data-platform: promote.yml's deploy-svc, decision 0073), and records the result when `finish` is run. A recorded grid success needs the members' site to
 answer the RUNBOOK's availability probe; any other finish says "not probed" in its status.
 
+A deployment that has ended takes a new status only from a later attempt of the run that ended it (Actions' re-run of failed jobs, the retry): appended, never
+rewritten, naming its attempt; the newest terminal status is the outcome, and a different run never writes over an ended deployment.
+
 The digests (decision 0051, slice 5). A grid production record carries the pgdt-api and pgdt-web digests it deployed, in its payload (`images`). `promote` reads them
 from the image record of the tag's commit, which the build workflow wrote when that commit merged; a commit with no record is refused, and so is a grid promotion
 where PGDT_IMAGE_RECORDS is unset. `rollback` copies the digests of its target record, never builds and never asks for a value: it refuses a target that carries
 none, and, when PGDT_IMAGE_RECORDS is set, a target whose digests are not the ones the image record of its commit names. A data-platform record carries no digests:
 pgdt-svc's clone is moved to its tag (decision 0073), not served from these images.
 
-The fallback for records made before digests. grid-0.6.0 was promoted on 2026-11-24 from a bundle built by hand, before the records carried digests, and its commit
-has no image record. A rollback to such a record is refused unless it is asked for by tag (`--by-tag`, the workflow input `by_tag`): then it records `by_tag: true`
-and prints the bundle steps (`sh load.sh` of $PGDT_RELEASE_DIR/<tag>, PGDT_IMAGE_TAG=<tag>, the pins emptied). Because such a tag predates compose.lan.yaml, the stack
-is started from a clean checkout of the tag rolled back from. `--by-tag` is refused for a target that carries digests and for a product other than grid.
+The fallback for records made before digests (grid-0.6.0, promoted on 2026-11-24 from a bundle built by hand): a rollback to such a record is asked for by tag
+(`--by-tag`, the workflow input `by_tag`) and redeployed from its bundle (plan_rollback; RUNBOOK, "Promoting to the members' site").
 
-The checks before a tag is cut (decision 0026 point 2; the operator's charter, section 2):
-  * the tag is `grid-X.Y.Z` or `data-platform-X.Y.Z` (the products the members' site and the data console serve; `estimate-X.Y.Z` is released by decision 0037,
-    not promoted here), SemVer without a leading zero, and the next version (X.Y.Z+1, X.Y+1.0 or X+1.0.0) of that product's newest release: the highest of its
-    tags and of the entries `## [<product>-X.Y.Z]` of its changelog as the oldest commit of the history that touches it holds it. In a repository made afresh
-    that commit is the root, which holds no tag but carries the changelog of every release before it: the changelog is the floor, so no number is cut twice
-    (an entry merged before the cut-over and never promoted is below the floor too: it gets the next version). A product with neither a tag nor such an entry
-    may start at any version. Every list is read 100 a page to its end; a list that could not be read to its end is a refusal;
-  * a tag is never moved: an existing tag on another commit is refused, and an existing tag that already has a recorded deployment is refused (a new build is the
-    next version; `rollback` redeploys a recorded one). An existing tag on the same commit with no deployment is picked up again (a run that cut the tag and failed
-    before the record);
-  * the commit is on main, the product's changelog at that commit has the entry `## [<tag>]`, and staging served that commit: a staging deployment record (environment
-    `staging`, task `deploy:images`, written by conf/deploy/staging_deploy.py after its probe; decision 0051, slice 3) of the commit ends in success (the build walked on 18443).
+The checks before a tag is cut (decision 0026 point 2; the operator's charter, section 2) are plan_promote's, the version check_version_is_next's: a served
+product's tag, the next SemVer of its newest release (its tags, and its changelog as the history first holds it), never moved, on a main commit whose changelog
+has its entry and that staging served (decision 0051, slice 3). Every list is read 100 a page to its end; a list that could not be read to its end is a refusal.
 
-The rollback target is read from the records, never typed: the newest recorded deployment is the current one; the target is the newest earlier deployment of the
-same product that succeeded, whose tag differs from the current one's and was never rolled back from. A second rollback therefore goes one release further back.
-Slice 4's gated job calls record_rollback and starts the stack with release_env and release_checkout of its plan; until then the Lead runs the printed steps.
+The rollback target is read from the records, never typed: the newest earlier successful deployment of the current one's product, whose tag differs and was never
+rolled back from, so a second rollback goes one release further back. Slice 4's gated job calls record_rollback; until then the Lead runs the printed steps.
 """
 import argparse
 import base64
@@ -64,6 +55,7 @@ TERMINAL = ("success", "failure", "error")
 TAG = re.compile(r"^(grid|data-platform)-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 ANY_PRODUCT_TAG = re.compile(r"^(grid|data-platform|estimate)-([0-9]+)\.([0-9]+)\.([0-9]+)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+RUN_LOG = re.compile(r"/actions/runs/([0-9]+)(?:/attempts/([0-9]+))?/?$")     # a status's log_url: the run, and the attempt, that wrote it
 # The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only). API_PROBE_PATH is the API's unauthenticated path; the
 # five-minute probe (orchestration/availability_ping.py, check members-api) asks it too, and staging_deploy.py asks PROBE_PATHS on staging. The site's
 # address is a fact of the host, never written in the repository: the host setting MEMBERS_SITE_SETTING gives it (conf/deploy/host.env.template, read by
@@ -76,7 +68,7 @@ API = "https://api.github.com"
 PER_PAGE = 100
 MAX_PAGES = 20
 HERE = pathlib.Path(__file__).resolve().parent
-PROBES = HERE.parents[1] / "orchestration" / "availability_ping.py"
+PROBES = HERE.parents[1] / "orchestration" / "availability_ping.py"      # the one probe module (the concern service_probes)
 HOST_PATHS = HERE.parents[1] / "dt" / "paths.py"
 # What the members' stack runs (compose.lan.yaml: the API, and the proxy with the web build); pgdt-pubdb is not part of it. Only grid deploys these images.
 IMAGES = ("pgdt-api", "pgdt-web")
@@ -209,13 +201,28 @@ def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging_ok
     return plan
 
 
-def outcome(deployment):
-    """success, failure or pending: the newest terminal status wins (a later status can correct an earlier one); `inactive` is ignored."""
+def ended_by(deployment):
+    """The newest terminal status of a deployment, or None while it is pending (`inactive` and `in_progress` are not terminal)."""
     terminal = [s for s in deployment.get("statuses") or [] if s.get("state") in TERMINAL]
-    if not terminal:
-        return "pending"
-    newest = max(terminal, key=lambda s: (s.get("created_at") or "", s.get("id") or 0))
-    return "success" if newest["state"] == "success" else "failure"
+    return max(terminal, key=lambda s: (s.get("created_at") or "", s.get("id") or 0)) if terminal else None
+
+
+def outcome(deployment):
+    """success, failure or pending: the newest terminal status wins, so a later attempt's status follows an earlier one's."""
+    newest = ended_by(deployment)
+    return "pending" if newest is None else ("success" if newest["state"] == "success" else "failure")
+
+
+def run_of(log_url):
+    """(run id, attempt) a log URL names, `.../actions/runs/<id>[/attempts/<n>]` (no attempt: written before it was recorded, so 1), or None."""
+    m = RUN_LOG.search(log_url or "")
+    return (int(m.group(1)), int(m.group(2) or 1)) if m else None
+
+
+def attempt_url(run_url, environ=None):
+    """This job's log URL: RUN_URL's page of the attempt GITHUB_RUN_ATTEMPT names, which run_of reads back; RUN_URL itself outside Actions."""
+    attempt = (os.environ if environ is None else environ).get("GITHUB_RUN_ATTEMPT")
+    return f"{run_url.rstrip('/')}/attempts/{attempt}" if run_url and attempt else run_url
 
 
 def staging_served(deployments, sha):
@@ -271,22 +278,28 @@ def plan_rollback(deployments, read_record=None, by_tag=False):
     return plan
 
 
-def plan_finish(deployments, deployment_id, result, probe=None):
-    """The status `finish` records. A success is recorded only when the probe answered (grid: the members' site); otherwise Refused."""
+def plan_finish(deployments, deployment_id, result, probe=None, run=None):
+    """The status `finish` records. A success is recorded only when the probe answered (grid: the members' site); otherwise Refused. run is run_of the job's
+    log URL: any run finishes a pending deployment, and an ended one takes a status only from a later attempt of the run that ended it (the re-run retry)."""
     if result not in ("success", "failure"):
         raise Refused(f"outcome must be success or failure, not {result!r}")
     d = next((d for d in recorded(deployments) if d["id"] == deployment_id), None)
     if d is None:
         raise Refused(f"deployment {deployment_id} is not a recorded production promotion or rollback")
-    if outcome(d) != "pending":
-        raise Refused(f"deployment {deployment_id} ({d['ref']}) already ended as {outcome(d)}")
+    ended = ended_by(d)
+    by = ended and run_of(ended.get("log_url"))
+    if ended and not (run and by and by[0] == run[0] and by[1] < run[1]):
+        who = f"run {by[0]} attempt {by[1]}" if by else "a status that names no run"
+        raise Refused(f"deployment {deployment_id} ({d['ref']}) already ended as {outcome(d)} ({who}): only a later attempt of that run (re-run its failed "
+                      "jobs) records its result again; otherwise promote again or roll back")
     note = "; not probed"
     if result == "success" and product_of(d["ref"]) == "grid":
         ok, detail = probe() if probe else (False, "no probe was run")
         if not ok:
             raise Refused(f"the members' site did not answer the availability probe ({detail}): nothing recorded. Look at the site, then run finish with outcome failure if it is down")
         note = f"; probe {detail}"
-    return {"action": "finish", "deployment_id": deployment_id, "tag": d["ref"], "state": result,
+    note += f"; attempt {run[1]}" if run else ""
+    return {"action": "finish", "deployment_id": deployment_id, "tag": d["ref"], "state": result, "follows": ended and ended["state"],
             "description": f"{d['task']} of {d['ref']}: {result}{note}"[:140]}
 
 
@@ -324,7 +337,7 @@ def deploy_steps(plan, deployment_id):
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
-        f"pgdt-svc's deploy job (promote.yml deploy-svc, decision 0073; the Lead's companion pull request adds it) puts its clone at {tag} and records the outcome.",
+        f"pgdt-svc's deploy job (promote.yml deploy-svc, decision 0073) puts its clone at {tag} and records the outcome; if it fails, re-run its failed jobs.",
         f"Only when that job recorded none (RUNBOOK, \"Deploying to an ESI account\"): {finish}.",
     ]
 
@@ -391,17 +404,14 @@ class GitHub:
         commits = self.paged(f"/commits?sha={sha}&path={urllib.parse.quote(path)}")
         return self.file_at(path, commits[-1]["sha"]) if commits else None
 
+    def with_statuses(self, deps):
+        return [{**d, "statuses": self.paged(f"/deployments/{d['id']}/statuses")} for d in deps]
+
     def staging_ok(self, sha):
-        deps = self.paged(f"/deployments?environment={STAGING_ENVIRONMENT}&task={urllib.parse.quote(STAGING_TASK)}&sha={sha}")
-        for d in deps:
-            d["statuses"] = self.paged(f"/deployments/{d['id']}/statuses")
-        return staging_served(deps, sha)
+        return staging_served(self.with_statuses(self.paged(f"/deployments?environment={STAGING_ENVIRONMENT}&task={urllib.parse.quote(STAGING_TASK)}&sha={sha}")), sha)
 
     def deployments(self):
-        out = [d for d in self.paged(f"/deployments?environment={ENVIRONMENT}") if d.get("task") in TASKS]
-        for d in out:
-            d["statuses"] = self.paged(f"/deployments/{d['id']}/statuses")
-        return out
+        return self.with_statuses(d for d in self.paged(f"/deployments?environment={ENVIRONMENT}") if d.get("task") in TASKS)
 
     def create_tag(self, tag, sha, message):
         obj = self.call("POST", "/git/tags", {"tag": tag, "message": message, "object": sha, "type": "commit"})
@@ -418,11 +428,11 @@ class GitHub:
                   {"state": state, "description": description[:140], "log_url": run_url, "environment": ENVIRONMENT})
 
 
-def load_probes():
-    """orchestration/availability_ping.py, the one probe module (the concern service_probes). Loading it sends nothing."""
-    spec = importlib.util.spec_from_file_location("availability_ping", PROBES)
+def load(path):
+    """A module of the repository loaded by its file (this script imports no package of it), or Refused. Loading it sends nothing."""
+    spec = importlib.util.spec_from_file_location(f"pgdt_promote_{path.stem}", path)
     if spec is None or spec.loader is None:
-        raise Refused("orchestration/availability_ping.py cannot be loaded")
+        raise Refused(f"{path.relative_to(HERE.parents[1]).as_posix()} cannot be loaded")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -431,12 +441,7 @@ def load_probes():
 def members_probe(environ=None):
     """The probe's URLs on the members' site, https://<address>:MEMBERS_PORT<path>, the address from the host setting MEMBERS_SITE_SETTING (dt/paths.py,
     loaded by its file: the environment, then the host env file). Refused when it is unset or not one IPv4 address: there is no default."""
-    spec = importlib.util.spec_from_file_location("pgdt_host_paths", HOST_PATHS)
-    if spec is None or spec.loader is None:
-        raise Refused("dt/paths.py cannot be loaded")
-    paths = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(paths)
-    address = paths.setting(MEMBERS_SITE_SETTING, required=False, environ=environ)
+    address = load(HOST_PATHS).setting(MEMBERS_SITE_SETTING, required=False, environ=environ)
     if not address:
         raise Refused(f"the host setting {MEMBERS_SITE_SETTING} (the members' site's address; conf/deploy/host.env.template) is not set for this runner's "
                       "account, so the members' site cannot be probed")
@@ -459,7 +464,7 @@ def probe_members(urls=None, opener=None):
         except Refused as e:
             return False, str(e)
     fetch = None if opener is None else (lambda req, timeout: opener(req))
-    return load_probes().probe_urls(urls, PROBE_TIMEOUT, PROBE_AGENT, fetch=fetch)
+    return load(PROBES).probe_urls(urls, PROBE_TIMEOUT, PROBE_AGENT, fetch=fetch)
 
 
 def as_app_tag_command(tag, sha, message):
@@ -471,22 +476,13 @@ def as_app_tag_command(tag, sha, message):
 
 # ---- the image records of this host (decision 0051, slice 2) ----
 
-def load_image_digests():
-    spec = importlib.util.spec_from_file_location("image_digests", HERE / "image_digests.py")
-    if spec is None or spec.loader is None:
-        raise Refused("conf/deploy/image_digests.py cannot be loaded")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def host_record_reader(environ=None, mod=None):
     """read(sha) over the folder PGDT_IMAGE_RECORDS names: the image record of a commit, or None when it has none. None instead of a reader when the variable
     is unset. A folder or a record that does not hold is Refused, never taken as no record."""
     env = os.environ if environ is None else environ
     if not env.get(RECORDS_ENV):
         return None
-    mod = mod or load_image_digests()
+    mod = mod or load(HERE / "image_digests.py")
     try:
         folder = mod.records_dir(env)
     except mod.RecordError as e:
@@ -569,9 +565,10 @@ def cmd_rollback(gh, run_url, read_record=None, by_tag=False):
 
 
 def cmd_finish(gh, deployment_id, result, run_url):
-    plan = plan_finish(gh.deployments(), deployment_id, result, probe=probe_members)
-    gh.set_status(deployment_id, plan["state"], plan["description"], run_url)
-    summary([f"Deployment {deployment_id} ({plan['tag']}): {plan['description']}"])
+    log_url = attempt_url(run_url)
+    plan = plan_finish(gh.deployments(), deployment_id, result, probe=probe_members, run=run_of(log_url))
+    gh.set_status(deployment_id, plan["state"], plan["description"], log_url)
+    summary([f"Deployment {deployment_id} ({plan['tag']}): {plan['description']}" + (f" (after the earlier attempt's {plan['follows']})" if plan["follows"] else "")])
     return 0
 
 

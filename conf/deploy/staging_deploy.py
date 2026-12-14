@@ -135,7 +135,7 @@ promote = load("promote", HERE / "promote.py")
 env_check = load("env_check", GW / "env_check.py")
 gateway_preflight = load("gateway_preflight", GW / "preflight.py")   # the bind rule (bind_ok, members_site_problem): production's bind address
 host_paths = load("pgdt_host_paths", ROOT / "dt" / "paths.py")      # host settings: the environment, else the account's host env file
-probes = promote.load_probes()                 # orchestration/availability_ping.py, the one probe module
+probes = promote.load(promote.PROBES)                 # orchestration/availability_ping.py, the one probe module
 PROBE = tuple(ORIGIN + p for p in promote.PROBE_PATHS)   # the deploy-time probe's paths, on staging
 
 
