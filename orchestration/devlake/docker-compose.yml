@@ -23,7 +23,7 @@ name: pgdt_devlake
 
 services:
   mysql:
-    image: mysql:8.0.40
+    image: mysql:8.4.11
     restart: unless-stopped
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--binlog-expire-logs-seconds=604800"]
     environment:
@@ -40,7 +40,7 @@ services:
       retries: 20
 
   devlake:
-    image: apache/devlake:v1.0.2
+    image: apache/devlake:v1.0.3
     restart: unless-stopped
     depends_on:
       mysql:
@@ -56,7 +56,7 @@ services:
       - "127.0.0.1:18080:8080"
 
   config-ui:
-    image: apache/devlake-config-ui:v1.0.2
+    image: apache/devlake-config-ui:v1.0.3
     restart: unless-stopped
     depends_on:
       - devlake
@@ -67,7 +67,7 @@ services:
       - "127.0.0.1:14000:4000"
 
   grafana:
-    image: apache/devlake-dashboard:v1.0.2
+    image: apache/devlake-dashboard:v1.0.3
     restart: unless-stopped
     depends_on:
       - mysql
