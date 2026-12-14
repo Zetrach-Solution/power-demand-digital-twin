@@ -718,15 +718,15 @@ concerns:
   alerting:
     description: how a failure or a silence reaches a person
     target:
-      tool: "Healthchecks.io, the one pinger's judge; Prometheus Alertmanager with alertmanager-github-receiver for incident issues (decisions 0058, 0076)"
+      tool: "Healthchecks.io, the one pinger's judge; Prometheus Alertmanager with alertmanager-github-receiver, every alert to an issue by its severity (decisions 0058, 0076, 0077)"
       ring: adopt
       replaces: none
       row: "none yet"
     canonical:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
-      - {path: conf/observability/alertmanager.yml, decision: "0076"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. A check Healthchecks holds down and whose rule carries the label incident becomes a GitHub issue through Alertmanager's route (decision 0076); every other alert goes where Healthchecks sends it. The host check t0 also judges the disks' capacity (80% warns, 90% fails)"
+      - {path: conf/observability/alertmanager.yml, decision: "0077"}
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay. The host check t0 also judges the disks' capacity (80% warns, 90% fails)"
     check: auto
     allow:
       - path: governance/guardrails/pw_seal_backups.ps1
