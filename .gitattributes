@@ -38,3 +38,9 @@ data/flow_sources.yaml text eol=lf
 # request view, and the AI review leaves its raw diff out and reads a summary of its package changes instead (.github/workflows/reviewer.yml, #802).
 # The other lock files (requirements_lock.txt, dbt/uv.lock, dbt/package-lock.yml) are small and are reviewed as diffs: the lock is the dependency truth.
 web/package-lock.json linguist-generated
+
+# The C4 .drawio files are written by docs/architecture/diagrams/make_diagrams.py from docs/architecture/model.yaml, each as one long line
+# GitHub's API serves no patch for, so the AI review leaves them out. They cannot carry unreviewed content: the required unit job's
+# tests/unit/test_architecture_model.py::test_every_committed_view_is_a_render_of_the_model fails when a committed .drawio is not a fresh
+# render of the model. The .svg files have one element per line and stay in the reviewed diff.
+docs/architecture/diagrams/*.drawio linguist-generated
