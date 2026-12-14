@@ -672,7 +672,6 @@ repos:
             (.*/)?archive/|
             conf/deploy/api_closure\.py$|
             conf/deploy/build_bundle\.py$|
-            conf/deploy/dora\.py$|
             conf/deploy/image_digests\.py$|
             conf/deploy/promote\.py$|
             conf/deploy/staging_deploy\.py$|
@@ -801,7 +800,6 @@ repos:
             orchestration/availability_ping\.py$|
             orchestration/coverage_summary\.py$|
             orchestration/freshness\.py$|
-            orchestration/healthchecks_sync\.py$|
             orchestration/liveness_ping\.py$|
             orchestration/post_to_linear\.py$|
             orchestration/scoring_service\.py$|
