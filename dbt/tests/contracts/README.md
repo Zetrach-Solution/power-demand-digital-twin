@@ -124,3 +124,26 @@ One part of C14 has no test here, so the runner's C14 holds it alone:
 - **No station is dropped for an empty name key.** The runner normalises the names in Python (`governance/empty_keys.py`). It compares the empty keys
   with the ratchet ledger `governance/empty_key_ledger.txt`, after a self-test that plants a fault. Neither the normalisation nor the ledger is a
   source.
+
+## C28: the publication surface is classified
+
+Whatever dump builds the publication copy decides what leaves the machine, so every base table of canonical and release has a row in the table
+catalogue, `metadata.table_catalog`, before it can ship. The test enumerates the tables through `pg_class`, which needs no grant (the information
+schema hides a table the role holds no grant on), and reads the catalogue through the view `canonical.v_table_classification` (migrate_084:
+`schema_name`, `table_name`, `sensitivity` and `usage` of every row). C28 is not in `governance/check_contracts.py`: this test is its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| every base table of canonical and release is classified | `c28_publication_tables_are_classified.sql` | a relation of `relkind` `'r'` or `'p'` in the schema of `source('canonical_catalog', 'v_table_classification')` or in `release` has no row of that source with its schema and name |
+
+## C32: the usage of each relation
+
+Decision 0020 records what each relation may be used for in the catalogue's `usage` (migrate_028). Two things hold: what an evaluation-only relation
+is built from is evaluation-only or source, and every relation of the validation schema has a usage. Both tests read the system catalogue and
+`source('canonical_catalog', 'v_table_classification')`. The runner's C32 passed as PENDING until migrate_028 was applied; the view implies that
+migration, so these tests have no PENDING branch. C32 is not in `governance/check_contracts.py`: these two tests are its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| an evaluation-only relation is built from evaluation-only or source relations | `c32_evaluation_only_is_built_from_evaluation_only_or_source.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` outside `pg_catalog` and `information_schema`, reached from a relation with `usage = 'evaluation_only'` by following view rules (`pg_rewrite`, `pg_depend`) recursively, has no catalogue row with `usage` `evaluation_only` or `source` |
+| every validation relation has a usage | `c32_every_validation_relation_has_a_usage.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` in `validation` has no catalogue row with a non-null `usage` |

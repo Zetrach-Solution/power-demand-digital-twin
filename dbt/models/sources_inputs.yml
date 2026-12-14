@@ -381,3 +381,19 @@ sources:
             description: "The station's node identifier, the utility and the register identifier joined by a colon."
           - name: valid_tier
             description: "The station's validation tier: T1_measured, T2_aggregate or T3_proxy."
+  - name: canonical_catalog
+    schema: canonical
+    description: "Read only. dbt never writes this schema. The table catalogue's classification, which only the contract tests of tests/contracts read (C28, C32): a view a migration made so that dbt_runner reads four columns of metadata.table_catalog and nothing more of it."
+    meta: {grant_migration: "084"}
+    tables:
+      - name: v_table_classification
+        description: "Every row of metadata.table_catalog with four of its columns, the relation and its two labels. A view the database owner holds (migrate_084); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        columns:
+          - name: schema_name
+            description: "The schema of the classified relation."
+          - name: table_name
+            description: "The name of the classified relation."
+          - name: sensitivity
+            description: "Who may see it: public or lab (migrate_017)."
+          - name: usage
+            description: "What it may be used for (decision 0020, migrate_028): estimation_input, evaluation_only, source, reference or retired; null when unset."

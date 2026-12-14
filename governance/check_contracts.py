@@ -188,8 +188,8 @@ def check(name, ok, detail=""):
 
 print("=== System contracts ===")
 
-# Read by C32 and C33 (decision 0020). Here, not in C30, so a run that cuts C30 still has them.
-_m028 = False if _NO_DB else q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '028'")[0][0] == "1"      # read only by C32-C33, which the no-database tier cuts
+# Read by C33 (decision 0020). Here, not in C30, so a run that cuts C30 still has them.
+_m028 = False if _NO_DB else q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '028'")[0][0] == "1"      # read only by C33, which the no-database tier cuts
 _PENDING = "migrate_028 is not applied yet: PENDING, this contract bites from the window (decision 0020)"
 
 # C1 The estimation input view holds what it is defined to hold: no device of the registered evaluation set and no undeclared or held year.
@@ -463,39 +463,6 @@ check("C26 the seal on the incident migrations (013/014): Flyway is never handed
        else f"★the warehouse baseline {_fw_base} is below 014" if _fw_base < 14
        else f"both at or below the baseline {_fw_base:03d}; Flyway is handed {len(_fw_handed)} files above it"))
 
-# C28 the publication surface is declared, not improvised (2026-09-08)
-#
-#   Phase 1 splits the database into a development copy that stays here and a
-#   publication copy that travels. However that dump is written, it decides what
-#   leaves the machine -- and before this contract nothing recorded the decision:
-#   canonical and release held 30 base tables and metadata.table_catalog knew
-#   about none of them.
-#
-#   So this asks the one question a dump command cannot answer for itself: has a
-#   human classified every table on the publication face? A table added to
-#   canonical is unclassified until someone says what it is, and until then it
-#   must not ship. This proves nothing arrives there unlabelled.
-#
-#   It earned its keep before it shipped. canonical.audit_scorecard holds our own
-#   self-assessment, graded per dimension with the violations in text, currently
-#   including a C. Nothing about its name or its schema would have kept it out of
-#   a dump driven by schema name; migrate_017 marks it lab.
-#   (Enumerated through pg_class: the information schema hides a table the role has no grant on.)
-r = q("""SELECT n.nspname, t.relname FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace
-         WHERE n.nspname IN ('canonical','release') AND t.relkind IN ('r', 'p')
-           AND NOT EXISTS (SELECT 1 FROM metadata.table_catalog c
-                           WHERE c.schema_name=n.nspname AND c.table_name=t.relname)
-         ORDER BY 1,2""")
-_unclassified = [f"{a}.{b}" for a, b in r]
-r3 = q("""SELECT count(*) FILTER (WHERE sensitivity='public'),
-                 count(*) FILTER (WHERE sensitivity='lab')
-          FROM metadata.table_catalog WHERE schema_name IN ('canonical','release')""")
-_n_pub, _n_lab = int(r3[0][0]), int(r3[0][1])
-check("C28 publication surface fully classified (canonical/release)",
-      not _unclassified,
-      (f"★unclassified {len(_unclassified)}: {_unclassified[:6]}" if _unclassified else "")
-      or f"public {_n_pub} / lab {_n_lab}, every base table registered")
-
 # C29 ★Every tracked path has exactly one owner (decision 0015 §3, 2026-09-15)
 #   Charter §5 as data: governance/policies/roles.yaml maps each path to its owning role,
 #   its review tier and, where decision 0010 §2 reserves it, a reserved class. The longest
@@ -566,47 +533,6 @@ check(_C30, _c30_bites and _c30_bad == 0 and _c30_seen >= 100,
        else f"{_c30_bad} devices have a secondary voltage and are not a transformer" if _c30_bad
        else f"only {_c30_seen} devices carry a secondary voltage: the contract is looking at (almost) nothing" if _c30_seen < 100
        else f"self-test bites; {_c30_seen} devices carry a secondary voltage, none is typed as anything but a transformer"))
-
-# C32-C33 ★Decision 0020: the usage of each relation, and the ledger of answer-key equipment (migrate_028)
-#   Why: the answer key was a flag on 60 million rows, and the only check was "zero leaked" (a member left unflagged could not be seen).
-#   ★Until migrate_028 is applied these two pass **and say so** (never silently: the detail reads pending). Once applied they bite,
-#   which a mutation test on a throwaway database confirms (IWA-W1).
-
-# C32 What an evaluation-only relation is built from is evaluation-only or source, and every validation relation has a usage
-if _m028:
-    _bad_dep = q("""
-      WITH RECURSIVE ev AS (
-        SELECT c.oid FROM metadata.table_catalog t
-          JOIN pg_namespace n ON n.nspname = t.schema_name
-          JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name
-         WHERE t.usage = 'evaluation_only'),
-      dep(view_oid, ref_oid) AS (
-        SELECT r.ev_class, d.refobjid FROM pg_rewrite r
-          JOIN pg_depend d ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass
-                          AND d.refclassid = 'pg_class'::regclass
-         WHERE d.refobjid <> r.ev_class),
-      closure(oid) AS (
-        SELECT oid FROM ev UNION
-        SELECT dep.ref_oid FROM closure JOIN dep ON dep.view_oid = closure.oid)
-      SELECT DISTINCT n.nspname || '.' || c.relname
-        FROM closure JOIN pg_class c ON c.oid = closure.oid JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE c.relkind IN ('r', 'v', 'm', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-         AND NOT EXISTS (SELECT 1 FROM metadata.table_catalog t
-                          WHERE t.schema_name = n.nspname AND t.table_name = c.relname
-                            AND t.usage IN ('evaluation_only', 'source'))
-       ORDER BY 1""")
-    _no_use = q("""SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname = 'validation' AND c.relkind IN ('r', 'v', 'm', 'p')
-                      AND NOT EXISTS (SELECT 1 FROM metadata.table_catalog t
-                                       WHERE t.schema_name = 'validation' AND t.table_name = c.relname
-                                         AND t.usage IS NOT NULL) ORDER BY 1""")
-    check("C32 what an evaluation-only relation is built from is evaluation-only or source; every validation relation has a usage",
-          not _bad_dep and not _no_use,
-          f"built from relations that are not evaluation_only/source: {[x[0] for x in _bad_dep]}; "
-          f"validation relations without a usage: {[x[0] for x in _no_use]}" if (_bad_dep or _no_use)
-          else "closure and the validation schema are marked")
-else:
-    check("C32 what an evaluation-only relation is built from is evaluation-only or source; every validation relation has a usage", True, _PENDING)
 
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input

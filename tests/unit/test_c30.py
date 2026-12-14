@@ -8,7 +8,7 @@ import re
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SRC = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-C30 = SRC[SRC.index("# C30 "):SRC.index("# C32-C33 ")]
+C30 = SRC[SRC.index("# C30 "):SRC.index("# C33 ")]
 
 
 def test_the_type_test_is_null_safe():
@@ -38,7 +38,7 @@ def test_one_scan_answers_both_numbers_and_the_self_test_runs_that_same_statemen
 
 
 def test_it_sits_before_c32_and_the_documents_carry_the_new_count():
-    assert SRC.index("# C30 ") < SRC.index("# C32-C33 ") < SRC.index("# C27 ")
+    assert SRC.index("# C30 ") < SRC.index("# C33 ") < SRC.index("# C27 ")
     # the count itself is C27's: it holds these mentions to the runner's own total, so it is read here, not typed
     n = re.search(r"\|\s*contracts\s*\|\s*(\d+)\s*\|", (REPO / "README.md").read_text(encoding="utf-8")).group(1)
     claude = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
