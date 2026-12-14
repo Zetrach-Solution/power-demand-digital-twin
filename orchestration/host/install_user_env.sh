@@ -409,18 +409,7 @@ backup_tools() {  # the roles svc and prd: 7zz and rclone into ~/.local/bin, eac
 
 flyway_tool() {   # the role svc: Flyway's archive, checked against its pin, unpacked into ~/.local/opt, started by a wrapper in ~/.local/bin
   local wrapper
-  if [ -x "$FLYWAY_DIR/flyway" ] && [ "$(cat "$FLYWAY_DIR/.pgdt-sha256" 2> /dev/null)" = "$FLYWAY_SHA256" ]; then
-    echo "ok: flyway $FLYWAY_VERSION ($FLYWAY_DIR)"
-  else
-    fetch "$FLYWAY_URL" "$work/flyway.tar.gz" sha256 "$FLYWAY_SHA256"
-    if [ "$mode" = install ]; then
-      mkdir -p "$work/flyway" && tar -xzf "$work/flyway.tar.gz" -C "$work/flyway" --strip-components=1 --no-same-owner
-      printf '%s\n' "$FLYWAY_SHA256" > "$work/flyway/.pgdt-sha256"       # the pin it was unpacked from: a second run with it changes nothing
-    fi
-    if [ -e "$FLYWAY_DIR" ]; then run rm -rf "$FLYWAY_DIR"; fi           # this script's own unpacked copy, left unfinished: fetched again
-    run mkdir -p "$(dirname "$FLYWAY_DIR")"
-    run mv "$work/flyway" "$FLYWAY_DIR"
-  fi
+  unpack_tool flyway "$FLYWAY_VERSION" "$FLYWAY_URL" "$FLYWAY_SHA256" "$FLYWAY_DIR" 1 flyway   # the archive's one top folder
   wrapper="#!/bin/sh
 # Written by $MARK: Flyway $FLYWAY_VERSION Community, with Redgate's telemetry off.
 REDGATE_DISABLE_TELEMETRY=true exec '$FLYWAY_DIR/flyway' \"\$@\""
@@ -429,7 +418,6 @@ REDGATE_DISABLE_TELEMETRY=true exec '$FLYWAY_DIR/flyway' \"\$@\""
   else
     put_file "$FLYWAY_BIN" 755 "$wrapper"
   fi
-  summary+=("flyway:   $FLYWAY_VERSION, sha256 of the release asset, $FLYWAY_DIR, started by $FLYWAY_BIN")
 }
 
 psql_tool() {     # the role svc: psql and its libpq, two .deb files checked against their pins, unpacked into ~/.local/opt, started by a wrapper in ~/.local/bin
@@ -491,7 +479,7 @@ unpack_tool() {   # unpack_tool <name> <version> <url> <sha256> <folder> <strip>
     run mkdir -p "$(dirname "$dir")"
     run mv "$work/$name" "$dir"
   fi
-  summary+=("$name: $version, sha256 from the release's checksums file, $dir")
+  summary+=("$name: $version, its pinned sha256 (the table's source), $dir")
 }
 
 observability_tools() {   # the role svc: Prometheus and otelcol-contrib (decision 0058), the native binaries the units of the metrics store run

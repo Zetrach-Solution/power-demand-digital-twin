@@ -10,10 +10,12 @@ ops checkout: a small repository whose origin names pgdt-ops, run in a stand-in 
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import time
 import types
 
 import healthchecks_tf
@@ -2218,13 +2220,64 @@ PROMOTE_ON_MAIN = {"GITHUB_REPOSITORY": ht.CLONE_ORIGIN_NAME, "GITHUB_EVENT_NAME
     ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/promote.yml@refs/heads/feature"}, "the workflow"),
     ({"GITHUB_WORKFLOW_REF": None}, "the workflow"),
 ])
-def test_the_runners_hook_accepts_promote_on_main_alone(change, said):
+def test_the_runners_hook_accepts_promote_on_main_alone(change, said, tmp_path):
     env = {k: v for k, v in {**PROMOTE_ON_MAIN, **change, "PATH": "/usr/bin:/bin"}.items() if v is not None}
-    r = subprocess.run(["bash", str(HOOK)], env=env, capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["bash", str(_hook_in_a_clone(tmp_path))], env=env, capture_output=True, text=True, timeout=30)
     if said is None:
         assert r.returncode == 0 and "accepted" in r.stdout, r.stderr
     else:
         assert r.returncode != 0 and said in r.stderr and "refused" in r.stderr, (r.returncode, r.stderr)
+
+
+def _hook_in_a_clone(root):
+    """A copy of the hook in a stand-in clone at `root`: the hook archives the stale git locks of its own clone, never the real checkout's."""
+    hook = root / "orchestration" / "host" / HOOK.name
+    hook.parent.mkdir(parents=True)
+    hook.write_bytes(HOOK.read_bytes())
+    return hook
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook runs on the ESI account's Linux")
+def test_the_runners_hook_archives_a_stale_git_lock_and_keeps_a_fresh_one_or_one_a_git_process_holds(tmp_path):
+    """#355: a .git/config.lock or .git/index.lock that a cancelled job left, in the job's workspace or the hook's clone, is moved to
+    .git/archive/ with a UTC stamp, one line each, when it is older than 10 minutes and no git process names that checkout. pgrep is a stand-in
+    on PATH; the 'git process' is a real one whose working directory is the clone, so the hook's /proc check is the real one."""
+    clone, work, stubs = tmp_path / "clone", tmp_path / "work", tmp_path / "bin"
+    hook = _hook_in_a_clone(clone)
+    stubs.mkdir()
+    old = time.time() - 20 * 60
+    locks = {}
+    for name, repo, mtime in (("stale", work, old), ("fresh", work, None), ("held", clone, old)):
+        lock = repo / ".git" / ("config.lock" if name == "stale" else "index.lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.touch()
+        if mtime:
+            os.utime(lock, (mtime, mtime))
+        locks[name] = lock
+
+    def run(pgrep):
+        (stubs / "pgrep").write_text(f"#!/bin/sh\n{pgrep}\n", encoding="utf-8")
+        (stubs / "pgrep").chmod(0o755)
+        env = {**PROMOTE_ON_MAIN, "GITHUB_WORKSPACE": str(work), "PATH": f"{stubs}:/usr/bin:/bin"}
+        r = subprocess.run(["bash", str(hook)], env=env, capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0 and r.stdout.rstrip().endswith("accepted promote.yml on main (workflow_dispatch)"), (r.stdout, r.stderr)
+        return r
+
+    git = subprocess.Popen(["sleep", "60"], cwd=clone)                 # a git process working in the clone
+    try:
+        r = run(f"echo {git.pid}")
+    finally:
+        git.kill()
+        git.wait()
+    assert not locks["stale"].exists() and locks["fresh"].exists() and locks["held"].exists()
+    assert [line for line in r.stdout.splitlines() if "moved" in line] == [
+        f"deploy_runner_hook: moved {locks['stale']} (older than 10 minutes, no git process) to {work}/.git/archive/"]
+    assert [re.fullmatch(r"config\.lock\.\d{8}T\d{6}Z", p.name) is not None for p in (work / ".git" / "archive").iterdir()] == [True]
+    r = run("exit 2")                                                   # no process list: kept
+    assert locks["held"].exists() and f"kept {locks['held']}: pgrep failed" in r.stderr
+    r = run("exit 1")                                                   # no git process at all: moved
+    assert not locks["held"].exists() and len(list((clone / ".git" / "archive").glob("index.lock.*"))) == 1
+    assert locks["fresh"].exists()
 
 
 def test_the_hooks_repository_is_the_clones_origin():
