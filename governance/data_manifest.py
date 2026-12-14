@@ -36,23 +36,18 @@ import pathlib
 import sys
 import time
 
+import yaml
+
 sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 MANIFEST = DATA / "MANIFEST.yaml"
-CHUNK = 1 << 20
 
 
 def digest(path):
-    h = hashlib.sha256()
     with open(path, "rb") as fh:
-        while True:
-            b = fh.read(CHUNK)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def rel_key(path, root):
@@ -122,17 +117,8 @@ def write(files, manifest=MANIFEST):
 
 
 def load(manifest=MANIFEST):
-    """Minimal reader for the flat subset of YAML this file uses."""
-    files, in_files = {}, False
-    for line in manifest.read_text(encoding="utf-8").splitlines():
-        if line.startswith("files:"):
-            in_files = True
-            continue
-        if in_files and line.startswith("  ") and ": [" in line:
-            rel, rest = line.strip().split(": [", 1)
-            size, sha = rest.rstrip("]").split(", ")
-            files[rel] = (int(size), sha)
-    return files
+    """{relative path: (size, sha256)} of the manifest's files, read with PyYAML as every other reader of it does."""
+    return {rel: (size, sha) for rel, (size, sha) in (yaml.safe_load(manifest.read_text(encoding="utf-8"))["files"] or {}).items()}
 
 
 def check(files, manifest=MANIFEST):

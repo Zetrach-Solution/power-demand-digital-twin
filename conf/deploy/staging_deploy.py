@@ -424,12 +424,9 @@ def manifest_problems(folder) -> list[str]:
         if not f.is_file():
             out.append(f"{rel} is listed in MANIFEST.sha256 and missing")
             continue
-        h = hashlib.sha256()
         with open(f, "rb") as fh:
-            for block in iter(lambda fh=fh: fh.read(8 * 1024 * 1024), b""):
-                h.update(block)
-        if h.hexdigest() != m.group(1):
-            out.append(f"{rel} does not have the sha256 MANIFEST.sha256 records")
+            if hashlib.file_digest(fh, "sha256").hexdigest() != m.group(1):
+                out.append(f"{rel} does not have the sha256 MANIFEST.sha256 records")
     present = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256"}
     out += [f"{rel} is in the bundle and not in MANIFEST.sha256" for rel in sorted(present - listed)]
     return out

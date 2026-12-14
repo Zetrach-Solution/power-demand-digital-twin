@@ -93,11 +93,8 @@ def out_of(cmd, **kw):
 
 
 def sha256_file(path):
-    h = hashlib.sha256()
     with open(path, "rb") as f:
-        for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 # ---- what the tag and the compose file say (pure: no docker, no git) ------------------------------------------------------------------------------------------------------------

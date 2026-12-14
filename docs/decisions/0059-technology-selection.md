@@ -47,9 +47,12 @@ concern registry (`concerns` in `docs/architecture/model.yaml`, held by contract
    | lineage (`lineage`) | OpenLineage, Marquez | adopt |
    | host configuration (`host_configuration`) | Ansible | assess |
    | infrastructure as code (`infrastructure_as_code`) | Terraform (HCL, OpenTofu-compatible) | trial |
-   | supply chain, images (`stack_definitions`) | GitHub Actions, Dependabot, Syft, Trivy, cosign, GHCR, actionlint, zizmor, OpenSSF Scorecard | trial |
+   | supply chain, images (`stack_definitions`) | GitHub Actions, Dependabot, Syft, Grype, cosign, GHCR, actionlint, zizmor, OpenSSF Scorecard | trial |
    | agent platform (`governance_code`) | anthropics/claude-code-action, actions/create-github-app-token, GitHub's runner scale-set client | assess |
    | docs (`decision_records`) | MADR, MkDocs Material | trial |
+
+   The image scanner is Grype, the one in use: `build_images.yml` scans each image's SBOM with it (`anchore/scan-action` for the GHCR
+   images, the pinned release binary for the host's record), and no second scanner runs. Amended 2026-12-14 (#876).
 
    Where the registry has no concern for a row of the issue's table, this change adds one (`lake_compute`, `ingestion`, `migrations`,
    `locking`, `code_structure_rules`, `privilege_tests`, `domain_logic`) so that no second list is needed.
