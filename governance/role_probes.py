@@ -45,21 +45,20 @@ CI_RO = "pgdt_ci_ro"
 ENGINE = "pgdt_engine"
 ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
 
-# Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078). The
-# login role itself holds no table privilege of its own; what it owns is its own, and is not a grant.
-LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read"}
+# Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
+# and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's USAGE and CREATE on dbt_dev (migrate_081, dbt/grants.yml).
+LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",)}
 
-
-# Every schema, relation, column and routine on which a login role of LAYERS holds a privilege granted to it directly rather than through its
-# layer role: 'role:kind object' per line, or '' when clean. An owner's own entries are its rights, not grants, and are not listed. A role that
-# does not exist is an error, never an empty answer. A constant: the roles are LAYERS' keys, and a test holds the two equal.
-DIRECT_GRANTS_SQL = """SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
+# Every schema, relation, column and routine on which a login role of LAYERS holds a privilege granted to it directly, not through its layer role:
+# 'role:kind object' per line, or '' when clean. An owner's own entries are not grants. A role that does not exist is an error, never ''.
+DIRECT_GRANTS_SQL = f"""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
           FROM (SELECT 'schema ' || oid::regnamespace::text, nspowner, nspacl FROM pg_namespace
                 UNION ALL SELECT 'relation ' || oid::regclass::text, relowner, relacl FROM pg_class
                 UNION ALL SELECT 'column ' || a.attrelid::regclass::text || '.' || quote_ident(a.attname), c.relowner, a.attacl
                             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE a.attnum > 0 AND NOT a.attisdropped
                 UNION ALL SELECT 'routine ' || oid::regprocedure::text, proowner, proacl FROM pg_proc) o(name, owner, acl), aclexplode(o.acl) x
-         WHERE x.grantee IN ('pgdt_platform'::regrole, 'pgdt_ci_ro'::regrole) AND x.grantee <> o.owner"""
+         WHERE x.grantee IN ({", ".join(f"'{r}'::regrole" for r in LAYERS)}) AND x.grantee <> o.owner"""
 
 # The schemas each role reads. A grant says a role may read a table; row-level
 # security can still show it no rows at all, without an error. On 2026-09-11 both
