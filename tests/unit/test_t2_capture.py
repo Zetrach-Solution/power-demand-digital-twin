@@ -21,7 +21,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 SRC = REPO / "dt" / "validate" / "t2_capture.py"
 
-# C23's write pattern (governance/check_contracts.py), applied to the module's code.
+# C23's write pattern (tests/unit/test_import_contracts.py), applied to the module's code.
 WRITE = re.compile(r"(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|COPY|CREATE\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW)"
                    r"|TRUNCATE|DROP\s+TABLE|ALTER\s+TABLE)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_]+)\.([a-z_0-9]+)", re.I)
 
