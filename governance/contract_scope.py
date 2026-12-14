@@ -1,6 +1,6 @@
 """The contracts fast tier: which database contracts a change can affect. Used by `check_contracts.py --changed-from BASE`.
 
-The database contracts (C1, C4, C8, C14, C15, C21, C28, C30 to C34, C37, C42, C43) check what the database holds against what the repository says. A pull request does not write the database,
+The database contracts (C1, C8, C14, C15, C21, C28, C30 to C34, C37, C42, C43) check what the database holds against what the repository says. A pull request does not write the database,
 so it can change their answer only through the repository files they read or the code that defines them. A change that touches nothing but the places in
 SKIP_DB_PREFIXES (the web front end, documents, the orchestration scripts, the tests, the workflows, the gateway configuration) cannot, and its database contracts are
 reported as skipped and counted, not run. Anything else, a change that cannot be listed, or no change at all runs every contract. A change to a file that pins the
@@ -18,7 +18,7 @@ import re
 import subprocess
 import tomllib
 
-DB_CONTRACTS = frozenset({"C1", "C4", "C8", "C14", "C15", "C21", "C28",
+DB_CONTRACTS = frozenset({"C1", "C8", "C14", "C15", "C21", "C28",
                           "C30", "C32", "C33", "C34", "C37", "C42", "C43"})
 # A change confined to these cannot change a database contract. docs/key_numbers.json is read by C15 and by C28, so it is not in.
 SKIP_DB_PREFIXES = ("web/", "docs/", "orchestration/", "tests/", ".github/", "conf/gateway/")      # not conf/: conf/model and conf/run are the engine's own configuration

@@ -22,7 +22,7 @@ sources:
     meta: {grant_migration: "047"}
     tables:
       - name: station_features
-        description: "The station features under the name their readers use: a view over dbt_prod.station_features, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_063). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it."
+        description: "The station features under the name their readers use: a view over dbt_prod.station_features, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_063). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it, and the test of contract C4 counts its rows."
         columns:
           - name: node_id
             description: "The station's node identifier, the utility and the register identifier joined by a colon."
@@ -369,3 +369,15 @@ sources:
             description: "The run's identifier."
           - name: is_published
             description: "Whether the run is the published one."
+  - name: canonical_tier
+    schema: canonical
+    description: "Read only. dbt never writes this schema. The decision layer's tier, which only the contract tests of tests/contracts read (C4, C14): a view a migration made so that dbt_runner reads two columns of canonical.demand and nothing more of it."
+    meta: {grant_migration: "083"}
+    tables:
+      - name: v_demand_tier
+        description: "Every row of canonical.demand with two of its columns, the station and its tier. A view the database owner holds (migrate_083); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        columns:
+          - name: node_id
+            description: "The station's node identifier, the utility and the register identifier joined by a colon."
+          - name: valid_tier
+            description: "The station's validation tier: T1_measured, T2_aggregate or T3_proxy."

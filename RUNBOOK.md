@@ -68,7 +68,8 @@ DT_DB_CONTAINER=pgdt-db python governance/check_contracts.py    # 5. gates
 
 After step 2, trigger the Airflow DAG `pgdt_dbt` by hand before step 5 (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`"): its
 manual run refreshes `dbt_prod.station_features`, which `canonical.station_features` is a view over (migrate_063), and no
-scheduled run does. Contract C4, the headroom engine and the map read it. The same manual run's `dbt_build` task runs the dbt
+scheduled run does. The headroom engine, the map and contract C4 read it; C4 and the ladder and tier parts of C14 are dbt tests
+now (`dbt/tests/contracts/c04_*.sql`, `c14_*.sql`, #492), run by `pgdt_verify` beside the runner, which keeps C14's empty-key part. The same manual run's `dbt_build` task runs the dbt
 tests that check the decision layer, and a failing one turns the run red; a scheduled run does not run them.
 
 After any write to the register (`lab_data.substation_master`), trigger `pgdt_dbt` by hand as well: its manual run refreshes

@@ -266,12 +266,6 @@ else:
     r = q("SELECT count(*) FROM public_data.flow_estimation_input WHERE is_lt_truth")
     check("C1 the estimation input holds no evaluation-set device and no undeclared or held year", r[0][0] == "0", f"{r[0][0]} ground-truth rows in the input")
 
-# C4 T1 consistency: the station counts of canonical valid_tier and station_features do not contradict each other
-r = q("""SELECT (SELECT count(DISTINCT node_id) FROM canonical.demand WHERE valid_tier='T1_measured'),
-                (SELECT count(*) FROM canonical.station_features WHERE product='v5_blind')""")
-t1, sf = int(r[0][0]), int(r[0][1])
-check("C4 T1 stations ≤ station_features stations", t1 <= sf, f"T1={t1} / features={sf}")
-
 # C8 No retired object has come back
 #   ★The schema must be named: the first version named none and raised a false alarm on a table of the same name in another
 #   schema (2026-07-20): a contract has to be checked against evidence too.
@@ -283,14 +277,8 @@ r = q("""SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnames
                 ('estimated_demand_caplf','estimated_demand_fy2024_wls','estimated_demand_fy2024_old'))""")
 check("C8 no retired table has come back", r[0][0] == "0", f"{r[0][0]} back")
 
-# C14 ★The station-count ladder: decision layer = T1+T2+T3, and register ≥ estimate ≥ decision layer (no concept mistaken for
-#   another, no one number in several versions: DATA_CONTRACT §2)
-r = q("""SELECT (SELECT count(*) FROM lab_data.substation_master WHERE node_type='haihen'),
-                (SELECT count(DISTINCT utility||':'||station_id) FROM lab_data.estimated_demand_fy2024),
-                (SELECT count(DISTINCT node_id) FROM canonical.demand),
-                (SELECT count(DISTINCT node_id) FROM canonical.demand
-                 WHERE valid_tier IN ('T1_measured','T2_aggregate','T3_proxy'))""")
-daicho, est, dec, tiersum = (int(x) for x in r[0])
+# C14 ★The station-count ladder loses no station to an empty name key (DATA_CONTRACT §2). The ladder's order and decision layer = T1+T2+T3 are
+#   dbt's test dbt/tests/contracts/c14_*.sql (#492); the empty keys stay here, judged in Python (governance/empty_keys.py).
 # ★2026-09-12 (IWA-105): the ladder's first rung leaked without a word. norm2 turns a
 #   name that is only a number (Tohoku publishes some stations that way), or only a
 #   suffix it strips, into an empty key, and the engine drops the row: 56 Tohoku
@@ -318,10 +306,7 @@ if _ek_nreg < _EK_MIN_REGISTER or _ek_nros < _EK_MIN_ROSTER:
                      f"{_EK_MIN_REGISTER}/{_EK_MIN_ROSTER}: the query read (almost) nothing")
 if not _ek_bites:
     _ek_probs.insert(0, "★the empty-key check does not bite")
-_ladder_ok = dec == tiersum and daicho >= est >= dec
-check("C14 station-count ladder: decision layer = ΣTier and register ≥ estimate ≥ decision layer; no station dropped for an empty name key",
-      _ladder_ok and not _ek_probs,
-      f"register {daicho} / estimate {est} / decision layer {dec} / ΣTier {tiersum}{'' if _ladder_ok else ' ★ladder broken'}; "
+check("C14 station-count ladder: no station dropped for an empty name key", not _ek_probs,
       f"empty keys {len(_ek_found)} of {_ek_nreg} register + {_ek_nros} roster rows, ledger "
       f"{len(_ek_ledger)}/{_EK_LEDGER_MAX}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
                                                 if _ek_probs else ", all on the ledger"))

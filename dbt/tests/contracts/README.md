@@ -78,11 +78,13 @@ the same kind of read. C2 is not in `governance/check_contracts.py`: this test i
 ## C4: T1 stations against the station features
 
 C4 holds that the T1 stations of the decision layer are no more than the rows of `canonical.station_features` with `product = 'v5_blind'`. The T1
-stations are the distinct `node_id` of `canonical.demand` with `valid_tier = 'T1_measured'`. **C4 has no test here.** The test would need the tier,
-and dbt's role does not read it. `canonical.v_demand_values` (migrate_065) leaves `valid_tier` and `confidence` out on purpose, because they say which
-stations have a station-level answer key. Every source declared here is granted to dbt's role (`dbt/grants.yml`, kept equal by
-`tests/unit/test_dbt_project.py`). Holding C4 in dbt needs a ruling and a migration that exposes a count, not the column. Until then C4 stays in the
-runner.
+stations are the distinct `node_id` of `canonical.demand` with `valid_tier = 'T1_measured'`, read through the view `canonical.v_demand_tier`
+(migrate_083, `node_id` and `valid_tier` of every row). dbt's role reads the tier since #727 made the validation firewall a research rule. C4 is not in
+`governance/check_contracts.py`: this test is its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| T1 stations ≤ station features | `c04_t1_stations_are_no_more_than_the_station_features.sql` | the distinct `node_id` of `source('canonical_tier', 'v_demand_tier')` with `valid_tier = 'T1_measured'` are more than the rows of `source('canonical_inputs', 'station_features')` with `product = 'v5_blind'` |
 
 ## C10: the estimate table does not depend on the fiscal year
 
@@ -99,15 +101,14 @@ the source `estimates` declares it, and write the table's name. C10 is not in `g
 ## C14: the station-count ladder
 
 The station-count ladder of `docs/DATA_CONTRACT.md` §2 keeps its order. The register's distribution substations are at least the stations the
-estimate holds, and those are at least the stations of the decision layer.
+estimate holds, and those are at least the stations of the decision layer, which are the T1, T2 and T3 stations together.
 
 | what holds | test file | fails (returns a row) when |
 |---|---|---|
-| register ≥ estimate ≥ decision layer | `c14_register_holds_the_estimate_holds_the_decision_layer.sql` | not `register >= estimate >= decision_layer`, with `register` the rows of `source('estimates', 'substation_master')` with `node_type = 'haihen'`, `estimate` the distinct `utility \|\| ':' \|\| station_id` of `source('estimates', 'estimated_demand_fy2024')`, and `decision_layer` the distinct `node_id` of `canonical.v_demand_values` |
+| register ≥ estimate ≥ decision layer = T1 + T2 + T3 | `c14_register_holds_the_estimate_holds_the_decision_layer.sql` | not `register >= estimate >= decision_layer = tiered`, with `register` the rows of `source('estimates', 'substation_master')` with `node_type = 'haihen'`, `estimate` the distinct `utility \|\| ':' \|\| station_id` of `source('estimates', 'estimated_demand_fy2024')`, `decision_layer` the distinct `node_id` of `canonical.v_demand_values`, and `tiered` the distinct `node_id` of `canonical.v_demand_tier` with `valid_tier` in `T1_measured`, `T2_aggregate`, `T3_proxy` |
 
-Two parts of C14 have no test here, so C14 stays in the runner until each has a home:
+One part of C14 has no test here, so the runner's C14 holds it alone:
 
-- **The decision layer equals the T1, T2 and T3 stations together.** It needs `valid_tier`, which dbt's role does not read (C4 above).
 - **No station is dropped for an empty name key.** The runner normalises the names in Python (`governance/empty_keys.py`). It compares the empty keys
   with the ratchet ledger `governance/empty_key_ledger.txt`, after a self-test that plants a fault. Neither the normalisation nor the ledger is a
   source.
