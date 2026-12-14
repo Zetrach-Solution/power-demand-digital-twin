@@ -26,7 +26,7 @@ ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing 
 LONG_GRACE = {"seal-backups": (86400, 5400), "verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (35 * 86400, 10 * 3600)}
 # Out of the table: retired, or kept on the account by hand while a live WSL timer pings it (orchestration/liveness_ping.py).
-NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl", "airflow-db-backup-wsl",
+NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
                 "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"}
 CHECKS = checks()
 

@@ -606,15 +606,11 @@ Stop Airflow before stopping the container: the scheduler exits when its databas
 away. Never `docker compose down -v`.
 
 **Backup.** Airflow's metadata database of record is `pgdt_airflow_db` of the ESI account `pgdt-svc`,
-backed up by its timer `pgdt-airflow-db-backup` (RUNBOOK, "The data platform on ESI"). The systemd timer
-`pgdt-airflow-db-backup-wsl` of this account is disabled (`conf/deploy/host_tasks.yaml`, wsl_timers); enabled,
-it runs `db/archive_warehouse.py` on this container at 03:15:
-the dump and the roles in one encrypted `airflow_<stamp>.7z` in this account's backup folder
-(`DT_BACKUP_DIR`), opened with the key before it counts, under the same retention as the
-warehouse backup's archives there, counted apart by name. Its log is `archive_airflow.log` in that
-folder. Its `--healthcheck airflow-db-backup-wsl` names a retired check (RUNBOOK, "The outside dead-man
-switch"): the run logs that ping as `failed` and sends nothing; the ESI job's check is
-`pgdt-airflow-db-backup-svc`. `governance/check_backup_fresh.py` judges the folder while the timer is enabled (RUNBOOK, "The WSL backup folders").
+and its one backup is that account's timer `pgdt-airflow-db-backup` (`conf/deploy/host_tasks.yaml`,
+svc_host_timers; RUNBOOK, "The data platform on ESI"): `db/archive_warehouse.py` at 03:15, the dump and the
+roles in one encrypted `airflow_<stamp>.7z` in that account's backup folder (`DT_BACKUP_DIR`), opened with
+the key before it counts, its check `pgdt-airflow-db-backup-svc`. This account's copy has no backup; the
+`airflow_<stamp>.7z` archives its retired timer left in this account's `DT_BACKUP_DIR` are kept.
 
 **Restore,** with Airflow stopped: open the archive with 7-Zip and the key (`7z e`, which
 asks for it), copy `airflow_<stamp>.dump` into the container with `docker cp`, restore it

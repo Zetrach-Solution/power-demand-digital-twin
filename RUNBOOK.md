@@ -187,7 +187,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 
 | setting | Windows account | Ubuntu (WSL) account |
 |---|---|---|
-| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (the nightly warehouse and Airflow database backups, and the folder `PGDT_SealBackups` seals; never the Windows folder) |
+| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (the nightly warehouse backup, and the folder `PGDT_SealBackups` seals; never the Windows folder) |
 | `DT_SEALED_DIR` | `D:\pgdt_sealed\lab_database` | |
 | `DT_SEAL_SOURCE_DIR` | `D:\backup\lab_database_wsl` (the WSL account's `DT_BACKUP_DIR` as Windows reads it; `check_backup_fresh.py` fails on another folder) | |
 | `PGDT_AGENTS_ACCOUNT` | `<user>`, the agents' Windows account by name (the seal script resolves its SID at run time) | |
@@ -210,13 +210,13 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | `PGDT_RUNNER_DIR` | only when `governance/elevated_tasks.ps1` part 4 is run | |
 | `PGDT_DB_CONTAINER_NAME` | the warehouse container's name on this host | the same name |
 | `PGDT_DB_VOLUME_NAME` | the warehouse volume's name on this host | |
-| `PGDT_LEGACY_TASK_PREFIX` | the prefix of the database stack's own two scheduled tasks | |
+| `PGDT_LEGACY_TASK_PREFIX` | the prefix of the database stack's own start task | |
 | `PGDT_SESSION_RUNNER_2` | the name of the runner of the logged-on session (deploy-staging) | |
 | `PGDT_MEMBERS_SITE_ADDRESS` | the members' site address: the host's one address on the IIS network | the same address, when this account runs `release_up.sh lan` |
 | `PGDT_MEMBERS_SITE_RANGE` | the IIS network range, in CIDR notation, for the firewall rule | |
 
 **Names the repository does not write.** The warehouse container, its volume, the database
-stack's two scheduled tasks and the runner of the logged-on session still carry, on this host, names that hold a person's
+stack's start task and the runner of the logged-on session still carry, on this host, names that hold a person's
 name. The tree names them by role (`pgdt-db`, `pgdt-db-data`) and never spells the names they carry; each
 host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`;
 `tests/unit/test_forbidden_text.py` refuses the name in any tracked file). Set them in the host env file of every account that
@@ -225,7 +225,7 @@ runs PGDT code against the warehouse, the WSL account that runs Airflow included
 ```
 PGDT_DB_CONTAINER_NAME=<the warehouse container's name, as docker ps shows it>
 PGDT_DB_VOLUME_NAME=<the warehouse volume's name, as docker volume ls shows it>
-PGDT_LEGACY_TASK_PREFIX=<the prefix the database stack's own backup and start tasks share>
+PGDT_LEGACY_TASK_PREFIX=<the prefix of the database stack's own start task>
 PGDT_SESSION_RUNNER_2=<the session runner's name (deploy-staging), as GitHub lists it>
 ```
 
@@ -372,7 +372,7 @@ the run logs that ping as `failed`, sends nothing, and keeps its own exit code. 
 but it keeps `exp_estimation`, which research may write ("Freezing the Windows warehouse"). `PGDT_SealBackups`
 seals its archives ("The sealed copy"). **Accepted risk: these archives have no copy off the host**, because the kind `warehouse`
 on the remote is ESI's and a kind has one writer; the frozen copy changes only by research writes to that schema. The
-database stack's own Windows backup task is disabled and kept, and the archives it wrote stay in the Windows account's
+archives of the database stack's retired Windows backup task stay in the Windows account's
 `D:\backup\lab_database`. Neither timer covers the pgAdmin, Grafana and Metabase volumes (IWA-88).
 
 `governance/check_backup_fresh.py` (`verify.py` runs it) judges the WSL backup and the sealed copy ("The WSL backup folders",
@@ -438,8 +438,8 @@ the `.env`'s database, into the WSL account's own `DT_BACKUP_DIR` (`/mnt/d/backu
 `--log <DT_BACKUP_DIR>/archive_warehouse.log`, through Docker Desktop. The same `.env` gives the key and the same retention, so a
 night adds about 2.4 GB to `D:`. The plain dump, about 2.8 GB, is staged in the Linux temp folder (`TMPDIR`, else `/tmp`), which
 needs about 6 GB free at 02:00. A run takes about 7 minutes; its time limit of 30 minutes ends it before the publication backup's
-02:50, and the Keycloak backup (01:45, a 15-minute limit) has ended by 02:00. The WSL Airflow database backup that shared this
-folder is disabled; its archives stay there.
+02:50, and the Keycloak backup (01:45, a 15-minute limit) has ended by 02:00. The `airflow_` archives of the retired WSL Airflow
+database backup stay in this folder.
 
 ### The sealed copy
 
@@ -938,8 +938,7 @@ are monitored by their outcome, not each run: `pgdt-warehouse-pitr-check-svc`
 alone covers the full, diff and incr backups. **Retired checks**:
 `pgdt-warehouse-backup-wsl` (the frozen Windows warehouse's backup: that copy is
 read-only since T0, 2026-12-04, and archived; the record's backup is
-`pgdt-warehouse-backup-svc`) and `pgdt-airflow-db-backup-wsl` (its WSL timer is
-disabled; `pgdt-airflow-db-backup-svc` watches the job). A run's ping with a
+`pgdt-warehouse-backup-svc`). A run's ping with a
 retired name (`liveness_ping.RETIRED`) is logged as `failed` and sends nothing.
 **Checks kept while the WSL backups guard the serving site**: `pgdt-pub-backup-wsl`,
 `pgdt-keycloak-backup-wsl` and `pgdt-offsite-backup-wsl` are outside `local.checks` but
@@ -961,7 +960,7 @@ Nothing in `infra/terraform/healthchecks` deletes a check (the `-wsl` checks are
 in its state, and `prevent_destroy` guards the rest), so the Lead frees the slots by
 hand in Healthchecks, **before** the apply:
 
-1. `pgdt-warehouse-backup-wsl`, `pgdt-airflow-db-backup-wsl` and the paused
+1. `pgdt-warehouse-backup-wsl` and the paused
    `pgdt-frozen-exposure` may already be deleted; delete any that remain. Then the
    first apply ("Applying the checks") with the UUIDs of the 16 checks that exist,
    leaving out the three `-prd` checks that do not fit yet, so it creates only
@@ -1412,7 +1411,7 @@ installed unit as `<unit>.before_<stamp>`, writes the declared text and reloads 
 `render --system-units` prints the same units as system units of the service account `pgdt`, for `sudo bash` ("The service account pgdt", below); `compare` reads the user form only.
 A new timer is then enabled by hand (`systemctl --user enable --now <timer>`) and its check created by
 `tofu apply` in `infra/terraform/healthchecks` ("The outside dead-man switch"). The four backups were cut over to their timers on 2026-12-01 (lane G): the publication,
-Airflow database and Keycloak backups' Windows tasks are unregistered, and the database stack's own backup task is declared and kept disabled.
+Airflow database and Keycloak backups' Windows tasks are unregistered, and the database stack's own backup task is retired (#744).
 A task that runs a file installed outside every checkout names it under `installed_files` with its copy in this repository, the source
 of truth (`PGDT_SealBackups`'s two guardrail scripts, "The sealed copy"); `compare` then prints one line per file (`file <repository
 path> of <task>`: `same`, `differs` with the first line that differs, or `declared only` when it is not installed), and exits 2 when
@@ -2873,7 +2872,7 @@ The account has no state folder, so its ping URLs reach it by one hand step, the
 `healthchecks_<key>.url` in the Lead's state folder ("The outside dead-man switch", "Applying the checks"). The checks are 20, the
 free plan's 20; a create refused at the limit fails that check's apply. Nothing there deletes a check (`prevent_destroy`), so before
 the first apply the Lead deletes, by hand in Healthchecks, the retired `pgdt-warehouse-backup-wsl` and
-`pgdt-airflow-db-backup-wsl` and the paused `pgdt-frozen-exposure` ("The outside dead-man switch", The free plan's limit).
+the paused `pgdt-frozen-exposure` ("The outside dead-man switch", The free plan's limit).
 The Lead then copies each of the five `-svc` files into `pgdt-svc`'s folder `~/.config/pgdt/healthchecks`, as `<key>.url`, mode 0600, and
 sets the host setting `PGDT_HEALTHCHECKS_DIR` to that folder in the account's host env file:
 
@@ -3167,7 +3166,7 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
   | warehouse, 02:00 | ESI, `pgdt-warehouse-backup` of `pgdt-svc` | the warehouse of record: the off-site feed and logical copy, not the backup of record (pgBackRest, below) |
   | warehouse, WAL archiving and PITR | ESI, the four `pgdt-warehouse-pitr-*` timers of `pgdt-svc`, written disabled | the warehouse of record: the backup of record once the Lead has applied "Point-in-time recovery of the warehouse (pgBackRest)" |
   | warehouse, 02:00 | WSL, `pgdt-warehouse-backup-wsl`, sealed by `PGDT_SealBackups` at 02:30 | the frozen Windows copy, with `exp_estimation` |
-  | Airflow metadata database, 03:15 | ESI, `pgdt-airflow-db-backup` of `pgdt-svc`; WSL `pgdt-airflow-db-backup-wsl` is disabled | Airflow's metadata of record |
+  | Airflow metadata database, 03:15 | ESI, `pgdt-airflow-db-backup` of `pgdt-svc`, the one backup | Airflow's metadata of record |
   | off-site copy, 04:00 | ESI, `pgdt-offsite-backup` of `pgdt-svc` | the kinds `warehouse` and `airflow` |
   | off-site copy, 04:00 | WSL, `pgdt-offsite-backup-wsl` | the kinds `pub` and `keycloak` |
   | publication database, 02:50 | WSL, `pgdt-pub-backup-wsl` | `pgdt_pub` |
@@ -3185,7 +3184,7 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
 - **Healthchecks.** The ESI backup units ping `warehouse-backup-svc`, `airflow-db-backup-svc` and `offsite-backup-svc`, the
   pgBackRest check unit `warehouse-pitr-check-svc` (which carries the outcome of the full, diff and incr backups) and the drill
   `restore-drill-svc`, from URL files the Lead copies into the account ("The record upgrade, as `pgdt-svc`").
-  `airflow-db-backup-wsl` and `warehouse-backup-wsl` are retired from `local.checks` (the free plan's limit; "The outside dead-man
+  `warehouse-backup-wsl` is retired from `local.checks` (the free plan's limit; "The outside dead-man
   switch") and deleted by hand. `pub-backup-wsl`, `keycloak-backup-wsl` and `offsite-backup-wsl` are outside `local.checks` but still
   pinged by their live WSL timers; when #468 makes `pgdt-prd` the serving site, or at #744, whichever comes first, their slots go
   to `pgdt-prd`'s `pub-backup-prd`, `keycloak-backup-prd` and `offsite-backup-prd` (#809).
@@ -3199,22 +3198,20 @@ off-site copy's 3-hour limit):
    lists `pub` and `keycloak` alone ("Off-site copy (OneDrive)", On the WSL host). This comes before step 5, so no kind ever has two
    writers.
 3. ESI, the project lead as `pgdt-svc`: the off-site copy's one-time setup on ESI, steps 2 to 4 ("Off-site copy (OneDrive)").
-4. WSL host: disable the Airflow metadata database's WSL timer alone, in the form it runs, `sudo systemctl disable --now
-   pgdt-airflow-db-backup-wsl.timer` (the user form: `systemctl --user disable --now ...`), then `systemctl list-timers 'pgdt-*'
-   --all`: the warehouse, publication, Keycloak, off-site and liveness timers are active.
+4. WSL host: `systemctl list-timers 'pgdt-*' --all`: the warehouse, publication, Keycloak, off-site and liveness timers are active
+   (the Airflow metadata database has no WSL timer, #744).
 5. ESI, as `pgdt-svc`: `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc --check`, then without `--check`; it
    enables the three backup timers. `systemctl --user list-timers 'pgdt-*'` lists five: the two housekeeping timers and the three
    backups.
 6. ESI, as `pgdt-svc`: one run of each now, in order, `systemctl --user start pgdt-warehouse-backup.service`, then
    `pgdt-airflow-db-backup.service`, then `pgdt-offsite-backup.service`; each log in `~/pgdt/logs` ends `ok:`.
-7. Healthchecks: delete `airflow-db-backup-wsl` (retired from `local.checks`).
-8. ESI Airflow: trigger `pgdt_dbt` once by hand; its guard lets the record through (no `refusing to run` line). Then unpause the
+7. ESI Airflow: trigger `pgdt_dbt` once by hand; its guard lets the record through (no `refusing to run` line). Then unpause the
    DAGs that write the warehouse, on ESI only. The WSL Airflow's writing DAGs stay paused: their dbt runs refuse 5432 and
    `dbt_runner` cannot log in to the frozen copy.
 
-**Undo**, while nothing has written the record since T0: steps 5 and 4 reversed (`systemctl --user disable --now` the three ESI
-timers, then enable the WSL Airflow database timer), `PGDT_OFFSITE_KINDS` emptied on WSL, `airflow-db-backup-wsl` back in `local.checks` and created by `tofu apply`, and this
-pull request reverted, pins included. After writes on the record, the undo is a one-way door ("Warehouse of record on ESI",
+**Undo**, while nothing has written the record since T0: step 5 reversed (`systemctl --user disable --now` the three ESI
+timers), `PGDT_OFFSITE_KINDS` emptied on WSL, and this pull request reverted, pins included. The WSL Airflow database timer is
+retired (#744): an undo leaves Airflow's metadata database without a nightly backup until that timer is restored from git. After writes on the record, the undo is a one-way door ("Warehouse of record on ESI",
 Clearing the slot).
 
 ## Observability on ESI (decision 0058)
@@ -3289,7 +3286,7 @@ declares (`wsl_timers`), rendered in their system form; the user form stays unti
 system form has run one green night.
 
 **The backups stay on `D:`.** `~pgdt/backups/<name>` holds no file of the WSL disk image: each is a mount of the Windows folder
-`D:\backup\<name>` that the WSL timers write today (`lab_database_wsl`, for the warehouse twin and the Airflow database backup;
+`D:\backup\<name>` that the WSL timers write today (`lab_database_wsl`, for the warehouse twin;
 `pgdt_pub_wsl`; `keycloak_wsl`). The seal job (SYSTEM, which cannot read the disk image), `check_backup_fresh.py`, the retention
 policy and the disk check therefore read the same folders as before, and the disk image on `C:` does not grow by a night's archives. A drvfs mount must have the root of a volume as its
 source, so the install mounts the drive for `pgdt` in a folder only root enters (`/var/lib/pgdt-drvfs/d`, drvfs with
@@ -3317,7 +3314,7 @@ A mount made by hand is checked the same way, never with `ls` or `mount` from a 
 
 **1. The account, by the project lead, once** (`orchestration/wsl/install_dev_prereqs_root.sh --service-account`; the Lead first
 writes the account's host env file, paths only: `PGDT_DAG_STATE_DIR`, `DT_BACKUP_DIR=/var/lib/pgdt/backups/lab_database_wsl` (the
-warehouse twin and the Airflow database backup), `DT_PUB_BACKUP_DIR=/var/lib/pgdt/backups/pgdt_pub_wsl`,
+warehouse twin), `DT_PUB_BACKUP_DIR=/var/lib/pgdt/backups/pgdt_pub_wsl`,
 `DT_KEYCLOAK_BACKUP_DIR=/var/lib/pgdt/backups/keycloak_wsl`, `DT_BACKUP_WINDOWS_DIR=D:\backup` (the Windows folder that holds those
 three), and the secrets files under
 `/var/lib/pgdt/.config/pgdt/secrets`: `PGDT_BACKUP_ENV_FILE`, `PGDT_AIRFLOW_DB_PASSWORD_FILE`, `PGDT_DBT_PASSWORD_FILE`,
@@ -3353,7 +3350,7 @@ The placeholders come from `~pgdt/.config/pgdt/host.env`, never from the persona
 replaced unit moved back, each new one disabled and removed, a reload). It enables, starts and stops nothing. Each backup service
 of the system form carries `RequiresMountsFor=` its backup folder; the user form has no such line.
 
-**3. The cut-over,** between DAG runs and away from the timers' times (01:45, 02:20, 02:50, 03:15), in the order it was run on
+**3. The cut-over,** between DAG runs and away from the timers' times (01:45, 02:20, 02:50), in the order it was run on
 2026-12-01, less its Airflow and MLflow lines (decision 0070). First bring the personal clone to `main`
 (`bash ~/pgdt/repo/orchestration/wsl/sync_clone.sh`). Then:
 
@@ -3363,12 +3360,12 @@ systemctl list-units --type=mount | grep pgdt                                   
 for d in lab_database_wsl pgdt_pub_wsl keycloak_wsl; do                                                           # ... and pgdt writes each, as its units will
   sudo systemd-run --wait --pipe --quiet --collect -p User=pgdt -p Group=pgdt -p UMask=0027 --     sh -c 'touch "$1/.pgdt_write_probe" && rm "$1/.pgdt_write_probe"' probe /var/lib/pgdt/backups/$d && echo "$d writable"
 done
-systemctl --user disable --now pgdt-pub-backup-wsl.timer pgdt-airflow-db-backup-wsl.timer pgdt-keycloak-backup-wsl.timer \
+systemctl --user disable --now pgdt-pub-backup-wsl.timer pgdt-keycloak-backup-wsl.timer \
   pgdt-warehouse-backup-wsl.timer pgdt-liveness-ping-wsl.timer                                                    # the user timers
-sudo systemctl enable --now pgdt-pub-backup-wsl.timer pgdt-airflow-db-backup-wsl.timer \
+sudo systemctl enable --now pgdt-pub-backup-wsl.timer \
   pgdt-keycloak-backup-wsl.timer pgdt-warehouse-backup-wsl.timer pgdt-liveness-ping-wsl.timer
-systemctl list-timers 'pgdt-*' --all; systemctl --user list-timers 'pgdt-*' --all                                    # system: five; user: none enabled
-for u in pgdt-keycloak-backup-wsl pgdt-warehouse-backup-wsl pgdt-pub-backup-wsl pgdt-airflow-db-backup-wsl; do         # each backup once, now
+systemctl list-timers 'pgdt-*' --all; systemctl --user list-timers 'pgdt-*' --all                                    # system: four; user: none enabled
+for u in pgdt-keycloak-backup-wsl pgdt-warehouse-backup-wsl pgdt-pub-backup-wsl; do                                    # each backup once, now
   sudo systemctl start "$u.service" && echo "$u ok" || journalctl -u "$u.service" -n 30 --no-pager
 done
 ```

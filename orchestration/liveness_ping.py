@@ -27,9 +27,9 @@ first, and the two `watchdog-*` checks by `governance/watchdog.py`, which runs i
 `ping` itself: start, then success or fail by its exit code, and so do `db/archive_keycloak.py --healthcheck <name>` and
 `db/archive_warehouse.py offsite --healthcheck <name>`. The live WSL timers of the publication backup, the Keycloak backup and the off-site
 copy keep pinging their checks while they back up the serving site (WSL_UNTIL_EXIT, until #468 or #744): those checks stay on the account by hand, outside
-infra/terraform/healthchecks local.checks, so a failed backup still alarms. The disabled or frozen WSL timers still pass `--healthcheck` with a check
-of RETIRED (warehouse-backup-wsl, airflow-db-backup-wsl): neither is in NAMES, so `ping` answers `failed` without a call, the job logs that
-line and its exit code is its own.
+infra/terraform/healthchecks local.checks, so a failed backup still alarms. The frozen copy's WSL warehouse backup still passes `--healthcheck` with a
+check of RETIRED (warehouse-backup-wsl): it is not in NAMES, so `ping` answers `failed` without a call, the job logs that line and its exit
+code is its own.
 
 The host check `t0` also judges the disks (`disk_report`): the filesystem under each folder the runtime writes on the host that sends it, each
 filesystem once (by its device), named by its mount point. The folders are this checkout, the state folder ($PGDT_STATE_DIR) and each host
@@ -62,9 +62,9 @@ NAMES = ("t0", "verify", "pub-backup-prd", "seal-backups",
 # their names move to RETIRED (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", The free plan's limit, step 2).
 WSL_UNTIL_EXIT = ("pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl")
 NAMES += WSL_UNTIL_EXIT
-# Checks retired from infra/terraform/healthchecks local.checks whose keys a disabled or frozen WSL unit still passes: never in NAMES, so
+# Checks retired from infra/terraform/healthchecks local.checks whose keys a frozen WSL unit still passes: never in NAMES, so
 # `ping` answers `failed` without a call and the job keeps its own exit code.
-RETIRED = ("warehouse-backup-wsl", "airflow-db-backup-wsl")
+RETIRED = ("warehouse-backup-wsl",)
 SIGNALS = ("start", "fail")
 ACCOUNT_SETTING = "PGDT_HEALTHCHECKS_DIR"     # the host setting naming the URL folder of an account with no state folder
 BODY_MAX = 200

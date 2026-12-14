@@ -547,10 +547,10 @@ host_jobs:
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
   # publication backups and its off-site copy ping their own -prd checks, which take the -wsl checks' slots when #468 makes pgdt-prd the
   # serving site or at #744, whichever comes first. Until then the WSL Keycloak, publication and off-site timers ping their -wsl checks,
-  # kept outside CHECKS; the WSL warehouse and Airflow database backups' checks are retired (the free plan's check limit).
+  # kept outside CHECKS; the WSL warehouse backup's check is retired (the free plan's check limit).
   backups:
-    line: "seal 02:30; backups, WSL timers 01:45, 02:00, 02:50, 03:15"
-    tasks: [PGDT_SealBackups, Keycloak backup WSL timer, warehouse backup WSL timer, pub backup WSL timer, Airflow database backup WSL timer,
+    line: "seal 02:30; backups, WSL timers 01:45, 02:00, 02:50"
+    tasks: [PGDT_SealBackups, Keycloak backup WSL timer, warehouse backup WSL timer, pub backup WSL timer,
             off-site copy WSL timer, pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
             pgdt-warehouse-pitr-check (ESI)]
     checks: [keycloak-backup-prd, seal-backups, pub-backup-prd, offsite-backup-prd,
@@ -1217,8 +1217,6 @@ names:
     - {name: tests/unit/test_start_lab_stack.py, kind: file, target: tests/unit/test_start_db_stack.py, stage: 2}
     - {name: PGDT_LAB_DATABASE_DIR, kind: host setting, target: PGDT_DB_STACK_DIR, stage: 2,
        note: "stage 2: the template and host_tasks.yaml name the new one; dt/paths.py reads the old name when the new one is unset, until the cut-over"}
-    - {name: "the database stack's backup task", kind: scheduled task, target: retire, stage: 2, host_setting: PGDT_LEGACY_TASK_PREFIX, ratchet: false,
-       note: "disabled on 2026-12-01; pgdt-warehouse-backup-wsl replaced it; conf/deploy/host_tasks.yaml declares it as ${PGDT_LEGACY_TASK_PREFIX}Backup"}
     - {name: "the database stack's start task", kind: scheduled task, target: retire, stage: 2, host_setting: PGDT_LEGACY_TASK_PREFIX, ratchet: false,
        decide: project lead, note: "conf/deploy/host_tasks.yaml lists it as not PGDT's, ${PGDT_LEGACY_TASK_PREFIX}AutoStart"}
     - {name: lab-db, kind: Windows account, target: retire, stage: 3, decide: "project lead (deleting an account is a one-way door)",

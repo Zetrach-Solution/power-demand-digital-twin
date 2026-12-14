@@ -38,7 +38,7 @@
 #               secret stays in its own file under .config/pgdt/secrets.
 #   backups     the backups stay in the Windows folders they are in today, so that the seal job (SYSTEM, which cannot read the WSL
 #               disk image) and every Windows reader find them unchanged, and none of them grows the disk image on C:. The host env
-#               file names them: DT_BACKUP_DIR (the warehouse twin and the Airflow database backup), DT_PUB_BACKUP_DIR and
+#               file names them: DT_BACKUP_DIR (the warehouse twin), DT_PUB_BACKUP_DIR and
 #               DT_KEYCLOAK_BACKUP_DIR are each ~pgdt/backups/<name>, and <name> is a subfolder of DT_BACKUP_WINDOWS_DIR, the
 #               Windows folder that holds them. Each becomes a mount of that subfolder for pgdt, in /etc/fstab (the old file kept
 #               as fstab.before_<UTC stamp>) and mounted now, with no restart of the distribution, by systemd: after the fstab

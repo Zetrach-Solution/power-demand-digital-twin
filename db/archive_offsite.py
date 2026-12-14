@@ -11,7 +11,7 @@ copy extends the canonical backup mechanism (docs/architecture/model.yaml, conce
 The ruling (the project lead, 2026-12-01, gap S4; decision 0054; RUNBOOK "Off-site copy (OneDrive)"): the backups' off-site copy goes to the
 project lead's OneDrive (about 1 TB), **encrypted archives only**: no plain file, no extract, no other service. So:
 
-  - only the newest `*.7z` of each WSL backup is copied (check_backup_fresh.TWINS: the warehouse and the Airflow database in DT_BACKUP_DIR,
+  - only the newest `*.7z` of each backup is copied (check_backup_fresh.TWINS: the warehouse and the Airflow database in DT_BACKUP_DIR,
     the publication database in DT_PUB_BACKUP_DIR, the members' site Keycloak in DT_KEYCLOAK_BACKUP_DIR, its stack lan or, on the production
     account of ESI, prd: check_backup_fresh.KEYCLOAK_STACKS), chosen by its kind's name
     pattern; a .dump, a .sql, a log or a partial archive is never chosen. PGDT_OFFSITE_KINDS, a comma list of kinds (KIND_FOLDERS'
