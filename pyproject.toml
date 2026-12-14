@@ -220,7 +220,9 @@ warn_unused_ignores = true
 # The paths mypy holds at zero errors (python -m mypy; the unit job of gates.yml runs it on every pull request, through pre-commit). A package
 # directory covers every module under it (mypy walks it), so a module added there is checked with no new entry, at the default level below.
 # Every import must resolve: no ignore_missing_imports, so a first-party module that moved or a package missing from the lock is an error
-# (import-not-found), and `from m import name` with no such name is one (attr-defined). This replaced governance/check_imports.py (#876).
+# (import-not-found), and `from m import name` with no such name is one (attr-defined). With tests/unit/test_dynamic_imports.py (the string
+# literals of import_module and __import__, which mypy does not read) this replaced governance/check_imports.py (#876). Neither runs an import:
+# an import that resolves but fails when it runs (a missing system library, an error at import time) is caught only by a test that imports it.
 files = ["dt", "pipelines"]
 # dt/ingest/fetch_flow_sources.py puts governance/ on sys.path and imports check_flow_sources from it.
 mypy_path = "governance"
