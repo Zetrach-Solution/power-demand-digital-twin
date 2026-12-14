@@ -2249,7 +2249,7 @@ def test_the_runners_hook_archives_a_stale_git_lock_and_keeps_a_fresh_one_or_one
     locks = {}
     for name, repo, mtime in (("stale", work, old), ("fresh", work, None), ("held", clone, old)):
         lock = repo / ".git" / ("config.lock" if name == "stale" else "index.lock")
-        lock.parent.mkdir(exist_ok=True)
+        lock.parent.mkdir(parents=True, exist_ok=True)
         lock.touch()
         if mtime:
             os.utime(lock, (mtime, mtime))
