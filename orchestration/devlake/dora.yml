@@ -57,3 +57,12 @@ alerts:
   reviewer_consecutive_failures: 3
   required_workflows_on_main: [gates, full unit suite]
   red_on_main_hours: 4
+
+sle:
+  # Service level expectation of an agent item (issue #582): each open issue with this label, aged against the p50 and p85 of the lead times of
+  # the labelled issues resolved within the window. Parameters only: the panel (dashboards/agent_aging_wip.json) and the alert
+  # `pgdt-agent-item-past-sle` (grafana_alerts.yml) compute the percentiles at each evaluation; they are never stored.
+  label: agent:work            # it stays on an issue after its merge, so a resolved item keeps counting in the history
+  window_days: 90
+  percentiles: [50, 85]
+  min_sample: 10               # fewer resolved items in the window: no SLE, so every item is `within` and nothing fires

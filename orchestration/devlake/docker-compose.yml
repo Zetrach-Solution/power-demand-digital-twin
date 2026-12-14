@@ -14,6 +14,10 @@
 # Image tags are pinned to a release. Before the first start, the platform account resolves each tag to its digest and replaces `:tag` with
 # `@sha256:...` (the lineage project does the same; docs in orchestration/devlake/dora.yml, "Before the first start").
 #
+# Grafana mounts two files read-only: the alert rules (grafana_alerts.yml) into its alerting provisioning, and the aging-WIP dashboard of issue
+# #582 (dashboards/agent_aging_wip.json) under /etc/grafana/dashboards/pgdt, which the image's own dashboard provider reads with
+# foldersFromFilesStructure, so it appears in the folder `pgdt` beside DevLake's dashboards.
+#
 # Retention: see dora.yml (`collect_window_days`) for what DevLake collects, and the MySQL binlog setting below for what the database keeps.
 name: pgdt_devlake
 
@@ -79,6 +83,7 @@ services:
     volumes:
       - devlake_grafana:/var/lib/grafana
       - ./grafana_alerts.yml:/etc/grafana/provisioning/alerting/pgdt_alerts.yml:ro
+      - ./dashboards/agent_aging_wip.json:/etc/grafana/dashboards/pgdt/agent_aging_wip.json:ro
     ports:
       - "127.0.0.1:13001:3000"
 

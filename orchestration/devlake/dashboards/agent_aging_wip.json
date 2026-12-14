@@ -1,0 +1,63 @@
+{
+  "uid": "pgdt-agent-aging-wip",
+  "title": "Agent items: aging WIP against the SLE",
+  "description": "Issue #582. Each open agent:work issue (not a pull request), its age against the p50 and p85 of the lead times of the agent items resolved in the last 90 days (orchestration/devlake/dora.yml, sle:). Below 10 resolved items the percentiles are empty and every item is within. The alert pgdt-agent-item-past-sle (grafana_alerts.yml) fires on the same p85.",
+  "tags": ["pgdt", "flow"],
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {"from": "now-90d", "to": "now"},
+  "refresh": "1h",
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Open agent items by age",
+      "gridPos": {"h": 16, "w": 24, "x": 0, "y": 0},
+      "datasource": {"type": "mysql", "uid": "mysql"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "mysql", "uid": "mysql"},
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH hist AS (\nSELECT i.lead_time_minutes AS lt, PERCENT_RANK() OVER (ORDER BY i.lead_time_minutes) AS pr\nFROM issues i JOIN issue_labels l ON l.issue_id = i.id\nWHERE l.label_name = 'agent:work' AND i.status = 'DONE' AND i.url NOT LIKE '%/pull/%'\nAND i.lead_time_minutes IS NOT NULL AND i.resolution_date >= NOW() - INTERVAL 90 DAY),\nsle AS (\nSELECT COUNT(*) AS n, MIN(CASE WHEN pr >= 0.50 THEN lt END) AS p50, MIN(CASE WHEN pr >= 0.85 THEN lt END) AS p85\nFROM hist),\nwip AS (\nSELECT i.url, i.title, TIMESTAMPDIFF(MINUTE, i.created_date, NOW()) AS age\nFROM issues i JOIN issue_labels l ON l.issue_id = i.id\nWHERE l.label_name = 'agent:work' AND i.status = 'TODO' AND i.url NOT LIKE '%/pull/%')\nSELECT wip.url AS issue, wip.title AS title, ROUND(wip.age / 60.0, 1) AS age_hours,\nCASE WHEN sle.n >= 10 THEN ROUND(sle.p50 / 60.0, 1) END AS p50_hours,\nCASE WHEN sle.n >= 10 THEN ROUND(sle.p85 / 60.0, 1) END AS p85_hours,\nCASE WHEN sle.n >= 10 AND wip.age > sle.p85 THEN 'past p85' WHEN sle.n >= 10 AND wip.age > sle.p50 THEN 'past p50' ELSE 'within' END AS state\nFROM wip CROSS JOIN sle\nORDER BY wip.age DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "issue"},
+            "properties": [{"id": "links", "value": [{"title": "Open the issue", "url": "${__value.raw}", "targetBlank": true}]}]
+          },
+          {
+            "matcher": {"id": "byRegexp", "options": "^(age|p50|p85)_hours$"},
+            "properties": [{"id": "unit", "value": "h"}, {"id": "decimals", "value": 1}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "state"},
+            "properties": [
+              {"id": "custom.cellOptions", "value": {"type": "color-background", "mode": "basic"}},
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "past p85": {"index": 0, "color": "red", "text": "past p85"},
+                      "past p50": {"index": 1, "color": "orange", "text": "past p50"},
+                      "within": {"index": 2, "color": "green", "text": "within"}
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm", "footer": {"show": false}}
+    }
+  ]
+}
