@@ -171,10 +171,7 @@ known_issues:
     why_wrong: >
       A throwaway table living in a permanent source schema — how a scratch table
       becomes something a downstream query quietly depends on.
-    status: fixed 2026-08-01, moved to staging
+    status: fixed 2026-08-01, moved to staging; gone 2026-12-14
     note: >
-      A real TEMP table is not an option here. Each query runs through a fresh psql
-      process, so a temporary table does not survive to the next call. The permanent
-      table was a constraint, not an oversight. The dead `CREATE TEMP TABLE _t1`
-      line sitting next to it — which had never done anything for the same reason —
-      was removed at the same time.
+      The rebuild now sends all its writes to psql as one script in one transaction,
+      so the T1 set is an array literal in that script and no scratch table exists.

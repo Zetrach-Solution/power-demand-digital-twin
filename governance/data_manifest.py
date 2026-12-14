@@ -154,7 +154,7 @@ def check(files, manifest=MANIFEST):
 
 def restore_private():
     """The private data root back in this checkout, from the private store or this repository's history; exit 1 unless it is whole."""
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "governance"))     # its own folder, named: `python -I` puts no script folder on sys.path
     import data_files
     store = data_files.store_setting()
     counts, problems = data_files.restore(store=store)

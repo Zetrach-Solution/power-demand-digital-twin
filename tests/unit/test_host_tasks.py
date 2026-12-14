@@ -2114,15 +2114,24 @@ def test_the_plan_runs_the_env_installer_then_imports_the_roles_scripts_in_the_c
     said = ht.prepare_clone(checkout, "svc", run=run)
     py = str(ht.venv_python(checkout))
     assert calls[0] == (["bash", "orchestration/wsl/install_linux_env.sh", "--env"], checkout)
-    assert calls[1][0][:5] == [py, "-I", "-B", "-c", ht.SMOKE] and calls[1][0][5:] == ["db/archive_warehouse.py"] and calls[1][1] == checkout
-    assert said == ["smoke import: dt and 1 scripts"] * 2
+    assert calls[1] == ([py, "-I", "governance/data_manifest.py", "--restore-private"], checkout)    # the private data root (incident 2026-12-14)
+    assert calls[2][0][:5] == [py, "-I", "-B", "-c", ht.SMOKE] and calls[2][0][5:] == ["db/archive_warehouse.py"] and calls[2][1] == checkout
+    assert said == ["smoke import: dt and 1 scripts"] * 3
     with pytest.raises(ht.MoveFailed, match=r"rebuild the environments failed \(exit 3\)"):
         ht.prepare_clone(checkout, "svc", run=lambda argv, cwd=None: (3, "uv failed"))
     seen = []
 
+    def restore_fails(argv, cwd=None):
+        seen.append(argv)
+        return (1, "[private] FAIL") if "--restore-private" in argv else (0, "built")
+    with pytest.raises(ht.MoveFailed, match=r"restore the private data root failed \(exit 1\)"):
+        ht.prepare_clone(checkout, "svc", run=restore_fails)
+    assert not any(ht.SMOKE in a for a in seen)                                       # nothing after a failed restore
+    seen = []
+
     def import_fails(argv, cwd=None):
         seen.append(argv[0])
-        return (1, "ModuleNotFoundError") if len(seen) == 2 else (0, "built")
+        return (1, "ModuleNotFoundError") if len(seen) == 3 else (0, "built")
     with pytest.raises(ht.MoveFailed, match=r"import the scripts failed \(exit 1\)"):
         ht.prepare_clone(checkout, "svc", run=import_fails)
 

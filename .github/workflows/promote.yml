@@ -212,7 +212,9 @@ jobs:
           echo "::error::no window within 6 hours"; exit 1
       - name: fetch the tag
         run: git fetch --prune --tags origin
-      - name: move the clone to the tag
+      - name: move the clone to the tag, with its environments and the private data root
+        # The move restores the private data root from PGDT_PRIVATE_STORE (data_manifest.py --restore-private) and fails, with the previous
+        # commit put back, unless the restore passes: nothing below (Flyway, the restart) runs on a clone that misses a runtime input.
         run: .venv/bin/python -I governance/host_tasks.py checkout --target clone --role svc --to "$TAG"
       - name: install the account's environment and units, from the moved clone
         run: bash orchestration/host/install_user_env.sh --role svc
