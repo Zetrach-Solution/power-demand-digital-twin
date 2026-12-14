@@ -4,8 +4,18 @@
 # (capped at DIFF_LINES lines; above the cap the first part is reviewed and the comment says so), gives it to one pass of the model, and posts:
 #   - one pull request comment, the review;
 #   - one review of the reviewer App at the head: an approval (a thumbs-up) when the findings' `blocking` list is empty
-#     (governance/review_decision.py), otherwise changes requested; a revision is started by an `@claude` comment on the
-#     pull request (claude.yml).
+#     (governance/review_decision.py), otherwise changes requested.
+#
+# The revision loop (decision 0078 (amends 0066); RUNBOOK.md, "Revise one"), the job `revise`: when the review asks for changes, or when a run of gates.yml
+# fails on a pull request (`workflow_run`, main's copy), and the pull request is an agent's (author pgdt-agents[bot], branch claude/... of
+# this repository), the reviewer App posts a comment that begins `@claude`, with the review's body or the failed jobs' names and the last 80
+# lines of their logs; claude.yml takes it as a revision run of the agent pipeline (claude_admit.yml admits the reviewer App on an agent
+# pull request only). One request per head, at most three rounds per pull request, counted as the reviewer App's comments that begin
+# `@claude`; at the cap the label `needs-human` and no more (governance/review_decision.py, `revision`). An App's comment starts workflows;
+# the job's own token's would not, which is why the App posts it.
+# Product: anthropics/claude-code-action, triggered by GitHub review and check events; the retry budget is three rounds with per-head deduplication.
+# Searched and rejected (decision 0078): GitHub's coding agent (Copilot) review loop — another vendor's agent; a scheduled poller (decision 0070 section 2).
+#
 # The model has no tools, no checkout of the head and no credential: the diff is in its prompt, and the token that writes (the reviewer App's) is made
 # after the model step. Nothing here builds an environment or runs the pull request's code; the one install is Claude Code itself, at the version
 # .devcontainer/Dockerfile pins (CLAUDE_CODE_VERSION), on a GitHub-hosted runner. The ruleset of main still requires the
@@ -25,6 +35,9 @@ name: reviewer
 on:
   pull_request_target:  # zizmor: ignore[dangerous-triggers] checks out main only, no credential persisted; the diff is read through the API as data
     types: [opened, synchronize]
+  workflow_run:
+    workflows: [gates]   # the `name:` of gates.yml
+    types: [completed]
 
 permissions:
   contents: read
@@ -43,7 +56,8 @@ jobs:
     name: "review: the model reads the diff"
     # A fork's pull request starts no review: the job holds the reviewer App's key, so its head must be a branch of this repository.
     if: >-
-      (github.event.pull_request.user.login == 'pgdt-agents[bot]' && github.event.pull_request.draft == false &&
+      (github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login == 'pgdt-agents[bot]' && github.event.pull_request.draft == false &&
       github.event.pull_request.base.ref == github.event.repository.default_branch) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -56,6 +70,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      action: ${{ steps.decision.outputs.action }}
     steps:
       - name: check out main, never the pull request's head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -246,3 +263,94 @@ jobs:
         run: |
           echo "::error::the review's findings could not be read at ${HEAD_SHA}: nothing posted; the next push reviews again"
           exit 1
+
+  # The revision loop (the header): the reviewer App asks the agent for a revision, on a review that asks for changes or a red run of gates.yml.
+  revise:
+    name: "revise: ask the agent for a revision (at most three rounds)"
+    needs: review
+    # `!cancelled()`: under `workflow_run` the job `review` is skipped, and a skipped need would skip this job too. The step `read` reads the pull
+    # request again and decides (governance/review_decision.py, `revision`): an agent's pull request only, one request per head, three rounds.
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'pull_request_target' && needs.review.outputs.action == 'revise') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' && startsWith(github.event.workflow_run.head_branch, 'claude/'))) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      # One decision at a time per agent branch, so that a review and a red check of the same head never both ask.
+      group: reviewer-revise-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read          # the failed jobs of the gates run, and their logs
+    steps:
+      - name: check out main, never the pull request's head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      # What to revise, as data: the reviewer App's request for changes at this head (its body), or each failed job's name and the last 80 lines
+      # of its log, before the runner's own clean-up and without the timestamps. Then the pull request and its comments, and the decision.
+      - name: the pull request, its comments and what to revise, read from GitHub; the decision
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN: ${{ github.event.workflow_run.id }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/revise"; mkdir -p "$t"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request_target" ]; then
+            reason=review; pr="$PR_NUMBER"; head="$PR_HEAD"
+            gh api --paginate "repos/${REPO}/pulls/${pr}/reviews?per_page=100" --jq '.[]' | jq -rs --arg sha "$head" \
+              '[.[] | select(.user.login == "pgdt-reviewer[bot]" and .commit_id == $sha and .state == "CHANGES_REQUESTED")] | last | .body // ""' > "$t/what.md"
+          else
+            reason=check; head="$RUN_HEAD"
+            pr="$(gh api "repos/${REPO}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${RUN_BRANCH}" --jq '.[0].number // empty')"
+            if [ -z "$pr" ]; then echo "no open pull request of ${RUN_BRANCH}: nothing to revise"; echo "action=skip" >> "$GITHUB_OUTPUT"; exit 0; fi
+            gh api --paginate "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)"' > "$t/failed.tsv"
+            while IFS=$'\t' read -r id name; do
+              log="$(gh api "repos/${REPO}/actions/jobs/${id}/logs" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' | sed '/Post job cleanup\./,$d' | tail -n 80)" \
+                || log="(the job's log could not be read)"
+              # shellcheck disable=SC2016  # the backticks are a Markdown code fence, printed as they are
+              printf '### %s\n\n```text\n%s\n```\n\n' "$name" "$log"
+            done < "$t/failed.tsv" > "$t/what.md"
+          fi
+          gh api "repos/${REPO}/pulls/${pr}" > "$t/pr.json"
+          gh api --paginate "repos/${REPO}/issues/${pr}/comments?per_page=100" --jq '.[]' | jq -s . > "$t/comments.json"
+          { echo "pr=${pr}"; echo "head=${head}"
+            python3 -I -S -c 'import sys; sys.path.insert(0, "governance"); import review_decision; sys.exit(review_decision.revision_main())' \
+              --pr "$t/pr.json" --comments "$t/comments.json" --head "$head" --reason "$reason" --instruction "$t/what.md" --out "$t/comment.md"
+          } >> "$GITHUB_OUTPUT"
+
+      # The reviewer App's token, made only now and only for pull-request writes: a comment of the job's own token would start no workflow.
+      - name: a token for the reviewer App (the key is an input, never written to disk)
+        id: app
+        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: ${{ vars.PGDT_REVIEWER_APP_ID || '4954199' }}
+          private-key: ${{ secrets.PGDT_REVIEWER_KEY_PEM }}
+          permission-pull-requests: write
+
+      - name: the request, which begins `@claude` (claude.yml starts the revision); at the cap the label needs-human and a note
+        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ steps.read.outputs.pr }}
+          AT: ${{ steps.read.outputs.head }}
+          ACTION: ${{ steps.read.outputs.action }}
+        run: |
+          set -euo pipefail
+          now="$(gh api "repos/${REPO}/pulls/${PR}" --jq .head.sha)"
+          if [ "$now" != "$AT" ]; then echo "the head is now ${now}, not ${AT}: a later run decides; nothing posted"; exit 0; fi
+          if [ "$ACTION" = "cap" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human" > /dev/null; fi
+          gh api "repos/${REPO}/issues/${PR}/comments" -F "body=@${RUNNER_TEMP}/revise/comment.md" > /dev/null
+          echo "${ACTION} for #${PR} at ${AT}"

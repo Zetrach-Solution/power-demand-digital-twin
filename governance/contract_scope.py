@@ -191,7 +191,7 @@ def import_closure(names, root, bases=None, cache=None):
     return files
 
 
-# Test impact analysis (E18, slice 2): the test files a pull request's change can affect, by the import graph. The merge queue and full_suite.yml run everything.
+# Test impact analysis (E18, slice 2): the test files a pull request's change can affect, by the import graph. full_suite.yml runs everything after the merge.
 _TEST_PATTERNS = ("test_*.py", "*_test.py")       # pytest's default python_files, as tests/ci_shard.py has them
 
 

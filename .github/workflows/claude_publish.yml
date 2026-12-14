@@ -2,8 +2,8 @@
 # claude.yml or claude_db.yml completes, so GitHub runs main's copy of it by construction. GitHub's security research pattern for an unprivileged
 # job followed by a privileged one, and the "safe outputs" pattern of GitHub Agentic Workflows: the model's job holds no write credential and
 # hands over its commits as a git bundle in the artifact agent-<run id>; this job, on a fresh GitHub-hosted runner, downloads it from the
-# triggering run, reads it as data (a bundle is fetched, never checked out or run), rebases it onto main when main moved during the run (on a
-# conflict it keeps the commits and says so in the pull request, issue #749), refuses it on any rule below, and only then mints the agents
+# triggering run, reads it as data (a bundle is fetched, never checked out or run), pushes the commits as the model made them (no rebase when
+# main moved during the run: the required check is not strict, so the pull request merges as it is), refuses them on any rule below, and only then mints the agents
 # App's token, pushes, opens the pull request and turns auto-merge on. What it acts on, the issue's `number` (an integer) and `revision` (true
 # or false), comes only from the artifact admit-<run id>, which the job `admit` (claude_admit.yml) uploads from the event before the model runs
 # (checked to be one artifact created before the model's job started, and downloaded by its id), each validated as data; the model's result.json gives the pull request's title and body only, and a number in it that differs from admit's
@@ -168,26 +168,19 @@ jobs:
           }
           fork="$(git merge-base "$base" "$head")" || fail "the commits share no history with ${base}"
           commits_refused "${fork}..${head}"
-          # Main (or the pull request's head) may have moved during the run: the commits go onto it as it is now, as the bot and with no hook
-          # (governance/publish_rebase.py, run from main's checkout). On a conflict they stay as they were, and only a new pull request takes them.
-          r="$(python3 -I -S -c 'import sys; sys.path.insert(0, "governance"); import publish_rebase; sys.exit(publish_rebase.main())' --base "$base" --head "$head")" \
-            || fail "the commits could not be put onto ${base}"
-          state="$(jq -r '.state' <<< "$r")"; head="$(jq -r '.head' <<< "$r")"; from="$(jq -r '.base' <<< "$r")"; onto="$(jq -r '.onto' <<< "$r")"
-          for c in "$head" "$from" "$onto"; do [[ "$c" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || fail "publish_rebase.py gave '${c}', not a commit"; done
-          case "$state" in
-            current|rebased) ;;
-            conflict) if [ "$REVISION" = "true" ]; then fail "the commits conflict with ${base}, and a revision's branch takes a fast-forward only"; fi ;;
-            *) fail "publish_rebase.py gave the state '${state}'" ;;
-          esac
-          # Every check from here on compares the commits that are pushed with the base they are pushed onto.
-          commits_refused "${from}..${head}"
-          diff="$(git diff "${from}...${head}")"
+          # No rebase when the base moved during the run. A new pull request's commits are pushed as the model made them: the required check is
+          # not strict (infra/terraform/github/main.tf), so the pull request merges as it is and its checks run on the merge commit; a conflict
+          # with main shows on the pull request. A revision's commits go onto its branch as a fast-forward only.
+          if [ "$REVISION" = "true" ] && [ "$fork" != "$(git rev-parse "$base")" ]; then
+            fail "${branch} moved during the run: the revision is no fast-forward of it; ask again with a comment that begins @claude"
+          fi
+          diff="$(git diff "${fork}...${head}")"
           [ "${#diff}" -le 5000000 ] || fail "the diff is larger than 5 MB"
           if grep -qF -- "PRIVATE KEY-----" <<< "$diff"; then fail "the diff holds a private key block"; fi
           # The subscription token's value, as a pattern file (never on a command line, never printed); push protection is the second line.
           if grep -qF -f <(printf '%s\n' "$TOKEN") <<< "$diff"; then fail "the diff holds the value of CLAUDE_CODE_OAUTH_TOKEN"; fi
           unset TOKEN
-          { echo "branch=${branch}"; echo "head=${head}"; echo "state=${state}"; echo "onto=${onto}"; echo "fork=${fork}"; } >> "$GITHUB_OUTPUT"
+          { echo "branch=${branch}"; echo "head=${head}"; } >> "$GITHUB_OUTPUT"
       - name: a token for the agents App, only now (the key is an input, never written to disk)
         id: app
         if: steps.artifact.outputs.found == 'true' && steps.result.outputs.no_commit == 'false'
@@ -206,9 +199,6 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
           BRANCH: ${{ steps.check.outputs.branch }}
           HEAD_SHA: ${{ steps.check.outputs.head }}
-          STATE: ${{ steps.check.outputs.state }}   # current, rebased or conflict (governance/publish_rebase.py)
-          ONTO: ${{ steps.check.outputs.onto }}
-          FORK: ${{ steps.check.outputs.fork }}
           A: ${{ runner.temp }}/agent
         run: |
           set -euo pipefail
@@ -219,18 +209,13 @@ jobs:
             title="$(jq -r '.title // empty' "$A/result.json" 2>/dev/null | head -c 200)"; [ -n "$title" ] || title="$(git log -1 --format=%s "$HEAD_SHA")"
             {
               jq -r '.body // empty' "$A/result.json" 2>/dev/null | head -c 20000
-              # shellcheck disable=SC2016 # the backticks are Markdown code spans in the pull request's body
-              case "$STATE" in
-                rebased) printf '\n\nRebased onto `%s` (main moved during the run).\n' "$ONTO" ;;
-                conflict) printf '\n\nThis branch conflicts with main at `%s`: its commits stay on `%s`, where the run started. It needs `@claude` in a comment, or a person, to rebase it; the merge queue keeps it out until then.\n' "$ONTO" "$FORK" ;;
-              esac
               printf '\n\nCloses #%s\n' "$N"
             } > "$RUNNER_TEMP/body.md"
             pr="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md")"
           fi
-          # A pull request that conflicts with main may refuse auto-merge; it is open, and its body says what it needs.
+          # A pull request that conflicts with main may refuse auto-merge; it is open, and GitHub shows the conflict on it.
           if ! gh pr merge --repo "$GITHUB_REPOSITORY" --auto --merge "$pr"; then
-            [ "$STATE" = "conflict" ] || exit 1
+            [ "$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable)" = "CONFLICTING" ] || exit 1
             echo "::warning::auto-merge is not on for ${pr}: it conflicts with main"
           fi
       # No commit (issue #756): a fixed comment with the run's link on the issue (no text of the model's reaches it), `agent:work` removed, and
