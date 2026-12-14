@@ -61,6 +61,18 @@ def test_the_baselines_are_the_ledgers_last_applied_versions():
     assert len(list((REPO / "db" / "pub").glob("migrate_pub_011_*.sql"))) == 1
 
 
+def test_c26_flyway_is_never_handed_the_incident_migrations_013_and_014():
+    # Contract C26, the seal on the incident migrations (2026-08-05). 013 is the incident of 2026-07-28 itself and 014 its reversal. Replaying 013
+    # would move the 40 leaf partitions of the live SSOT into the archive schema, documented as safe to drop, and every contract would keep passing
+    # (SET SCHEMA does not detach a partition). Flyway is the only route that applies a migration (decision 0064) and is handed only the files
+    # above the baseline, so the seal is that both stay at or below it. The files themselves stay: they are the evidence of the incident.
+    for version in ("013", "014"):
+        assert list((REPO / "db").glob(f"migrate_{version}_*.sql")), f"migrate_{version} is gone from db/"
+    assert migrate.baseline_of(FLYWAY / "warehouse.toml") >= 14
+    handed = {_version("warehouse", p) for p in migrate.files_above_baseline("warehouse")}
+    assert not handed & {13, 14}, f"Flyway would apply {sorted(handed & {13, 14})}"
+
+
 @pytest.mark.parametrize("target", ["warehouse", "pub"])
 def test_no_two_files_above_a_baseline_share_a_version(target):
     versions = [_version(target, p) for p in migrate.files_above_baseline(target)]
