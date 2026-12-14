@@ -1080,16 +1080,22 @@ What was checked before choosing loopback (all read-only, or on a throwaway cont
 
 ## The lineage view (Marquez)
 
-```powershell
-powershell -File orchestration\lineage\start.ps1          # start it and wait until the API answers
-powershell -File orchestration\lineage\start.ps1 -Stop    # stop it; the recorded lineage stays
+```bash
+state="${PGDT_STATE_DIR:-$(dirname "$PWD")/PGDT_state}/control_plane/lineage"
+install -d -m 700 "$state"
+[ -f "$state/.env" ] || (umask 077; printf 'MARQUEZ_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$state/.env")
+docker compose -f orchestration/lineage/docker-compose.yml --env-file "$state/.env" up -d --wait
+curl -fsS --retry 60 --retry-delay 3 --retry-connrefused http://127.0.0.1:15001/healthcheck
+# stop (the recorded lineage stays): the same docker compose line with `stop`
 ```
+
+Run it from the repository root.
 
 The graph is at `http://127.0.0.1:13000` and the API at `http://127.0.0.1:15000`, on this host only: Marquez has no login, so
 every published port is bound to 127.0.0.1 (`tests/unit/test_lineage_compose.py`). It is the Docker compose project
 `pgdt_lineage`, with a database and volume of its own, apart from `pgdt-db`, `pgdt_pub` and the gateway. Airflow in Ubuntu
-reaches it at the same `127.0.0.1:15000`. The database password is made once by `start.ps1` and kept outside the repository, in
-`PGDT_state\control_plane\lineage\.env`. Owner: Control Plane. Removing the recorded lineage is
+reaches it at the same `127.0.0.1:15000`. The database password is made once by the block above and kept outside the repository, in
+`PGDT_state/control_plane/lineage/.env` (the state folder is `$PGDT_STATE_DIR`, or `PGDT_state` beside the checkout). Owner: Control Plane. Removing the recorded lineage is
 `docker compose -p pgdt_lineage down -v`, by hand and on purpose.
 
 ## Patching the platform's components (2026-11-06)

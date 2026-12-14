@@ -1,15 +1,14 @@
 # The lineage view: Marquez (the OpenLineage backend) and its graph, on this host only.
 #
-#   powershell -File orchestration\lineage\start.ps1            # start, wait until healthy
-#   powershell -File orchestration\lineage\start.ps1 -Stop      # stop (keeps the volume)
+#   Start, wait until healthy and stop (keeping the volume): RUNBOOK.md, "The lineage view (Marquez)".
 #
 # Compose project `pgdt_lineage`; nothing here shares a network, volume or container with pgdt-db, pgdt_pub,
 # the gateway or the demo. Marquez has no login, so every published port is bound to 127.0.0.1 (tests/unit/test_lineage_compose.py
 # checks that). The Marquez database has no published port at all.
 #
 # Images are pinned by digest: what runs is what the project lead approved on 2026-11-06 (marquez and marquez-web 0.51.1;
-# postgres 16 is the image already on this host). The database password is not in this file: start.ps1 writes it, once, to
-# PGDT_state\control_plane\lineage\.env, outside the repository, and passes that file with --env-file.
+# postgres 16 is the image already on this host). The database password is not in this file: the RUNBOOK block writes it, once,
+# to PGDT_state/control_plane/lineage/.env, outside the repository, and passes that file with --env-file.
 name: pgdt_lineage
 
 services:
@@ -18,7 +17,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: marquez
-      POSTGRES_PASSWORD: ${MARQUEZ_DB_PASSWORD:?run start.ps1, which writes the password file}
+      POSTGRES_PASSWORD: ${MARQUEZ_DB_PASSWORD:?make the password file first (RUNBOOK, The lineage view)}
       POSTGRES_DB: marquez
     volumes:
       - marquez_db:/var/lib/postgresql/data
@@ -39,7 +38,7 @@ services:
       MARQUEZ_PORT: "5000"
       MARQUEZ_ADMIN_PORT: "5001"
       POSTGRES_HOST: db
-      MARQUEZ_DB_PASSWORD: ${MARQUEZ_DB_PASSWORD:?run start.ps1, which writes the password file}
+      MARQUEZ_DB_PASSWORD: ${MARQUEZ_DB_PASSWORD:?make the password file first (RUNBOOK, The lineage view)}
     volumes:
       - ./marquez.yml:/etc/marquez/marquez.yml:ro
     ports:

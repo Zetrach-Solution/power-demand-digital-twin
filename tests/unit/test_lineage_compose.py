@@ -48,26 +48,6 @@ def test_no_password_is_written_in_the_repository():
     assert cfg["db"]["password"] == "${MARQUEZ_DB_PASSWORD}" and cfg["search"]["enabled"] is False
 
 
-def _assignment(text, variable):
-    """The right-hand side of the first `$variable = ...` line in a PowerShell script."""
-    m = re.search(r"^\$" + variable + r"\s*=\s*(.*)$", text, re.M)
-    assert m, f"${variable} is not assigned in start.ps1"
-    return m.group(1)
-
-
-def test_the_start_script_keeps_the_password_outside_the_repository_and_uses_no_absolute_path():
-    text = (LINEAGE / "start.ps1").read_text(encoding="utf-8")
-    # The password file lives under the state folder, which is beside the checkout or named by PGDT_STATE_DIR: never under $repo or $here.
-    state, directory, env_file = _assignment(text, "state"), _assignment(text, "dir"), _assignment(text, "envFile")
-    assert "$env:PGDT_STATE_DIR" in state and "Split-Path -Parent $repo" in state and "PGDT_state" in state
-    assert "$state" in directory and "control_plane" in directory and "lineage" in directory
-    assert "$dir" in env_file and ".env" in env_file
-    for line in (directory, env_file):
-        assert not re.search(r"\$(here|repo|PSScriptRoot|PSCommandPath)\b", line), f"the password file's path is built from the repository: {line}"
-    assert "$repo" + chr(92) + ".env" not in text and "$here" + chr(92) + ".env" not in text
-    assert not re.search(r"[A-Za-z]:\\?Users", text) and "C:" + "/Users" not in text
-
-
 def test_a_password_file_could_never_be_committed():
     gitignore = (LINEAGE.parents[1] / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert ".env" in [ln.strip() for ln in gitignore]
