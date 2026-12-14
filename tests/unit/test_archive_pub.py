@@ -95,7 +95,8 @@ def faked(tmp_path, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(b, "find_seven_zip", lambda: "7z")
     monkeypatch.setattr(b, "preflight", lambda container, seven, key_file, folder: folder.mkdir(parents=True, exist_ok=True) or "7z")   # makes the folder, as the real one does
     monkeypatch.setattr(b, "dump_to", lambda container, target: target.write_bytes(b"plain dump"))
-    monkeypatch.setattr(b.apply_pub, "psql", lambda container, sql: "001|abc\n")
+    # the ledger (apply_pub.applied): a row up to the baseline with its sha256, then Flyway's, whose sha256 the view shows as null
+    monkeypatch.setattr(b.apply_pub, "psql", lambda container, sql, **kw: "t\n" if "to_regclass" in sql else "pub_011|abc\npub_012|\n")
     state = {"fail": None, "handed": None, "sevens": []}
 
     def run(cmd, timeout, what, stdout=None, stdin=None, secret=False, feed=None):
@@ -109,6 +110,7 @@ def faked(tmp_path, tmp_path_factory, monkeypatch):
             state["sevens"].append((list(cmd), kw))
             if cmd[1] == "a":
                 state["handed"] = pathlib.Path(kw["cwd"])
+                state["manifest"] = json.loads((state["handed"] / "manifest.json").read_text(encoding="utf-8"))
                 pathlib.Path(cmd[5]).write_bytes(b"z" * 100)
             if cmd[1] == "t" and state["fail"]:
                 return subprocess.CompletedProcess(cmd, 2, b"", b"Wrong password")
@@ -131,6 +133,12 @@ def test_a_good_run_writes_the_archive_into_the_folder_and_no_plain_file_anywher
     if os.name != "nt":
         assert faked["folder"] not in handed.parents and faked["temp"] in handed.parents, "under POSIX the plain files never touch the folder"
     assert not plain_under(faked["folder"], faked["temp"]) and not list(faked["temp"].iterdir())
+
+
+def test_the_manifest_lists_every_migration_the_ledger_records_flyways_without_a_sha256(faked):
+    # #876: `version || '|' || sha256` was null for Flyway's rows, so a manifest taken after the handover lacked pub_012 on
+    assert b.main(faked["args"]) == 0
+    assert faked["state"]["manifest"]["migrations"] == ["pub_011|abc", "pub_012|"]
 
 
 def test_the_key_reaches_7zip_on_its_standard_input_and_never_on_a_command_line(faked):

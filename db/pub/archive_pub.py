@@ -7,7 +7,7 @@
 What the archive holds (opened with the key, `7z e`): `pgdt_pub_<stamp>.dump` (pg_dump -Fc of the schemas pub, pub_internal, metadata and tenancy: the set
 db/pub/restore_check.py uses; the image's PostGIS schemas are not content), `roles.sql` (CREATE ROLE for each role named in db/pub/grants.yml, no passwords: a role lives
 outside a database dump and the passwords are set out of band) and `manifest.json` (the stamp, the source container and image, the dump's size and sha256, the schemas, the
-roles and the migrations applied with their hashes). How to restore it is in RUNBOOK.md ("The publication database backup").
+roles and the migrations applied, `version|sha256`, apply_pub.applied: Flyway's above its baseline as `version|`). How to restore it: RUNBOOK.md ("The publication database backup").
 
 The method is the lab_database one (lab_database/backup/backup.ps1): 7-Zip AES with encrypted file names (`-mhe=on`), the password BACKUP_ENCRYPT_PASSWORD read from the .env of
 the lab_database checkout (the file the host setting PGDT_BACKUP_ENV_FILE names; the value is never printed or written anywhere), the archive proved with `7z t` before anything plain is
@@ -199,7 +199,7 @@ def main(argv=None):
             try:
                 dump = staging / f"{name}.dump"
                 dump_to(container, dump)
-                migrations = [x for x in apply_pub.psql(container, "SELECT version || '|' || sha256 FROM metadata.schema_migrations ORDER BY version").splitlines() if x]
+                migrations = [f"{v}|{h}" for v, h in sorted(apply_pub.applied(container).items())]
                 image = run(["docker", "inspect", "--format", "{{.Config.Image}}", container], 60, "docker inspect").decode().strip()
                 (staging / "roles.sql").write_text(roles_sql(), encoding="utf-8")
                 manifest = {"stamp": stamp, "container": container, "image": image, "database": apply_pub.DATABASE, "schemas": list(SCHEMAS), "dump": dump.name,

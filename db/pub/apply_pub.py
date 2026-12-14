@@ -1,8 +1,9 @@
-"""The pgdt_pub library: the container, the administrative role, psql and the seal check the loaders under db/pub/ share, and the ledger reader of the restore drill.
+"""The pgdt_pub library: the container, the administrative role, psql and the seal check the loaders under db/pub/ share, and the one reader of the migration ledger.
 
 Flyway applies, lists and validates the publication database's migrations (db/pub/migrate_pub_*.sql) as pgdt_migrator: db/flyway/migrate.py --target pub
-migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Flyway checksums only the files above its baseline (pub_011). The sha256
-recorded for pub_001 to pub_011 is compared with the files by db/pub/restore_drill.py, through applied() and recorded_form() below.
+migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Flyway checksums only the files above its baseline (pub_011). applied()
+reads what a database records for the backup's manifest (archive_pub.py), the restore drill, the restore check and the snapshot (make_snapshot.py); the
+drill compares the sha256 recorded for pub_001 to pub_011 with the files through recorded_form().
 
 It never touches the development database: it refuses the warehouse container by either of its names (dt/db/retired_names.py). The container is
 DT_PUB_CONTAINER (default pgdt_pub); the administrative role is DT_PUB_ADMIN_USER (default: the container's own superuser).
@@ -101,10 +102,11 @@ def psql(name, sql=None, data=None, single_transaction=False, read_only=None, pa
     return r.stdout.decode("utf-8")
 
 
-def applied(name):
-    """{version: sha256} of the ledger's rows that carry a sha256: pub_001 to pub_011. Flyway's rows (sha256 null in the view, migrate_pub_012) are not among them."""
-    if psql(name, "SELECT to_regclass('metadata.schema_migrations') IS NOT NULL").strip() != "t":
+def applied(name, read_only=None):
+    """{version: sha256} of every migration the ledger records: pub_001 to pub_011 with their sha256, and on a database handed over to Flyway its successful
+    versions above the baseline with "" (migrate_pub_012's view shows them with sha256 null: their checksum is Flyway's, which `flyway validate` checks)."""
+    if psql(name, "SELECT to_regclass('metadata.schema_migrations') IS NOT NULL", read_only=read_only).strip() != "t":
         return {}
-    rows = psql(name, "SELECT version || '|' || sha256 FROM metadata.schema_migrations").splitlines()
+    rows = psql(name, "SELECT version || '|' || coalesce(sha256, '') FROM metadata.schema_migrations", read_only=read_only).splitlines()
     return dict(r.split("|") for r in rows if r)
 

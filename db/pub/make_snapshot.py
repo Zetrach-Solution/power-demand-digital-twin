@@ -171,7 +171,7 @@ def source_facts(name):
         "server_version": read(name, "SHOW server_version").strip(),
         "image": subprocess.run(["docker", "inspect", name, "--format", "{{.Config.Image}} {{.Image}}"], capture_output=True, timeout=60).stdout.decode().strip(),
         "extensions": [x for x in read(name, "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1").splitlines() if x],
-        "applied_migrations": [x for x in read(name, "SELECT version || ' ' || sha256 FROM metadata.schema_migrations ORDER BY 1").splitlines() if x],
+        "applied_migrations": [f"{v} {h}".strip() for v, h in sorted(apply_pub.applied(name, read_only=True).items())],     # Flyway's versions without a sha256
     }
 
 
