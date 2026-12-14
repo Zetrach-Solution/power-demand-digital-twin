@@ -24,8 +24,8 @@ This is the one place, besides the registry, where the retired names are written
 rule instead: a retired name only between the naming-aliases begin and end lines, and there only in the map's own strings. The same
 test holds each pair to the registry: every key is the target the registry gives the value, and every setting of HOST_NAMED is the
 one the registry names. It imports the standard library only
-(and dt/paths.py by its file, which uses the standard library only), so dt/db stays a leaf of dt and dt/paths.py can load it by
-its file.
+(and dt/paths.py by its file, which uses the standard library only), so dt/db stays a leaf of dt (import-linter's db-leaf contract)
+and dt/paths.py can load it by its file.
 """
 
 import importlib.util

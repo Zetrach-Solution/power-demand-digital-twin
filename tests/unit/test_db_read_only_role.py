@@ -18,9 +18,6 @@ from dt.db import client  # noqa: E402
 
 RO_DSN = "host=localhost port=5432 dbname=lab_database user=pgdt_ci_ro"
 SUPER_DSN = "host=localhost port=5432 dbname=lab_database user=" + "postgres"   # the superuser's, which the route must never reach
-# The one import of dt that dt/db/client.py may hold: its own leaf, the alias map, which imports the standard library only (asserted below).
-LEAF_IMPORT = "from dt.db import retired_names"
-DT_IMPORT = re.compile(r"^\s*(from dt\b|import dt\b)(?!\.db import retired_names\s*$)", re.M)
 
 
 @pytest.fixture
@@ -54,10 +51,8 @@ def _dsn_file(tmp_path, text):
     return f
 
 
-def test_the_variable_and_the_role_are_the_migrations_and_dt_db_imports_nothing_more_of_dt():
+def test_the_variable_and_the_role_are_the_migrations():
     assert client.READ_ONLY_DSN_SETTING == "PGDT_CI_RO_DSN_FILE"
-    src = (REPO / "dt" / "db" / "client.py").read_text(encoding="utf-8")
-    assert not DT_IMPORT.findall(src) and LEAF_IMPORT in src                  # dt/db imports nothing of dt but the leaf
     leaf = (REPO / "dt" / "db" / "retired_names.py").read_text(encoding="utf-8")
     assert re.findall(r"^[ \t]*(?:import|from)[ \t].*$", leaf, re.M) == ["import importlib.util", "import pathlib"]   # the leaf: the standard library only
     sql = (REPO / "db" / "migrate_072_ci_ro_role.sql").read_text(encoding="utf-8")

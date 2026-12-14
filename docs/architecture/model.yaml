@@ -1117,7 +1117,7 @@ concerns:
       replaces: none
       row: "none yet"
     canonical: [{path: .pre-commit-config.yaml, extends: governance/db_layer.py}, {path: tests/unit/test_import_contracts.py, decision: "0059"}]
-    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers; the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule (the pre-commit pygrep hook no-host-path) and the import rule (the pre-commit mypy hook: every import of dt/ and pipelines/ resolves, pyproject.toml [tool.mypy]; the string literals of import_module and __import__: tests/unit/test_dynamic_imports.py)"
+    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers and its db-leaf contract (dt.db imports nothing else of dt); the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule (the pre-commit pygrep hook no-host-path) and the import rule (the pre-commit mypy hook: every import of dt/ and pipelines/ resolves, pyproject.toml [tool.mypy]; the string literals of import_module and __import__: tests/unit/test_dynamic_imports.py)"
     check: manual
     allow: []
     elsewhere: []
