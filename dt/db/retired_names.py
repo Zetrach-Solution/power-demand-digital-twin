@@ -19,9 +19,11 @@ every host will say after the cut-over. RUNBOOK.md ("Host settings") says which 
 Removed on the cut-over day (to-do row B6): when the objects carry their new names, LIVE, SETTINGS and HOST_NAMED become empty, the
 retired names leave the guards with them, and this module goes once nothing imports it. Nothing else maps an old name to a new one.
 
-The retired-names hook of .pre-commit-config.yaml does not read this file (the one place, besides the registry, where the
-retired names are written on purpose), and tests/unit/test_precommit_hooks.py holds each pair to the registry: every key is the target
-the registry gives the value, and every setting of HOST_NAMED is the one the registry names. It imports the standard library only
+This is the one place, besides the registry, where the retired names are written on purpose. The retired-names hook of
+.pre-commit-config.yaml cannot scope a file to a block, so it excludes this file, and tests/unit/test_precommit_hooks.py enforces the
+rule instead: a retired name only between the naming-aliases begin and end lines, and there only in the map's own strings. The same
+test holds each pair to the registry: every key is the target the registry gives the value, and every setting of HOST_NAMED is the
+one the registry names. It imports the standard library only
 (and dt/paths.py by its file, which uses the standard library only), so dt/db stays a leaf of dt and dt/paths.py can load it by
 its file.
 """

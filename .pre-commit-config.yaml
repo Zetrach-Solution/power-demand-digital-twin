@@ -288,6 +288,9 @@ repos:
       # carry none, in its text or in its path. tests/unit/test_precommit_hooks.py holds this pattern and the registry to each other. The
       # fixed part of the exclude lists is the records never rewritten for a name (the registry's `unchanged.paths`), any archive folder,
       # and this file, which spells the names in the pattern. A person's name is not here: tests/unit/test_forbidden_text.py refuses it.
+      # dt/db/retired_names.py is on the list only because the hook cannot scope a file to a block: tests/unit/test_precommit_hooks.py
+      # enforces the old rule there, a retired name only between `# naming-aliases-begin` and `# naming-aliases-end` and only in the
+      # map's own strings.
       - id: retired-names
         name: no name the naming registry retires (docs/architecture/model.yaml)
         entry: (?i)lab_database|lab_data|lab-db|lab_?stack|\blab\b

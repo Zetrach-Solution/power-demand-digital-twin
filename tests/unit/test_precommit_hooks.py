@@ -293,6 +293,50 @@ def test_the_alias_map_is_the_registry_s_targets_and_nothing_else():
         assert by_target[new]["host_setting"] == setting and by_target[new].get("ratchet") is False, new
 
 
+# The alias map is on the retired-names hook's exclude list because pygrep cannot scope a file to a block; this holds it to the old ratchet's
+# rule (governance/lint_ratchet.py's alias_block_line_numbers and check_alias_map, #878): only the lines from `# naming-aliases-begin` to the
+# first `# naming-aliases-end` after it may carry a retired name, and there only inside the map's own double-quoted strings. A begin with no
+# end exempts nothing.
+ALIASES = "dt/db/retired_names.py"
+ALIAS_BEGIN, ALIAS_END = "# naming-aliases-begin", "# naming-aliases-end"
+
+
+def alias_findings(text):
+    """([1-based lines outside the block with a retired name], [1-based lines in the block with one outside the map's strings])."""
+    rx, lines = re.compile(RETIRED["entry"]), text.splitlines()
+    stripped = [ln.strip() for ln in lines]
+    start = next((i for i, ln in enumerate(stripped) if ln == ALIAS_BEGIN), None)
+    end = None if start is None else next((i for i in range(start + 1, len(lines)) if stripped[i] == ALIAS_END), None)
+    block = set() if end is None else set(range(start, end + 1))
+    outside = [i + 1 for i, ln in enumerate(lines) if i not in block and rx.search(ln)]
+    strays = [i + 1 for i in sorted(block) if rx.search(re.sub(r'"[^"]*"', "", lines[i]))]
+    return outside, strays
+
+
+def test_the_alias_map_carries_retired_names_only_in_its_block_s_strings():
+    assert ALIASES in listed(RETIRED, 14), f"{ALIASES} left the retired-names exclude list: delete this test's rule with it"
+    text = (ROOT / ALIASES).read_text(encoding="utf-8")
+    assert re.search(RETIRED["entry"], text), f"{ALIASES} carries no retired name: delete its line from the exclude list"
+    outside, strays = alias_findings(text)
+    assert not outside, f"{ALIASES}: a retired name outside the {ALIAS_BEGIN!r} block on lines {outside}"
+    assert not strays, f"{ALIASES}: a retired name in the block outside the map's own strings on lines {strays}"
+
+
+MAP = f'# {ALIAS_BEGIN[2:]}\nLIVE = {{\n    "pgdt_db": "{RETIRED_WORD}_database",  # the warehouse database\n}}\n# {ALIAS_END[2:]}\n'
+
+
+@pytest.mark.parametrize("text, want", [
+    ('"""The map."""\n' + MAP + "x = live('pgdt_db')\n", ([], [])),
+    (f'"""The {RETIRED_WORD} database\'s map."""\n' + MAP, ([1], [])),                                    # a retired name above the block
+    (MAP + f"DEFAULT = '{RETIRED_WORD}_data'\n", ([6], [])),                                               # below it, even in a string
+    (MAP.replace("# the warehouse database", f"# the {RETIRED_WORD}_data schema"), ([], [3])),             # a comment inside the block
+    (MAP.replace(f'"{RETIRED_WORD}_database"', f"'{RETIRED_WORD}_database'"), ([], [3])),                 # only double-quoted strings
+    (MAP.replace(f"# {ALIAS_END[2:]}\n", ""), ([3], [])),                                                  # a begin with no end exempts nothing
+])
+def test_the_alias_rule_finds_a_planted_retired_name(text, want):
+    assert alias_findings(text) == want
+
+
 def test_live_docker_targets_are_not_throwaway_names():
     """The separator rule: a live container or volume never matches the throwaway grammar, read from the two places that enforce it."""
     features = (ROOT / "dt" / "grid" / "features.py").read_text(encoding="utf-8")
