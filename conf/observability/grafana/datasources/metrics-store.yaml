@@ -1,0 +1,22 @@
+# Grafana's one data source (decision 0058 point 2): the metrics store on 127.0.0.1:19090, through its login. Provisioned at each start of
+# pgdt-grafana.service; prune removes a data source this file no longer names, and editable: false keeps the browser from changing it.
+# ${PGDT_PROMETHEUS_PASSWORD} is Grafana's own expansion, from the environment the unit's shell gives it: the account's password for the
+# store, read from client.password beside the host setting PGDT_PROMETHEUS_WEB_CONFIG's file and never written here.
+apiVersion: 1
+prune: true
+datasources:
+  - name: metrics store
+    uid: pgdt-metrics
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:19090
+    isDefault: true
+    editable: false
+    basicAuth: true
+    basicAuthUser: pgdt
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus
+      timeInterval: 60s                    # the store's scrape and the collector's export interval
+    secureJsonData:
+      basicAuthPassword: ${PGDT_PROMETHEUS_PASSWORD}
