@@ -9,8 +9,8 @@ set -eu
 out="${1:?usage: prepare_glyphs.sh <folder to fill>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-image="$(sed -n 's/^ARG NODE_IMAGE=\([^ ]*\).*/\1/p' "$here/Dockerfile.web")"
-[ -n "$image" ] || { echo "no NODE_IMAGE in Dockerfile.web" >&2; exit 1; }
+image="$(sed -n 's/^FROM \([^ ]*\) AS node$/\1/p' "$here/Dockerfile.web")"
+[ -n "$image" ] || { echo "no 'FROM ... AS node' in Dockerfile.web" >&2; exit 1; }
 mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

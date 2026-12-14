@@ -19,9 +19,10 @@ def test_every_published_port_is_bound_to_loopback_and_the_database_publishes_no
     assert {p.split(":")[1] for _, p in published} == {"15000", "15001", "13000"}
 
 
-def test_every_image_is_pinned_by_digest():
+def test_every_image_is_pinned_by_tag_and_digest():
+    # name:tag@sha256:<digest>: the digest decides what runs, the tag lets Dependabot read the pin and propose its raise (#799).
     for name, s in SERVICES.items():
-        assert re.search(r"@sha256:[0-9a-f]{64}$", s["image"].split("#")[0].strip()), f"{name}: {s['image']} is not pinned by digest"
+        assert re.fullmatch(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}", s["image"]), f"{name}: {s['image']} is not name:tag@sha256:<digest>"
 
 
 def test_the_project_is_separate_from_everything_else_on_the_host():

@@ -7,11 +7,11 @@
 # The runtime stage copies the result into a clean Python, runs as a non-root user and listens on 0.0.0.0:8000 inside the container network; nothing
 # is published here. Every setting comes from the environment (dt/api/main.py lists the names); a missing one stops the start naming the variable.
 #
-# The base image is pinned by digest: a tag can move, a digest cannot. Raising the pin is a change to this file, reviewed like any other.
+# The base image is pinned by tag and digest: a tag can move, a digest cannot, and the tag lets Dependabot propose a raise, reviewed like any other change.
 # Both stages are python:3.12-slim (Debian 13, Python 3.12.16); a raise stays on that tag line. The digest is Docker Hub's; it is read through
 # mirror.gcr.io, Google's public read-through mirror of Docker Hub, because anonymous pulls from Docker Hub are rate-limited (429 on 2026-11-26).
 # A digest names the same bytes on either registry.
-FROM mirror.gcr.io/library/python@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS builder
+FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS builder
 WORKDIR /src
 COPY requirements_lock.txt ./
 COPY conf/deploy/api_closure.py conf/deploy/api_closure.py
@@ -27,7 +27,7 @@ RUN python conf/deploy/api_closure.py --out /out \
 # at import time when it is not, so without this line a build with the library missing would succeed and the API would refuse every valid token.
 RUN PYTHONPATH=/out/site python -c "import jwt; from cryptography.hazmat.primitives.asymmetric import rsa; k = rsa.generate_private_key(public_exponent=65537, key_size=2048); t = jwt.encode({'sub': 'x'}, k, algorithm='RS256'); assert jwt.decode(t, k.public_key(), algorithms=['RS256'])['sub'] == 'x'"
 
-FROM mirror.gcr.io/library/python@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
+FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin pgdt
 COPY --from=builder /out/site /opt/site
 COPY --from=builder /out/app /app

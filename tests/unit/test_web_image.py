@@ -14,15 +14,21 @@ PREPARE = (REPO / "conf" / "gateway" / "prepare_glyphs.sh").read_text(encoding="
 IGNORE = (REPO / "conf" / "gateway" / "Dockerfile.web.dockerignore").read_text(encoding="utf-8").splitlines()
 
 
-def args():
-    return dict(re.findall(r"^ARG (\w+)=(\S+)", DOCKERFILE, flags=re.M))
+TAG_AND_DIGEST = re.compile(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}")      # name:tag@sha256:<digest>: the form Dependabot reads and raises (#799)
 
 
-def test_every_base_image_is_pinned_by_digest():
-    a = args()
-    assert set(a) == {"PYTHON_IMAGE", "NODE_IMAGE", "CADDY_IMAGE"}
-    for name, ref in a.items():
-        assert re.fullmatch(r"mirror\.gcr\.io/library/[a-z]+@sha256:[0-9a-f]{64}", ref), (name, ref)
+def froms():
+    """Each FROM line's image and its stage name ('' for the final stage)."""
+    return re.findall(r"^FROM (\S+)(?: AS (\w+))?$", DOCKERFILE, flags=re.M)
+
+
+def test_every_base_image_is_written_literally_with_tag_and_digest():
+    images = dict((stage, image) for image, stage in froms())
+    assert set(images) == {"node", "build", ""}
+    assert not re.search(r"^ARG \w*IMAGE=", DOCKERFILE, re.M) and "${" not in "".join(images.values())
+    for stage, ref in images.items():
+        assert re.fullmatch(r"mirror\.gcr\.io/library/[a-z]+:[\w.-]+@sha256:[0-9a-f]{64}", ref), (stage, ref)
+        assert TAG_AND_DIGEST.fullmatch(ref), (stage, ref)
 
 
 def test_the_build_names_no_origin_and_never_downloads_the_glyphs():
@@ -36,7 +42,7 @@ def test_the_build_names_no_origin_and_never_downloads_the_glyphs():
 
 def test_the_python_layer_is_installed_with_hashes_and_stays_in_the_builder():
     assert "--require-hashes -r requirements_lock.txt" in DOCKERFILE
-    final = DOCKERFILE.rsplit("FROM ${CADDY_IMAGE}", 1)[1]
+    final = DOCKERFILE.rsplit("\nFROM mirror.gcr.io/library/caddy:", 1)[1]
     assert "COPY --from=build /src/web/dist /srv/web" in final and "/opt/venv" not in final
 
 
@@ -46,7 +52,7 @@ def test_the_glyphs_come_in_as_a_named_build_context_kept_out_of_the_main_one():
 
 
 def test_the_glyph_preparation_uses_the_same_node_image_and_the_manifest():
-    assert "ARG NODE_IMAGE=" in PREPARE and "Dockerfile.web" in PREPARE
+    assert "AS node" in PREPARE and "Dockerfile.web" in PREPARE
     assert "fetch-glyphs.mjs" in PREPARE and "glyphs.manifest.json" in PREPARE
 
 
@@ -70,7 +76,8 @@ def run_prepare(tmp_path, uname, security):
     (repo / "web" / "scripts").mkdir(parents=True)
     (repo / "web" / "scripts" / "fetch-glyphs.mjs").write_text("// stand-in\n", encoding="utf-8")
     shutil.copy(REPO / "conf" / "gateway" / "prepare_glyphs.sh", repo / "conf" / "gateway" / "prepare_glyphs.sh")
-    (repo / "conf" / "gateway" / "Dockerfile.web").write_text(f"ARG NODE_IMAGE={args()['NODE_IMAGE']}\n", encoding="utf-8", newline="\n")
+    node = dict((stage, image) for image, stage in froms())["node"]
+    (repo / "conf" / "gateway" / "Dockerfile.web").write_text(f"# node\nFROM {node} AS node\n\nFROM python AS build\n", encoding="utf-8", newline="\n")
     stubs.mkdir()
     for name, body in STUBS.items():
         (stubs / name).write_text(body, encoding="utf-8", newline="\n")
@@ -79,7 +86,9 @@ def run_prepare(tmp_path, uname, security):
     done = subprocess.run([SH, (repo / "conf" / "gateway" / "prepare_glyphs.sh").as_posix(), out.as_posix()], capture_output=True, text=True, env=env)
     assert done.returncode == 0, done.stderr
     assert [p.name for p in out.iterdir()] == ["0-255.pbf"] and "glyph folder ready: 1 files" in done.stdout
-    return (stubs / "run.argv").read_text(encoding="utf-8").splitlines()
+    argv = (stubs / "run.argv").read_text(encoding="utf-8").splitlines()
+    assert argv[-3:] == [node, "node", "scripts/fetch-glyphs.mjs"]           # the node image is the one the Dockerfile's node stage names
+    return argv
 
 
 @pytest.mark.skipif(SH is None, reason="no POSIX sh")
