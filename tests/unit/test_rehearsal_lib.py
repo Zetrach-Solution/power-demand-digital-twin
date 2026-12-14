@@ -56,7 +56,8 @@ def sh(tmp_path):
 
     def run(body, existing="", labeled="", label_value="true", env_extra=None):
         log.write_text("", encoding="utf-8")          # each call is judged on its own docker calls
-        env = {**os.environ, "REH_DOCKER": fake.as_posix(), "FAKE_LOG": log.as_posix(),
+        host = {k: v for k, v in os.environ.items() if k != "PGDT_DB_CONTAINER_NAME"}     # the host's own name of the live database never reaches a test (pgdt-svc sets it)
+        env = {**host, "REH_DOCKER": fake.as_posix(), "FAKE_LOG": log.as_posix(),
                "FAKE_EXISTING": existing, "FAKE_LABELED": labeled, "FAKE_LABEL_VALUE": label_value,
                "DT_DB_CONTAINER": "pgdt-db", "PGDT_REHEARSAL_DIR": REH_DIR, **(env_extra or {})}
         p = subprocess.run([BASH, "-c", f". '{LIB}'; {body}"], capture_output=True, text=True, env=env)

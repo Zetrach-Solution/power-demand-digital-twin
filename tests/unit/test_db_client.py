@@ -634,7 +634,8 @@ def test_a_permission_error_names_the_opt_in(monkeypatch, recorded):
 
 def test_the_warehouse_container_takes_the_name_its_host_setting_gives_and_answers_to_both(recorded, monkeypatch, tmp_path):
     from dt.db import retired_names
-    monkeypatch.delenv("DT_DB_CONTAINER", raising=False)
+    for host_setting in ("DT_DB_CONTAINER", *retired_names.HOST_NAMED.values()):     # a host's own names (pgdt-svc sets PGDT_DB_CONTAINER_NAME) never reach the test
+        monkeypatch.delenv(host_setting, raising=False)
     assert client.container() == "pgdt-db" and retired_names.names_of("pgdt-db") == {"pgdt-db"}      # unset: its pgdt name
     host_env = tmp_path / "host.env"
     host_env.write_text("PGDT_DB_CONTAINER_NAME=wh_host_db   # the name on this host\n", encoding="utf-8")

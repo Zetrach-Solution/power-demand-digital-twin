@@ -13,6 +13,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -42,9 +43,30 @@ print(json.dumps(out))
 
 
 def _no_core():
-    """No core file if the crash comes back: this suppresses the dump only; the exit code is read as before."""
+    """No core file if the crash comes back: this suppresses the dump only; the exit code is read as before. The hard limit is never
+    raised, since a process may not raise it: where it is already 0 (pgdt-svc on ESI), core files are off and nothing is set."""
     import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))   # 1, not 0: with a piped core_pattern (WSL) a limit of 0 is ignored and a dump is still written; 1 suppresses it (checked)
+    _, hard = resource.getrlimit(resource.RLIMIT_CORE)
+    if hard == 0:
+        return
+    resource.setrlimit(resource.RLIMIT_CORE, (1, hard))   # 1, not 0: with a piped core_pattern (WSL) a limit of 0 is ignored and a dump is still written; 1 suppresses it (checked)
+
+
+@pytest.mark.parametrize("hard, expected", [(0, []), (-1, [(1, -1)]), (5, [(1, 5)])])
+def test_no_core_never_raises_the_hard_limit(monkeypatch, hard, expected):
+    """A stand-in for resource that refuses, as the kernel does, a hard limit above the current one (-1 is RLIM_INFINITY): with a hard
+    limit of 0 the earlier (1, 1) raised ValueError in the child, and subprocess reported it as an exception in preexec_fn."""
+    calls = []
+
+    def setrlimit(which, limits):
+        if hard != -1 and (limits[1] == -1 or limits[1] > hard):
+            raise ValueError("not allowed to raise maximum limit")
+        calls.append(limits)
+
+    fake = types.SimpleNamespace(RLIMIT_CORE=4, RLIM_INFINITY=-1, getrlimit=lambda which: (hard, hard), setrlimit=setrlimit)
+    monkeypatch.setitem(sys.modules, "resource", fake)
+    _no_core()
+    assert calls == expected
 
 
 def _run(code):
