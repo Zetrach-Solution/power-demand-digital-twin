@@ -2067,7 +2067,7 @@ removing a dependency starts no workflow, so dispatch the dispatcher by hand the
 (`python governance/as_app.py -- gh workflow run agent_dispatch.yml`). It applies admit's rule to the queue: the last account that added
 `agent:ready` must be `project_lead_login` or `bot_login` of `merge_gate.yaml`, or the issue is skipped with a warning in the run's log
 (admit then sees only the agents App, which added `agent:work`). The Lead session no longer decides when a job starts and no longer
-releases held issues (the project lead, 2026-12-14). When the task reads the development database, add `agent:db` before `agent:ready`.
+releases held issues (decision 0078, pull request #895). When the task reads the development database, add `agent:db` before `agent:ready`.
 
 **Start one at once.** Add the label `agent:work` instead, as the project lead or through the agents App; a label added by anyone else
 starts nothing. This skips the queue and the cap (the dispatcher only removes a leftover `agent:ready`). When the task reads the
