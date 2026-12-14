@@ -1,6 +1,8 @@
 # The agent work queue (RUNBOOK.md, "Agent jobs"): an event-driven, pull-based dispatcher with a WIP limit. An issue enters the queue with
 # the label `agent:ready`; this workflow starts it, by swapping `agent:ready` for `agent:work` (which starts claude.yml), when a slot is free
 # and every issue it is blocked by is closed. Decision 0078 (pull request #895) moves dispatch out of the Lead session.
+# Product: GitHub Actions events and job concurrency, GitHub issue dependencies, actions/github-script. Searched and rejected (decision 0078): Projects
+# built-in workflows (cannot count running jobs or read dependencies), a scheduled dispatcher (0070 section 2), an external queue product.
 #
 # Triggers, all events, no `schedule:` (decision 0070, point 2): `agent:ready` added (new work), any issue closed (its dependents may now be
 # free), a run of claude.yml or claude_db.yml completed (a slot freed), and `workflow_dispatch` (by hand, for instance after a dependency
