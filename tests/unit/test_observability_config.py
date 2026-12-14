@@ -2,7 +2,8 @@
 svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc. Read as files: no listener beyond the loopback
 or a Unix socket, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
-memory limit. `promtool check config` and `promtool check rules` run where promtool is on PATH, and are skipped elsewhere.
+memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
+config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, and are skipped elsewhere.
 """
 import configparser
 import json
@@ -56,7 +57,7 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
     assert [p.relative_to(OBS).as_posix() for p in FILES] == [
         "alertmanager.yml", "dashboards/esi-host.json", "dashboards/members-api.json", "github-issue-title.tmpl", "grafana.ini",
         "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-gateway.yaml",
-        "prometheus.yml", "rules.yaml", "web-config.template.yml"]
+        "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -246,34 +247,15 @@ def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_rec
         assert p["processors"][0] == "memory_limiter" and p["processors"][-1] == "batch" and p["exporters"] == ["otlphttp/prometheus"]
 
 
-def test_the_rule_groups_and_their_expressions():
-    groups = {g["name"]: g["rules"] for g in RULES["groups"]}
-    assert list(groups) == ["pgdt-platform-esi", "pgdt-slo-members", "pgdt-incidents"]
-    incidents = {r["alert"]: r for r in groups["pgdt-incidents"]}
-    assert set(incidents) == {"PgdtVerifyDown", "PgdtVerifyUnseen"}
-    for rule in incidents.values():
-        assert rule["labels"] == {"severity": "ticket", "team": "data-platform", "service": "pgdt-verify"}, rule["alert"]
-    assert incidents["PgdtVerifyDown"]["expr"] == 'hc_check_up{job="healthchecks", name="pgdt-verify"} == 0'
-    assert incidents["PgdtVerifyDown"]["keep_firing_for"] == "15m"                                  # auto-close must not reopen on a blip
-    assert incidents["PgdtVerifyUnseen"]["expr"] == 'absent(hc_check_up{job="healthchecks", name="pgdt-verify"})'
-    assert incidents["PgdtVerifyUnseen"]["for"] == "30m"
-    platform = {r["alert"]: r for r in groups["pgdt-platform-esi"]}
-    assert all(r["for"] == "10m" for r in platform.values()) and len(platform) == 3
-    exprs = " ".join(r["expr"] for r in platform.values())
-    assert ">= 0.90" in exprs and "< 0.10" in exprs and "up == 0" in exprs
-    slo = groups["pgdt-slo-members"]
-    raw = re.compile(r"\bhttp_server_request_duration_seconds_(?:count|bucket)\{")                   # the histogram itself, not a recorded series
-    for rule in slo:
-        if "record" in rule:                                                                       # each reads the histogram, never the two routes
-            uses = len(raw.findall(rule["expr"]))
-            assert uses >= 1 and rule["expr"].count('http_route!="/healthz"') == rule["expr"].count('http_route!~"/v1/export/.*"') == uses, rule
-        else:
-            assert not raw.search(rule["expr"]) and rule["expr"].lstrip().startswith("pgdt:"), rule  # an alert reads the recorded series
-    slo_alerts = {r["alert"]: r for r in slo if "alert" in r}
-    burn = slo_alerts["PgdtMembersApiErrorBudgetFastBurn"]["expr"]
-    assert "ratio_rate1h > (14.4 * 0.01)" in burn and "ratio_rate5m > (14.4 * 0.01)" in burn and "increase1h >= 20" in burn
-    slow = slo_alerts["PgdtMembersApiSlow"]
-    assert slow["for"] == "15m" and slow["expr"].endswith("> 0.25")
+def test_promtools_unit_tests_name_every_alert_and_every_recorded_series():
+    """rules.test.yaml is promtool's (`promtool test rules`); a rule it never names is a rule nothing tests."""
+    tests = yaml.safe_load((OBS / "rules.test.yaml").read_text(encoding="utf-8"))
+    assert tests["rule_files"] == ["rules.yaml"]
+    named = {t["alertname"] for g in tests["tests"] for t in g.get("alert_rule_test", [])}
+    exprs = " ".join(t["expr"] for g in tests["tests"] for t in g.get("promql_expr_test", []))
+    assert named == set(ALERTS)
+    for rule in (r for g in RULES["groups"] for r in g["rules"] if "record" in r):
+        assert re.search(rf"(?<![\w:]){re.escape(rule['record'])}(?![\w:])", exprs), rule["record"]
 
 
 def test_the_units_are_written_disabled_with_a_memory_limit_and_no_docker():
@@ -355,8 +337,11 @@ PROMTOOL = shutil.which("promtool")
 
 
 @pytest.mark.skipif(PROMTOOL is None, reason="promtool is not on PATH")
-def test_promtool_accepts_the_configuration_and_the_rules():
-    r = subprocess.run([PROMTOOL, "check", "config", "--syntax-only", str(OBS / "prometheus.yml")], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stdout + r.stderr
-    r = subprocess.run([PROMTOOL, "check", "rules", str(OBS / "rules.yaml")], capture_output=True, text=True, timeout=60)
+@pytest.mark.parametrize("args", [
+    ["check", "config", "--syntax-only", "prometheus.yml"],
+    ["check", "rules", "rules.yaml"],
+    ["test", "rules", "rules.test.yaml"],                                                          # the alerts' firing cases and near misses
+])
+def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_pass(args):
+    r = subprocess.run([PROMTOOL, *args], capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

@@ -3,7 +3,9 @@
 #   severity  page (the service is down or burns its error budget fast: act within the hour) or ticket (act within the working day);
 #   team      the owner: the product whose changelog records the fix, data-platform or grid;
 #   service   what is affected; Alertmanager groups by it with the alert's name.
-# Checked by tests/unit/test_observability_config.py, and by `promtool check rules` where promtool is installed.
+# Checked by `promtool check rules` and Prometheus's rule unit tests, `promtool test rules conf/observability/rules.test.yaml` (a firing case
+# and a near miss for every alert, an expression test for every recorded series), both run by tests/unit/test_observability_config.py
+# where promtool is on PATH.
 groups:
   # The ESI host, from the gateway collector's hostmetrics receiver, and every scrape target's `up`.
   - name: pgdt-platform-esi
