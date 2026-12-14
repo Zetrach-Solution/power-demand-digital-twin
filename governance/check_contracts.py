@@ -188,7 +188,7 @@ def check(name, ok, detail=""):
 
 print("=== System contracts ===")
 
-# Read by C33 (decision 0020). Here, not in C30, so a run that cuts C30 still has them.
+# Read by C33 (decision 0020).
 _m028 = False if _NO_DB else q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '028'")[0][0] == "1"      # read only by C33, which the no-database tier cuts
 _PENDING = "migrate_028 is not applied yet: PENDING, this contract bites from the window (decision 0020)"
 
@@ -495,44 +495,6 @@ check("C29 every tracked path has exactly one owner (governance/policies/roles.y
       ("★the self-test does not bite: " + "; ".join(l.strip() for l in _pol_lines if "FAILED" in l)) if not _pol_ok
       else ("★" + "; ".join(_pol_probs[:5]) if _pol_probs
             else f"{len(_tracked_all)} paths, one owner each; CODEOWNERS generated; self-test bites"))
-
-# C30 A measured device with a secondary voltage is a transformer (decision 0020, consequences; the guard for the Kansai retype)
-#   Only a transformer has two sides, so `voltage_kv_sec` present on a row typed anything else means the type is wrong. Kansai's 130
-#   transformers were typed `line` until the 2026-10-14 reload; the loader's rule is now in the data, and this keeps it there.
-#   It guards the STORED DATA: it moves no estimate (the Validator measured 0 of 1,271 Kansai stations changed by the retype).
-#   One direction only: a transformer with no secondary voltage is allowed (TEPCO's rows have none; 40 of Hokkaido's 74 have none).
-#   Two things make it hard to pass by looking at nothing: it must examine devices (a floor, not a share), and its own predicate is
-#   run first over synthetic rows, one of them with a NULL type (`<> 'transformer'` is NULL there, so a naive test misses it).
-#   One scan of flow_measured answers both numbers (it was two): the rows with a secondary voltage, grouped per device; every group is a device that carries one, and a
-#   group with a row of another type is a violation. The self-test runs the same statement.
-def _c30_counts(source):
-    """(violations, devices seen): devices (utility, fiscal_year, equipment_id) in `source` with a secondary voltage whose type is not 'transformer', and devices with a
-    secondary voltage at all."""
-    v, n = q(f"""SELECT count(*) FILTER (WHERE bad), count(*) FROM (
-                   SELECT bool_or(equipment_type IS DISTINCT FROM 'transformer') AS bad FROM ({source}) s
-                    WHERE voltage_kv_sec IS NOT NULL GROUP BY utility, fiscal_year, equipment_id) d""")[0]
-    return int(v), int(n)
-
-
-def _c30_violations(source):
-    """The self-test's count: the live read's statement, on synthetic rows."""
-    return _c30_counts(source)[0]
-
-
-_C30 = "C30 a measured device with a secondary voltage is a transformer"
-_c30_synth = lambda *rows: "SELECT * FROM (VALUES " + ", ".join(rows) + ") AS t(utility, fiscal_year, equipment_id, equipment_type, voltage_kv_sec)"
-_c30_bites = (_c30_violations(_c30_synth("('X', 2024, 'a', 'line', 33.0)")) == 1                                   # a line with a secondary voltage
-              and _c30_violations(_c30_synth("('X', 2024, 'a', NULL, 33.0)")) == 1                                # a NULL type with one
-              and _c30_violations(_c30_synth("('X', 2024, 'a', 'transformer', 33.0)")) == 0                       # a transformer with one: fine
-              and _c30_violations(_c30_synth("('X', 2024, 'a', 'line', NULL)", "('X', 2024, 'b', 'transformer', NULL)")) == 0   # none: fine
-              and _c30_violations(_c30_synth("('X', 2024, 'a', 'line', 33.0)", "('X', 2025, 'a', 'line', 33.0)",
-                                             "('Y', 2024, 'a', 'line', 33.0)")) == 3)                              # counted per utility, year and id
-_c30_bad, _c30_seen = _c30_counts("SELECT utility, fiscal_year, equipment_id, equipment_type, voltage_kv_sec FROM public_data.flow_measured")
-check(_C30, _c30_bites and _c30_bad == 0 and _c30_seen >= 100,
-      ("the predicate does not bite on its synthetic rows" if not _c30_bites
-       else f"{_c30_bad} devices have a secondary voltage and are not a transformer" if _c30_bad
-       else f"only {_c30_seen} devices carry a secondary voltage: the contract is looking at (almost) nothing" if _c30_seen < 100
-       else f"self-test bites; {_c30_seen} devices carry a secondary voltage, none is typed as anything but a transformer"))
 
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input

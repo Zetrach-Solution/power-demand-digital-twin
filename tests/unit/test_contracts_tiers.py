@@ -106,7 +106,7 @@ def test_a_clean_no_database_run_passes_every_contract_of_its_half_and_cuts_the_
     r = subprocess.run([sys.executable, str(REPO / "governance" / "check_contracts.py"), "--no-db"], cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                        env={**os.environ, "PYTHONUTF8": "1", "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""})
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and "all 3 mentions say 16" in r.stdout
+    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and "all 3 mentions say 15" in r.stdout
 
 
 def test_the_database_job_condition_and_the_push_trigger():

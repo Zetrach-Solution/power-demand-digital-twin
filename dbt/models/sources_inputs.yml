@@ -397,3 +397,19 @@ sources:
             description: "Who may see it: public, or the value that keeps it internal (migrate_017)."
           - name: usage
             description: "What it may be used for (decision 0020, migrate_028): estimation_input, evaluation_only, source, reference or retired; null when unset."
+  - name: canonical_flow
+    schema: canonical
+    description: "Read only. dbt never writes this schema. The measured devices that carry a secondary voltage, which only the contract test of tests/contracts reads (C30): a view a migration made so that dbt_runner reads four columns of the rows of public_data.flow_measured with a secondary voltage and nothing more of it."
+    meta: {grant_migration: "085"}
+    tables:
+      - name: v_flow_secondary_voltage
+        description: "The rows of public_data.flow_measured whose secondary voltage is not null, with four of their columns: the device and its type, not the voltage or the flow. A view the database owner holds (migrate_085); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        columns:
+          - name: utility
+            description: "The utility area the record was published by."
+          - name: fiscal_year
+            description: "The fiscal year of the record, April to March, as the measured table stores it."
+          - name: equipment_id
+            description: "The equipment's identifier within the utility's published files."
+          - name: equipment_type
+            description: "The kind of equipment the flow was measured on, as the loader types it; only a transformer has a secondary side."
