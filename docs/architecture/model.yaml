@@ -780,7 +780,7 @@ concerns:
   stack_definitions:
     description: the compose files that define a stack of containers
     target:
-      tool: "Docker Compose; images built and published with GitHub Actions, Dependabot, Syft, Trivy, cosign and GHCR; workflows checked with actionlint, zizmor and OpenSSF Scorecard"
+      tool: "Docker Compose; images built and published with GitHub Actions, Dependabot, Syft, Grype, cosign and GHCR; workflows checked with actionlint, zizmor and OpenSSF Scorecard"
       ring: trial
       replaces: [conf/deploy/image_digests.py, governance/runner_labels.py]      # record keeping, and parts of the runner labels
       row: "none yet"
