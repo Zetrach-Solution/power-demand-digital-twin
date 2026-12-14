@@ -602,9 +602,7 @@ def test_the_agent_sandbox_dockerfile_is_pinned_like_the_released_ones_and_runs_
     assert all(TAG_AND_DIGEST.fullmatch(r) for r in api), api                                                    # name:tag@sha256:<digest> (#799)
     digest = {r.split("@", 1)[1] for r in api}
     assert len(sandbox) == 3 and digest <= {r.split("@", 1)[1] for r in sandbox}, sandbox                     # python, node, uv; python is the API's digest
-    pins = [ln for ln in text.splitlines() if "@sha256:" in ln and not ln.lstrip().startswith("#")]
-    # each pin carries its tag: in the reference itself, or (the ARG form .devcontainer/ still has until the Lead moves it) in a comment beside it
-    assert len(pins) == 3 and all(re.search(r"\S+:[\w.-]+@sha256:|#\s*\S+:\S+", ln) for ln in pins), pins
+    assert all(TAG_AND_DIGEST.fullmatch(r) for r in sandbox), sandbox                                            # each FROM carries its tag (#799)
 
 
 def test_findings_count_each_vulnerability_once_per_package_by_severity_and_by_fix():

@@ -95,7 +95,7 @@ def _stage(name):
 
 def test_the_runner_stage_is_built_from_the_sandbox_and_the_sandbox_stays_the_devcontainers_target():
     froms = [ln for ln in DOCKERFILE.splitlines() if ln.startswith("FROM ")]
-    assert froms[-2:] == ["FROM ${PYTHON_IMAGE} AS sandbox", "FROM sandbox AS runner"]
+    assert re.fullmatch(r"FROM \S+:3\.12-slim@sha256:[0-9a-f]{64} AS sandbox", froms[-2]) and froms[-1] == "FROM sandbox AS runner", froms[-2:]
     assert not [ln for ln in _stage("sandbox") if RUNNER_PROFILE in ln and not ln.startswith("#")]  # the sandbox's list is never widened
 
 
@@ -149,9 +149,8 @@ def test_the_runner_image_carries_the_uv_and_python_3_12_the_setup_actions_linux
     action = (REPO / ".github" / "actions" / "setup-pgdt" / "action.yml").read_text(encoding="utf-8")
     linux = action[action.index("(Linux)"):]
     assert "uv venv -q .venv --python python3.12" in linux and "uv pip install" in linux
-    assert re.search(r"^ARG PYTHON_IMAGE=\S+@sha256:[0-9a-f]{64}\s+#\s*python:3\.12-", DOCKERFILE, re.M), "the base image is a python:3.12 image"
-    assert re.search(r"^ARG UV_IMAGE=ghcr\.io/astral-sh/uv@sha256:[0-9a-f]{64}\s", DOCKERFILE, re.M)
-    assert _stage("uv")[0] == "FROM ${UV_IMAGE} AS uv"
+    assert re.search(r"^FROM \S+/python:3\.12-\S*@sha256:[0-9a-f]{64} AS sandbox$", DOCKERFILE, re.M), "the base image is a python:3.12 image"
+    assert re.fullmatch(r"FROM ghcr\.io/astral-sh/uv:[0-9.]+@sha256:[0-9a-f]{64} AS uv", _stage("uv")[0]), _stage("uv")[0]
     sandbox = _stage("sandbox")
     assert "COPY --from=uv /uv /uvx /usr/local/bin/" in sandbox
     assert any(ln.startswith("RUN /usr/local/bin/python3.12 -m venv ") for ln in sandbox)                # the build itself fails without it
@@ -180,7 +179,7 @@ def test_the_image_carries_the_node_major_web_pins_and_no_browser():
     """The agent sandbox and the agent job work in web/ with Node.js of the major web/.nvmrc names. No browser is baked in: the end-to-end specs run on
     GitHub-hosted runners (2026-12-09), where e2e.yml installs Playwright's headless shell at the locked version."""
     nvmrc = (REPO / "web" / ".nvmrc").read_text(encoding="utf-8").strip()
-    node = re.search(r"^ARG NODE_IMAGE=\S+\s+#\s*node:(\d+)\.", DOCKERFILE, re.M)
+    node = re.search(r"^FROM \S+/node:(\d+)\.\S*@sha256:[0-9a-f]{64} AS node$", DOCKERFILE, re.M)
     assert node and node.group(1) == nvmrc.split(".")[0], (node and node.group(1), nvmrc)
     assert not [ln for ln in DOCKERFILE.splitlines() if "playwright" in ln.lower() and not ln.startswith("#")]
     e2e = (REPO / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
