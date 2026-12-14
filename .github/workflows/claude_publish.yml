@@ -15,7 +15,7 @@
 name: claude publish
 
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] main's copy; publishes only a successful main run of this repository, its artifact read as data
     workflows: [claude, "claude (database)"]   # the `name:` of claude.yml and of claude_db.yml
     types: [completed]
 
@@ -82,6 +82,7 @@ jobs:
           id="$(jq -r '.[0].id' <<< "$arts")"; created="$(jq -r '.[0].created_at' <<< "$arts")"
           [[ "$id" =~ ^[1-9][0-9]*$ ]] || fail "${name} has no artifact id"
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          # shellcheck disable=SC2016 # $a and $p are jq variables, not the shell's
           case "${WF_PATH%%@*}" in
             .github/workflows/claude.yml) sel='.name == $a' ;;
             .github/workflows/claude_db.yml) sel='(.name | startswith($p)) and (.name[($p | length):] | test("^[0-9]+$"))' ;;
@@ -218,6 +219,7 @@ jobs:
             title="$(jq -r '.title // empty' "$A/result.json" 2>/dev/null | head -c 200)"; [ -n "$title" ] || title="$(git log -1 --format=%s "$HEAD_SHA")"
             {
               jq -r '.body // empty' "$A/result.json" 2>/dev/null | head -c 20000
+              # shellcheck disable=SC2016 # the backticks are Markdown code spans in the pull request's body
               case "$STATE" in
                 rebased) printf '\n\nRebased onto `%s` (main moved during the run).\n' "$ONTO" ;;
                 conflict) printf '\n\nThis branch conflicts with main at `%s`: its commits stay on `%s`, where the run started. It needs `@claude` in a comment, or a person, to rebase it; the merge queue keeps it out until then.\n' "$ONTO" "$FORK" ;;
@@ -253,6 +255,7 @@ jobs:
         run: |
           set -euo pipefail
           url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
+          # shellcheck disable=SC2016 # the backticks are Markdown code spans in the comment
           printf 'This agent run made no commit: %s\n\nNothing was published and `agent:work` is removed. The task is built from the title and body of the issue (and the `@claude` comment that started it), never from other comments; fix the body and re-label `agent:work`.\n' "$url" > "$RUNNER_TEMP/no_commit.md"
           gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" -F "body=@${RUNNER_TEMP}/no_commit.md" > /dev/null
           gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"

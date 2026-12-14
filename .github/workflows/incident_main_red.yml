@@ -15,7 +15,7 @@
 name: incident main red
 
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] main's copy; checks out nothing, and the event's values reach run: through env only
     workflows: [gates, build images]
     types: [completed]
     branches: [main]

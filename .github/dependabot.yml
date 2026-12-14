@@ -10,6 +10,8 @@
 # unsatisfiable together, python-dateutil 4.0.0 against graphene's python-dateutil<3; 32 web updates moved React 18 to 19, Vite 7 to 8, TypeScript 5 to 7
 # and ESLint 9 to 10 at once and did not resolve). A major is a decision with its own pull request, made by hand with the full unit suite and contracts
 # green; for the Python lock it goes through the uv recipe above. Workflow actions keep their majors: each is one pinned line, and the checks show a break.
+# Every version update waits 7 days after its release (cooldown; zizmor's dependabot-cooldown): a release pulled or found compromised in its first
+# days never reaches a pull request. Security updates are not held: Dependabot applies the cooldown to version updates only.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -18,6 +20,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
     groups:
       python:
         patterns: ["*"]
@@ -39,6 +43,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
     groups:
       web:
         patterns: ["*"]
@@ -52,6 +58,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -61,6 +69,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
     groups:
       dbt:
         patterns: ["*"]
@@ -76,6 +86,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
     groups:
       devcontainer:
         patterns: ["*"]

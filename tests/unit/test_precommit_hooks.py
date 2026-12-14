@@ -481,3 +481,44 @@ def test_s608_held_reads_ruff_s_keys():
     neg = '[tool.ruff.lint]\nselect = ["S608"]\n[tool.ruff.lint.per-file-ignores]\n"!dt/api/**" = ["S608"]\n'
     assert s608_held(neg, ["dt/api/a.py", "dt/b.py"]) == {"dt/api/a.py"}
     assert s608_held('[tool.ruff.lint]\nselect = ["F401"]\n', ["dt/a.py"]) == set()
+
+
+# ---- the workflow linters: zizmor (security) and actionlint, remote hooks pinned by commit ---------------------------------------------
+
+REPOS = {r["repo"]: r for r in yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"]}
+LINTERS = {"https://github.com/zizmorcore/zizmor-pre-commit": "zizmor", "https://github.com/rhysd/actionlint": "actionlint"}
+
+
+@pytest.mark.parametrize("repo", sorted(LINTERS))
+def test_each_workflow_linter_is_pinned_by_commit_and_runs_in_every_stage(repo):
+    """Pinned by a full commit (`pre-commit autoupdate --freeze`), never a moving tag; no `stages`, so the gate's manual stage runs it."""
+    r = REPOS[repo]
+    assert re.fullmatch(r"[0-9a-f]{40}", r["rev"]), r["rev"]
+    (hook,) = r["hooks"]
+    assert hook["id"] == LINTERS[repo] and "stages" not in hook and "files" not in hook and "exclude" not in hook
+
+
+def test_zizmor_runs_offline_and_no_audit_is_disabled_as_a_whole():
+    """Offline: the gate's unit job holds no GitHub token for the online audits, so a local run judges as the gate does. A finding is answered
+    on its own line (`# zizmor: ignore[<audit>] <reason>`), never by a configuration that turns an audit off or ignores a whole file."""
+    assert HOOKS["zizmor"]["args"] == ["--no-progress", "--offline"]
+    for name in ("zizmor.yml", "zizmor.yaml", ".github/zizmor.yml", ".github/zizmor.yaml"):
+        assert not (ROOT / name).exists(), name
+    for path in sorted((ROOT / ".github").rglob("*.y*ml")):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            m = re.search(r"#\s*zizmor:\s*ignore\[([^\]]*)\](.*)$", line)
+            if m:
+                assert m.group(1) and "," not in m.group(1), f"{path.name}:{n}: one audit per ignore comment"
+                assert len(m.group(2).strip()) >= 20, f"{path.name}:{n}: an ignore comment carries its reason"
+
+
+def test_actionlint_knows_every_self_hosted_label_the_workflows_ask_for():
+    """actionlint refuses a runner label it does not know; .github/actionlint.yaml lists the custom ones, which .github/runners.yaml declares."""
+    known = set(yaml.safe_load((ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8"))["self-hosted-runner"]["labels"])
+    asked = set()
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).values():
+            labels = job.get("runs-on", [])
+            if isinstance(labels, list) and "self-hosted" in labels:
+                asked |= set(labels) - {"self-hosted", "linux", "x64", "windows"}
+    assert asked and asked == known, (asked, known)

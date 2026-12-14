@@ -181,7 +181,8 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
     hooks = {h["id"]: h for r in yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"] for h in r["hooks"]}
     assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal",
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
-                                                             "psql-shell-out", "no-new-entry-point"}
+                                                             "psql-shell-out", "no-new-entry-point",
+                                                             "zizmor", "actionlint"}
     for hid in ("ruff-check", "ruff-format", "mypy", "contracts-no-db"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid
         assert "manual" in hooks[hid].get("stages", ["manual"]), hid                             # no `stages`: every stage
@@ -213,7 +214,7 @@ def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(t
     rng = f"--from-ref {base} --to-ref HEAD" if base else "--all-files"
     assert f"pre-commit said run --hook-stage manual {rng} SKIP=pytest-changed,web-checks first on PATH " in r.stdout
     assert re.search(r"first on PATH \S*/\.venv/bin\n", r.stdout), r.stdout                    # the hooks' `python` is the venv's
-    assert f"ruff check, ruff format --check, mypy, contracts that read no database (exit {hooks_rc})" in r.stdout
+    assert f"ruff check, ruff format --check, mypy, contracts that read no database, zizmor, actionlint (exit {hooks_rc})" in r.stdout
     assert cpus and f"imports said --jobs {cpus}" in r.stdout and f"pytest said tests -n {cpus}" in r.stdout   # all three ran and are shown
     assert ("--changed-from " + base in r.stdout) == bool(base) and f"imports resolve (exit {imports_rc})" in r.stdout
     assert ("::error::pre-commit" in r.stdout) == (hooks_rc != 0) and ("::error::imports resolve" in r.stdout) == (imports_rc != 0)

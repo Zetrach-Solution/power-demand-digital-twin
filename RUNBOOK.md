@@ -1306,13 +1306,40 @@ The author merges its own pull request through `governance/as_app.py` once GitHu
 
 ## The ruleset of main (Terraform)
 
-The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule, the required check (compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`), and the merge queue. The queue builds at most three entries because the database job runs on `esi-db` runners and the scaler starts at most six (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`); the other three serve the database agent jobs (`claude_db.yml`, one runner each); its response timeout stays above the longest `timeout-minutes` of a required job. The Operator's steps, in this order:
+The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule and the required check, compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`. There is no merge queue (2026-12-09; the comment in `main.tf`). It is applied with the rest of the GitHub settings (next section); after an apply that changes it, record its new state in `live_snapshot.json`.
 
-1. The workflows answer `merge_group` first: `gates.yml` on `main` (see the merge queue note above). A queue switched on before they do waits for checks that never report.
-2. For the tiered gates (decision 0067): `gates.yml` and `e2e.yml` of that change are on `main` before the plan is applied, and `e2e.yml` is enabled again on GitHub (it was disabled; it now answers `workflow_dispatch` only).
-3. Then `terraform plan` and read it: it must show the ruleset changing only by the end-to-end check `end-to-end (web/e2e)` removed from the required checks (no workflow reports it on a pull request or in the queue any more), never another required check dropped. Then `terraform apply`, and record the ruleset's new state in `infra/terraform/github/live_snapshot.json`.
+## GitHub settings as code (OpenTofu)
 
-The Operator runs both; no agent does.
+`infra/terraform/github` declares the repository's settings, the ruleset above, the labels, the environments and the production
+guardrails that were first set by hand on 2026-12-12:
+
+- the environment `production`: one required reviewer (`reviewers.users`, from the variable `production_reviewer_ids`), a reviewer may
+  approve a run they started (`prevent_self_review = false`), and only `main` may deploy (a custom deployment branch policy, the one
+  pattern `main`). The environment `agent-job` (the agents App's key) has the same branch policy;
+- the organisation's runner group `pgdt-deploy`, the group of the deploy runner `pgdt-svc`: visibility `selected`, this repository
+  alone, public repositories allowed (this one is public), and restricted to the one workflow
+  `Zetrach-Solution/power-grid-digital-twin/.github/workflows/promote.yml@refs/heads/main`.
+
+`imports.tf` adopts what exists, so the first apply imports rather than recreates: the environments by name, the two branch policies by
+their ids and the runner group by its id, 4. **Applying** (the project lead, from the main checkout; CI never applies). The token must
+administer the repository and the organisation's self-hosted runners (a classic token with `repo` and `admin:org`, or a fine-grained one
+with the repository's Administration and Environments and the organisation's Self-hosted runners, all write). The reviewer's id is the
+`id` field of the REST API's `users/<login>`; it is typed in the shell, never into a file:
+
+```bash
+export PG_CONN_STR=...                          # the state database (decision 0059)
+export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
+export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
+tofu -chdir=infra/terraform/github init
+tofu -chdir=infra/terraform/github plan         # read it: imports and no change to the live settings, never a destroy
+tofu -chdir=infra/terraform/github apply
+```
+
+A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
+pull request, before applying. **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
+approval for all external contributors", Settings, Actions, General). The GitHub provider has no resource for it (6.6.0, nor any
+release up to 6.13.0; integrations/terraform-provider-github#2108), so it stays a repository setting, checked by hand after any change
+to the repository's Actions settings.
 
 ## Runner labels (2026-11-26)
 
@@ -1476,8 +1503,9 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
 
 1. **Register the runner** as `pgdt-svc`: a registration token for this repository (Settings > Actions > Runners, repository admin),
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-grid-digital-twin --token <token>
-   --labels pgdt-svc --runnergroup <group> --unattended`. The runner group is its own, restricted to this repository and to the
-   selected workflow `.github/workflows/promote.yml@refs/heads/main` (an organisation owner sets it). Write the hook line above into
+   --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
+   and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
+   `infra/terraform/github` ("GitHub settings as code (OpenTofu)": `tofu plan`, then `tofu apply`). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.
@@ -1949,7 +1977,7 @@ a pool container of either label found running a refused run's job is stopped. A
 cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the held label's other jobs wait meanwhile, and the
 other label goes on. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
 job that was just queued; the approval of a fork's runs (the repository's and the organisation's setting, "Require approval for all
-external contributors") stands before it.
+external contributors"; a hand setting, as "GitHub settings as code (OpenTofu)" says) stands before it.
 The runners join the organisation's group `esi` (id 3, made 2026-12-02 through the runner App): its visibility is `selected`, with this
 repository alone, and `allows_public_repositories` is false. It becomes true only for the public repository, once these guards are on
 its main, by the project lead's word. The group `Default` (id 1) holds no runner of the pool. A runner labelled `esi-db` holds the
@@ -2040,7 +2068,8 @@ scaler may start (`--max-database-runners` in `conf/deploy/host_tasks.yaml`); ho
 spends the one subscription the desktop sessions share (`CLAUDE_CODE_OAUTH_TOKEN`).
 
 **Set it up, once (the project lead, on GitHub).** The labels `agent:work` and `agent:db` (`infra/terraform/github/main.tf`, applied by
-the Operator). The environment `agent-job` with the secret `PGDT_AGENTS_KEY_PEM`, the agents App's key, deployment branches main only.
+the Operator). The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
+(OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key.
 The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's permissions on this repository: contents and pull requests write.
 
 **Stop one.** Cancel the run (`python governance/as_app.py -- gh run cancel <run id>`); after the pull request opened, close it and

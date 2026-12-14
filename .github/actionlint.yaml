@@ -1,0 +1,7 @@
+# actionlint's configuration (the pre-commit hook in .pre-commit-config.yaml). The custom labels of the self-hosted runners, as
+# .github/runners.yaml declares them; tests/unit/test_runner_labels.py holds the workflows to that file.
+self-hosted-runner:
+  labels:
+    - deploy-staging
+    - esi-db
+    - pgdt-svc

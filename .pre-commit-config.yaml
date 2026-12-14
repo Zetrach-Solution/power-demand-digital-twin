@@ -841,3 +841,18 @@ repos:
         files: ^web/
         pass_filenames: false
         require_serial: true
+  # Static analysis of the GitHub Actions workflows: zizmor (security: template injection, credential persistence, unpinned uses, dangerous
+  # triggers, excessive permissions) and actionlint (syntax, expressions, runner labels, `needs`, inputs; its self-hosted labels are in
+  # .github/actionlint.yaml). Remote hooks pinned by commit (`pre-commit autoupdate --freeze`), every stage, the gate's manual one included; on
+  # a pull request the gate's range hands them the changed workflow files only. A finding is fixed, or ignored on its own line with
+  # `# zizmor: ignore[<audit>]` and a one-line reason; no audit is disabled as a whole. zizmor runs offline: its online audits need a GitHub
+  # token, which the gate's unit job does not hold, so a local run and the gate judge alike.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--no-progress, --offline]
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
+    hooks:
+      - id: actionlint
