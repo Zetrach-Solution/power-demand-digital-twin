@@ -32,7 +32,6 @@ scoring_service.py     the research lane's scoring service (IWA-147): an estimat
 weekly_compare.py      scores every registered candidate, posts the summary to Linear
 research_candidates.yaml  the candidates the weekly comparison scores; add one to register it
 post_to_linear.py      posts one markdown comment to a Linear issue (needs LINEAR_API_KEY)
-coverage_summary.py    the full unit suite's coverage per package, from coverage.json, for the CI log and step summary; reports only
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)
 (the heartbeat DAG `pgdt_heartbeat` and the team-health, retention and role-waker tools live in the agents' operating space,
  the private repository pgdt-ops, `$PGDT_OPS/orchestration/`)

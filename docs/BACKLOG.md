@@ -36,7 +36,7 @@ Started in `e695a5d`: the DAO gained an `options=` passthrough for `PGOPTIONS`,
 which was the last thing call sites needed that it could not do.
 
 Batch order, lowest blast radius first, each batch gated by
-`golden --check` (zero tolerance) + `check_contracts` + `check_imports`:
+`golden --check` (zero tolerance) + `check_contracts` + `mypy` (every import resolves):
 
     publish + calib  ->  validate  ->  ingest  ->  foundation
 

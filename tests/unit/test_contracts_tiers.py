@@ -1,13 +1,12 @@
 """The two tiers of contracts (2026-11-24): the unit job runs the contracts that read no database (`--no-db`), the database job runs the rest (`--db-only`) and only when a path
 it reads changed. The split is derived from governance/contract_scope.py, never listed twice; the no-database tier fails closed."""
-import importlib.util
 import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
-import types
+import tomllib
 
 import pytest
 import yaml
@@ -153,24 +152,25 @@ def test_no_merge_queue_and_the_database_job_runs_on_request_only_with_every_con
     assert 'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=(--db-only); fi' in run and 'if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi' in run   # a manual run's mode stays empty: every contract
 
 
-UNIT_STEP = "pre-commit's manual stage (ruff, mypy, contracts that read no database), imports resolve and pytest (the files the change reaches, on a pull request), side by side"
+UNIT_STEP = "pre-commit's manual stage (ruff, mypy, contracts that read no database) and pytest (the files the change reaches, on a pull request), side by side"
 
 
-def test_the_unit_checks_run_pre_commit_and_the_imports_beside_pytest_and_none_hides_another():
+def test_the_unit_checks_run_pre_commit_beside_pytest_and_neither_hides_the_other():
     job = JOBS["unit"]
     assert job["env"]["DT_DB_CONTAINER"] == "none-no-db" and job["env"]["DT_DSN"] == ""   # every step of the job, none reaches a database
     run = next(s for s in job["steps"] if s.get("name") == UNIT_STEP)["run"]
-    assert 'cpus="$(nproc)"' in run and 'check_imports.py --jobs "$cpus"' in run and '-n "$cpus"' in run   # the runner's CPUs
-    # pre-commit's manual stage and the imports in the background, then pytest in the foreground (2026-12-09: no longer a minute before the tests)
-    assert run.index("-m pre_commit run --hook-stage manual") < run.index("check_imports.py") < run.index("-m pytest")
+    assert 'cpus="$(nproc)"' in run and '-n "$cpus"' in run                                    # the runner's CPUs
+    # pre-commit's manual stage in the background, then pytest in the foreground (2026-12-09: no longer a minute before the tests)
+    assert run.index("-m pre_commit run --hook-stage manual") < run.index("-m pytest")
+    assert "check_imports" not in run                                                         # mypy holds the imports (pyproject.toml, [tool.mypy]; #876)
     assert 'PATH="$PWD/.venv/bin:$PATH" SKIP=pytest-changed,web-checks .venv/bin/python -m pre_commit run --hook-stage manual "${range[@]}"' in run   # hooks call `python`
     assert 'range=(--all-files)' in run and 'if [ -n "$BASE_SHA" ]; then range=(--from-ref "$BASE_SHA" --to-ref HEAD); fi' in run
     for gone in ("-m ruff", "-m mypy", "check_contracts.py"):
         assert gone not in run, gone                                                              # declared once, in .pre-commit-config.yaml (#869)
-    assert run.count("2>&1 &\n") == 2
-    assert 'wait "$hpid" || hooks=$?' in run and 'wait "$ipid" || imports=$?' in run and "|| tests=$?" in run   # bash -e does not stop at the first
-    assert run.rstrip().endswith('[ "$hooks" = 0 ] && [ "$imports" = 0 ] && [ "$tests" = 0 ]')
-    assert run.index('cat "$RUNNER_TEMP/precommit.log"') < run.index('cat "$RUNNER_TEMP/imports.log"')                  # each log whole, pre-commit's first
+    assert run.count("2>&1 &\n") == 1
+    assert 'wait "$hpid" || hooks=$?' in run and "|| tests=$?" in run                         # bash -e does not stop at the first
+    assert run.rstrip().endswith('[ "$hooks" = 0 ] && [ "$tests" = 0 ]')
+    assert 'cat "$RUNNER_TEMP/precommit.log"' in run                                          # pre-commit's log whole
     assert job["steps"][0]["with"]["fetch-depth"] == 0                                            # contract C21 reads the history
 
 
@@ -190,8 +190,24 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
     assert hooks["mypy"]["entry"] == "python -m mypy" and "governance/check_contracts.py --no-db" in hooks["contracts-no-db"]["entry"]
 
 
-@pytest.mark.parametrize("hooks_rc, imports_rc, tests_rc, base", [(0, 0, 0, ""), (1, 0, 0, ""), (0, 3, 0, ""), (0, 0, 1, ""), (2, 1, 1, ""), (0, 0, 0, "abc123"), (1, 0, 0, "abc123")])
-def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(tmp_path, hooks_rc, imports_rc, tests_rc, base):
+def test_mypy_holds_that_every_import_resolves_a_negative_control(tmp_path):
+    """The import check is mypy's (#876: governance/check_imports.py retired). Over every module of dt/ and pipelines/, with no ignore_missing_imports,
+    a first-party module that moved, a name its module does not define and a package missing from the lock are errors; an installed package
+    without types (pyproject.toml's follow_untyped_imports override) is not."""
+    cfg = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mypy"]
+    assert cfg["files"] == ["dt", "pipelines"] and "ignore_missing_imports" not in cfg
+    probe = tmp_path / "probe_876.py"
+    probe.write_text("import dt.no_such_module_876\nfrom dt.paths import no_such_name_876\nimport no_such_package_876\nimport pandas\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "mypy", "--config-file", str(REPO / "pyproject.toml"), "--cache-dir", str(tmp_path / "cache"), str(probe)],
+                       cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    errors = [ln for ln in r.stdout.splitlines() if ": error: " in ln]
+    assert r.returncode == 1 and len(errors) == 3, r.stdout + r.stderr
+    assert '"dt.no_such_module_876"  [import-not-found]' in errors[0] and '"no_such_name_876"  [attr-defined]' in errors[1]
+    assert '"no_such_package_876"  [import-not-found]' in errors[2]                              # and pandas, installed without types, is silent
+
+
+@pytest.mark.parametrize("hooks_rc, tests_rc, base", [(0, 0, ""), (1, 0, ""), (0, 1, ""), (2, 1, ""), (0, 0, "abc123"), (1, 0, "abc123")])
+def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(tmp_path, hooks_rc, tests_rc, base):
     """The step itself, run by bash -e as GitHub runs it, against a stand-in for .venv/bin/python that answers each program with a set exit code."""
     import re
 
@@ -203,29 +219,26 @@ def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(t
     fake = tmp_path / ".venv" / "bin" / "python"
     fake.parent.mkdir(parents=True)
     fake.write_text("#!/usr/bin/env bash\n"
-                    f'case "$1" in governance/check_imports.py) echo "imports said $2 $3"; exit {imports_rc};; '
-                    f'-m) case "$2" in pytest) echo "pytest said $3 $5 $6 ${{9:-}} ${{10:-}}"; exit {tests_rc};; '
+                    f'case "$1" in -m) case "$2" in pytest) echo "pytest said $3 $5 $6 ${{9:-}} ${{10:-}}"; exit {tests_rc};; '
                     f'pre_commit) echo "pre-commit said ${{*:3}} SKIP=$SKIP first on PATH ${{PATH%%:*}}"; exit {hooks_rc};; esac;; esac\nexit 99\n', encoding="utf-8", newline="\n")
     fake.chmod(0o755)
     env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "BASE_SHA": base}
     cpus = subprocess.run([bash, "--noprofile", "--norc", "-c", "nproc"], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
     r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", run], cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=60)
-    assert (r.returncode == 0) == (hooks_rc == 0 and imports_rc == 0 and tests_rc == 0), r.stdout + r.stderr
+    assert (r.returncode == 0) == (hooks_rc == 0 and tests_rc == 0), r.stdout + r.stderr
     rng = f"--from-ref {base} --to-ref HEAD" if base else "--all-files"
     assert f"pre-commit said run --hook-stage manual {rng} SKIP=pytest-changed,web-checks first on PATH " in r.stdout
     assert re.search(r"first on PATH \S*/\.venv/bin\n", r.stdout), r.stdout                    # the hooks' `python` is the venv's
     assert f"ruff check, ruff format --check, mypy, contracts that read no database, zizmor, actionlint (exit {hooks_rc})" in r.stdout
-    assert cpus and f"imports said --jobs {cpus}" in r.stdout and f"pytest said tests -n {cpus}" in r.stdout   # all three ran and are shown
-    assert ("--changed-from " + base in r.stdout) == bool(base) and f"imports resolve (exit {imports_rc})" in r.stdout
-    assert ("::error::pre-commit" in r.stdout) == (hooks_rc != 0) and ("::error::imports resolve" in r.stdout) == (imports_rc != 0)
+    assert cpus and f"pytest said tests -n {cpus}" in r.stdout                                  # both ran and are shown
+    assert ("--changed-from " + base in r.stdout) == bool(base)
+    assert ("::error::pre-commit" in r.stdout) == (hooks_rc != 0)
     assert ("::error::pytest: exit" in r.stdout) == (tests_rc != 0)
 
 
 def test_the_database_job_runs_the_database_half_on_a_pull_request_and_everything_on_a_push():
     run = _step("gates", "contracts and the golden reference")["run"]
     assert 'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=(--db-only); fi' in run and 'check_contracts.py "${mode[@]}"' in run
-    imp = _step("gates", "imports resolve")
-    assert imp["if"] == "${{ github.event_name != 'pull_request' }}" and 'check_imports.py --jobs "${PGDT_CPUS:?' in imp["run"]    # a pull request ran them in the unit job
     golden = next(s for s in JOBS["gates"]["steps"] if s.get("id") == "golden")
     assert "golden.py --check" in golden["run"] and golden["if"] == "${{ steps.scope.outputs.needed != 'false' }}"   # every database-job run that needs it, a push too
 
@@ -462,31 +475,3 @@ def test_contract_scope_runs_on_the_standard_library_alone_as_the_changes_job_ru
     env["CHANGED_FILES_JSON"] = json.dumps(["docs/a.md"])
     r = subprocess.run([sys.executable, "-I", "-S", str(REPO / "governance" / "contract_scope.py"), "--needs-db-job"], env=env, capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.strip() == "false", r.stderr[-400:]
-
-
-def _imports():
-    spec = importlib.util.spec_from_file_location("check_imports_under_test", REPO / "governance" / "check_imports.py")
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
-def test_an_exit_with_no_message_is_tried_once_more_and_a_real_import_error_is_not(monkeypatch):
-    m = _imports()
-    calls = []
-
-    def fake(rc, err):
-        def run(*a, **k):
-            calls.append(1)
-            return types.SimpleNamespace(returncode=rc.pop(0), stderr=err.pop(0), stdout="")
-        return run
-    monkeypatch.setattr(m.subprocess, "run", fake([1, 0], ["", ""]))
-    assert m.probe_in_child("dt/x.py")[0] == "ok" and len(calls) == 2                           # the host failed to start it once: the second run answers
-    calls.clear()
-    monkeypatch.setattr(m.subprocess, "run", fake([1], ["Traceback\nImportError: no module named x\n"]))
-    kind, f, detail = m.probe_in_child("dt/x.py")
-    assert kind == "bad" and "ImportError" in detail and len(calls) == 1                         # a real failure prints, so it is not retried
-    calls.clear()
-    monkeypatch.setattr(m.subprocess, "run", fake([1, 1], ["", ""]))
-    kind, f, detail = m.probe_in_child("dt/x.py")
-    assert kind == "bad" and "exit 1, no message" in detail and len(calls) == 2

@@ -778,7 +778,6 @@ repos:
             governance/check_backup_fresh\.py$|
             governance/check_exposure\.py$|
             governance/check_flow_sources\.py$|
-            governance/check_imports\.py$|
             governance/check_role_grants\.py$|
             governance/concern_registry\.py$|
             governance/contract_scope\.py$|
@@ -798,7 +797,6 @@ repos:
             governance/watchdog\.py$|
             orchestration/airflow_conf/pgdt_airflow_db\.py$|
             orchestration/availability_ping\.py$|
-            orchestration/coverage_summary\.py$|
             orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
             orchestration/post_to_linear\.py$|
