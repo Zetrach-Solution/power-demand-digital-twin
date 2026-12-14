@@ -88,6 +88,15 @@ def test_it_grants_select_on_the_view_to_the_layer_role_alone():
     assert not set(statements) & {"REVOKE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFRESH", "COPY"}
 
 
+def test_it_strips_the_grants_canonicals_default_privileges_hand_the_new_view():
+    # On 2026-12-14 the rehearsal on the warehouse of record stopped at the single-grant assertion: pg_default_acl for canonical gives every new
+    # relation to pgdt_estimation, pgdt_service_ro, pgdt_ingest and pgdt_read. The migration revokes every grantee but the owner and the layer role.
+    code = _before_assertions()
+    assert "aclexplode(c.relacl)" in code and "'canonical.v_demand_tier'::regclass" in code
+    assert "NOT IN (0, c.relowner, 'pgdt_transform'::regrole)" in code
+    assert "REVOKE ALL ON canonical.v_demand_tier FROM %s" in code
+    assert code.index("GRANT SELECT ON canonical.v_demand_tier") < code.index("aclexplode")
+
 def test_the_view_is_pinned_to_one_table_with_two_columns_no_filter_and_no_join():
     code = _code(SQL)
     created = re.findall(r"CREATE VIEW (\S+) WITH [(]security_barrier = true[)] AS\s+SELECT ([^;]*?)\s+FROM (\S+);", code)
