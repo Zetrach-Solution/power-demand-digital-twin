@@ -223,6 +223,7 @@ The charter limits what dbt writes; the grants limit what it reads.
    header). `dbt_dev_runner` has `connection_limit 2` and the 15-minute statement timeout, as `dbt_runner` has.
    Its password is the file `dbt_dev_runner` in `~/.config/pgdt/db` of `pgdt-svc` (mode 600); a dev run
    exports that file's value as `DBT_ENV_SECRET_PASSWORD`. The DAG's password file, `PGDT_DBT_PASSWORD_FILE`,
-   stays `dbt_runner`'s. Since `db/migrate_084_dbt_table_classification.sql` the ci target's login,
-   `pgdt_ci_ro`, joins `pgdt_transform` `WITH INHERIT TRUE` as well (no `ADMIN`), so `dbt test --target ci`
-   reads the views only the layer role is granted (migrate_083's and 084's).
+   stays `dbt_runner`'s. The ci target's login, `pgdt_ci_ro`, never joins `pgdt_transform`: it is a member
+   of the read layer's `pgdt_read` alone. Since `db/migrate_084_dbt_table_classification.sql` `pgdt_read`
+   may read the views of migrate_083 and 084 too, so `dbt test --target ci` reads what the contract tests
+   read; it already read the tables behind them (migrate_072).

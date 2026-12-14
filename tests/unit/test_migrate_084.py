@@ -1,10 +1,10 @@
 """migrate_084 (pgdt_transform may read the table catalogue's classification through canonical.v_table_classification, for the dbt tests of contracts C28 and
-C32, and the CI target's login pgdt_ci_ro joins pgdt_transform): what needs no database.
+C32, and the read layer pgdt_read, the CI login's one role, may read that view and 083's): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep the
 committed file tied to what dbt/grants.yml says, keep the refusal, the lock timeout and the preconditions first, pin the view (every row of
 metadata.table_catalog, schema_name, table_name, sensitivity and usage and no other column, no filter, no join, the barrier on), grant it to the layer role
-alone, keep metadata.table_catalog itself out of reach, and hold the CI login's one membership to INHERIT without ADMIN.
+and to the read layer, keep metadata.table_catalog itself out of reach for dbt, and keep the CI login out of pgdt_transform.
 """
 
 import pathlib
@@ -57,8 +57,9 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 
 def test_the_header_names_its_reversal_and_why():
     header = SQL[: SQL.index("-- 0. the refusal")]
-    assert ("-- Reversal: REVOKE SELECT ON canonical.v_table_classification FROM pgdt_transform; DROP VIEW canonical.v_table_classification; "
-            "REVOKE pgdt_transform FROM pgdt_ci_ro;") in header
+    assert ("-- Reversal: REVOKE SELECT ON canonical.v_table_classification, canonical.v_demand_tier FROM pgdt_read; "
+            "REVOKE SELECT ON canonical.v_table_classification FROM pgdt_transform; DROP VIEW canonical.v_table_classification;") in header
+    assert "pgdt_transform FROM pgdt_ci_ro" not in SQL and "pgdt_transform TO pgdt_ci_ro" not in SQL
     assert "#492" in header and "C28" in header and "C32" in header and "pgdt_ci_ro" in header
 
 
@@ -71,11 +72,12 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     first_change = code.index("CREATE VIEW")
     assert first < code.index("SET LOCAL lock_timeout = '10s';") < first_change
     for message in ("these roles do not exist", "is not an inheriting member of pgdt_transform", "pgdt_transform lacks USAGE on canonical",
-                    "cannot grant pgdt_transform", "these relations do not exist yet",
+                    "is not an inheriting member of pgdt_read", "pgdt_read lacks USAGE on canonical",
+                    "cannot grant SELECT on canonical.v_demand_tier", "these relations do not exist yet",
                     "does not have the columns the view canonical.v_table_classification is written for",
                     "already exists; this migration never replaces a view"):
         assert code.index(message) < first_change, message
-    assert "ARRAY['dbt_runner', 'pgdt_transform', 'pgdt_ci_ro']" in code[:first_change]           # the CI login must exist before it joins
+    assert "ARRAY['dbt_runner', 'pgdt_transform', 'pgdt_ci_ro', 'pgdt_read']" in code[:first_change]
     assert code.index(f"PERFORM 1 FROM {BEHIND} LIMIT 1;") < first_change
     assert code.index("CREATE VIEW") < code.index("GRANT SELECT")
 
@@ -88,11 +90,12 @@ def test_grants_yml_declares_the_view_under_084_and_nothing_else():
     assert not any(s == "metadata" for s in GRANTS["usage"]) and not any("metadata" in v for v in (GRANTS.get("usage_by_migration") or {}).values())
 
 
-def test_it_grants_select_on_the_view_to_the_layer_role_alone_and_the_layer_role_to_the_ci_login():
+def test_it_grants_select_on_the_views_to_the_two_layer_roles_and_no_membership():
     code = _code(SQL)
     grants = re.findall(r"^\s*GRANT ([^;]*);", code, re.M)
-    assert grants == [f"SELECT ON {VIEW} TO {GRANTS['layer_role']}", f"{GRANTS['layer_role']} TO pgdt_ci_ro WITH INHERIT TRUE"]   # never a privilege to a login role
-    assert "ADMIN" not in " ".join(grants)
+    assert grants == [f"SELECT ON {VIEW} TO {GRANTS['layer_role']}",
+                      f"SELECT ON {VIEW}, canonical.v_demand_tier TO pgdt_read"]       # never a privilege to a login role, never a role to the CI login
+    assert all(g.startswith("SELECT ON ") for g in grants) and "ADMIN" not in " ".join(grants)
     assert "PUBLIC" not in _before_assertions()
     statements = re.findall(r"^\s*([A-Z]+)\b", _before_assertions(), re.M)
     assert not set(statements) & {"REVOKE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFRESH", "COPY"}
@@ -128,15 +131,21 @@ def test_the_migration_asserts_the_views_columns_text_barrier_rows_and_single_gr
     assert f"IS DISTINCT FROM '{','.join(COLUMNS)}'" in code
     assert f"{VIEW} does not hold every row of {BEHIND}" in code
     assert code.count("security_barrier=true") == 1
-    assert "IS DISTINCT FROM 'SELECT' THEN" in code and "is granted to more than pgdt_transform" in code
+    assert "WHERE p.privs IS DISTINCT FROM 'SELECT';" in code and "a view is granted to more than pgdt_transform and pgdt_read" in code
+    assert "(VALUES ('canonical.v_table_classification'), ('canonical.v_demand_tier')) v(rel)" in code
     assert "SET LOCAL ROLE dbt_runner" in code and "RESET ROLE" in code and "reads no row of it" in code      # readable, not only granted (migrate_048's lesson)
 
 
-def test_the_migration_asserts_the_ci_login_is_an_inheriting_member_without_admin():
+def test_the_migration_asserts_the_ci_login_stays_in_the_read_layer_and_out_of_what_it_must_not_reach():
     code = _code(SQL.split("-- 3. the assertions")[1])
-    assert "m.member = to_regrole('pgdt_ci_ro')" in code and "AND m.inherit_option AND NOT m.admin_option" in code
+    assert "m.member = to_regrole('pgdt_ci_ro') AND m.roleid <> to_regrole('pgdt_read')" in code      # a member of pgdt_read alone
+    assert "pg_has_role('pgdt_ci_ro', 'pgdt_transform', 'USAGE')" in code
     assert "has_table_privilege('pgdt_ci_ro', 'canonical.v_demand_tier', 'SELECT')" in code
     assert f"has_table_privilege('pgdt_ci_ro', '{VIEW}', 'SELECT')" in code
+    for message in ("pgdt_ci_ro holds a privilege on proprietary", "pgdt_ci_ro can create objects in validation", "pgdt_ci_ro can write these relations",
+                    "pgdt_ci_ro can read relations of proprietary"):
+        assert message in code, message
+    assert "n.nspname IN ('validation', 'proprietary', 'canonical')" in code
 
 
 def _view_regex():

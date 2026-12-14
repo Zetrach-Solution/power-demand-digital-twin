@@ -7,8 +7,9 @@
 # pgdt_transform, a NOLOGIN group role, and not by a login role itself. Since migrate_081 each target of profiles.yml has its own login, and
 # both join pgdt_transform WITH INHERIT TRUE: dbt_runner (`role`) is the prod target's login and owns dbt_prod; dbt_dev_runner (`dev_role`)
 # is the dev target's login, creates in dbt_dev and owns what is built there, and holds nothing on dbt_prod. The register's row policy names
-# the layer role (policies_by_migration "081"). Since migrate_084 the ci target's login, pgdt_ci_ro, joins pgdt_transform WITH INHERIT TRUE too, so
-# `dbt test --target ci` reads the views only the layer role is granted. A new grant for dbt goes to the layer role, never to a login role.
+# the layer role (policies_by_migration "081"). The ci target's login, pgdt_ci_ro, never joins pgdt_transform: it is a member of the read layer
+# pgdt_read alone, which since migrate_084 may also read the views of 083 and 084, so `dbt test --target ci` reads what the contract tests read.
+# A new grant for dbt goes to the layer role, never to a login role.
 role: dbt_runner
 dev_role: dbt_dev_runner
 layer_role: pgdt_transform
