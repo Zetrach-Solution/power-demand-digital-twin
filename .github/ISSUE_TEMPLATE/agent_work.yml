@@ -6,8 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        This form never adds the label `agent:work`; dispatch is a separate act (RUNBOOK.md, "Agent jobs").
-        When the task reads the development database, add `agent:db` before `agent:work`.
+        This form adds no label. Queue the issue with `agent:ready`: the dispatcher (agent_dispatch.yml) adds `agent:work`, which starts
+        the job, once a slot is free and every issue it is blocked by is closed (RUNBOOK.md, "Agent jobs"). Adding `agent:work` by hand
+        skips the queue. When the task reads the development database, add `agent:db` before either label.
   - type: input
     id: intent
     attributes:
@@ -61,6 +62,6 @@ body:
     id: dependencies
     attributes:
       label: Dependencies
-      description: "One line per prerequisite, `Blocked by #N`, or the literal `No dependencies.`"
+      description: "One line per prerequisite, `Blocked by #N`, or the literal `No dependencies.` The dispatcher holds the issue until each is closed, as it does for GitHub's own blocked-by links."
     validations:
       required: true

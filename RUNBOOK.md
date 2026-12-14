@@ -2056,15 +2056,24 @@ gates. The Lead session does small issues itself; agent jobs are for long, Linux
 | `.github/workflows/claude_publish.yml` | a `workflow_run` workflow, started when a run of `claude.yml` or `claude_db.yml` completes (GitHub's security research pattern for an unprivileged job followed by a privileged one, from its guide to preventing pwn requests: GitHub runs main's copy, GitHub-hosted, a fresh runner). Its job `publish` runs only when that run succeeded on main, and ends green when the run made no artifact. It downloads `agent-<run id>` and `admit-<run id>` from the triggering run (`actions: read`), takes `number` (an integer) and `revision` (true or false) from `admit-<run id>` alone, validated as data, once the REST API shows it is the one artifact of that name and was created before the model's job started (the model's job may hold the run's artifact token, with which a replacement would get a new id and a later time), and downloads it by that id, never from the model's `result.json` (whose title and body are the pull request's text, and a different number in which is refused), reads the bundle as data, rebases it onto main (or the pull request's head) when that moved during the run ("When main moved" below), and refuses it, pushing nothing, when a commit changes `.github/actions/`, `.github/workflows/`, a `.gitattributes`, or a compiled file (`*.pyc`, `*.so`, `*.dll`, `*.exe` and the like), is authored or committed by anyone but `pgdt-agents[bot]`, is a merge, shares no history with main, or when the diff exceeds 5 MB, holds a private key block or the value of `CLAUDE_CODE_OAUTH_TOKEN` (read by that check step alone, as the workflow's own secret). Any other secret is left to GitHub's push protection. Only then it mints the agents App's token (environment `agent-job`), pushes (a fast-forward), opens the pull request (`Closes #<n>`) and turns on GitHub's auto-merge (method `MERGE`) |
 | `.github/workflows/claude.yml`, job `database` | the label `agent:work` on an issue that already carries `agent:db`: checks that the labeller may write to the repository and dispatches `claude_db.yml` on main. An issue event may start no self-hosted job (`governance/runner_labels.py`, `fork_findings`: anyone can open an issue) |
 | `.github/workflows/claude_db.yml` | `admit`, then the model's job for the database: `work` on a runner labelled `esi-db`, the only runners that reach the development database (the scaler starts one for it by its name, `AGENT_WORKFLOW` and `AGENT_WORK_JOB_PREFIX` in `orchestration/runners/scaler.py`), where nothing runs after the model but the bundle and its upload; `claude_publish.yml` then publishes, hosted |
+| `.github/workflows/agent_dispatch.yml` | the work queue's dispatcher (GitHub-hosted, the agents App's token limited to issues write and actions read, environment `agent-job`): on `agent:ready` added, on any issue closed, on a completed run of `claude.yml` or `claude_db.yml`, and on `workflow_dispatch`, it swaps `agent:ready` for `agent:work` on the oldest queued issues whose blockers are all closed, while the agent jobs in flight stay under the cap. No `schedule:` (decision 0070) |
 | `.github/onloop/agent_job.prompt.md` | the domain brief the model reads first, after `CLAUDE.md` (a reserved path) |
 
-**Start one.** Add the label `agent:work` to an issue, as the project lead or through `governance/as_app.py` (the agents App); a label
-added by anyone else starts nothing. When the
-task reads the development database, add `agent:db` first: only the `agent:work` event starts a run. By hand, for the database route:
-`python governance/as_app.py -- gh workflow run claude_db.yml -f issue=<n>`. Nothing holds or releases a job on GitHub's "blocked by"
-(decision 0066, the dependency gate): label an issue only once its last prerequisite has closed as completed, and a hold comment
-from before 2026-12-09 (`pgdt-agent-job-hold`) promises a release that no workflow performs any longer. The form `.github/ISSUE_TEMPLATE/agent_work.yml` is the
-recommended shape of the body, never a rule.
+**Queue one.** Add the label `agent:ready` to an issue, as the project lead or through `governance/as_app.py` (the agents App). The
+dispatcher, `agent_dispatch.yml`, starts it by adding `agent:work` when a slot is free (see "The cap") and every issue it is blocked by is
+closed: GitHub's own "blocked by" links (REST `issues/{n}/dependencies/blocked_by`), and the `Blocked by #N` lines of the form's
+Dependencies field. Oldest issue first. Closing a blocker starts the dispatcher, so its dependents start without anyone relabelling them;
+removing a dependency starts no workflow, so dispatch the dispatcher by hand then
+(`python governance/as_app.py -- gh workflow run agent_dispatch.yml`). It applies admit's rule to the queue: the last account that added
+`agent:ready` must be `project_lead_login` or `bot_login` of `merge_gate.yaml`, or the issue is skipped with a warning in the run's log
+(admit then sees only the agents App, which added `agent:work`). The Lead session no longer decides when a job starts and no longer
+releases held issues (the project lead, 2026-12-14). When the task reads the development database, add `agent:db` before `agent:ready`.
+
+**Start one at once.** Add the label `agent:work` instead, as the project lead or through the agents App; a label added by anyone else
+starts nothing. This skips the queue and the cap (the dispatcher only removes a leftover `agent:ready`). When the task reads the
+development database, add `agent:db` first: only the `agent:work` event starts a run. By hand, for the database route:
+`python governance/as_app.py -- gh workflow run claude_db.yml -f issue=<n>`. The form `.github/ISSUE_TEMPLATE/agent_work.yml` is the
+recommended shape of the body, never a rule; it adds no label.
 
 **Revise one.** As the project lead or the agents App, write a comment that begins `@claude`, then what to change, on the agent pull
 request. The
@@ -2097,14 +2106,19 @@ contracts. An approval goes stale on any new push, so a revised pull request nee
 first step stops the job unless the session is that role and read only. The role reads `validation`, and the brief forbids row values in
 any commit, pull request text or comment.
 
-**The cap.** One run per issue at a time (the concurrency group `claude-<n>`). Database runs are capped by the `esi-db` runners the
-scaler may start (`--max-database-runners` in `conf/deploy/host_tasks.yaml`); hosted runs by the labels the project lead adds. Every run
-spends the one subscription the desktop sessions share (`CLAUDE_CODE_OAUTH_TOKEN`).
+**The cap.** One run per issue at a time (the concurrency group `claude-<n>`). Across issues, the dispatcher starts queued work only while
+the agent jobs in flight, the runs of `claude.yml` and `claude_db.yml` that are requested, queued, pending, waiting or in progress, number
+fewer than the repository variable `AGENT_JOB_MAX_RUNNING` (3 when unset; the project lead tunes it for spend). One dispatcher runs at a
+time (its concurrency group `agent-dispatch`), and it waits, at most a minute, until GitHub lists the runs it just started, so the next one
+counts them. A comment run that ends skipped counts for the seconds it is queued. A label `agent:work` added by hand is not held back.
+Database runs are also capped by the `esi-db` runners the scaler may start (`--max-database-runners` in `conf/deploy/host_tasks.yaml`).
+Every run spends the one subscription the desktop sessions share (`CLAUDE_CODE_OAUTH_TOKEN`).
 
-**Set it up, once (the project lead, on GitHub).** The labels `agent:work` and `agent:db` (`infra/terraform/github/main.tf`, applied by
-the Operator). The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
-(OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key.
-The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's permissions on this repository: contents and pull requests write.
+**Set it up, once (the project lead, on GitHub).** The labels `agent:ready`, `agent:work` and `agent:db` (`infra/terraform/github/main.tf`,
+applied by the Operator; a label it has never adopted is created first, as the import expects it to exist). The repository variable
+`AGENT_JOB_MAX_RUNNING`. The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
+(OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
+permissions on this repository: contents, pull requests and issues write, and actions read (the dispatcher counts runs with it).
 
 **Stop one.** Cancel the run (`python governance/as_app.py -- gh run cancel <run id>`); after the pull request opened, close it and
 delete its branch.

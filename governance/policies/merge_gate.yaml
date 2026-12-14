@@ -1,6 +1,7 @@
 # The accounts and labels the merge checks trust (decision 0015 §2, §4; decision 0019 §4 for
 # reviewer_login; decision 0046), read by .github/workflows/claude_admit.yml here (who may start an
-# agent job: project_lead_login and bot_login) and by governance/go_check.py in the private
+# agent job: project_lead_login and bot_login), by .github/workflows/agent_dispatch.yml (who may
+# queue one with agent:ready: the same two) and by governance/go_check.py in the private
 # repository pgdt-ops. The name is the retired merge
 # gate's. None of these is a secret.
 #
