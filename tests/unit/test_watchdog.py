@@ -186,7 +186,7 @@ def test_a_dry_run_sends_and_writes_nothing(tmp_path, capsys):
 
 
 def test_the_state_directory_is_a_host_setting_and_an_unset_one_stops_the_run(monkeypatch, capsys, tmp_path):
-    # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (contract C16a); the state directory is a host setting (dt/paths.py).
+    # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (the pre-commit hook no-host-path); the state directory is a host setting (dt/paths.py).
     assert w.STATE_SETTING == "DT_WATCHDOG_DIR"
     monkeypatch.delenv("DT_WATCHDOG_DIR", raising=False)
     monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no_host.env"))

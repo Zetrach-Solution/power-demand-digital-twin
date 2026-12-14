@@ -8,8 +8,8 @@ database; contract C44 runs it, so CI fails when a second mechanism appears, and
 
   check: auto    with a signature in SIGNATURES below: every tracked file of code or configuration that implements the signature is part
                  of the canonical mechanism or listed under `allow`, or C44 fails. An `allow` entry whose file no longer implements it fails
-                 too, so a second mechanism that is retired leaves the list. With `checked_by` instead: the contract it names (C16a,
-                 C43) holds the concern with its own allow-list or ledger, and this module checks only that the contract exists.
+                 too, so a second mechanism that is retired leaves the list. With `checked_by` instead: the contract it names (C43)
+                 holds the concern with its own allow-list or ledger, and this module checks only that the contract exists.
   check: manual  no signature is reliable enough to scan for: every path the concern names must be tracked, nothing more.
 
 What a signature reads. Each kind is one rule, the same for every concern that uses it:
@@ -19,8 +19,8 @@ What a signature reads. Each kind is one rule, the same for every concern that u
   text      a pattern in a Python string (docstrings left out), or on a line of another file once its comment is cut.
   module    a Python import of the module.
   filename  the tracked path itself.
-The files read are the code and configuration that governance/host_paths.py reads (its in_scope: one rule for what is code; a filename
-signature reads every tracked path). Out of scope, by rule: tests/ (a test plants or mocks a mechanism, it implements none), any path
+The files read are the code and configuration that the pre-commit hook no-host-path reads (its `files` filter in .pre-commit-config.yaml:
+one rule for what is code; a filename signature reads every tracked path). Out of scope, by rule: tests/ (a test plants or mocks a mechanism, it implements none), any path
 with a folder named archive, docs/changelog, the registry itself and this file, which name every signature.
 
 The ratchet, like C43's baseline: the registry may shrink and never grow without a record. Each concern is judged against its first
@@ -46,13 +46,16 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "governance"))
 import contract_scope  # noqa: E402  (HEADING: the one rule for what a contract section is)
-import host_paths  # noqa: E402  (in_scope and tracked: the one rule for what is code, and the one way to list the files)
+import data_files  # noqa: E402  (tracked: the one way to list the files)
 
 MODEL_REL = "docs/architecture/model.yaml"
 RUNNER_REL = "governance/check_contracts.py"
 DECISIONS_REL = "docs/decisions/"
 SELF_REL = "governance/concern_registry.py"
 SECOND = re.compile(r"#\d+|untracked")
+# What is code or configuration: the `files` filter of the pre-commit hook no-host-path, the one rule.
+CODE = re.compile(next(h for r in yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"]
+                       for h in r["hooks"] if h["id"] == "no-host-path")["files"])
 DECISION_FILE = re.compile(r"docs/decisions/(\d{4})-[^/]+\.md")
 
 
@@ -142,7 +145,7 @@ def implements(path, source, signatures):
         if sig.kind == "filename" and sig.patterns[0].search(path):
             return True
     content = [s for s in signatures if s.kind != "filename"]
-    if not content or not host_paths.in_scope(path) or source is None:
+    if not content or not CODE.search(path) or source is None:
         return False
     low = source.lower()
     content = [s for s in content if any(n in low for n in s.needles)]
@@ -321,7 +324,7 @@ def _named(name, text):
 
 
 def runner_contracts(root=ROOT):
-    """The contract ids of the runner: its sections (contract_scope's headings) and the ids its checks are named with (C16a is a check of
+    """The contract ids of the runner: its sections (contract_scope's headings) and the ids its checks are named with (C16b is a check of
     section C16)."""
     path = pathlib.Path(root) / RUNNER_REL
     if not path.is_file():
@@ -334,7 +337,7 @@ def scan(root=ROOT, files=None, registry=None, past=None, signatures=None):
     """(findings, summary) for the tree at `root`. `files` defaults to the tracked files, `registry` to model.yaml's, `past` to history();
     each can be given, so a test needs no git."""
     root = pathlib.Path(root)
-    files = host_paths.tracked(root) if files is None else list(files)
+    files = data_files.tracked(root) if files is None else list(files)
     registry = load(root) if registry is None else registry
     past = history(root) if past is None else past
     signatures = SIGNATURES if signatures is None else signatures
@@ -343,7 +346,7 @@ def scan(root=ROOT, files=None, registry=None, past=None, signatures=None):
     for f in files:
         if out_of_scope(f):
             continue
-        if needs_text and host_paths.in_scope(f):
+        if needs_text and CODE.search(f):
             try:
                 sources[f] = (root / f).read_text(encoding="utf-8", errors="replace")
             except (FileNotFoundError, IsADirectoryError):

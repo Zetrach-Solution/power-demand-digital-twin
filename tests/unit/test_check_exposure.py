@@ -35,7 +35,7 @@ RDP = rule("Remote Desktop - User Mode (TCP-In)", ports="3389", program=r"%Syste
            service="termservice")
 SSH = rule("OpenSSH SSH Server (sshd)", ports="22", program=r"%SystemRoot%\system32\OpenSSH\sshd.exe")
 HARMLESS = [
-    rule("Microsoft Teams", program="C:" + r"\Users\x\AppData\Local\Microsoft\Teams\current\Teams.exe"),     # assembled: a profile of no host (governance/host_paths.py)
+    rule("Microsoft Teams", program="C:" + r"\Users\x\AppData\Local\Microsoft\Teams\current\Teams.exe"),     # assembled: a profile of no host (the hook no-host-path)
     rule("Wi-Fi Direct Spooler Use (In)", service="Spooler", profile="Public"),
     rule("Microsoft Store", package="S-1-15-2-1234", profile="Domain, Private, Public"),
     # Shaped like the host's: program and package Any, limited by Owner alone.

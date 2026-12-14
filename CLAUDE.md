@@ -14,7 +14,7 @@ DT_DB_CONTAINER=pgdt-db python governance/verify.py --handover   # taking over: 
 DT_DB_CONTAINER=pgdt-db python governance/verify.py              # day to day, about a minute
 ```
 
-`verify.py` covers the environment, 23 contracts, the unit tests, the published figures and a live engine run.
+`verify.py` covers the environment, 22 contracts, the unit tests, the published figures and a live engine run.
 Contract C27 checks that count against the runner: if they disagree, fix the document, not the
 contract.
 **Everything must be green before you start work**; fix a failure before taking on anything new.

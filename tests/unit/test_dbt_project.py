@@ -1046,7 +1046,7 @@ def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_
         r = _run(tasks[name], tmp_path, bash)
         assert r.returncode == 1 and "PGDT_DAG_STATE_DIR" in r.stderr, name
     monkeypatch.setenv("PGDT_DAG_STATE_DIR", STAND_IN_STATE_DIR)
-    monkeypatch.setenv("PGDT_PYTHON", (tmp_path / "python.exe").as_posix())            # a Windows program: interop, without a host path literal (C16a)
+    monkeypatch.setenv("PGDT_PYTHON", (tmp_path / "python.exe").as_posix())            # a Windows program: interop, without a host path literal (the hook no-host-path)
     for name in ENGINE_TASKS:
         r = _run(_load_dag()[name], tmp_path, bash)
         assert r.returncode == 1 and "interop" in r.stderr, name

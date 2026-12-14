@@ -71,6 +71,44 @@ repos:
         args: [--multiline]
         files: ^((dt|pipelines|governance|db|orchestration|\.github)/.*\.(py|ps1|sh|ya?ml|bat|cmd|env|toml|cfg|ini|conf|json)|docker-compose\.yml)$
         exclude: ^(dt/db/|db/tuning\.py$|docker-compose\.yml$|governance/safe_start_docker\.ps1$|db/rehearsal/lib\.sh$|db/rehearsal/restore_rehearsal\.sh$)
+      # No path of one host and no name of the old pipeline in code or configuration (#880; it replaced contract C16a and
+      # governance/host_paths.py). A folder outside the repository is a host setting (dt/paths.py, conf/deploy/host.env.template), never
+      # a literal. One alternative per form: a path on the D drive (backslash or slash; not after a word, an escape or a variable), the
+      # Users folder of any drive, a Windows drive as WSL mounts it (/mnt/ and one letter), and the sibling worktree the project was
+      # migrated from (the migration audit of 2026-07-28). Each pattern is written so that this file holds no literal of its own. `files` is the
+      # one rule for what is code or configuration (governance/concern_registry.py reads it too): a code suffix, any case, or a build or
+      # git file by name. The fixed part of the exclude list is history (any archive folder, docs/changelog); the files after it keep a
+      # literal for a reason, and the list only shrinks (tests/unit/test_precommit_hooks.py): two applied migrations, a record of what
+      # ran; the frozen Paper A baseline's files (research_candidates.yaml); provenance comments that data/MANIFEST.yaml fingerprints,
+      # which the Data Engineer rewrites with a new fingerprint; two tests whose literal is what they look for in a generated script; a
+      # uv.exe search under every user profile by wildcard; and the places Windows installs bash, which the finder must tell apart.
+      - id: no-host-path
+        name: no host path literal in code or configuration
+        entry: >-
+          (?x)
+          (?<![A-Za-z0-9_$\\])[Dd]:[\\/]
+          | [A-Za-z]:[\\/]{1,2}Users
+          | /mnt/[A-Za-z](?![A-Za-z0-9_])
+          | 202606_TEPCO[_]LT
+        language: pygrep
+        files: |
+          (?x)(^|/)(
+            \.?[^/.][^/]*\.(?i:py|pyi|sh|bash|ps1|psm1|cmd|bat|sql|yml|yaml|toml|ini|cfg|conf|json|env|template|js|mjs|cjs|ts|tsx|jsx|html|css|dockerignore)|
+            Dockerfile[^/]*|Makefile|Caddyfile|\.gitignore|\.gitattributes|\.env\.example
+          )$
+        exclude: |
+          (?x)^(
+            (.*/)?archive/|
+            docs/changelog|
+            db/migrate_010_smartmeter_proprietary\.sql$|
+            db/migrate_022_drop_staging_leftovers\.sql$|
+            orchestration/research_candidates\.yaml$|
+            data/flow_sources\.yaml$|
+            tests/unit/test_staging_deploy\.py$|
+            tests/unit/test_staging_web\.py$|
+            orchestration/setup_pgdt_env\.ps1$|
+            tests/unit/test_bash_support\.py$
+          )
       # ---- #878 begin
       # The language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline). Each `exclude` list
       # holds, after its fixed part, the files that broke the rule on the day the hook replaced the per-file counts of the old baseline: a
@@ -788,7 +826,6 @@ repos:
             governance/gh_write_guard\.py$|
             governance/golden\.py$|
             governance/guarded_paths\.py$|
-            governance/host_paths\.py$|
             governance/host_tasks\.py$|
             governance/migration_engine_reads\.py$|
             governance/policy\.py$|

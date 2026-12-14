@@ -142,7 +142,7 @@ def test_the_callers_environment_does_not_reach_the_pins(monkeypatch):
         assert merged["BASH_ENV"] == ""
 
 
-_WINDOWS_DRIVE = "/mnt/" + "c"       # a Windows drive as WSL mounts it, assembled so that the host-path check (governance/host_paths.py) reads no path of this host
+_WINDOWS_DRIVE = "/mnt/" + "c"       # a Windows drive as WSL mounts it, assembled so that the hook no-host-path reads no path of this host
 
 
 @pytest.mark.parametrize("var,value", [

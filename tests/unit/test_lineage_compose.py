@@ -65,7 +65,7 @@ def test_the_start_script_keeps_the_password_outside_the_repository_and_uses_no_
     for line in (directory, env_file):
         assert not re.search(r"\$(here|repo|PSScriptRoot|PSCommandPath)\b", line), f"the password file's path is built from the repository: {line}"
     assert "$repo" + chr(92) + ".env" not in text and "$here" + chr(92) + ".env" not in text
-    assert not re.search(r"[A-Za-z]:\\?Users", text) and "C:/Users" not in text
+    assert not re.search(r"[A-Za-z]:\\?Users", text) and "C:" + "/Users" not in text
 
 
 def test_a_password_file_could_never_be_committed():

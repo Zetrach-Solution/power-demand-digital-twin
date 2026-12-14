@@ -40,7 +40,7 @@ def _manifest():
 
 
 def test_git_tracks_none_of_them_and_ignores_each_one_the_manifest_lists():
-    tracked = df.host_paths.tracked()
+    tracked = df.tracked()
     assert not [f for f in tracked if f.startswith(OUT)]
     base, _ = df.load()
     assert not [f for f in base if f.startswith(OUT)]
@@ -56,7 +56,7 @@ def test_the_source_catalogue_says_which_sources_are_not_redistributed_and_git_h
         rows = list(csv.DictReader(fh))
     closed = {r["source_id"]: r["local_path"] for r in rows if r["note"].startswith("Not redistributed: ")}
     assert "M1" in closed and closed["M1"] == "data/matsuo_live/*.kml"          # the KML exports: no licence, the author asks first
-    tracked = df.host_paths.tracked()
+    tracked = df.tracked()
     for sid, pattern in closed.items():
         assert pattern and not [f for f in tracked if fnmatch.fnmatch(f, pattern)], sid
         held = ["data/" + rel for rel in _manifest() if fnmatch.fnmatch("data/" + rel, pattern)]
