@@ -2,7 +2,7 @@
 
 information_schema.tables lists only what the current role can use. As pgdt_platform (the default role since Zetrach-Solution/power-grid-dt-history#183)
 a contract that enumerated through it saw none of the tables the role holds no grant on, and passed: a check that quietly
-looked at nothing. The static tests hold the source to pg_class; the throwaway test proves the counts agree between the
+looked at nothing. The static tests hold the runner and C28's dbt test (dbt/tests/contracts/c28_*.sql, its only form since #941) to pg_class; the throwaway test proves the counts agree between the
 owner and the default role (skipped unless PGDT_THROWAWAY_CONTAINER names a pgdt_ throwaway; it creates its table
 inside a transaction and rolls back).
 """
@@ -28,8 +28,11 @@ def test_no_contract_enumerates_tables_through_the_information_schema():
 
 
 def test_c28_uses_pg_class_with_the_relkinds_the_old_query_covered():
-    c28 = SRC[SRC.index("r = q(\"\"\"SELECT n.nspname, t.relname FROM pg_class t"):SRC.index("_unclassified = ")]
-    assert "t.relkind IN ('r', 'p')" in c28 and "n.nspname IN ('canonical','release')" in c28
+    # C28 is a dbt test since #941 (#492): its only form is the file below, which reads the catalogue through canonical.v_table_classification
+    c28 = re.sub(r"--[^\n]*", "", (REPO / "dbt" / "tests" / "contracts" / "c28_publication_tables_are_classified.sql").read_text(encoding="utf-8"))
+    assert "from pg_catalog.pg_class c" in c28 and "information_schema" not in c28
+    assert "c.relkind in ('r', 'p')" in c28
+    assert "n.nspname in ('{{ source('canonical_catalog', 'v_table_classification').schema }}', 'release')" in c28
 
 
 def _psql(container, sql):

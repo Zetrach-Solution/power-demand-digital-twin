@@ -7,7 +7,9 @@
 # pgdt_transform, a NOLOGIN group role, and not by a login role itself. Since migrate_081 each target of profiles.yml has its own login, and
 # both join pgdt_transform WITH INHERIT TRUE: dbt_runner (`role`) is the prod target's login and owns dbt_prod; dbt_dev_runner (`dev_role`)
 # is the dev target's login, creates in dbt_dev and owns what is built there, and holds nothing on dbt_prod. The register's row policy names
-# the layer role (policies_by_migration "081"). A new grant for dbt goes to the layer role, never to a login role.
+# the layer role (policies_by_migration "081"). The ci target's login, pgdt_ci_ro, never joins pgdt_transform: it is a member of the read layer
+# pgdt_read alone, which since migrate_084 may also read the views of 083 and 084, so `dbt test --target ci` reads what the contract tests read.
+# A new grant for dbt goes to the layer role, never to a login role.
 role: dbt_runner
 dev_role: dbt_dev_runner
 layer_role: pgdt_transform
@@ -83,6 +85,8 @@ select_by_migration:
     - public_data.climate_mesh_1km                # the 1 km climate normals the 500 m climate table copies
   "083":
     - canonical.v_demand_tier                     # the view below over canonical.demand, node_id and valid_tier: the tests of contract C4 and of C14's tier part (#926)
+  "084":
+    - canonical.v_table_classification            # the view below over metadata.table_catalog, four columns: the tests of contracts C28 and C32 (#941)
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
@@ -111,6 +115,11 @@ views_by_migration:
     canonical.v_demand_tier:
       from: canonical.demand
       columns: [node_id, valid_tier]
+  "084":                      # the table catalogue's classification, every row and no filter: what the tests of contracts C28 and C32 read beside the system catalogue.
+                              # dbt_runner gets nothing on metadata itself
+    canonical.v_table_classification:
+      from: metadata.table_catalog
+      columns: [schema_name, table_name, sensitivity, usage]
 
 # The schemas it owns and may create in, one per target of profiles.yml. Nothing else is writable. Migration 030 reads `owns_schema`
 # (the dev target's, dbt_dev); the prod target's schema rides migration 061, which creates it the same way (owned by the role, nothing for PUBLIC).
