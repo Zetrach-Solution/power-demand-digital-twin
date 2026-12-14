@@ -665,6 +665,8 @@ repos:
           ^\s*if\s+(?:__name__\s*==\s*(['"])__main__\1|(['"])__main__\2\s*==\s*__name__)\s*:
         language: pygrep
         types: [python]
+        # Every file listed below holds a __main__ guard today (governance/host_tasks.py among them, at its last line);
+        # tests/unit/test_precommit_hooks.py checks that each listed file still breaks the rule and that the list only shrinks.
         exclude: |
           (?x)^(
             (.*/)?archive/|
