@@ -366,42 +366,13 @@ check("C15 key_numbers.json = database (one source for the published figures)", 
       _tail[-1] if _tail else "no output")
 
 # C16 ★Self-contained: nothing depends on the old pipeline (the migration audit of 2026-07-28)
-#   Why: right after the clean-room migration the explorer called the venv and db_inventory.py of the sibling worktree
-#   `202606_TEPCO_LT` by subprocess, five inputs it needed to run had not been carried over, and vendor/ and data/ were left out
-#   by .gitignore. It ran only on a development machine with the old pipeline next door; this forbids that by machine.
-#   (1) no string literal of the old pipeline or an absolute path in running code; (2) the required inputs are tracked by git.
-#   That the engine imports is tests/unit/test_engine_smoke.py's, in the unit job (issue 492).
-import tokenize as _tk
-
+#   Why: right after the clean-room migration the explorer called the venv and db_inventory.py of the sibling worktree it was
+#   migrated from by subprocess, five inputs it needed to run had not been carried over, and vendor/ and data/ were left out
+#   by .gitignore. It ran only on a development machine with the old pipeline next door; this forbids that by machine:
+#   the required inputs are tracked by git. No literal of the old pipeline or of a host path in code or configuration is the
+#   pre-commit hook no-host-path's (#880; it replaced C16a and governance/host_paths.py). That the engine imports is
+#   tests/unit/test_engine_smoke.py's, in the unit job (issue 492).
 _root = _pl.Path(__file__).resolve().parent.parent
-# The forbidden pattern is built from parts: written whole, this file's own string literal matches it
-# (the first version found itself and failed, a side effect of scanning the checker too; solved by splitting, not by an exclusion).
-_FORBID = re.compile("202606_" + "TEPCO_LT" + r"|[A-Za-z]:[/\\]{1,2}Users")
-_bad_lit = []
-# ★The scanned folders follow every move, here. Forget to widen them and the check goes blind the moment code moves:
-#   a reach check once did exactly that (8 -> 3 files) and still reported zero violations.
-#   History: Phase 4b to dt/ and pipelines/, Phase 9 scripts/ to governance/.
-#         2026-09-13 (IWA-120): orchestration/, the Airflow DAGs. A new code directory is
-#         scanned from the day it appears. 2026-12-02: legacy/ and experiments/ left main
-#         (git history keeps them), and with them their place here.
-_SCAN_DIRS = ("dt", "pipelines", "governance", "orchestration")
-for _py in sorted(_p for _d in _SCAN_DIRS for _p in (_root/_d).rglob("*.py")):
-    try:
-        with open(_py, "rb") as _f:
-            for _t in _tk.tokenize(_f.readline):
-                if _t.type == _tk.STRING and _FORBID.search(_t.string):
-                    _bad_lit.append(f"{_py.relative_to(_root).as_posix()}:{_t.start[0]}")
-    except Exception:
-        pass
-# 2026-11-26 (Zetrach-Solution/power-grid-dt-history#1841, Linux first, step 3): no path of one host in any tracked file of code or configuration, Python or not (the D drive,
-# a user profile, a Windows drive as WSL mounts it), outside governance/host_paths.py's allow-list, which only shrinks. A host path is a
-# host setting (dt/paths.py, conf/deploy/host.env.template).
-import host_paths as _hp
-
-_hp_hits, _hp_stale = _hp.scan(_root)
-_bad_lit += _hp_hits + _hp_stale
-check("C16a self-contained: no literal of the old pipeline or an absolute path in running code", not _bad_lit,
-      f"{len(_bad_lit)} found: {_bad_lit[:4]}" if _bad_lit else "none")
 
 # 2026-12-02 (the public repository plan, pull request 1): C16b also holds the tracked data files to a shrink-only allowlist and sniffs every
 # tracked CSV, JSON and Parquet file for a station key beside numeric columns, so no per-station file enters Git unseen. The required
@@ -410,7 +381,7 @@ check("C16a self-contained: no literal of the old pipeline or an absolute path i
 # pinned one must be present and hash-equal to its pin. The rule and both lists: governance/data_files.py, governance/data_files_baseline.txt.
 import data_files as _df
 
-_df_files = _hp.tracked(_root)
+_df_files = _df.tracked(_root)
 _df_base, _df_probs = _df.load()
 _df_found, _df_unread = _df.per_station(_root, _df_files)
 _df_private = _df.private_state(_root)

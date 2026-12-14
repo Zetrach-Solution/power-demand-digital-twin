@@ -22,12 +22,14 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "governance"))
-import host_paths  # noqa: E402
 import host_tasks as ht  # noqa: E402
 
 DECLARED = ROOT / "conf" / "deploy" / "host_tasks.yaml"
 DRIVE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")
 USER_SID = re.compile(r"S-1-5-21-\d")
+# A path of one host, as the gate reads it: the pattern of the pre-commit hook no-host-path (.pre-commit-config.yaml).
+HOST_PATH = re.compile(next(h for r in yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"]
+                            for h in r["hooks"] if h["id"] == "no-host-path")["entry"])
 
 # The placeholder values the samples use: each stands for a folder of the host, and none is a path.
 VALUES = {"SystemRoot": "[SystemRoot]", "ProgramFiles": "[ProgramFiles]", "USERPROFILE": "[USERPROFILE]", "PGDT_STATE_DIR": "[PGDT_STATE_DIR]",
@@ -58,7 +60,7 @@ def test_the_declared_file_holds_no_path_of_this_host_and_no_account_identifier(
     text = DECLARED.read_text(encoding="utf-8")
     assert not DRIVE.search(text), DRIVE.search(text)
     assert not USER_SID.search(text)
-    assert not host_paths.literals(text)
+    assert not HOST_PATH.search(text)
     assert "\r" not in text and text.isascii()
 
 
@@ -386,7 +388,7 @@ def test_the_seal_tasks_scripts_are_this_repositorys_copies_and_hold_no_path_and
         assert line in script.splitlines(), line
     assert ".Translate([Security.Principal.SecurityIdentifier])" in script and "-cmatch '^([A-Z][A-Z0-9_]*)=(.*)$'" in script
     for text in (wrapper, script):
-        assert not DRIVE.search(text) and not host_paths.literals(text) and not USER_SID.search(text)
+        assert not DRIVE.search(text) and not HOST_PATH.search(text) and not USER_SID.search(text)
         assert "\r" not in text and text.endswith("\n") and not text.startswith("\ufeff")
 
 
@@ -1609,7 +1611,7 @@ def test_a_backup_service_of_the_system_form_requires_the_mount_of_its_folder_an
 
 def test_the_samples_hold_no_path_of_this_host():
     text = pathlib.Path(__file__).read_text(encoding="utf-8")
-    assert not DRIVE.search(text) and not host_paths.literals(text)
+    assert not DRIVE.search(text) and not HOST_PATH.search(text)
     assert not re.search(r"S-1-5-21-\d{6,}", text), "a real account identifier"
 
 

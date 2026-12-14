@@ -49,7 +49,7 @@ def _verdict(r):
     base_file = r / "governance" / "data_files_baseline.txt"
     base, probs = df.load(base_file)
     assert probs == []
-    files = df.host_paths.tracked(r)
+    files = df.tracked(r)
     found, unread = df.per_station(r, files)
     return df.judge(files, base, df.first(base_file, r), found, unread, required=())
 
@@ -192,7 +192,7 @@ def test_the_real_baseline_parses_names_only_data_files_and_holds_the_required_i
 
 
 def test_the_real_tree_passes_c16b():
-    files = df.host_paths.tracked()
+    files = df.tracked()
     base, _ = df.load()
     found, unread = df.per_station(df.ROOT, files)
     assert df.judge(files, base, df.first(), found, unread, private=df.private_state()) == {}
@@ -208,7 +208,7 @@ def test_the_runner_runs_the_rule_as_c16b():
 # ---- the private data root: untracked, ignored, and checked where a checkout has it ------------------------------------------------
 
 def test_the_private_files_are_neither_tracked_nor_listed_nor_required_and_git_ignores_them():
-    tracked = set(df.host_paths.tracked())
+    tracked = set(df.tracked())
     base, _ = df.load()
     assert not set(df.PRIVATE) & tracked
     assert not set(df.PRIVATE) & set(base)
@@ -378,7 +378,7 @@ def test_group_b_left_git_whole_for_the_private_data_root():
     """Every file the plan's group B named is in PRIVATE and none is tracked; the five with a reader are pinned."""
     group_b = {p: pin for p, pin in df.PRIVATE.items() if p.startswith(GROUP_B)}
     assert len(group_b) == 3 + 24                                          # Zetrach-Solution/power-grid-dt-history#2061's three archived files and pull request 3's 24
-    assert not [f for f in df.host_paths.tracked() if f.startswith(GROUP_B)]
+    assert not [f for f in df.tracked() if f.startswith(GROUP_B)]
     assert sorted(p for p, pin in group_b.items() if pin) == [
         "artifacts/out/keitozu_far_proposals.csv", "artifacts/out/keitozu_labels.csv",
         "output/tepco_goldstd/voltage_class_officialonly.tsv", "output/tepco_goldstd/voltage_class_with_matsuo.tsv",

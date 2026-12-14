@@ -5,7 +5,7 @@ IWA-134 (Foundation milestone IWA-119, ledger row 1). The live table had no gene
 in this repository. It was made by the pre-migration workspace's
 `archive/legacy_b8era/analysis/unified/stage2_accuracy_report.py`, section 2 (lines 57-77;
 the statement itself is lines 59-74). The full archive path is in the pull request for
-IWA-134; an absolute path may not appear here (contract C16a). This module restates that
+IWA-134; an absolute path may not appear here (the pre-commit hook no-host-path). This module restates that
 rule and reads the same three inputs. It changes nothing: it reads, rebuilds
 in memory, and compares. It has no write path, and none should be added here. Only
 `dt.ingest` may write the `validation` schema (`governance/policies/layering.yaml`), and

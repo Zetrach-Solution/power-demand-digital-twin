@@ -23,7 +23,7 @@ SIG = cr.SIGNATURES
 def test_the_real_repository_is_clean_and_every_kind_of_check_is_in_use():
     bad, summary = cr.scan(REPO)
     assert bad == [], bad
-    assert summary["concerns"] >= 14 and summary["scanned"] >= 6 and summary["delegated"] >= 2 and summary["manual"] >= 5, summary
+    assert summary["concerns"] >= 14 and summary["scanned"] >= 6 and summary["delegated"] >= 1 and summary["manual"] >= 5, summary
     assert summary["second_in_tree"] >= 1 and summary["files"] > 500, summary
 
 
@@ -37,7 +37,7 @@ def test_every_signature_belongs_to_a_scanned_concern_and_every_delegated_concer
             assert c["checked_by"] in contracts and cid not in SIG, cid
         if c["check"] == "manual":
             assert cid not in SIG, cid
-    assert {"C16a", "C43", "C44"} <= contracts
+    assert {"C16b", "C43", "C44"} <= contracts
 
 
 def test_the_telemetry_concerns_canonical_list_grew_by_its_decision_record():

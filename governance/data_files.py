@@ -53,7 +53,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "governance"))
 import declared_tables  # noqa: E402  (first_version: the one way a baseline is read at its first commit)
-import host_paths  # noqa: E402  (tracked: the one way to list the files)
 
 BASELINE = ROOT / "governance" / "data_files_baseline.txt"
 SCOPE = ("data/", "artifacts/", "output/")
@@ -283,7 +282,7 @@ def sniff(path):
 
 def per_station(root=ROOT, files=None):
     """({path: (key columns, numeric columns)} of the tracked files the sniff finds, [path: why] of those it could not read)."""
-    files = host_paths.tracked(root) if files is None else files
+    files = tracked(root) if files is None else files
     found, unread = {}, []
     for f in files:
         if not f.lower().endswith(SNIFF_SUFFIXES):
@@ -357,6 +356,14 @@ def _lf_sha256(data):
 
 def _git(root, *args):
     return subprocess.run(["git", *args], cwd=root, capture_output=True)
+
+
+def tracked(root=ROOT):
+    """The tracked files, as git lists them. A failure raises: a check that cannot list the files must not report none."""
+    p = _git(root, "ls-files", "-z")
+    if p.returncode != 0:
+        raise RuntimeError("git ls-files failed: " + p.stderr.decode("utf-8", "replace").strip()[-200:])
+    return [f for f in p.stdout.decode("utf-8").split("\0") if f]
 
 
 def deleting_commits(root, paths):

@@ -1,5 +1,6 @@
-"""The pattern hooks of .pre-commit-config.yaml: the database layer's (#869; they replaced contract C20 and governance/db_layer.py) and the
-language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline).
+"""The pattern hooks of .pre-commit-config.yaml: the database layer's (#869; they replaced contract C20 and governance/db_layer.py), the
+language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline) and the host path rule (#880; it
+replaced contract C16a and governance/host_paths.py).
 
 Each hook is judged the way pre-commit runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]` as the .py
 suffix, a `fail` hook failing every file its filters let through, and a pygrep entry compiled as bytes and searched in each line of the file's
@@ -159,6 +160,58 @@ def test_the_hooks_read_files_that_exist_in_every_scanned_directory():
     assert any(reads(DOCKER, p.relative_to(ROOT).as_posix()) for p in (ROOT / "pipelines").rglob("*.py"))
 
 
+# ---- the host path rule (#880; it replaced contract C16a and governance/host_paths.py) ----------------------------------------------------
+#
+# No path of one host and no name of the old pipeline in code or configuration. Every planted literal is assembled from two pieces, because
+# the hook reads this file too.
+
+HOST = HOOKS["no-host-path"]
+D = "D" + ":"                       # the D drive
+PROFILE = "C" + ":/Users/someone"    # a user profile
+WSL_C = "/mnt/" + "c"                # the C drive as WSL mounts it
+OLD_PIPELINE = "202606_" + "TEPCO_LT"
+
+
+def test_the_host_path_hook_is_pygrep_on_files_in_every_stage():
+    assert HOST["language"] == "pygrep" and "stages" not in HOST and "always_run" not in HOST and "pass_filenames" not in HOST
+    assert "args" not in HOST                                                     # line by line: no literal spans two lines
+
+
+@pytest.mark.parametrize("literal", [D + "\\backup\\x", D + "/pgdt_release", PROFILE + "/Workspace", PROFILE.replace("/", "\\") + "\\x",
+                                     WSL_C + "/Users/someone", "/mnt/" + "d", "d" + ":/data", "C" + ":\\\\Users", "C" + ":/Users",
+                                     OLD_PIPELINE])
+@pytest.mark.parametrize("path, line", [("conf/x.yaml", "folder: {}\n"), ("dt/y.py", 'X = r"{}"\n'), ("z.sh", "cd '{}'\n"),
+                                        ("Dockerfile.web", "COPY {} /srv\n"), ("governance/p.py", "# a comment that names {}\n"),
+                                        ("conf/deploy/host.env.template", "DT_X=   # e.g. {}\n"), ("web/src/a.TS", "const p = '{}'\n")])
+def test_each_form_of_a_host_path_is_flagged_in_code_and_configuration(literal, path, line):
+    assert flags(HOST, path, line.format(literal)), (path, literal)
+
+
+@pytest.mark.parametrize("text", ['re.compile(r"\\d:\\d")', '-v "$PWD:/repo:ro"', 'if p.startswith("/mnt/"):', "id:/x", "https://example.org/a",
+                                  "C" + ":/Program Files/Git/bin/bash.exe", "/mnt/data/x", "${HOME}/pgdt", "%USERPROFILE%\\x", "202606_TEPCO"])
+def test_what_is_not_a_host_path_is_not_flagged(text):
+    assert not flags(HOST, "dt/a.py", text + "\n") and not flags(HOST, "conf/a.yaml", text + "\n"), text
+
+
+@pytest.mark.parametrize("path", ["RUNBOOK.md", "data/x.csv", "dt/archive/old.py", "archive/x.yaml", "docs/changelog/2026.md",
+                                  "docs/architecture/view.svg", "pipelines/archive/a.sql", "web/public/x.png", ".dockerignore", "conf/x.example"])
+def test_documents_data_and_history_are_not_read_for_host_paths(path):
+    assert not reads(HOST, path), path
+
+
+@pytest.mark.parametrize("path", ["Makefile", "conf/gateway/Caddyfile", ".gitignore", "web/.gitattributes", ".env.example", "Dockerfile",
+                                  "conf/Dockerfile.api", "orchestration/x.PS1", "conf/x.conf", "web/.prettierrc.json", ".pre-commit-config.yaml",
+                                  "dt/archived.py", "docs/x.yaml"])
+def test_code_and_configuration_by_suffix_or_name_are_read_for_host_paths(path):
+    assert reads(HOST, path), path
+
+
+def test_a_planted_literal_in_an_excluded_file_is_not_flagged_and_its_sibling_is():
+    line = f"-- moved from {D}/backup\n"
+    assert not flags(HOST, "db/migrate_022_drop_staging_leftovers.sql", line)          # an applied migration: a record of what ran
+    assert flags(HOST, "db/migrate_999_new.sql", line)
+
+
 # ---- the rules of governance/lint_ratchet.py (#878): language, file names, retired names, psql shell-outs, entry points -------------------
 #
 # Each `exclude` list holds a fixed part (where the rule does not apply by rule) and the files that broke the rule on the day the hook replaced
@@ -185,7 +238,7 @@ def test_the_moved_rules_are_pygrep_or_fail_hooks_on_files_in_every_stage():
     assert VERSION["language"] == RETIRED_PATH["language"] == "fail"
 
 
-@pytest.mark.parametrize("hook, fixed", [(ENGLISH, 5), (VERSION, 0), (RETIRED, 14), (RETIRED_PATH, 14), (PSQL, 1), (ENTRY, 1)])
+@pytest.mark.parametrize("hook, fixed", [(ENGLISH, 5), (VERSION, 0), (RETIRED, 14), (RETIRED_PATH, 14), (PSQL, 1), (ENTRY, 1), (HOST, 2)])
 def test_each_listed_file_exists_and_still_breaks_the_rule(hook, fixed):
     """The exclude list only shrinks: a cleaned or deleted file fails here until its line goes; a listed file is one file, not a folder."""
     for path in listed(hook, fixed):

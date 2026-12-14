@@ -627,13 +627,12 @@ concerns:
       why: "kept as domain code: the list of host settings is the project's own; the mechanism is the twelve-factor environment, with no tool to add"
     canonical: [dt/paths.py, conf/deploy/host.env.template, conf/deploy/host_env.sh]
     owns: "the one list of host settings and their meanings (names only, no value); the environment wins, then the host env file"
-    check: auto
-    checked_by: C16a
+    check: manual      # the pre-commit hook no-host-path holds code and configuration to it (code_structure_rules)
     allow: []
     elsewhere:
       - where: "environment variables of the PGDT_ and DT_ families read directly with os.environ beside dt/paths.py (46 names in the review)"
         second: untracked
-        why: "C16a catches a host path literal, not a setting read around dt/paths.py; the review proposes that ratchet"
+        why: "the hook no-host-path catches a host path literal, not a setting read around dt/paths.py; the review proposes that ratchet"
       - where: "user variables set with setx (PGDT_MEMBERS_ORIGIN, PGDT_STATE_DIR; RUNBOOK)"
         second: untracked
         why: "account state outside the template's list"
@@ -1112,10 +1111,10 @@ concerns:
     target:
       tool: "import-linter, ruff, mypy, semgrep, pre-commit pygrep hooks"
       ring: trial
-      replaces: [governance/host_paths.py]
+      replaces: none
       row: "none yet"
-    canonical: [{path: .pre-commit-config.yaml, extends: governance/db_layer.py}, governance/host_paths.py, {path: tests/unit/test_import_contracts.py, decision: "0059"}]
-    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers; the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule and the import rule (the pre-commit mypy hook: every import of dt/ and pipelines/ resolves, pyproject.toml [tool.mypy]; the string literals of import_module and __import__: tests/unit/test_dynamic_imports.py)"
+    canonical: [{path: .pre-commit-config.yaml, extends: governance/db_layer.py}, {path: tests/unit/test_import_contracts.py, decision: "0059"}]
+    owns: "the database layer rule (import-linter's db-layer contract holds the database drivers; the pre-commit pygrep hooks db-layer-docker and no-superuser-literal hold the docker command line and the superuser spelling), the host path rule (the pre-commit pygrep hook no-host-path) and the import rule (the pre-commit mypy hook: every import of dt/ and pipelines/ resolves, pyproject.toml [tool.mypy]; the string literals of import_module and __import__: tests/unit/test_dynamic_imports.py)"
     check: manual
     allow: []
     elsewhere: []

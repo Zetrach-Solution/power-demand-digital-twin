@@ -177,8 +177,9 @@ else the line `NAME=value` of the **host env file**: the file `PGDT_HOST_ENV` na
 `~/.config/pgdt/host.env` in the home folder of the account that runs the code. Shell scripts
 read it through `conf/deploy/host_env.sh`. A setting that is needed and found in neither place
 stops the code and names the setting. `conf/deploy/host.env.template` lists every setting and
-its meaning: copy it to the host env file and fill in the values. Contract C16a fails on a new
-host path literal in code or configuration (`governance/host_paths.py`).
+its meaning: copy it to the host env file and fill in the values. The pre-commit hook
+`no-host-path` (`.pre-commit-config.yaml`, run by the required gate) fails on a new host path
+literal in code or configuration.
 
 This host has two such files, one for the Windows account that runs the scheduled tasks and
 the agents, one for its Ubuntu (WSL) account that runs Airflow. Their values today, as

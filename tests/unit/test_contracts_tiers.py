@@ -30,7 +30,7 @@ def test_the_two_tiers_partition_every_contract_section_and_the_split_is_derived
     no_db = cs.no_db_ids(SRC)
     assert len(ids) == len(set(ids)) and set(no_db) | cs.DB_CONTRACTS == set(ids)
     assert not set(no_db) & cs.DB_CONTRACTS and cs.DB_CONTRACTS <= set(ids)                  # a database contract is a section; no section is in both
-    assert len(no_db) == 6 and {"C27", "C29", "C44"} <= set(no_db)      # 6 sections hold the 7 file-only checks (C16a-b)
+    assert len(no_db) == 6 and {"C27", "C29", "C44"} <= set(no_db)      # 6 sections hold the 6 file-only checks
     assert "no_db_ids" in (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8") and "NO_DB_CONTRACTS" not in SRC     # no second list
 
 
@@ -106,7 +106,7 @@ def test_a_clean_no_database_run_passes_every_contract_of_its_half_and_cuts_the_
     r = subprocess.run([sys.executable, str(REPO / "governance" / "check_contracts.py"), "--no-db"], cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                        env={**os.environ, "PYTHONUTF8": "1", "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""})
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and "all 3 mentions say 23" in r.stdout
+    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and "all 3 mentions say 22" in r.stdout
 
 
 def test_the_database_job_condition_and_the_push_trigger():
@@ -181,7 +181,7 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
     hooks = {h["id"]: h for r in yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"] for h in r["hooks"]}
     assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal",
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
-                                                             "psql-shell-out", "no-new-entry-point",
+                                                             "psql-shell-out", "no-new-entry-point", "no-host-path",
                                                              "zizmor", "actionlint"}
     for hid in ("ruff-check", "ruff-format", "mypy", "contracts-no-db"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid

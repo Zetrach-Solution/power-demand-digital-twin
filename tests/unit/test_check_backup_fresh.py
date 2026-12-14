@@ -94,7 +94,7 @@ def test_only_archive_names_are_counted(tmp_path):
 
 
 def test_the_folders_are_host_settings_and_an_unset_one_fails_naming_it(monkeypatch, capsys):
-    # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (contract C16a); each is a host setting (dt/paths.py), and an unset one is a failure, never a guess.
+    # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (the pre-commit hook no-host-path); each is a host setting (dt/paths.py), and an unset one is a failure, never a guess.
     assert (c.BACKUP_SETTING, c.SEALED_SETTING, c.PUB_SETTING) == ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_PUB_BACKUP_DIR")
     assert c.main(is_windows=True) == 1                     # the autouse fixture names none of them, nor the WSL account's home
     out = capsys.readouterr().out

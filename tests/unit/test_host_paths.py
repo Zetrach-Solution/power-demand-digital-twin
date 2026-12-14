@@ -1,8 +1,7 @@
-"""Host settings and the host-path check (Zetrach-Solution/power-grid-dt-history#1841): dt/paths.py, conf/deploy/host_env.sh and governance/host_paths.py.
+"""Host settings (Zetrach-Solution/power-grid-dt-history#1841): dt/paths.py and conf/deploy/host_env.sh.
 
 A folder outside the repository is asked for by the name of its setting and comes from the environment or the host env file, never
-from a literal; the check that keeps literals out is proven here by planting each form of one and seeing it caught. Every literal of a
-host path below is assembled from two pieces, so that this file holds none itself.
+from a literal. The pre-commit hook no-host-path keeps literals out (#880); tests/unit/test_precommit_hooks.py plants each form of one.
 """
 import os
 import pathlib
@@ -13,15 +12,7 @@ import pytest
 from bash_support import usable_bash
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import host_paths as hp  # noqa: E402
-
 from dt import paths  # noqa: E402
-
-D = "D" + ":"                      # the D drive
-PROFILE = "C" + ":/Users/someone"   # a user profile
-WSL_C = "/mnt/" + "c"               # the C drive as WSL mounts it
-
 
 # ---- dt/paths.py: the environment, then the host env file, then a refusal ------------------------------------------------------------
 
@@ -34,7 +25,6 @@ def test_every_setting_the_code_asks_for_is_in_the_template_with_a_meaning():
             name, rest = line.split("=", 1)
             assert rest.split("#", 1)[0].strip() == "", f"{name}: the template holds names only, never a value"
             assert len(rest.split("#", 1)[1].strip()) > 40, f"{name}: no meaning given"
-    assert not hp.literals(text)
 
 
 def test_the_environment_wins_then_the_host_env_file_then_a_refusal_that_names_the_setting(tmp_path):
@@ -109,48 +99,3 @@ def test_the_shell_reads_the_host_env_file_as_python_does(tmp_path):
         assert (p.returncode, p.stdout) == (0, want), name
         assert (paths.setting(name, required=False, environ=env) or "") == want, name
 
-
-# ---- governance/host_paths.py: the check bites on a planted literal ------------------------------------------------------------------
-
-def _plant(tmp_path, files):
-    for rel, text in files.items():
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text(text, encoding="utf-8")
-    return list(files)
-
-
-@pytest.mark.parametrize("literal", [D + "\\backup\\lab", D + "/pgdt_release", PROFILE + "/Workspace", PROFILE.replace("/", "\\") + "\\x",
-                                     WSL_C + "/Users/someone", "/mnt/" + "d", "d" + ":/data"])
-def test_each_form_of_a_host_path_is_caught_in_code_and_configuration(tmp_path, literal):
-    files = _plant(tmp_path, {"conf/x.yaml": f"folder: {literal}\n", "dt/y.py": f'X = r"{literal}"\n', "z.sh": f"cd '{literal}'\n",
-                              "Dockerfile.web": f"COPY {literal} /srv\n"})
-    hits, stale = hp.scan(tmp_path, files, allow={})
-    assert len(hits) == 4 and not stale and all(":1: " in h for h in hits), hits
-
-
-def test_what_is_not_a_host_path_is_not_caught(tmp_path):
-    text = ('re.compile(r"\\d:\\d")\n-v "$PWD:/repo:ro"\nif p.startswith("/mnt/"):\nid:/x\nhttps://example.org/a\n'
-            "C" + ":/Program Files/Git/bin/bash.exe\n" + "/mnt/data/x\n")
-    files = _plant(tmp_path, {"a.py": text})
-    assert hp.scan(tmp_path, files, allow={}) == ([], [])
-
-
-def test_documents_data_and_history_are_out_of_scope(tmp_path):
-    lit = D + "/backup"
-    files = _plant(tmp_path, {"RUNBOOK.md": lit, "data/x.csv": lit, "dt/archive/old.py": lit, "docs/changelog/2026.md": lit,
-                              "docs/architecture/view.svg": lit, "pipelines/archive/a.sql": lit})
-    assert hp.scan(tmp_path, files, allow={}) == ([], [])
-
-
-def test_the_allow_list_only_shrinks(tmp_path):
-    files = _plant(tmp_path, {"kept.yaml": f"a: {D}/x\n", "clean.yaml": "a: b\n"})
-    allow = {"kept.yaml": "a reason", "clean.yaml": "a reason", "gone.yaml": "a reason"}
-    hits, stale = hp.scan(tmp_path, files, allow=allow)
-    assert hits == [] and stale == ["clean.yaml: allow-listed in governance/host_paths.py but holds no host path",
-                                    "gone.yaml: allow-listed in governance/host_paths.py but not tracked"]
-
-
-def test_every_allow_list_entry_gives_a_reason_and_the_check_holds_no_literal_of_its_own():
-    assert all(len(why) > 40 for why in hp.ALLOW.values())
-    for f in ("governance/host_paths.py", "dt/paths.py", "conf/deploy/host_env.sh", "tests/unit/test_host_paths.py"):
-        assert not hp.literals((REPO / f).read_text(encoding="utf-8")), f
