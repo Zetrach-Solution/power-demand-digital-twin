@@ -8,7 +8,7 @@ not, and the database is the only part that cannot be rebuilt from the other two
 |---|---|---|---|
 | repository | ~120 MB | `git clone` | — |
 | raw public data | 6.4 GB, 3,727 files | copy, then verify against `data/MANIFEST.yaml` | from the sources, slowly |
-| database | 73 GB (~20 GB dumped) | `pg_dump -Fc` / `pg_restore` | **no** |
+| database | 73 GB (~20 GB dumped) | `pg_dump -Fc` and `pg_dumpall --globals-only` / the roles, then `pg_restore` | **no** |
 | Python environment | — | `uv venv` + `requirements_lock.txt` | yes |
 | container image | 200 MB (+ h3-pg, phase 1) | build `pgdt-postgis-h3:16-3.4-h3.4.2.2` from `db/Dockerfile` | yes |
 
@@ -72,6 +72,7 @@ python governance/data_manifest.py --check
 docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
 docker volume create pgdt-db-data   # once: the volume is external
 docker compose up -d db
+psql -d postgres -X -f <globals.sql>   # the roles first, or the policies and grants are lost (db/BOOTSTRAP.md, section 4)
 pg_restore -d lab_database <dump>
 python db/tuning.py             # see below
 
