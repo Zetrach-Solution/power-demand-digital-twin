@@ -544,8 +544,8 @@ def main(argv=None):
         return e13_freeze.main(argv[1:])
     if argv[:1] == ["restic"]:                                      # the small stores' restic repository (db/restic_store.py, decision 0071)
         import restic_store
-        sys.path.append(str(ROOT / "db" / "pub"))
-        import apply_pub                                            # pub's administrative role and database, named settings (decision 0023)
+        sys.path.append(str(ROOT / "db" / "pub"))                   # pub's administrative role and database, named settings (decision 0023)
+        import apply_pub
         pub = ["docker", "exec", "pgdt_pub_prd", "pg_dump", "-Fc", "-Z", "0", "-U", apply_pub.ADMIN, "-d", apply_pub.DATABASE,
                *(a for s in PUB_SCHEMAS for a in ("-n", s))]
         return restic_store.main(argv[1:], stores={**RESTIC_STORES, "pub": pub}, keep=(KEEP_DAILY, KEEP_MONTHS))

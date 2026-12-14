@@ -342,7 +342,9 @@ def test_each_backup_and_the_off_site_copy_of_pgdt_prd_pings_its_own_check_from_
     d = ht.load(DECLARED)
     feeds = {name for name, e in d["prd_host_timers"].items()
              if re.search(r"db/(archive_\w+|pub/archive_pub)\.py", e["command"].split(",")[0])}
-    assert feeds == set(PRD_PINGED)
+    restic = {name for name in feeds if "archive_warehouse.py restic " in d["prd_host_timers"][name]["command"]}
+    assert feeds - restic == set(PRD_PINGED)                       # the restic units ping no check, as pgdt-svc's (decision 0071: the free plan's 20 are in use)
+    assert restic == {"Keycloak restic backup", "publication restic backup", "restic check"} and all(not d["prd_host_timers"][n]["healthchecks"] for n in restic)
     for name, key in PRD_PINGED.items():
         entry = d["prd_host_timers"][name]
         assert entry["healthchecks"] == [key] and key in checks, name
