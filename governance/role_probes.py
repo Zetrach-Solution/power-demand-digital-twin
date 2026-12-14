@@ -50,8 +50,7 @@ ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
 LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",)}
 
-# Every schema, relation, column and routine on which a login role of LAYERS holds a privilege granted to it directly, not through its layer role:
-# 'role:kind object' per line, or '' when clean. An owner's own entries are not grants. A role that does not exist is an error, never ''.
+# Each schema, relation, column and routine a login of LAYERS holds a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
 DIRECT_GRANTS_SQL = f"""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
           FROM (SELECT 'schema ' || oid::regnamespace::text, nspowner, nspacl FROM pg_namespace
                 UNION ALL SELECT 'relation ' || oid::regclass::text, relowner, relacl FROM pg_class
