@@ -14,6 +14,9 @@ later job checks your commits, pushes them and opens the pull request. Its gates
 4. Never change `.github/actions/`, `.github/workflows/`, any `.gitattributes` or a compiled file (`.pyc`, `.so`, `.dll`, `.exe` and the
    like): the publishing job refuses commits that touch one, and nothing of the run is pushed. If the task needs such a change, stop and
    say so in the pull request text.
+   `.pre-commit-config.yaml` is a Claude Code protected path: your edit to it is refused whatever you try, so do not try. If the task
+   needs a hook added or changed, commit everything else and put the exact YAML for the Lead under a `## For the Lead` heading in the
+   pull request text. An exclude line that went stale (its file is gone or clean) only warns in the tests: leave it, the Lead prunes it.
 5. Never put a secret, a token or a key in a file.
 6. Published figures come only from `docs/key_numbers.json`; never type a number into a document.
 7. English in every file you write (CLAUDE.md, "Language").

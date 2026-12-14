@@ -12,6 +12,7 @@ import pathlib
 import re
 import subprocess
 import tomllib
+import warnings
 
 import pytest
 import yaml
@@ -240,12 +241,16 @@ def test_the_moved_rules_are_pygrep_or_fail_hooks_on_files_in_every_stage():
 
 @pytest.mark.parametrize("hook, fixed", [(ENGLISH, 5), (VERSION, 0), (RETIRED, 14), (RETIRED_PATH, 14), (PSQL, 1), (ENTRY, 1), (HOST, 2)])
 def test_each_listed_file_exists_and_still_breaks_the_rule(hook, fixed):
-    """The exclude list only shrinks: a cleaned or deleted file fails here until its line goes; a listed file is one file, not a folder."""
+    """A listed file is one file, not a folder, that the hook would read. A line for a file that is gone or clean now is stale: it warns, it
+    does not fail. Claude Code refuses agents any edit to .pre-commit-config.yaml (a protected path), so a failure here stopped every agent
+    pull request that deleted or cleaned a listed file (#962). Growth still fails, in the base comparison below; the Lead prunes stale lines."""
     for path in listed(hook, fixed):
-        assert (ROOT / path).is_file(), f"{hook['id']}: {path} is gone: delete its line"
+        if not (ROOT / path).is_file():
+            warnings.warn(f"{hook['id']}: {path} is gone: its exclude line is stale", stacklevel=1)
+            continue
         assert reads({**hook, "exclude": "^$"}, path), f"{hook['id']}: {path} is not a file the hook reads"
-        if hook["language"] == "pygrep":
-            assert hits(hook, (ROOT / path).read_bytes()), f"{hook['id']}: {path} is clean now: delete its line"
+        if hook["language"] == "pygrep" and not hits(hook, (ROOT / path).read_bytes()):
+            warnings.warn(f"{hook['id']}: {path} is clean now: its exclude line is stale", stacklevel=1)
         folder, suffix = (path.rsplit("/", 1)[0] + "/" if "/" in path else ""), pathlib.PurePosixPath(path).suffix
         sibling = folder + {"no-version-in-file-name": "added_v9", "retired-names-in-paths": "added-" + RETIRED_WORD}.get(hook["id"], "added_file") + suffix
         assert not reads(hook, path) and reads(hook, sibling), (hook["id"], path, sibling)
