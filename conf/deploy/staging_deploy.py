@@ -26,7 +26,7 @@ What it does, in order; any check that fails stops it before anything is started
   7. the availability probe of RUNBOOK "Service levels" against https://localhost:18443, retried while the proxy starts; then the status success, or failure.
 
 A failed deploy is not rolled back by itself: the stack is left as compose left it, the record says failure, and the run fails. The way back is this command for the
-previous recorded commit (RUNBOOK, "Staging deploys itself"). It never calls the folder swap of conf/deploy/staging_web.py, and it holds no secret: the secrets file is
+previous recorded commit (RUNBOOK, "Staging deploys itself"). It holds no secret: the secrets file is
 the operator's, named by PGDT_ENV_DIR in the runner's environment, and release_up.sh reads it.
 
 Staging on a user-space host (RUNBOOK, "Staging on ESI"): `bundle`, `rollback` and `show`, run by the Lead as the staging account of the ESI server. There staging is three

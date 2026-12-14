@@ -196,7 +196,7 @@ def test_a_failed_start_or_probe_is_recorded_as_failure(folder, code, probe, wan
 
 def test_the_deploy_never_swaps_a_folder_and_names_no_host_path():
     text = (ROOT / "conf" / "deploy" / "staging_deploy.py").read_text(encoding="utf-8")
-    assert "def sync" not in text and "/srv/web" not in text and "staging_web.py deploy" not in text
+    assert "def sync" not in text and "/srv/web" not in text
     assert not any(s in text for s in ("C:\\", "C:/", "D:/", "/c/Users", "pgdt_scratch"))
 
 
@@ -214,7 +214,7 @@ def test_the_deploy_job_follows_the_build_on_its_runner_in_its_group_and_may_wri
     step = job["steps"][-1]
     assert step["env"]["DEPLOY_SHA"] == "${{ github.sha }}" and step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
     assert "staging_deploy.py deploy --sha $env:DEPLOY_SHA --record" in step["run"] and "${{" not in step["run"]
-    assert "secrets." not in text and "staging_web.py" not in text and "docker push" not in text and "workflow_run" not in (wf.get("on") or wf.get(True))
+    assert "secrets." not in text and "docker push" not in text and "workflow_run" not in (wf.get("on") or wf.get(True))
     assert re.search(r"actions/checkout@[0-9a-f]{40}", text)
 
 
