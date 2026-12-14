@@ -39,10 +39,9 @@ import re
 from dataclasses import dataclass
 
 from lineage_datasets import FORBIDDEN
-from pgdt_pins import ENV, OWNER, PYTHON, REFUSED, SYNC_MINUTES, call, in_repo, sync_command
+from pgdt_pins import ENV, OWNER, POOL, PYTHON, REFUSED, SYNC_MINUTES, call, in_repo, sync_command
 
-# The one Airflow pool every writer of the warehouse here runs in (the docstring's "The database lock and the pool").
-POOL = "pgdt_warehouse_write"
+# POOL, from the pins: the one Airflow pool every writer of the warehouse here runs in (the docstring's "The database lock and the pool"), and every dbt task.
 POOL_SLOTS = 1
 # The time each family's DAG looks, Tokyo time (start_date's zone): after pgdt_pipeline's latest end (13:27, its docstring's "Why 07:00") and long
 # before pgdt_check_results at 04:00. It is when the DAG asks the catalogue, not a cadence: the catalogue decides which days load.

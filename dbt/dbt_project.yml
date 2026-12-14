@@ -32,6 +32,8 @@ vars:
   target_schemas: {dev: dbt_dev, prod: dbt_prod}
   # The only caller the prod target accepts: Airflow gives every task of a DAG its id as AIRFLOW_CTX_DAG_ID.
   prod_dag_id: pgdt_dbt
+  # The nightly check, which runs the contracts' tests on the prod target: `dbt test` alone, never storing failures, on a read-only session (macros/guards.sql).
+  prod_test_dag_id: pgdt_verify
   # The ci target (profiles.yml): the gates workflow's database job runs dbt's tests of the contracts with it, on the development copy, as the read-only role
   # (db/migrate_072_ci_ro_role.sql). It builds nothing, so it is not in target_schemas, and its schema is never created. It trades the pins above for what
   # the session itself says: the role, a read-only transaction and the copy's mark (db/dev_database.py, COPY_SETTING and COPY_VALUE; a unit test holds them

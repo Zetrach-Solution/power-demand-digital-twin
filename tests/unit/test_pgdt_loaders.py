@@ -202,7 +202,8 @@ def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
     assert set(loaders.DBT_FEEDS) <= written and loaders.FLOW in loaders.DBT_FEEDS
     assert loaders.dbt_selection().split() == [f"source:{s}+" for s in loaders.DBT_FEEDS.values()]
     text = (DAGS / "pgdt_dbt.py").read_text(encoding="utf-8")
-    assert "schedule=AssetAny(*FEEDS)" in text and "*/15" not in text and "pool=pgdt_loaders.POOL" in text
+    assert "schedule=AssetAny(*FEEDS)" in text and "*/15" not in text and "BashOperator(**dbt_task(" in text
+    assert sys.modules["pgdt_pins"].dbt_task("t", "build", 1)["pool"] == loaders.POOL == "pgdt_warehouse_write"     # every dbt task runs in the loaders' pool
 
 
 def test_the_flow_family_never_runs_the_kansai_apply_or_the_project_leads_syscapa_load(loaders):

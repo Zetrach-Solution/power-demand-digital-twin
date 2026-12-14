@@ -203,14 +203,17 @@ ticket or a chat. `standalone.log` is no longer written, and can be deleted.
 
 `pgdt_verify` is the verification half of decision 0022 section 4's daily heartbeat. It
 runs every day at 05:00 Tokyo time, clear of the 02:00 backup, and by hand when
-triggered. It is read-only, in five tasks:
+triggered. It is read-only, in six tasks:
 
 1. `sync_clone`: `orchestration/wsl/sync_clone.sh`, see "First install";
-2. `check_contracts`: `governance/check_contracts.py`, every contract;
+2. `check_contracts`: `governance/check_contracts.py`, every contract the runner holds; beside it, after the sync,
+   `dbt_contracts`: `dbt test --target prod --select path:tests/contracts`, the contracts dbt's tests hold, on a read-only
+   session, in the pool `pgdt_warehouse_write` (`dbt/README.md`, "On production, every night"). It needs what `pgdt_dbt`'s
+   tasks need: `PGDT_DBT_PASSWORD_FILE` and the clone's dbt environment;
 3. `golden_check`: `governance/golden.py --check`;
 4. `verify`: `governance/verify.py`, the handover check;
 5. `ping_alive`: `orchestration/liveness_ping.py verify`, the ping of the Healthchecks check
-   `pgdt-verify` (RUNBOOK, "The outside dead-man switch"). It runs only when the four before it
+   `pgdt-verify` (RUNBOOK, "The outside dead-man switch"). It runs only when every task before it
    passed, so a red night or a night that did not run sends nothing, and the silence alerts. Its
    URL file is `secrets/healthchecks_verify.url` in the state folder that `PGDT_DAG_STATE_DIR` names in
    `~/.config/pgdt/host.env` (every task gets it as `PGDT_STATE_DIR`); the Lead writes that file
@@ -288,16 +291,17 @@ loader DAGs" below), one run at a time, and by hand when triggered. Two tasks, i
 There is no strangler proof task: every hand-built table a model was compared with is a view over that model now, the last,
 `canonical.substation_pv`, since migrate_070.
 
-**Two targets, one schema each** (`dbt/profiles.yml`). The DAG is the only caller of the prod target, `dbt_prod`, which
+**Two targets, one schema each** (`dbt/profiles.yml`). The DAG is the only caller that builds the prod target, `dbt_prod`, which
 production objects read (`public_data.input_coverage` is a view over `dbt_prod.input_coverage`, migrate_062); the dbt guard
-refuses `--target prod` anywhere else, reading the DAG id Airflow gives each task (`AIRFLOW_CTX_DAG_ID`). A manual dbt run
+refuses `--target prod` anywhere else, reading the DAG id Airflow gives each task (`AIRFLOW_CTX_DAG_ID`), but for `pgdt_verify`'s
+read-only `dbt test` of the contracts. A manual dbt run
 outside Airflow, by an agent or by hand, takes the default target, dev, and builds `dbt_dev`, which nothing in production
 reads. A change is proved in `dbt_dev` first; it reaches `dbt_prod` when it is merged and the DAG next builds it.
 
 | target | schema | who runs it | who reads it |
 |---|---|---|---|
 | `dev` (default) | `dbt_dev` (migrate_030) | an agent's manual `dbt build` / `dbt test` | the agent |
-| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt` alone, scheduled and manual | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `canonical.substation_mesh` (migrate_064), `canonical.mesh_city_map`, `staging.fit_pv_city_solar` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
+| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt`, scheduled and manual; `pgdt_verify`'s read-only `dbt test` of the contracts, nightly | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `canonical.substation_mesh` (migrate_064), `canonical.mesh_city_map`, `staging.fit_pv_city_solar` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
 
 **Switching production to the prod target, once** (the pull request that adds it). In this order, in one sitting, with no
 flow load in between: (1) merge; (2) the Lead applies `db/migrate_061_dbt_prod_schema.sql`, which creates `dbt_prod` (dbt's

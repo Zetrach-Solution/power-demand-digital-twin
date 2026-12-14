@@ -1928,9 +1928,10 @@ and is named (`::error::dbt's tests of the contracts`). The ci target (`dbt/prof
 port and database of the DSN file (read by dt/db's own reader) and an empty password, so libpq reads `PGPASSFILE`: no new secret.
 `dbt/macros/guards.sql` lets that target run `dbt test` alone, refuses `--store-failures` and any test's `store_failures`, and before
 the first test asks the session for the role, a read-only transaction and the copy's mark (`pgdt.copy = development`), so it never
-runs on the warehouse of record. dbt's `run_results.json` is kept as the run's artifact `dbt-run-results-<run>-<attempt>` for seven days. The folder
-holds contracts C35 and C36, as seven tests each, `c35_*.sql` and `c36_*.sql`, and in no other form; while migrate_031 (C35) or migrate_032 and the
-grid feature loader (C36) is not applied they return no row and log PENDING.
+runs on the warehouse of record. dbt's `run_results.json` is kept as the run's artifact `dbt-run-results-<run>-<attempt>` for seven days. dbt runs
+every test the path selector `path:tests/contracts` finds, so the folder's README (`dbt/tests/contracts/README.md`) is the list of what it holds; a
+test whose migration is not applied returns no row and logs PENDING. On production the Airflow DAG `pgdt_verify` runs the same selection every night,
+read only, beside the runner (`dbt/README.md`, "On production, every night").
 
 **The golden reference's record** (2026-12-03). The job's golden check is skipped, with the reason in its log (`SKIP: the stored state
 was not read again: reused the pass of ...`), while the database fingerprint (`pg_current_wal_lsn()`, the server's start time, no

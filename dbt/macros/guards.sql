@@ -13,7 +13,9 @@
          writes dbt_prod, and no model lands anywhere else;
       5. the prod target runs only inside the Airflow DAG pgdt_dbt (var prod_dag_id, read from AIRFLOW_CTX_DAG_ID, which Airflow sets
          for each of its tasks). It is a fence against a manual `--target prod` by mistake, not against someone who sets the variable:
-         the role and the schema ownership are the database's line (dbt/README.md).
+         the role and the schema ownership are the database's line (dbt/README.md). The one other caller is the nightly check, the DAG
+         pgdt_verify (var prod_test_dag_id), and only for `dbt test`, never storing failures, on a session the server makes read only
+         (transaction_read_only on, which the task asks for in PGOPTIONS): it runs the contracts' tests on production and writes nothing.
     The pins are in dbt_project.yml (not secrets). A deliberate change of server edits them in a pull
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
@@ -36,8 +38,13 @@
   {% if target.schema != schemas[target.name] %}
     {{ exceptions.raise_compiler_error("refusing to run: target schema is '" ~ target.schema ~ "', the target " ~ target.name ~ " writes only " ~ schemas[target.name]) }}
   {% endif %}
-  {% if target.name == 'prod' and env_var('AIRFLOW_CTX_DAG_ID', '') != var('prod_dag_id') %}
+  {% set dag_id = env_var('AIRFLOW_CTX_DAG_ID', '') %}
+  {% set test_only = target.name == 'prod' and dag_id == var('prod_test_dag_id') %}
+  {% if target.name == 'prod' and dag_id != var('prod_dag_id') and not test_only %}
     {{ exceptions.raise_compiler_error("refusing to run: the prod target runs only in the Airflow DAG " ~ var('prod_dag_id') ~ "; a manual run uses the default target, dev") }}
+  {% endif %}
+  {% if test_only and (flags.WHICH != 'test' or flags.STORE_FAILURES) %}
+    {{ exceptions.raise_compiler_error("refusing to run: in the Airflow DAG " ~ var('prod_test_dag_id') ~ " the prod target runs `dbt test` alone, never storing failures, not `dbt " ~ flags.WHICH ~ "`" ~ (" --store-failures" if flags.STORE_FAILURES else "")) }}
   {% endif %}
   {% if execute %}
     {% set who = run_query("select system_identifier::text from pg_control_system()") %}
@@ -46,6 +53,13 @@
       {{ exceptions.raise_compiler_error("refusing to run: the server did not say who it is (pg_control_system()); unknown means refuse") }}
     {% elif got != (var('pinned_system_identifier') | string) %}
       {{ exceptions.raise_compiler_error("refusing to run: the server's system_identifier " ~ got ~ " is not the warehouse of record's pinned value") }}
+    {% endif %}
+    {% if test_only %}
+      {% set ro = run_query("select current_setting('transaction_read_only')") %}
+      {% set ro_value = ro.columns[0].values()[0] if (ro is not none and ro.rows | length == 1) else none %}
+      {% if ro_value != 'on' %}
+        {{ exceptions.raise_compiler_error("refusing to run: in the Airflow DAG " ~ var('prod_test_dag_id') ~ " the prod target's session is not read only (transaction_read_only is " ~ ro_value ~ ")") }}
+      {% endif %}
     {% endif %}
   {% endif %}
   {% endif %}

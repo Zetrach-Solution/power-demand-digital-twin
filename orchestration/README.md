@@ -9,7 +9,7 @@ Airflow: `docs/runbook/airflow_wsl.md`. How to register a research-lane candidat
 
 ```
 dags/                  the DAGs Airflow loads (AIRFLOW__CORE__DAGS_FOLDER points here)
-  pgdt_verify.py         contracts, golden --check, verify.py; read-only, daily at 05:00 Tokyo time
+  pgdt_verify.py         contracts (the runner's and dbt's tests of them), golden --check, verify.py; read-only, daily at 05:00 Tokyo time
   pgdt_dbt.py            PGDT's dbt project, the prod target: build into dbt_prod with the models' tests; the whole project by hand, and what reads
                          the loaded sources whenever a loader DAG updates a table a dbt source reads (its schedule is those assets, no clock)
   pgdt_load_<family>.py  one per source family (flow, jepx, holidays, fit_area, fit_facilities, meti, mesh, msm, registers): the family's

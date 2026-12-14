@@ -223,6 +223,8 @@ def _load_dag(monkeypatch=None):
                 setattr(mod, k, v)
             sys.modules[name] = mod
         _Task.made, _Task.edges = [], []
+        for shared in ("pgdt_pins", "pgdt_loaders"):    # read from the environment at import: dbt_task's pins included
+            sys.modules.pop(shared, None)
         spec = importlib.util.spec_from_file_location("pgdt_dbt_under_test", DAG_FILE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -503,14 +505,15 @@ class _Rows:
 
 
 def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None, execute=True, pins=None, name="dev", environ=None, user="dbt_runner",
-                  which="build", store_failures=False, session=None):
+                  which="build", store_failures=False, session=None, read_only=None):
     """Render macros/guards.sql's pgdt_assert_safe_target() with jinja2 and a stand-in dbt context. `which` and `store_failures` are dbt's flags (the command and
-    --store-failures); `session` is what the ci target's query answers (current_user, transaction_read_only, the copy's mark), None for no answer.
+    --store-failures); `session` is what the ci target's query answers (current_user, transaction_read_only, the copy's mark), None for no answer;
+    `read_only` is what the prod target's read-only check in pgdt_verify answers (transaction_read_only), None for no answer.
     Returns None when the guard lets the target through; raises _Refused with dbt's message otherwise."""
     import jinja2
 
     pinned = {"pinned_port": 15432, "pinned_system_identifier": RECORD_ID,
-              "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt",
+              "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt", "prod_test_dag_id": "pgdt_verify",
               "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"]}
     pinned.update(pins or {})
 
@@ -525,7 +528,8 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
         env_var=lambda key, default=None: (environ or {}).get(key, default),
         execute=execute,
         flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=store_failures),
-        run_query=lambda sql: (types.SimpleNamespace(rows=[] if session is None else [session]) if "current_user" in sql else _Rows(identity)),
+        run_query=lambda sql: (types.SimpleNamespace(rows=[] if session is None else [session]) if "current_user" in sql
+                               else _Rows(read_only) if "transaction_read_only" in sql else _Rows(identity)),
         exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
     )
 
@@ -569,10 +573,31 @@ AIRFLOW = {"AIRFLOW_CTX_DAG_ID": "pgdt_dbt"}
 
 def test_the_guard_lets_the_prod_target_through_only_inside_the_dag():
     _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW)
-    for environ in (None, {"AIRFLOW_CTX_DAG_ID": ""}, {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}):     # a manual run, an empty id, another DAG
+    for environ in (None, {"AIRFLOW_CTX_DAG_ID": ""}, {"AIRFLOW_CTX_DAG_ID": "pgdt_check_results"}):     # a manual run, an empty id, another DAG
         with pytest.raises(_Refused, match="the prod target runs only in the Airflow DAG pgdt_dbt"):
             _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=environ)
     _render_guard(name="dev", schema="dbt_dev", identity=RECORD_ID)                  # dev needs no Airflow: the agents' manual runs
+
+
+VERIFY = {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}
+
+
+def test_the_nightly_check_runs_the_prod_target_for_dbt_test_alone_on_a_read_only_session():
+    """pgdt_verify runs the contracts' tests on production (#492): `dbt test`, no stored failure, and a session the server makes read only."""
+    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only="on")
+    _render_guard(name="prod", schema="dbt_prod", environ=VERIFY, which="test", execute=False)                     # a parse asks the server nothing
+    for which in ("build", "run", "seed", "snapshot", "run-operation", "freshness"):
+        for execute in (False, True):
+            with pytest.raises(_Refused, match=f"in the Airflow DAG pgdt_verify the prod target runs `dbt test` alone, never storing failures, not `dbt {which}`"):
+                _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which=which, read_only="on", execute=execute)
+    with pytest.raises(_Refused, match="not `dbt test` --store-failures"):
+        _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", store_failures=True, read_only="on")
+    for answer in ("off", None):                                                                                  # a writable session, or no answer
+        with pytest.raises(_Refused, match="the prod target's session is not read only"):
+            _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only=answer)
+    with pytest.raises(_Refused, match="not the warehouse of record's pinned value"):                              # the server's pins still hold
+        _render_guard(name="prod", schema="dbt_prod", identity=WINDOWS_ID, environ=VERIFY, which="test", read_only="on")
+    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW, which="build")              # pgdt_dbt's build asks nothing more
 
 
 def test_the_guard_refuses_a_target_writing_another_targets_schema_or_an_unknown_target():

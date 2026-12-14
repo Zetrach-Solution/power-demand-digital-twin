@@ -267,7 +267,8 @@ def test_pgdt_dbt_is_triggered_as_a_manual_run_and_waited_for(dag):
     assert t.kw["allowed_states"] == ["success"] and t.kw["failed_states"] == ["failed"] and t.kw["reset_dag_run"] is True
     assert t.kw["trigger_run_id"].startswith("manual__") and "{{ run_id }}" in t.kw["trigger_run_id"]
     dbt = (REPO / "orchestration" / "dags" / "pgdt_dbt.py").read_text(encoding="utf-8")
-    assert 'dag_id="pgdt_dbt"' in dbt and "manual__*) manual=1" in dbt       # what pgdt_dbt reads as a manual run: the whole project
+    pins = (REPO / "orchestration" / "pgdt_pins.py").read_text(encoding="utf-8")
+    assert 'dag_id="pgdt_dbt"' in dbt and "scheduled=" in dbt and "manual__*) manual=1" in pins     # what pgdt_dbt reads as a manual run: the whole project
     assert t.kw["execution_timeout"].total_seconds() > 35 * 60                  # pgdt_dbt's four task limits add up to 35 minutes
 
 

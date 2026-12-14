@@ -2,7 +2,9 @@
 
 Each test here holds a contract as a dbt singular test on sources, under the contract's id (`c35_*` is contract C35): a row returned is a
 predicate that does not hold. The gates workflow's database job runs them beside the contracts of `governance/check_contracts.py`, on the same
-database, as `dbt test --target ci --select path:tests/contracts` (RUNBOOK, "dbt's tests beside the contracts"). A contract and the tests that take
+database, as `dbt test --target ci --select path:tests/contracts` (RUNBOOK, "dbt's tests beside the contracts"). Every night the Airflow DAG
+`pgdt_verify` runs the same selection on production, read only, beside the runner, as `dbt test --target prod` (its task `dbt_contracts`), so a
+test added here is checked in both places with no list to update. A contract and the tests that take
 it over give their verdicts in the same CI run; once both verdicts are seen to agree, the contract leaves the runner and the tests are its only form.
 
 The tests read sources, never `ref()`: the ci target builds nothing, so its schema holds no model.
