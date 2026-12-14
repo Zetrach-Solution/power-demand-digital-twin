@@ -90,9 +90,9 @@ checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the c
             `--target clone --role user|svc|prd` moves ~/pgdt/repo of an ESI account (Linux only; refused on Windows) to a release tag. `--to`
             refuses, before it changes anything, an origin that is not GitHub's Zetrach-Solution/power-grid-digital-twin (HTTPS or SSH), a name
             that is not a conf/deploy/promote.py TAG, a tag the clone does not know or whose commit is not on origin/main, and a clone with any
-            change or untracked file. Then `git checkout --detach <tag>`, orchestration/wsl/install_linux_env.sh --env, and an import, in the
-            clone's .venv, of every repository script the role's units run (user_host_units, unit_scripts); any failure puts the previous
-            commit back (and its environments) and exits 1. One JSON line per run goes to ~/pgdt/logs/clone_checkout.jsonl (time, role, from,
+            change or untracked file. Then `git checkout --detach <tag>`, orchestration/wsl/install_linux_env.sh --env, the private data root
+            from the private store (data_manifest.py --restore-private: a missing or unequal file fails the move, before Flyway), and an import
+            of every script the role's units run (user_host_units, unit_scripts); any failure puts the previous commit back and exits 1. One JSON line per run goes to ~/pgdt/logs/clone_checkout.jsonl (time, role, from,
             to, tag, outcome); `--show` reads it. orchestration/wsl/sync_clone.sh reads it too: a clone detached at the commit of the newest
             successful line is pinned and that script moves nothing. No `--back`: a rollback is promote.yml `rollback`'s deploy job (decision 0073).
 migrate     The release's migration step (decision 0064), run by pgdt-svc after `checkout --target clone` and install_user_env.sh. For each target the
@@ -1066,6 +1066,17 @@ def job_scripts(checkout):
     return sorted(found)
 
 
+def run_steps(checkout, steps, run=_run):
+    """Run each (what, argv) of `steps` in `checkout`, in order: the last line each printed. Raises MoveFailed naming the first that failed."""
+    said = []
+    for what, argv in steps:
+        rc, out = run(argv, cwd=checkout)
+        if rc != 0:
+            raise MoveFailed(f"{what} failed (exit {rc}): {out[-600:]}")
+        said.append(out.splitlines()[-1] if out else f"{what}: done")
+    return said
+
+
 def prepare_env(checkout, run=_run):
     """The checkout's .venv from its requirements_lock.txt, the package editable, then the smoke import. Raises MoveFailed naming the step."""
     checkout = pathlib.Path(checkout)
@@ -1074,13 +1085,7 @@ def prepare_env(checkout, run=_run):
     steps += [("install the lock", ["uv", "pip", "install", "-p", py, "-r", "requirements_lock.txt"]),
               ("install the package", ["uv", "pip", "install", "-p", py, "-e", ".", "--no-deps", "--no-build-isolation"]),
               ("smoke import", [py, "-I", "-c", SMOKE, *job_scripts(checkout)])]
-    said = []
-    for what, argv in steps:
-        rc, out = run(argv, cwd=checkout)
-        if rc != 0:
-            raise MoveFailed(f"{what} failed (exit {rc}): {out[-600:]}")
-        said.append(out.splitlines()[-1] if out else f"{what}: done")
-    return said
+    return run_steps(checkout, steps, run)
 
 
 def read_records(record_file):
@@ -1176,18 +1181,13 @@ def clone_scripts(checkout, role):
 
 
 def prepare_clone(checkout, role, run=_run):
-    """The clone's environments from its locks (orchestration/wsl/install_linux_env.sh --env), then an import of every script the role's
-    units run, in the clone's .venv. Raises MoveFailed naming the step."""
+    """The clone's environments from its locks (orchestration/wsl/install_linux_env.sh --env), the private data root from the private store
+    (governance/data_manifest.py --restore-private), then an import of every script the role's units run, in the clone's .venv. Raises MoveFailed naming the step."""
     checkout = pathlib.Path(checkout)
     steps = [("rebuild the environments", ["bash", "orchestration/wsl/install_linux_env.sh", "--env"]),
+             ("restore the private data root", [venv_python(checkout), "-I", "governance/data_manifest.py", "--restore-private"]),
              ("import the scripts", [venv_python(checkout), "-I", "-B", "-c", SMOKE, *clone_scripts(checkout, role)])]
-    said = []
-    for what, argv in steps:
-        rc, out = run(argv, cwd=checkout)
-        if rc != 0:
-            raise MoveFailed(f"{what} failed (exit {rc}): {out[-600:]}")
-        said.append(out.splitlines()[-1] if out else f"{what}: done")
-    return said
+    return run_steps(checkout, steps, run)
 
 
 def move_clone(target, role, ref, record_file, prepare=None, run=_run, now=None):

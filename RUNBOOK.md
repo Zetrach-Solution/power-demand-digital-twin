@@ -144,7 +144,9 @@ is not set, from this repository's history: each file byte for byte as it was in
 the commit that untracked it. It never overwrites: a present file equal to its pin (or, unpinned,
 to its source) is kept, and one that differs is refused, with both hashes. It ends by requiring
 every pinned file to be present and equal to its pin, and prints counts and hashes, never content.
-`orchestration/wsl/sync_clone.sh` runs it after each fast-forward of the Linux clone, and
+`orchestration/wsl/sync_clone.sh` runs it after each fast-forward of the WSL clone, `host_tasks.py
+checkout --target clone` after each move of an ESI account's clone (so every deploy restores, and a
+restore that does not end in `PASS` fails the move before Flyway and Airflow's restart), and
 `verify.py` names it when a pinned file is missing. Once the public repository starts from a
 fresh root (to-do B6), the history source exists only in the archived private repository: fill
 the private store from a restore in a checkout of that repository, and restore every other
@@ -156,6 +158,16 @@ names the figures it did not compare. Regenerating a pinned file (`p0_phantom_lf
 `h0_rescore.py`, `gen_val_daily_fy2024.py`) moves its hash: put the new pin in `PRIVATE` in the
 same change, and copy the file to the private store, since git history then holds only the old
 bytes and the restore refuses them.
+
+**The private store on ESI.** The public tree's history holds none of these files, so an ESI
+account whose clone is moved needs `PGDT_PRIVATE_STORE` in its host env file: on `pgdt-svc` it is
+`~/pgdt/private_store`. The store is filled once from the Windows main checkout's private data root:
+every path of `PRIVATE` and `THIRD_PARTY` (94 today), each copied to the same relative path under
+the store (no checkout, no Git). Nothing checks the copy as it is made; `--restore-private` in the
+clone does, since every pinned file (13 today) must equal its pin, and the move fails otherwise. After
+a pinned file is regenerated, copy it to every store as well (above). The incident of 2026-12-14:
+the deploy moved the clone without restoring, the setting was not set, and the nightly rebuild of
+`canonical.demand` left every station `T3_proxy`.
 
 ## Host settings (2026-11-26, [Zetrach-Solution/power-grid-dt-history#1841](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1841))
 
@@ -184,7 +196,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | `DT_WATCHDOG_DIR` | `D:\backup\watchdog` | |
 | `PGDT_RELEASE_DIR` | `D:/pgdt_release` | |
 | `PGDT_REHEARSAL_DIR` | `D:/pgdt_rehearsal` | |
-| `PGDT_PRIVATE_STORE` | not set yet: the restore reads git history ("Tracking or untracking a data file") | not set yet |
+| `PGDT_PRIVATE_STORE` | not set: the main checkout's own private data root is the source every store is filled from | not set yet; on ESI `pgdt-svc`: `~/pgdt/private_store` ("The private store on ESI") |
 | `PGDT_DAG_STATE_DIR` | | `/mnt/c/Users/<user>/Workspace/DSDE/PGDT_state` |
 | `PGDT_DBT_PASSWORD_FILE` | | `/mnt/c/Users/<user>/Workspace/Secrets/dbt_runner_password.txt` |
 | `PGDT_AIRFLOW_DB_PASSWORD_FILE` | none; `docker compose` reads the same file from the main checkout's `.env`, written with forward slashes: `<profile>/Workspace/Secrets/airflow_db_password.txt` | `/mnt/c/Users/<user>/Workspace/Secrets/airflow_db_password.txt` |
@@ -1473,8 +1485,9 @@ clone is pinned to one release tag from one source, GitHub, moved by one command
    `pgdt-svc` nobody runs it by hand: the deploy job does (next section). It refuses, changing nothing, an origin that is not GitHub's, a
    name that is not a `conf/deploy/promote.py` tag, a tag the clone does not know or whose commit is not on `origin/main`, and a clone
    with any change or untracked file (bytecode caches aside). Then it detaches the clone at the tag, rebuilds the environments
-   (`install_linux_env.sh --env`) and imports, in the clone's `.venv`, every repository script the role's units run. Any failure puts
-   the previous commit back and exits 1. There is no `--back`: a rollback is `promote.yml rollback`, whose deploy job moves the clone.
+   (`install_linux_env.sh --env`), restores the private data root from `PGDT_PRIVATE_STORE` (`data_manifest.py --restore-private`,
+   which must end in `PASS`: "The private store on ESI") and imports, in the clone's `.venv`, every repository script the role's units
+   run. Any failure puts the previous commit back and exits 1. There is no `--back`: a rollback is `promote.yml rollback`, whose deploy job moves the clone.
 4. **Show**: `checkout --target clone --show` says where the clone is and lists the recorded moves. Every run appends one JSON line (UTC
    time, role, from, to, tag, outcome) to `~/pgdt/logs/clone_checkout.jsonl`.
 5. **A pinned clone under `sync_clone.sh`.** The DAGs of `pgdt-svc` run `orchestration/wsl/sync_clone.sh`. On a clone detached at the
@@ -1498,7 +1511,8 @@ approval. Its steps, in `~/pgdt/repo`:
    are healthy;
 6. `promote.py finish` with the job's outcome.
 
-A failure in the move puts the previous commit back (the move's own rule). A failure after it fails the job and records `failure`.
+A failure in the move, a private data root that the restore cannot make whole included, puts the previous commit back (the move's
+own rule) and fails the job before Flyway and the restart. A failure after it fails the job and records `failure`.
 Then either fix the cause and **re-run the failed jobs** of that run (Actions > the run > Re-run failed jobs): `deploy-svc` runs again
 with the same `record` outputs, and its `finish` appends the later attempt's status to the same deployment, so a success follows the
 failure and the run turns green; or put the account back with `promote.yml rollback`. The `finish` step runs `promote.py` from the

@@ -68,7 +68,7 @@ def test_the_consumers_name_no_literal_slot_in_the_statements_that_select_an_est
 
 def test_sync_canonical_asks_for_the_champions_before_it_deletes_anything():
     text = (ROOT / "pipelines" / "sync_canonical.py").read_text(encoding="utf-8")
-    assert text.index("_runs.champions()") < text.index('q("DELETE FROM canonical.demand")')
+    assert text.index("_runs.champions()") < text.index('w = ["DELETE FROM canonical.demand"]')
 
 
 def _sync_canonical():
@@ -95,6 +95,58 @@ def test_sync_canonical_stops_before_any_write_when_the_audit_trail_is_missing(m
     with pytest.raises(RuntimeError, match="correction_log does not exist"):
         mod.main()
     assert len(asked) == 1
+
+
+def _rebuild(monkeypatch, tmp_path, val):
+    """main() against a fake q(): the guard passes, the key map and the projection answer; the SQL of every call, in order."""
+    mod = _sync_canonical()
+    if val is not None:
+        (tmp_path / mod.VAL_DAILY).parent.mkdir(parents=True)
+        (tmp_path / mod.VAL_DAILY).write_text(json.dumps(val), encoding="utf-8")
+    asked = []
+
+    def fake_q(sql):
+        asked.append(sql)
+        if "to_regclass" in sql:
+            return [["t"]]
+        if sql.startswith("SELECT utility, src_name, key FROM validation.station_key_map"):
+            return [["TEPCO", "A", "A"]]
+        if " UNION " in sql:
+            return [["TEPCO:A"], ["TEPCO:B"]]
+        return []
+
+    monkeypatch.setattr(mod, "q", fake_q)
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    monkeypatch.setattr(mod._runs, "champions", lambda *a, **k: {u: f"r_{u}" for u in mod.UTILITIES})
+    monkeypatch.setattr(mod, "_norm2", lambda s: s)
+    return mod, asked
+
+
+def test_sync_canonical_stops_before_any_write_when_the_validation_file_is_missing(monkeypatch, tmp_path):
+    # The incident of 2026-12-14: a deploy left the private data root empty, and the rebuild deleted canonical.demand before it read this file.
+    mod, asked = _rebuild(monkeypatch, tmp_path, None)
+    with pytest.raises(FileNotFoundError, match="--restore-private"):
+        mod.main()
+    assert not [s for s in asked if re.search(r"(?i)\b(delete|insert|update)\b", s)], asked
+
+
+def test_sync_canonical_stops_before_any_write_when_the_validation_file_names_no_station(monkeypatch, tmp_path):
+    mod, asked = _rebuild(monkeypatch, tmp_path, {"x": {"mq": "tie", "reg": "TEPCO", "bid": "A"}})
+    with pytest.raises(RuntimeError, match="no measured station"):
+        mod.main()
+    assert not [s for s in asked if re.search(r"(?i)\b(delete|insert|update)\b", s)], asked
+
+
+def test_sync_canonical_writes_the_rebuild_and_the_tiers_in_one_call(monkeypatch, tmp_path):
+    mod, asked = _rebuild(monkeypatch, tmp_path, {"x": {"mq": "station", "reg": "TEPCO", "bid": "A"}})
+    mod.main()
+    writes = [s for s in asked if re.search(r"(?i)\b(delete|insert|update)\b", s)]
+    assert len(writes) == 1, writes                      # q() sends one script as one transaction (psql -1)
+    script = writes[0]
+    assert script.startswith("DELETE FROM canonical.demand;")
+    assert script.index("INSERT INTO canonical.demand") < script.index("SET valid_tier") < script.rindex("canonical.correction_log")
+    assert "ARRAY['TEPCO:A']::text[]" in script          # the T1 set, with no scratch table
+    assert "staging." not in script
 
 
 def test_sync_canonical_creates_no_table_in_schema_canonical():
