@@ -6,13 +6,16 @@
 #   - one review of the reviewer App at the head: an approval (a thumbs-up) when the findings' `blocking` list is empty
 #     (governance/review_decision.py), otherwise changes requested.
 #
-# The revision loop (decision 0066; RUNBOOK.md, "Revise one"), the job `revise`: when the review asks for changes, or when a run of gates.yml
+# The revision loop (decision 0078 (amends 0066); RUNBOOK.md, "Revise one"), the job `revise`: when the review asks for changes, or when a run of gates.yml
 # fails on a pull request (`workflow_run`, main's copy), and the pull request is an agent's (author pgdt-agents[bot], branch claude/... of
 # this repository), the reviewer App posts a comment that begins `@claude`, with the review's body or the failed jobs' names and the last 80
 # lines of their logs; claude.yml takes it as a revision run of the agent pipeline (claude_admit.yml admits the reviewer App on an agent
 # pull request only). One request per head, at most three rounds per pull request, counted as the reviewer App's comments that begin
 # `@claude`; at the cap the label `needs-human` and no more (governance/review_decision.py, `revision`). An App's comment starts workflows;
 # the job's own token's would not, which is why the App posts it.
+# Product: anthropics/claude-code-action, triggered by GitHub review and check events; the retry budget is three rounds with per-head deduplication.
+# Searched and rejected (decision 0078): GitHub's coding agent (Copilot) review loop — another vendor's agent; a scheduled poller (decision 0070 section 2).
+#
 # The model has no tools, no checkout of the head and no credential: the diff is in its prompt, and the token that writes (the reviewer App's) is made
 # after the model step. Nothing here builds an environment or runs the pull request's code; the one install is Claude Code itself, at the version
 # .devcontainer/Dockerfile pins (CLAUDE_CODE_VERSION), on a GitHub-hosted runner. The ruleset of main still requires the

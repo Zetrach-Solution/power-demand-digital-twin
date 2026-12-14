@@ -132,7 +132,7 @@ def test_reviewed_cli_prints_a_github_output_line(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "reviewed=false"
 
 
-# The revision loop (decision 0066): reviewer.yml's job `revise` asks the agent for a revision, as the reviewer App, in a comment that begins @claude.
+# The revision loop (decision 0078 (amends 0066)): reviewer.yml's job `revise` asks the agent for a revision, as the reviewer App, in a comment that begins @claude.
 REPO = {"full_name": "Zetrach-Solution/power-grid-digital-twin"}
 
 
@@ -256,7 +256,9 @@ def test_the_workflow_is_one_fast_pass_with_the_model_pinned():
     assert job["timeout-minutes"] <= 4 and job["runs-on"] == "ubuntu-latest"
     assert "setup-pgdt" not in text and "sleep" not in text and "seq 1" not in text and "check-runs" not in text
     # Claude Code is called directly: no action, no Bun (PR #688: the action's `bun install` outlasted the job). The one install is the CLI, at the image's pin.
-    assert "claude-code-action" not in text and not re.search(r"\bbun\b", text, re.I) and "pip install" not in text
+    # (The header's Product line names claude-code-action: it is what the revision loop triggers in claude.yml, never a step here.)
+    assert not any("claude-code-action" in str(s.get("uses", "")) for j in doc["jobs"].values() for s in j["steps"])
+    assert not re.search(r"\bbun\b", text, re.I) and "pip install" not in text
     install = next(s for s in job["steps"] if s.get("id") == "claude")["run"]
     assert "s/^ARG CLAUDE_CODE_VERSION=" in install and '"@anthropic-ai/claude-code@${version}"' in install and text.count("npm install") == 1
     pinned = re.search(r"^ARG CLAUDE_CODE_VERSION=(\d+\.\d+\.\d+)$", (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8"), re.M)
