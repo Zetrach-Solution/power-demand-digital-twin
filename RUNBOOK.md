@@ -3014,7 +3014,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-airflow-db.service` | `docker run` of `pgdt_airflow_db` on `pgdt_airflow_data`; 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT` (55434 unset); the password file `PGDT_AIRFLOW_DB_PASSWORD_FILE`, read only to make a new cluster | written; enabled below |
 | `pgdt-airflow.service` | `orchestration/wsl/start_airflow.sh`; the UI on 127.0.0.1 at `PGDT_AIRFLOW_API_PORT` | written; enabled below |
 | `pgdt-mlflow.service` | `orchestration/wsl/start_mlflow.sh` | written, never enabled |
-| `pgdt-prometheus.service`, `pgdt-otelcol.service` | the metrics store and its gateway collector, native binaries ("Observability on ESI (decision 0058)") | written; enabled by hand in that section |
+| `pgdt-prometheus.service`, `pgdt-otelcol.service`, `pgdt-grafana.service` | the metrics store, its gateway collector and its diagnosis surface, native binaries ("Observability on ESI (decision 0058)") | written; enabled by hand in that section |
 | `pgdt-alert-github.service`, `pgdt-alertmanager.service` | the incident issue receiver and the alert router, containers ("Incident issues", decision 0076) | written; enabled by hand in that section |
 | `pgdt-warehouse-backup.timer` 02:00, `pgdt-airflow-db-backup.timer` 03:15, `pgdt-offsite-backup.timer` 04:00 | the WSL timers' commands, from this clone, logs in `~/pgdt/logs`; no Healthchecks ping | written and enabled: the backups of record and the off-site writer of the kinds `warehouse` and `airflow` ("The cut-over", below) |
 | `pgdt-warehouse-pitr-full.timer`, `-diff`, `-incr`, `-check` | pgBackRest's backups and the hourly check of the warehouse of record, `docker exec` in `pgdt-db` ("Point-in-time recovery of the warehouse (pgBackRest)"); no Healthchecks ping | written disabled; the Lead enables them after the first full backup |
@@ -3223,14 +3223,16 @@ The one metrics store (decision 0058, to-do E28): Prometheus 3 of `pgdt-svc` kee
 metrics for 35 days or 10 GB, whichever comes first, and evaluates the rules of `conf/observability/rules.yaml`. A gateway collector
 (OpenTelemetry Collector Contrib) in the same account takes OTLP on a Unix socket and the host's own metrics, and writes them to the
 store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHub issue, routed by its severity ("Incident issues",
-"Alert handling"; decisions 0076 and 0077).
+"Alert handling"; decisions 0076 and 0077). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
+dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
 | unit | listens on | runs | memory |
 |---|---|---|---|
 | `pgdt-prometheus.service` | `127.0.0.1:19090`, behind a login | `~/.local/lib/pgdt/prometheus/prometheus`, `conf/observability/prometheus.yml`, data in `~/pgdt/prometheus` | `MemoryMax=1G` |
 | `pgdt-otelcol.service` | the socket `$XDG_RUNTIME_DIR/pgdt-otel/otlp.sock` (folder mode 0700); its own telemetry on `127.0.0.1:18888` | `~/.local/lib/pgdt/otelcol-contrib/otelcol-contrib`, `conf/observability/otelcol-gateway.yaml` | `MemoryMax=256M` |
+| `pgdt-grafana.service` | `127.0.0.1:19030`, behind its own login; no anonymous access, no sign-up, no Grafana alerting | `~/.local/lib/pgdt/grafana/bin/grafana`, `conf/observability/grafana.ini` and the provisioning of `conf/observability/grafana/`, data in `~/pgdt/grafana` | `MemoryMax=512M` |
 
-Both are written by `install_user_env.sh --role svc` and never enabled by it. The installer unpacks both binaries only from pinned
+All three are written by `install_user_env.sh --role svc` and never enabled by it. The installer unpacks the binaries only from pinned
 releases whose sha256 it checks, and a release with no pinned version and checksum in its table is a `not done` line: nothing is installed.
 
 **The login.** The loopback is shared by every account of the server, so the store asks every caller for one login: a person, the
@@ -3242,25 +3244,34 @@ the password beside each other, outside every git repository, and name the web c
 install -d -m 700 ~/.config/pgdt/prometheus
 install -m 600 ~/pgdt/repo/conf/observability/web-config.template.yml ~/.config/pgdt/prometheus/web-config.yml   # then the hash in place of the placeholder
 install -m 600 /dev/null ~/.config/pgdt/prometheus/client.password                                             # then the password, one line
+install -m 600 /dev/null ~/.config/pgdt/prometheus/grafana.password                                            # Grafana's administrator (pgdt), one line
 echo "PGDT_PROMETHEUS_WEB_CONFIG=$HOME/.config/pgdt/prometheus/web-config.yml" >> ~/.config/pgdt/host.env
 ```
 
 The store's unit links `prometheus.yml` and `rules.yaml` of the clone into that folder at each start, so the relative
 `client.password` of `prometheus.yml` is read there. The collector's unit reads `client.password` into the collector's environment,
-never onto its command line. Neither unit starts without its file.
+never onto its command line. Grafana's unit reads `client.password` (its data source's login to the store) and `grafana.password` (the
+password of its administrator `pgdt`, used when Grafana makes its database) into its environment the same way. No unit starts without its
+files.
 
 **Setup**, as `pgdt-svc`, with the clone at a release that holds this section:
 
 ```bash
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # Prometheus and otelcol-contrib into ~/.local/lib/pgdt, the units written
-systemctl --user enable --now pgdt-prometheus.service pgdt-otelcol.service
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # Prometheus, otelcol-contrib and Grafana into ~/.local/lib/pgdt, the units written
+systemctl --user enable --now pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service
 ```
 
 **Accept it** when `ss -ltn` shows no new listener beyond `127.0.0.1`, `curl -u pgdt -s -o /dev/null -w '%{http_code}\n'
 http://127.0.0.1:19090/-/ready` answers 200, every `up` is 1, and a stopped collector (`systemctl --user stop pgdt-otelcol.service`)
-fires `PgdtTargetDown` (`up == 0`) within about 10 minutes. Record the result in the pull request's thread.
+fires `PgdtTargetDown` (`up == 0`) within about 10 minutes. For Grafana: `curl -s http://127.0.0.1:19030/api/health` answers
+`"database": "ok"`, `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:19030/api/dashboards/uid/pgdt-esi-host` answers 401 (no
+anonymous access), and with the login the folder PGDT holds the two dashboards, whose panels show data and refuse a save. Record the result
+in the pull request's thread.
 
-**Read it** from a workstation: `ssh -L 19090:127.0.0.1:19090 <pgdt-svc on ESI>`, then `http://localhost:19090` with the login.
+**Read it** from a workstation: `ssh -L 19030:127.0.0.1:19030 <pgdt-svc on ESI>`, then `http://localhost:19030` with Grafana's login
+(the dashboards), or `ssh -L 19090:127.0.0.1:19090` and `http://localhost:19090` with the store's login (a query by hand). A dashboard
+changes only through a pull request to `conf/observability/dashboards/`: Grafana reads the clone's folder every minute and refuses a save
+from the browser; export a panel's JSON there to start a change.
 
 **The rules** (`conf/observability/rules.yaml`): group `pgdt-platform-esi`, a filesystem 90 % full or more, available memory under 10 %,
 and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the members' API's 5xx ratio and p95 from
@@ -3270,12 +3281,12 @@ Every alert carries `severity`, `team` and `service` ("Alert handling"); the gro
 change to the rules, `systemctl --user reload pgdt-prometheus.service` once the clone is at the change.
 
 **Not yet**: the agent collectors of `pgdt-prd`, `pgdt-stg` and the personal account, the ACL that opens the socket's folder to them, and
-the API's `OTEL_EXPORTER_OTLP_ENDPOINT` (slice 3), after which the API's two SLO alerts can fire and the hand-run latency sample of
-"Service levels" leaves this file; Grafana (slice 2). An inhibition of the API's SLO alerts by the API's liveness comes with slice 3,
+the API's `OTEL_EXPORTER_OTLP_ENDPOINT` (slice 3), after which the API's two SLO alerts can fire, the members' API dashboard shows
+data, and the hand-run latency sample of "Service levels" leaves this file. An inhibition of the API's SLO alerts by the API's liveness comes with slice 3,
 when the API's metrics and a liveness series exist.
 
-**Retire** with decision 0058: the two units and `conf/observability/` leave in one pull request, then `systemctl --user disable --now`
-both and remove `~/pgdt/prometheus` (one-way: the series are gone).
+**Retire** with decision 0058: the three units and `conf/observability/` leave in one pull request, then `systemctl --user disable --now`
+all three and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
 
 ## The service account pgdt (2026-12-01)
 

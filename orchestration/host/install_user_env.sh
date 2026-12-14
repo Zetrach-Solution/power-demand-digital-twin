@@ -34,8 +34,8 @@
 #      tool (Community, Linux x64 with its own Java), unpacked into ~/.local/opt/flyway-<version> and started by ~/.local/bin/flyway, for
 #      the release's migration step (governance/host_tasks.py migrate); for the role svc, psql 16 with its own libpq (the PostgreSQL project's
 #      Ubuntu .deb files, unpacked with dpkg-deb) into ~/.local/opt/psql-<version> and started by ~/.local/bin/psql, for the DSN route of
-#      dt/db/client.py (DT_DSN: the production estimate as pgdt_engine); and for the role svc, Prometheus and otelcol-contrib (decision 0058),
-#      each release archive unpacked into ~/.local/lib/pgdt/<name>, where the units of the metrics store run them.
+#      dt/db/client.py (DT_DSN: the production estimate as pgdt_engine); and for the role svc, Prometheus, otelcol-contrib and Grafana OSS
+#      (decision 0058), each release archive unpacked into ~/.local/lib/pgdt/<name>, where the units of the metrics store run them.
 #      Once the account has an age key (~/.config/sops/age/keys.txt, mode 0600, made by the Lead on the host, never by this script),
 #      the sops creation rule ~/.config/pgdt/.sops.yaml: a file named *.sops.env is encrypted to that key's public recipient.
 #   3. PATH for non-interactive shells: ~/bin and ~/.local/bin, in ~/.config/environment.d/50-pgdt-path.conf (the account's systemd and
@@ -51,7 +51,7 @@
 #      the services of its user_host_services, the runner pool's scaler, the three staging units and the development database; for svc,
 #      the same two timers, the timers of svc_host_timers (the backups, the off-site copy, the restore drill, the restic backup and check) and the services of
 #      svc_host_services (pgdt-db, the warehouse of record, pgdt-airflow-db, pgdt-airflow, pgdt-mlflow, and the metrics store's
-#      pgdt-prometheus and pgdt-otelcol, the deploy runner pgdt-svc-runner of decision 0073); for prd, the same two timers,
+#      pgdt-prometheus, pgdt-otelcol and pgdt-grafana, the deploy runner pgdt-svc-runner of decision 0073); for prd, the same two timers,
 #      the timers of prd_host_timers (the Keycloak, publication and off-site backups, the check results, the availability ping, the restore drill, the two restic backups and the restic check) and the services of
 #      prd_host_services (the three production units and the two Keycloak units). Each unit's text from
 #      governance/host_tasks.py render, written into ~/.config/systemd/user, then each timer the file declares enabled is enabled
@@ -94,9 +94,7 @@ SEVEN_ZIP_VERSION=26.06                                                         
 SEVEN_ZIP_URL=https://github.com/ip7z/7zip/releases/download/$SEVEN_ZIP_VERSION/7z${SEVEN_ZIP_VERSION//./}-linux-x64.tar.xz
 SEVEN_ZIP_SHA256=2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e  # the digest GitHub publishes for the release asset 7z2606-linux-x64.tar.xz (1,575,552 bytes)
 # restic (BSD-2-Clause; decision 0071): the release's bzip2-compressed binary. Its pin is the Lead's, read from the release's SHA256SUMS
-# (issue #530, Pins); the Lead took restic 0.20.0, Prometheus 3.16.0 and otelcol-contrib 0.166.0 on 2026-12-11, recorded on #530:
-# https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/530#issuecomment-7610185687 . While a value
-# is empty, backup_tools installs no restic and names it in `not done`.
+# (issue #530, Pins). While a value is empty, backup_tools installs no restic and names it in `not done`.
 RESTIC_VERSION=0.20.0
 RESTIC_URL=https://github.com/restic/restic/releases/download/v$RESTIC_VERSION/restic_${RESTIC_VERSION}_linux_amd64.bz2
 RESTIC_SHA256=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7  # restic_0.20.0_linux_amd64.bz2 in https://github.com/restic/restic/releases/download/v0.20.0/SHA256SUMS
@@ -111,14 +109,17 @@ PSQL_URL=https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql
 PSQL_SHA256=e6693dd6e7542ed98e36989081d97d32d3e791f66c8c0ca8a8801c0d4047afe2       # postgresql-client-16_16.16-1.pgdg22.04+1_amd64.deb in https://apt-archive.postgresql.org/pub/repos/apt/dists/jammy-pgdg-archive/main/binary-amd64/Packages
 LIBPQ_URL=https://apt-archive.postgresql.org/pub/repos/apt/pool/16/p/postgresql-16/libpq5_${PSQL_VERSION}_amd64.deb
 LIBPQ_SHA256=b8e95acfb52edc7cdd8c6e8738f4cb15ba5a6b6af2fd4e485af8ca5c6671c27e      # libpq5_16.16-1.pgdg22.04+1_amd64.deb in https://apt-archive.postgresql.org/pub/repos/apt/dists/jammy-pgdg-archive/main/binary-amd64/Packages
-# Prometheus and otelcol-contrib (the role svc, decision 0058): not pinned yet. Each pin is the newest stable release on the day it is set, and
-# its sha256 is copied from that release's own published checksums file; until both are set, observability_tools installs nothing and says so.
+# Prometheus, otelcol-contrib and Grafana OSS (the role svc, decision 0058): each pin is the newest stable release on the day it is set, its sha256
+# copied from that release's own published checksums file. Grafana's asset name carries the release's build number.
 PROMETHEUS_VERSION=3.16.0                                                                # prometheus/prometheus, a v3 release
 PROMETHEUS_URL=https://github.com/prometheus/prometheus/releases/download/v$PROMETHEUS_VERSION/prometheus-$PROMETHEUS_VERSION.linux-amd64.tar.gz
 PROMETHEUS_SHA256=68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34  # prometheus-3.16.0.linux-amd64.tar.gz in https://github.com/prometheus/prometheus/releases/download/v3.16.0/sha256sums.txt
 OTELCOL_VERSION=0.166.0                                                                   # open-telemetry/opentelemetry-collector-releases, the contrib distribution
 OTELCOL_URL=https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v$OTELCOL_VERSION/otelcol-contrib_${OTELCOL_VERSION}_linux_amd64.tar.gz
 OTELCOL_SHA256=928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391  # otelcol-contrib_0.166.0_linux_amd64.tar.gz in https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz.sha256
+GRAFANA_VERSION=13.4.0                                                                   # grafana/grafana, the OSS edition (AGPL-3.0)
+GRAFANA_URL=https://dl.grafana.com/grafana/release/$GRAFANA_VERSION/grafana_${GRAFANA_VERSION}_47910217634_linux_amd64.tar.gz
+GRAFANA_SHA256=536489fe267a1679697abd4b389223e0ed3a58a94837590ca4cf422ffe8c8d23  # https://dl.grafana.com/grafana/release/13.4.0/grafana_13.4.0_47910217634_linux_amd64.tar.gz.sha256
 
 BUDGET_GB=500                     # the disk budget's default; the unit pgdt-disk-budget.service sets the same (a test holds them equal)
 SETUP_AGE=14d                     # ~/pgdt/setup, a scratch area
@@ -129,7 +130,7 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 # a test holds both to the file.
 declare -A ROLE_UNITS=(
   [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-dev-db.service"
-  [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-warehouse-backup.service pgdt-warehouse-backup.timer pgdt-airflow-db-backup.service pgdt-airflow-db-backup.timer pgdt-offsite-backup.service pgdt-offsite-backup.timer pgdt-warehouse-pitr-full.service pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.service pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.service pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.service pgdt-warehouse-pitr-check.timer pgdt-restore-drill.service pgdt-restore-drill.timer pgdt-airflow-db-restic.service pgdt-airflow-db-restic.timer pgdt-restic-check.service pgdt-restic-check.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow.service pgdt-prometheus.service pgdt-otelcol.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-svc-runner.service"
+  [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-warehouse-backup.service pgdt-warehouse-backup.timer pgdt-airflow-db-backup.service pgdt-airflow-db-backup.timer pgdt-offsite-backup.service pgdt-offsite-backup.timer pgdt-warehouse-pitr-full.service pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.service pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.service pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.service pgdt-warehouse-pitr-check.timer pgdt-restore-drill.service pgdt-restore-drill.timer pgdt-airflow-db-restic.service pgdt-airflow-db-restic.timer pgdt-restic-check.service pgdt-restic-check.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-svc-runner.service"
   [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-availability-ping.service pgdt-prd-availability-ping.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-keycloak-restic.service pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.service pgdt-prd-pub-restic.timer pgdt-prd-restic-check.service pgdt-prd-restic-check.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
 declare -A ROLE_TIMERS=(
@@ -158,8 +159,6 @@ FLYWAY_DIR="$HOME/.local/opt/flyway-$FLYWAY_VERSION"   # the unpacked archive (t
 FLYWAY_BIN="$LOCAL_BIN/flyway"                    # its wrapper: db/flyway/migrate.py runs the flyway on PATH (host_tasks.py migrate)
 PSQL_DIR="$HOME/.local/opt/psql-$PSQL_VERSION"    # the two unpacked .deb files (the role svc): one folder per version, this script's own
 PSQL_BIN="$LOCAL_BIN/psql"                        # its wrapper: dt/db/client.py runs the psql on PATH when DT_DSN is set
-PROMETHEUS_DIR="$HOME/.local/lib/pgdt/prometheus"            # the role svc: the unpacked release (prometheus, promtool); pgdt-prometheus.service runs it
-OTELCOL_DIR="$HOME/.local/lib/pgdt/otelcol-contrib"         # the role svc: the unpacked release; pgdt-otelcol.service runs it
 AGE_KEY="$HOME/.config/sops/age/keys.txt"         # the account's age key: made by the Lead on the host (RUNBOOK, "Staging on ESI"), never here
 SOPS_CONFIG="$HOME/.config/pgdt/.sops.yaml"       # the creation rule of ~/.config/pgdt/*.sops.env: this account's own recipient
 UNIT_DIR="$HOME/.config/systemd/user"
@@ -482,9 +481,10 @@ unpack_tool() {   # unpack_tool <name> <version> <url> <sha256> <folder> <strip>
   summary+=("$name: $version, its pinned sha256 (the table's source), $dir")
 }
 
-observability_tools() {   # the role svc: Prometheus and otelcol-contrib (decision 0058), the native binaries the units of the metrics store run
-  unpack_tool prometheus "$PROMETHEUS_VERSION" "$PROMETHEUS_URL" "$PROMETHEUS_SHA256" "$PROMETHEUS_DIR" 1 prometheus    # the archive's one top folder
-  unpack_tool otelcol-contrib "$OTELCOL_VERSION" "$OTELCOL_URL" "$OTELCOL_SHA256" "$OTELCOL_DIR" 0 otelcol-contrib        # files at the archive's top
+observability_tools() {   # the role svc (decision 0058): the native binaries the units pgdt-prometheus, pgdt-otelcol and pgdt-grafana run
+  unpack_tool prometheus "$PROMETHEUS_VERSION" "$PROMETHEUS_URL" "$PROMETHEUS_SHA256" "$HOME/.local/lib/pgdt/prometheus" 1 prometheus    # one top folder
+  unpack_tool otelcol-contrib "$OTELCOL_VERSION" "$OTELCOL_URL" "$OTELCOL_SHA256" "$HOME/.local/lib/pgdt/otelcol-contrib" 0 otelcol-contrib   # files at the top
+  unpack_tool grafana "$GRAFANA_VERSION" "$GRAFANA_URL" "$GRAFANA_SHA256" "$HOME/.local/lib/pgdt/grafana" 1 bin/grafana    # one top folder
 }
 
 sops_rule() {     # the sops creation rule of ~/.config/pgdt/*.sops.env, to this account's own age recipient, once the account has a key
@@ -621,7 +621,7 @@ install_units() {
     summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45) and pgdt-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores)")
     summary+=("services: pgdt-db.service written, enabled by hand once record restore has made its container (RUNBOOK, Warehouse of record on ESI)")
     summary+=("services: pgdt-airflow-db and pgdt-airflow written, enabled by hand (RUNBOOK, The data platform on ESI); pgdt-mlflow written, never enabled")
-    summary+=("services: pgdt-prometheus and pgdt-otelcol written, enabled by hand (RUNBOOK, Observability on ESI (decision 0058))")
+    summary+=("services: pgdt-prometheus, pgdt-otelcol and pgdt-grafana written, enabled by hand (RUNBOOK, Observability on ESI (decision 0058))")
     return 0
   fi
   if [ "$role" = prd ]; then

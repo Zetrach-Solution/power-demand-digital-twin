@@ -1,8 +1,11 @@
-"""The one metrics store of decision 0058 (E28 slice 1, #482): conf/observability/ and the two units of conf/deploy/host_tasks.yaml
-svc_host_services that run it on the data platform account pgdt-svc. Read as files: no listener beyond the loopback or a Unix socket, the
-retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert (decision 0077),
-and the units written disabled with a memory limit. `promtool check config` and `promtool check rules` run where promtool is on PATH, and are skipped elsewhere.
+"""The one metrics store of decision 0058 (E28 slices 1 and 2, #482): conf/observability/ and the units of conf/deploy/host_tasks.yaml
+svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc. Read as files: no listener beyond the loopback
+or a Unix socket, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
+(decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
+memory limit. `promtool check config` and `promtool check rules` run where promtool is on PATH, and are skipped elsewhere.
 """
+import configparser
+import json
 import os
 import pathlib
 import re
@@ -23,7 +26,7 @@ import host_tasks as ht  # noqa: E402
 
 DECLARED = ht.load(ht.DECLARED)
 SVC_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}
-UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service")
+UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")
 PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8"))
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
 RULES = yaml.safe_load((OBS / "rules.yaml").read_text(encoding="utf-8"))
@@ -46,13 +49,18 @@ def _exec_start(unit):
     return next(v for k, v in _service(unit) if k == "ExecStart")
 
 
-def test_the_folder_holds_the_four_files_and_the_two_templates_and_no_secret():
-    assert sorted(p.name for p in OBS.iterdir()) == ["alertmanager.yml", "github-issue-title.tmpl", "healthchecks.scrape.template.yml",
-                                                     "otelcol-gateway.yaml", "prometheus.yml", "rules.yaml", "web-config.template.yml"]
+FILES = sorted((p for p in OBS.rglob("*") if p.is_file()), key=lambda p: p.relative_to(OBS).as_posix())
+
+
+def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and_no_secret():
+    assert [p.relative_to(OBS).as_posix() for p in FILES] == [
+        "alertmanager.yml", "dashboards/esi-host.json", "dashboards/members-api.json", "github-issue-title.tmpl", "grafana.ini",
+        "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-gateway.yaml",
+        "prometheus.yml", "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
-    for path in OBS.iterdir():
+    for path in FILES:
         text = path.read_text(encoding="utf-8")
         assert text.isascii() and "\r" not in text, path.name
         assert not re.search(r"(?im)^\s*password:\s*[^$\s{]", text), path.name                   # a password only by reference
@@ -78,6 +86,72 @@ def test_the_healthchecks_scrape_is_a_template_with_placeholders_over_https():
     assert job["static_configs"] == [{"targets": ["healthchecks.io"]}]
     assert job["scrape_interval"] == "1m"                                                           # inside the lookback: no flap between scrapes
     assert job["metrics_path"] == "/projects/REPLACE-project-uuid/metrics/REPLACE-read-only-key"     # a placeholder, never a real key
+
+
+GRAFANA = configparser.ConfigParser(interpolation=None)
+GRAFANA.read_string((OBS / "grafana.ini").read_text(encoding="utf-8"))
+DATASOURCES = yaml.safe_load((OBS / "grafana" / "datasources" / "metrics-store.yaml").read_text(encoding="utf-8"))
+PROVIDERS = yaml.safe_load((OBS / "grafana" / "dashboards" / "pgdt.yaml").read_text(encoding="utf-8"))
+DASHBOARDS = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in sorted((OBS / "dashboards").glob("*.json"))}
+
+
+def test_grafana_listens_on_the_loopback_behind_its_login_with_no_alerting_and_no_call_out():
+    """Decision 0058 point 2: bound to 127.0.0.1, login required, anonymous access off; no Grafana alerting (point 1, and Alertmanager routes
+    alerts, decision 0077); nothing leaves the host (usage reports, update checks, news, plugin preinstall, external snapshots)."""
+    g = GRAFANA
+    assert (g["server"]["http_addr"], g["server"]["http_port"]) == ("127.0.0.1", "19030")
+    assert g["auth.anonymous"]["enabled"] == "false"
+    assert g["users"]["allow_sign_up"] == g["users"]["allow_org_create"] == "false"
+    assert g["unified_alerting"]["enabled"] == "false"
+    assert g["snapshots"]["external_enabled"] == g["public_dashboards"]["enabled"] == "false"
+    for key in ("reporting_enabled", "check_for_updates", "check_for_plugin_updates"):
+        assert g["analytics"][key] == "false", key
+    assert g["news"]["news_feed_enabled"] == "false" and g["plugins"]["preinstall_disabled"] == "true"
+    assert "admin_password" not in g["security"] and "paths" not in g                         # the secret and the paths come from the unit
+
+
+def test_grafanas_one_data_source_is_the_store_through_its_login_and_the_dashboards_are_read_only():
+    [ds] = DATASOURCES["datasources"]
+    assert DATASOURCES["prune"] is True and ds["uid"] == "pgdt-metrics" and ds["type"] == "prometheus"
+    assert ds["url"] == "http://127.0.0.1:19090" and ds["editable"] is False and ds["isDefault"] is True
+    assert (ds["basicAuth"], ds["basicAuthUser"]) == (True, "pgdt")
+    assert ds["secureJsonData"] == {"basicAuthPassword": "${PGDT_PROMETHEUS_PASSWORD}"}            # by reference, from the unit's shell
+    [provider] = PROVIDERS["providers"]
+    assert provider["type"] == "file" and provider["allowUiUpdates"] is False and provider["disableDeletion"] is True
+    assert provider["options"] == {"path": "${HOME}/pgdt/repo/conf/observability/dashboards"}       # the clone's folder, never a copy
+
+
+def test_the_two_dashboards_read_only_the_store_and_the_api_panels_leave_out_the_two_routes():
+    assert set(DASHBOARDS) == {"esi-host.json", "members-api.json"}
+    uids = {d["uid"] for d in DASHBOARDS.values()}
+    assert uids == {"pgdt-esi-host", "pgdt-members-api"}
+    recorded = {r["record"] for g in RULES["groups"] for r in g["rules"] if "record" in r}
+    raw = re.compile(r"\bhttp_server_request_duration_seconds_(?:count|bucket)\{")
+    for name, d in DASHBOARDS.items():
+        assert d["editable"] is False and d["panels"], name
+        for panel in d["panels"]:
+            assert panel["datasource"] == {"type": "prometheus", "uid": "pgdt-metrics"}, (name, panel["title"])
+            for target in panel["targets"]:
+                expr = target["expr"]
+                assert target["datasource"] == panel["datasource"] and expr, (name, panel["title"])
+                if raw.search(expr):                                                                  # as the recording rules filter it
+                    uses = len(raw.findall(expr))
+                    assert expr.count('http_route!="/healthz"') == expr.count('http_route!~"/v1/export/.*"') == uses, expr
+                for series in re.findall(r"\bpgdt:[\w:]+", expr):
+                    assert series in recorded, series                                               # a recorded series rules.yaml makes
+
+
+def test_the_grafana_unit_runs_the_pinned_binary_with_the_repositorys_configuration_and_reads_its_secrets_into_its_environment():
+    run = _exec_start("pgdt-grafana.service")
+    assert '"$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"' in run and "exit 1" in run
+    assert ('PGDT_PROMETHEUS_PASSWORD="$$(head -n 1 "$$dir/client.password")"' in run
+            and 'GF_SECURITY_ADMIN_PASSWORD="$$(head -n 1 "$$dir/grafana.password")"' in run)
+    command = run.split("exec ", 1)[1].rstrip("'").split()
+    assert command[:3] == ["%h/.local/lib/pgdt/grafana/bin/grafana", "server", "--homepath=%h/.local/lib/pgdt/grafana"]
+    assert set(command[3:]) == {"--config=%h/pgdt/repo/conf/observability/grafana.ini", "cfg:default.paths.data=%h/pgdt/grafana",
+                                "cfg:default.paths.logs=%h/pgdt/grafana/log", "cfg:default.paths.plugins=%h/pgdt/grafana/plugins",
+                                "cfg:default.paths.provisioning=%h/pgdt/repo/conf/observability/grafana"}
+    assert "password" not in " ".join(command).lower()                                                 # never on its command line
 
 
 ALERTMANAGER = yaml.safe_load((OBS / "alertmanager.yml").read_text(encoding="utf-8"))
@@ -205,11 +279,12 @@ def test_the_rule_groups_and_their_expressions():
 def test_the_units_are_written_disabled_with_a_memory_limit_and_no_docker():
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["metrics store"]["units"]) == ["pgdt-prometheus.service"]
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["gateway collector"]["units"]) == ["pgdt-otelcol.service"]
+    assert list(DECLARED[ht.SVC_HOST_SERVICES]["diagnosis surface"]["units"]) == ["pgdt-grafana.service"]
     for role in ht.HOST_ROLES:
         enabled = ht.enabled_host_timers(DECLARED, role)
         assert not set(UNITS) & set(enabled), role                                                  # the installer enables no service
     limits = {unit: dict(_service(unit))["MemoryMax"] for unit in UNITS}
-    assert limits == {"pgdt-prometheus.service": "1G", "pgdt-otelcol.service": "256M"}
+    assert limits == {"pgdt-prometheus.service": "1G", "pgdt-otelcol.service": "256M", "pgdt-grafana.service": "512M"}
     for unit in UNITS:
         text = SVC_UNITS[unit]
         assert "docker" not in text.lower() and not ht.PLACEHOLDER.search(text) and "0.0.0.0" not in text, unit

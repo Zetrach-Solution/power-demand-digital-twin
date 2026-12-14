@@ -288,7 +288,7 @@ def test_the_telemetry_concern_names_the_metrics_stores_configuration_and_says_i
     c = CONCERNS["telemetry"]
     assert {"path": "conf/observability/", "decision": "0058"} in c["canonical"]
     assert "later slice" not in c["owns"] and "conf/observability/" in c["owns"]
-    for unit in ("pgdt-prometheus", "pgdt-otelcol"):
+    for unit in ("pgdt-prometheus", "pgdt-otelcol", "pgdt-grafana"):
         assert unit in c["owns"], unit
 
 

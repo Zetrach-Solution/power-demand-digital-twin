@@ -276,11 +276,14 @@ OBS_TOOLS = {"prometheus": ("PROMETHEUS", "https://github.com/prometheus/prometh
                                           "prometheus-$PROMETHEUS_VERSION.linux-amd64.tar.gz", "sha256sums.txt", "1"),
              "otelcol-contrib": ("OTELCOL", "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/"
                                             "v$OTELCOL_VERSION/otelcol-contrib_${OTELCOL_VERSION}_linux_amd64.tar.gz",
-                                 "_linux_amd64.tar.gz.sha256", "0")}  # since 0.16x the release ships one .sha256 per asset
+                                 "_linux_amd64.tar.gz.sha256", "0"),  # since 0.16x the release ships one .sha256 per asset
+             "grafana": ("GRAFANA", "https://dl.grafana.com/grafana/release/$GRAFANA_VERSION/"
+                                    "grafana_${GRAFANA_VERSION}_47910217634_linux_amd64.tar.gz", "_linux_amd64.tar.gz.sha256", "1")}
+OBS_BINARY = {"prometheus": "prometheus", "otelcol-contrib": "otelcol-contrib", "grafana": "bin/grafana"}   # what each unit runs
 
 
-def test_prometheus_and_otelcol_are_pinned_from_their_published_checksums_or_not_at_all_and_installed_for_the_role_svc_only():
-    """Decision 0058's two binaries: the official GitHub release archives, each sha256 copied from that release's own checksums file. A
+def test_prometheus_otelcol_and_grafana_are_pinned_from_their_published_checksums_or_not_at_all_and_installed_for_the_role_svc_only():
+    """Decision 0058's three binaries: the official release archives, each sha256 copied from that release's own checksums file. A
     row with no version or no sha256 installs nothing (the stop rule of #482: never a binary without a published checksum)."""
     table = SCRIPT[SCRIPT.index("# ---- the pinned tools"):SCRIPT.index("\nBUDGET_GB=")]
     for name, (prefix, url, source, strip) in OBS_TOOLS.items():
@@ -289,15 +292,14 @@ def test_prometheus_and_otelcol_are_pinned_from_their_published_checksums_or_not
         m = re.search(rf"^{prefix}_SHA256=([0-9a-f]*)\s+# (.*)$", table, re.M)
         assert m and source in m.group(2), name
         assert (version, m.group(1)) == ("", "") or (re.fullmatch(r"\d+\.\d+\.\d+", version) and len(m.group(1)) == 64), name
-        assert (f'unpack_tool {name} "${prefix}_VERSION" "${prefix}_URL" "${prefix}_SHA256" "${prefix}_DIR" {strip} {name}') in SCRIPT, name
-        assert re.search(rf'^{prefix}_DIR="\$HOME/\.local/lib/pgdt/{name}"', SCRIPT, re.M), name
+        assert (f'unpack_tool {name} "${prefix}_VERSION" "${prefix}_URL" "${prefix}_SHA256" "$HOME/.local/lib/pgdt/{name}" {strip} '
+                f'{OBS_BINARY[name]}') in SCRIPT, name
+        assert f"%h/.local/lib/pgdt/{name}/{OBS_BINARY[name]} " in "".join(SVC_UNITS.values()), name   # where the units run them
     unpack = SCRIPT.split("unpack_tool() {", 1)[1].split("\n}\n", 1)[0]
     assert unpack.index('if [ -z "$version" ] || [ -z "$sha" ]; then') < unpack.index("fetch ")      # no pin, no download
     assert unpack.index('fetch "$url" "$work/$name.tar.gz" sha256 "$sha"') < unpack.index("tar -xzf") < unpack.index('run mv "$work/$name" "$dir"')
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then observability_tools; fi' in tools
-    assert "%h/.local/lib/pgdt/prometheus/prometheus " in SVC_UNITS["pgdt-prometheus.service"]        # where the units run them
-    assert "%h/.local/lib/pgdt/otelcol-contrib/otelcol-contrib " in SVC_UNITS["pgdt-otelcol.service"]
 
 
 @needs_bash
@@ -312,7 +314,7 @@ def test_an_observability_tool_is_unpacked_once_with_its_pin_and_an_unpinned_one
         script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole=svc\nwork="$(mktemp -d)"\nstamp=T\n'
                   f'curl() {{ while [ "$1" != -o ]; do shift; done; cp "{payload.as_posix()}" "$2"; echo "$2" >> "$HOME/fetched"; }}\n'
                   'tar() { printf \'#!/bin/sh\\necho prometheus\\n\' > "$4/prometheus"; chmod 755 "$4/prometheus"; }\n'
-                  f'unpack_tool prometheus "{version}" "$PROMETHEUS_URL" "{sha}" "$PROMETHEUS_DIR" 1 prometheus\n'
+                  f'unpack_tool prometheus "{version}" "$PROMETHEUS_URL" "{sha}" "$HOME/.local/lib/pgdt/prometheus" 1 prometheus\n'
                   'printf "failed: %s\\n" "${failed[@]}"\n')
         return subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=dict(os.environ, HOME=home.as_posix()), timeout=60)
 
@@ -837,7 +839,7 @@ def test_the_svc_backups_are_enabled_at_the_wsl_timers_times_and_the_pitr_timers
         assert calendar[svc.replace(".service", ".timer")] == [twin_timer], svc
 
 
-OBSERVABILITY = ("pgdt-prometheus.service", "pgdt-otelcol.service")   # decision 0058's native binaries: no container, so no Docker
+OBSERVABILITY = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")   # decision 0058's native binaries: no Docker
 
 
 def test_every_svc_unit_reaches_the_accounts_rootless_docker_and_names_no_placeholder_or_setting():

@@ -945,7 +945,8 @@ svc_host_timers:
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
 # pgdt-mlflow.service is written and never enabled: MLflow on this account waits for its own decision. The metrics store and the gateway
-# collector (decision 0058, E28) are written disabled too: the operator enables them once their binaries and the web config file are in place.
+# collector and its diagnosis surface (decision 0058, E28) are written disabled too: the operator enables them once their binaries and the web
+# config file are in place.
 svc_host_services:
   warehouse of record:
     command: docker start -a pgdt-db, the container `archive_warehouse.py record restore` made on this account (db/dev_database.py, the profile record; the warehouse's allowed schemas, all but the withheld archive and exp_estimation, on 127.0.0.1:15432 and the docker network pgdt-svc); docker stop on stop (RUNBOOK, "Warehouse of record on ESI")
@@ -1087,6 +1088,29 @@ svc_host_services:
         ExecStartPre=/bin/rm -f %t/pgdt-otel/otlp.sock
         ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; secret="$$(dirname "$$web")/client.password"; if [ -z "$$web" ] || [ ! -f "$$secret" ]; then echo "pgdt-otelcol: no client.password beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names" >&2; exit 1; fi; PGDT_PROMETHEUS_PASSWORD="$$(head -n 1 "$$secret")"; export PGDT_PROMETHEUS_PASSWORD XDG_RUNTIME_DIR=%t; exec %h/.local/lib/pgdt/otelcol-contrib/otelcol-contrib --config=%h/pgdt/repo/conf/observability/otelcol-gateway.yaml'
         MemoryMax=256M
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStopSec=30
+
+        [Install]
+        WantedBy=default.target
+  diagnosis surface:
+    command: Grafana OSS (~/.local/lib/pgdt/grafana, install_user_env.sh --role svc) with conf/observability/grafana.ini, on 127.0.0.1:19030 behind its own login, anonymous access off; the metrics store its one data source and the dashboards of conf/observability/dashboards/ provisioned read-only from the clone, its data in ~/pgdt/grafana (decision 0058 point 2); written, enabled by hand
+    # A native binary, as the store's: a container of the account's rootless Docker could not reach the store on the host's loopback. The
+    # store's password (client.password) and the administrator's (grafana.password), both beside the web config file, are read into Grafana's
+    # environment, never onto its command line; a missing one stops the start. RUNBOOK, "Observability on ESI (decision 0058)".
+    units:
+      pgdt-grafana.service: |
+        [Unit]
+        Description=PGDT diagnosis surface: Grafana OSS on 127.0.0.1:19030 behind a login, dashboards read-only from the repository (decision 0058)
+        After=pgdt-prometheus.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        ExecStartPre=/bin/mkdir -p %h/pgdt/grafana
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; dir="$$(dirname "$$web")"; if [ -z "$$web" ] || [ ! -f "$$dir/client.password" ] || [ ! -f "$$dir/grafana.password" ]; then echo "pgdt-grafana: no client.password and grafana.password beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names" >&2; exit 1; fi; PGDT_PROMETHEUS_PASSWORD="$$(head -n 1 "$$dir/client.password")"; GF_SECURITY_ADMIN_PASSWORD="$$(head -n 1 "$$dir/grafana.password")"; export PGDT_PROMETHEUS_PASSWORD GF_SECURITY_ADMIN_PASSWORD; exec %h/.local/lib/pgdt/grafana/bin/grafana server --homepath=%h/.local/lib/pgdt/grafana --config=%h/pgdt/repo/conf/observability/grafana.ini cfg:default.paths.data=%h/pgdt/grafana cfg:default.paths.logs=%h/pgdt/grafana/log cfg:default.paths.plugins=%h/pgdt/grafana/plugins cfg:default.paths.provisioning=%h/pgdt/repo/conf/observability/grafana'
+        MemoryMax=512M
         Restart=on-failure
         RestartSec=30
         TimeoutStopSec=30

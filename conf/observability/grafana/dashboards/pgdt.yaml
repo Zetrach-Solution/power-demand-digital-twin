@@ -1,0 +1,14 @@
+# The dashboards of conf/observability/dashboards/ of the clone, provisioned read-only (decision 0058 point 2): Grafana reads the folder
+# every minute, a change reaches it only as a merged commit, and a dashboard saved in the browser is refused (allowUiUpdates: false).
+# ${HOME} is Grafana's own expansion, the account's home.
+apiVersion: 1
+providers:
+  - name: pgdt
+    folder: PGDT
+    folderUid: pgdt
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: ${HOME}/pgdt/repo/conf/observability/dashboards
