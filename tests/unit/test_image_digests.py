@@ -456,7 +456,8 @@ def test_every_action_of_the_workflow_is_pinned_by_a_full_commit_sha():
     uses = [s["uses"] for job in wf["jobs"].values() for s in job["steps"] if "uses" in s]
     for u in uses:
         assert u.startswith("./") or re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u), u
-    for action in ("docker/setup-buildx-action@", "docker/login-action@", "docker/build-push-action@", "actions/attest-build-provenance@"):
+    for action in ("docker/setup-buildx-action@", "docker/login-action@", "docker/build-push-action@", "actions/attest@", "anchore/sbom-action@",
+                   "anchore/scan-action@"):
         assert any(u.startswith(action) for u in uses), action
 
 
@@ -485,16 +486,41 @@ def test_publish_pushes_both_images_by_the_commit_attests_each_digest_and_upload
         w = builds[sid]["with"]
         assert w["context"] == "." and w["push"] is True and w["tags"] == "${{ env.REGISTRY }}/" + name + ":${{ github.sha }}"
         assert "org.opencontainers.image.revision=${{ github.sha }}" in w["labels"]
-        att = next(s for s in steps if s.get("uses", "").startswith("actions/attest-build-provenance@") and s["with"]["subject-name"].endswith(name))
+        att = next(s for s in steps if s.get("uses", "").startswith("actions/attest@") and "sbom-path" not in s["with"] and s["with"]["subject-name"].endswith(name))
         assert att["with"] == {"subject-name": "${{ env.REGISTRY }}/" + name, "subject-digest": "${{ steps." + sid + ".outputs.digest }}", "push-to-registry": True}
     assert builds["web"]["with"]["build-contexts"] == "glyphs=${{ steps.inputs.outputs.glyphs }}"
     record = next(s for s in steps if "image_digests.py published" in s.get("run", ""))
     assert record["env"]["API_DIGEST"] == "${{ steps.api.outputs.digest }}" and record["env"]["WEB_DIGEST"] == "${{ steps.web.outputs.digest }}"
     assert "${{" not in record["run"] and '--out "$RUNNER_TEMP/image-digests/' + idg.PUBLISHED_FILE + '"' in record["run"]
-    keep = steps[-1]
-    assert keep["uses"].startswith("actions/upload-artifact@") and keep["with"]["name"] == idg.PUBLISHED_ARTIFACT
+    keep = next(s for s in steps if s.get("with", {}).get("name") == idg.PUBLISHED_ARTIFACT)
+    assert keep["uses"].startswith("actions/upload-artifact@") and "continue-on-error" not in keep and "if" not in keep
     assert keep["with"]["path"] == "${{ runner.temp }}/image-digests/" + idg.PUBLISHED_FILE and keep["with"]["if-no-files-found"] == "error"
     assert steps.index(record) > max(steps.index(s) for s in steps if "attest" in s.get("uses", ""))         # recorded only once both are attested
+
+
+def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushes_only_what_the_go_covers():
+    _, job = _publish()
+    steps = job["steps"]
+    record = next(s for s in steps if "image_digests.py published" in s.get("run", ""))
+    keep = next(s for s in steps if s.get("with", {}).get("name") == idg.PUBLISHED_ARTIFACT)
+    for sid, name in (("api", "pgdt-api"), ("web", "pgdt-web")):
+        sbom_file = "${{ runner.temp }}/sbom-" + name + ".spdx.json"
+        sbom = next(s for s in steps if s.get("uses", "").startswith("anchore/sbom-action@") and name + "@" in s["with"]["image"])
+        assert sbom["with"] == {"image": "${{ env.REGISTRY }}/" + name + "@${{ steps." + sid + ".outputs.digest }}", "format": "spdx-json",
+                                "output-file": sbom_file, "upload-artifact": False, "upload-release-assets": False}   # the pushed digest, never a tag
+        att = next(s for s in steps if s.get("uses", "").startswith("actions/attest@") and s["with"].get("sbom-path") == sbom_file)
+        assert att["with"]["subject-name"] == "${{ env.REGISTRY }}/" + name and att["with"]["subject-digest"] == "${{ steps." + sid + ".outputs.digest }}"
+        assert att["with"]["push-to-registry"] == "${{ vars.PGDT_SBOM_PUSH_TO_REGISTRY == 'true' }}"        # off until the project lead's GO for that push
+        scan = next(s for s in steps if s.get("uses", "").startswith("anchore/scan-action@") and s["with"]["sbom"] == sbom_file)
+        assert scan["with"]["fail-build"] is False and scan["continue-on-error"] is True and scan["with"]["output-format"] == "json"
+        assert scan["with"]["output-file"] == "${{ runner.temp }}/grype-" + name + ".json"
+        assert steps.index(sbom) < steps.index(att) < steps.index(record) < steps.index(keep) < steps.index(scan)   # a scan never holds the record
+    pushed = [s["name"] for s in steps if s.get("with", {}).get("push-to-registry") is True]
+    assert pushed == ["attest the build provenance of pgdt-api", "attest the build provenance of pgdt-web"]   # what the GO of 2026-12-11 covers
+    chain = steps[-1]
+    assert chain["uses"].startswith("actions/upload-artifact@") and chain["with"]["name"] == "image-supply-chain"
+    assert chain["if"] == "${{ !cancelled() }}" and chain["continue-on-error"] is True                          # kept when a scan failed; never holds the job
+    assert chain["with"]["path"].splitlines() == ["${{ runner.temp }}/sbom-pgdt-*.spdx.json", "${{ runner.temp }}/grype-pgdt-*.json"]
 
 
 def test_the_ghcr_record_names_each_image_by_digest_and_is_refused_when_it_does_not_hold(tmp_path):
