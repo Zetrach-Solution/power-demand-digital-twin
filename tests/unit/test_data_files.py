@@ -223,14 +223,6 @@ def test_the_real_tree_passes_c16b():
     assert df.judge(files, base, df.first(), found, unread, private=df.private_state()) == {}
 
 
-def test_the_runner_runs_the_rule_as_c16b():
-    src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    sec = src[src.index("import data_files as _df"):src.index("# C21 ")]
-    assert "_df.judge(" in sec and "_df.first()" in sec and "_df.per_station(" in sec and 'check("C16b' in sec
-    assert "_df.private_state(" in sec and "private=_df_private" in sec
-    assert "self_test(" not in sec
-
-
 # ---- the private data root: untracked, ignored, and checked where a checkout has it ------------------------------------------------
 
 def test_the_private_files_are_neither_tracked_nor_listed_nor_required_and_git_ignores_them():

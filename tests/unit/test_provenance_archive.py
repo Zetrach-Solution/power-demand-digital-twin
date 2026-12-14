@@ -43,7 +43,7 @@ def _c21(tmp_path, rows, archive=None, roots=(ROOT_SHA,), present=()):
         return types.SimpleNamespace(returncode=0 if any(p.startswith(argv[3]) for p in present) else 1, stdout="")
 
     out = []
-    section = SRC[SRC.index("\n# C21 ") + 1:SRC.index("\n# C29 ")]
+    section = SRC[SRC.index("\n# C21 ") + 1:SRC.index("\n# C33 ")]
     exec(compile(section, "check_contracts.py", "exec"), {"q": lambda _sql: rows, "check": lambda _n, ok, d: out.append((ok, d)), "_root": tmp_path,
                                                           "_sp": types.SimpleNamespace(run=run), "re": re})
     assert len(out) == 1
