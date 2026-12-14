@@ -16,8 +16,8 @@ rootless daemon). The publication database:
   2. check the dump's sha256 against manifest.json;
   3. start a container from the image the manifest names (pgdt_pub_drill: labelled pgdt.throwaway=true, no network, no published port, only its own anonymous data
      volume), create the roles from roles.sql, pg_restore the dump;
-  4. read the migrations the restored database records and compare them with manifest.json and with the files in this repository (`apply_pub --verify`'s rule);
-     migrations written after the archive are information only: a recovery would apply them next with Flyway (db/flyway/migrate.py --target pub migrate);
+  4. compare the sha256 the restored database records for pub_001 to pub_011 (at or below Flyway's baseline: Flyway does not checksum them) with manifest.json and
+     the files here (`apply_pub.recorded_form`); a file above it is a note (Flyway's rows carry no sha256), and Flyway applies next any the archive lacks (migrate.py --target pub);
   5. count the rows of every table in the four schemas, here and in the running pgdt_pub (read-only). A table missing here, or more rows here than there, fails;
      fewer rows here is information only: the live database may have been loaded since the archive was taken.
   With --rehearse-handover (#832; by hand, never by the timer), and only when the copy came back whole, pgdt_pub's Flyway handover is then rehearsed on
@@ -241,7 +241,7 @@ def compare(restored, live):
 
 def compare_migrations(done, manifest_migrations, repo):
     """(failures, notes): {version: sha256} the restored database records, manifest.json's `version|sha256` lines, and {version: f} for the repository's files, f(recorded sha256) being "disk", "LF", "CRLF" or None
-    (`apply_pub.recorded_form`, the rule `apply_pub --verify` follows): a hash equal in either line-end form is a note, any other is a failure."""
+    (`apply_pub.recorded_form`): a hash equal in either line-end form is a note, any other is a failure."""
     recorded = {f"{v}|{h}" for v, h in done.items()}
     listed = {str(m) for m in manifest_migrations or []}
     failures = []

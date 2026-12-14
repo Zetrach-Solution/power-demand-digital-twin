@@ -1,16 +1,12 @@
-#!/usr/bin/env python3
-"""The pgdt_pub library: the container, the administrative role, psql and the seal check the loaders under db/pub/ share, and a read-only report.
+"""The pgdt_pub library: the container, the administrative role, psql and the seal check the loaders under db/pub/ share, and the ledger reader of the restore drill.
 
-Flyway applies the publication database's migrations (db/pub/migrate_pub_*.sql), as pgdt_migrator (decision 0064, db/flyway/migrate.py --target pub);
-nothing here applies one or records a version.
-
-    python db/pub/apply_pub.py --status     # one line per migration: recorded in metadata.schema_migrations or not (the default; reads only)
-    python db/pub/apply_pub.py --verify     # exit 1 if a recorded sha256 differs from the file
+Flyway applies, lists and validates the publication database's migrations (db/pub/migrate_pub_*.sql) as pgdt_migrator: db/flyway/migrate.py --target pub
+migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Flyway checksums only the files above its baseline (pub_011). The sha256
+recorded for pub_001 to pub_011 is compared with the files by db/pub/restore_drill.py, through applied() and recorded_form() below.
 
 It never touches the development database: it refuses the warehouse container by either of its names (dt/db/retired_names.py). The container is
 DT_PUB_CONTAINER (default pgdt_pub); the administrative role is DT_PUB_ADMIN_USER (default: the container's own superuser).
 """
-import argparse
 import hashlib
 import os
 import pathlib
@@ -52,7 +48,7 @@ def line_end_hashes(data):
 
 def recorded_form(recorded, path):
     """How the recorded sha256 matches the file: "disk" (the bytes as they are), "LF" or "CRLF" (the same content with those line ends), None (it does not match:
-    the content differs). The one rule of `--verify` and of the restore drill (db/pub/restore_drill.py)."""
+    the content differs). The rule of the restore drill (db/pub/restore_drill.py)."""
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() == recorded:
         return "disk"
@@ -106,34 +102,9 @@ def psql(name, sql=None, data=None, single_transaction=False, read_only=None, pa
 
 
 def applied(name):
+    """{version: sha256} of the ledger's rows that carry a sha256: pub_001 to pub_011. Flyway's rows (sha256 null in the view, migrate_pub_012) are not among them."""
     if psql(name, "SELECT to_regclass('metadata.schema_migrations') IS NOT NULL").strip() != "t":
         return {}
     rows = psql(name, "SELECT version || '|' || sha256 FROM metadata.schema_migrations").splitlines()
     return dict(r.split("|") for r in rows if r)
 
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--status", action="store_true")
-    mode.add_argument("--verify", action="store_true")
-    args = ap.parse_args(argv)
-    name = container()
-    done = applied(name)
-    bad = 0
-    for p in files():
-        v = version_of(p)
-        if v in done:
-            form = recorded_form(done[v], p)
-            note = "" if form == "disk" else f"  (recorded with {form} line ends; same content)" if form else "  CHANGED since it was applied"
-            print(f"{v}: applied{note}")
-            bad += 0 if form else 1
-        else:
-            print(f"{v}: not applied")
-    if args.verify and bad:
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -245,15 +245,17 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012"]
 
 
-def test_the_library_applies_nothing_flyway_does(monkeypatch):
-    # #553: --apply and the recording of a version left with the hand-written runners; the report reads only
-    assert not hasattr(apply_pub, "migration_input")
-    monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
-    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: pytest.fail("the container was reached"))
-    with pytest.raises(SystemExit):
-        apply_pub.main(["--apply"])                                    # argparse refuses an option it no longer has
-    monkeypatch.setattr(apply_pub, "applied", lambda name: {})        # nothing recorded: every file is "not applied", and none is run
-    assert apply_pub.main(["--status"]) == 0
+def test_the_library_applies_lists_and_validates_nothing_flyway_does():
+    # #553 retired --apply; #876 retired --status and --verify: Flyway's migrate, info and validate (db/flyway/migrate.py --target pub)
+    assert not any(hasattr(apply_pub, n) for n in ("main", "migration_input"))
+    assert "__main__" not in pathlib.Path(apply_pub.__file__).read_text(encoding="utf-8")
+
+
+def test_the_ledger_reader_returns_the_rows_with_a_sha256_and_not_flyways(monkeypatch):
+    # Flyway's rows have sha256 null in the view (migrate_pub_012), so their concatenation is null and psql prints an empty line
+    answers = iter(["t\n", "pub_001|aa\n\npub_011|bb\n"])
+    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: next(answers))
+    assert apply_pub.applied("pgdt_pub") == {"pub_001": "aa", "pub_011": "bb"}
 
 
 def test_psql_runs_stdin_in_one_transaction_only_when_asked(monkeypatch):
