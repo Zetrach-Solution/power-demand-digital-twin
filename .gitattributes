@@ -38,3 +38,8 @@ data/flow_sources.yaml text eol=lf
 # request view, and the AI review leaves its raw diff out and reads a summary of its package changes instead (.github/workflows/reviewer.yml, #802).
 # The other lock files (requirements_lock.txt, dbt/uv.lock, dbt/package-lock.yml) are small and are reviewed as diffs: the lock is the dependency truth.
 web/package-lock.json linguist-generated
+
+# The C4 diagrams are written by docs/architecture/diagrams/make_diagrams.py from docs/architecture/model.yaml, each as one long line that
+# GitHub's API serves no patch for. The AI review leaves generated files out and reviews the model and the script that wrote them.
+docs/architecture/diagrams/*.drawio linguist-generated
+docs/architecture/diagrams/*.svg linguist-generated
