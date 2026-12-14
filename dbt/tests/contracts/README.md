@@ -67,8 +67,9 @@ most 4 cells of 250 m per 500 m cell. C36 is not in `governance/check_contracts.
 
 The FY2024 power flows of the estimation input are complete enough to estimate from. Per area, the fill rate is the rows over the devices times the
 hours, as a percentage rounded to one decimal. It is at least 99.5 in all ten areas. The test reads `public_data.flow_estimation_input` once, into one
-hash aggregate, as the runner's C2 does (`_input_read` in `governance/check_contracts.py`). Its counts are therefore the runner's: the rows, the
-distinct non-null devices and the distinct non-null hours of fiscal year 2024.
+hash aggregate in which each row counts once under its device and once under its hour (no `count(DISTINCT)`, which sorts per area and spilled on
+ESI). Its counts are the rows, the distinct non-null devices and the distinct non-null hours of fiscal year 2024, the counts the runner's C2 took from
+the same kind of read. C2 is not in `governance/check_contracts.py`: this test is its only form (#492).
 
 | what holds | test file | fails (returns a row) when |
 |---|---|---|

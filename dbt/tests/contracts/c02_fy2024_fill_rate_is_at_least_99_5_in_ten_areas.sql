@@ -1,6 +1,6 @@
 -- Contract C2: the fill rate of the FY2024 power flows is at least 99.5 % in each of the ten areas. Per area, the estimation input's FY2024 rows over its
--- FY2024 devices times its FY2024 hours, as a percentage rounded to one decimal, as the runner's C2 computes it. The view is read once, into one hash
--- aggregate, as the runner reads it: each row counts once under its device and once under its hour (no count(DISTINCT), which sorts per area and spilled
+-- FY2024 devices times its FY2024 hours, as a percentage rounded to one decimal, as the runner's C2 computed it; this test is now C2's only form (#492).
+-- The view is read once, into one hash aggregate: each row counts once under its device and once under its hour (no count(DISTINCT), which sorts per area and spilled
 -- on ESI). A count of groups is a count of distinct values, and count(column) leaves a NULL key out as count(DISTINCT) does.
 -- Returns each area below the floor, an area whose rate cannot be computed, and a row when the areas are not ten.
 with g as materialized (

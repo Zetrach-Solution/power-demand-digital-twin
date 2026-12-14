@@ -211,29 +211,21 @@ _PENDING_041 = "migrate_041 is not applied yet: the per-year declaration is PEND
 _has_member = q("SELECT to_regclass('validation.flow_truth_membership') IS NOT NULL")[0][0] == "t"
 _has_hold = q("SELECT to_regclass('public_data.flow_input_hold') IS NOT NULL")[0][0] == "t"
 
-# The estimation input, read once for C1, C2, C33 and C34 (each judges its part below). It is the view itself, never a copy of its rules: the view's fiscal_year is a CASE
+# The estimation input, read once for C1, C33 and C34 (each judges its part below). It is the view itself, never a copy of its rules: the view's fiscal_year is a CASE
 # (the Kyushu spill above), so no filter on it can prune a partition, and every read of the view scans every row of flow_measured, every area and year. So it is read
-# once, into one hash aggregate (no count(DISTINCT), which sorts per group): each row counts once under its device and once under its hour (the LATERAL pair, `per` 1
-# and 2), and the device keys (C1, C33, C34), the years (C1) and C2's rows, devices and hours all come from those groups. The hours (`per` 2) are read by C2's FY2024
-# fill rate alone, so only FY2024's rows are counted under their hour; every other part reads `per` 1. A count of groups is a count of distinct
-# values: a NULL key would be a group of its own, and count(column) leaves it out as count(DISTINCT) does.
+# once, into one hash aggregate (no count(DISTINCT), which sorts per group): one group per area, year and device, from which come the device keys (C1, C33, C34) and
+# the years (C1). C2's FY2024 fill rate, which also counted the hours, is dbt's test dbt/tests/contracts/c02_*.sql (#492).
 def _input_read(member, hold):
     parts = ["""WITH g AS MATERIALIZED (
-                  SELECT i.utility, i.fiscal_year, x.per, x.equipment_id, x.ts, count(*) AS n
-                    FROM public_data.flow_estimation_input i
-                   CROSS JOIN LATERAL (VALUES (1, i.equipment_id, NULL::timestamptz), (2, NULL, i.ts)) AS x(per, equipment_id, ts)
-                   WHERE x.per = 1 OR i.fiscal_year = 2024
-                   GROUP BY 1, 2, 3, 4, 5)
-                SELECT 'year'::text, utility, fiscal_year::text FROM g WHERE per = 1 GROUP BY 2, 3""",
-             "SELECT 'fill', utility, round(100.0 * c / (eq::bigint * h), 1)::text FROM (SELECT utility, sum(n) FILTER (WHERE per = 1) AS c, "
-             "count(equipment_id) FILTER (WHERE per = 1) AS eq, count(ts) FILTER (WHERE per = 2) AS h FROM g WHERE fiscal_year = 2024 GROUP BY 1) m"]
+                  SELECT utility, fiscal_year, equipment_id FROM public_data.flow_estimation_input GROUP BY 1, 2, 3)
+                SELECT 'year'::text, utility, fiscal_year::text FROM g GROUP BY 2, 3"""]
     if member:      # C1: members in the input; C33: members in the input that are measured devices (k: a measured row, with the year the views give it)
-        parts += ["SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id) WHERE g.per = 1",
+        parts += ["SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)",
                   f"""SELECT 'leak', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
-                       WHERE g.per = 1 AND EXISTS (SELECT 1 FROM public_data.flow_measured k WHERE k.utility = g.utility AND k.equipment_id = g.equipment_id
+                       WHERE EXISTS (SELECT 1 FROM public_data.flow_measured k WHERE k.utility = g.utility AND k.equipment_id = g.equipment_id
                                                      AND {_KY} = g.fiscal_year)"""]
     if hold:        # C34: held devices in the input
-        parts += ["SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id) WHERE g.per = 1"]
+        parts += ["SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)"]
     return "\n            UNION ALL ".join(parts)
 
 
@@ -273,13 +265,6 @@ if _has_member:
 else:
     r = q("SELECT count(*) FROM public_data.flow_estimation_input WHERE is_lt_truth")
     check("C1 the estimation input holds no evaluation-set device and no undeclared or held year", r[0][0] == "0", f"{r[0][0]} ground-truth rows in the input")
-
-# C2 The fill rate of the FY2024 power flows (rows / (equipment x hours)) is at least 99.5% in all ten areas
-#   Per area, from C1's one read of the estimation input (_input_read): rows over FY2024 devices x FY2024 hours, lowest first.
-r = sorted(([u, v] for t, u, v in _input if t == "fill"), key=lambda x: (float(x[1]), x[0]))
-bad = [(u, v) for u, v in r if float(v) < 99.5]
-check(f"C2 FY2024 fill rate ≥99.5% (10 areas)", not bad and len(r) == 10,
-      f"below the floor: {bad}" if bad else f"{len(r)} areas, lowest {r[0][1]}%")
 
 # C4 T1 consistency: the station counts of canonical valid_tier and station_features do not contradict each other
 r = q("""SELECT (SELECT count(DISTINCT node_id) FROM canonical.demand WHERE valid_tier='T1_measured'),

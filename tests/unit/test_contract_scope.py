@@ -55,10 +55,10 @@ def test_the_launcher_is_in_front_of_the_lock_and_runs_the_cut_source_once():
     assert '("--changed-from" in sys.argv or _STATE_OFF or _NO_DB or _DB_ONLY) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
 
 
-STATE = {"C1", "C2", "C30", "C33", "C34"}
+STATE = {"C1", "C30", "C33", "C34"}
 
 
-def test_the_state_contracts_are_exactly_the_five_and_database_contracts():
+def test_the_state_contracts_are_exactly_the_four_and_database_contracts():
     assert cs.STATE_CONTRACTS == STATE and STATE <= cs.DB_CONTRACTS
 
 
@@ -93,7 +93,7 @@ def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_d
 def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
     header = SRC[:SRC.index("# C1 ")]
     assert "_m028 = False if _NO_DB else q(" in header and "_PENDING = " in header and "_fy" not in header.split("print(", 1)[1]
-    assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C2 ")]
+    assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C4 ")]
 
 
 def test_the_runner_turns_the_state_cut_on_for_a_pull_request_in_ci_and_on_request():
