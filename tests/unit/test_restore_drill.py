@@ -1058,7 +1058,9 @@ def test_the_restic_drills_argv_restores_from_standard_input_in_its_own_copy_onl
     assert "pgdt_airflow_drill" in d.DRILL_CONTAINERS and "pgdt_airflow_db" not in d.DRILL_CONTAINERS
     assert d.RESTIC_DRILLS["airflow"]["live"] == "pgdt_airflow_db"
     rstore = d.restic_store.Store(RESTIC_KEY, repository="/r", restic="/bin/restic")
-    assert rstore.dump_argv("airflow") == ["/bin/restic", "--repo", "/r", "dump", "latest", "airflow.dump", "--tag", "airflow"]
+    # restic runs on the host, so the argv carries the host's own rendering of its paths (`\bin\restic` on Windows, #924)
+    binary, repository = str(pathlib.Path("/bin/restic")), str(pathlib.Path("/r"))
+    assert rstore.dump_argv("airflow") == [binary, "--repo", repository, "dump", "latest", "airflow.dump", "--tag", "airflow"]
     assert RESTIC_KEY not in " ".join(rstore.dump_argv("airflow"))
 
 
