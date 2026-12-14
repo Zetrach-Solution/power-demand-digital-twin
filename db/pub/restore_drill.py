@@ -242,8 +242,9 @@ def compare(restored, live):
 def compare_migrations(done, manifest_migrations, repo):
     """(failures, notes): {version: sha256} the restored database records (`apply_pub.applied`), manifest.json's `version|sha256` lines, and {version: f} for the repository's files, f(recorded sha256) being "disk", "LF", "CRLF" or None
     (`apply_pub.recorded_form`): a hash equal in either line-end form is a note, any other is a failure. A version Flyway applied (sha256 "") counts by presence: its checksum is `flyway validate`'s."""
-    recorded = {f"{v}|{h}" for v, h in done.items()}
     listed = {str(m) for m in manifest_migrations or []}
+    legacy = bool(listed) and not any(m.endswith("|") for m in listed)   # written before Flyway's versions entered the manifest (#922)
+    recorded = {f"{v}|{h}" for v, h in done.items() if h or not legacy}
     failures = ["manifest.json lists no migrations"] if not listed else [] if recorded == listed else [
         f"the restored database records {sorted(recorded - listed)} that manifest.json does not list, and lacks {sorted(listed - recorded)}"]
     forms = {v: repo[v](h) for v, h in sorted(done.items()) if v in repo and h}
@@ -252,7 +253,7 @@ def compare_migrations(done, manifest_migrations, repo):
     notes += [f"{v}: in this repository, not in the archive: a recovery applies it next" for v in sorted(repo) if v not in done]
     notes += [f"{v}: recorded in the archive, with no file in this checkout" for v in sorted(done) if v not in repo]
     flyway = [v for v, h in sorted(done.items()) if not h]
-    notes += [f"{', '.join(flyway)}: in Flyway's history, whose checksums `flyway validate` checks, not this drill"] if flyway else []
+    notes += [f"{', '.join(flyway)}: in Flyway's history, whose checksums `flyway validate` checks, not this drill" + ("; this manifest predates their listing" if legacy else "")] if flyway else []
     return failures, notes
 
 

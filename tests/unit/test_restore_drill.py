@@ -1542,3 +1542,13 @@ def test_the_policies_are_judged_against_the_running_warehouse_not_a_count_of_th
     failures, _ = d.judge_warehouse(dict(same, policy_names="estimation_run.p_a,substation_master.p_c"), live, 0.0, 2000.0, {}, {})
     assert failures == ["the row-security policies on substation_master and estimation_run are not the running warehouse's, by name"]
     assert not hasattr(d, "WH_POLICIES")
+
+def test_a_manifest_written_before_flyways_versions_were_listed_still_passes_with_a_note():
+    # Review of #922: an archive taken after the handover but before this fix lists only the sha256 lines; it must not fail the drill.
+    done = {"pub_011": "a" * 64, "pub_012": ""}
+    repo = {"pub_011": lambda h: "disk", "pub_012": lambda h: "disk"}
+    failures, notes = d.compare_migrations(done, ["pub_011|" + "a" * 64], repo)
+    assert failures == []
+    assert any("pub_012" in n and "predates" in n for n in notes)
+    failures, _ = d.compare_migrations(done, ["pub_011|" + "a" * 64, "pub_013|"], repo)
+    assert failures and "pub_012|" in failures[0]   # a new-style manifest is still compared in full
