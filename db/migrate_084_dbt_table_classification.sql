@@ -232,7 +232,7 @@ BEGIN
   IF NOT (has_table_privilege('pgdt_ci_ro', 'canonical.v_demand_tier', 'SELECT') AND has_table_privilege('pgdt_ci_ro', 'canonical.v_table_classification', 'SELECT')) THEN
     RAISE EXCEPTION 'migrate_084: pgdt_ci_ro cannot read canonical.v_demand_tier and canonical.v_table_classification';
   END IF;
-  IF CASE WHEN to_regnamespace('proprietary') IS NULL THEN false ELSE (has_schema_privilege('pgdt_ci_ro', 'proprietary', 'USAGE') OR has_schema_privilege('pgdt_ci_ro', 'proprietary', 'CREATE')) END THEN
+  IF (CASE WHEN to_regnamespace('proprietary') IS NULL THEN false ELSE (has_schema_privilege('pgdt_ci_ro', 'proprietary', 'USAGE') OR has_schema_privilege('pgdt_ci_ro', 'proprietary', 'CREATE')) END) THEN
     RAISE EXCEPTION 'migrate_084: pgdt_ci_ro holds a privilege on proprietary';
   END IF;
   IF to_regnamespace('validation') IS NOT NULL AND has_schema_privilege('pgdt_ci_ro', 'validation', 'CREATE') THEN
