@@ -86,7 +86,7 @@ runner.
 The estimate table, `estimated_demand`, is the year-agnostic table behind the declared view `estimated_demand_fy2024` (migrate_008). It is partitioned
 by utility, and its hour is a `timestamptz`, so no year is baked into a table's name again. The tests read the system catalogue, which needs no grant on
 the table. dbt's role is granted the declared view, not the table, so the table is not a declared source. The tests take its schema from the view, as
-the source `estimates` declares it, and write the table's name.
+the source `estimates` declares it, and write the table's name. C10 is not in `governance/check_contracts.py`: these two tests are its only form (#492).
 
 | what holds | test file | fails (returns a row) when |
 |---|---|---|
