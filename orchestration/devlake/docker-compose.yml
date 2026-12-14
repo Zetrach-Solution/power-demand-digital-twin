@@ -11,8 +11,8 @@
 #   DEVLAKE_MYSQL_ROOT_PASSWORD, DEVLAKE_MYSQL_PASSWORD, DEVLAKE_ENCRYPTION_SECRET (DevLake encrypts stored tokens with it), GRAFANA_ADMIN_PASSWORD.
 # The GitHub token is entered in the config UI, never here: a read-only token of the agents App (metadata, pull requests, actions: read; no write scope).
 #
-# Image tags are pinned to a release. Before the first start, the platform account resolves each tag to its digest and replaces `:tag` with
-# `@sha256:...` (the lineage project does the same; docs in orchestration/devlake/dora.yml, "Before the first start").
+# Each image is name:tag@sha256 (#799): the digest is what runs, and the tag lets Dependabot's docker-compose ecosystem raise it. The
+# digests were read on 2026-12-15 from Docker Hub's tag API and confirmed against the registry's own manifest digest.
 #
 # Grafana mounts two files read-only: the alert rules (grafana_alerts.yml) into its alerting provisioning, and the aging-WIP dashboard of issue
 # #582 (dashboards/agent_item_aging.json) under /etc/grafana/dashboards/pgdt, which the image's own dashboard provider reads with
@@ -23,7 +23,7 @@ name: pgdt_devlake
 
 services:
   mysql:
-    image: mysql:8.0.40
+    image: mysql:8.0.40@sha256:d58ac93387f644e4e040c636b8f50494e78e5afc27ca0a87348b2f577da2b7ff
     restart: unless-stopped
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--binlog-expire-logs-seconds=604800"]
     environment:
@@ -40,7 +40,7 @@ services:
       retries: 20
 
   devlake:
-    image: apache/devlake:v1.0.2
+    image: apache/devlake:v1.0.2@sha256:bae4e753959584b152fd2d66b2b13c4bc6c5ce02b9bd7c4a000e3e1296b09343
     restart: unless-stopped
     depends_on:
       mysql:
@@ -56,7 +56,7 @@ services:
       - "127.0.0.1:18080:8080"
 
   config-ui:
-    image: apache/devlake-config-ui:v1.0.2
+    image: apache/devlake-config-ui:v1.0.2@sha256:3527bd205d0c0bd74f1c1687d124cb26ae73681376ebd1c6cc656b8d78a86584
     restart: unless-stopped
     depends_on:
       - devlake
@@ -67,7 +67,7 @@ services:
       - "127.0.0.1:14000:4000"
 
   grafana:
-    image: apache/devlake-dashboard:v1.0.2
+    image: apache/devlake-dashboard:v1.0.2@sha256:dd4c7f416507970d3e17b1d0659958eecc08f339c59468dbdcda76f577752986
     restart: unless-stopped
     depends_on:
       - mysql

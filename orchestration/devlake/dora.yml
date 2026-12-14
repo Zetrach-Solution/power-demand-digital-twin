@@ -3,9 +3,9 @@
 #
 # Before the first start (platform account, on the ESI host):
 #   1. write the env file named in docker-compose.yml, outside the repository, with generated secrets;
-#   2. replace each image tag in docker-compose.yml with its digest;
-#   3. start the project, open the config UI through the loopback port, add the GitHub connection with the agents App's read-only token;
-#   4. create the project `pgdt` with the blueprint below, run it once, and open the "DORA" and "GitHub" dashboards in Grafana.
+#   2. start the project (docker-compose.yml pins each image by digest), open the config UI through the loopback port, add the GitHub
+#      connection with the agents App's read-only token;
+#   3. create the project `pgdt` with the blueprint below, run it once, and open the "DORA" and "GitHub" dashboards in Grafana.
 # Done when the DORA dashboard shows the E40 baseline for the last 14 days and both alerts of grafana_alerts.yml fire in a test.
 
 project: pgdt
