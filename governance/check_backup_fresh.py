@@ -7,14 +7,13 @@ task runs only inside one (IWA-88). The task still read "Ready", and its last
 result was still 0 from the run before. The age of the newest archive is the one
 signal that does not depend on the job reporting its own failure.
 
-The WSL timers of the Ubuntu account (conf/deploy/host_tasks.yaml, wsl_timers) write four backups (TWINS): the warehouse database
-(db/archive_warehouse.py, pgdt-warehouse-backup-wsl), the members' site Keycloak (db/archive_keycloak.py, stack lan, decision 0053: one
-encrypted lan-<UTC stamp>.7z per run), the publication database (db/pub/archive_pub.py) and Airflow's metadata database
-(db/archive_warehouse.py on pgdt_airflow_db). A twin is judged while host_tasks.yaml declares its timer enabled (judged_twins): since
-to-do E13's cut-over Airflow's metadata database of record is backed up by a timer of the ESI account pgdt-svc (svc_host_timers), whose
-folder this host cannot read, and its WSL timer is disabled, so the warehouse (the frozen Windows copy), publication and Keycloak
-backups are judged here. No Windows task writes a backup; the Windows account's folders of the same settings keep the archives of the
-retired tasks and are not judged. For each judged WSL folder it fails when:
+TWINS are the backup writers whose folders the off-site copy reads: the warehouse database (db/archive_warehouse.py), the members' site
+Keycloak (db/archive_keycloak.py, stack lan, decision 0053: one encrypted lan-<UTC stamp>.7z per run), the publication database
+(db/pub/archive_pub.py) and Airflow's metadata database (db/archive_warehouse.py on pgdt_airflow_db). A twin is judged here while the
+WSL timers of the Ubuntu account (conf/deploy/host_tasks.yaml, wsl_timers) declare it, enabled (judged_twins): Airflow's metadata database
+is backed up only by a timer of the ESI account pgdt-svc (svc_host_timers), whose folder this host cannot read, so the warehouse (the
+frozen Windows copy), publication and Keycloak backups are judged here. No Windows task writes a backup; the Windows account's folders
+of the same settings keep the archives of the retired tasks and are not judged. For each judged WSL folder it fails when:
   - the folder is not named, is the Windows account's own folder, or cannot be read, or holds no archive of its kind;
   - the newest archive is older than MAX_AGE: 26 hours, the nightly run plus slack, so a check made while that night's run is still
     writing does not fail;
@@ -93,8 +92,8 @@ KEYCLOAK_STACK = "lan"                             # the stack the WSL timer's n
 KEYCLOAK_STACKS = (KEYCLOAK_STACK, "prd")
 KEYCLOAK_NAME = re.compile(rf"^(?:{'|'.join(KEYCLOAK_STACKS)})-\d{{8}}T\d{{6}}Z\.7z$")   # db/archive_keycloak.py archive_pattern(); a test holds them together
 AIRFLOW_NAME = re.compile(r"^airflow_\d{8}_\d{6}\.7z$")    # db/archive_warehouse.py on pgdt_airflow_db: <database>_<stamp>.7z
-# The WSL timers that write a backup folder (conf/deploy/host_tasks.yaml, wsl_timers): (the timer's entry there, the setting of the WSL
-# account that names its folder, the archives it writes). The warehouse and Airflow database backups share one folder, told apart by name.
+# The timers that write a backup folder (conf/deploy/host_tasks.yaml, wsl_timers or svc_host_timers): (the timer's entry there, the setting of
+# the account that names its folder, the archives it writes). The warehouse and Airflow database backups share one folder, told apart by name.
 TWINS = (
     ("Keycloak backup", KEYCLOAK_SETTING, KEYCLOAK_NAME),
     ("warehouse backup", BACKUP_SETTING, NAME),
@@ -301,10 +300,10 @@ def same_folder(a, b, windows=True):
 
 def judged_twins(declared=None):
     """The entries of TWINS whose WSL timer conf/deploy/host_tasks.yaml declares enabled (`declared`, its loaded form; None reads the file).
-    A disabled timer writes no archive, so its folder would only grow old: it is not judged."""
+    A disabled or undeclared timer writes no archive here, so its folder would only grow old: it is not judged."""
     _, host_tasks = _twin_helpers()
     timers = (declared if declared is not None else host_tasks.load())["wsl_timers"]
-    return tuple(twin for twin in TWINS if timers[twin[0]]["enabled"])
+    return tuple(twin for twin in TWINS if timers.get(twin[0], {}).get("enabled"))
 
 
 def twin_folders(value, windows_value, windows=True, twins=TWINS):

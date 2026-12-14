@@ -115,7 +115,7 @@ services:
   # the file stays where it is afterwards, because the container mounts it at every start.
   # Create the volume once on a new host: `docker volume create pgdt_airflow_data`. Then:
   #   docker compose --profile airflow up -d airflow_db
-  # Backed up nightly by db/archive_warehouse.py (the WSL timer pgdt-airflow-db-backup-wsl); the steps: docs/runbook/airflow_wsl.md, "The metadata database".
+  # On ESI backed up nightly by db/archive_warehouse.py (pgdt-airflow-db-backup of pgdt-svc); the steps: docs/runbook/airflow_wsl.md, "The metadata database".
   airflow_db:
     profiles: ["airflow"]
     image: pgdt-postgis-h3:16-3.4-h3.4.2.2

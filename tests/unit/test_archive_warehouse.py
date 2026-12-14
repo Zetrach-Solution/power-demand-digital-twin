@@ -505,11 +505,11 @@ def test_airflows_metadata_database_is_backed_up_by_the_same_steps_under_its_own
 
 
 @pytest.mark.parametrize("flags, db, other", [
-    (["--database", "airflow", "--user", "airflow"], "airflow", "lab_database"),   # the Airflow database backup's WSL timer
-    ([], "lab_database", "airflow"),                                               # the warehouse backup's WSL twin, in the same WSL folder
+    (["--database", "airflow", "--user", "airflow"], "airflow", "lab_database"),   # the Airflow database backup of pgdt-svc
+    ([], "lab_database", "airflow"),                                               # the warehouse backup, in the same folder
 ])
 def test_the_retention_of_one_database_leaves_the_other_databases_archives_alone(host, flags, db, other):
-    """Under WSL the warehouse twin and the Airflow database twin share the account's DT_BACKUP_DIR: each run's retention and its
+    """On pgdt-svc the warehouse backup and the Airflow database backup share the account's DT_BACKUP_DIR: each run's retention and its
     clearing of a killed run's partial archive go by its own <db>_ name, so neither touches the other's files."""
     folder = host["folder"]
     folder.mkdir()

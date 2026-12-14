@@ -792,8 +792,7 @@ def test_the_disk_budget_fails_over_the_budget_and_passes_under_it(tmp_path):
 # ---- the data platform account pgdt-svc (to-do E13): svc_host_timers and svc_host_services, installed by --role svc
 
 COMPOSE = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
-BACKUPS = {"pgdt-warehouse-backup.service": "pgdt-warehouse-backup-wsl.service", "pgdt-airflow-db-backup.service": "pgdt-airflow-db-backup-wsl.service",
-           "pgdt-offsite-backup.service": "pgdt-offsite-backup-wsl.service"}
+BACKUPS = {"pgdt-warehouse-backup.service": "pgdt-warehouse-backup-wsl.service", "pgdt-offsite-backup.service": "pgdt-offsite-backup-wsl.service"}
 
 
 def _svc_exec(unit):
@@ -810,13 +809,13 @@ PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
 
 def test_the_svc_backups_are_enabled_at_the_wsl_timers_times_and_the_pitr_timers_and_the_drill_are_written_disabled():
     # To-do E13's cut-over: the three backups of record run here; the pgBackRest timers (decision 0062) and the monthly restore drill are written
-    # disabled, for the Lead. Of the WSL twins only the Airflow
-    # database backup is disabled: the warehouse one backs up the frozen Windows copy, and the off-site copies split the kinds by host.
+    # disabled, for the Lead. Both WSL twins stay enabled: the warehouse one backs up the frozen Windows copy, and the off-site copies split
+    # the kinds by host. The Airflow database backup has no WSL twin.
     wsl_entries = {u: entry for entry in DECLARED["wsl_timers"].values() for u in entry["units"]}
     for name, entry in DECLARED[ht.SVC_HOST_SECTION].items():
         assert entry["enabled"] is (name not in WRITTEN_DISABLED) and len(entry["healthchecks"]) == (0 if name in PER_RUN else 1), name
     assert {twin: wsl_entries[twin]["enabled"] for twin in BACKUPS.values()} == {
-        "pgdt-warehouse-backup-wsl.service": True, "pgdt-airflow-db-backup-wsl.service": False, "pgdt-offsite-backup-wsl.service": True}
+        "pgdt-warehouse-backup-wsl.service": True, "pgdt-offsite-backup-wsl.service": True}
     calendar = {}
     for unit in sorted(SVC_TIMERS):
         parsed = _sections(SVC_UNITS[unit])

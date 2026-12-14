@@ -271,14 +271,12 @@ def test_main_passes_on_fresh_files_and_never_judges_the_windows_warehouse_folde
 
 
 def test_only_the_twins_whose_wsl_timer_is_enabled_are_judged():
-    """To-do E13's cut-over: Airflow's metadata database of record is backed up on ESI and its WSL timer is disabled, so its archives in the
-    WSL folder only grow old and are not judged; the warehouse (the frozen Windows copy), publication and Keycloak backups are."""
+    """Airflow's metadata database is backed up only on ESI (its WSL timer retired at #744), so it is not judged here; the warehouse (the
+    frozen Windows copy), publication and Keycloak backups are, while their WSL timers are enabled."""
     assert [e for e, _, _ in c.judged_twins()] == ["Keycloak backup", "warehouse backup", "publication backup"]
     declared = host_tasks.load()
-    declared["wsl_timers"]["Airflow database backup"]["enabled"] = True
-    assert c.judged_twins(declared) == c.TWINS
     declared["wsl_timers"]["Keycloak backup"]["enabled"] = False
-    assert [e for e, _, _ in c.judged_twins(declared)] == ["warehouse backup", "publication backup", "Airflow database backup"]
+    assert [e for e, _, _ in c.judged_twins(declared)] == ["warehouse backup", "publication backup"]
 
 
 def test_the_seal_source_must_be_the_wsl_warehouse_folder(monkeypatch, tmp_path, capsys):
@@ -334,10 +332,13 @@ def test_only_encrypted_archives_of_the_keycloak_pattern_count(tmp_path):
 
 # ---- the WSL timers (conf/deploy/host_tasks.yaml, wsl_timers): their own folders, named in the WSL account's host env file --------------
 def test_the_twins_are_the_wsl_timers_that_write_a_backup_folder_and_their_names_follow_the_scripts():
-    declared = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))["wsl_timers"]
+    full = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))
+    declared = full["wsl_timers"]
     writes = {(entry, setting) for entry, timer in declared.items() for text in timer["units"].values()
               for setting in ("DT_BACKUP_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR") if f"Environment={setting}=" in text}
-    assert writes == {(entry, setting) for entry, setting, _ in c.TWINS}
+    # Airflow's metadata database is backed up only on ESI (svc_host_timers, whose units read their folder from the host env file)
+    assert "Airflow database backup" in full["svc_host_timers"] and "Airflow database backup" not in declared
+    assert writes | {("Airflow database backup", "DT_BACKUP_DIR")} == {(entry, setting) for entry, setting, _ in c.TWINS}
     stamp = T(2026, 9, 9, 3, 15).strftime(archive_warehouse.STAMP)
     assert c.AIRFLOW_NAME.fullmatch(f"airflow_{stamp}.7z") and not c.AIRFLOW_NAME.fullmatch(f"lab_database_{stamp}.7z")
 

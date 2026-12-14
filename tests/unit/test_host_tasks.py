@@ -103,7 +103,7 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     d = ht.load(DECLARED)
     checks = ht.check_names()
     assert {"warehouse-backup-svc", "pub-backup-prd", "t0", "members-site"} <= checks and "warehouse-backup" not in checks
-    assert not {"warehouse-backup-wsl", "airflow-db-backup-wsl", "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks  # out of CHECKS: the free plan's limit
+    assert not {"warehouse-backup-wsl", "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks  # out of CHECKS: the free plan's limit
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])} | {k for t in d["wsl_timers"].values() for k in t["healthchecks"]}
               | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]})
     assert pinged <= checks, sorted(pinged - checks)
@@ -130,13 +130,10 @@ def test_the_database_watchdog_runs_through_pythonw_so_no_console_window_opens()
 
 def test_the_tasks_the_review_names_are_declared_and_the_ones_to_change_say_so():
     d = ht.load(DECLARED)
-    for name in ("${PGDT_LEGACY_TASK_PREFIX}Backup", "PGDT_SealBackups", "PGDT_Retention",
-                 "PGDT_LivenessPing", "PGDT_Svc_ApiLan"):
+    for name in ("PGDT_SealBackups", "PGDT_Retention", "PGDT_LivenessPing", "PGDT_Svc_ApiLan"):
         assert name in d["tasks"], name
-    for name in ("PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup"):          # cut over to their WSL timers on 2026-12-01
+    for name in ("PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup"):   # retired (#744)
         assert name not in d["tasks"], name
-    backup = d["tasks"]["${PGDT_LEGACY_TASK_PREFIX}Backup"]                                          # cut over too, and kept registered, disabled
-    assert backup["enabled"] is False and not backup.get("healthchecks")
     text = DECLARED.read_text(encoding="utf-8")
     for wrapped in ("pw_retention.cmd",):
         assert f"{wrapped} retires" in text, wrapped
@@ -205,7 +202,6 @@ def test_every_environment_name_a_declared_unit_sets_is_one_the_code_it_runs_rea
     d = ht.load(DECLARED)
     declared_units = ht.units(d)
     assert set(declared_units) == {"pgdt-pub-backup-wsl.service", "pgdt-pub-backup-wsl.timer",
-                                   "pgdt-airflow-db-backup-wsl.service", "pgdt-airflow-db-backup-wsl.timer",
                                    "pgdt-keycloak-backup-wsl.service", "pgdt-keycloak-backup-wsl.timer",
                                    "pgdt-warehouse-backup-wsl.service", "pgdt-warehouse-backup-wsl.timer",
                                    "pgdt-offsite-backup-wsl.service", "pgdt-offsite-backup-wsl.timer",
@@ -217,24 +213,16 @@ def test_every_environment_name_a_declared_unit_sets_is_one_the_code_it_runs_rea
     assert scripts == {"db/pub/archive_pub.py", "db/archive_warehouse.py", "db/archive_keycloak.py", "orchestration/liveness_ping.py"}
 
 
-def test_the_airflow_database_backup_runs_from_its_wsl_timer_into_the_wsl_accounts_folder():
-    """The Airflow database backup is the WSL timer pgdt-airflow-db-backup-wsl (lane G, step 3; its Windows task retired on 2026-12-01): the
-    database, container, role and floor of pgdt_airflow_db, its own log, and a folder that is the WSL account's
-    DT_BACKUP_DIR (never a Windows placeholder)."""
+def test_the_airflow_database_backup_runs_on_esi_alone():
+    """The one Airflow metadata backup is pgdt-airflow-db-backup of pgdt-svc (svc_host_timers; its WSL timer retired at #744): the database,
+    container, role and floor of pgdt_airflow_db, its own log, at 03:15 after the warehouse backup's 02:00 and 30-minute limit."""
     d = ht.load(DECLARED)
-    timer_entry = d["wsl_timers"]["Airflow database backup"]
-    service = timer_entry["units"]["pgdt-airflow-db-backup-wsl.service"]
-    timer = timer_entry["units"]["pgdt-airflow-db-backup-wsl.timer"]
+    entry = d[ht.SVC_HOST_SECTION]["Airflow database backup"]
+    service, timer = entry["units"]["pgdt-airflow-db-backup.service"], entry["units"]["pgdt-airflow-db-backup.timer"]
     exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
     assert "--container pgdt_airflow_db --database airflow --user airflow --min-bytes 4096" in exec_line
-    assert ht.unit_scripts(service) == ["db/archive_warehouse.py"] and "PGDT_AirflowDbBackup" not in d["tasks"]
-    # its check is retired (the free plan's limit; airflow-db-backup-svc watches the job): the unit is left as it is, so its --healthcheck
-    # names a check that the table and liveness_ping no longer hold, and the declaration lists none
-    assert timer_entry["healthchecks"] == [] and re.findall(r"--healthcheck (\S+)", exec_line) == ["airflow-db-backup-wsl"]
-    assert "airflow-db-backup-wsl" not in ht.check_names()
-    assert "--log ${DT_BACKUP_DIR}/archive_airflow.log" in exec_line and "Environment=DT_BACKUP_DIR=${DT_BACKUP_DIR}" in service
-    assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
-    assert "ExecStartPre" not in service and "ExecStopPost" not in service, "the script pings itself; a ping in the unit would be a second sender"
+    assert "--log %h/pgdt/logs/archive_airflow.log" in exec_line and entry["healthchecks"] == ["airflow-db-backup-svc"]
+    assert "Airflow database backup" not in d["wsl_timers"] and "PGDT_AirflowDbBackup" not in d["tasks"]
     assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in timer and "TimeoutStartSec=30min" in service
 
 
@@ -268,13 +256,12 @@ def test_the_keycloak_backup_backs_up_the_stack_the_freshness_check_judges_at_a_
 
 
 def test_the_warehouse_backup_is_its_wsl_timer_and_the_seal_copies_its_archive_the_same_night():
-    """The warehouse backup is the WSL timer pgdt-warehouse-backup-wsl (lane G, step 5; the database stack's own backup task is disabled since
-    2026-12-01; since to-do E13's cut-over it backs up the frozen Windows copy): the deployment's container and the .env's database (no --container, --database or --user), its own
-    log, a folder that is the WSL account's DT_BACKUP_DIR (never a Windows placeholder), and a window of its own. It shares that folder with
-    the Airflow database backup, so its log is not that backup's. At 02:00 a run of about 7 minutes ends more than PGDT_SealBackups's 10
+    """The warehouse backup is the WSL timer pgdt-warehouse-backup-wsl (lane G, step 5; since to-do E13's cut-over it backs up the frozen
+    Windows copy): the deployment's container and the .env's database (no --container, --database or --user), its own log, a folder that
+    is the WSL account's DT_BACKUP_DIR (never a Windows placeholder), and a window of its own. At 02:00 a run of about 7 minutes ends more than PGDT_SealBackups's 10
     minutes before 02:30, so the seal copies that night's archive; the 30-minute limit ends it before the publication backup's 02:50."""
     d = ht.load(DECLARED)
-    task, twin = d["tasks"]["${PGDT_LEGACY_TASK_PREFIX}Backup"], d["wsl_timers"]["warehouse backup"]
+    twin = d["wsl_timers"]["warehouse backup"]
     service = twin["units"]["pgdt-warehouse-backup-wsl.service"]
     timer = twin["units"]["pgdt-warehouse-backup-wsl.timer"]
     exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
@@ -282,13 +269,11 @@ def test_the_warehouse_backup_is_its_wsl_timer_and_the_seal_copies_its_archive_t
     assert exec_line.endswith("db/archive_warehouse.py --log ${DT_BACKUP_DIR}/archive_warehouse.log --healthcheck warehouse-backup-wsl")
     # its check is retired: the frozen Windows warehouse is read-only since T0 and archived. The unit is left as it is, so its
     # --healthcheck names a check that the table no longer holds, and the declaration lists none
-    assert twin["healthchecks"] == [] and task["enabled"] is False and not task.get("healthchecks")
+    assert twin["healthchecks"] == []
     assert "warehouse-backup-wsl" not in ht.check_names()
     assert "Environment=DT_BACKUP_DIR=${DT_BACKUP_DIR}" in service
     assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
     assert "ExecStartPre" not in service and "ExecStopPost" not in service, "the script pings itself; a ping in the unit would be a second sender"
-    airflow = d["wsl_timers"]["Airflow database backup"]["units"]["pgdt-airflow-db-backup-wsl.service"]
-    assert "Environment=DT_BACKUP_DIR=${DT_BACKUP_DIR}" in airflow and "--log ${DT_BACKUP_DIR}/archive_airflow.log" in airflow
     assert "OnCalendar=*-*-* 02:00:00 Asia/Tokyo" in timer and d["tasks"]["PGDT_SealBackups"]["triggers"] == ["daily 02:30"]
     assert "TimeoutStartSec=30min" in service, "02:00 and 30 minutes end the run before the publication backup's 02:50"
     assert "OnCalendar=*-*-* 02:50:00 Asia/Tokyo" in d["wsl_timers"]["publication backup"]["units"]["pgdt-pub-backup-wsl.timer"]
@@ -306,8 +291,8 @@ def _committed(path):
 def test_the_off_site_copy_runs_after_every_backup_and_the_seal():
     """The off-site copy is the WSL timer pgdt-offsite-backup-wsl (gap S4, the ruling of 2026-12-01; since to-do E13's cut-over for the kinds
     pub and keycloak, the ESI timer pgdt-offsite-backup of svc_host_timers copying warehouse and airflow): db/archive_warehouse.py offsite
-    (db/archive_offsite.py) from the clone, at 04:00, after the seal (02:30) and after the last backup's start and time limit
-    (the Airflow database's, 03:15 and 30 minutes). Its check offsite-backup-wsl is outside CHECKS (#809) and the unit still pings
+    (db/archive_offsite.py) from the clone, at 04:00, after the seal (02:30) and after the last backup's start (the publication
+    backup's, 02:50). Its check offsite-backup-wsl is outside CHECKS (#809) and the unit still pings
     it until #468 or #744. It reads its folders and settings through dt/paths.py, so the unit sets the state folder alone and never a backup folder
     (check_backup_fresh.TWINS lists the writers of those); and it renders in the system form, as the service account's."""
     import check_backup_fresh as fresh
@@ -326,9 +311,6 @@ def test_the_off_site_copy_runs_after_every_backup_and_the_seal():
     assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
     assert "OnCalendar=*-*-* 04:00:00 Asia/Tokyo" in timer and "Persistent=true" in timer
     assert d["tasks"]["PGDT_SealBackups"]["triggers"] == ["daily 02:30"]
-    airflow = d["wsl_timers"]["Airflow database backup"]["units"]
-    assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in airflow["pgdt-airflow-db-backup-wsl.timer"]
-    assert "TimeoutStartSec=30min" in airflow["pgdt-airflow-db-backup-wsl.service"], "03:15 and 30 minutes end before 04:00"
     assert "TimeoutStartSec=3h" in service
     system = ht.system_text("pgdt-offsite-backup-wsl.service", service)
     assert "User=pgdt" in system and "WorkingDirectory=/var/lib/pgdt/repo" in system and "%h" not in system
@@ -577,10 +559,10 @@ def test_the_declared_units_hold_no_url_and_name_only_settings_of_the_wsl_accoun
         assert set(ht.PLACEHOLDER.findall(text)) <= ht.host_setting_names(), unit
         assert not set(ht.PLACEHOLDER.findall(text)) & (ht.WINDOWS_VARIABLES | ht.ACCOUNT_VARIABLES), unit
     # To-do E13's cut-over: the warehouse, Airflow database and off-site backups of record run on ESI (svc_host_timers). Of their WSL twins
-    # only the Airflow database backup is disabled: the warehouse backup keeps backing up the frozen Windows copy, and the off-site copy
+    # the Airflow database backup is retired (#744): the warehouse backup keeps backing up the frozen Windows copy, and the off-site copy
     # keeps the kinds pub and keycloak (PGDT_OFFSITE_KINDS on each host), so each kind has one writer on the remote.
     assert {name: t["enabled"] for name, t in d["wsl_timers"].items()} == {
-        "publication backup": True, "Airflow database backup": False, "Keycloak backup": True, "warehouse backup": True,
+        "publication backup": True, "Keycloak backup": True, "warehouse backup": True,
         "off-site copy": True, "liveness ping": True}
     for name in ("warehouse backup", "Airflow database backup", "off-site copy"):
         assert d[ht.SVC_HOST_SECTION][name]["enabled"] is True, name
@@ -1605,7 +1587,7 @@ def test_a_backup_service_of_the_system_form_requires_the_mount_of_its_folder_an
         if needs:
             assert lines.index("[Unit]") < lines.index(needs[0]) < lines.index("[Service]"), unit
             mounted[unit] = sets
-    assert mounted == {"pgdt-pub-backup-wsl.service": ["DT_PUB_BACKUP_DIR"], "pgdt-airflow-db-backup-wsl.service": ["DT_BACKUP_DIR"],
+    assert mounted == {"pgdt-pub-backup-wsl.service": ["DT_PUB_BACKUP_DIR"],
                        "pgdt-keycloak-backup-wsl.service": ["DT_KEYCLOAK_BACKUP_DIR"], "pgdt-warehouse-backup-wsl.service": ["DT_BACKUP_DIR"]}
     root = (ROOT / "orchestration" / "wsl" / "install_dev_prereqs_root.sh").read_text(encoding="utf-8")
     assert f'BACKUP_SETTINGS="{" ".join(ht.SYSTEM_MOUNTS)}"' in root                    # the folders the root script mounts, the same three

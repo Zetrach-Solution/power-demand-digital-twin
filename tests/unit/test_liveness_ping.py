@@ -171,9 +171,9 @@ def test_the_live_wsl_backups_keep_pinging_their_checks_until_the_windows_exit(t
 
 
 def test_a_retired_check_is_answered_failed_without_a_call(tmp_path):
-    """A disabled or frozen WSL unit still passes a retired key (#740): it is in no table, and its ping never reaches the network, even with a
+    """A frozen WSL unit still passes a retired key (#740): it is in no table, and its ping never reaches the network, even with a
     URL file."""
-    assert set(lp.RETIRED) == {"warehouse-backup-wsl", "airflow-db-backup-wsl"}
+    assert set(lp.RETIRED) == {"warehouse-backup-wsl"}
     assert not set(lp.RETIRED) & (set(lp.NAMES) | DECLARED)
     for name in lp.RETIRED:
         o = opener_with()
