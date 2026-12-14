@@ -40,7 +40,7 @@ def test_each_tier_cuts_exactly_the_other_half_and_the_cut_source_is_valid():
     skip_db_only, _ = cs.plan(SRC, None, state=False, fast=False, tier="db-only")
     assert set(skip_no_db) == cs.DB_CONTRACTS                                                       # nothing a database contract reads from was kept alive: the no-database half is independent
     kept_for_a_reader = ids - cs.DB_CONTRACTS - set(skip_db_only)
-    assert set(skip_db_only) <= ids - cs.DB_CONTRACTS and kept_for_a_reader <= {"C16"}       # a database contract reads a name it defines (`_root`), so the database job runs it as well (a few seconds)
+    assert set(skip_db_only) <= ids - cs.DB_CONTRACTS and not kept_for_a_reader       # no file-only contract defines a name a database contract reads: `_root` is in the header
     assert set(skip_no_db) | (ids - cs.DB_CONTRACTS) == ids                                         # together: every contract runs at least once
     assert "no-database tier" in why
     for skip in (skip_no_db, skip_db_only):
@@ -66,12 +66,15 @@ def _undefined_names(source):
 
 
 def test_no_kept_section_of_either_tier_reads_a_name_that_only_a_cut_section_defines():
-    """The database job once died with `NameError: _root` (2026-11-24): C16 defines it, the db-only tier cut C16, a later section read it. The cut source must have no undefined name."""
+    """The database job once died with `NameError: _root` (2026-11-24): C16 defined it, the db-only tier cut C16, a later section read it. The cut source must have no undefined name."""
     for tier in ("no-db", "db-only"):
         skip, _ = cs.plan(SRC, None, state=False, fast=False, tier=tier)
         rc, out = _undefined_names(cs.cut(SRC, skip, state_ids=skip, state_label="not run in this job"))
         assert rc == 0, (tier, out)
-    rc, out = _undefined_names(cs.cut(SRC, ["C16"], state_ids=["C16"], state_label="x"))      # the check can see the failure it is there for
+    root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
+    assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
+    planted = SRC.replace(root_line, "\n#").replace("\n# C21 ", root_line + "\n# C21 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
+    rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
 
 

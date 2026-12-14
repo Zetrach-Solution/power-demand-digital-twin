@@ -14,7 +14,6 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import concern_registry as cr  # noqa: E402
-import contract_scope as cs  # noqa: E402
 
 SIG = cr.SIGNATURES
 
