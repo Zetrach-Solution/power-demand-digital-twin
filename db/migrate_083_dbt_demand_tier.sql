@@ -80,6 +80,19 @@ COMMENT ON VIEW canonical.v_demand_tier IS
 
 GRANT SELECT ON canonical.v_demand_tier TO pgdt_transform;
 
+-- canonical's default privileges (pg_default_acl, for relations pgdt_migrator or postgres create) hand every new relation to more roles than this
+-- view may reach: on 2026-12-14 pgdt_estimation, pgdt_service_ro, pgdt_ingest and pgdt_read, so the engine's own role would read the tier. Strip every
+-- grant on the view but its owner's and the layer role's; the assertions below then find the one grant they expect.
+DO $$
+DECLARE g regrole;
+BEGIN
+  FOR g IN SELECT DISTINCT a.grantee::regrole FROM pg_class c, aclexplode(c.relacl) a
+            WHERE c.oid = 'canonical.v_demand_tier'::regclass AND a.grantee NOT IN (0, c.relowner, 'pgdt_transform'::regrole)
+  LOOP
+    EXECUTE format('REVOKE ALL ON canonical.v_demand_tier FROM %s', g);
+  END LOOP;
+END $$;
+
 -- 3. the assertions
 DO $$
 DECLARE
