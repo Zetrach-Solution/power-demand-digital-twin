@@ -291,22 +291,12 @@ check("C4 T1 stations ≤ station_features stations", t1 <= sf, f"T1={t1} / feat
 #   ★The schema must be named: the first version named none and raised a false alarm on a table of the same name in another
 #   schema (2026-07-20): a contract has to be checked against evidence too.
 #   ★2026-07-20 migrate_008: `lab_data.estimated_demand` reuses the name as the **canonical table**, independent of the fiscal
-#     year, so it left the forbidden list (the old table of that name is retired; C10 holds the structure).
+#     year, so it left the forbidden list (the old table of that name is retired; dbt/tests/contracts/c10_*.sql hold the structure).
 r = q("""SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
          WHERE (n.nspname='public_data' AND c.relname='utility_flow')
             OR (n.nspname='lab_data' AND c.relname IN
                 ('estimated_demand_caplf','estimated_demand_fy2024_wls','estimated_demand_fy2024_old'))""")
 check("C8 no retired table has come back", r[0][0] == "0", f"{r[0][0]} back")
-
-# C10 The estimate table does not depend on the fiscal year (no regression to a year baked into a table name)
-r = q("""SELECT c.relkind, pg_get_partkeydef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-         WHERE n.nspname='lab_data' AND c.relname='estimated_demand'""")
-ok10 = bool(r) and r[0][0] == "p" and "utility" in r[0][1]
-r2 = q("""SELECT data_type FROM information_schema.columns
-          WHERE table_schema='lab_data' AND table_name='estimated_demand' AND column_name='ts'""")
-ok10b = bool(r2) and r2[0][0] == "timestamp with time zone"
-check("C10 estimate table = partitioned independent of the year + timestamptz", ok10 and ok10b,
-      f"partkey={r[0][1] if r else 'none'} / ts={r2[0][0] if r2 else 'none'}")
 
 # C14 ★The station-count ladder: decision layer = T1+T2+T3, and register ≥ estimate ≥ decision layer (no concept mistaken for
 #   another, no one number in several versions: DATA_CONTRACT §2)
