@@ -5,6 +5,8 @@
         --pr N --head SHA --files files.json --findings findings.json \
         --out decision.json --comment comment.md --review review.md [--truncated-at LINES]
     python3 -I -S -c "...; sys.exit(r.reviewed_main())" --reviews reviews.json --head SHA     # one review per head: reviewed=true|false
+    python3 -I -S -c "...; sys.exit(r.revision_main())" --pr pr.json --comments comments.json --head SHA \
+        --reason review|check --instruction what.md --out comment.md                         # the revision loop: action=request|cap|skip
 
 The workflow `reviewer.yml` reads the diff once, the model reviews it once, and this file turns the model's findings and the changed paths into
 one action. It reads no network and runs nothing; it uses the standard library alone, because the runner image's `python3 -I -S` runs it.
@@ -16,16 +18,28 @@ The required checks and the code owners are not read here: the ruleset of main h
 Anything that cannot be read (findings not in the expected shape, a head the findings do not name, no changed path) is no approval: the
 decision is closed by default. Findings that cannot be read ask for no revision either, since the agent cannot fix them (action `none`).
 
-Actions: `approve`; `revise` (a review with changes requested; `@claude` in a comment then asks the agent for the revision, decision 0066); `none`.
+Actions: `approve`; `revise` (a review with changes requested); `none`.
+
+The revision loop (decision 0066, rows "red-check relay" and "the cap of three"): when the review asks for changes, or a check of gates.yml
+fails, on an agent pull request (author pgdt-agents[bot], branch claude/... of this repository), reviewer.yml's job `revise` posts, as the
+reviewer App, a comment that begins `@claude`; claude.yml takes it as a revision run. `revision` decides: one request per head, at most CAP
+rounds per pull request, counted as the reviewer App's comments that begin `@claude`; at the cap the label NEEDS_HUMAN, and no more.
 """
 import argparse
 import json
 import pathlib
 import re
+import sys
 
 MARKER = "pgdt-auto-approval"           # in the approval's body: the audit finds the week's approvals by it
 CONDITIONS = ("blocking",)
 REVIEWER = "pgdt-reviewer[bot]"         # the reviewer App's login: its reviews are the ones counted per head
+AGENT = "pgdt-agents[bot]"              # the agent jobs' account: only its pull requests on an agent branch are revised automatically
+CAP = 3                                 # automatic revision rounds per pull request
+NEEDS_HUMAN = "needs-human"             # the label at the cap; while a pull request carries it, nothing is asked automatically
+ROUND = "pgdt-revision-request"         # the marker of an automatic request, with its head: one request per head
+LEADS = {"review": "the automatic review asked for changes at `{head}`. Change the pull request so that nothing below blocks.",
+         "check": "a check of gates.yml failed at `{head}`. Fix its cause; the failed job's name and the last 80 lines of its log follow."}
 
 
 def blocking_of(findings):
@@ -76,6 +90,63 @@ def reviewed_main(argv=None):
     ap.add_argument("--head", required=True)
     a = ap.parse_args(argv)
     print(f"reviewed={'true' if reviewed_at(_load_or_none(a.reviews), a.head) else 'false'}")
+    return 0
+
+
+def rounds(comments, login=REVIEWER):
+    """The automatic revision requests so far: the reviewer App's comments that begin `@claude`, each of which started a revision run."""
+    return [c for c in comments if isinstance(c, dict) and isinstance(c.get("user"), dict) and c["user"].get("login") == login
+            and str(c.get("body") or "").startswith("@claude")] if isinstance(comments, list) else []
+
+
+def revision(pr, comments, head, reason, instruction):
+    """{action: request | cap | skip, why, round}: whether to ask the agent to revise `pr` at `head`. Pure; anything unread is a skip."""
+    pr = pr if isinstance(pr, dict) else {}
+    h, base = pr.get("head") or {}, pr.get("base") or {}
+    labels = {x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict)}
+    done = rounds(comments)
+    skip = [why for bad, why in (
+        (pr.get("state") != "open", "the pull request is not open"),
+        ((pr.get("user") or {}).get("login") != AGENT, f"its author is not {AGENT}"),
+        (not str(h.get("ref") or "").startswith("claude/"), "its branch is not an agent branch (claude/...)"),
+        (not (h.get("repo") or {}).get("full_name") or (h.get("repo") or {}).get("full_name") != (base.get("repo") or {}).get("full_name"),
+         "its head is not a branch of this repository"),
+        (not re.fullmatch(r"[0-9a-f]{40}", head or "") or h.get("sha") != head, f"its head is not {head}"),
+        (reason not in LEADS, f"'{reason}' is not a reason"),
+        (not (instruction or "").strip(), "nothing to revise was read"),
+        (NEEDS_HUMAN in labels, f"it carries {NEEDS_HUMAN}"),
+        (any(f"<!-- {ROUND} head={head} " in str(c.get("body")) for c in done), "a revision was asked for at this head already"),
+    ) if bad]
+    if skip:
+        return {"action": "skip", "why": skip[0], "round": len(done)}
+    if len(done) >= CAP:
+        return {"action": "cap", "why": f"{len(done)} automatic rounds, the cap", "round": len(done)}
+    return {"action": "request", "why": reason, "round": len(done) + 1}
+
+
+def revision_comment(d, head, reason, instruction):
+    """The comment to post: the request, which begins `@claude` and ends with the marker, or the note at the cap."""
+    if d["action"] == "cap":
+        return (f"The automatic revision loop stopped: {CAP} rounds were asked for and this pull request still needs changes. It carries "
+                f"`{NEEDS_HUMAN}` now; a person decides. A comment that begins `@claude` still asks the agent for a revision by hand.\n")
+    return f"@claude {LEADS[reason].format(head=head)}\n\n{instruction.strip()[:30000]}\n\n<!-- {ROUND} head={head} round={d['round']} -->\n"
+
+
+def revision_main(argv=None):
+    """Prints `action=request|cap|skip` (a line for $GITHUB_OUTPUT) and writes the comment for a request or the cap. Unread input skips."""
+    ap = argparse.ArgumentParser(description=revision.__doc__.split("\n")[0])
+    for flag in ("--pr", "--comments", "--head", "--reason", "--instruction", "--out"):
+        ap.add_argument(flag, required=True)
+    a = ap.parse_args(argv)
+    try:
+        instruction = pathlib.Path(a.instruction).read_text(encoding="utf-8")
+    except OSError:
+        instruction = ""
+    d = revision(_load_or_none(a.pr), _load_or_none(a.comments), a.head, a.reason, instruction)
+    if d["action"] != "skip":
+        pathlib.Path(a.out).write_text(revision_comment(d, a.head, a.reason, instruction), encoding="utf-8")
+    print(f"action={d['action']}")
+    print(f"revision at {a.head}: {d['action']} ({d['why']}; round {d['round']} of {CAP})", file=sys.stderr)
     return 0
 
 

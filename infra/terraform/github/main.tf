@@ -65,9 +65,10 @@ resource "github_repository_ruleset" "main" {
       # The end-to-end specs are not a required check: e2e.yml runs on request only.
     }
 
-    # No merge queue (the project lead, 2026-12-09): a pull request merges once its required checks pass. Every agent revision merges
-    # the current main first (#620), the database job runs on request only (#656), and main is checked after the merge by
-    # full_suite.yml, so a queue would only run the unit jobs a second time.
+    # No merge queue (the project lead, 2026-12-09): a pull request merges once its required checks pass. The required check is not
+    # strict, so a pull request based on an older main merges as it is (claude_publish.yml pushes an agent's commits without a rebase),
+    # the database job runs on request only (#656), and main is checked after the merge by full_suite.yml, so a queue would only run
+    # the unit jobs a second time.
   }
 }
 

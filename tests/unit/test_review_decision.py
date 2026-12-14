@@ -132,10 +132,126 @@ def test_reviewed_cli_prints_a_github_output_line(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == "reviewed=false"
 
 
+# The revision loop (decision 0066): reviewer.yml's job `revise` asks the agent for a revision, as the reviewer App, in a comment that begins @claude.
+REPO = {"full_name": "Zetrach-Solution/power-grid-digital-twin"}
+
+
+def _pr(**over):
+    pr = {"state": "open", "user": {"login": rd.AGENT}, "labels": [], "head": {"ref": "claude/issue-7-123", "sha": HEAD, "repo": REPO}, "base": {"repo": REPO}}
+    pr.update(over)
+    return pr
+
+
+def _comment(body, login=rd.REVIEWER):
+    return {"user": {"login": login}, "body": body}
+
+
+def _asked(head, n):
+    return _comment(f"@claude fix it\n\n<!-- {rd.ROUND} head={head} round={n} -->\n")
+
+
+def test_the_cap_is_three_rounds_counted_as_the_reviewer_app_s_comments_that_begin_at_claude():
+    assert rd.CAP == 3 and rd.NEEDS_HUMAN == "needs-human"
+    others = [_comment("Automatic review of ..."), _comment("@claude by hand", login="Zhihua-Zhong"), _comment("@claude", login=rd.AGENT)]
+    assert rd.rounds(others) == [] and rd.rounds(None) == []                     # the review comment, a person's @claude and other accounts do not count
+    for n in range(3):
+        d = rd.revision(_pr(), others + [_asked(f"{n:x}" * 40, i + 1) for i in range(n)], HEAD, "review", "- blocking: x")
+        assert d == {"action": "request", "why": "review", "round": n + 1}
+    d = rd.revision(_pr(), [_asked(c * 40, i + 1) for i, c in enumerate("cde")], HEAD, "check", "### unit tests (no database)")
+    assert d["action"] == "cap" and d["round"] == 3
+    body = rd.revision_comment(d, HEAD, "check", "x")
+    assert not body.startswith("@claude") and "`needs-human`" in body          # the note at the cap starts no run
+
+
+@pytest.mark.parametrize("over,why", [
+    ({"user": {"login": "Zhihua-Zhong"}}, "its author is not"),                                         # a person's pull request
+    ({"head": {"ref": "lead/some-fix", "sha": HEAD, "repo": REPO}}, "not an agent branch"),             # the Lead's pull request, as the agents App
+    ({"head": {"ref": "claude/x", "sha": HEAD, "repo": {"full_name": "someone/fork"}}}, "not a branch of this repository"),
+    ({"head": {"ref": "claude/x", "sha": OTHER, "repo": REPO}}, "its head is not"),                     # the branch moved on: a later run decides
+    ({"state": "closed"}, "not open"),
+    ({"labels": [{"name": "needs-human"}]}, "needs-human"),                                             # a person took it over
+])
+def test_only_an_open_agent_pull_request_on_an_agent_branch_is_revised(over, why):
+    d = rd.revision(_pr(**over), [], HEAD, "review", "- blocking: x")
+    assert d["action"] == "skip" and why in d["why"]
+
+
+def test_one_request_per_head_and_nothing_without_an_instruction_or_a_known_reason():
+    assert rd.revision(_pr(), [_asked(HEAD, 1)], HEAD, "check", "### unit")["why"] == "a revision was asked for at this head already"
+    assert rd.revision(_pr(), [_asked(OTHER, 1)], HEAD, "check", "### unit")["action"] == "request"
+    assert rd.revision(_pr(), [], HEAD, "review", "  \n")["action"] == "skip"
+    assert rd.revision(_pr(), [], HEAD, "label", "x")["action"] == "skip"
+    assert rd.revision(None, None, HEAD, "review", "x")["action"] == "skip"
+
+
+def test_the_request_begins_with_the_trigger_and_carries_the_instruction_and_the_head_marker():
+    d = rd.revision(_pr(), [], HEAD, "check", "### unit tests (no database)\n\n```text\nFAILED tests/x.py\n```")
+    body = rd.revision_comment(d, HEAD, "check", "### unit tests (no database)\n\n```text\nFAILED tests/x.py\n```")
+    assert body.startswith("@claude a check of gates.yml failed at `" + HEAD + "`") and "FAILED tests/x.py" in body
+    assert body.rstrip().endswith(f"<!-- {rd.ROUND} head={HEAD} round=1 -->")
+    assert len(rd.revision_comment(d, HEAD, "review", "x" * 100000)) < 31000                         # well under GitHub's comment limit
+
+
+def test_revision_cli_prints_the_action_and_writes_the_comment(tmp_path, capsys):
+    def run(pr, comments, instruction="- blocking: x"):
+        out = tmp_path / "comment.md"
+        out.unlink(missing_ok=True)
+        argv = ["--pr", _write(tmp_path, "pr.json", pr), "--comments", _write(tmp_path, "c.json", comments), "--head", HEAD, "--reason", "review",
+                "--instruction", _write(tmp_path, "what.md", instruction), "--out", str(out)]
+        assert rd.revision_main(argv) == 0
+        return capsys.readouterr().out.strip(), out.read_text(encoding="utf-8") if out.exists() else None
+    assert run(_pr(), [])[0] == "action=request" and run(_pr(), [])[1].startswith("@claude ")
+    assert run(_pr(), [_asked(c * 40, 1) for c in "cde"])[0] == "action=cap"
+    assert run(_pr(user={"login": "someone"}), []) == ("action=skip", None)
+    assert run("{not json", []) == ("action=skip", None)
+
+
+def test_the_revise_job_asks_as_the_reviewer_app_on_a_review_or_a_red_gates_run_of_an_agent_branch():
+    doc = yaml.safe_load((ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8"))
+    assert doc[True]["workflow_run"] == {"workflows": ["gates"], "types": ["completed"]}
+    gates = yaml.safe_load((ROOT / ".github" / "workflows" / "gates.yml").read_text(encoding="utf-8"))
+    assert gates["name"] == "gates"
+    review, job = doc["jobs"]["review"], doc["jobs"]["revise"]
+    assert review["outputs"]["action"] == "${{ steps.decision.outputs.action }}" and job["needs"] == "review"
+    cond = " ".join(job["if"].split())
+    assert cond.startswith("!cancelled() &&")
+    assert "(github.event_name == 'pull_request_target' && needs.review.outputs.action == 'revise')" in cond
+    for clause in ("github.event.workflow_run.event == 'pull_request'", "github.event.workflow_run.conclusion == 'failure'",
+                   "startsWith(github.event.workflow_run.head_branch, 'claude/')",
+                   "github.event.workflow_run.head_repository.full_name == github.repository"):
+        assert clause in cond, clause
+    assert job["concurrency"]["cancel-in-progress"] is False
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
+    steps = {s.get("id"): s for s in job["steps"]}
+    read = steps["read"]["run"]
+    assert "sys.exit(review_decision.revision_main())" in read and '--reason "$reason"' in read and "${{" not in read
+    assert '.state == "CHANGES_REQUESTED"' in read and "tail -n 80" in read and "/logs" in read
+    # The App posts, so the comment starts claude.yml; the job's own token would start nothing.
+    app = steps["app"]
+    assert app["with"]["private-key"] == "${{ secrets.PGDT_REVIEWER_KEY_PEM }}" and app["with"]["permission-pull-requests"] == "write"
+    post = job["steps"][-1]
+    assert post["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
+    assert 'if [ "$ACTION" = "cap" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human"' in post["run"]
+    assert 'if [ "$now" != "$AT" ]' in post["run"]                                              # a head that moved on is left to the next run
+    # claude.yml takes a comment of the reviewer App that begins @claude on a pull request as a revision run.
+    claude = yaml.safe_load((ROOT / ".github" / "workflows" / "claude.yml").read_text(encoding="utf-8"))
+    assert "startsWith(github.event.comment.body, '@claude')" in " ".join(claude["jobs"]["admit"]["if"].split())
+
+
+def test_no_label_starts_a_revision():
+    """agent:revise (the retired pipeline's label) never started one: claude.yml answers `issues: labeled` for agent:work only, and a label on a pull
+    request is a `pull_request` event, which no agent workflow takes. One trigger for a revision: a comment that begins @claude."""
+    for name in ("claude.yml", "claude_admit.yml", "claude_publish.yml", "reviewer.yml"):
+        assert "agent:revise" not in (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"), name
+    claude = yaml.safe_load((ROOT / ".github" / "workflows" / "claude.yml").read_text(encoding="utf-8"))
+    assert set(claude[True]) == {"issues", "issue_comment"} and "github.event.label.name == 'agent:work'" in claude["jobs"]["admit"]["if"]
+
+
 def test_the_workflow_is_one_fast_pass_with_the_model_pinned():
     doc = yaml.safe_load((ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8"))
     text = (ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8")
-    assert set(doc["jobs"]) == {"review"} and doc[True]["pull_request_target"]["types"] == ["opened", "synchronize"] and set(doc[True]) == {"pull_request_target"}
+    assert set(doc["jobs"]) == {"review", "revise"} and doc[True]["pull_request_target"]["types"] == ["opened", "synchronize"]
+    assert set(doc[True]) == {"pull_request_target", "workflow_run"} and "github.event_name == 'pull_request_target' &&" in doc["jobs"]["review"]["if"]
     job = doc["jobs"]["review"]
     assert job["timeout-minutes"] <= 4 and job["runs-on"] == "ubuntu-latest"
     assert "setup-pgdt" not in text and "sleep" not in text and "seq 1" not in text and "check-runs" not in text

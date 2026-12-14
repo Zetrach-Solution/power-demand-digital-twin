@@ -1,6 +1,7 @@
 # Who may start an agent job (decision 0066; RUNBOOK.md, "Agent jobs"), the first job of claude.yml and claude_db.yml. GitHub-hosted, no secret.
 # The trust list is governance/policies/merge_gate.yaml, read here with yq: the account that asked (the event's sender, or, when none is given,
-# the last account that added `agent:work` to the issue) must be its project_lead_login or bot_login. The issue's or the pull request's author
+# the last account that added `agent:work` to the issue) must be its project_lead_login or bot_login, or, on an agent pull request only, the
+# reviewer App (reviewer_login, whose automatic revision request is reviewer.yml's job `revise`). The issue's or the pull request's author
 # must be one of them too, or an owner, member or collaborator of the repository: its title and body become the model's task, and this
 # repository is public. An issue must carry `agent:work`; a pull request must be an agent pull request of this repository (branch claude/...),
 # whose head branch is the output `ref`. For an issue `ref` is the default branch.
@@ -62,22 +63,26 @@ jobs:
           set -euo pipefail
           fail() { echo "::error::not admitted: $*"; exit 1; }
           f=governance/policies/merge_gate.yaml
-          lead="$(yq '.project_lead_login // ""' "$f")"; bot="$(yq '.bot_login // ""' "$f")"
-          [ -n "$lead" ] && [ -n "$bot" ] || fail "merge_gate.yaml names no project_lead_login or bot_login"
+          lead="$(yq '.project_lead_login // ""' "$f")"; bot="$(yq '.bot_login // ""' "$f")"; reviewer="$(yq '.reviewer_login // ""' "$f")"
+          [ -n "$lead" ] && [ -n "$bot" ] && [ -n "$reviewer" ] || fail "merge_gate.yaml names no project_lead_login, bot_login or reviewer_login"
           trusted() { [ "$1" = "$lead" ] || [ "$1" = "$bot" ]; }
           issue="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${N}")"
+          on_pr="$(jq -r '.pull_request != null' <<< "$issue")"
           sender="$SENDER"
           if [ -z "$sender" ]; then
             sender="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${N}/events" \
                         --jq '.[] | select(.event == "labeled" and .label.name == "agent:work") | .actor.login' | tail -n 1)"
           fi
-          trusted "$sender" || fail "${sender:-nobody} asked; only ${lead} and ${bot} may (merge_gate.yaml)"
+          # The reviewer App asks for revisions of agent pull requests only (reviewer.yml, the job `revise`); it never starts work on an issue.
+          if ! trusted "$sender" && ! { [ "$on_pr" = "true" ] && [ "$sender" = "${reviewer}[bot]" ]; }; then
+            fail "${sender:-nobody} asked; only ${lead} and ${bot} may (merge_gate.yaml), and ${reviewer}[bot] on an agent pull request"
+          fi
           author="$(jq -r '.user.login' <<< "$issue")"; assoc="$(jq -r '.author_association' <<< "$issue")"
           if ! trusted "$author"; then
             case "$assoc" in OWNER|MEMBER|COLLABORATOR) ;; *) fail "#${N} was opened by ${author} (${assoc}), whose text never reaches the model" ;; esac
           fi
           ref="$BASE"
-          if [ "$(jq -r '.pull_request != null' <<< "$issue")" = "true" ]; then
+          if [ "$on_pr" = "true" ]; then
             ref="$(gh pr view "$N" --repo "$GITHUB_REPOSITORY" --json headRefName,isCrossRepository --jq 'select(.isCrossRepository | not) | .headRefName')"
             [[ "$ref" == claude/* ]] || fail "#${N} is not an agent pull request of this repository (branch claude/...)"
           elif ! jq -e 'any(.labels[]; .name == "agent:work")' <<< "$issue" > /dev/null; then

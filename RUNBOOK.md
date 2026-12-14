@@ -1312,9 +1312,9 @@ author's own, and a code owner's approval when a changed path is in `.github/COD
 Enforcement status: Disabled on the ruleset, the project lead only. A merge that is refused
 for ruleset reasons is not a bug in a check: read the message the ruleset gives.
 
-**No merge queue (the project lead, 2026-12-09).** The queue of 2026-12-06 is off: a pull request merges once its required checks pass. Every agent revision merges the current `main` first (#620), the database job runs on request only (#656), and `main` is checked after the merge by `full_suite.yml`, so the queue only ran the unit jobs a second time. `gates.yml` has no `merge_group` trigger.
+**No merge queue (the project lead, 2026-12-09).** The queue of 2026-12-06 is off: a pull request merges once its required checks pass. The required check is not strict, so a pull request based on an older `main` merges as it is and its checks run on the merge commit; the database job runs on request only (#656), and `main` is checked after the merge by `full_suite.yml`, so the queue only ran the unit jobs a second time. `gates.yml` has no `merge_group` trigger.
 
-**The database job runs on request only (the project lead, 2026-12-09).** `contracts, golden, imports (needs the database)` runs only on `workflow_dispatch`, never on a pull request, a merge group or a push: ESI's disk is rotational and the job held every database runner. It is no required check. Run it by hand with `workflow_dispatch` on `gates.yml`. Where the paragraph below says the database job runs in the queue or on a push, this paragraph wins.
+**The database job runs on request only (the project lead, 2026-12-09).** `contracts, golden, imports (needs the database)` runs only on `workflow_dispatch`, never on a pull request or a push: ESI's disk is rotational and the job held every database runner. It is no required check. Run it by hand with `workflow_dispatch` on `gates.yml`.
 
 **Homegrown platform code only shrinks (the project lead, 2026-12-11).** The required check `unit tests (no database)` sums `git diff
 --numstat` over the Python and shell files of `governance/`, `conf/deploy/`, `orchestration/host/`, `orchestration/runners/` and `db/pub/`,
@@ -1335,7 +1335,7 @@ The ruleset requires `unit tests (no database)` only. A pull request that breaks
 
 **The end-to-end specs are in no tier.** The project lead ruled on 2026-12-08 that they leave CI: the product is not live yet, and a front-end change is checked by hand in the UI inner loop. `e2e.yml` answers `workflow_dispatch` alone, no `pull_request`, no `merge_group`, no `push`, and the ruleset requires none of its checks. They run on request (see "The end-to-end specs run in eight shards" below).
 
-A failure in the queue removes the pull request from it. Nothing revises an agent pull request on its own (decision 0066): `@claude` in a comment on it asks the agent for a revision ("Agent jobs").
+A red check on an agent pull request, or a review that asks for changes, starts the agent's revision on its own, at most three rounds ("Agent jobs", "Revise one").
 The author merges its own pull request through `governance/as_app.py` once GitHub allows it (SO-11):
 `python governance/as_app.py -- gh pr merge <N> --merge --match-head-commit <head>`. After the merge, the 05:00 `verify.py` on the main checkout covers main; a failure there is read by a person, and a revert is a pull request like any other.
 
@@ -1901,8 +1901,8 @@ dbt retries its connection (`retries` of the `ci` target). Open for the Lead: th
 (a workflow change), and PgBouncer in front of `pgdt-dev-db` is not set up.
 
 At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`), within the pool's sixteen. The role's connection
-limit above (24) leaves a quarter of headroom over six runners. The merge queue builds three entries at once (`max_entries_to_build`), which
-leaves three database runners for the database agent jobs, whose `work` takes one each. One is started only for the database job itself: a
+limit above (24) leaves a quarter of headroom over six runners. There is no merge queue (decision 0068) and the database job runs on request
+only, so the six serve that job and the database agent jobs, whose `work` takes one each. One is started only for the database job itself: a
 queued job of `.github/workflows/gates.yml` named `contracts, golden, imports (needs the database)`, or for the job `work` of
 `.github/workflows/claude_db.yml`, of a run whose head repository is this repository. Any other job that asks for `esi-db` is refused and logged once (`refuse ... label=esi-db`). Since 2026-12-04 the job is queued
 for every ready pull request, not only one that needs the database: it no longer waits for `changes`, and its own first step (`scope`)
@@ -2052,9 +2052,9 @@ gates. The Lead session does small issues itself; agent jobs are for long, Linux
 
 | part | what |
 |---|---|
-| `.github/workflows/claude_admit.yml` | the job `admit`, first in both workflows (GitHub-hosted, no secret); every later job needs it. The account that asked (the event's sender; for `claude_db.yml`, the last account that added `agent:work`) must be `project_lead_login` or `bot_login` of `governance/policies/merge_gate.yaml`, read with `yq`. The author of the issue or pull request must be one of them, or an owner, member or collaborator: its title and body become the model's task. An issue must carry `agent:work`; a pull request must be an agent pull request of this repository (branch `claude/...`). Once it admits, it uploads the artifact `admit-<run id>`, `{"number": N, "revision": true|false}` from the caller's event (for `claude_db.yml`, its dispatch input, never a revision), before the model runs; an artifact's name is unique within a run |
-| `.github/workflows/claude.yml`, job `agent` | the label `agent:work` on an issue without `agent:db`, or a comment that begins `@claude` on an issue carrying `agent:work` or on an agent pull request, once `admit` let it in. GitHub-hosted. The model runs with the job's read-only token and no secret but its own (`CLAUDE_CODE_OAUTH_TOKEN`); it commits on `claude/issue-<n>-<run id>`, or on the pull request's branch for a revision, and never pushes. The job uploads its commits as a git bundle and `result.json` (the issue's number, the pull request's text and `no_commit`, true when the run made no commit), as the artifact `agent-<run id>` |
-| `.github/workflows/claude_publish.yml` | a `workflow_run` workflow, started when a run of `claude.yml` or `claude_db.yml` completes (GitHub's security research pattern for an unprivileged job followed by a privileged one, from its guide to preventing pwn requests: GitHub runs main's copy, GitHub-hosted, a fresh runner). Its job `publish` runs only when that run succeeded on main, and ends green when the run made no artifact. It downloads `agent-<run id>` and `admit-<run id>` from the triggering run (`actions: read`), takes `number` (an integer) and `revision` (true or false) from `admit-<run id>` alone, validated as data, once the REST API shows it is the one artifact of that name and was created before the model's job started (the model's job may hold the run's artifact token, with which a replacement would get a new id and a later time), and downloads it by that id, never from the model's `result.json` (whose title and body are the pull request's text, and a different number in which is refused), reads the bundle as data, rebases it onto main (or the pull request's head) when that moved during the run ("When main moved" below), and refuses it, pushing nothing, when a commit changes `.github/actions/`, `.github/workflows/`, a `.gitattributes`, or a compiled file (`*.pyc`, `*.so`, `*.dll`, `*.exe` and the like), is authored or committed by anyone but `pgdt-agents[bot]`, is a merge, shares no history with main, or when the diff exceeds 5 MB, holds a private key block or the value of `CLAUDE_CODE_OAUTH_TOKEN` (read by that check step alone, as the workflow's own secret). Any other secret is left to GitHub's push protection. Only then it mints the agents App's token (environment `agent-job`), pushes (a fast-forward), opens the pull request (`Closes #<n>`) and turns on GitHub's auto-merge (method `MERGE`) |
+| `.github/workflows/claude_admit.yml` | the job `admit`, first in both workflows (GitHub-hosted, no secret); every later job needs it. The account that asked (the event's sender; for `claude_db.yml`, the last account that added `agent:work`) must be `project_lead_login` or `bot_login` of `governance/policies/merge_gate.yaml`, read with `yq`, or, on an agent pull request only, the reviewer App (`reviewer_login`), whose comment is the automatic revision request ("Revise one"). The author of the issue or pull request must be one of them, or an owner, member or collaborator: its title and body become the model's task. An issue must carry `agent:work`; a pull request must be an agent pull request of this repository (branch `claude/...`). Once it admits, it uploads the artifact `admit-<run id>`, `{"number": N, "revision": true|false}` from the caller's event (for `claude_db.yml`, its dispatch input, never a revision), before the model runs; an artifact's name is unique within a run |
+| `.github/workflows/claude.yml`, job `agent` | the label `agent:work` on an issue without `agent:db`, or a comment that begins `@claude` on an issue carrying `agent:work` or on an agent pull request (by hand, or the reviewer App's automatic revision request, "Revise one"), once `admit` let it in. GitHub-hosted. The model runs with the job's read-only token and no secret but its own (`CLAUDE_CODE_OAUTH_TOKEN`); it commits on `claude/issue-<n>-<run id>`, or on the pull request's branch for a revision, and never pushes. The job uploads its commits as a git bundle and `result.json` (the issue's number, the pull request's text and `no_commit`, true when the run made no commit), as the artifact `agent-<run id>` |
+| `.github/workflows/claude_publish.yml` | a `workflow_run` workflow, started when a run of `claude.yml` or `claude_db.yml` completes (GitHub's security research pattern for an unprivileged job followed by a privileged one, from its guide to preventing pwn requests: GitHub runs main's copy, GitHub-hosted, a fresh runner). Its job `publish` runs only when that run succeeded on main, and ends green when the run made no artifact. It downloads `agent-<run id>` and `admit-<run id>` from the triggering run (`actions: read`), takes `number` (an integer) and `revision` (true or false) from `admit-<run id>` alone, validated as data, once the REST API shows it is the one artifact of that name and was created before the model's job started (the model's job may hold the run's artifact token, with which a replacement would get a new id and a later time), and downloads it by that id, never from the model's `result.json` (whose title and body are the pull request's text, and a different number in which is refused), reads the bundle as data, pushes the commits as the model made them (no rebase: "When main moved" below), and refuses it, pushing nothing, when a commit changes `.github/actions/`, `.github/workflows/`, a `.gitattributes`, or a compiled file (`*.pyc`, `*.so`, `*.dll`, `*.exe` and the like), is authored or committed by anyone but `pgdt-agents[bot]`, is a merge, shares no history with main, or when the diff exceeds 5 MB, holds a private key block or the value of `CLAUDE_CODE_OAUTH_TOKEN` (read by that check step alone, as the workflow's own secret). Any other secret is left to GitHub's push protection. Only then it mints the agents App's token (environment `agent-job`), pushes (a fast-forward), opens the pull request (`Closes #<n>`) and turns on GitHub's auto-merge (method `MERGE`) |
 | `.github/workflows/claude.yml`, job `database` | the label `agent:work` on an issue that already carries `agent:db`: checks that the labeller may write to the repository and dispatches `claude_db.yml` on main. An issue event may start no self-hosted job (`governance/runner_labels.py`, `fork_findings`: anyone can open an issue) |
 | `.github/workflows/claude_db.yml` | `admit`, then the model's job for the database: `work` on a runner labelled `esi-db`, the only runners that reach the development database (the scaler starts one for it by its name, `AGENT_WORKFLOW` and `AGENT_WORK_JOB_PREFIX` in `orchestration/runners/scaler.py`), where nothing runs after the model but the bundle and its upload; `claude_publish.yml` then publishes, hosted |
 | `.github/workflows/agent_dispatch.yml` | the work queue's dispatcher (GitHub-hosted, the agents App's token limited to issues write and actions read, environment `agent-job`): on `agent:ready` added, on any issue closed, on a completed run of `claude.yml` or `claude_db.yml`, and on `workflow_dispatch`, it swaps `agent:ready` for `agent:work` on the oldest queued issues whose blockers are all closed, while the agent jobs in flight stay under the cap. No `schedule:` (decision 0070) |
@@ -2076,17 +2076,32 @@ development database, add `agent:db` first: only the `agent:work` event starts a
 `python governance/as_app.py -- gh workflow run claude_db.yml -f issue=<n>`. The form `.github/ISSUE_TEMPLATE/agent_work.yml` is the
 recommended shape of the body, never a rule; it adds no label.
 
-**Revise one.** As the project lead or the agents App, write a comment that begins `@claude`, then what to change, on the agent pull
-request. The
-model commits on the pull request's branch and `publish` adds the commits as a fast-forward. A review or an inline review comment does
-not start it, and nothing revises a pull request on its own: a red check, a review that asks for changes or a conflict with main waits
-for a comment.
+**Revise one: the automatic loop.** An agent pull request (author `pgdt-agents[bot]`, branch `claude/...` of this repository) is
+revised without anyone in between. The job `revise` of `.github/workflows/reviewer.yml` runs when the reviewer requests changes at a head,
+and when a run of `gates.yml` on the pull request fails (`workflow_run`, main's copy). It posts, as the reviewer App, a comment that begins
+`@claude`: the review's body, or each failed job's name and the last 80 lines of its log. `claude.yml` takes that comment as a revision
+run (`claude_admit.yml` admits the reviewer App on an agent pull request only); the model commits on the pull request's branch,
+`publish` adds the commits as a fast-forward, and the new head is reviewed and checked again. `governance/review_decision.py`
+(`revision`) decides, and `tests/unit/test_review_decision.py` pins it:
 
-**When main moved.** `publish` runs the refusals on the commits as the model made them, then `governance/publish_rebase.py` rebases them
-onto main as it is now (as `pgdt-agents[bot]`, no hook, in a temporary worktree), and the refusals and the diff checks run again on the
-rebased commits against the new base. A clean rebase adds "Rebased onto `<sha>` (main moved during the run)." to the pull request. On a
-conflict the rebase is aborted, the commits are pushed as they were, and the pull request opens anyway with a line saying it conflicts with
-main and needs `@claude` or a person; the merge queue keeps it out. A revision whose commits conflict with its branch's head is refused.
+- one request per head: a review and a red check of the same head ask once (the comment carries the head in a marker);
+- at most three rounds per pull request, counted as the reviewer App's comments that begin `@claude`. The fourth time, the job adds the
+  label `needs-human` and a note, and asks no more. While a pull request carries `needs-human`, nothing is asked automatically, so a
+  person who takes one over adds the label;
+- never a person's pull request, nor a Lead pull request on a branch that is not `claude/...` (the Lead's pull requests are the agents
+  App's too: the branch tells them apart).
+
+**Revise one by hand** (an override). As the project lead or the agents App, write a comment that begins `@claude`, then what to change,
+on the agent pull request; it does not count as a round. A review or an inline review comment of a person does not start a run, and no
+label does: `agent:revise`, the retired pipeline's label, started nothing on 2026-12-12 because no workflow answers it (`claude.yml`
+answers `issues: labeled` for `agent:work` only, and a label on a pull request is a `pull_request` event). A comment that begins
+`@claude` is the one trigger of a revision.
+
+**When main moved.** `publish` pushes the commits as the model made them: the required check is not strict, so a pull request based on
+an older `main` merges as it is and its checks run on the merge commit. A conflict with `main` shows on the pull request. The loop does not
+resolve it: no check runs on a conflicting pull request, and a revision cannot merge `main` in (`publish` takes linear commits only), so
+a person resolves it, or closes the pull request and labels the issue again. A revision goes onto its branch as a fast-forward
+only; one whose branch moved during the run is refused, and a comment that begins `@claude` asks again.
 
 **When the run made no commit** (issue #756). The model's job writes `no_commit: true` into `result.json`. `publish` then pushes nothing:
 with an agents App token limited to issues, it posts a fixed comment with the run's link (no text the model wrote reaches the issue),
@@ -2120,6 +2135,8 @@ applied by the Operator; a label it has never adopted is created first, as the i
 `AGENT_JOB_MAX_RUNNING`. The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
 (OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
 permissions on this repository: contents, pull requests and issues write, and actions read (the dispatcher counts runs with it).
+For the revision loop, the reviewer App's key `PGDT_REVIEWER_KEY_PEM` (the review's own) and its pull requests write; the label
+`needs-human` is made by the first cap that adds it (the REST call that adds a label creates one the repository does not have yet).
 
 **Stop one.** Cancel the run (`python governance/as_app.py -- gh run cancel <run id>`); after the pull request opened, close it and
 delete its branch.
