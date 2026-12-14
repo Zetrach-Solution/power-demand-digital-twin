@@ -3495,6 +3495,7 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 |---|---|---|
 | `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer |
 | `pgdt_read` | `pgdt_ci_ro` | what migrate_072 granted the read-only role |
+| `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 
 The row-level policies on the two row-secured tables (the run register and the

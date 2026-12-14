@@ -13,10 +13,11 @@ import re
 import sys
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
 import check_role_grants as c  # noqa: E402
-from role_probes import CI_RO, DIRECT_GRANTS_SQL, ENGINE, EST, LAYERS, PLAT, READS  # noqa: E402
+from role_probes import CI_RO, DECLARED_DIRECT, DIRECT_GRANTS_SQL, ENGINE, EST, LAYERS, PLAT, READS  # noqa: E402
 
 KV = "host=localhost port=5432 dbname=lab_database user=pgdt_estimation"
 
@@ -180,8 +181,15 @@ def test_the_statement_is_closed_before_rollback(sql):
 
 
 def test_each_login_role_has_the_layer_role_of_decision_0065():
-    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read"}
+    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
     assert EST not in LAYERS                                   # the research lane's role joins no layer role
+
+
+def test_the_transform_logins_and_the_declared_direct_grant_are_the_ones_dbt_grants_yml_names():
+    grants = yaml.safe_load((pathlib.Path(__file__).resolve().parents[2] / "dbt" / "grants.yml").read_text(encoding="utf-8"))
+    assert {r for r, layer in LAYERS.items() if layer == grants["layer_role"]} == {grants["role"], grants["dev_role"]}
+    assert DECLARED_DIRECT == {grants["dev_role"]: tuple(f"schema {s}" for s in grants["dev_schema_by_migration"].values())}
+    assert set(DECLARED_DIRECT) <= set(LAYERS)
 
 
 def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_of_the_login_roles_and_leaves_out_what_they_own():
@@ -191,6 +199,7 @@ def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_
         assert re.search(rf"SELECT '{kind} ' \|\| .+, {owner}, {acl}\s", sql), kind
     roles = ", ".join(f"'{r}'::regrole" for r in LAYERS)                # an unknown role is an error, never an empty answer
     assert sql.count(f"x.grantee IN ({roles})") == 1 and sql.count("aclexplode(") == 1
+    assert sql.count("::regrole") == len(LAYERS) + 1 and "{" not in sql     # every login of LAYERS and no other: the grantees come from it
     assert "x.grantee <> o.owner" in sql                                # an owner's rights are not grants
     assert "string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n')" in sql      # one per line: a routine's name has spaces
 
@@ -210,15 +219,45 @@ def _report():
     return seen, (lambda ok, what, detail="": seen.append((ok, what, detail)))
 
 
+MEMBERS = {role: (0, "t") for role in LAYERS}
+DEV = "dbt_dev_runner"
+
+
 def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
     seen, report = _report()
-    c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: (0, "t")}, (0, "")), report)
-    assert len(seen) == 4 and all(ok for ok, _, _ in seen)
+    c.layer_coverage(_layer_run(MEMBERS, (0, "")), report)
+    assert len(seen) == 8 and all(ok for ok, _, _ in seen)
+    assert [what for _, what, _ in seen][4:] == [
+        "dbt_runner inherits the privileges of its layer role pgdt_transform",
+        "dbt_runner holds no direct privilege: all of it comes through pgdt_transform",
+        f"{DEV} inherits the privileges of its layer role pgdt_transform",
+        f"{DEV} holds no direct privilege: all of it comes through pgdt_transform"]
+
+
+def test_the_declared_direct_grant_of_the_dev_login_passes():
+    seen, report = _report()
+    c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev")), report)
+    assert len(seen) == 8 and all(ok for ok, _, _ in seen)
+
+
+@pytest.mark.parametrize("grant", ["schema dbt_prod", "relation dbt_dev.some_model", "schema dbt_dev_other", "routine dbt_dev.f(integer)"])
+def test_any_other_direct_grant_on_the_dev_login_fails_and_the_declared_one_is_not_named(grant):
+    seen, report = _report()
+    c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev\n{DEV}:{grant}")), report)
+    assert [(what, detail) for ok, what, detail in seen if not ok] == [
+        (f"{DEV} holds no direct privilege: all of it comes through pgdt_transform", grant)]
+
+
+def test_the_dev_logins_declared_grant_is_not_admitted_for_the_prod_login():
+    seen, report = _report()
+    c.layer_coverage(_layer_run(MEMBERS, (0, "dbt_runner:schema dbt_dev")), report)
+    assert [(what, detail) for ok, what, detail in seen if not ok] == [
+        ("dbt_runner holds no direct privilege: all of it comes through pgdt_transform", "schema dbt_dev")]
 
 
 def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_only_whatever_the_object():
     seen, report = _report()
-    c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: (0, "t")},
+    c.layer_coverage(_layer_run(MEMBERS,
                                 (0, f"{CI_RO}:relation public_data.some_table\n{PLAT}:routine public_data.f(integer, text)\n"
                                     f"{CI_RO}:column metadata.raw_ingestion.status\n{CI_RO}:schema validation")), report)
     failed = [(what, detail) for ok, what, detail in seen if not ok]
@@ -230,15 +269,15 @@ def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_on
 @pytest.mark.parametrize("answer", [(0, "f"), (1, 'ERROR:  role "pgdt_read" does not exist')])
 def test_a_login_role_outside_its_layer_or_a_missing_layer_fails(answer):
     seen, report = _report()
-    c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: answer}, (0, "")), report)
+    c.layer_coverage(_layer_run({**MEMBERS, CI_RO: answer}, (0, "")), report)
     assert [what for ok, what, _ in seen if not ok] == [f"{CI_RO} inherits the privileges of its layer role pgdt_read"]
 
 
-def test_a_direct_grant_query_that_errors_fails_for_both_roles():
+def test_a_direct_grant_query_that_errors_fails_for_every_login_role():
     seen, report = _report()
-    c.layer_coverage(_layer_run({PLAT: (0, "t"), CI_RO: (0, "t")}, (1, 'ERROR:  role "pgdt_ci_ro" does not exist')), report)
-    assert [what for ok, what, _ in seen if not ok] == [f"{PLAT} holds no direct privilege: all of it comes through pgdt_ingest",
-                                                        f"{CI_RO} holds no direct privilege: all of it comes through pgdt_read"]
+    c.layer_coverage(_layer_run(MEMBERS, (1, 'ERROR:  role "dbt_dev_runner" does not exist')), report)
+    assert [what for ok, what, _ in seen if not ok] == [f"{role} holds no direct privilege: all of it comes through {layer}"
+                                                        for role, layer in LAYERS.items()]
 
 
 # ---- the agent side as a role that does not read the grid, over a DSN (#559) --------------------------------------------------------

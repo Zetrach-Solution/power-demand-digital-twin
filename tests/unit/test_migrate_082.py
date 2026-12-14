@@ -54,7 +54,8 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 def test_the_roles_are_the_layers_the_checker_holds():
     code = _code(SQL)
     pairs = re.search(r"CREATE TEMP VIEW m082_logins \(login, layer\) AS VALUES (.*);", code).group(1)
-    assert dict(re.findall(r"\('(\w+)'::name, '(\w+)'::name\)", pairs)) == LAYERS
+    moved = {login: layer for login, layer in LAYERS.items() if layer != "pgdt_transform"}      # the transform layer's are migrate_079's (#479)
+    assert dict(re.findall(r"\('(\w+)'::name, '(\w+)'::name\)", pairs)) == moved
 
 
 def test_the_refusal_comes_first_then_one_transaction_and_the_snapshot_before_any_change():
