@@ -165,7 +165,9 @@ with DAG(
     # the outside dead-man switch: the night finished; silence is the alarm
     alive = step("ping_alive", "orchestration/liveness_ping.py verify", 2)
     # the contracts dbt's tests hold (#492), read only, beside the runner's; each query is bounded by dbt_runner's statement_timeout (15 min)
-    dbt_contracts = BashOperator(**dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True))
+    dbt_contracts = BashOperator(
+        **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
+    )
     sync >> contracts >> golden >> verify >> alive
     sync >> dbt_contracts >> alive
     lineage.enable(dag)

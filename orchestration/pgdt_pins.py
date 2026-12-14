@@ -16,15 +16,16 @@ import pathlib
 import re
 
 
-def _load_paths():
-    """dt/paths.py of the checkout this file is in, as a module."""
-    spec = importlib.util.spec_from_file_location("pgdt_host_paths", pathlib.Path(__file__).resolve().parents[1] / "dt" / "paths.py")
+def _load(name, relative):
+    """A standard-library module of the checkout this file is in, by its file, as a module."""
+    spec = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).resolve().parents[1] / relative)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-paths = _load_paths()
+paths = _load("pgdt_host_paths", "dt/paths.py")
+retired_names = _load("pgdt_retired_names", "dt/db/retired_names.py")  # the warehouse database's name on the hosts until the cut-over
 
 # The checkout whose scripts run: PGDT_REPO, or the checkout this file is in.
 REPO = os.environ.get("PGDT_REPO") or str(pathlib.Path(__file__).resolve().parents[1])
@@ -223,7 +224,7 @@ DBT_ENV = {
     "BASH_ENV": "",
     "WSLENV": ":".join(DBT_PINNED),
     "DBT_PORT": os.environ.get("DBT_PORT") or "15432",
-    "DBT_DBNAME": os.environ.get("DBT_DBNAME") or "lab_database",
+    "DBT_DBNAME": os.environ.get("DBT_DBNAME") or retired_names.live("pgdt_db"),
     "DBT_ENV_SECRET_PASSWORD": "",  # pinned empty: only the password file can supply it, never the scheduler's environment
     "PGOPTIONS": "",
     "PGDT_STATE_DIR": STATE_DIR,

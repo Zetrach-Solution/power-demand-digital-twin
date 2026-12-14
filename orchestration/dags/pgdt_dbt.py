@@ -73,20 +73,15 @@ from airflow.sdk import DAG, Asset, AssetAny
 # orchestration/pgdt_loaders.py: neither is a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
-from pgdt_pins import (  # noqa: E402,F401
-    DBT_ENV as ENV,
-    DBT_PASSWORD_FILE as PASSWORD_FILE,
-    DBT_READ_PASSWORD as READ_PASSWORD,
-    DBT_REFUSED as REFUSED,
-    DBT_TARGET as TARGET,
-    DBT_UNSET as UNSET,
-    OWNER,
-    PYTHON,
-    REPO,
-    STATE_DIR,
-    dbt_task,
-    read_secret_file,
-)
+
+# Under this DAG's own names, which its tests read: the task environment, the password file and its reader, the refusal and the target.
+from pgdt_pins import DBT_ENV as ENV  # noqa: E402
+from pgdt_pins import DBT_PASSWORD_FILE as PASSWORD_FILE  # noqa: E402,F401
+from pgdt_pins import DBT_READ_PASSWORD as READ_PASSWORD  # noqa: E402,F401
+from pgdt_pins import DBT_REFUSED as REFUSED  # noqa: E402
+from pgdt_pins import DBT_TARGET as TARGET  # noqa: E402,F401
+from pgdt_pins import DBT_UNSET as UNSET  # noqa: E402
+from pgdt_pins import OWNER, PYTHON, REPO, STATE_DIR, dbt_task, read_secret_file  # noqa: E402,F401
 
 # The schedule: an update of any table a dbt source reads, recorded by a loader task's outlet (the docstring's "Scheduled on the loaders' assets").
 FEEDS = [
@@ -136,7 +131,9 @@ with DAG(
     tags=["pgdt", "data-platform", "dbt"],
     doc_md=__doc__,
 ):
-    build = BashOperator(**dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}"))
+    build = BashOperator(
+        **dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}")
+    )
     confirm = engine_step("confirm_fresh", f'"{PYTHON}" {COVERAGE_CHECK}', 5)
     freshness = BashOperator(**dbt_task("source_freshness", "source freshness", 10))
     build >> confirm
