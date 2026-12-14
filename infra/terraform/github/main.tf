@@ -73,9 +73,10 @@ resource "github_repository_ruleset" "main" {
 
 locals {
   labels = {
-    "agent:work" = { color = "0e8a16", description = "Starts an agent job for this issue (claude.yml; added by an account with write access)" }
-    "agent:db"   = { color = "1d76db", description = "With agent:work: the agent job reads the development database (claude_db.yml)" }
-    "reserved"   = { color = "d93f0b", description = "The reviewer's doubt: the pull request waits for the project lead" }
+    "agent:ready" = { color = "c2e0c6", description = "Queued for an agent job: agent_dispatch.yml adds agent:work once a slot is free and blockers close" }
+    "agent:work"  = { color = "0e8a16", description = "Starts an agent job (claude.yml); the dispatcher adds it, or a person to skip the queue" }
+    "agent:db"    = { color = "1d76db", description = "With agent:work: the agent job reads the development database (claude_db.yml)" }
+    "reserved"    = { color = "d93f0b", description = "The reviewer's doubt: the pull request waits for the project lead" }
   }
 
   environments = ["agent-job", "production", "staging"]
