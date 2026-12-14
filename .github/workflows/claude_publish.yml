@@ -190,6 +190,7 @@ jobs:
           private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
           permission-contents: write
           permission-pull-requests: write
+          permission-issues: read   # the issue body decides Closes or Part of (#788)
       - name: push (fast-forward only), open the pull request, turn auto-merge on
         if: steps.artifact.outputs.found == 'true' && steps.result.outputs.no_commit == 'false'
         env:
@@ -209,7 +210,9 @@ jobs:
             title="$(jq -r '.title // empty' "$A/result.json" 2>/dev/null | head -c 200)"; [ -n "$title" ] || title="$(git log -1 --format=%s "$HEAD_SHA")"
             {
               jq -r '.body // empty' "$A/result.json" 2>/dev/null | head -c 20000
-              printf '\n\nCloses #%s\n' "$N"
+              # An issue that names later slices stays open when one slice merges (#788): "Part of" links without closing.
+              kw=Closes; gh issue view "$N" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qiE '^#+ *later slices' && kw='Part of'
+              printf '\n\n%s #%s\n' "$kw" "$N"
             } > "$RUNNER_TEMP/body.md"
             pr="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md")"
           fi
