@@ -148,7 +148,7 @@ def test_required_red_alert_waits_four_hours_and_clears_when_a_later_run_passes(
 # Aging WIP against the service level expectation (issue #582): dora.yml's `sle:`, the alert and the dashboard's panel.
 SLE = DORA["sle"]
 SLE_UID = "pgdt-agent-item-past-sle"
-DASHBOARD_FILE = DIR / "dashboards" / "agent_aging_wip.json"
+DASHBOARD_FILE = DIR / "dashboards" / "agent_item_aging.json"
 DASHBOARD = json.loads(DASHBOARD_FILE.read_text(encoding="utf-8"))
 ISSUE = "https://github.com/o/r/issues/"
 
@@ -235,7 +235,7 @@ def test_panel_reads_the_mysql_source_and_returns_all_three_states():
 
 def test_dashboard_is_mounted_read_only_where_the_image_provider_reads():
     volumes = COMPOSE["services"]["grafana"]["volumes"]
-    mount = "./dashboards/agent_aging_wip.json:/etc/grafana/dashboards/pgdt/agent_aging_wip.json:ro"
+    mount = "./dashboards/agent_item_aging.json:/etc/grafana/dashboards/pgdt/agent_item_aging.json:ro"
     assert mount in volumes
     assert (DIR / mount.split(":")[0]).resolve() == DASHBOARD_FILE.resolve()
     assert all(v.endswith(":ro") for v in volumes if v.startswith("./"))
