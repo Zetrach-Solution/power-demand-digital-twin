@@ -8,7 +8,7 @@ Linux runs of tests/unit/test_eccodes_import_order.py confirm that; retiring it 
 
     from dt.core import eccodes_import as ec
 
-A direct `import eccodes` anywhere else is banned (ruff TID251 and tests/unit/test_eccodes_choke_point.py).
+A direct `import eccodes` anywhere else is banned (ruff TID251, pyproject.toml's banned-api).
 """
 
 # The order below is the point of this module, and an import sorter would put eccodes first: the sorter is switched off around it.
