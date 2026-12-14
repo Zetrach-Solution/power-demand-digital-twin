@@ -16,6 +16,10 @@ digest. A GitHub job holds no secrets file, and the deploy is the Lead's step un
 records the promotion, prints the exact host steps for the deploy (data-platform: promote.yml's deploy-svc, decision 0073), and records the result when `finish` is run. A recorded grid success needs the members' site to
 answer the RUNBOOK's availability probe; any other finish says "not probed" in its status.
 
+Re-running a failed deploy job is the retry (GitHub Actions' re-run of failed jobs). A deployment that has ended takes a new status only from a later attempt
+(GITHUB_RUN_ATTEMPT) of the run (GITHUB_RUN_ID) that ended it: the status is appended, never rewritten, names its attempt, and links that attempt's log; the newest
+terminal status is the outcome. A different run never writes over an ended deployment.
+
 The digests (decision 0051, slice 5). A grid production record carries the pgdt-api and pgdt-web digests it deployed, in its payload (`images`). `promote` reads them
 from the image record of the tag's commit, which the build workflow wrote when that commit merged; a commit with no record is refused, and so is a grid promotion
 where PGDT_IMAGE_RECORDS is unset. `rollback` copies the digests of its target record, never builds and never asks for a value: it refuses a target that carries
@@ -64,6 +68,7 @@ TERMINAL = ("success", "failure", "error")
 TAG = re.compile(r"^(grid|data-platform)-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 ANY_PRODUCT_TAG = re.compile(r"^(grid|data-platform|estimate)-([0-9]+)\.([0-9]+)\.([0-9]+)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+RUN_LOG = re.compile(r"/actions/runs/([0-9]+)(?:/attempts/([0-9]+))?/?$")     # a status's log_url: the run, and the attempt, that wrote it
 # The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only). API_PROBE_PATH is the API's unauthenticated path; the
 # five-minute probe (orchestration/availability_ping.py, check members-api) asks it too, and staging_deploy.py asks PROBE_PATHS on staging. The site's
 # address is a fact of the host, never written in the repository: the host setting MEMBERS_SITE_SETTING gives it (conf/deploy/host.env.template, read by
@@ -209,13 +214,39 @@ def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging_ok
     return plan
 
 
-def outcome(deployment):
-    """success, failure or pending: the newest terminal status wins (a later status can correct an earlier one); `inactive` is ignored."""
+def ended_by(deployment):
+    """The newest terminal status of a deployment, or None while it is pending; `inactive` and `in_progress` are not terminal."""
     terminal = [s for s in deployment.get("statuses") or [] if s.get("state") in TERMINAL]
-    if not terminal:
+    return max(terminal, key=lambda s: (s.get("created_at") or "", s.get("id") or 0)) if terminal else None
+
+
+def outcome(deployment):
+    """success, failure or pending: the newest terminal status wins (a later attempt's status follows an earlier one's); `inactive` is ignored."""
+    newest = ended_by(deployment)
+    if newest is None:
         return "pending"
-    newest = max(terminal, key=lambda s: (s.get("created_at") or "", s.get("id") or 0))
     return "success" if newest["state"] == "success" else "failure"
+
+
+def run_of(status):
+    """(run id, attempt) of the workflow run that wrote a status, read from its log_url (`.../actions/runs/<id>/attempts/<n>`). A status written before the
+    attempt was recorded names the run alone: attempt 1. None when the log_url names no run."""
+    m = RUN_LOG.search(status.get("log_url") or "")
+    return (int(m.group(1)), int(m.group(2) or 1)) if m else None
+
+
+def current_run(environ=None):
+    """(GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT) of the job running this script, or None outside Actions."""
+    env = os.environ if environ is None else environ
+    try:
+        return int(env["GITHUB_RUN_ID"]), int(env.get("GITHUB_RUN_ATTEMPT") or 1)
+    except (KeyError, ValueError):
+        return None
+
+
+def attempt_url(run_url, run):
+    """The log URL of this attempt of the run: GitHub's page of that attempt, which run_of reads back."""
+    return f"{run_url.rstrip('/')}/attempts/{run[1]}" if run_url and run else run_url
 
 
 def staging_served(deployments, sha):
@@ -271,22 +302,33 @@ def plan_rollback(deployments, read_record=None, by_tag=False):
     return plan
 
 
-def plan_finish(deployments, deployment_id, result, probe=None):
-    """The status `finish` records. A success is recorded only when the probe answered (grid: the members' site); otherwise Refused."""
+def plan_finish(deployments, deployment_id, result, probe=None, run=None):
+    """The status `finish` records. A success is recorded only when the probe answered (grid: the members' site); otherwise Refused.
+
+    run is (run id, attempt) of the job finishing (current_run). A pending deployment is finished by any run (grid's finish is its own dispatch). An ended one
+    takes a new status only from a later attempt of the run that ended it: re-running a failed deploy job is the retry, and its status is appended after the
+    earlier attempt's, never in its place. Any other run, the same attempt again, or a caller outside Actions is Refused."""
     if result not in ("success", "failure"):
         raise Refused(f"outcome must be success or failure, not {result!r}")
     d = next((d for d in recorded(deployments) if d["id"] == deployment_id), None)
     if d is None:
         raise Refused(f"deployment {deployment_id} is not a recorded production promotion or rollback")
-    if outcome(d) != "pending":
-        raise Refused(f"deployment {deployment_id} ({d['ref']}) already ended as {outcome(d)}")
+    ended = ended_by(d)
+    if ended is not None:
+        by = run_of(ended)
+        if run is None or by is None or by[0] != run[0] or by[1] >= run[1]:
+            who = f"run {by[0]} attempt {by[1]}" if by else "a status that names no run"
+            raise Refused(f"deployment {deployment_id} ({d['ref']}) already ended as {outcome(d)} ({who}): only a later attempt of that run (re-run its failed "
+                          "jobs) records its result again; otherwise promote again or roll back")
     note = "; not probed"
     if result == "success" and product_of(d["ref"]) == "grid":
         ok, detail = probe() if probe else (False, "no probe was run")
         if not ok:
             raise Refused(f"the members' site did not answer the availability probe ({detail}): nothing recorded. Look at the site, then run finish with outcome failure if it is down")
         note = f"; probe {detail}"
-    return {"action": "finish", "deployment_id": deployment_id, "tag": d["ref"], "state": result,
+    if run:
+        note += f"; attempt {run[1]}"
+    return {"action": "finish", "deployment_id": deployment_id, "tag": d["ref"], "state": result, "follows": ended and ended["state"],
             "description": f"{d['task']} of {d['ref']}: {result}{note}"[:140]}
 
 
@@ -325,6 +367,7 @@ def deploy_steps(plan, deployment_id):
                         finish + " (success is recorded only when the probe answers)."]
     return [
         f"pgdt-svc's deploy job (promote.yml deploy-svc, decision 0073; the Lead's companion pull request adds it) puts its clone at {tag} and records the outcome.",
+        "If that job fails, re-run its failed jobs: the later attempt records its result after the failure.",
         f"Only when that job recorded none (RUNBOOK, \"Deploying to an ESI account\"): {finish}.",
     ]
 
@@ -568,10 +611,11 @@ def cmd_rollback(gh, run_url, read_record=None, by_tag=False):
     return 0
 
 
-def cmd_finish(gh, deployment_id, result, run_url):
-    plan = plan_finish(gh.deployments(), deployment_id, result, probe=probe_members)
-    gh.set_status(deployment_id, plan["state"], plan["description"], run_url)
-    summary([f"Deployment {deployment_id} ({plan['tag']}): {plan['description']}"])
+def cmd_finish(gh, deployment_id, result, run_url, run=None):
+    plan = plan_finish(gh.deployments(), deployment_id, result, probe=probe_members, run=run)
+    gh.set_status(deployment_id, plan["state"], plan["description"], attempt_url(run_url, run))
+    after = f" (after the earlier attempt's {plan['follows']})" if plan["follows"] else ""
+    summary([f"Deployment {deployment_id} ({plan['tag']}): {plan['description']}{after}"])
     return 0
 
 
@@ -606,7 +650,7 @@ def main(argv=None):
         if args.cmd == "rollback":
             return cmd_rollback(gh, run_url, read_record=host_record_reader(), by_tag=args.by_tag)
         if args.cmd == "finish":
-            return cmd_finish(gh, args.deployment_id, args.outcome, run_url)
+            return cmd_finish(gh, args.deployment_id, args.outcome, run_url, run=current_run())
         return cmd_status(gh)
     except Refused as e:
         summary([f"REFUSED: {e}"])
