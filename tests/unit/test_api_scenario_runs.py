@@ -1,0 +1,267 @@
+"""The scenario run status route, GET /v1/scenarios/runs/{run_id} (#1123, slice 1b-read), and the organisation the token names.
+
+Tokens are signed here with a test key and verified by the real resolver (dt/api/tokens.py); the store is a fake `ScenarioRuns` that hides another
+organisation's run as row-level security does, or the real one with no DSN. No database, no Keycloak, no container.
+"""
+
+import ast
+import datetime
+import json
+import pathlib
+import subprocess
+import sys
+import uuid
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "tests" / "unit"))
+from test_api_disclosure import Z1, FixtureStore, call  # noqa: E402
+from test_api_tokens import ISSUER, key_for  # noqa: E402
+from test_api_tokens import make as token  # noqa: E402
+
+from dt.api import app as api  # noqa: E402
+from dt.api import store as pubstore  # noqa: E402
+from dt.api import tokens  # noqa: E402
+
+PATH = "/v1/scenarios/runs/{run_id}"
+ORG, OTHER = "org-a", "org-b"
+MINE, THEIRS, UNKNOWN = (str(uuid.UUID(int=n)) for n in (1, 2, 3))
+WHEN = datetime.datetime(2026, 12, 15, 1, 2, 3, 4, tzinfo=datetime.UTC)
+LATER = datetime.datetime(2026, 12, 15, 10, 2, 3, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))  # 01:02:03Z, written in JST
+RESOLVE = tokens.resolver(tokens.Verifier(ISSUER, key_for))
+
+
+class FakeRuns:
+    """`ScenarioRuns.status` over rows in memory: a run of another organisation reads as None, as row-level security makes it."""
+
+    def __init__(self):
+        self.rows = {
+            MINE: {"run_id": uuid.UUID(MINE), "organisation": ORG, "status": "running", "spec_hash": "h1", "created_at": WHEN, "updated_at": LATER},
+            THEIRS: {"run_id": uuid.UUID(THEIRS), "organisation": OTHER, "status": "queued", "spec_hash": "h2", "created_at": WHEN, "updated_at": WHEN},
+        }
+        self.calls = []
+
+    def status(self, organisation, run_id):
+        self.calls.append((organisation, run_id))
+        try:
+            key = str(uuid.UUID(run_id))
+        except ValueError:
+            return None
+        row = self.rows.get(key)
+        return {k: v for k, v in row.items() if k != "organisation"} if row and row["organisation"] == organisation else None
+
+
+def make_app(runs=None, log=None, factory=None):
+    runs = FakeRuns() if runs is None and factory is None else runs
+    return api.create_app(FixtureStore(), resolve=RESOLVE, log=log, scenario_runs=factory or (lambda: runs))
+
+
+def bearer(organization=..., audience="partner", sub="u1"):
+    claims = {"audience": audience, "sub": sub}
+    if organization is not ...:
+        claims["organization"] = organization
+    return {"authorization": f"Bearer {token(claims)}"}
+
+
+def get(app, run_id, method="GET", **claims):
+    return call(app, PATH.format(run_id=run_id), method=method, headers=bearer(**({"organization": [ORG]} | claims)))
+
+
+# ---- the claim -----------------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "claim, want",
+    [
+        ([ORG], ORG),                                                   # the mapper's default: the aliases
+        ({ORG: {"id": "0f3c-uuid"}}, ORG),                               # with the organisation id: a map keyed by alias
+        ({ORG: {"region": ["kanto"]}}, ORG),                             # with the organisation's attributes
+        ([], None), ({}, None),                                         # none
+        ([ORG, OTHER], None), ({ORG: {}, OTHER: {}}, None), ([ORG, ORG], None),  # more than one
+        (ORG, None), (None, None), (7, None), ([7], None), ([""], None), ([" org-a"], None), (["org\na"], None), (["x" * 256], None),
+    ],
+)
+def test_the_claim_parser_reads_both_shapes_and_takes_exactly_one_organisation(claim, want):
+    assert tokens.organisation_from_claims({"organization": claim}) == want
+
+
+def test_the_resolver_sets_the_organisation_of_a_verified_token_only():
+    def resolved(token_text):
+        scope = {"type": "http", "headers": [(b"authorization", f"Bearer {token_text}".encode())]}
+        return RESOLVE(scope), scope
+
+    name, scope = resolved(token({"organization": [ORG]}))
+    assert name == "partner" and scope["organisation"] == ORG and scope["subject"] == "u1"
+    assert resolved(token({}))[1]["organisation"] is None                                         # no claim
+    assert resolved(token({"organization": [ORG], "audience": "public"}))[1]["organisation"] is None   # no valid audience
+    assert resolved(token({"organization": [ORG], "aud": ["account"]}))[1]["organisation"] is None     # not a token for this API
+
+
+# ---- the route -----------------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("audience", ["partner", "authenticated", "internal"])
+def test_a_member_reads_the_five_fields_of_their_own_run_never_stored(audience):
+    got = get(make_app(), MINE, audience=audience)
+    assert got["status"] == 200 and got["headers"][b"cache-control"] == b"no-store"
+    assert json.loads(got["body"]) == {
+        "run_id": MINE, "status": "running", "spec_hash": "h1",
+        "created_at": "2026-12-15T01:02:03.000004Z", "updated_at": "2026-12-15T01:02:03.000000Z",
+    }
+
+
+def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_same_bytes():
+    runs = FakeRuns()
+    app = make_app(runs)
+    answers = [get(app, run_id) for run_id in (THEIRS, UNKNOWN, "not-a-uuid", "1")]
+    assert {a["status"] for a in answers} == {404}
+    assert len({(a["body"], tuple(sorted(a["headers"].items()))) for a in answers}) == 1
+    assert json.loads(answers[0]["body"]) == {"code": "not-found", "message": "not found"}
+    assert {o for o, _ in runs.calls} == {ORG}                          # asked as the token's organisation, and nothing else
+    assert get(app, THEIRS, organization=[OTHER])["status"] == 200     # the run is there, for its own organisation
+
+
+def test_the_organisation_comes_from_the_token_never_from_a_header_or_a_parameter():
+    runs = FakeRuns()
+    app = make_app(runs)
+    headers = bearer(organization=[ORG]) | {"x-organisation": OTHER, "organization": OTHER}
+    got = call(app, PATH.format(run_id=THEIRS), headers=headers, query=f"organisation={OTHER}&organization={OTHER}")
+    assert got["status"] == 404 and runs.calls == [(ORG, THEIRS)]
+
+
+@pytest.mark.parametrize("organization", [..., [], {}, [ORG, OTHER], {ORG: {}, OTHER: {}}])
+def test_a_token_with_no_organisation_or_two_is_403_and_the_store_is_never_asked(organization):
+    runs = FakeRuns()
+    got = get(make_app(runs), MINE, organization=organization)
+    assert got["status"] == 403 and json.loads(got["body"])["refusedBy"] == "organisation"
+    assert runs.calls == []
+
+
+def test_no_token_is_401_as_on_every_other_data_route():
+    app = make_app()
+    assert call(app, PATH.format(run_id=MINE))["status"] == 401
+    assert call(app, f"/v1/stations/{Z1}/headroom", query="kind=reverse")["status"] == 401
+
+
+def test_without_the_dsn_the_route_is_503_and_a_data_route_still_answers_200():
+    for factory in (None, lambda: pubstore.ScenarioRuns(env={})):
+        app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=factory)
+        got = get(app, MINE)
+        assert got["status"] == 503 and json.loads(got["body"]) == {"code": "unavailable", "message": "unavailable"}
+        data = call(app, f"/v1/stations/{Z1}/headroom", query="kind=reverse", headers=bearer())
+        assert data["status"] == 200
+
+
+def test_a_dsn_of_another_role_is_503():
+    class Conn:
+        def execute(self, sql, params=()):
+            return self
+
+        def fetchall(self):
+            return [{"who": "pub_api_ro"}]
+
+        def close(self):
+            pass
+
+    runs = pubstore.ScenarioRuns(env={pubstore.SCENARIO_ENV: "postgresql://x"}, connect=lambda dsn: Conn())
+    assert get(make_app(runs), MINE)["status"] == 503
+
+
+def test_the_store_is_made_on_the_first_request_of_this_route_and_once():
+    made = []
+
+    def factory():
+        made.append(1)
+        return FakeRuns()
+
+    app = make_app(factory=factory)
+    assert call(app, f"/v1/stations/{Z1}/headroom", query="kind=reverse", headers=bearer())["status"] == 200 and made == []
+    assert get(app, MINE)["status"] == 200 and get(app, MINE)["status"] == 200 and made == [1]
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
+def test_writing_methods_are_405(method):
+    runs = FakeRuns()
+    got = get(make_app(runs), MINE, method=method)
+    assert got["status"] == 405 and got["headers"][b"allow"] == b"GET, HEAD" and runs.calls == []
+
+
+def test_the_access_log_records_the_read_with_its_subject():
+    seen = []
+    app = make_app(log=seen.append)
+    get(app, MINE, sub="pseudonym-7")
+    get(app, THEIRS, sub="pseudonym-7")
+    get(app, MINE, organization=[], sub="pseudonym-8")
+    rows = [{k: e[k] for k in ("audience", "method", "path", "status", "refusal", "subject")} for e in seen]
+    assert rows == [
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=MINE), "status": 200, "refusal": None, "subject": "pseudonym-7"},
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=THEIRS), "status": 404, "refusal": None, "subject": "pseudonym-7"},
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=MINE), "status": 403, "refusal": "refused", "subject": "pseudonym-8"},
+    ]
+
+
+# ---- the declaration -----------------------------------------------------------------------------------------------------------------------------
+def test_the_route_declares_its_organisation_scoped_read_and_nothing_else():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == PATH)
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
+
+
+def test_schema_scenario_is_declared_only_in_its_organisation_scoped_form():
+    assert api.route("area_hourly", [], organisation_reads=["scenario.scenario_run"])["openapi_extra"][api.READS_ORGANISATION_KEY] == ["scenario.scenario_run"]
+    for reads, internal, files, scoped in (
+        (["scenario.scenario_run"], (), (), ()),
+        (["pub.station"], ["scenario.scenario_run"], (), ()),
+        (["pub.station"], (), ["scenario.runs"], ()),
+        ([], (), (), ["pub.station"]),
+        ([], (), (), ["scenario.scenario_run; drop"]),
+    ):
+        with pytest.raises(ValueError):
+            api.route("area_hourly", reads, internal_reads=internal, files=files, organisation_reads=scoped)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {api.READS_KEY: ["scenario.scenario_run"]},
+        {api.READS_INTERNAL_KEY: ["scenario.scenario_run"]},
+        {api.READS_FILES_KEY: ["scenario.runs"]},
+        {api.READS_ORGANISATION_KEY: ["pub.station"]},
+        {api.READS_ORGANISATION_KEY: ["scenario.scenario_run"], api.CACHE_KEY: "immutable", api.READS_KEY: ["pub.station"]},
+        {api.READS_ORGANISATION_KEY: ["scenario.scenario_run"], api.MEDIA_KEY: "bytes", api.READS_KEY: ["pub.station"]},
+    ],
+)
+def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(extra):
+    from fastapi import FastAPI
+
+    app = FastAPI()
+
+    @app.get("/v1/x", openapi_extra={api.GRAIN_KEY: "area_hourly", **extra})
+    def x():
+        return {}
+
+    with pytest.raises(RuntimeError):
+        api.check_routes(app)
+
+
+def test_the_methods_stay_read_only():
+    assert api.ALLOWED_METHODS == ("GET", "HEAD")
+
+
+# ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
+FORBIDDEN = ("pddt_scenarios", "pyiceberg")
+
+
+def test_no_module_of_dt_api_names_pddt_scenarios_or_pyiceberg():
+    found = []
+    for path in sorted((REPO / "dt" / "api").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            found += [f"{path.relative_to(REPO)}: {n}" for n in names if n.split(".")[0] in FORBIDDEN]
+    assert found == []
+
+
+def test_building_and_serving_the_api_loads_neither():
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import dt.api.main, dt.api.routes.scenarios; from dt.api import app; app.create_app(object()); "
+        f"print([m for m in sys.modules if m.split('.')[0] in {FORBIDDEN!r}])"
+    )
+    out = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, check=True, timeout=120)
+    assert out.stdout.strip() == "[]"

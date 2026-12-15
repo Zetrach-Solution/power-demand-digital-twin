@@ -224,6 +224,15 @@ def answers():
             out.append(("/v1/datasets", audience, got["status"], json.loads(got["body"])))
             got = call(datasets_app, "/v1/export/dataset", audience=audience, query="dataset=station_register&format=csv")      # a file: no JSON schema to hold it to
             out.append(("/v1/export/dataset", audience, got["status"], None))
+    import test_api_scenario_runs as scenarios
+
+    for audience in AUDIENCES:
+        app = scenarios.make_app()
+        for run_id in (scenarios.MINE, scenarios.THEIRS):                                                        # 200, and the one 404
+            got = call(app, f"/v1/scenarios/runs/{run_id}", headers=scenarios.bearer([scenarios.ORG], audience=audience))
+            out.append(("/v1/scenarios/runs/{run_id}", audience, got["status"], json.loads(got["body"])))
+        got = call(app, f"/v1/scenarios/runs/{scenarios.MINE}", headers=scenarios.bearer([], audience=audience))     # 403: no organisation
+        out.append(("/v1/scenarios/runs/{run_id}", audience, got["status"], json.loads(got["body"])))
     got = call(real, "/healthz")
     out.append(("/healthz", "none", got["status"], json.loads(got["body"])))
     return out

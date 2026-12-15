@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PGDT publication API
-  version: 0.4.1-draft
+  version: 0.5.0-draft
   summary: Read-only API over the publication database (decision 0033, Phase 1).
   description: |
     DRAFT (Platform, 2026-10-22). The contract the Product Engineer generates types from (openapi-typescript) and mocks against. It moves into the
@@ -47,6 +47,7 @@ tags:
   - name: findings
   - name: product
   - name: export
+  - name: scenarios
 paths:
   /healthz:
     get:
@@ -609,6 +610,26 @@ paths:
       parameters: [{$ref: "#/components/parameters/RunId"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/KeyNumbers"}}}}
+  /v1/scenarios/runs/{run_id}:
+    get:
+      tags: [scenarios]
+      operationId: getScenarioRun
+      summary: The status of one scenario run of the caller's organisation.
+      description: |
+        The status endpoint of the Async Request-Reply pattern (decision 0081 points 5.3 and 6): a member polls it for a run of their own organisation until the
+        status is `succeeded` or `failed`. The organisation is the one the access token's `organization` claim (Keycloak Organizations) names, and nothing else:
+        never a header, a parameter or the path. A token that names no organisation, or more than one, is 403 with `refusedBy` organisation. Another
+        organisation's run, an unknown run and a run id that is not a UUID all answer the same 404, byte for byte: the database's row-level security hides the
+        other organisation's run, and the answer does not tell the three apart. 503 when the scenario store is not configured or cannot be used; every other
+        route is unaffected. No result is served here: a run's results are published as datasets. Declared grain area_hourly, the coarsest: the answer carries
+        no station data. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRun"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearer:
@@ -910,6 +931,16 @@ components:
         builtAt: {type: string, format: date-time}
         tierNotesSha256: {type: string, description: INTERNAL ONLY. Absent from a member response.}
         contractVersion: {type: string}
+    ScenarioRun:
+      type: object
+      additionalProperties: false
+      required: [run_id, status, spec_hash, created_at, updated_at]
+      properties:
+        run_id: {type: string, format: uuid}
+        status: {type: string, enum: [queued, running, succeeded, failed]}
+        spec_hash: {type: string, description: "The hash of the run's scenario specification, as the write half recorded it."}
+        created_at: {type: string, format: date-time, description: "When the run was submitted, ISO 8601 in UTC."}
+        updated_at: {type: string, format: date-time, description: "When the status last changed, ISO 8601 in UTC."}
     Unit:
       type: object
       required: [key, name, area, municipality, municipalityCode, centre, hasSeries, rankingEligible, loadHeadroomEligible, reverseHeadroomEligible, capacity]
