@@ -1049,7 +1049,7 @@ svc_host_timers:
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
-# pgdt-mlflow.service is written and never enabled: MLflow on this account waits for its own decision. The metrics store and the gateway
+# The three MLflow units are enabled by hand (RUNBOOK, "MLflow on ESI"). The metrics store and the gateway
 # collector and its diagnosis surface (decision 0058, E28) are written disabled too: the operator enables them once their binaries and the web
 # config file are in place.
 svc_host_services:
@@ -1132,21 +1132,81 @@ svc_host_services:
         [Install]
         WantedBy=default.target
   MLflow:
-    command: orchestration/wsl/start_mlflow.sh, the tracking server on loopback, from the clone ~/pgdt/repo; MLFLOW_HOME is ~/pgdt-mlflow of the account; written, never enabled
+    command: the platform's MLflow, tracking and model registry only, three containers on the Docker network pgdt-mlflow; the backend store pgdt_mlflow_db (PostgreSQL, role mlflow, the databases mlflow and mlflow_auth, the volume pgdt_mlflow_data), the server pgdt-mlflow (the official image, MLflow's basic-auth app with its permissions, --serve-artifacts into ~/pgdt/mlflow/artifacts) on 127.0.0.1:15501 for the service accounts, and oauth2-proxy pgdt-mlflow-proxy on 127.0.0.1:15500 for people, who sign in through the members' Keycloak (realm pgdt, client mlflow, conf/gateway/realm-pgdt.mlflow.json); written, enabled by hand
+    # Images pinned by digest and pulled once by the Lead (`--pull never` makes a missing one an error): the database's is the gateway's
+    # keycloak-db image, and the server's release is the minor of requirements_lock.txt's mlflow (tests/unit/test_install_user_env.py holds
+    # both). The two loopback ports are the only ones published; each container listens on its pgdt-mlflow network address alone (its alias).
+    # Who may do what is MLflow's (conf/deploy/mlflow/basic_auth.ini: READ by default, users and permissions in the database mlflow_auth); the
+    # proxy only says who a person is, and hands MLflow that person's e-mail with the proxy's one password (proxy.password). The secrets are
+    # files of the folder the host setting PGDT_MLFLOW_SECRETS_DIR names, each read into the container's environment, never onto a command
+    # line or into a unit's text: db.password (the role mlflow's, also the database's password file), admin.password (MLflow's first
+    # administrator), flask.secret, client.secret (Keycloak's secret of the client mlflow), cookie.secret and proxy.password. --user 0:0 is
+    # the account itself under rootless Docker, which owns the artifact folder; the server and the proxy drop every capability. The issuer
+    # is the members' site origin (PGDT_MEMBERS_SITE_ORIGIN, as pgdt-prd's Keycloak units read it). Each start ends when /health answers.
     units:
-      pgdt-mlflow.service: |
+      pgdt-mlflow-db.service: |
         [Unit]
-        Description=PGDT MLflow tracking server on 127.0.0.1 (orchestration/wsl/start_mlflow.sh); written, not enabled
+        Description=PGDT MLflow backend store: PostgreSQL in the container pgdt_mlflow_db on the volume pgdt_mlflow_data, the databases mlflow and mlflow_auth, on the network pgdt-mlflow only
+        After=docker.service
 
         [Service]
         Type=simple
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=/bin/bash %h/pgdt/repo/orchestration/wsl/start_mlflow.sh
-        KillMode=mixed
-        TimeoutStopSec=60
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-mlflow > /dev/null 2>&1 || %h/bin/docker network create pgdt-mlflow'
+        ExecStartPre=-%h/bin/docker rm --force pgdt_mlflow_db
+        ExecStartPre=%h/bin/docker volume inspect pgdt_mlflow_data
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_MLFLOW_SECRETS_DIR)"; for f in db.password; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-mlflow-db: no $$f in the folder the host setting PGDT_MLFLOW_SECRETS_DIR names" >&2; exit 1; fi; done; exec %h/bin/docker run --pull never --rm --name pgdt_mlflow_db --network pgdt-mlflow --network-alias mlflow-db --stop-timeout 120 --memory 512m --health-cmd "pg_isready -U mlflow -d mlflow" --health-interval 30s --env POSTGRES_DB=mlflow --env POSTGRES_USER=mlflow --env POSTGRES_PASSWORD_FILE=/run/secrets/mlflow_db_password --env "POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C" --volume "$$dir/db.password":/run/secrets/mlflow_db_password:ro --volume %h/pgdt/repo/conf/deploy/mlflow/initdb.sql:/docker-entrypoint-initdb.d/mlflow_auth.sql:ro --volume pgdt_mlflow_data:/var/lib/postgresql/data postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94'
+        ExecStop=%h/bin/docker stop --time 120 pgdt_mlflow_db
         Restart=on-failure
         RestartSec=30
+        TimeoutStartSec=120
+        TimeoutStopSec=180
+
+        [Install]
+        WantedBy=default.target
+      pgdt-mlflow.service: |
+        [Unit]
+        Description=PGDT MLflow tracking server and model registry: the container pgdt-mlflow, its basic-auth app on 127.0.0.1:15501, artifacts served from ~/pgdt/mlflow/artifacts
+        After=docker.service pgdt-mlflow-db.service
+        Wants=pgdt-mlflow-db.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-mlflow > /dev/null 2>&1 || %h/bin/docker network create pgdt-mlflow'
+        ExecStartPre=-%h/bin/docker rm --force pgdt-mlflow
+        ExecStartPre=/bin/mkdir -p %h/pgdt/mlflow/artifacts
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_MLFLOW_SECRETS_DIR)"; for f in db.password admin.password flask.secret; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-mlflow: no $$f in the folder the host setting PGDT_MLFLOW_SECRETS_DIR names" >&2; exit 1; fi; done; PGPASSWORD="$$(head -n 1 "$$dir/db.password")"; MLFLOW_AUTH_ADMIN_PASSWORD="$$(head -n 1 "$$dir/admin.password")"; MLFLOW_FLASK_SERVER_SECRET_KEY="$$(head -n 1 "$$dir/flask.secret")"; export PGPASSWORD MLFLOW_AUTH_ADMIN_PASSWORD MLFLOW_FLASK_SERVER_SECRET_KEY; exec %h/bin/docker run --pull never --rm --name pgdt-mlflow --network pgdt-mlflow --network-alias mlflow --user 0:0 --cap-drop ALL --security-opt no-new-privileges --memory 2g --publish 127.0.0.1:15501:5000 --env PGPASSWORD --env MLFLOW_AUTH_ADMIN_PASSWORD --env MLFLOW_FLASK_SERVER_SECRET_KEY --env MLFLOW_AUTH_CONFIG_PATH=/etc/mlflow/basic_auth.ini --env MLFLOW_DISABLE_AGENT_HINT=1 --volume %h/pgdt/repo/conf/deploy/mlflow/basic_auth.ini:/etc/mlflow/basic_auth.ini:ro --volume %h/pgdt/mlflow/artifacts:/mlflow/artifacts ghcr.io/mlflow/mlflow:v3.18.1-full@sha256:ed4e82fb823d9c3c9c99ceeb94c4d5cfcca2d07e968d4b5e29919ee7a8132faf mlflow server --app-name basic-auth --host mlflow --port 5000 --workers 2 --backend-store-uri postgresql+psycopg2://mlflow@mlflow-db:5432/mlflow --serve-artifacts --artifacts-destination /mlflow/artifacts'
+        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 60); do if curl -fsS -o /dev/null http://127.0.0.1:15501/health; then exit 0; fi; sleep 2; done; echo "pgdt-mlflow: /health did not answer on 127.0.0.1:15501 in 120 s" >&2; exit 1'
+        ExecStop=%h/bin/docker stop --time 30 pgdt-mlflow
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=180
+        TimeoutStopSec=60
+
+        [Install]
+        WantedBy=default.target
+      pgdt-mlflow-proxy.service: |
+        [Unit]
+        Description=PGDT MLflow sign-in for people: oauth2-proxy on 127.0.0.1:15500, Keycloak (realm pgdt, client mlflow, role mlflow:user), in front of pgdt-mlflow
+        After=docker.service pgdt-mlflow.service
+        Wants=pgdt-mlflow.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-mlflow > /dev/null 2>&1 || %h/bin/docker network create pgdt-mlflow'
+        ExecStartPre=-%h/bin/docker rm --force pgdt-mlflow-proxy
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_MLFLOW_SECRETS_DIR)"; for f in client.secret cookie.secret proxy.password; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-mlflow-proxy: no $$f in the folder the host setting PGDT_MLFLOW_SECRETS_DIR names" >&2; exit 1; fi; done; origin="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)"; case "$$origin" in https://?*:8443) ;; *) echo "pgdt-mlflow-proxy: the host setting PGDT_MEMBERS_SITE_ORIGIN is not https://<host>:8443" >&2; exit 1 ;; esac; OAUTH2_PROXY_CLIENT_SECRET="$$(head -n 1 "$$dir/client.secret")"; OAUTH2_PROXY_COOKIE_SECRET="$$(head -n 1 "$$dir/cookie.secret")"; OAUTH2_PROXY_BASIC_AUTH_PASSWORD="$$(head -n 1 "$$dir/proxy.password")"; export OAUTH2_PROXY_CLIENT_SECRET OAUTH2_PROXY_COOKIE_SECRET OAUTH2_PROXY_BASIC_AUTH_PASSWORD; exec %h/bin/docker run --pull never --rm --name pgdt-mlflow-proxy --network pgdt-mlflow --network-alias mlflow-proxy --cap-drop ALL --security-opt no-new-privileges --memory 128m --publish 127.0.0.1:15500:4180 --env OAUTH2_PROXY_CLIENT_SECRET --env OAUTH2_PROXY_COOKIE_SECRET --env OAUTH2_PROXY_BASIC_AUTH_PASSWORD quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048 --http-address=mlflow-proxy:4180 --upstream=http://mlflow:5000/ --provider=keycloak-oidc --oidc-issuer-url="$$origin/auth/realms/pgdt" --client-id=mlflow --code-challenge-method=S256 --redirect-url=http://localhost:15500/oauth2/callback --allowed-role=mlflow:user "--email-domain=*" --pass-basic-auth=true --prefer-email-to-user=true --cookie-name=_pgdt_mlflow --skip-provider-button=true --silence-ping-logging=true'
+        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 30); do if curl -fsS -o /dev/null http://127.0.0.1:15500/ping; then exit 0; fi; sleep 2; done; echo "pgdt-mlflow-proxy: /ping did not answer on 127.0.0.1:15500 in 60 s" >&2; exit 1'
+        ExecStop=%h/bin/docker stop --time 30 pgdt-mlflow-proxy
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=120
+        TimeoutStopSec=60
 
         [Install]
         WantedBy=default.target

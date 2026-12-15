@@ -46,6 +46,8 @@ wsl/                   running Airflow, and the MLflow tracking server, in WSL2
   status_mlflow.sh        is it running, and is its listener local
   stop_mlflow.sh          stop it from any window
   check_mlflow_listener.sh  the loopback check the two above run
+                         (the five MLflow scripts retire once the platform's MLflow on ESI, RUNBOOK "MLflow on ESI",
+                          has served the research lane for a week)
 ```
 
 Airflow runs from the Linux clone, and its tasks run the clone's Linux `.venv`. They
