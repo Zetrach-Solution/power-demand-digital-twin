@@ -802,10 +802,10 @@ def _svc_exec(unit):
 
 
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
-RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check")   # decision 0071's pilot: written disabled, no Healthchecks check (the free plan's 20 are in use)
+RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
 WRITTEN_DISABLED = ("warehouse PITR full", "warehouse PITR differential", "warehouse PITR incremental", "warehouse PITR check", "restore drill",
-                    "Airflow database restic backup", "restic check")
-# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome) and the two restic units
+                    "Airflow database restic backup", "restic check", "restic restore drill")
+# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome) and the three restic units
 PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
 
 
@@ -832,7 +832,8 @@ def test_the_svc_backups_are_enabled_at_the_wsl_timers_times_and_the_pitr_timers
                         "pgdt-warehouse-pitr-diff.timer": ["Sun,Mon..Fri *-*-* 00:30:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-incr.timer": ["*-*-* 08:30:00 Asia/Tokyo", "*-*-* 14:30:00 Asia/Tokyo", "Sun,Mon..Fri *-*-* 20:30:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-check.timer": ["*-*-* *:20:00 Asia/Tokyo"],
-                        "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"]}
+                        "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
+                        "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"]}
     wsl = {u: text for u, (_, text) in ht.units(DECLARED).items()}
     for svc, twin in BACKUPS.items():                                                        # each at its WSL twin's time
         twin_timer = dict(_sections(wsl[twin.replace(".service", ".timer")])["Timer"])["OnCalendar"]
@@ -876,6 +877,9 @@ def test_the_svc_backups_run_their_wsl_twins_commands_from_the_clone_with_the_lo
     drill = SVC_UNITS["pgdt-restore-drill.service"]
     assert _svc_exec("pgdt-restore-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db"
     assert ht.unit_scripts(drill) == ["orchestration/liveness_ping.py", "db/pub/restore_drill.py"] and "TimeoutStartSec=8h\n" in drill and "Nice=" not in drill   # the time measured is a recovery's
+    restic_drill = SVC_UNITS["pgdt-airflow-restic-drill.service"]                             # restic's own dump, no wrapper of its own
+    assert _svc_exec("pgdt-airflow-restic-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow"
+    assert ht.unit_scripts(restic_drill) == ["db/pub/restore_drill.py"] and "Nice=" not in restic_drill
 
 
 # Issue #740: every backup unit, the pgBackRest check unit and the drill unit of pgdt-svc ping their own Healthchecks check for the whole run,

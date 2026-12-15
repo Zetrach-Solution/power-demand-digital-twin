@@ -941,6 +941,40 @@ svc_host_timers:
 
         [Install]
         WantedBy=timers.target
+  restic restore drill:
+    schedule: monthly, the first Saturday 06:00 Tokyo time, Persistent=true
+    command: db/pub/restore_drill.py --restic airflow (decision 0071), the clone ~/pgdt/repo's copy; the newest restic snapshot of Airflow's metadata database restored by restic dump into its throwaway pgdt_airflow_drill and counted against the running pgdt_airflow_db read-only; written, disabled until the Lead has run it once by hand (RUNBOOK, "restic for the small stores")
+    healthchecks: []
+    enabled: false
+    # The pilot's restore test, which until now was a run by hand each month: a backup nobody has restored is not a backup, and decision
+    # 0071 retires the Airflow 7-Zip dump after two clean monthly drills. Its journal is the record (recovery time, recovery point, rows per
+    # table). Saturday, not Sunday: the restic check (Sunday 05:00) may hold the repository for its 6 hours, and the warehouse drill takes the
+    # first Sunday. 06:00 follows the night's restic backup (03:45, 30-minute limit) and the off-site copy (04:00). No Nice= or idle I/O
+    # class: the time measured is the time a recovery would take. No Healthchecks check, as the restic units above: a failed drill ends the
+    # unit failed (`systemctl --user --failed`).
+    units:
+      pgdt-airflow-restic-drill.service: |
+        [Unit]
+        Description=PGDT monthly restore drill of the newest restic snapshot of Airflow's metadata database (reads ~/pgdt/backups/restic; writes only its throwaway pgdt_airflow_drill)
+        After=docker.service pgdt-airflow-db.service
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow
+        TimeoutStartSec=1h
+      pgdt-airflow-restic-drill.timer: |
+        [Unit]
+        Description=PGDT monthly restore drill of Airflow's metadata database from restic, the first Saturday 06:00 Tokyo time
+
+        [Timer]
+        OnCalendar=Sat *-*-01..07 06:00:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=1min
+
+        [Install]
+        WantedBy=timers.target
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
