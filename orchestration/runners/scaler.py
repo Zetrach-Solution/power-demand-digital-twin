@@ -281,7 +281,7 @@ def check_repositories(cfg, gh, sleep=time.sleep):
             log("transient", why=e.code, retry_s=backoff)
             sleep(backoff)
             continue
-        for r, name in zip(cfg.repositories, names):
+        for r, name in zip(cfg.repositories, names, strict=True):
             if name != r:
                 raise ScalerError(f"{r} resolves to {name} on GitHub (renamed?); set PGDT_RUNNER_REPOSITORIES or bring this checkout to main")
             log("repository", full_name=name)
