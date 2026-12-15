@@ -1,6 +1,6 @@
 # Deployment
 
-The deployment view of [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md): where each container of section 1.2 runs. PGDT runs on the ESI
+The deployment view of [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md): where each container of section 1.2 runs. PDDT runs on the ESI
 server, one Linux account per role, each with no sudo, linger on, its own rootless Docker and its own systemd user units (decisions 0070
 and 0073; RUNBOOK, "A user-space host (no sudo)"). The Windows host is **transitional**: it serves the members' site until the #468
 cut-over to production on ESI and stays the way back for that cut-over's rollback window (`docs/runbook/members_site_cutover.md`); the
@@ -10,7 +10,7 @@ ESI accounts, and the Windows host's scheduled tasks), `docker-compose.yml`, `co
 `conf/observability/`, `orchestration/lineage/`, `.github/workflows/` and `.github/runners.yaml`. A pull request that moves a unit, a
 container, a port, a bind or a runner updates this page and the model in the same pull request.
 
-![PGDT deployment on the ESI server and the transitional Windows host, C4 deployment view](diagrams/c4_deployment.svg)
+![PDDT deployment on the ESI server and the transitional Windows host, C4 deployment view](diagrams/c4_deployment.svg)
 
 ## The ESI accounts
 

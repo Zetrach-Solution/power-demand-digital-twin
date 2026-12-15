@@ -1,12 +1,12 @@
-# PGDT architecture views
+# PDDT architecture views
 
-Nine views of PGDT, drawn from one model. The facts (people, systems, containers and their technology, components, deployment
+Nine views of the Power Demand Digital Twin (PDDT), drawn from one model. The facts (people, systems, containers and their technology, components, deployment
 instances with their binds, relations, host job classes, decision statuses, and each view's version and date) are written once,
 in [`../model.yaml`](../model.yaml); `make_diagrams.py` reads it for every view and holds only the layout and the house style. For
 each view, the `.drawio` file is the editable source; the `.svg` (shown in `docs/ARCHITECTURE.md` and the pages of
 `docs/architecture/`) and the `.png` are drawn from the same geometry. Each view carries a key and a title block with its version,
 date, status "Draft for review" and owner: Platform (the owner `governance/policies/roles.yaml` gives `docs/architecture/`), or
-PGDT Lead for the API component view.
+PDDT Lead for the API component view.
 
 `tests/unit/test_architecture_model.py` holds the model to the code on every pull request: the containers and published ports of
 the compose files that define the stacks, the Healthchecks checks of the host jobs, the decision records' statuses, this table, and
@@ -14,21 +14,21 @@ the committed `.drawio` and `.svg` files, which must equal a fresh render of the
 
 | View | Notation | Question it answers |
 |---|---|---|
-| `c4_l1_system_context` | C4 level 1, system context | Who uses PGDT, and which outside systems does it depend on? |
-| `c4_l2_containers_as_is` | C4 level 2, containers | What runs inside PGDT today, and how do the parts talk to each other? |
+| `c4_l1_system_context` | C4 level 1, system context | Who uses PDDT, and which outside systems does it depend on? |
+| `c4_l2_containers_as_is` | C4 level 2, containers | What runs inside PDDT today, and how do the parts talk to each other? |
 | `c4_l2_containers_to_be` | C4 level 2, containers | What would change under decision 0049, and which slice makes each change? |
 | `c4_l3_api_components` | C4 level 3, components | What is inside the API container, the members' boundary: which routes, which checks, and which roles reach `pgdt_pub`? |
 | `c4_l3_web_components` | C4 level 3, components | What is inside the web application: sign-in, the shell, the pages, the state, the generated client and the map stack? |
 | `c4_deployment` | C4 deployment view | Where does each container run, what does it bind to, and which network zone can reach it? |
 | `data_flow_and_classification` | Data flow, medallion layers | Where does each dataset come from, what class is it, what is kept out of the estimate, and where does data leave the platform? |
-| `well_architected_scorecard` | AWS Well-Architected Framework, six pillars | Where is PGDT weakest, and in what order should the gaps be closed? |
+| `well_architected_scorecard` | AWS Well-Architected Framework, six pillars | Where is PDDT weakest, and in what order should the gaps be closed? |
 | `c4_environments_and_promotion` | C4 deployment view, environments | How does a merge reach staging and then prod, where is the approval, and how is a release rolled back (decision 0051)? |
 
 ## Notation
 
 - **C4 model** (Simon Brown) for the C4 views. Element types are tagged in brackets:
   `[Person]`, `[Software System]`, `[Container: technology]`, `[Deployment Node: technology]`,
-  `[Component: module]`, `[Infrastructure: ...]`. C4 colours: person #08427B, PGDT #1168BD, container #438DD5,
+  `[Component: module]`, `[Infrastructure: ...]`. C4 colours: person #08427B, PDDT #1168BD, container #438DD5,
   component #85BBF0, external system #999999. Every relationship is labelled "verb phrase [protocol]". A dashed grey element or line
   is built but not running (status `parked` in the model), or not built yet (`planned`).
 - **Data flow view**: Bronze is `public_data`, Silver is `canonical`, Gold is the `lab_data` estimates plus the

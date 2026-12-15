@@ -1,4 +1,4 @@
-"""PGDT architecture diagrams: the facts of ../model.yaml, laid out by hand, emitted as .drawio, .svg and .png.
+"""PDDT architecture diagrams: the facts of ../model.yaml, laid out by hand, emitted as .drawio, .svg and .png.
 
 The facts (names, technologies, descriptions, binds, relations, host job classes, decision statuses, each view's
 version and date) are read from docs/architecture/model.yaml; a fact is never typed here. What this script holds is
@@ -920,8 +920,8 @@ K_GHOST_REL = ("line", None, C4_EDGE, "Relationship not running", GHOST_EDGE)
 # ================================================================ 1. system context
 def c4_l1_system_context():
     d = Diagram("c4_l1_system_context",
-                "PGDT turns public data into substation estimates that signed-in members use",
-                "C4 level 1, system context: PGDT as one system, the people who use it and the systems it "
+                "PDDT turns public data into substation estimates that signed-in members use",
+                "C4 level 1, system context: PDDT as one system, the people who use it and the systems it "
                 "depends on · as of " + asof("c4_l1_system_context"))
     E(d, "pgdt", 560, 410, 480, 150, pad=12)
     E(d, "member", 570, 110, 180, 130)
@@ -945,11 +945,11 @@ def c4_l1_system_context():
     Rl(d, "pgdt_pings", [(1040, 530), (1110, 530), (1110, 590), (1260, 590)], at=(1185, 590), maxw=110)
     Rl(d, "pgdt_posts", [(1000, 560), (1000, 770), (1460, 770), (1460, 750)], at=(1230, 770), maxw=120)
     d.text("scope", 560, 610, 400, 60,
-           [P("Inside PGDT: ingest, estimation, the warehouse and publication databases, the API, sign-in, the web "
+           [P("Inside PDDT: ingest, estimation, the warehouse and publication databases, the API, sign-in, the web "
               "app and the host jobs. See the container view.", 11, False, SLATE, italic=True)], solid=False)
     key(d, [K_PERSON, ("box", C4_SYS, "#0E5AA7", "Software system in scope"), K_EXT, K_GHOST, K_REL, K_GHOST_REL],
         cols=3)
-    title_block(d, "PGDT system context", "C4 level 1: system context")
+    title_block(d, "PDDT system context", "C4 level 1: system context")
     return d
 
 
@@ -976,7 +976,7 @@ def containers(to_be):
                     "the panel keys each change to its slice · as of " + asof("c4_l2_containers_to_be"))
     T2 = to_be
     d.zone("bound", 40, 200, 1200, 570, "", NAVY, dash="8 5", sw=1.5, size=11)
-    d.text("bound_t", 50, 748, 220, 18, [P("PGDT  [Software System]", 11, True, NAVY)], align="left", solid=False)
+    d.text("bound_t", 50, 748, 220, 18, [P("PDDT  [Software System]", 11, True, NAVY)], align="left", solid=False)
     E(d, "public_sources", 40, 90, 230, 80)
     E(d, "healthchecks", 560, 90, 190, 80)
     E(d, "member", 1330, 170, 180, 130)
@@ -1048,7 +1048,7 @@ def containers(to_be):
             d.text(d.nid("st"), 1280, yy, 284, hh, [P(t_, 10, False, NAVY)], align="left", valign="top",
                    solid=False)
             yy += hh + 6
-    items = [K_PERSON, K_CONT, K_DB, K_EXT, ("zone", "none", NAVY, "PGDT system boundary", "8 5"), K_REL]
+    items = [K_PERSON, K_CONT, K_DB, K_EXT, ("zone", "none", NAVY, "PDDT system boundary", "8 5"), K_REL]
     if T2:
         items = items[:3] + [("box", C4_CONT, HL, "New or changed by decision 0049"),
                              ("chip", "3", HL, "Slice that makes the change")] + items[3:]
@@ -1056,9 +1056,9 @@ def containers(to_be):
         items = items + [K_GHOST, K_GHOST_REL]
     key(d, items, cols=3)
     if T2:
-        title_block(d, "PGDT containers, after decision 0049", "C4 level 2: containers (to be)")
+        title_block(d, "PDDT containers, after decision 0049", "C4 level 2: containers (to be)")
     else:
-        title_block(d, "PGDT containers, as is", "C4 level 2: containers (as is)")
+        title_block(d, "PDDT containers, as is", "C4 level 2: containers (as is)")
     return d
 
 
@@ -1203,7 +1203,7 @@ def c4_deployment():
             ("chip", "PG", TECH["PG"], "PostgreSQL; PY Python, DK Docker, CD Caddy"),
             ("chip", "AF", TECH["AF"], "Airflow; RE React, OL Marquez, GH GitHub"),
             ("chip", "#468", AMBER, "Transitional, with its retire step")], cols=3)
-    title_block(d, "PGDT deployment, ESI and the Windows host", "C4 deployment view")
+    title_block(d, "PDDT deployment, ESI and the Windows host", "C4 deployment view")
     return d
 # ================================================================ 5. data flow and classification
 CLS = {"public": ("#E3F1E6", "#3C8D50", "Public"), "internal": ("#E3EDF8", "#2E6AA6", "Internal"),
@@ -1299,7 +1299,7 @@ def data_flow_and_classification():
             ("line", None, C4_EDGE, "Lineage: job [code]"),
             ("box", NAVY, NAVY, "Boundary: the published model's inputs"),
             ("chip", "E1", NAVY, "Egress point")], cols=3)
-    title_block(d, "PGDT data lineage and classes", "Data flow view, medallion layers")
+    title_block(d, "PDDT data lineage and classes", "Data flow view, medallion layers")
     return d
 
 
@@ -1307,7 +1307,7 @@ def data_flow_and_classification():
 def well_architected_scorecard():
     d = Diagram("well_architected_scorecard",
                 "Reliability is the one red pillar: a restore that works comes first",
-                "Self-assessment of PGDT against the six pillars of the AWS Well-Architected Framework; "
+                "Self-assessment of PDDT against the six pillars of the AWS Well-Architected Framework; "
                 "not an audit \u00b7 as of " + asof("well_architected_scorecard"))
     cols = [("Pillar", 30, 260), ("Status", 290, 140), ("Evidence", 430, 520), ("Next action", 950, 480),
             ("Order", 1430, 140)]
@@ -1364,7 +1364,7 @@ def well_architected_scorecard():
             ("box", P_RED, RED, "Red: a gap that risks the data or the service"),
             ("box", "#F2F4F7", GREY, "Not assessed"),
             ("badge", "1", NAVY, "Order of work, 1 first")], cols=2, w=1160)
-    title_block(d, "PGDT Well-Architected scorecard", "Assessment: AWS Well-Architected, six pillars")
+    title_block(d, "PDDT Well-Architected scorecard", "Assessment: AWS Well-Architected, six pillars")
     return d
 
 
@@ -1438,7 +1438,7 @@ def c4_l3_api_components():
             ("box", WHITE, GREY, "Not built yet (decision 0049)", "5 4"),
             ("cyl", WHITE, NODE, "Infrastructure: files outside the working tree"),
             ("zone", "none", NAVY, "API container boundary", "8 5"), K_REL], cols=3)
-    title_block(d, "PGDT API components", "C4 level 3: components")
+    title_block(d, "PDDT API components", "C4 level 3: components")
     return d
 
 
@@ -1496,7 +1496,7 @@ def c4_l3_web_components():
             ("box", C4_COMP, "#5D82A8", "Component [Component: files under web/src]"),
             ("box", WHITE, NODE, "Infrastructure: files in the repository"),
             ("zone", "none", NAVY, "Web app container boundary", "8 5"), K_REL], cols=3)
-    title_block(d, "PGDT web app components", "C4 level 3: components")
+    title_block(d, "PDDT web app components", "C4 level 3: components")
     return d
 
 
@@ -1589,7 +1589,7 @@ def c4_environments_and_promotion():
             ("line", None, ROLLBACK, "Rollback path", "7 4"),
             ("zone", "none", SLATE, "Environment", "8 5"),
             ("badge", "!", RED, "Risk: one database for every environment")], cols=4)
-    title_block(d, "PGDT environments and promotion", "C4 deployment view: environments")
+    title_block(d, "PDDT environments and promotion", "C4 deployment view: environments")
     return d
 
 
