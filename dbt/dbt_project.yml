@@ -68,3 +68,9 @@ vars:
 models:
   pgdt:
     +materialized: table
+    # The input contracts of an engine (models/engine_inputs/<engine>/): views, since nothing production reads depends on them and they store
+    # nothing, each with an enforced contract, so a build fails when a query stops returning the columns and types the engine reads.
+    engine_inputs:
+      +materialized: view
+      +contract:
+        enforced: true
