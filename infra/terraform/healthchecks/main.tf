@@ -2,13 +2,13 @@
 #
 # local.checks is the one list of the checks: file key (the <key> of $PGDT_STATE_DIR/secrets/healthchecks_<key>.url, the name
 # orchestration/liveness_ping.py is called with) -> the check's name, period (timeout), grace and what a ping means, all in seconds.
-# The period is the interval of the task, WSL or ESI timer, or Airflow DAG that pings the check, as conf/deploy/host_tasks.yaml and the DAG
+# The period is the interval of the task, ESI timer, or Airflow DAG that pings the check, as conf/deploy/host_tasks.yaml and the DAG
 # files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); tests/unit/test_healthchecks_tofu.py fails when
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
-# The account is on the free plan, 20 checks, and this list uses all 20: a new check means retiring one first. Where an alert goes (mail,
-# Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
+# The account is on the free plan, 20 checks, and this list uses 19 (the host check t0 retired with its WSL timer, #744). Where an alert
+# goes (mail, Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
 # would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
 
 locals {
@@ -90,12 +90,6 @@ locals {
       timeout = 86400
       grace   = 3600
       desc    = "the check results of the production account pgdt-prd, the systemd user timer pgdt-prd-check-results, 04:30 daily, time limit 1 hour: the restore check of pgdt_pub_prd (restore_check.py --key-numbers source), its rows and every file of the landing folder loaded into its metadata.check_result; the unit pings start, then success or fail by its result (a failed restore check fails it after its rows are loaded); the reason is in the unit's journal"
-    }
-    "t0" = {
-      name    = "pgdt-host-liveness"
-      timeout = 300
-      grace   = 600
-      desc    = "the WSL systemd timer pgdt-liveness-ping-wsl every 5 minutes; silence means the host, WSL or the account's systemd is down; a fail ping names the mount point of a disk under a folder the runtime writes at 90% used or more, and a success ping's body one at 80% or more"
     }
     "members-site" = {
       name    = "pgdt-members-site"

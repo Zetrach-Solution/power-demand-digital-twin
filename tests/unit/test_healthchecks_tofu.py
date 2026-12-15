@@ -17,7 +17,7 @@ OLD_TABLE = {
     "offsite-backup-prd": "pgdt-offsite-backup-prd", "warehouse-backup-svc": "pgdt-warehouse-backup-svc",
     "airflow-db-backup-svc": "pgdt-airflow-db-backup-svc", "offsite-backup-svc": "pgdt-offsite-backup-svc",
     "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc", "retention": "pgdt-retention",
-    "verify": "pgdt-verify", "check-results": "pgdt-check-results", "check-results-prd": "pgdt-check-results-prd", "t0": "pgdt-host-liveness",
+    "verify": "pgdt-verify", "check-results": "pgdt-check-results", "check-results-prd": "pgdt-check-results-prd",
     "members-site": "pgdt-members-site", "docker-engine": "pgdt-docker-engine", "members-api": "pgdt-members-api",
     "pub-database": "pgdt-pub-database", "watchdog-databases": "pgdt-watchdog-databases", "watchdog-exposure": "pgdt-watchdog-exposure",
 }
@@ -25,9 +25,9 @@ ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing 
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"seal-backups": (86400, 5400), "verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (35 * 86400, 10 * 3600)}
-# Out of the table: retired, or kept on the account by hand while a live WSL timer pings it (orchestration/liveness_ping.py).
+# Out of the table: retired, the WSL timers' checks with the Windows exit (#744).
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
-                "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"}
+                "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0"}
 CHECKS = checks()
 
 
@@ -41,9 +41,9 @@ def test_every_check_of_the_old_table_is_declared_and_no_other():
     assert not NOT_DECLARED & set(CHECKS)
 
 
-def test_the_checks_fill_the_free_plan_and_no_more():
-    """Since check-results-prd (#494) the table uses every slot of the free plan: a new check means retiring one first."""
-    assert len(CHECKS) == ACCOUNT_CHECK_LIMIT
+def test_the_checks_fit_the_free_plan():
+    """The table fits the free plan's slots: a new check past them means retiring one first."""
+    assert len(CHECKS) <= ACCOUNT_CHECK_LIMIT
     assert len({v[0] for v in CHECKS.values()}) == len(CHECKS)
 
 
@@ -56,7 +56,6 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
         interval, by = cr.ping_schedule(key, declared, dags)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
     assert cr.ping_schedule("verify", declared, dags) == ("P1D", "pgdt_verify")
-    assert cr.ping_schedule("t0", declared, dags) == ("PT5M", "liveness ping")
 
 
 def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():

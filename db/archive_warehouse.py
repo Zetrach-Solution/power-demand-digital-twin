@@ -78,9 +78,7 @@ instead. The key must be printable ASCII: 7-Zip decodes a key it reads by the co
 otherwise, so any other character would make an archive that the same key typed at a restore does not open. It is never printed,
 and it is cut out of any 7-Zip error text.
 
-The dead-man ping. With --healthcheck <name> (a file key of infra/terraform/healthchecks local.checks; the systemd user timer
-pgdt-warehouse-backup-wsl still gives warehouse-backup-wsl, a retired check that liveness_ping answers `failed` without a call)
-the run pings that check through
+The dead-man ping. With --healthcheck <name> (a file key of infra/terraform/healthchecks local.checks) the run pings that check through
 orchestration/liveness_ping.py's ping, the one ping function: `start` before
 anything else, then a success ping after the `ok:` line or a `fail` ping after the FAILED line, as the state folder's ping wrappers do
 for the jobs that do not ping themselves. The fail ping's body is the exit code and the step, never the failure text (a command's

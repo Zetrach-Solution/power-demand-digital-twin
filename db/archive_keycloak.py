@@ -11,8 +11,7 @@
 
 The scheduled runs: on ESI, the production account's timer pgdt-prd-keycloak-backup of conf/deploy/host_tasks.yaml (prd_host_timers) runs
 `prd --log ~/pgdt/logs/archive_keycloak.log` nightly at 01:45 into its own folder, and its unit pings the check keycloak-backup-prd (start,
-then success or fail by the unit's result). The WSL timer pgdt-keycloak-backup-wsl (wsl_timers, until #744) runs `lan` into the Ubuntu
-account's own DT_KEYCLOAK_BACKUP_DIR with --healthcheck keycloak-backup-wsl, a check kept while it backs up the serving site (liveness_ping.WSL_UNTIL_EXIT). A backup by
+then success or fail by the unit's result). A backup by
 hand before a gateway change is the same command without --log and --healthcheck, into the same folder, encrypted the same way and counted by the same retention
 (decision 0053, which amends 0052 point 6).
 
@@ -173,10 +172,9 @@ def stack_settings(name, gateway=GATEWAY):
 
 
 def host_path(source, windows=None):
-    """A path of a Windows drive as this host reads it: a bind mount's source as Docker reports it, or a folder that a host setting of the
-    WSL account names. Docker Desktop's /run/desktop/mnt/host/<drive>/... and WSL's /mnt/<drive>/... become <drive>:/... on Windows (so
-    governance/check_backup_fresh.py reads the WSL timers' folders there), and /mnt/<drive>/..., where WSL mounts that drive, under Linux
-    (the nightly WSL timer runs there, and the bind of the realm file would otherwise be reported missing every night). A
+    """A path of a Windows drive as this host reads it: a bind mount's source as Docker reports it, or a folder that a host setting of a
+    WSL account names. Docker Desktop's /run/desktop/mnt/host/<drive>/... and WSL's /mnt/<drive>/... become <drive>:/... on Windows, and
+    /mnt/<drive>/..., where WSL mounts that drive, under Linux (a run there would otherwise report the bind of the realm file missing). A
     Windows drive path (<drive>:\\... or <drive>:/..., which Docker reports when the compose stack was started from Windows) is left as it
     is on Windows and becomes /mnt/<drive>/... with forward slashes under Linux. Any other path (a UNC or a relative one included) is
     returned unchanged. `windows` defaults to this host's."""

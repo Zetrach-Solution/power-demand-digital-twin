@@ -41,14 +41,13 @@
 <text x="480.0" y="428.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI, uvicorn]</text>
 <text x="480.0" y="444.2" font-size="11" fill="#FFFFFF" text-anchor="middle">127.0.0.1:8001 · kept for rollback</text>
 <rect x="360" y="480" width="240" height="150" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<text x="366.0" y="514.8" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
-<text x="366.0" y="528.1" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
-<text x="366.0" y="542.6" font-size="10" fill="#16304F" text-anchor="start">• seal 02:30; backups, WSL timers 01:45, 02:00,</text>
-<text x="366.0" y="555.1" font-size="10" fill="#16304F" text-anchor="start">02:50</text>
-<text x="366.0" y="567.6" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
-<text x="366.0" y="580.1" font-size="10" fill="#16304F" text-anchor="start">• liveness and availability, every 5 min</text>
-<text x="366.0" y="592.6" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5 min</text>
-<text x="366.0" y="605.1" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
+<text x="366.0" y="521.0" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
+<text x="366.0" y="534.3" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
+<text x="366.0" y="548.8" font-size="10" fill="#16304F" text-anchor="start">• seal 02:30</text>
+<text x="366.0" y="561.3" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
+<text x="366.0" y="573.8" font-size="10" fill="#16304F" text-anchor="start">• availability, every 5 min</text>
+<text x="366.0" y="586.3" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5 min</text>
+<text x="366.0" y="598.8" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
 <rect x="360" y="710" width="240" height="60" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
 <text x="480.0" y="730.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Self-hosted CI runners</text>
 <text x="480.0" y="743.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: Actions runner]</text>

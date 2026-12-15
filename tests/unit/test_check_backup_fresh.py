@@ -1,8 +1,8 @@
 """The backup freshness check (governance/check_backup_fresh.py, IWA-88), on fixed archives.
 
 The archives are shaped like those in the backup folder on 2026-09-11: plain
-dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since 2026-12-01 every nightly backup is a WSL timer, judged by its
-files alone; no scheduled task is read.
+dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no backup writes on the Windows host;
+there the check judges the sealed copy by its files, and no scheduled task is read.
 """
 import datetime as dt
 import os
@@ -10,17 +10,14 @@ import pathlib
 import sys
 
 import pytest
-import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "governance"))
 sys.path.insert(0, str(ROOT / "db"))
 import archive_warehouse  # noqa: E402
 import check_backup_fresh as c  # noqa: E402
-import host_tasks  # noqa: E402
 
-WSL_MOUNTS = "/mnt/"                                   # where WSL mounts a Windows drive; the drive letter is added apart, so no host path literal
-FOLDER_SETTINGS = ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_SEAL_SOURCE_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR", "PGDT_WSL_HOME", "PGDT_PITR_CONTAINER")
+FOLDER_SETTINGS = ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_SEAL_SOURCE_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR", "PGDT_PITR_CONTAINER")
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +78,7 @@ def test_no_archive_fails():
 
 
 def test_no_scheduled_task_is_read():
-    """The backups are WSL timers, which Windows cannot read, and the sealing task is SYSTEM's: the check reads files only."""
+    """The sealing task is SYSTEM's, which this account cannot read: the check reads files only."""
     assert not hasattr(c, "read_task") and not hasattr(c, "TASK")
     assert "Get-ScheduledTask" not in (ROOT / "governance" / "check_backup_fresh.py").read_text(encoding="utf-8")
 
@@ -96,11 +93,8 @@ def test_only_archive_names_are_counted(tmp_path):
 def test_the_folders_are_host_settings_and_an_unset_one_fails_naming_it(monkeypatch, capsys):
     # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (the pre-commit hook no-host-path); each is a host setting (dt/paths.py), and an unset one is a failure, never a guess.
     assert (c.BACKUP_SETTING, c.SEALED_SETTING, c.PUB_SETTING) == ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_PUB_BACKUP_DIR")
-    assert c.main(is_windows=True) == 1                     # the autouse fixture names none of them, nor the WSL account's home
-    out = capsys.readouterr().out
-    assert "FAIL  the sealed backup directory is not named: DT_SEALED_DIR is not set" in out
-    assert "FAIL  sealed copy: its source is not named: DT_SEAL_SOURCE_DIR is not set" in out
-    assert "FAIL  backups (WSL): their folders are not named: ${PGDT_WSL_HOME} has no value here" in out
+    assert c.main(is_windows=True) == 1                     # the autouse fixture names none of them
+    assert "FAIL  the sealed backup directory is not named: DT_SEALED_DIR is not set" in capsys.readouterr().out
 
 
 def test_an_unset_sealed_folder_is_a_failure_that_names_its_setting(monkeypatch, tmp_path, capsys):
@@ -108,7 +102,7 @@ def test_an_unset_sealed_folder_is_a_failure_that_names_its_setting(monkeypatch,
     monkeypatch.delenv("DT_SEALED_DIR", raising=False)
     assert c.main(is_windows=True) == 1
     out = capsys.readouterr().out
-    assert "DT_SEALED_DIR is not set" in out and "FAIL  Keycloak backup" not in out
+    assert "DT_SEALED_DIR is not set" in out
 
 
 def test_main_reports_not_applicable_off_windows_not_a_fail(monkeypatch, capsys):
@@ -213,35 +207,11 @@ def test_main_fails_when_the_sealed_copy_is_missing(monkeypatch, tmp_path, capsy
     assert "sealed backup directory" in capsys.readouterr().out
 
 
-TWIN_ARCHIVES = {"kc_wsl": "lan-20260908T164500Z.7z", "lab_database_wsl": "lab_database_20260909_022000.7z", "pub_wsl": "pgdt_pub_20260909_025000.7z"}
-
-
-def _twins(tmp_path, finished, airflow=True):
-    """A WSL home under tmp_path whose host env file names the three backup folders, each with an archive finished at `finished`."""
-    home = tmp_path / "wsl_home"
-    (home / ".config" / "pgdt").mkdir(parents=True)
-    names = dict(TWIN_ARCHIVES)
-    for folder, name in list(names.items()) + ([("lab_database_wsl", "airflow_20260909_031500.7z")] if airflow else []):
-        (tmp_path / folder).mkdir(exist_ok=True)
-        f = tmp_path / folder / name
-        f.write_bytes(b"x" * 10)
-        os.utime(f, (finished.timestamp(), finished.timestamp()))
-    (home / ".config" / "pgdt" / "host.env").write_text(
-        f"DT_KEYCLOAK_BACKUP_DIR={tmp_path / 'kc_wsl'}\nDT_BACKUP_DIR={tmp_path / 'lab_database_wsl'}\nDT_PUB_BACKUP_DIR={tmp_path / 'pub_wsl'}\n",
-        encoding="utf-8")
-    return home
-
-
-def _main_with(monkeypatch, tmp_path, sealed_age_h, manifest_hash="real", twins_age_h=7):
-    """main() on a sealed folder whose newest archive is `sealed_age_h` hours old at the faked 'now', with the WSL timers' folders and
-    archives `twins_age_h` hours old (None: no WSL home is named). The Windows account's DT_BACKUP_DIR names a folder whose only archive
-    is a month old: the retired Windows task's, which is not judged."""
+def _main_with(monkeypatch, tmp_path, sealed_age_h, manifest_hash="real"):
+    """main() on a sealed folder whose newest archive is `sealed_age_h` hours old at the faked 'now'. The Windows account's DT_BACKUP_DIR
+    names a folder whose only archive is a month old: the retired Windows task's, which is not judged."""
     import hashlib
     now = T(2026, 9, 9, 9, 0)
-    if twins_age_h is None:
-        monkeypatch.delenv("PGDT_WSL_HOME", raising=False)
-    else:
-        monkeypatch.setenv("PGDT_WSL_HOME", str(_twins(tmp_path, now - dt.timedelta(hours=twins_age_h))))
     windows, sealed = tmp_path / "windows_lab_database", tmp_path / "sealed"
     windows.mkdir()
     sealed.mkdir()
@@ -255,7 +225,6 @@ def _main_with(monkeypatch, tmp_path, sealed_age_h, manifest_hash="real", twins_
     monkeypatch.setattr(c.dt, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda cls: now)}))
     monkeypatch.setenv("DT_BACKUP_DIR", str(windows))
     monkeypatch.setenv("DT_SEALED_DIR", str(sealed))
-    monkeypatch.setenv("DT_SEAL_SOURCE_DIR", str(tmp_path / "lab_database_wsl"))          # the WSL warehouse folder _twins names
 
 
 def test_main_passes_on_fresh_files_and_never_judges_the_windows_warehouse_folder(monkeypatch, tmp_path, capsys):
@@ -264,35 +233,6 @@ def test_main_passes_on_fresh_files_and_never_judges_the_windows_warehouse_folde
     out = capsys.readouterr().out
     assert "windows_lab_database" not in out and "lab_database_20260810_020002.7z" not in out
     assert "this account cannot read the task PGDT_SealBackups" in out and "elevated apply of 2026-10-15" in out and "52 h" in out
-    judged = c.judged_twins()
-    assert judged and len(judged) < len(c.TWINS)
-    for twin in c.TWINS:
-        assert (f"=== 1 archive(s) of the {twin[0]} (WSL) in " in out) is (twin in judged), twin[0]
-
-
-def test_only_the_twins_whose_wsl_timer_is_enabled_are_judged():
-    """Airflow's metadata database is backed up only on ESI (its WSL timer retired at #744), so it is not judged here; the warehouse (the
-    frozen Windows copy), publication and Keycloak backups are, while their WSL timers are enabled."""
-    assert [e for e, _, _ in c.judged_twins()] == ["Keycloak backup", "warehouse backup", "publication backup"]
-    declared = host_tasks.load()
-    declared["wsl_timers"]["Keycloak backup"]["enabled"] = False
-    assert [e for e, _, _ in c.judged_twins(declared)] == ["warehouse backup", "publication backup"]
-
-
-def test_the_seal_source_must_be_the_wsl_warehouse_folder(monkeypatch, tmp_path, capsys):
-    """PGDT_SealBackups reads its source as DT_SEAL_SOURCE_DIR of this account; the WSL warehouse backup writes the WSL account's
-    DT_BACKUP_DIR. Two names of one folder: the check fails when they part, naming both."""
-    value = _value(WSL_FORMS)
-    assert c.assess_seal_source("E:\\backup\\lab_database_wsl\\", value) == []
-    assert c.assess_seal_source(None, value) == ["its source is not named: DT_SEAL_SOURCE_DIR is not set (conf/deploy/host.env.template)"]
-    assert c.assess_seal_source("E:\\backup\\lab_database", value) == [
-        "its source E:\\backup\\lab_database (DT_SEAL_SOURCE_DIR) is not the warehouse backup's folder E:/backup/lab_database_wsl "
-        "(DT_BACKUP_DIR of the WSL account)"]
-    assert c.assess_seal_source("E:\\backup\\lab_database", _value({})) == []          # the WSL folders' own failure names the setting
-    _main_with(monkeypatch, tmp_path, 7)
-    monkeypatch.setenv("DT_SEAL_SOURCE_DIR", str(tmp_path / "windows_lab_database"))
-    assert c.main(is_windows=True) == 1
-    assert "FAIL  sealed copy: its source " in capsys.readouterr().out
 
 
 def test_main_fails_on_a_stale_sealed_folder_whose_original_is_fresh(monkeypatch, tmp_path, capsys):
@@ -330,83 +270,10 @@ def test_only_encrypted_archives_of_the_keycloak_pattern_count(tmp_path):
     assert [a.name for a in c.archives(tmp_path, c.KEYCLOAK_NAME)] == ["lan-20260909T163000Z.7z"]
 
 
-# ---- the WSL timers (conf/deploy/host_tasks.yaml, wsl_timers): their own folders, named in the WSL account's host env file --------------
-def test_the_twins_are_the_wsl_timers_that_write_a_backup_folder_and_their_names_follow_the_scripts():
-    full = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))
-    declared = full["wsl_timers"]
-    writes = {(entry, setting) for entry, timer in declared.items() for text in timer["units"].values()
-              for setting in ("DT_BACKUP_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR") if f"Environment={setting}=" in text}
-    # Airflow's metadata database is backed up only on ESI (svc_host_timers, whose units read their folder from the host env file)
-    assert "Airflow database backup" in full["svc_host_timers"] and "Airflow database backup" not in declared
-    assert writes | {("Airflow database backup", "DT_BACKUP_DIR")} == {(entry, setting) for entry, setting, _ in c.TWINS}
+def test_the_airflow_archives_share_the_warehouse_folder_and_are_told_apart_by_name():
+    assert ("Airflow database backup", "DT_BACKUP_DIR", c.AIRFLOW_NAME) in c.TWINS and ("warehouse backup", "DT_BACKUP_DIR", c.NAME) in c.TWINS
     stamp = T(2026, 9, 9, 3, 15).strftime(archive_warehouse.STAMP)
     assert c.AIRFLOW_NAME.fullmatch(f"airflow_{stamp}.7z") and not c.AIRFLOW_NAME.fullmatch(f"lab_database_{stamp}.7z")
-
-
-def _value(settings):
-    def value(name):
-        if name not in settings:
-            raise host_tasks.Unresolved(f"${{{name}}} has no value for the WSL account")
-        return settings[name]
-    return value
-
-
-WSL_FORMS = {"DT_KEYCLOAK_BACKUP_DIR": WSL_MOUNTS + "e/backup/keycloak_wsl", "DT_BACKUP_DIR": WSL_MOUNTS + "e/backup/lab_database_wsl",
-             "DT_PUB_BACKUP_DIR": WSL_MOUNTS + "e/backup/pgdt_pub_wsl"}
-WINDOWS_FORMS = {"DT_KEYCLOAK_BACKUP_DIR": "E:\\backup\\keycloak", "DT_BACKUP_DIR": "E:\\backup\\lab_database", "DT_PUB_BACKUP_DIR": "E:\\backup\\pgdt_pub"}
-
-
-def test_a_twin_folder_in_its_wsl_form_is_read_as_the_windows_drive():
-    out = c.twin_folders(_value(WSL_FORMS), WINDOWS_FORMS.get, windows=True)
-    assert [(e, f, p) for e, _, _, f, p in out] == [
-        ("Keycloak backup", "E:/backup/keycloak_wsl", None), ("warehouse backup", "E:/backup/lab_database_wsl", None),
-        ("publication backup", "E:/backup/pgdt_pub_wsl", None), ("Airflow database backup", "E:/backup/lab_database_wsl", None)]
-    assert c.twin_folders(_value(WSL_FORMS), WINDOWS_FORMS.get, windows=False)[0][3] == WSL_MOUNTS + "e/backup/keycloak_wsl"
-
-
-def test_a_twin_folder_that_is_the_windows_accounts_own_fails_whatever_its_form():
-    same = {**WSL_FORMS, "DT_BACKUP_DIR": WSL_MOUNTS + "E/Backup/lab_database/"}
-    problems = {e: p for e, _, _, _, p in c.twin_folders(_value(same), WINDOWS_FORMS.get, windows=True)}
-    assert problems["Keycloak backup"] is None and problems["publication backup"] is None
-    for entry in ("warehouse backup", "Airflow database backup"):
-        assert "is the Windows account's own folder" in problems[entry]
-    assert c.same_folder("E:/backup/x", "e:\\Backup\\x\\") and not c.same_folder("E:/backup/x", "E:/backup/x_wsl")
-
-
-def test_an_unnamed_twin_folder_fails_naming_its_setting_and_an_unreadable_wsl_home_fails_once():
-    out = c.twin_folders(_value({k: v for k, v in WSL_FORMS.items() if k != "DT_PUB_BACKUP_DIR"}), WINDOWS_FORMS.get)
-    assert [(e, p) for e, _, _, _, p in out if p] == [
-        ("publication backup", "its folder is not named: ${DT_PUB_BACKUP_DIR} has no value for the WSL account")]
-
-    def no_home(name):
-        raise host_tasks.Unresolved("${PGDT_WSL_HOME} has no value here")
-    assert [p for *_, p in c.twin_folders(no_home, WINDOWS_FORMS.get)] == ["their folders are not named: ${PGDT_WSL_HOME} has no value here"]
-
-
-def test_a_twin_is_judged_by_its_files_alone_and_a_missing_folder_is_a_failure_that_names_it(tmp_path):
-    now = T(2026, 9, 9, 9, 0)
-    home = _twins(tmp_path, now - dt.timedelta(hours=7))
-    value = host_tasks.wsl_resolver({"PGDT_WSL_HOME": str(home)}, nt=True)
-    problems, lines = c.assess_twins(now, value, lambda n: None)
-    assert problems == [] and len([x for x in lines if x.startswith("===")]) == 4
-    problems, _ = c.assess_twins(now + dt.timedelta(hours=20), value, lambda n: None)
-    assert len(problems) == 4 and all("(WSL): the newest archive" in m and "27 h old" in m for m in problems)
-    for f in (tmp_path / "pub_wsl").iterdir():
-        f.unlink()
-    (tmp_path / "pub_wsl").rmdir()
-    problems, _ = c.assess_twins(now, value, lambda n: None)
-    assert len(problems) == 1 and problems[0].startswith(
-        f"publication backup (WSL): its folder {tmp_path / 'pub_wsl'} (DT_PUB_BACKUP_DIR of the WSL account) does not exist or cannot be read: ")
-
-
-def test_main_fails_on_a_stale_twin_and_on_a_wsl_home_that_is_not_named(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 7, twins_age_h=30)
-    assert c.main(is_windows=True) == 1
-    assert "FAIL  Keycloak backup (WSL): the newest archive, lan-20260908T164500Z.7z, is 30 h old" in capsys.readouterr().out
-    (tmp_path / "later").mkdir()
-    _main_with(monkeypatch, tmp_path / "later", 7, twins_age_h=None)
-    assert c.main(is_windows=True) == 1
-    assert "FAIL  backups (WSL): their folders are not named: ${PGDT_WSL_HOME} has no value here" in capsys.readouterr().out
 
 
 # ---- the warehouse of record's pgBackRest repository (decision 0062)

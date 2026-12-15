@@ -77,7 +77,7 @@ def test_every_task_that_runs_this_repositorys_code_runs_it_from_the_jobs_checko
     d = ht.load(DECLARED)
     on_jobs = set()
     for name, task in d["tasks"].items():
-        used = ht.placeholders({"tasks": {name: task}, "wsl_timers": {}})
+        used = ht.placeholders({"tasks": {name: task}})
         assert "PGDT_MAIN_CHECKOUT" not in used, f"{name} runs code from the main checkout, which moves with every merge"
         if ht.JOBS_SETTING in used:
             on_jobs.add(name)
@@ -89,8 +89,7 @@ def test_every_task_that_runs_this_repositorys_code_runs_it_from_the_jobs_checko
 def test_the_smoke_import_covers_every_script_the_jobs_run():
     scripts = ht.job_scripts(ROOT)
     assert {"orchestration/availability_ping.py", "governance/watchdog.py"} <= set(scripts), scripts
-    # No Windows task runs liveness_ping.py itself (t0 is the WSL timer's); the scripts above import it, so their import loads it. The backups
-    # are WSL timers, which run the WSL clone, not the jobs checkout.
+    # No Windows task runs liveness_ping.py itself; the scripts above import it, so their import loads it. No backup runs on the Windows host.
     assert "orchestration/liveness_ping.py" not in scripts and "db/archive_warehouse.py" not in scripts
     assert all("import liveness_ping" in (ROOT / s).read_text(encoding="utf-8")
                for s in ("orchestration/availability_ping.py", "governance/watchdog.py"))
@@ -102,9 +101,9 @@ def test_the_smoke_import_covers_every_script_the_jobs_run():
 def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pending():
     d = ht.load(DECLARED)
     checks = ht.check_names()
-    assert {"warehouse-backup-svc", "pub-backup-prd", "t0", "members-site"} <= checks and "warehouse-backup" not in checks
-    assert not {"warehouse-backup-wsl", "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks  # out of CHECKS: the free plan's limit
-    pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])} | {k for t in d["wsl_timers"].values() for k in t["healthchecks"]}
+    assert {"warehouse-backup-svc", "pub-backup-prd", "members-site"} <= checks and "warehouse-backup" not in checks
+    assert not {"warehouse-backup-wsl", "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0"} & checks  # retired with the WSL timers (#744)
+    pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]})
     assert pinged <= checks, sorted(pinged - checks)
     assert not pinged & set(d["pending_checks"]), "a check is both pinged and pending"
@@ -137,7 +136,6 @@ def test_the_tasks_the_review_names_are_declared_and_the_ones_to_change_say_so()
     text = DECLARED.read_text(encoding="utf-8")
     for wrapped in ("pw_retention.cmd",):
         assert f"{wrapped} retires" in text, wrapped
-    assert d["wsl_timers"], "the WSL timers have a section of their own"
 
 
 def test_render_prints_a_registration_for_every_declared_task_and_no_path_of_this_host():
@@ -156,7 +154,7 @@ def test_render_prints_a_registration_for_every_declared_task_and_no_path_of_thi
 def test_retention_runs_pgdt_ops_from_the_ops_checkout_in_the_jobs_checkouts_venv():
     d = ht.load(DECLARED)
     task = d["tasks"]["PGDT_Retention"]
-    assert ht.placeholders({"tasks": {"PGDT_Retention": task}, "wsl_timers": {}}) >= {ht.OPS_SETTING, ht.JOBS_SETTING}
+    assert ht.placeholders({"tasks": {"PGDT_Retention": task}}) >= {ht.OPS_SETTING, ht.JOBS_SETTING}
     args = ht.declared_record(task, value)["actions"][0]["arguments"]
     assert args.endswith('pw_retention.cmd "[PGDT_OPS_CHECKOUT]" "[PGDT_JOBS_CHECKOUT]"'), args      # the wrapper's %1 and %2
     out = ht.render(d, ["PGDT_Retention"])
@@ -165,52 +163,6 @@ def test_retention_runs_pgdt_ops_from_the_ops_checkout_in_the_jobs_checkouts_ven
     assert out.index("the ops checkout is missing") < out.index("Register-ScheduledTask -TaskName 'PGDT_Retention'")
     other = ht.render(d, ["PGDT_LivenessPing"])
     assert "the ops checkout is missing" not in other and "PGDT_OPS_CHECKOUT" not in other
-
-
-def _environment_faults(declared_units, source):
-    """For each Environment=NAME= of the units: a fault unless NAME is a host setting or the state folder, and a quoted literal in a script the
-    unit's Exec lines run, in db/archive_warehouse.py when such a script takes its helpers from it (db/archive_keycloak.py reads the key's
-    setting through it), in orchestration/liveness_ping.py when such a script imports it (the script then pings through it, as
-    db/archive_warehouse.py --healthcheck does), or in dt/paths.py. `source(path)` is a repository file's text."""
-    faults = []
-    for unit, (_, text) in declared_units.items():
-        scripts = ht.unit_scripts(text)
-        if unit.endswith(".service") and not scripts:
-            faults.append(f"{unit}: runs no script of this repository")
-        texts = [source(s) for s in scripts + ["dt/paths.py"]]
-        if any("from archive_warehouse import" in x for x in texts) and "db/archive_warehouse.py" not in scripts:
-            texts.append(source("db/archive_warehouse.py"))
-        if any("import liveness_ping" in x for x in texts) and "orchestration/liveness_ping.py" not in scripts:
-            texts.append(source("orchestration/liveness_ping.py"))
-        for name in ht.unit_environment(text):
-            if name not in ht.host_setting_names() | ht.ACCOUNT_VARIABLES:
-                faults.append(f"{unit}: {name} is neither a host setting (conf/deploy/host.env.template) nor the state folder")
-            if not any(re.search(r"[\"']" + re.escape(name) + r"[\"']", t) for t in texts):
-                faults.append(f"{unit}: Environment={name} is read by none of {scripts} or dt/paths.py")
-    return faults
-
-
-def _repo_source(path):
-    return (ROOT / path).read_text(encoding="utf-8")
-
-
-def test_every_environment_name_a_declared_unit_sets_is_one_the_code_it_runs_reads():
-    """A unit's Environment=NAME= sets something only if the program reads that name: db/pub/archive_pub.py (DT_PUB_BACKUP_DIR,
-    PGDT_BACKUP_ENV_FILE), db/archive_warehouse.py (DT_BACKUP_DIR, PGDT_BACKUP_ENV_FILE), db/archive_keycloak.py (DT_KEYCLOAK_BACKUP_DIR),
-    orchestration/liveness_ping.py (PGDT_STATE_DIR) or dt/paths.py. A rename such as Zetrach-Solution/power-grid-dt-history#1841's, which left the
-    publication backup's WSL unit setting PGDT_PUB_BACKUP_DIR that nothing read any more, fails here and not on the night."""
-    d = ht.load(DECLARED)
-    declared_units = ht.units(d)
-    assert set(declared_units) == {"pgdt-pub-backup-wsl.service", "pgdt-pub-backup-wsl.timer",
-                                   "pgdt-keycloak-backup-wsl.service", "pgdt-keycloak-backup-wsl.timer",
-                                   "pgdt-warehouse-backup-wsl.service", "pgdt-warehouse-backup-wsl.timer",
-                                   "pgdt-offsite-backup-wsl.service", "pgdt-offsite-backup-wsl.timer",
-                                   "pgdt-liveness-ping-wsl.service", "pgdt-liveness-ping-wsl.timer"}
-    assert _environment_faults(declared_units, _repo_source) == []
-    named = {n for _, text in declared_units.values() for n in ht.unit_environment(text)}
-    assert named == {"DT_PUB_BACKUP_DIR", "DT_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR", "PGDT_BACKUP_ENV_FILE", "PGDT_STATE_DIR"}
-    scripts = {s for _, text in declared_units.values() for s in ht.unit_scripts(text)}
-    assert scripts == {"db/pub/archive_pub.py", "db/archive_warehouse.py", "db/archive_keycloak.py", "orchestration/liveness_ping.py"}
 
 
 def test_the_airflow_database_backup_runs_on_esi_alone():
@@ -222,98 +174,14 @@ def test_the_airflow_database_backup_runs_on_esi_alone():
     exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
     assert "--container pgdt_airflow_db --database airflow --user airflow --min-bytes 4096" in exec_line
     assert "--log %h/pgdt/logs/archive_airflow.log" in exec_line and entry["healthchecks"] == ["airflow-db-backup-svc"]
-    assert "Airflow database backup" not in d["wsl_timers"] and "PGDT_AirflowDbBackup" not in d["tasks"]
+    assert "PGDT_AirflowDbBackup" not in d["tasks"]
     assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in timer and "TimeoutStartSec=30min" in service
-
-
-def test_the_keycloak_backup_backs_up_the_stack_the_freshness_check_judges_at_a_free_time():
-    """The members' site Keycloak backup is the WSL timer pgdt-keycloak-backup-wsl (lane G, step 4; its Windows task retired on 2026-12-01):
-    the stack the freshness check judges, its own log (its check keycloak-backup-wsl is outside CHECKS, #809, and still pinged until #468 or #744), a folder that is the WSL account's DT_KEYCLOAK_BACKUP_DIR (never
-    a Windows placeholder), and a window of its own: a run signs in to the one Keycloak container's admin API and removes the cached session
-    when it ends, and its time limit ends it before the warehouse backup's 02:00."""
-    sys.path.insert(0, str(ROOT / "db"))
-    import archive_keycloak as kb
-    import check_backup_fresh as fresh
-    d = ht.load(DECLARED)
-    timer_entry = d["wsl_timers"]["Keycloak backup"]
-    service = timer_entry["units"]["pgdt-keycloak-backup-wsl.service"]
-    timer = timer_entry["units"]["pgdt-keycloak-backup-wsl.timer"]
-    exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
-    assert f"db/archive_keycloak.py {fresh.KEYCLOAK_STACK} --log " in exec_line and fresh.KEYCLOAK_STACK in kb.stacks()
-    assert ht.unit_scripts(service) == ["db/archive_keycloak.py"] and "PGDT_KeycloakBackup" not in d["tasks"]
-    assert timer_entry["healthchecks"] == [] and "keycloak-backup-wsl" not in ht.check_names()
-    assert re.findall(r"--healthcheck (\S+)", exec_line) == ["keycloak-backup-wsl"]
-    assert "--log ${DT_KEYCLOAK_BACKUP_DIR}/archive_keycloak.log" in exec_line
-    assert "Environment=DT_KEYCLOAK_BACKUP_DIR=${DT_KEYCLOAK_BACKUP_DIR}" in service
-    assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
-    assert "ExecStartPre" not in service and "ExecStopPost" not in service, "the script pings itself; a ping in the unit would be a second sender"
-    assert "OnCalendar=*-*-* 01:45:00 Asia/Tokyo" in timer
-    assert "TimeoutStartSec=15min" in service, "01:45 and 15 minutes end the run before the warehouse backup's 02:00"
-    assert "OnCalendar=*-*-* 02:00:00 Asia/Tokyo" in d["wsl_timers"]["warehouse backup"]["units"]["pgdt-warehouse-backup-wsl.timer"]
-    others = [ln for u, (_, text) in ht.units(d).items() if u != "pgdt-keycloak-backup-wsl.timer" for ln in text.splitlines()
-              if ln.startswith("OnCalendar=")]
-    assert "OnCalendar=*-*-* 01:45:00 Asia/Tokyo" not in others
-
-
-def test_the_warehouse_backup_is_its_wsl_timer_and_the_seal_copies_its_archive_the_same_night():
-    """The warehouse backup is the WSL timer pgdt-warehouse-backup-wsl (lane G, step 5; since to-do E13's cut-over it backs up the frozen
-    Windows copy): the deployment's container and the .env's database (no --container, --database or --user), its own log, a folder that
-    is the WSL account's DT_BACKUP_DIR (never a Windows placeholder), and a window of its own. At 02:00 a run of about 7 minutes ends more than PGDT_SealBackups's 10
-    minutes before 02:30, so the seal copies that night's archive; the 30-minute limit ends it before the publication backup's 02:50."""
-    d = ht.load(DECLARED)
-    twin = d["wsl_timers"]["warehouse backup"]
-    service = twin["units"]["pgdt-warehouse-backup-wsl.service"]
-    timer = twin["units"]["pgdt-warehouse-backup-wsl.timer"]
-    exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
-    assert ht.unit_scripts(service) == ["db/archive_warehouse.py"]
-    assert exec_line.endswith("db/archive_warehouse.py --log ${DT_BACKUP_DIR}/archive_warehouse.log --healthcheck warehouse-backup-wsl")
-    # its check is retired: the frozen Windows warehouse is read-only since T0 and archived. The unit is left as it is, so its
-    # --healthcheck names a check that the table no longer holds, and the declaration lists none
-    assert twin["healthchecks"] == []
-    assert "warehouse-backup-wsl" not in ht.check_names()
-    assert "Environment=DT_BACKUP_DIR=${DT_BACKUP_DIR}" in service
-    assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
-    assert "ExecStartPre" not in service and "ExecStopPost" not in service, "the script pings itself; a ping in the unit would be a second sender"
-    assert "OnCalendar=*-*-* 02:00:00 Asia/Tokyo" in timer and d["tasks"]["PGDT_SealBackups"]["triggers"] == ["daily 02:30"]
-    assert "TimeoutStartSec=30min" in service, "02:00 and 30 minutes end the run before the publication backup's 02:50"
-    assert "OnCalendar=*-*-* 02:50:00 Asia/Tokyo" in d["wsl_timers"]["publication backup"]["units"]["pgdt-pub-backup-wsl.timer"]
-    others = [ln for u, (_, text) in ht.units(d).items() if u != "pgdt-warehouse-backup-wsl.timer" for ln in text.splitlines()
-              if ln.startswith("OnCalendar=")]
-    assert "OnCalendar=*-*-* 02:00:00 Asia/Tokyo" not in others
 
 
 def _committed(path):
     """The bytes of `path` as committed at HEAD, whatever the checkout converted; the working tree when this is no git checkout."""
     r = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{path}"], capture_output=True)
     return r.stdout if r.returncode == 0 else (ROOT / path).read_bytes()
-
-
-def test_the_off_site_copy_runs_after_every_backup_and_the_seal():
-    """The off-site copy is the WSL timer pgdt-offsite-backup-wsl (gap S4, the ruling of 2026-12-01; since to-do E13's cut-over for the kinds
-    pub and keycloak, the ESI timer pgdt-offsite-backup of svc_host_timers copying warehouse and airflow): db/archive_warehouse.py offsite
-    (db/archive_offsite.py) from the clone, at 04:00, after the seal (02:30) and after the last backup's start (the publication
-    backup's, 02:50). Its check offsite-backup-wsl is outside CHECKS (#809) and the unit still pings
-    it until #468 or #744. It reads its folders and settings through dt/paths.py, so the unit sets the state folder alone and never a backup folder
-    (check_backup_fresh.TWINS lists the writers of those); and it renders in the system form, as the service account's."""
-    import check_backup_fresh as fresh
-    d = ht.load(DECLARED)
-    entry = d["wsl_timers"]["off-site copy"]
-    service = entry["units"]["pgdt-offsite-backup-wsl.service"]
-    timer = entry["units"]["pgdt-offsite-backup-wsl.timer"]
-    exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
-    assert ht.unit_scripts(service) == ["db/archive_warehouse.py"] and exec_line.split("db/archive_warehouse.py ", 1)[1].startswith("offsite ")
-    assert entry["enabled"] is True and d[ht.SVC_HOST_SECTION]["off-site copy"]["enabled"] is True          # split by kind, one writer each
-    assert entry["healthchecks"] == [] and re.findall(r"--healthcheck (\S+)", exec_line) == ["offsite-backup-wsl"]
-    assert "offsite-backup-wsl" not in ht.check_names()
-    assert "ExecStartPre" not in service and "ExecStopPost" not in service, "the script pings itself; a ping in the unit would be a second sender"
-    assert ht.unit_environment(service) == ["PGDT_STATE_DIR"]
-    assert not {s for _, s, _ in fresh.TWINS} & set(ht.unit_environment(service))
-    assert not set(ht.PLACEHOLDER.findall(service)) & ht.WINDOWS_VARIABLES
-    assert "OnCalendar=*-*-* 04:00:00 Asia/Tokyo" in timer and "Persistent=true" in timer
-    assert d["tasks"]["PGDT_SealBackups"]["triggers"] == ["daily 02:30"]
-    assert "TimeoutStartSec=3h" in service
-    system = ht.system_text("pgdt-offsite-backup-wsl.service", service)
-    assert "User=pgdt" in system and "WorkingDirectory=/var/lib/pgdt/repo" in system and "%h" not in system
 
 
 PRD_PINGED = {"Keycloak backup": "keycloak-backup-prd", "publication backup": "pub-backup-prd", "off-site copy": "offsite-backup-prd"}
@@ -536,39 +404,6 @@ def test_only_archive_files_of_the_sealed_folder_itself_can_be_deleted():
     assert script.index("if ($refusal) { throw $refusal }\n$lines") > script.index("# 4. seal")
 
 
-def test_a_renamed_setting_on_either_side_is_a_fault():
-    d = ht.load(DECLARED)
-    unit = "pgdt-pub-backup-wsl.service"
-    timer, text = ht.units(d)[unit]
-    old = {unit: (timer, text.replace("Environment=DT_PUB_BACKUP_DIR=", "Environment=PGDT_PUB_BACKUP_DIR="))}
-    assert any("PGDT_PUB_BACKUP_DIR is neither a host setting" in f for f in _environment_faults(old, _repo_source))
-    assert any("Environment=PGDT_PUB_BACKUP_DIR is read by none of" in f for f in _environment_faults(old, _repo_source))
-
-    def renamed_in_code(path):
-        source = _repo_source(path)
-        # liveness_ping.py, which the unit runs too, names the setting for its disk check (DISK_SETTINGS), so both are renamed
-        return source.replace('"DT_PUB_BACKUP_DIR"', '"DT_PUB_ARCHIVE_DIR"') if path in ("db/pub/archive_pub.py", "orchestration/liveness_ping.py") else source
-    assert _environment_faults({unit: (timer, text)}, renamed_in_code) == [
-        f"{unit}: Environment=DT_PUB_BACKUP_DIR is read by none of ['orchestration/liveness_ping.py', 'db/pub/archive_pub.py'] or dt/paths.py"]
-
-
-def test_the_declared_units_hold_no_url_and_name_only_settings_of_the_wsl_account():
-    d = ht.load(DECLARED)
-    for unit, (_, text) in ht.units(d).items():
-        assert "://" not in text and "hc-ping" not in text, unit
-        assert set(ht.PLACEHOLDER.findall(text)) <= ht.host_setting_names(), unit
-        assert not set(ht.PLACEHOLDER.findall(text)) & (ht.WINDOWS_VARIABLES | ht.ACCOUNT_VARIABLES), unit
-    # To-do E13's cut-over: the warehouse, Airflow database and off-site backups of record run on ESI (svc_host_timers). Of their WSL twins
-    # the Airflow database backup is retired (#744): the warehouse backup keeps backing up the frozen Windows copy, and the off-site copy
-    # keeps the kinds pub and keycloak (PGDT_OFFSITE_KINDS on each host), so each kind has one writer on the remote.
-    assert {name: t["enabled"] for name, t in d["wsl_timers"].items()} == {
-        "publication backup": True, "Keycloak backup": True, "warehouse backup": True,
-        "off-site copy": True, "liveness ping": True}
-    for name in ("warehouse backup", "Airflow database backup", "off-site copy"):
-        assert d[ht.SVC_HOST_SECTION][name]["enabled"] is True, name
-    assert ht.WSL_HOME_SETTING in ht.host_setting_names()
-
-
 # ---- sample XML, in the shape the host prints
 
 TASK = """\
@@ -742,15 +577,13 @@ def test_the_live_tasks_as_declared_compare_the_same_and_other_tasks_are_left_al
                      "same           PGDT_SealBackups", "same           PGDT_StartLabStack"]
 
 
-def test_the_declared_windows_task_runs_the_availability_probe_only_and_t0_is_the_wsl_timers():
-    """t0 has one sender, the WSL timer pgdt-liveness-ping-wsl: a live PGDT_LivenessPing that still pings t0 is a difference."""
+def test_the_declared_windows_task_runs_the_availability_probe_only():
+    """PGDT_LivenessPing runs availability_ping.py alone: a live one that still pings the retired host check t0 is a difference."""
     lines, _ = ht.compare(ht.load(DECLARED), ht.live_tasks(_tasks_doc(AVAILABILITY)), lambda n: VALUES.get(n, f"[{n}]"))
     assert "same           PGDT_LivenessPing" in lines, [line for line in lines if "PGDT_LivenessPing" in line]
     lines, _ = ht.compare(ht.load(DECLARED), ht.live_tasks(_tasks_doc(PING)), lambda n: VALUES.get(n, f"[{n}]"))
     assert any(line.startswith("differs        PGDT_LivenessPing: actions") for line in lines), lines
     d = ht.load(DECLARED)
-    senders = [n for n, t in {**d["tasks"], **d["wsl_timers"]}.items() if "t0" in t.get("healthchecks", [])]
-    assert senders == ["liveness ping"], senders
     assert "liveness_ping.py" not in " ".join(a.get("arguments", "") for t in d["tasks"].values() for a in t["actions"])
 
 
@@ -885,7 +718,7 @@ def test_render_escapes_quotes_and_dollars_and_resolves_nothing_itself(declared,
     rc, out = _run(monkeypatch, capsys, ["render", "PGDT_StartLabStack", "--declared", str(declared)])
     assert "$hs['PGDT_DB_STACK_DIR'] = Get-HostSetting 'PGDT_DB_STACK_DIR'" in out and "$t.Delay = 'PT1M'" in out
     rc, out = _run(monkeypatch, capsys, ["render", "PGDT_Absent", "--declared", str(declared)])
-    assert rc == 2 and "is not a task, a WSL unit or a user-space host unit of" in out
+    assert rc == 2 and "is not a task or a user-space host unit of" in out
     rc, out = _run(monkeypatch, capsys, ["render", "--declared", str(declared)])
     assert rc == 2
 
@@ -928,166 +761,20 @@ def test_a_task_outside_the_scope_is_refused(tmp_path):
         ht.load(p)
 
 
-# ---- the WSL units: a sample timer, installed into a temporary home
-
-SAMPLE_UNITS = """\
-wsl_timers:
-  sample twin:
-    schedule: every 5 minutes
-    command: orchestration/liveness_ping.py t0
-    healthchecks: [t0]
-    enabled: true
-    units:
-      pgdt-sample.service: |
-        [Unit]
-        Description=sample ping, state under ${PGDT_DAG_STATE_DIR}
-
-        [Service]
-        Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
-        Environment=PGDT_STATE_DIR=${PGDT_DAG_STATE_DIR}
-        ExecStart=%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py t0
-        ExecStopPost=/bin/sh -c 'echo "$SERVICE_RESULT"'
-      pgdt-sample.timer: |
-        [Timer]
-        OnUnitActiveSec=5min
-
-        [Install]
-        WantedBy=timers.target
-"""
-STATE = "[wsl-state]"
-
-
-@pytest.fixture
-def with_units(tmp_path):
-    p = tmp_path / "host_tasks.yaml"
-    p.write_text(SAMPLE_DECLARED + SAMPLE_UNITS, encoding="utf-8")
-    return p
-
-
-def _install(home, declared_path, skip=(), link_timer=True):
-    """The sample's units as render resolves them, written under `home`; the timer linked in timers.target.wants (a plain file here)."""
-    folder = home.joinpath(*ht.UNIT_DIR)
-    (folder / ht.UNIT_WANTS).mkdir(parents=True, exist_ok=True)
-    for unit, (_, text) in ht.units(ht.load(declared_path)).items():
-        if unit not in skip:
-            (folder / unit).write_bytes(text.replace("${PGDT_DAG_STATE_DIR}", STATE).encode("ascii"))
-    if link_timer:
-        (folder / ht.UNIT_WANTS / "pgdt-sample.timer").write_text("", encoding="ascii")
-    return folder
-
-
-def _unit_sets(home):
-    return _sets() + ["--set", f"{ht.WSL_HOME_SETTING}={home}", "--set", f"PGDT_DAG_STATE_DIR={STATE}"]
-
-
-def test_installed_units_as_declared_compare_the_same(with_units, tmp_path, monkeypatch, capsys):
-    home = tmp_path / "home"
-    folder = _install(home, with_units)
-    (folder / "pgdt-sample.service.before_ping").write_text("an old copy", encoding="ascii")      # a saved copy is not a unit
-    (folder / "other.service").write_text("not ours", encoding="ascii")
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_units)] + _unit_sets(home), _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-8"))
-    assert rc == 0, out
-    assert "same           unit pgdt-sample.service\nsame           unit pgdt-sample.timer\n" in out
-    assert out.endswith("the live tasks and WSL units are the declared ones\n")
-
-
-@pytest.mark.parametrize("plant, expected", [
-    (lambda f: (f / "pgdt-sample.service").write_bytes((f / "pgdt-sample.service").read_bytes().replace(b"Type=oneshot", b"Type=simple")),
-     "differs        unit pgdt-sample.service: text: line 5 declared 'Type=oneshot', live 'Type=simple'"),
-    (lambda f: (f / "pgdt-sample.service").write_bytes((f / "pgdt-sample.service").read_bytes().replace(b"\n", b"\r\n")),
-     "differs        unit pgdt-sample.service: text: the line ends differ"),
-    (lambda f: (f / "pgdt-sample.service").unlink(), "declared only  unit pgdt-sample.service (not installed)"),
-    (lambda f: (f / ht.UNIT_WANTS / "pgdt-sample.timer").unlink(), "differs        unit pgdt-sample.timer: enabled declared true, live false"),
-    (lambda f: (f / "pgdt-extra.timer").write_text("[Timer]\n"), "live only      unit pgdt-extra.timer (not in conf/deploy/host_tasks.yaml)"),
-])
-def test_each_planted_unit_difference_is_reported(with_units, tmp_path, monkeypatch, capsys, plant, expected):
-    home = tmp_path / "home"
-    plant(_install(home, with_units))
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_units)] + _unit_sets(home), _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-8"))
-    assert rc == 1 and expected in out.splitlines(), out
-    assert out.endswith("the live tasks and WSL units differ from the declared ones\n")
-
-
 def _no_settings(monkeypatch, tmp_path):
     """No host setting from this machine: an empty host env file, and none of the names in the environment."""
     empty = tmp_path / "empty_host.env"
     empty.write_text("", encoding="utf-8")
     monkeypatch.setenv("PGDT_HOST_ENV", str(empty))
-    for name in (ht.WSL_HOME_SETTING, "PGDT_DAG_STATE_DIR"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("PGDT_DAG_STATE_DIR", raising=False)
 
 
-def test_units_that_cannot_be_read_or_resolved_stop_the_comparison(with_units, tmp_path, monkeypatch, capsys):
-    _no_settings(monkeypatch, tmp_path)
-    xml = _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-8")
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_units)] + _unit_sets(tmp_path / "nowhere"), xml)
-    assert rc == 2 and "same           PGDT_LivenessPing" in out and "cannot compare the WSL units: the WSL units cannot be read" in out
-    home = tmp_path / "home"
-    _install(home, with_units)
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_units)] + _sets() + ["--set", f"{ht.WSL_HOME_SETTING}={home}"], xml)
-    # on Windows the WSL account's host env file under the home is missing; inside WSL the account's own settings are empty
-    assert rc == 2 and ("WSL account's host env file" in out or "${PGDT_DAG_STATE_DIR} has no value for the WSL account" in out), out
-
-
-def test_on_windows_a_unit_placeholder_comes_from_the_wsl_accounts_host_env_file_only(tmp_path):
-    empty = tmp_path / "windows_host.env"
-    empty.write_text("", encoding="utf-8")
-    environ = {"PGDT_HOST_ENV": str(empty), "PGDT_DAG_STATE_DIR": "[the Windows account's value]"}
-    with pytest.raises(ht.Unresolved, match=re.escape("${PGDT_WSL_HOME} has no value here")):
-        ht.wsl_home(environ=environ, nt=True)
-    assert ht.wsl_home(environ=environ, nt=False) == pathlib.Path.home()
-    home = tmp_path / "home"
-    home.joinpath(*ht.UNIT_HOST_ENV).parent.mkdir(parents=True)
-    home.joinpath(*ht.UNIT_HOST_ENV).write_text("﻿PGDT_DAG_STATE_DIR=[wsl-state]/   # the state folder\n", encoding="utf-8")
-    value = ht.wsl_resolver({ht.WSL_HOME_SETTING: str(home)}, environ=environ, nt=True)
-    assert value("PGDT_DAG_STATE_DIR") == "[wsl-state]"
-    with pytest.raises(ht.Unresolved, match="has no value for the WSL account"):
-        value("DT_PUB_BACKUP_DIR")
-
-
-def test_render_prints_a_units_text_and_the_installer_of_them_all(with_units, tmp_path, monkeypatch, capsys):
-    _no_settings(monkeypatch, tmp_path)
-    sets = ["--set", f"PGDT_DAG_STATE_DIR={STATE}"]
-    rc, out = _run(monkeypatch, capsys, ["render", "pgdt-sample.service", "--declared", str(with_units)] + sets)
-    want = ht.units(ht.load(with_units))["pgdt-sample.service"][1].replace("${PGDT_DAG_STATE_DIR}", STATE)
-    assert rc == 0 and out == want and "$SERVICE_RESULT" in out
-    rc, out = _run(monkeypatch, capsys, ["render", "--units", "--declared", str(with_units)] + sets)
-    assert rc == 0 and out.startswith("# Printed by governance/host_tasks.py render --units")
-    bodies = re.findall(r"<<'PGDT_UNIT_END'\n(.*?)\nPGDT_UNIT_END\n", out, re.S)
-    assert [b + "\n" for b in bodies] == [want, ht.units(ht.load(with_units))["pgdt-sample.timer"][1]]
-    assert out.index('cp -p "$dir/pgdt-sample.service" "$dir/pgdt-sample.service.before_$stamp"') < out.index('cat > "$dir/pgdt-sample.service"')
-    assert out.rstrip().splitlines()[-2] == "systemctl --user daemon-reload"
-    assert not re.search(r"systemctl --user (enable|disable|start|stop|restart)", out)
-    rc, out = _run(monkeypatch, capsys, ["render", "pgdt-sample.service", "--declared", str(with_units)])
-    assert rc == 2 and out == "", out                         # the reason goes to stderr: no WSL home on Windows, no value inside WSL
-    rc, out = _run(monkeypatch, capsys, ["render", "--units", "--all", "--declared", str(with_units)])
-    assert rc == 2
-
-
-@pytest.mark.parametrize("change, message", [
-    (lambda t: t.update(colour="red"), "unknown fields"),
-    (lambda t: t.pop("enabled"), "`enabled` must be true or false"),
-    (lambda t: t["units"].pop("pgdt-sample.timer"), "a .timer among them"),
-    (lambda t: t["units"].update({"sample.service": "[Unit]\n"}), "is not named pgdt-"),
-    (lambda t: t["units"].update({"pgdt-sample.service": "[Unit]\r\nDescription=x\r\n"}), "LF line ends"),
-    (lambda t: t["units"].update({"pgdt-sample.service": "WorkingDirectory=${USERPROFILE}\n"}), "which are not host settings"),
-])
-def test_a_malformed_wsl_timer_is_refused(tmp_path, change, message):
-    doc = yaml.safe_load(SAMPLE_DECLARED + SAMPLE_UNITS)
-    change(doc["wsl_timers"]["sample twin"])
-    p = tmp_path / "bad.yaml"
-    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match=re.escape(message)):
-        ht.load(p)
-
-
-def test_render_prints_a_user_host_unit_as_declared_and_compare_and_the_wsl_forms_leave_it_out(monkeypatch, capsys):
+def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
     """The user-space host's units (RUNBOOK, "A user-space host (no sudo)"): orchestration/host/install_user_env.sh reads each through
-    `render <unit>`, with no host setting at hand; none of them is a WSL unit, so neither render --units, --system-units nor compare names it."""
+    `render <unit>`, with no host setting at hand."""
     d = ht.load(DECLARED)
     host_units = ht.user_host_units(d)
-    assert host_units and not set(host_units) & set(ht.units(d))
+    assert host_units and "wsl_timers" not in d
     for unit, (_, text) in host_units.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
@@ -1098,6 +785,9 @@ def test_render_prints_a_user_host_unit_as_declared_and_compare_and_the_wsl_form
     (lambda t: t["units"].update({"pgdt-sample-host.service": "[Service]\nWorkingDirectory=${PGDT_DAG_STATE_DIR}\n"}), "names a placeholder"),
     (lambda t: t.pop("schedule"), "needs a schedule, a command and a list of healthchecks"),
     (lambda t: t["units"].pop("pgdt-sample-host.timer"), "a .timer among them"),
+    (lambda t: t.update(colour="red"), "unknown fields"),
+    (lambda t: t["units"].update({"sample.service": "[Unit]\n"}), "is not named pgdt-"),
+    (lambda t: t["units"].update({"pgdt-sample-host.service": "[Unit]\r\nDescription=x\r\n"}), "LF line ends"),
 ])
 def test_a_malformed_user_host_timer_is_refused(tmp_path, change, message):
     doc = yaml.safe_load(SAMPLE_DECLARED)
@@ -1143,7 +833,7 @@ def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume
 def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enables_the_housekeeping_timers_and_the_backups(monkeypatch, capsys):
     """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are. Its role has the
     housekeeping timers of user_host_timers, then svc_host_timers, the three backups enabled and the restore drill written disabled, then
-    svc_host_services. Airflow and MLflow run there alone: the WSL host declares no unit of theirs (decision 0070)."""
+    svc_host_services. Airflow and MLflow run there alone (decision 0070)."""
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
     assert list(svc)[:4] == list(ht.user_host_units(d, "user"))[:4]
@@ -1151,7 +841,6 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
     for unit, (_, text) in svc.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
-    assert not set(svc) & set(ht.units(d))                                      # no WSL unit of Airflow or MLflow
     assert ht.enabled_host_timers(d, "user") == ["pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer"]
     assert ht.enabled_host_timers(d, "svc") == ht.enabled_host_timers(d, "user") + ["pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer",
                                                                                    "pgdt-offsite-backup.timer"]
@@ -1185,10 +874,9 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_
         "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True, "availability ping": False,
         "restore drill": False, "off-site restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False,
         "publication restic backup": False, "restic check": False}
-    for name, twin in (("Keycloak backup", "Keycloak backup"), ("publication backup", "publication backup"), ("off-site copy", "off-site copy")):
+    for name, at in (("Keycloak backup", "01:45"), ("publication backup", "02:50"), ("off-site copy", "04:00")):
         when = [ln for u, x in d[ht.PRD_HOST_SECTION][name]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
-        twin_when = [ln for u, x in d["wsl_timers"][twin]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
-        assert when == twin_when, name                                                          # each at its WSL twin's time
+        assert when == [f"OnCalendar=*-*-* {at}:00 Asia/Tokyo"], name                         # the retired WSL timers' times (#744)
 
 
 def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_containers():
@@ -1459,17 +1147,6 @@ def test_a_byte_order_mark_is_a_difference_and_an_unreadable_installed_file_stop
     assert rc == 2 and "${ProgramFiles} has no value here" in out, out
 
 
-def test_installed_files_with_the_units_name_all_three_in_the_last_line(with_files, tmp_path, monkeypatch, capsys):
-    p = tmp_path / "both.yaml"
-    p.write_text(with_files.read_text(encoding="utf-8") + SAMPLE_UNITS, encoding="utf-8")
-    pf, home = tmp_path / "pf", tmp_path / "home"
-    _install_files(p, pf)
-    _install(home, p)
-    sets = _file_sets(pf) + ["--set", f"{ht.WSL_HOME_SETTING}={home}", "--set", f"PGDT_DAG_STATE_DIR={STATE}"]
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(p)] + sets, _live_at(pf))
-    assert rc == 0 and out.endswith("the live tasks, installed files and WSL units are the declared ones\n"), out
-
-
 @pytest.mark.parametrize("change, message", [
     (lambda fs: fs[0].update(colour="red"), "each with `installed` and `repository` and nothing else"),
     (lambda fs: fs[0].pop("repository"), "each with `installed` and `repository` and nothing else"),
@@ -1500,128 +1177,6 @@ def test_a_host_timers_calendar_lines_are_read_from_its_timer_units_only():
 def test_every_declared_svc_timer_has_a_calendar_line():
     d = ht.load(DECLARED)
     assert d[ht.SVC_HOST_SECTION] and all(ht.timer_calendars(entry) for entry in d[ht.SVC_HOST_SECTION].values())
-
-
-# ---- the system form (render --system-units): the same units as system units of the service account pgdt
-
-# The system form of the sample, byte for byte: %h/pgdt is the service account's home, each .service runs as pgdt after Docker's engine
-# with files only its group reads, and the timer is the user form's text.
-SYSTEM_SAMPLE = {
-    "pgdt-sample.service": """\
-[Unit]
-Description=sample ping, state under [wsl-state]
-After=docker.service
-
-[Service]
-Type=oneshot
-WorkingDirectory=/var/lib/pgdt/repo
-Environment=PGDT_STATE_DIR=[wsl-state]
-ExecStart=/var/lib/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py t0
-ExecStopPost=/bin/sh -c 'echo "$SERVICE_RESULT"'
-User=pgdt
-Group=pgdt
-UMask=0027
-""",
-    "pgdt-sample.timer": """\
-[Timer]
-OnUnitActiveSec=5min
-
-[Install]
-WantedBy=timers.target
-""",
-}
-
-
-def test_render_system_units_prints_the_system_form_byte_for_byte_and_installs_nothing_itself(with_units, tmp_path, monkeypatch, capsys):
-    _no_settings(monkeypatch, tmp_path)
-    rc, out = _run(monkeypatch, capsys, ["render", "--system-units", "--declared", str(with_units), "--set", f"PGDT_DAG_STATE_DIR={STATE}"])
-    assert rc == 0 and out.startswith("# Printed by governance/host_tasks.py render --system-units"), out
-    blocks = re.findall(r"# ---- (\S+) \(([^)]*)\)\n(.*?)\ncat > \"\$dir/(\S+)\" <<'PGDT_UNIT_END'\n(.*?)\nPGDT_UNIT_END\n", out, re.S)
-    assert [(u, entry, target) for u, entry, _, target, _ in blocks] == [
-        ("pgdt-sample.service", "sample twin", "pgdt-sample.service"), ("pgdt-sample.timer", "sample twin", "pgdt-sample.timer")]
-    assert {u: body + "\n" for u, _, _, _, body in blocks} == SYSTEM_SAMPLE
-    for u, _, save, _, _ in blocks:                                          # each installed unit is saved before it is written
-        assert save == f'if [ -e "$dir/{u}" ]; then cp -p "$dir/{u}" "$dir/{u}.before_$stamp"; fi'
-    code = [ln for ln in out.splitlines() if not ln.startswith("#")]
-    assert "dir=/etc/systemd/system" in code and 'stamp="$(date +%Y%m%d_%H%M%S)"' in code
-    assert code.index('[ "$(id -u)" = 0 ] || { echo "run it with sudo: it writes /etc/systemd/system" >&2; exit 1; }') < code.index("dir=/etc/systemd/system")
-    assert [ln for ln in code if ln.startswith("systemctl ")] == ["systemctl daemon-reload", "systemctl list-timers 'pgdt-*' --all --no-pager"]
-    assert "for u in pgdt-sample.service pgdt-sample.timer; do" in code     # the printed rollback names every unit
-    assert '  if [ -e "$dir/$u.before_$stamp" ]; then echo "  mv $dir/$u.before_$stamp $dir/$u"; else echo "  systemctl disable --now $u; rm $dir/$u"; fi' in code
-
-
-def test_the_system_form_takes_its_placeholders_from_the_service_accounts_host_env_file_only(with_units, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("PGDT_DAG_STATE_DIR", "[the running account's value]")
-    home = tmp_path / "pgdt"
-    home.joinpath(*ht.UNIT_HOST_ENV).parent.mkdir(parents=True)
-    home.joinpath(*ht.UNIT_HOST_ENV).write_text("PGDT_DAG_STATE_DIR=[wsl-state]/   # the state folder\n", encoding="utf-8")
-    value = ht.service_resolver(home=str(home))
-    assert value("PGDT_DAG_STATE_DIR") == "[wsl-state]"
-    with pytest.raises(ht.Unresolved, match="has no value for the service account pgdt"):
-        value("DT_BACKUP_DIR")
-    with pytest.raises(ht.Unresolved, match="the service account's host env file .* cannot be read"):
-        ht.service_resolver(home=str(tmp_path / "nowhere"))("PGDT_DAG_STATE_DIR")
-    assert ht.service_resolver({"DT_BACKUP_DIR": "[set]"}, home=str(tmp_path / "nowhere"))("DT_BACKUP_DIR") == "[set]"
-    monkeypatch.setattr(ht, "SERVICE_HOME", str(tmp_path / "nowhere"))
-    rc, out = _run(monkeypatch, capsys, ["render", "--system-units", "--declared", str(with_units)])
-    assert rc == 2 and out == ""                                              # the running account's value is never taken
-
-
-@pytest.mark.parametrize("unit, text, message", [
-    ("pgdt-x.service", "[Service]\nExecStart=%h/other/run\n", "%h names a folder other than the runtime's"),
-    ("pgdt-x.service", "[Service]\nWorkingDirectory=%h/pgdt-mlflow\n", "%h names a folder other than the runtime's"),
-    ("pgdt-x.service", "[Service]\nUser=someone\n", "names an account"),
-])
-def test_the_system_form_refuses_what_it_cannot_place(unit, text, message):
-    with pytest.raises(ValueError, match=re.escape(message)):
-        ht.system_text(unit, text)
-
-
-def test_the_declared_system_form_runs_every_service_as_pgdt_from_its_clone():
-    """The declared file's system form: every unit of wsl_timers, and no Airflow or MLflow (they run on ESI alone, decision 0070); each
-    .service as pgdt, after Docker's engine, from ~pgdt/repo and nothing of a personal home; each timer the user form's text."""
-    d = ht.load(DECLARED)
-    system = ht.units(d)
-    assert system and not {"pgdt-airflow.service", "pgdt-mlflow.service"} & set(system)
-    for unit, (_, text) in system.items():
-        body = ht.system_text(unit, text)
-        assert "%h" not in body and "/home/" not in body, unit
-        if unit.endswith(".timer"):
-            assert body == text, unit
-            continue
-        lines = body.splitlines()
-        for line in ("User=pgdt", "Group=pgdt", "UMask=0027", "After=docker.service"):
-            assert lines.count(line) == 1, (unit, line)
-        assert lines.index("After=docker.service") < lines.index("[Service]") < lines.index("User=pgdt")
-        assert "/var/lib/pgdt/repo" in body, unit
-
-
-def test_a_backup_service_of_the_system_form_requires_the_mount_of_its_folder_and_the_user_form_does_not():
-    """In the system form each backup folder is a mount (install_dev_prereqs_root.sh --service-account), so each .service that sets one
-    gains RequiresMountsFor= it in [Unit]: systemd mounts the folder before each run, in its own mount namespace, after a restart of the
-    distribution too. The user form, and every unit that sets no backup folder, has no such line."""
-    text = "[Unit]\nDescription=x\n\n[Service]\nType=oneshot\nEnvironment=DT_PUB_BACKUP_DIR=${DT_PUB_BACKUP_DIR}\nExecStart=/bin/true\n"
-    assert ht.system_text("pgdt-x.service", text) == ("[Unit]\nDescription=x\nAfter=docker.service\nRequiresMountsFor=${DT_PUB_BACKUP_DIR}\n\n"
-                                                      "[Service]\nType=oneshot\nEnvironment=DT_PUB_BACKUP_DIR=${DT_PUB_BACKUP_DIR}\nExecStart=/bin/true\n"
-                                                      "User=pgdt\nGroup=pgdt\nUMask=0027\n")
-    with pytest.raises(ValueError, match=re.escape("has no [Unit] for its RequiresMountsFor=")):
-        ht.system_text("pgdt-x.service", text.split("\n\n", 1)[1])
-    d = ht.load(DECLARED)
-    mounted = {}
-    for unit, (_, user_text) in ht.units(d).items():
-        assert "RequiresMountsFor" not in user_text, unit                              # the declared (user) form never needs a system mount
-        body = ht.system_text(unit, user_text)
-        lines = body.splitlines()
-        needs = [ln for ln in lines if ln.startswith("RequiresMountsFor=")]
-        sets = [n for n in ht.unit_environment(user_text) if n in ht.SYSTEM_MOUNTS]
-        assert needs == [f"RequiresMountsFor=${{{n}}}" for n in sets], unit
-        if needs:
-            assert lines.index("[Unit]") < lines.index(needs[0]) < lines.index("[Service]"), unit
-            mounted[unit] = sets
-    assert mounted == {"pgdt-pub-backup-wsl.service": ["DT_PUB_BACKUP_DIR"],
-                       "pgdt-keycloak-backup-wsl.service": ["DT_KEYCLOAK_BACKUP_DIR"], "pgdt-warehouse-backup-wsl.service": ["DT_BACKUP_DIR"]}
-    root = (ROOT / "orchestration" / "wsl" / "install_dev_prereqs_root.sh").read_text(encoding="utf-8")
-    assert f'BACKUP_SETTINGS="{" ".join(ht.SYSTEM_MOUNTS)}"' in root                    # the folders the root script mounts, the same three
 
 
 def test_the_samples_hold_no_path_of_this_host():

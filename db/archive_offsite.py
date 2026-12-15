@@ -1,4 +1,4 @@
-"""Off-site copy of the nightly backups: the newest encrypted archive of each WSL backup, copied to the project lead's OneDrive with rclone.
+"""Off-site copy of the nightly backups: the newest encrypted archive of each backup, copied to the project lead's OneDrive with rclone.
 
     python db/archive_warehouse.py offsite                       # copy, verify, prune: exit 0 when each backup's newest archive is on the remote
     python db/archive_warehouse.py offsite --dry-run             # reads the settings, the archives and the remote; uploads, deletes, pings nothing
@@ -54,8 +54,7 @@ shell. Nothing is written locally but the --log file.
 
 The dead-man ping: --healthcheck <name> pings start, then success, or fail with a body naming the kinds and the steps that failed (never a
 path or rclone's text), through archive_warehouse.pinger. --dry-run sends no ping. The scheduled copies of ESI do not pass it: their units
-ping offsite-backup-svc (pgdt-svc) and offsite-backup-prd (pgdt-prd) by the unit's result. The WSL timer pgdt-offsite-backup-wsl (until
-#744) passes offsite-backup-wsl, a check kept while it copies the serving site's backups (liveness_ping.WSL_UNTIL_EXIT).
+ping offsite-backup-svc (pgdt-svc) and offsite-backup-prd (pgdt-prd) by the unit's result.
 
 Exit codes: 0 every kind's newest archive is on the remote and verified (with --dry-run: would be copied, and fits); 1 anything else.
 """
