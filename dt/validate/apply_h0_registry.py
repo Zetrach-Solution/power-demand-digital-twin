@@ -67,6 +67,7 @@ while not (_R / "pyproject.toml").exists():
         raise RuntimeError("repository root (pyproject.toml) not found above " + __file__)
     _R = _R.parent
 
+from dt.db import bind, sql  # noqa: E402
 from dt.db import client as db  # noqa: E402
 
 ROOT = _R
@@ -90,13 +91,8 @@ class Refused(Exception):
     """A precondition failed. Nothing has been written to the database."""
 
 
-def _published(alias=""):
-    a = f"{alias}." if alias else ""
-    return f"{a}is_published AND left({a}run_id, {len(RUN_PREFIX)}) = '{RUN_PREFIX}'"
-
-
-def _lit(s):
-    return "'" + str(s).replace("'", "''") + "'"
+# The params of `is_published AND left(run_id, %s) = %s`: the published rows.
+PUBLISHED = [len(RUN_PREFIX), RUN_PREFIX]
 
 
 def _shown(path):
@@ -113,11 +109,14 @@ def backup_path(date, directory=H0_DIR):
 
 def read_registry():
     """The published rows as stored: run id, area and the four keys as text ('' when absent)."""
-    cols = ", ".join(f"coalesce(metrics->>'{k}', '')" for k in KEYS)
+    cols = sql.SQL(", ").join([sql.SQL("coalesce(metrics->>%s, '')")] * len(KEYS))
     df = db.frame(
-        f"SELECT run_id, utility, {cols} FROM lab_data.estimation_run "
-        f"WHERE {_published()} ORDER BY run_id",
+        sql.SQL(
+            "SELECT run_id, utility, {} FROM lab_data.estimation_run "
+            "WHERE is_published AND left(run_id, %s) = %s ORDER BY run_id"
+        ).format(cols),
         ["run_id", "utility", *KEYS],
+        params=[*KEYS, *PUBLISHED],
     )
     return df.fillna("").to_dict("records")
 
@@ -230,45 +229,59 @@ def write_backup(entries, date, path):
     return True
 
 
-def apply_sql(entries):
-    """One atomic statement: re-count, set the four keys where the old values still hold
-    or metrics was cleared to '{}' by a published re-persist (IWA-125), re-count what
-    changed; then report how many rows hold the new values."""
-    by_run = {}
-    for e in entries:
-        old, new = by_run.setdefault(e["run_id"], ({}, {}))
-        old[e["key"]], new[e["key"]] = e["old"], e["new"]
-
-    def js(d):
-        return _lit(json.dumps(d, sort_keys=True)) + "::jsonb"
-
-    pairs = ",\n        ".join(
-        f"({_lit(rid)}, {js(o)}, {js(n)})" for rid, (o, n) in sorted(by_run.items())
-    )
-    news = ",\n        ".join(f"({_lit(rid)}, {js(n)})" for rid, (_, n) in sorted(by_run.items()))
-    return f"""DO $apply$
+# The --apply statement, for psycopg.sql's format: {n} is EXPECTED_ROWS, {pairs} and {news} the VALUES rows. Every value is a %s
+# bound by dt.db.bind, so a literal percent sign (the RAISE placeholders) is written %%, and '{{}}' is the empty jsonb '{}'.
+APPLY_SQL = """DO $apply$
 DECLARE n_rows int; n_set int;
 BEGIN
-  SELECT count(*) INTO n_rows FROM lab_data.estimation_run WHERE {_published()};
-  IF n_rows <> {EXPECTED_ROWS} THEN
-    RAISE EXCEPTION 'expected {EXPECTED_ROWS} published rows, found %; nothing written', n_rows;
+  SELECT count(*) INTO n_rows FROM lab_data.estimation_run WHERE is_published AND left(run_id, %s) = %s;
+  IF n_rows <> {n} THEN
+    RAISE EXCEPTION 'expected {n} published rows, found %%; nothing written', n_rows;
   END IF;
   UPDATE lab_data.estimation_run AS r
      SET metrics = r.metrics || v.new
     FROM (VALUES
         {pairs}) AS v(run_id, old, new)
-   WHERE r.run_id = v.run_id AND {_published("r")}
+   WHERE r.run_id = v.run_id AND r.is_published AND left(r.run_id, %s) = %s
      AND (r.metrics @> v.old OR r.metrics = '{{}}'::jsonb);
   GET DIAGNOSTICS n_set = ROW_COUNT;
-  IF n_set <> {EXPECTED_ROWS} THEN
-    RAISE EXCEPTION 'would change %% rows, not {EXPECTED_ROWS}: a stored value no longer matches the backup; nothing written', n_set;
+  IF n_set <> {n} THEN
+    RAISE EXCEPTION 'would change %% rows, not {n}: a stored value no longer matches the backup; nothing written', n_set;
   END IF;
 END
 $apply$;
 SELECT count(*) FROM lab_data.estimation_run AS r
   JOIN (VALUES
         {news}) AS v(run_id, new) ON r.run_id = v.run_id
- WHERE r.metrics @> v.new""".replace("%%", "%")
+ WHERE r.metrics @> v.new"""
+
+
+def apply_sql(entries):
+    """One atomic statement and its params: re-count, set the four keys where the old values
+    still hold or metrics was cleared to '{}' by a published re-persist (IWA-125), re-count
+    what changed; then report how many rows hold the new values. dt.db.bind gives the text sent."""
+    by_run = {}
+    for e in entries:
+        old, new = by_run.setdefault(e["run_id"], ({}, {}))
+        old[e["key"]], new[e["key"]] = e["old"], e["new"]
+    runs = sorted(by_run.items())
+
+    def js(d):
+        return json.dumps(d, sort_keys=True)
+
+    sep = sql.SQL(",\n        ")
+    statement = sql.SQL(APPLY_SQL).format(
+        n=sql.Literal(EXPECTED_ROWS),
+        pairs=sep.join([sql.SQL("(%s, %s::jsonb, %s::jsonb)")] * len(runs)),
+        news=sep.join([sql.SQL("(%s, %s::jsonb)")] * len(runs)),
+    )
+    params = [
+        *PUBLISHED,
+        *(v for rid, (o, n) in runs for v in (rid, js(o), js(n))),
+        *PUBLISHED,
+        *(v for rid, (_, n) in runs for v in (rid, js(n))),
+    ]
+    return statement.as_string(), params
 
 
 def main(argv=None, *, environ=None, today=None, h0_file=H0_FILE, backup_dir=H0_DIR):
@@ -320,7 +333,7 @@ def main(argv=None, *, environ=None, today=None, h0_file=H0_FILE, backup_dir=H0_
         )
 
         _dblock.acquire_for_process("apply_h0_registry")
-        held = db.execute(apply_sql(entries)).strip()
+        held = db.execute(bind(*apply_sql(entries))).strip()
         after = {(r["run_id"], k): r[k] for r in read_registry() for k in KEYS}
         wrong = [
             e

@@ -48,8 +48,6 @@ while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 
 TABLE = "lab_data.uncertainty_band"
-ORDER = 'utility COLLATE "C", tier COLLATE "C", daypart COLLATE "C"'
-UTC = "to_char(calibrated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')"
 SCHEMA = [
     ("utility", "text"),
     ("tier", "text"),
@@ -74,10 +72,11 @@ ROWS = [
 # md5 over every column, method included; see MD5_SQL
 MD5 = "74cf280b47691f6a3483d456ea8ee3e9"
 
-ROWS_SQL = f"""SELECT coalesce(json_agg(json_build_array(utility, tier, daypart,
-    q10::text, q50::text, q90::text, {UTC}) ORDER BY {ORDER}), '[]') FROM {TABLE}"""
-MD5_SQL = f"""SELECT md5(string_agg(concat_ws('|', utility, tier, daypart, q10::text,
-    q50::text, q90::text, method, {UTC}), E'\\n' ORDER BY {ORDER})) FROM {TABLE}"""
+# The rows of TABLE in a fixed order (codepoint), `calibrated_at` rendered in UTC so that the session's TimeZone does not matter.
+ROWS_SQL = """SELECT coalesce(json_agg(json_build_array(utility, tier, daypart,
+    q10::text, q50::text, q90::text, to_char(calibrated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')) ORDER BY utility COLLATE "C", tier COLLATE "C", daypart COLLATE "C"), '[]') FROM lab_data.uncertainty_band"""
+MD5_SQL = """SELECT md5(string_agg(concat_ws('|', utility, tier, daypart, q10::text,
+    q50::text, q90::text, method, to_char(calibrated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')), E'\\n' ORDER BY utility COLLATE "C", tier COLLATE "C", daypart COLLATE "C")) FROM lab_data.uncertainty_band"""
 SCHEMA_SQL = """SELECT coalesce(json_agg(json_build_array(column_name, data_type)
     ORDER BY ordinal_position), '[]') FROM information_schema.columns
     WHERE table_schema = 'lab_data' AND table_name = 'uncertainty_band'"""

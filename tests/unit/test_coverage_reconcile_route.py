@@ -17,4 +17,4 @@ def test_it_uses_dt_db_and_no_process_of_its_own():
 
 def test_a_failing_query_is_not_turned_into_zero():
     body = CODE[CODE.index("def q1("):CODE.index("out = {")]
-    assert "float(_db.text(sql) or d)" in body and "except" not in body        # dt.db.text raises on a failed statement; the old route returned the default
+    assert "float(_db.text(sql, params=params) or d)" in body and "except" not in body       # dt.db.text raises on a failed statement; the old route returned the default

@@ -68,7 +68,7 @@ for U in REGIONS:
     if tw is None:
         print(f"  {U}: no ground truth, skipped")
         continue
-    ew = load_estimate(U, tw.columns, "run_id LIKE 'stage2_pvaware%'")
+    ew = load_estimate(U, tw.columns, run_prefix="stage2_pvaware")
     n = 0
     agg_e = np.zeros(len(IDX))
     agg_t = np.zeros(len(IDX))

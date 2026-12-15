@@ -73,6 +73,11 @@ SCHEMA = [
 ROSTER_SUFFIX = re.compile("変電所|開閉所|配電塔")  # cjk-ok: data
 FISCAL_YEAR = 2024
 TEPCO_ROW = (99, 1, True)  # n_bank, units, complete for every TEPCO truth key
+# The live table's rows, in one fixed order (the table is TABLE).
+LIVE_SQL = """
+        SELECT coalesce(json_agg(json_build_array(utility, key, n_bank, units, complete)
+                                 ORDER BY utility, key, n_bank, units, complete), '[]')
+        FROM validation.truth_completeness"""
 
 
 # ── the rule ─────────────────────────────────────────────────────────────────
@@ -209,19 +214,22 @@ def compare(rebuilt, live, live_schema=None):
 # ── reading the inputs (SELECT only, through dt.db) ─────────────────────────
 
 
-def _json_rows(sql):
+def _json_rows(sql, params=None):
     """Rows of a json_agg query. JSON keeps NULL apart from '' and keeps each type."""
     from dt import db
 
-    return json.loads(db.text(sql) or "[]")
+    return json.loads(db.text(sql, params=params) or "[]")
 
 
 def load_inputs():
-    banks = _json_rows(f"""
+    banks = _json_rows(
+        """
         SELECT coalesce(json_agg(json_build_array(utility, equipment_name, equipment_id)
                                  ORDER BY utility, equipment_name, equipment_id), '[]')
         FROM (SELECT DISTINCT utility, equipment_name, equipment_id
-              FROM validation.flow_lt_truth WHERE fiscal_year = {FISCAL_YEAR}) d""")
+              FROM validation.flow_lt_truth WHERE fiscal_year = %s) d""",
+        [FISCAL_YEAR],
+    )
     keymap = _json_rows("""
         SELECT coalesce(json_agg(json_build_array(utility, src_name, key)
                                  ORDER BY utility, src_name), '[]')
@@ -238,10 +246,7 @@ def load_inputs():
 
 
 def load_live():
-    rows = _json_rows(f"""
-        SELECT coalesce(json_agg(json_build_array(utility, key, n_bank, units, complete)
-                                 ORDER BY utility, key, n_bank, units, complete), '[]')
-        FROM {TABLE}""")
+    rows = _json_rows(LIVE_SQL)
     schema = _json_rows("""
         SELECT coalesce(json_agg(json_build_array(column_name, data_type)
                                  ORDER BY ordinal_position), '[]')

@@ -44,7 +44,8 @@ while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 sys.stdout.reconfigure(encoding="utf-8")
 
-from dt.engine.estimate.v6_5 import IDX, REGIONS, ROOT, norm2, qdf  # noqa: E402
+from dt.db import frame  # noqa: E402  (values are bound by dt.db; the engine's qdf takes no params)
+from dt.engine.estimate.v6_5 import IDX, REGIONS, ROOT, norm2  # noqa: E402
 from dt.validate.station_scores import (  # noqa: E402
     cv_rmse,
     iter_scored,
@@ -59,10 +60,11 @@ MONTHS = [f"{m:02d}" for m in (4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3)]
 
 
 def published_runs():
-    runs = qdf(
-        f"""SELECT utility, run_id, git_commit FROM lab_data.estimation_run
-                   WHERE is_published AND run_id LIKE '{RUN_PREFIX}%' ORDER BY utility""",
+    runs = frame(
+        """SELECT utility, run_id, git_commit FROM lab_data.estimation_run
+                   WHERE is_published AND run_id LIKE %s ORDER BY utility""",
         ["u", "run_id", "git_commit"],
+        params=[RUN_PREFIX + "%"],
     )
     if sorted(runs.u) != sorted(REGIONS):
         sys.exit(f"[h0] expected one published run per area, got {list(runs.run_id)}")
@@ -75,13 +77,13 @@ def tier_bridge():
     The same bridge sync_canonical uses: station_key_map (kind='master') first, then
     norm2 of the node's station name for nodes the map does not carry.
     """
-    nodes = qdf(
+    nodes = frame(
         """SELECT node_id, valid_tier FROM (SELECT DISTINCT node_id, valid_tier
                    FROM canonical.demand) s ORDER BY 1, 2""",
         ["node", "tier"],
     )
     tier_of = nodes.groupby("node")["tier"].apply(lambda s: "+".join(sorted(set(s)))).to_dict()
-    kmap = qdf(
+    kmap = frame(
         """SELECT utility, src_name, key FROM validation.station_key_map
                   WHERE kind='master' ORDER BY 1, 2, 3""",
         ["u", "src", "key"],
@@ -101,39 +103,43 @@ def tier_bridge():
 
 
 def z_layers(run_id):
-    s = qdf(
-        f"""SELECT station_id, src FROM lab_data.estimated_demand
-                WHERE fiscal_year = 2024 AND run_id='{run_id}' AND ts='2024-04-01 00:00:00' ORDER BY 1""",
+    s = frame(
+        """SELECT station_id, src FROM lab_data.estimated_demand
+                WHERE fiscal_year = 2024 AND run_id=%s AND ts='2024-04-01 00:00:00' ORDER BY 1""",
         ["key", "src"],
+        params=[run_id],
     )
     return dict(zip(s.key, s.src, strict=False))
 
 
 def monthly_blind(U, run_id):
     """The monthly blind metric of stage2_monthly_blend.py:225-239, on the persisted run."""
-    tot = qdf(
-        f"""SELECT to_char(ts,'YYYY-MM-DD HH24:00'), sum(demand_net_mw), count(*)
-                  FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND run_id='{run_id}'
+    tot = frame(
+        """SELECT to_char(ts,'YYYY-MM-DD HH24:00'), sum(demand_net_mw), count(*)
+                  FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND run_id=%s
                   GROUP BY 1 ORDER BY 1""",
         ["ts", "mw", "n"],
         ["mw", "n"],
+        params=[run_id],
     )
     n_st = int(
-        qdf(
-            f"""SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand
-                       WHERE fiscal_year = 2024 AND run_id='{run_id}'""",
+        frame(
+            """SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand
+                       WHERE fiscal_year = 2024 AND run_id=%s""",
             ["n"],
             ["n"],
+            params=[run_id],
         ).n.iloc[0]
     )
     s = pd.Series(tot.mw.values, index=pd.to_datetime(tot.ts)).reindex(IDX)
-    egc = qdf(
-        f"""SELECT year_month::text, sum(demand_gwh) FROM public_data.area_demand_by_voltage
-                  WHERE utility='{U}' AND voltage_class IN ('high','low')
+    egc = frame(
+        """SELECT year_month::text, sum(demand_gwh) FROM public_data.area_demand_by_voltage
+                  WHERE utility=%s AND voltage_class IN ('high','low')
                     AND year_month>='2024-04-01' AND year_month<'2025-04-01'
                   GROUP BY 1 ORDER BY 1""",
         ["ym", "gwh"],
         ["gwh"],
+        params=[U],
     )
     ratios = {}
     for _, r0 in egc.iterrows():
@@ -194,7 +200,7 @@ def main():
         if tw is None:
             print(f"  {U:9} no station-level truth", flush=True)
             continue
-        ew = load_estimate(U, tw.columns, f"run_id = '{rid}'")
+        ew = load_estimate(U, tw.columns, run_id=rid)
         layer = z_layers(rid)
         n0 = len(rows)
         for k, e, t0, t, m, s in iter_scored(U, tw, ew, compmap, masked):
