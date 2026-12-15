@@ -20,7 +20,9 @@ requires-python = ">=3.12"
 dependencies = ["numpy", "pydantic>=2", "rfc8785"]
 
 [project.optional-dependencies]
-test = ["hypothesis", "pytest"]
+# pddt_scenarios.lake: scenario results as Apache Iceberg tables. SQLAlchemy is PyIceberg's SQL catalog, which the tests run on SQLite.
+lake = ["pyiceberg[pyarrow]"]
+test = ["hypothesis", "pytest", "sqlalchemy"]
 
 [project.entry-points."pddt.scenarios"]
 add_pv = "pddt_scenarios.d1_added_pv:MODIFICATION_TYPE"
