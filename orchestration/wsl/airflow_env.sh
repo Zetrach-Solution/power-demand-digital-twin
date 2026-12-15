@@ -20,7 +20,7 @@
 #                  restarts Airflow; nothing pulls a ref on the host. The bundle keeps Airflow's
 #                  default name, dags-folder, so every DAG stays in the bundle it was registered in.
 #
-# Three host settings (conf/deploy/host.env.template), read through conf/deploy/host_env.sh from the environment or the host env file:
+# Four host settings (conf/deploy/host.env.template), read through conf/deploy/host_env.sh from the environment or the host env file:
 #   PGDT_AIRFLOW_API_PORT  the UI's and API's port on 127.0.0.1 (AIRFLOW__API__PORT, when set, wins); 8080 when unset. The data
 #                  platform account pgdt-svc of the ESI server sets 18080: a port on a shared server's loopback is every account's.
 #   PGDT_DBT_PORT  dbt's port on 127.0.0.1, exported as DBT_PORT (a DBT_PORT already set wins), which the DAG pgdt_dbt passes to dbt;
@@ -28,6 +28,7 @@
 #                  platform account (db/dev_database.py, the profile record; dbt's pinned_port).
 #   PGDT_LINEAGE   `off`: no OpenLineage event leaves Airflow (AIRFLOW__OPENLINEAGE__DISABLED), for a host with no Marquez, such as
 #                  that account; unset or `on`: the lineage below. Any other value stops the caller, rather than guess.
+#   MLFLOW_TRACKING_URI  the platform's MLflow server (RUNBOOK, "MLflow on ESI"), exported for Airflow and its tasks when set; unset, MLflow's own.
 
 _pgdt_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_pgdt_here/../../conf/deploy/host_env.sh"
@@ -52,6 +53,9 @@ export AIRFLOW__CORE__EXECUTION_API_SERVER_URL="http://127.0.0.1:${AIRFLOW__API_
 _pgdt_dbt_port="$(pgdt_setting PGDT_DBT_PORT)"
 if [ -n "${DBT_PORT:-$_pgdt_dbt_port}" ]; then export DBT_PORT="${DBT_PORT:-$_pgdt_dbt_port}"; fi
 unset _pgdt_dbt_port
+_pgdt_mlflow="$(pgdt_setting MLFLOW_TRACKING_URI)"
+if [ -n "$_pgdt_mlflow" ]; then export MLFLOW_TRACKING_URI="$_pgdt_mlflow"; fi
+unset _pgdt_mlflow
 # The scheduler's health-check server stays off. Were it switched on, it would listen on
 # loopback, not on its default of every address.
 export AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK=False
