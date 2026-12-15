@@ -1,32 +1,19 @@
-# Airflow on this host (WSL2 Ubuntu-24.04)
+# Airflow (the data platform account `pgdt-svc` on ESI)
 
 Airflow runs PGDT's pipelines as DAGs you can see: what runs, in what order, and
 whether it passed. It runs on ESI, as the user service `pgdt-airflow` of the data platform
-account `pgdt-svc` (RUNBOOK, "The data platform on ESI"), the one data scheduler (decision
-0070). The WSL Airflow of this host is retired: nothing starts it at logon, and it is not
-started by hand. The rest of this page still describes the WSL layout, which the ESI account
-mirrors; its rewrite for ESI is a later slice of #485.
+account `pgdt-svc`, the one data scheduler (decision 0070). Its install and its units are in
+RUNBOOK, "The data platform on ESI". The WSL Airflow of the Windows host retired with the
+Windows exit (#744).
 
-**Installed:** apache-airflow 3.3.1 on Python 3.12.3, pinned by the official constraints
+**Installed:** apache-airflow 3.3.1 on Python 3.12, pinned by the official constraints
 file (`constraints-3.3.1/constraints-3.12.txt`). The exact package versions are in
-`~/airflow-pgdt/installed-versions.txt` inside Ubuntu.
+`~/airflow-pgdt/installed-versions.txt` of `pgdt-svc`.
 
-Every command below is typed in a Windows terminal (PowerShell or Windows Terminal).
-`--cd ~` starts it in the Linux home rather than the Windows folder you are in.
+Every command below runs in a shell as `pgdt-svc` on the ESI server.
 
 ## Never do these
 
-The WSL2 virtual machine is shared with Docker Desktop, and so with the warehouse.
-
-- **Never run `wsl --shutdown` or `wsl --update`.** Either one stops Docker Desktop's
-  engine, and with it `pgdt-db`.
-- **Never edit `.wslconfig`; it is the project lead's.** Since 2026-11-24, `%USERPROFILE%\.wslconfig`
-  caps the WSL2 virtual machine at 48 GB and 16 CPUs (`autoMemoryReclaim=gradual`), at the
-  project lead's request, so that CI does not take the working compute of the people on this
-  host. The cap covers Docker Desktop as well as Ubuntu, so it also bounds the warehouse.
-  A change to it takes effect only when WSL restarts,
-  which the line above leaves to the project lead.
-- **Never touch the `docker-desktop` distribution.** Airflow lives in `Ubuntu-24.04`.
 - **Never let Airflow listen beyond 127.0.0.1.** `start_airflow.sh` checks every socket
   and stops Airflow if one is not on loopback (see "What listens, and where"). Opening
   it to the local network is the project lead's decision; PGDT does not use the tailnet.
@@ -36,168 +23,105 @@ The WSL2 virtual machine is shared with Docker Desktop, and so with the warehous
 - **Never run `airflow config list`, or `airflow config get-value database
   sql_alchemy_conn`.** Either can print the metadata database's URL with its password
   in it (see "The metadata database").
-- **No sudo by an agent, no systemd unit outside `conf/deploy/host_tasks.yaml`, no new Windows
-  scheduled task.** Airflow's units are those of `pgdt-svc` on ESI (`svc_host_services` there),
-  installed by the project lead. A service is a host change, and host changes go to the project lead.
+- **No sudo by an agent, no systemd unit outside `conf/deploy/host_tasks.yaml`.** Airflow's
+  units are those of `pgdt-svc` (`svc_host_services`), installed by the project lead. A service
+  is a host change, and host changes go to the project lead.
 
 ## What is where
 
-| what | where, inside Ubuntu |
+| what | where, in the home of `pgdt-svc` |
 |---|---|
-| the repository, a clone of the Windows checkout's `main` | `~/pgdt/repo` |
+| the repository, a clone pinned at a release tag | `~/pgdt/repo` |
 | the project environment, from `requirements_lock.txt` | `~/pgdt/repo/.venv` |
-| uv, pinned | `~/pgdt/tools` |
 | Airflow: its venv, `airflow.cfg`, `logs/`, the admin password file | `~/airflow-pgdt` |
-| Airflow's metadata database: PostgreSQL in the container `pgdt_airflow_db`, 127.0.0.1:55434 | Docker Desktop, outside Ubuntu (see "The metadata database") |
+| Airflow's metadata database: PostgreSQL in the container `pgdt_airflow_db`, 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT` | the unit `pgdt-airflow-db.service` (see "The metadata database") |
 | the connection to it, from the host settings | `orchestration/airflow_conf/pgdt_airflow_db.py` |
 | the DAGs | `~/pgdt/repo/orchestration/dags` |
 | the environment every command uses | `orchestration/wsl/airflow_env.sh` |
 | exact versions | `~/airflow-pgdt/installed-versions.txt`, `~/pgdt/installed-versions.txt` |
 
 **The clone is the route.** Airflow reads its DAGs from `~/pgdt/repo`, and its tasks run
-`~/pgdt/repo/.venv/bin/python` there. There is no fallback to the Windows `.venv`
-through interop: without the Linux environment Airflow refuses to start, and a task
-fails and says so. The scripts find the checkout from their own location, so they are
-always run from the clone, as below.
+`~/pgdt/repo/.venv/bin/python` there. Without that environment Airflow refuses to start,
+and a task fails and says so. The scripts find the checkout from their own location, so
+they are always run from the clone, as below.
 
-**The Windows route is the comparison baseline.** The same scripts, run by hand in the
-Windows checkout with its `.venv`, keep working as before. They are what the Linux
-route is compared against (decision 0009 §2; see "The parity check").
+## The clone
 
-## First install
+The clone is pinned at a release tag: `governance/host_tasks.py checkout --target clone --role svc --to <tag>`
+moves it and records the move (RUNBOOK, "The clone of an ESI account"). The `sync_clone` task of every DAG
+(`orchestration/wsl/sync_clone.sh`) runs first, under the clone's lock. On the pinned clone it fetches and
+moves nothing and says `[sync] pinned at <tag> (<commit>)`; a clone detached anywhere else, or with tracked
+changes, is refused (exit 3).
 
-1. **Airflow**, into `~/airflow-pgdt/venv`:
+**The lock files to the clone's environments: `sync_clone` again, by itself.** On every
+run it compares `.venv/.lock_sha256` with the sha256 of the clone's
+`requirements_lock.txt`, and `dbt/.venv/.lock_sha256` (dbt's own environment, which
+contract C43 parses with) with that of `dbt/uv.lock`: the records `install_linux_env.sh`
+writes after a full, successful build. When one differs, or a record or an environment
+is missing, it rebuilds them with `install_linux_env.sh --env` (`uv pip sync` of the
+pinned, hashed versions from PyPI, then the repository itself with `--no-deps`, then
+`uv sync --frozen --project dbt`; nothing from GitHub, no sudo) and says so
+in the task's log. It does this inside the clone's lock, so two DAGs never rebuild at
+once; a rebuild took 1 to 2 minutes on 2026-12-01, and the sync task's limit,
+`SYNC_MINUTES` of `orchestration/pgdt_pins.py`, is 12 minutes for it. A failed rebuild
+leaves no record, so the task fails with exit 6, nothing runs against a half-built
+environment, and the next sync of any DAG tries again. The lock is in the unit's own
+`/tmp` (`PrivateTmp`), which a shell does not share, so rebuild by hand only with Airflow stopped:
 
-   ```powershell
-   wsl -d Ubuntu-24.04 --cd ~ -- bash /mnt/c/Users/<user>/Workspace/DSDE/202607_PowerGridDT/orchestration/wsl/install_airflow.sh
-   ```
-
-2. **The clone and its environment**, into `~/pgdt`:
-
-   ```powershell
-   wsl -d Ubuntu-24.04 --cd ~ -- bash /mnt/c/Users/<user>/Workspace/DSDE/202607_PowerGridDT/orchestration/wsl/install_linux_env.sh
-   ```
-
-   It clones the Windows checkout's `main`, installs uv, and builds `.venv` from
-   `requirements_lock.txt` with `uv pip sync`. Pull `main` in the Windows checkout
-   first.
-
-These two are the only commands run from `/mnt/c`. Both need Ubuntu's
-`python3.12-venv` package; if it is missing they say so, and installing it needs sudo,
-so it goes to the project lead. Neither needs sudo itself. Running either again is safe:
-the venvs are reused and made to match their pins.
-
-**One entry in `~/.gitconfig`.** Seen from Linux, the Windows checkout is owned by
-root, so git refuses to read it ("dubious ownership"). For a local clone, git accepts
-the exception only from the user's own config: a per-command `-c`, `GIT_CONFIG_*`
-variables and `--upload-pack` were each tried, and each was refused. So
-`install_linux_env.sh` adds one `safe.directory` entry, for exactly that checkout's
-`.git`. "Uninstall" removes it.
-
-**The clone never talks to GitHub,** so no credential is kept in Linux. Its `origin` is
-the Windows checkout. Updates reach it by three hops:
-
-1. GitHub to the Windows checkout's `main`: the lead assistant pulls it.
-2. The Windows checkout to the clone: the `sync_clone` task of every DAG, or by hand,
-   under the same lock the DAGs take:
-
-   ```powershell
-   wsl -d Ubuntu-24.04 --cd ~ -- flock -w 300 /tmp/pgdt_sync_clone.lock bash /home/<user>/pgdt/repo/orchestration/wsl/sync_clone.sh
-   ```
-
-   On git it only fast-forwards and never discards anything. Exit codes: 0 current or
-   fast-forwarded, with a current environment; 3 the clone is not on `main` or has tracked
-   changes; 4 the fetch failed; 5 not a fast-forward (the clone has its own commits); 6 an
-   environment is stale and rebuilding it failed.
-3. **The lock files to the clone's environments: `sync_clone` again, by itself.** On every
-   run it compares `.venv/.lock_sha256` with the sha256 of the clone's
-   `requirements_lock.txt`, and `dbt/.venv/.lock_sha256` (dbt's own environment, which
-   contract C43 parses with) with that of `dbt/uv.lock`: the records `install_linux_env.sh`
-   writes after a full, successful build. When one differs, or a record or an environment
-   is missing, it rebuilds them with `install_linux_env.sh --env` (`uv pip sync` of the
-   pinned, hashed versions from PyPI, then the repository itself with `--no-deps`, then
-   `uv sync --frozen --project dbt`; nothing from GitHub, no sudo) and says so
-   in the task's log. It does this inside the clone's lock, so two DAGs never rebuild at
-   once; a rebuild took 1 to 2 minutes on 2026-12-01, and the sync task's limit,
-   `SYNC_MINUTES` of `orchestration/pgdt_pins.py`, is 12 minutes for it. A failed rebuild
-   leaves no record, so the task fails with exit 6, nothing runs against a half-built
-   environment, and the next sync of any DAG tries again. To rebuild at once instead:
-
-   ```powershell
-   wsl -d Ubuntu-24.04 --cd ~ -- flock -w 300 /tmp/pgdt_sync_clone.lock bash /home/<user>/pgdt/repo/orchestration/wsl/install_linux_env.sh --env
-   ```
-
-A hand edit in `~/pgdt/repo` makes `sync_clone` refuse, and the heartbeat goes red. That
-is intended: nothing runs against code that is not `main`.
-
-## Start
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash /home/<user>/pgdt/repo/orchestration/wsl/start_airflow.sh
+```bash
+systemctl --user stop pgdt-airflow.service
+bash ~/pgdt/repo/orchestration/wsl/install_linux_env.sh --env
+systemctl --user start pgdt-airflow.service
 ```
 
-It runs in the foreground: the API server and UI, the scheduler, the DAG processor
-and the triggerer, all from that one window. It starts the four itself rather than
+A hand edit in `~/pgdt/repo` makes `sync_clone` refuse, and the heartbeat goes red. That
+is intended: nothing runs against code that is not the release.
+
+## Start, status and stop
+
+The unit `pgdt-airflow.service` runs `orchestration/wsl/start_airflow.sh`: the API server and UI,
+the scheduler, the DAG processor and the triggerer. It starts the four itself rather than
 `airflow standalone`, so that the scheduler and triggerer run with `--skip-serve-logs`
 (see "What listens, and where"). Each component writes to
 `~/airflow-pgdt/logs/components/<name>.log`. Before anything starts it checks the metadata
 database: the connection must be possible (the password file is there) and the database
 must answer within a minute, or it refuses to start and says which (see "The metadata
-database"). Then `airflow db migrate` brings the database to this Airflow's schema. Leave
-the window open while you use Airflow.
+database"). Then `airflow db migrate` brings the database to this Airflow's schema.
 
-When the API is up it prints the listener check, then the UI's address:
+When the API is up it prints the listener check, then the UI's address, into the unit's journal:
 
 ```
-  local      tcp 127.0.0.1:8080
+  local      tcp 127.0.0.1:18080
 check_listeners: 1 Airflow listener(s), all on loopback
-UI: http://localhost:8080 ...
+UI: http://localhost:18080 ...
 ```
 
 It repeats that check every 30 seconds. If any Airflow socket is on something other
 than 127.0.0.1 or `[::1]`, it prints the socket, stops Airflow, and exits with status 1.
 Report it; do not work around it.
 
-## Status and stop
-
-Is it running, and is every listener local:
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash /home/<user>/pgdt/repo/orchestration/wsl/status_airflow.sh
+```bash
+systemctl --user status pgdt-airflow.service                   # running or not; journalctl --user -u pgdt-airflow.service -n 50 for its output
+bash ~/pgdt/repo/orchestration/wsl/status_airflow.sh           # the components and the listener check
+systemctl --user stop pgdt-airflow.service                     # every Airflow process stops; the databases are not affected
+systemctl --user start pgdt-airflow.service
 ```
 
-It lists the components and runs the listener check. It also reports Airflow processes
-left without `start_airflow.sh`, which should never happen.
-
-To stop: **Ctrl+C** in the window where it runs, closing that window, or from any
-window:
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash /home/<user>/pgdt/repo/orchestration/wsl/stop_airflow.sh
-```
-
-Every Airflow process stops. Nothing restarts it. The databases are not affected.
+`status_airflow.sh` also reports Airflow processes left without `start_airflow.sh`, which should
+never happen. The unit restarts Airflow after a failure (`Restart=on-failure`), not after a stop.
 
 ## Open the UI
 
-From Windows, open **http://localhost:8080**.
+The UI is on 127.0.0.1 of the ESI server at `PGDT_AIRFLOW_API_PORT` (18080 for `pgdt-svc`). From a
+workstation: `ssh -L 18080:127.0.0.1:18080 <pgdt-svc on ESI>`, then **http://localhost:18080**.
 
 - **User:** `admin`
 - **Password:** generated on the first start, and kept in
-  `~/airflow-pgdt/simple_auth_manager_passwords.json.generated` inside Ubuntu, readable
-  by the Linux user only. To read it:
+  `~/airflow-pgdt/simple_auth_manager_passwords.json.generated`, readable by `pgdt-svc`
+  only (`cat` it in its shell). Read it on your own screen. Do not copy it anywhere else.
 
-  ```powershell
-  wsl -d Ubuntu-24.04 --cd ~ -- cat /home/<user>/airflow-pgdt/simple_auth_manager_passwords.json.generated
-  ```
-
-  Read it on your own screen. Do not copy it anywhere else.
-
-**Two logs repeat the password.** On the very first start the API server may print it,
-into `~/airflow-pgdt/logs/components/api-server.log`. And `~/airflow-pgdt/standalone.log`,
-left from before `start_airflow.sh` replaced `airflow standalone`, holds it as well;
-`start_airflow.sh` makes it readable by the Linux user only. Neither is pasted into a
-ticket or a chat. `standalone.log` is no longer written, and can be deleted.
+**A log can repeat the password.** On the very first start the API server may print it,
+into `~/airflow-pgdt/logs/components/api-server.log`. It is never pasted into a ticket or a chat.
 
 ## Run `pgdt_verify`
 
@@ -205,7 +129,7 @@ ticket or a chat. `standalone.log` is no longer written, and can be deleted.
 runs every day at 05:00 Tokyo time, clear of the 02:00 backup, and by hand when
 triggered. It is read-only, in six tasks:
 
-1. `sync_clone`: `orchestration/wsl/sync_clone.sh`, see "First install";
+1. `sync_clone`: `orchestration/wsl/sync_clone.sh`, see "The clone";
 2. `check_contracts`: `governance/check_contracts.py`, every contract the runner holds; beside it, after the sync,
    `dbt_contracts`: `dbt test --target prod --select path:tests/contracts`, the contracts dbt's tests hold, on a read-only
    session, in the pool `pgdt_warehouse_write` (`dbt/README.md`, "On production, every night"). It needs what `pgdt_dbt`'s
@@ -223,12 +147,10 @@ A red `sync_clone` skips everything after it, on purpose: the checks would other
 describe code that is not `main`. The digest of the queue, the sessions and their
 contexts is the lead assistant's, not this DAG's.
 
-**Timing, from the parity run of 2026-10-06:** about 11 minutes on the Linux route
+**Timing, from the run of 2026-10-06:** about 11 minutes
 (`sync_clone` 2 s, `check_contracts` 4 min 10 s, `golden_check` 33 s, `verify` 6 min 5 s). It
 writes nothing. Each task passes or fails on its script's exit code alone. `verify.py` runs the
-contracts again; the separate first task keeps them visible on their own. The earlier run of
-2026-09-13 (7 min 48 s) used the pre-pin DAG through the Windows route and inherited a `DT_DSN`
-from the session that started Airflow, so it is not a baseline.
+contracts again; the separate first task keeps them visible on their own.
 
 **The target is pinned.** Every task gets `DT_DB_CONTAINER=pgdt-db`, and `DT_DSN`,
 `ALLOW_DB_WRITE` and `BASH_ENV` set empty, whatever the environment of whoever started
@@ -236,20 +158,20 @@ Airflow holds. A DSN there could point the checks at another database, the froze
 included; `ALLOW_DB_WRITE=1` would unlock the scripts that write; and a file named in
 `BASH_ENV` runs before every task command, where it could export either again.
 
-**No route back into Windows.** Pointing `PGDT_REPO` or `PGDT_PYTHON` at `/mnt/…` or at a
-`.exe` would run Windows code through interop. `start_airflow.sh` refuses to start, and
-every task fails with the reason (decision 0009 §1).
+**No route into a Windows drive.** Pointing `PGDT_REPO` or `PGDT_PYTHON` at `/mnt/…` or at a
+`.exe` is refused: `start_airflow.sh` refuses to start, and every task fails with the reason
+(decision 0009 §1).
 
 **These scripts read the database as the postgres superuser** (`docker exec`,
-IWA-107). The project lead approved that for this DAG on 2026-09-13. From Ubuntu,
-`docker` needs Docker Desktop's WSL integration (see "The database from Linux").
+IWA-107). The project lead approved that for this DAG on 2026-09-13. `docker` is the
+account's rootless Docker, which the unit names (`DOCKER_HOST`).
 
 Each task's log begins with the branch and commit it checked. That should be `main`.
 
 To run it, in the UI: **Dags → pgdt_verify → Trigger**. Or:
 
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash -c '. /home/<user>/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_verify'
+```bash
+bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_verify'
 ```
 
 A green run means all five passed. A red task's log (click the task, then **Logs**)
@@ -273,8 +195,8 @@ derives `expectedEvery` (P1D) from this DAG's `schedule` for freshness, and from
 
 A new DAG starts paused. Once the clone holds it (the next `sync_clone`), unpause it in the UI, or:
 
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags unpause pgdt_check_results'
+```bash
+bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags unpause pgdt_check_results'
 ```
 
 ## Run `pgdt_dbt`
@@ -323,8 +245,8 @@ other value, an asset-triggered one or an empty one, builds the selection, so a 
 
 To run the whole project by hand, in the UI: **Dags → pgdt_dbt → Trigger**. Or:
 
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_dbt'
+```bash
+bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_dbt'
 ```
 
 Then open the run (**Dags → pgdt_dbt**, the run): each task shows its state, success, skipped, failed, or upstream failed
@@ -420,8 +342,8 @@ database. A loader whose module is in neither list fails `tests/unit/test_pgdt_l
 
 To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Trigger**. Or:
 
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
+```bash
+bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
 ```
 
 ## Run `pgdt_pipeline`
@@ -490,131 +412,50 @@ paused: once the clone holds it (the next `sync_clone`), unpause it once in the 
 
 To re-project the stored estimate outside the schedule, in the UI: **Dags → pgdt_pipeline → Trigger**. Or:
 
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_pipeline'
+```bash
+bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_pipeline'
 ```
 
 To replace the estimate first, take and verify a restore point (RUNBOOK, "Taking a restore point"), then trigger it from the
 UI with `estimate` set to true in the trigger form. When the inputs moved since the last registration, set `accept_input_change`
 in the same form to the reason (RUNBOOK, "The pipeline").
 
-## The parity check
-
-Decision 0009 §2: more DAGs move to Airflow only after `pgdt_verify` gives the same
-verdicts on both routes. **Parity means every `pgdt_verify` task ends with the same
-exit code on the Linux route as its script does by hand on the Windows route, or the
-side where a check cannot run reports it explicitly as not applicable.** A check that
-is skipped without saying so breaks parity.
-
-**Status, from the parity run of 2026-10-06 (IWA-120), both routes at `main` 31e5f15:**
-
-The Linux route is the DAG run `manual__2026-10-06T09:58:18` (clone synced to 31e5f15, lock stamp
-current). The Windows route is the same three scripts by hand in a checkout of the same commit, with
-the Windows `.venv`. Both read the development database (`pgdt-db`) and write nothing.
-
-| check | Linux route (Airflow, WSL) | Windows route (by hand) |
-|---|---|---|
-| `sync_clone` | exit 0, 2 s | n/a (a Linux-clone step) |
-| `check_contracts` | exit 0, 33 of 33, 4 min 10 s | exit 0, 33 of 33, 7 min 18 s |
-| `golden.py --check` | exit 0, 33 s | exit 0, 35 s |
-| `verify.py` | exit 0, 9 of 9, 6 min 5 s | exit 0, 9 of 9, 8 min 29 s |
-| `verify.py`'s host checks (`check_backup_fresh.py`, `check_exposure.py`) | report themselves **N/A**, explicitly: they read the Windows backup task and firewall; `verify.py`'s summary counts N/A apart from a pass and a fail | run, and pass |
-| the engine's live run (Okinawa) | 113 stations, 870 MW, z1 25, z1s 13, z2 75 | identical |
-| the database | reachable through Docker Desktop's WSL integration | `docker.exe` |
-
-**Parity is reached:** every `pgdt_verify` task ends with the same exit code on both routes, the only
-check one side cannot run is reported N/A explicitly, and the engine's numbers agree. The Linux route
-is faster. The first Linux run on 2026-10-06 (09:01Z) failed C19 on two `test_as_app` tests that needed
-a real `gh` on `PATH`, which the clone's Ubuntu does not have (and should not: no GitHub tools or
-credentials in the clone); [Zetrach-Solution/power-grid-dt-history#157](https://github.com/Zetrach-Solution/power-grid-dt-history/pull/157) made them fake the
-lookup, and the rerun above is green. Earlier gaps found by this check: the `requirements_lock.txt`
-gap ([Zetrach-Solution/power-grid-dt-history#110](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/110)), and the N/A-versus-FAIL accounting.
-
-**After the WSL toggle is switched on, restart Airflow — do not leave it running.**
-Airflow's already-running processes do not pick up a new `docker` group membership; the
-first trigger after the toggle failed with `permission denied … docker.sock` until
-`stop_airflow.sh` then `start_airflow.sh` picked the membership back up. This is ordinary
-operation (not `wsl --shutdown`, not a Docker restart), but it is easy to miss since
-nothing else in this runbook calls for it.
-
-A change that touches what runs on one route only (a script, an environment, a path) is checked on both
-routes again before it is called done.
-
-The Linux run starts with the listener check's self-test, which must end "6 of 6 cases as
-expected":
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- bash /home/<user>/pgdt/repo/orchestration/wsl/test_check_listeners.sh
-```
-
-## Uninstall
-
-Stop Airflow first. Then:
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- rm -rf /home/<user>/airflow-pgdt /home/<user>/pgdt
-```
-
-```powershell
-wsl -d Ubuntu-24.04 --cd ~ -- git config --global --unset safe.directory /mnt/c/Users/<user>/Workspace/DSDE/202607_PowerGridDT/.git
-```
-
-That removes Airflow's venv, its logs and the admin password file, the clone, its
-environment and uv, and the one `~/.gitconfig` entry. The DAGs stay in the repository.
-The metadata database is not removed: the container `pgdt_airflow_db` and its volume
-`pgdt_airflow_data` stay in Docker Desktop. Deleting the volume deletes the run history
-for good, so it is the project lead's decision, never part of an uninstall.
+## Upgrading Airflow
 
 To move to another Airflow version, change `AIRFLOW_VERSION` in `install_airflow.sh`, by
-PR, and record the new versions here.
+PR, and record the new versions here. Undoing the install: RUNBOOK, "The data platform on ESI", "Undo".
 
 ## The metadata database
 
 Airflow keeps its own state (its DAGs, DAG runs, task instances and run notes) in
-PostgreSQL: the container `pgdt_airflow_db`, defined in `docker-compose.yml` (service
-`airflow_db`, profile `airflow`), with its data in the external volume `pgdt_airflow_data`,
-published on 127.0.0.1:55434 only, database and role `airflow`. It holds no PGDT data. It
-replaced the SQLite file `~/airflow-pgdt/airflow.db` (backlog row 22): SQLite lets one
-writer in at a time, all four components write, and on 2026-10-20 the dag-processor lost
-that race and exited (issue 756). At the switch the SQLite file was moved, not deleted,
-into `~/airflow-pgdt/archive/`, and its run history was not carried over: the run history
-starts again at the switch, and the old runs stay readable in that file.
+PostgreSQL: the container `pgdt_airflow_db`, run by the unit `pgdt-airflow-db.service`, with
+its data in the volume `pgdt_airflow_data`, published on 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT`
+(55434 unset) only, database and role `airflow`. It holds no PGDT data. Not SQLite: SQLite
+lets one writer in at a time, all four components write, and on 2026-10-20 the dag-processor
+lost that race and exited (issue 756).
 
 **How Airflow connects.** `airflow_env.sh` sets `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD`
 to `orchestration/airflow_conf/pgdt_airflow_db.py`. Airflow runs it whenever it reads its
 connection; it prints the URL with the password read from the file the host setting
-`PGDT_AIRFLOW_DB_PASSWORD_FILE` names. So the password is in no environment variable, no
-`airflow.cfg` and no command line. The same file serves both sides:
-
-| who reads it | where the path is set | as |
-|---|---|---|
-| Airflow, in Ubuntu | `~/.config/pgdt/host.env` of the Linux user | the path as WSL sees it, under `/mnt/` |
-| the container, at its start | `.env` of the checkout `docker compose` runs in (`.env.example` names the line) | the path as Windows sees it |
-
-The file holds one line, the password, and lives beside dbt_runner's password file
-(RUNBOOK, "Host settings"). The container reads it when its volume is empty and mounts it
-at every start, so it stays where it is.
+`PGDT_AIRFLOW_DB_PASSWORD_FILE` names in `~/.config/pgdt/host.env`. So the password is in no
+environment variable, no `airflow.cfg` and no command line. The same file serves the container:
+`pgdt-airflow-db.service` reads it only to make a new cluster, when the volume is empty. The file
+holds one line, the password.
 
 `airflow.cfg` still carries Airflow's SQLite default; the command wins over it. Had
 Airflow not taken the command, it would have made a new, empty SQLite file, so
 `start_airflow.sh` refuses to start while `~/airflow-pgdt/airflow.db` exists.
 
-**Start and stop.** The container restarts with Docker Desktop (`restart: unless-stopped`).
-By hand, in the main checkout:
-
-```powershell
-docker compose --profile airflow up -d airflow_db
-```
-
-Stop Airflow before stopping the container: the scheduler exits when its database goes
-away. Never `docker compose down -v`.
+**Start and stop.** `systemctl --user start|stop pgdt-airflow-db.service`. Stop Airflow before
+stopping the container: the scheduler exits when its database goes away. Never remove the
+volume `pgdt_airflow_data`: it is the run history, and `docker volume rm` of it is one-way.
 
 **Backup.** Airflow's metadata database of record is `pgdt_airflow_db` of the ESI account `pgdt-svc`,
 and its one backup is that account's timer `pgdt-airflow-db-backup` (`conf/deploy/host_tasks.yaml`,
 svc_host_timers; RUNBOOK, "The data platform on ESI"): `db/archive_warehouse.py` at 03:15, the dump and the
 roles in one encrypted `airflow_<stamp>.7z` in that account's backup folder (`DT_BACKUP_DIR`), opened with
-the key before it counts, its check `pgdt-airflow-db-backup-svc`. This account's copy has no backup; the
-`airflow_<stamp>.7z` archives its retired timer left in this account's `DT_BACKUP_DIR` are kept.
+the key before it counts, its check `pgdt-airflow-db-backup-svc`. The retired WSL Airflow's database on the
+Windows host has no backup; the `airflow_<stamp>.7z` archives its timer left there are kept.
 
 **Restore,** with Airflow stopped: open the archive with 7-Zip and the key (`7z e`, which
 asks for it), copy `airflow_<stamp>.dump` into the container with `docker cp`, restore it
@@ -622,46 +463,34 @@ there as the role `airflow` into the database `airflow` with `--clean --if-exist
 the copy inside the container, and start Airflow. The role already exists in the
 container, so the roles file of the archive is not needed.
 
-## The database from Linux
-
-The scripts reach the database with `docker exec`. Inside Ubuntu, that needs Docker
-Desktop's WSL integration for `Ubuntu-24.04`:
-**Docker Desktop → Settings → Resources → WSL integration**. This is a host setting for
-the project lead, timed for when nothing is running against the databases, because it
-may restart Docker Desktop (decision 0009). Until then, `docker` inside Ubuntu is only
-a placeholder that prints this advice and fails, and so does every `pgdt_verify` task
-that reads the database.
-
 ## What listens, and where
 
-**The rule: every local server listens on 127.0.0.1, with no exception.** This host
-sits on a public IP (IWA-73), and task logs can carry verify.py's figures.
+**The rule: every local server listens on 127.0.0.1, with no exception.** The ESI server
+is shared, and task logs can carry verify.py's figures.
 
-| port | what | inside Ubuntu | on Windows |
-|---|---|---|---|
-| 8080 | the UI and API | 127.0.0.1 only (`AIRFLOW__API__HOST`) | 127.0.0.1 only |
-| 8793, 8794 | the scheduler's and triggerer's log servers | **not started** | none |
-| 8974 | the scheduler's health-check server | **off**; pinned to 127.0.0.1 if switched on | none |
+| port | what | where |
+|---|---|---|
+| `PGDT_AIRFLOW_API_PORT` (18080 for `pgdt-svc`) | the UI and API | 127.0.0.1 only (`AIRFLOW__API__HOST`) |
+| 8793, 8794 | the scheduler's and triggerer's log servers | **not started** |
+| 8974 | the scheduler's health-check server | **off**; pinned to 127.0.0.1 if switched on |
 
-**The check, not the settings, is the guard.** `governance/check_exposure.py` runs on
-Windows and reads the Windows firewall; it cannot see what listens inside the VM. So
-inside Ubuntu the only guard is `start_airflow.sh`'s own check: `check_listeners.sh`
+**The check, not the settings, is the guard:** `start_airflow.sh`'s own check, `check_listeners.sh`,
 lists every TCP and UDP socket that Airflow's processes and their children listen on
 (`ss -ltunp`), and fails on any that is not 127.0.0.1 or `[::1]`. It also fails when it
 finds nothing, or not the API's own port, so it cannot pass by looking at nothing. Its
 self-test, `orchestration/wsl/test_check_listeners.sh`, plants `0.0.0.0` and `[::]` over
 TCP and `0.0.0.0` over UDP, and each must fail. The same goes for a `0.0.0.0` listener
 beside a loopback API. A loopback listener with no API must give "nothing proved", and a
-loopback API alone must pass. No CI job runs the self-test, so it runs by hand (see "The
-parity check"). On 2026-09-13 the check also stopped a copy of `start_airflow.sh` with
+loopback API alone must pass. No CI job runs the self-test, so it runs by hand, and must
+end "6 of 6 cases as expected": `bash ~/pgdt/repo/orchestration/wsl/test_check_listeners.sh`.
+On 2026-09-13 the check also stopped a copy of `start_airflow.sh` with
 the scheduler's log server let back in, and exited 1.
 
 **The log servers.** By default the scheduler and the triggerer each start a log server,
 and Airflow 3.3.1 binds it to every address (`host=""` in
 `airflow/utils/serve_logs/core.py`), with no setting to change that. On 2026-09-13 they
 were found listening on `0.0.0.0` and `[::]`, while `airflow standalone` was still in
-use. WSL's default NAT networking kept them off the local network, but mirrored networking
-or an on-prem server would not. So `start_airflow.sh` starts the scheduler and triggerer with
+use. On a shared server nothing else keeps them off the network, so `start_airflow.sh` starts the scheduler and triggerer with
 `--skip-serve-logs`. The log servers exist so that machines can fetch each other's task
 logs. Here all four components share `~/airflow-pgdt/logs`, and the API server reads a
 task's log from that local file: on 2026-09-13, with no log server running, each
@@ -683,13 +512,11 @@ Airflow orders the existing scripts. It does not replace them.
 - **Nothing a DAG does is invisible to the checks.** A DAG that wrote data would do it
   through the same scripts, under the same gates: `ALLOW_DB_WRITE=1`, the roles of
   migrate_018, and decision 0008.
-- **One lock file, two environments.** The Linux `.venv` and the Windows `.venv` are
-  both built from `requirements_lock.txt`, the only source of dependency truth. When
-  Airflow moves to the on-prem Linux server, the same install scripts build the same
-  environment there.
+- **One lock file.** The clone's `.venv` is built from `requirements_lock.txt`, the only
+  source of dependency truth, as every checkout's is.
 - **Each DAG serves the foundation** (decision 0009 §5): it names the milestone
   criterion it serves (IWA-119).
 
 **Next DAG:** the one-command rebuild of IWA-119, the foundation milestone. It will
 rebuild v6.5 from the repository into a scratch target, and compare the result with
-the live objects. More DAGs move only after `pgdt_verify` passes the parity check.
+the live objects.

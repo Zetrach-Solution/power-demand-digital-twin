@@ -1,7 +1,5 @@
 """The development environment in WSL (RUNBOOK, "Development environment (WSL)"): install_linux_env.sh --dev and the project lead's
-root script install_dev_prereqs_root.sh, with its --service-account part (RUNBOOK, "The service account pgdt"). Neither is run for real
-here, since each changes a Linux account; these tests read their bytes, and run the service account part's dry run against stand-ins for id and getent, and for the host's files under PGDT_HOST_ROOT, so that
-the dry run answers alike in CI, on Windows and as the account pgdt on the host where it exists (its first scheduled run, 2026-12-02).
+root script install_dev_prereqs_root.sh. Neither is run for real here, since each changes a Linux account; these tests read their bytes.
 """
 import json
 import os
@@ -133,9 +131,9 @@ def test_system_command_skips_a_venv_and_answers_empty_under_set_e(tmp_path):
 def test_the_root_script_installs_and_edits_but_restarts_nothing():
     code = [line for line in _code(ROOT) if line.strip()]
     assert code[0] == "set -euo pipefail"
-    root_check = next(i for i, line in enumerate(code) if line.startswith('if [ "$(id -u)" != 0 ] && [ "$dry" = no ]; then'))
-    first_change = next(i for i, line in enumerate(code) if re.match(r"\s*(apt-get|run |as_svc |install |useradd|usermod)", line))
-    assert root_check < first_change and "exit 1" in code[root_check]          # a non-root run that is not a dry run stops before any change
+    root_check = next(i for i, line in enumerate(code) if line.startswith('if [ "$(id -u)" != 0 ]; then'))
+    first_change = next(i for i, line in enumerate(code) if re.match(r"\s*(apt-get|install |useradd|usermod)", line))
+    assert root_check < first_change and "exit 1" in code[root_check]          # a non-root run stops before any change
     for word in ("wsl", "systemctl", "shutdown", "reboot", "service"):
         assert not [line for line in code if re.search(rf"(^|[;&|]\s*){word}\b", line.strip())], word
     assert not [line for line in code if re.search(r"\bsystemctl\b", line)]                   # it touches no unit
@@ -154,57 +152,9 @@ def test_the_root_script_installs_and_edits_but_restarts_nothing():
     assert check < install and "https://downloads.rclone.org/v$RCLONE_VERSION/" in ROOT, "the download is checked before it is installed"
 
 
-# ---- --service-account: the runtime's own account pgdt (migration step A4)
-
-
-def test_every_change_of_the_service_account_part_goes_through_run_so_a_dry_run_makes_none():
-    body = ROOT.split("service_account() {", 1)[1].split("\n}\n", 1)[0]
-    changing = re.compile(r"^\s*(useradd|usermod|groupadd|install|cp|chmod|chown|mkdir|rmdir|runuser|rm|mv|mount|umount|touch|tee|systemctl"
-                          r"|systemd-run)\b")
-    assert not [line for line in _code(body) if changing.match(line)]
-    assert 'run usermod -aG "$SVC" "$dev"' in ROOT and 'run usermod -aG docker "$SVC"' in ROOT
-    assert 'run() {' in ROOT and 'if [ "$dry" = no ]; then "$@"; fi' in ROOT
-    assert "--shell /usr/sbin/nologin" in body and "--system" in body and "--home-dir \"$SVC_HOME\"" in body
-    assert "SVC_HOME=/var/lib/pgdt" in ROOT and "SVC=pgdt" in ROOT
-    assert 'folder 700 "$SVC_HOME/.config/pgdt/secrets"' in body                 # the group reads no secret
-
-
 def _stub(folder, name, text):
     (folder / name).write_text("#!/usr/bin/env bash\n" + text, encoding="utf-8", newline="\n")
     (folder / name).chmod(0o755)
-
-
-@pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
-def test_a_dry_run_of_the_service_account_prints_each_change_and_makes_none(tmp_path):
-    """The dry run needs no root: stand-ins for id and getent describe a host with the personal account `dev` and no account pgdt, and an
-    empty PGDT_HOST_ROOT a host with none of its folders, and the run prints each change it would make, in order, and runs none (a real
-    useradd or runuser would fail here, not print)."""
-    stubs, root = tmp_path / "stubs", tmp_path / "host"
-    stubs.mkdir()
-    root.mkdir()
-    _stub(stubs, "id", 'case "$1" in -u) echo 1000 ;; -nG) [ "$2" = dev ] && echo "dev docker" || exit 1 ;; *) exit 1 ;; esac\n')
-    _stub(stubs, "getent", 'case "$1 $2" in "passwd dev") echo "dev:x:1000:1000::/home/dev:/bin/bash" ;; "group docker") echo "docker:x:999:dev" ;; '
-                           '*) exit 2 ;; esac\n')
-    env = dict(os.environ, PATH=stubs.as_posix() + os.pathsep + os.environ["PATH"], PGDT_DEV_USER="dev", PGDT_HOST_ROOT=root.as_posix())
-    env.pop("SUDO_USER", None)
-    r = subprocess.run([BASH, (WSL / "install_dev_prereqs_root.sh").as_posix(), "--service-account", "--dry-run"],
-                       capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0, r.stdout + r.stderr
-    changes = [line for line in r.stdout.splitlines() if line.startswith("+ ")]
-    assert changes[0] == "+ useradd --system --user-group --home-dir /var/lib/pgdt --create-home --shell /usr/sbin/nologin --comment PGDT runtime pgdt"
-    assert changes[1:3] == ["+ usermod -aG docker pgdt", "+ usermod -aG pgdt dev"]
-    assert "+ install -d -o pgdt -g pgdt -m 700 /var/lib/pgdt/.config/pgdt/secrets" in changes
-    clone = next(line for line in changes if line.startswith("+ runuser -u pgdt -- env -i HOME=/var/lib/pgdt "))
-    assert "PGDT_HOME=/var/lib/pgdt PGDT_SOURCE=" in clone and clone.endswith("orchestration/wsl/install_linux_env.sh")
-    assert changes[-1].endswith("bash /var/lib/pgdt/repo/orchestration/wsl/install_airflow.sh")
-    assert "group: docker exists" in r.stdout and "dry run: nothing was changed" in r.stdout
-    assert not [line for line in changes if "systemctl" in line]
-    assert not [line for line in changes if "/backups" in line]
-    r = subprocess.run([BASH, (WSL / "install_dev_prereqs_root.sh").as_posix(), "--dry-run"], capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 2 and "go with --service-account" in r.stderr
-    r = subprocess.run([BASH, (WSL / "install_dev_prereqs_root.sh").as_posix(), "--service-account"], capture_output=True, text=True, env=env,
-                       timeout=60)
-    assert r.returncode == 2 and "PGDT_HOST_ROOT is for a dry run only" in r.stderr and not r.stdout   # the stand-in host never meets a real run
 
 
 # ---- --env with the uv on PATH (the data platform account pgdt-svc of the ESI server: python3 3.10, no venv module, no sudo)

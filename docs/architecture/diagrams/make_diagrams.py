@@ -1164,8 +1164,8 @@ def c4_deployment():
               "127.0.0.1. Both gateway stacks read the host's pgdt_pub.", 11, False, SLATE, italic=True)],
            solid=False)
     # D: drive
-    for i, iid in enumerate(["backup_warehouse", "backup_sealed", "backup_pub", "release_bundles"]):
-        E(d, iid, 680 + i * 220, 650, 200, 90, pad=4)
+    for i, iid in enumerate(["backup_warehouse", "backup_pub", "release_bundles"]):
+        E(d, iid, 680 + i * 290, 650, 200, 90, pad=4)
     risk(d, 690, 758)
     d.text("d_risk", 710, 748, 700, 20,
            [P("Every backup sits on the same machine as the data it protects.", 11, True, RED)], align="left",
@@ -1178,7 +1178,6 @@ def c4_deployment():
            [P(r["verb"], 10, False, "#2B3640"), P(f"[{r['protocol']}]", 10, False, SLATE)], bg=WHITE,
            align="right", pad=2)
     Rl(d, "airflow_marquez_deploy", [(1320, 390), (1320, 375), (1250, 375), (1250, 390)], at=(1285, 375), maxw=44)
-    Rl(d, "scheduler_archives", [(600, 610), (640, 610), (640, 690), (680, 690)], at=(640, 650), maxw=70)
     Rl(d, "scheduler_pings", [(360, 600), (335, 600), (335, 660), (320, 660)], at=(335, 624), maxw=44)
     Rl(d, "runners_poll", [(360, 750), (310, 750)], at=(335, 750), maxw=36)
     key(d, [("box", WHITE, NODE, "Deployment node [technology]"),

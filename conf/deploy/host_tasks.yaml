@@ -17,7 +17,7 @@
 # checkout"). PGDT_Retention gives both checkouts to its wrapper as arguments, so the wrapper names neither.
 #
 # Paths. No path of this host is written here. `${NAME}` is a host setting of conf/deploy/host.env.template, PGDT_STATE_DIR (the account's
-# environment variable), or one of Windows's own variables SystemRoot, ProgramFiles and USERPROFILE. Fields:
+# environment variable), or one of Windows's own variables SystemRoot and USERPROFILE. Fields:
 #   enabled      whether the task can run (a disabled task stays registered)
 #   triggers     short phrases: `daily HH:MM`, `every <ISO duration>`, `at logon` (of the task's account), `at logon of any user`, `at startup`,
 #                optionally followed by `, every <duration>[ for <duration>]` (a repetition) and `, delay <duration>`
@@ -27,8 +27,6 @@
 #   time_limit   the execution time limit, ISO 8601; PT0S is none, PT72H is Task Scheduler's default
 #   actions      each one's command, arguments and working directory, in order
 #   healthchecks the file keys of infra/terraform/healthchecks local.checks that a run of this task pings; each check's period is this task's trigger
-#   installed_files  each file the task runs that is installed outside every checkout: `installed` (its path, through a placeholder) and
-#                `repository` (its copy here, the source of truth). compare reports an installed file whose bytes differ from that copy.
 #
 # Check results. A task whose action runs a check-result producer (dt/publish/check_result.py producers()) with --results-jsonl sets the expected
 # interval of that producer's checks, which GET /v1/checks serves as `expectedEvery` (check_result.expected()): a `daily` trigger is a day, `every <duration>` that
@@ -51,31 +49,6 @@ not_pgdt:
   ${PGDT_LEGACY_TASK_PREFIX}AutoStart: lab_database's own start task for its service account lab-db, disabled; registered by the lab_database setup
 
 tasks:
-  # ---- backups
-  PGDT_SealBackups:
-    purpose: Copies each new lab_database archive of the WSL warehouse backup's folder to the sealed folder at 02:30, read-only to the agents, and applies the warehouse backup's retention there
-    enabled: true
-    triggers: [daily 02:30]
-    account: SYSTEM
-    logon_type: ServiceAccount
-    run_level: HighestAvailable
-    time_limit: PT72H
-    actions:
-      - command: '${SystemRoot}\System32\WindowsPowerShell\v1.0\powershell.exe'
-        arguments: '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ProgramFiles}\PGDT\guardrails\pw_seal_backups.ps1" -HostEnv "${USERPROFILE}\.config\pgdt\host.env" -StateDir "${PGDT_STATE_DIR}"'
-    installed_files:
-      - installed: '${ProgramFiles}\PGDT\guardrails\pw_seal_backups.ps1'
-        repository: governance/guardrails/pw_seal_backups.ps1
-      - installed: '${ProgramFiles}\PGDT\guardrails\seal_backups.ps1'
-        repository: governance/guardrails/seal_backups.ps1
-    healthchecks: [seal-backups]
-    # The two scripts are installed under Program Files, which only an elevated shell changes; the repository's copies are their source of truth and
-    #   compare reports an installed copy that differs. A change is made in the repository first; the Lead copies the merged file over the
-    #   installed one in an elevated shell (RUNBOOK, "The sealed copy"). They hold no path and no account: seal_backups.ps1 reads
-    #   DT_SEAL_SOURCE_DIR, DT_SEALED_DIR and PGDT_AGENTS_ACCOUNT from the operator's host env file (-HostEnv), and the wrapper finds its
-    #   ping URL file under the state folder (-StateDir). SYSTEM has neither the operator's profile nor PGDT_STATE_DIR, so the action names both.
-    # target (review B3): the job pings seal-backups itself and the guardrails wrapper pw_seal_backups.ps1 retires with the pingwrap layer.
-
   # ---- housekeeping and checks
   PGDT_Retention:
     purpose: Nightly retention at 03:40 (pgdt-ops retention.py moves, living, expire, from the ops checkout in the jobs checkout's venv), through the ping wrapper of the retention check

@@ -1,8 +1,8 @@
 """The backup freshness check (governance/check_backup_fresh.py, IWA-88), on fixed archives.
 
 The archives are shaped like those in the backup folder on 2026-09-11: plain
-dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no backup writes on the Windows host;
-there the check judges the sealed copy by its files, and no scheduled task is read.
+dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no backup writes on the Windows host,
+and without an option the check is not applicable there as on any host.
 """
 import datetime as dt
 import os
@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "db"))
 import archive_warehouse  # noqa: E402
 import check_backup_fresh as c  # noqa: E402
 
-FOLDER_SETTINGS = ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_SEAL_SOURCE_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR", "PGDT_PITR_CONTAINER")
+FOLDER_SETTINGS = ("DT_BACKUP_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR", "PGDT_PITR_CONTAINER")
 
 
 @pytest.fixture(autouse=True)
@@ -77,12 +77,6 @@ def test_no_archive_fails():
     assert "no backup archive" in c.assess_files([], T(2026, 9, 11))[0]
 
 
-def test_no_scheduled_task_is_read():
-    """The sealing task is SYSTEM's, which this account cannot read: the check reads files only."""
-    assert not hasattr(c, "read_task") and not hasattr(c, "TASK")
-    assert "Get-ScheduledTask" not in (ROOT / "governance" / "check_backup_fresh.py").read_text(encoding="utf-8")
-
-
 def test_only_archive_names_are_counted(tmp_path):
     (tmp_path / "lab_database_20260909_020002.7z").write_bytes(b"x")
     (tmp_path / "backup.ps1").write_text("")
@@ -90,170 +84,13 @@ def test_only_archive_names_are_counted(tmp_path):
     assert [a.name for a in c.archives(tmp_path)] == ["lab_database_20260909_020002.7z"]
 
 
-def test_the_folders_are_host_settings_and_an_unset_one_fails_naming_it(monkeypatch, capsys):
-    # Zetrach-Solution/power-grid-dt-history#1841: no folder is written in the code (the pre-commit hook no-host-path); each is a host setting (dt/paths.py), and an unset one is a failure, never a guess.
-    assert (c.BACKUP_SETTING, c.SEALED_SETTING, c.PUB_SETTING) == ("DT_BACKUP_DIR", "DT_SEALED_DIR", "DT_PUB_BACKUP_DIR")
-    assert c.main(is_windows=True) == 1                     # the autouse fixture names none of them
-    assert "FAIL  the sealed backup directory is not named: DT_SEALED_DIR is not set" in capsys.readouterr().out
-
-
-def test_an_unset_sealed_folder_is_a_failure_that_names_its_setting(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 7)
-    monkeypatch.delenv("DT_SEALED_DIR", raising=False)
-    assert c.main(is_windows=True) == 1
-    out = capsys.readouterr().out
-    assert "DT_SEALED_DIR is not set" in out
-
-
-def test_main_reports_not_applicable_off_windows_not_a_fail(monkeypatch, capsys):
+def test_main_reports_not_applicable_without_an_option_not_a_fail(capsys):
     """decision 0009: a host-dependent check reports "not applicable" explicitly, not a
     silent skip and not a FAIL either — verify.py's summary must be able to tell the two
-    apart, which needs a distinct exit code."""
-    assert c.main(is_windows=False) == 2
-    assert "N/A" in capsys.readouterr().out
+    apart, which needs a distinct exit code. The Windows host, which takes no backup since #744, gets this too."""
+    assert c.main() == 2
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("N/A")
 
-
-# --- the sealed copy: judged by its files (the sealing task is SYSTEM's and not readable by this account) -------------------------
-
-H1, H2 = "a" * 64, "b" * 64
-SEALED_FILES = [A("lab_database_20261013_020002.7z", T(2026, 10, 13, 2, 4), 100), A("lab_database_20261014_020002.7z", T(2026, 10, 14, 2, 4), 100)]
-SEALED_NOW = T(2026, 10, 14, 9, 0)
-MANIFEST = {"lab_database_20261013_020002.7z": H2, "lab_database_20261014_020002.7z": H1}
-
-
-def _sealed(files=SEALED_FILES, manifest=MANIFEST, now=SEALED_NOW, actual=H1):
-    return c.assess_sealed(files, manifest, now, lambda name: actual)
-
-
-def test_a_fresh_listed_and_intact_seal_passes():
-    assert _sealed() == []
-
-
-def test_the_bound_is_52_hours_and_lives_in_one_named_place():
-    assert c.SEALED_MAX_AGE == dt.timedelta(hours=52)            # control plane's 0029 probe imports this name
-    assert _sealed(now=T(2026, 10, 16, 6, 0)) == []              # 51.9 h
-    assert any("53 h old" in m for m in _sealed(now=T(2026, 10, 16, 7, 30)))   # 53.4 h, past the limit
-
-
-def test_a_stale_seal_fails():
-    out = _sealed(now=T(2026, 10, 17, 2, 4))
-    assert len(out) == 1 and "72 h old" in out[0] and "limit 52 h" in out[0]
-
-
-def test_a_missing_seal_fails():
-    assert _sealed(files=[]) == ["no sealed encrypted archive"]
-    # a plain dump in the sealed folder is not a seal
-    assert _sealed(files=[A("lab_database_20261014_020002.dump", T(2026, 10, 14, 2, 4), 100)]) == ["no sealed encrypted archive"]
-
-
-def test_an_archive_missing_from_the_manifest_fails():
-    out = _sealed(manifest={"lab_database_20261013_020002.7z": H2})
-    assert out == ["the newest sealed archive, lab_database_20261014_020002.7z, is not listed in MANIFEST.sha256"]
-
-
-def test_a_hash_mismatch_fails():
-    out = _sealed(actual="c" * 64)
-    assert out == ["the newest sealed archive, lab_database_20261014_020002.7z, does not match its hash in MANIFEST.sha256"]
-
-
-def test_an_unreadable_manifest_fails():
-    assert _sealed(manifest=None) == ["MANIFEST.sha256 cannot be read"]
-
-
-def test_only_the_newest_archive_is_hashed():
-    asked = []
-    c.assess_sealed(SEALED_FILES, MANIFEST, SEALED_NOW, lambda n: asked.append(n) or H1)
-    assert asked == ["lab_database_20261014_020002.7z"]
-
-
-def test_the_manifest_is_read_in_sha256sum_format(tmp_path):
-    (tmp_path / "MANIFEST.sha256").write_text(f"{H1.upper()}  lab_database_20261014_020002.7z\n{H2} *lab_database_20261013_020002.7z\nnoise\n", encoding="utf-8")
-    assert c.read_manifest(tmp_path) == {"lab_database_20261014_020002.7z": H1, "lab_database_20261013_020002.7z": H2}
-
-
-def test_a_sealed_folder_pruned_by_the_warehouse_retention_still_checks_out(tmp_path):
-    """The seal job applies archive_warehouse.to_drop to the sealed folder and drops the deleted archives' lines from the manifest
-    (governance/guardrails/seal_backups.ps1); the check judges only the newest archive, which the rule always keeps, so a pruned folder
-    passes as the full one did. A night from 2026-09-30 to 2026-12-02, each archive written 7 minutes after its stamp."""
-    first = T(2026, 9, 30, 2, 0)
-    lines = []
-    for i in range(64):
-        written = first + dt.timedelta(days=i, minutes=7)
-        name = archive_warehouse.archive_name(SEALED_FILES[0].name.rsplit("_", 2)[0], first + dt.timedelta(days=i)) + ".7z"
-        (tmp_path / name).write_bytes(name.encode("ascii"))
-        os.utime(tmp_path / name, (written.timestamp(), written.timestamp()))
-        lines.append(f"{c.sha256_of(tmp_path / name)}  {name}\r\n")
-    (tmp_path / c.SEALED_MANIFEST).write_bytes("".join(lines).encode("ascii"))
-    now = first + dt.timedelta(days=63, hours=1)
-    full = c.archives(tmp_path)
-    drop = set(archive_warehouse.to_drop([(a.name, a.mtime) for a in full]))
-    assert len(drop) == 55 and full[-1].name not in drop
-    for name in drop:
-        (tmp_path / name).unlink()
-    (tmp_path / c.SEALED_MANIFEST).write_bytes("".join(ln for ln in lines if ln.split()[1] not in drop).encode("ascii"))
-    pruned = c.archives(tmp_path)
-    assert len(pruned) == 9 and set(c.read_manifest(tmp_path)) == {a.name for a in pruned}
-    assert c.assess_sealed(pruned, c.read_manifest(tmp_path), now, lambda n: c.sha256_of(tmp_path / n)) == []
-
-
-def test_the_sealed_folder_is_its_own_setting_and_the_task_is_named():
-    assert c.SEALED_SETTING == "DT_SEALED_DIR" != c.BACKUP_SETTING and c.SEAL_TASK == "PGDT_SealBackups"
-
-
-def test_main_fails_when_the_sealed_copy_is_missing(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 7)
-    monkeypatch.setenv("DT_SEALED_DIR", str(tmp_path / "nowhere"))
-    assert c.main(is_windows=True) == 1
-    assert "sealed backup directory" in capsys.readouterr().out
-
-
-def _main_with(monkeypatch, tmp_path, sealed_age_h, manifest_hash="real"):
-    """main() on a sealed folder whose newest archive is `sealed_age_h` hours old at the faked 'now'. The Windows account's DT_BACKUP_DIR
-    names a folder whose only archive is a month old: the retired Windows task's, which is not judged."""
-    import hashlib
-    now = T(2026, 9, 9, 9, 0)
-    windows, sealed = tmp_path / "windows_lab_database", tmp_path / "sealed"
-    windows.mkdir()
-    sealed.mkdir()
-    for folder, age, name in ((windows, 24 * 30, "lab_database_20260810_020002.7z"), (sealed, sealed_age_h, "lab_database_20260909_022000.7z")):
-        f = folder / name
-        f.write_bytes(b"x" * 10)
-        t = (now - dt.timedelta(hours=age)).timestamp()
-        os.utime(f, (t, t))
-    real = hashlib.sha256(b"x" * 10).hexdigest()
-    (sealed / "MANIFEST.sha256").write_text(f"{real if manifest_hash == 'real' else manifest_hash}  lab_database_20260909_022000.7z\n", encoding="utf-8")
-    monkeypatch.setattr(c.dt, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda cls: now)}))
-    monkeypatch.setenv("DT_BACKUP_DIR", str(windows))
-    monkeypatch.setenv("DT_SEALED_DIR", str(sealed))
-
-
-def test_main_passes_on_fresh_files_and_never_judges_the_windows_warehouse_folder(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 7)
-    assert c.main(is_windows=True) == 0
-    out = capsys.readouterr().out
-    assert "windows_lab_database" not in out and "lab_database_20260810_020002.7z" not in out
-    assert "this account cannot read the task PGDT_SealBackups" in out and "elevated apply of 2026-10-15" in out and "52 h" in out
-
-
-def test_main_fails_on_a_stale_sealed_folder_whose_original_is_fresh(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 60)
-    assert c.main(is_windows=True) == 1
-    out = capsys.readouterr().out
-    assert "FAIL  sealed copy:" in out and "60 h old" in out
-
-
-def test_main_fails_on_a_hash_mismatch_with_a_fresh_seal(monkeypatch, tmp_path, capsys):
-    _main_with(monkeypatch, tmp_path, 7, manifest_hash="d" * 64)
-    assert c.main(is_windows=True) == 1
-    assert "FAIL  sealed copy: the newest sealed archive" in capsys.readouterr().out
-
-
-def test_main_fails_cleanly_on_a_manifest_that_is_not_text(monkeypatch, tmp_path, capsys):
-    """A manifest with bytes that are not UTF-8 raises UnicodeDecodeError (a ValueError); main reports the sealed copy as failing, it does not crash."""
-    _main_with(monkeypatch, tmp_path, 7)
-    (tmp_path / "sealed" / "MANIFEST.sha256").write_bytes(b"\xff\xfe\x00 not text \x80\x81")
-    assert c.main(is_windows=True) == 1
-    assert "FAIL  sealed copy:" in capsys.readouterr().out
 
 # ---- the publication database's backup (db/pub/archive_pub.py) and the members' site Keycloak (db/archive_keycloak.py, decision 0053) -------
 def test_only_encrypted_archives_of_the_pub_pattern_count(tmp_path):
@@ -416,18 +253,16 @@ def test_main_pgbackrest_passes_fails_and_survives_an_unreadable_container(capsy
     assert "FAIL  pgBackRest in pgdt-db could not be read: docker exec ... exited 1" in capsys.readouterr().out
 
 
-def test_the_mode_is_chosen_by_the_flag_or_the_host_setting_on_linux_and_windows_is_unchanged(monkeypatch, capsys):
+def test_the_mode_is_chosen_by_the_flag_or_the_host_setting(monkeypatch, capsys):
     seen = []
     monkeypatch.setattr(c, "main_pgbackrest", lambda container: seen.append(container) or 0)
-    assert c.main(is_windows=False, argv=["--pgbackrest", "pgdt-db"]) == 0 and seen == ["pgdt-db"]
-    assert c.main(is_windows=False, argv=["--pgbackrest=other"]) == 0 and seen[-1] == "other"
+    assert c.main(argv=["--pgbackrest", "pgdt-db"]) == 0 and seen == ["pgdt-db"]
+    assert c.main(argv=["--pgbackrest=other"]) == 0 and seen[-1] == "other"
     monkeypatch.setenv("PGDT_PITR_CONTAINER", "from-setting")
-    assert c.main(is_windows=False) == 0 and seen[-1] == "from-setting"
+    assert c.main() == 0 and seen[-1] == "from-setting"
     monkeypatch.delenv("PGDT_PITR_CONTAINER")
-    assert c.main(is_windows=False) == 2 and len(seen) == 3, "neither: not applicable, as before (verify.py's is_na)"
+    assert c.main() == 2 and len(seen) == 3, "neither: not applicable, as before (verify.py's is_na)"
     capsys.readouterr()
-    monkeypatch.setenv("PGDT_PITR_CONTAINER", "from-setting")
-    assert c.main(is_windows=True) == 1 and len(seen) == 3, "Windows judges the WSL folders and the sealed copy, never the repository"
 
 
 # ---- a small store's restic repository (--restic KIND, decision 0071), judged on recorded `restic snapshots --json`
@@ -481,8 +316,8 @@ def test_restic_freshness_fails_on_no_snapshot_or_a_repository_it_cannot_read(ca
 def test_the_restic_option_takes_over_and_without_it_nothing_changes(monkeypatch, capsys):
     seen = []
     monkeypatch.setattr(c, "main_restic", lambda kind: seen.append(kind) or 0)
-    assert c.main(is_windows=False, argv=["--restic", "airflow"]) == 0 and seen == ["airflow"]
-    assert c.main(is_windows=True, argv=["--restic=airflow"]) == 0 and seen == ["airflow", "airflow"]
-    assert c.main(is_windows=False, argv=["--restic"]) == 1 and len(seen) == 2
-    assert c.main(is_windows=False, argv=[]) == 2 and len(seen) == 2                              # as before: not applicable on Linux
+    assert c.main(argv=["--restic", "airflow"]) == 0 and seen == ["airflow"]
+    assert c.main(argv=["--restic=airflow"]) == 0 and seen == ["airflow", "airflow"]
+    assert c.main(argv=["--restic"]) == 1 and len(seen) == 2
+    assert c.main(argv=[]) == 2 and len(seen) == 2                                               # as before: not applicable
     capsys.readouterr()
