@@ -20,7 +20,7 @@ import apply_pub  # noqa: E402
 import archive_pub as b  # noqa: E402
 import archive_warehouse as w  # noqa: E402  (the one place a backup writes plain files: private_staging)
 
-ROLES = {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r"}
+ROLES = {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w"}
 
 
 def test_the_roles_come_from_grants_yml_with_no_password():
@@ -28,6 +28,46 @@ def test_the_roles_come_from_grants_yml_with_no_password():
     created = {line.split()[2] for line in sql.splitlines() if line.startswith("CREATE ROLE")}
     assert created == ROLES and "CREATE ROLE pub_owner NOLOGIN;" in sql and "CREATE ROLE pub_api_ro LOGIN;" in sql
     assert "PASSWORD" not in sql.replace("No passwords", "").replace("PASSWORD ...", "")
+
+
+def toc_of(*schemas):
+    return "".join(f"5; 2615 1 SCHEMA - {s} pub_owner\n" for s in schemas).encode()
+
+
+@pytest.mark.parametrize("held, toc, missing", [
+    (b.SCHEMAS, b.SCHEMAS, None),                                        # every schema there and dumped
+    (b.SCHEMAS[:4], b.SCHEMAS[:4], None),                                # before migrate_pub_202612152201: no scenario to dump
+    (b.SCHEMAS, b.SCHEMAS[:4], "scenario"),                              # the source holds scenario and the dump lacks it: a stop
+    (b.SCHEMAS[:4], b.SCHEMAS[1:4], "pub"),
+])
+def test_the_dump_holds_every_backed_up_schema_the_source_holds(tmp_path, monkeypatch, held, toc, missing):
+    """The backup dumps the schemas of SCHEMAS, scenario with them (its table and grants come back with a restore, so a restore never records
+    migrate_pub_202612152201 without its schema); the table of contents must name each one the source holds."""
+    assert b.SCHEMAS == ("pub", "pub_internal", "metadata", "tenancy", "scenario")
+    calls = []
+
+    def run(cmd, timeout, what, stdout=None, stdin=None, **kw):
+        calls.append(cmd)
+        if stdout is not None:
+            stdout.write(b"dump")
+        return toc_of(*toc)
+    monkeypatch.setattr(b, "run", run)
+    monkeypatch.setattr(b.apply_pub, "psql", lambda container, sql, **kw: "\n".join(("public", *held)) + "\n")
+    if missing:
+        with pytest.raises(b.BackupStop, match=f"has no schema {missing}$"):
+            b.dump_to("pgdt_pub", tmp_path / "x.dump")
+    else:
+        b.dump_to("pgdt_pub", tmp_path / "x.dump")
+    assert [a for i, a in enumerate(calls[0]) if i and calls[0][i - 1] == "-n"] == list(b.SCHEMAS)
+
+
+def test_the_restore_check_dumps_the_backed_up_schemas_and_compares_every_table_grant():
+    """db/pub/restore_check.py dumps what the backup holds, and its grants comparison is not narrowed to a list of schemas: a restore that lost a schema
+    the source grants on (scenario.scenario_run to pub_scenario_w) fails step 4."""
+    code = (REPO / "db" / "pub" / "restore_check.py").read_text(encoding="utf-8")
+    assert '"pg_dump", "-U", apply_pub.ADMIN, "-d", DATABASE, "-Fc", "-Z", "6", ' + ", ".join(f'"-n", "{s}"' for s in b.SCHEMAS) + "]" in code
+    grants = code[code.index("FROM information_schema.role_table_grants"):]
+    assert grants[:grants.index("ORDER BY 1")].count("table_schema") == 0
 
 
 def test_the_key_is_read_like_backup_ps1_and_a_missing_one_stops(tmp_path):
@@ -236,7 +276,7 @@ def test_a_real_backup_opens_with_the_key_holds_dump_roles_and_manifest_and_leav
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         dump = out / manifest["dump"]
         assert hashlib.sha256(dump.read_bytes()).hexdigest() == manifest["dump_sha256"] and manifest["dump_bytes"] == dump.stat().st_size > 0
-        assert manifest["schemas"] == ["pub", "pub_internal", "metadata", "tenancy"] and manifest["roles"] == sorted(ROLES, key=manifest["roles"].index) and set(manifest["roles"]) == ROLES
+        assert manifest["schemas"] == ["pub", "pub_internal", "metadata", "tenancy", "scenario"] and manifest["roles"] == sorted(ROLES, key=manifest["roles"].index) and set(manifest["roles"]) == ROLES
         # the migrations applied above are the ones in the checkout, so the manifest must list exactly those (a new migrate_pub_NNN file needs no edit here)
         expected = ["pub_" + f.name.split("_")[2] for f in sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql"))]
         assert [m.split("|")[0] for m in manifest["migrations"]] == expected and expected[:3] == ["pub_001", "pub_002", "pub_003"]

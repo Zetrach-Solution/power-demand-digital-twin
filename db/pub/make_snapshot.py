@@ -10,16 +10,16 @@ It writes DIR (which must be empty or not exist):
     snapshot/manifest.json   the run, the source (server version, image, extensions), the repository commit, every file with its size and sha256, the excluded tables and why
     snapshot/SHA256SUMS      sha256 of every other file in snapshot/ (the restore verifies it first: `sha256sum -c`)
     snapshot/roles.sql       CREATE ROLE for each role of db/pub/grants.yml, no passwords (they come from the env file at restore)
-    snapshot/schema.sql      pg_dump --schema-only of the schemas pub, pub_internal, metadata and tenancy, with owners and privileges, exactly as the source holds them
+    snapshot/schema.sql      pg_dump --schema-only of the schemas pub, pub_internal, metadata, tenancy and scenario, with owners and privileges, exactly as the source holds them
     snapshot/data/<schema>.<table>.copy.gz   the rows of the run (COPY text, gzip, no timestamp); a table without a run_id column is copied whole only if it is on REFERENCE_TABLES
     snapshot/checks.sql, expected.tsv, extra.sql   the proof the restore runs: per table the row count and the md5 of the rows' md5s (the fingerprint of db/pub/hash_fill1.py,
-                             over the whole row as text), the privileges of the four schemas, and the seal; the source's own answers are in expected.tsv; extra.sql counts rows of any
+                             over the whole row as text), the privileges of the five schemas, and the seal; the source's own answers are in expected.tsv; extra.sql counts rows of any
                              other run, which must be zero
     snapshot/pub-restore.sh  the restore the compose stack runs (db/pub/pub-restore.sh, copied in so that SHA256SUMS covers it)
     snapshot/basemap/<file>  the basemap tiles, with their sha256 in the manifest, when --basemap is given
 
 Left out on purpose, and named in the manifest: the rows of metadata.access_log (the request log of the member API: operational, not content), the rows of tenancy.tenant
-(who the tenants are), and every other run. Nothing of `lab_data`, `validation` or any other schema is touched; the four schemas are the ones db/pub/archive_pub.py
+(who the tenants are), the rows of scenario.scenario_run (the members' submitted runs), and every other run. Nothing of `lab_data`, `validation` or any other schema is touched; the schemas are the ones db/pub/archive_pub.py
 backs up. No secret is written: roles have no password in the files.
 """
 
@@ -49,6 +49,7 @@ EXCLUDED_DATA = {
     "metadata.access_log": "the request log of the member API: operational data, not content",
     "metadata.check_result": "the check-result table: operational data, not content (a restored copy starts it empty)",
     "tenancy.tenant": "who the tenants are: not content",
+    "scenario.scenario_run": "the scenario runs members submitted through the API: operational data, not content",
 }
 REFERENCE_TABLES = ("metadata.schema_migrations", "metadata.table_catalog", "metadata.metric_catalogue")          # no run_id column; small; copied whole
 RESTORE_SCRIPT = HERE / "pub-restore.sh"
@@ -79,7 +80,7 @@ def read(name, sql):
 
 
 def classify(tables_with_run_id, all_tables):
-    """[(table, mode)] for every base table of the four schemas: "run" (the run's rows), "whole" (a reference table), "none" (schema only, EXCLUDED_DATA). Stops on a table with no rule."""
+    """[(table, mode)] for every base table of the schemas: "run" (the run's rows), "whole" (a reference table), "none" (schema only, EXCLUDED_DATA). Stops on a table with no rule."""
     out, unknown = [], []
     for table in sorted(all_tables):
         if table in EXCLUDED_DATA:
@@ -137,8 +138,7 @@ def preflight(name, run):
             stop(f"run id {run!r}: letters, digits, dot, underscore and hyphen only, 1 to 64 characters")
         if read(name, seal_sql(run)).split("\t")[1] != "1":
             stop(f"run {run} is not sealed in {name}: a snapshot is made from a sealed run only")
-    classes = discover(name)
-    return classes
+    return discover(name)
 
 
 def dump_schema(name, target):

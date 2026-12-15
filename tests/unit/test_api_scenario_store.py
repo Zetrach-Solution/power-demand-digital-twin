@@ -1,0 +1,136 @@
+"""dt/api/store.py ScenarioRuns: the scenario write path's store (#1168, slice 1), on a fake connection; no database.
+
+What is held here: the connection is refused unless it is pub_scenario_w; each call is one transaction that sets the organisation first; a submit takes the
+organisation's advisory lock before it counts the open runs and inserts, and refuses over the quota without inserting; every value is bound; a run id that is
+not a UUID, an unknown run and another organisation's run all read as None.
+"""
+
+import contextlib
+import uuid
+
+import pytest
+
+from dt.api import store
+
+ORG = "org-a"
+HASH = "a" * 64
+
+
+class FakeConn:
+    """Records each statement with its parameters and the transaction it ran in; answers from `answers` by the statement's first words."""
+
+    def __init__(self, who="pub_scenario_w", open_runs=0, rows=None):
+        self.who, self.open_runs, self.rows = who, open_runs, rows if rows is not None else []
+        self.seen, self.closed, self.transactions, self.in_tx = [], False, 0, False
+
+    @contextlib.contextmanager
+    def transaction(self):
+        self.transactions += 1
+        self.in_tx = True
+        try:
+            yield
+        finally:
+            self.in_tx = False
+
+    def execute(self, sql, params=()):
+        self.seen.append((sql, tuple(params), self.in_tx))
+        if sql.startswith("SELECT current_user"):
+            out = [{"who": self.who}]
+        elif sql == store.SCENARIO_OPEN_RUNS:
+            out = [{"n": self.open_runs}]
+        elif sql == store.SCENARIO_INSERT:
+            out = [{"run_id": uuid.UUID(int=1), "status": "queued", "spec_hash": params[0], "created_at": "t", "updated_at": None}]
+        elif sql == store.SCENARIO_READ:
+            out = [r for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation()]
+        else:
+            out = [{}]
+        return type("Cursor", (), {"fetchall": lambda _self: out})()
+
+    def _organisation(self):
+        return next(p[0] for s, p, _ in reversed(self.seen) if s == store.SCENARIO_SET_ORGANISATION)
+
+    def close(self):
+        self.closed = True
+
+
+def runs(conn, **kw):
+    return store.ScenarioRuns({store.SCENARIO_ENV: "postgresql://scenario"}, connect=lambda dsn: conn, **kw)
+
+
+def test_a_connection_as_any_role_but_pub_scenario_w_is_refused_and_closed():
+    for who in ("pub_api_ro", "pub_log_w", "postgres"):
+        conn = FakeConn(who=who)
+        with pytest.raises(RuntimeError, match=f"connects as {who}, not pub_scenario_w"):
+            runs(conn).submit(ORG, "sub", HASH, "{}", 1, 1)
+        assert conn.closed and not [s for s, _, _ in conn.seen if "scenario_run" in s]
+
+
+def test_a_missing_dsn_stops_the_write_naming_the_variable():
+    with pytest.raises(RuntimeError, match="PGDT_PUB_DSN_SCENARIO is not set"):
+        store.ScenarioRuns({}, connect=lambda dsn: FakeConn()).submit(ORG, "sub", HASH, "{}", 1, 1)
+
+
+def test_a_submit_is_one_transaction_organisation_then_lock_then_count_then_insert_all_bound():
+    conn = FakeConn()
+    row = runs(conn).submit(ORG, "sub-1", HASH, '{"a":1}', 2, 3)
+    assert row["status"] == "queued" and row["spec_hash"] == HASH and conn.transactions == 1
+    work = [(s, p) for s, p, in_tx in conn.seen if in_tx]
+    assert work == [
+        (store.SCENARIO_SET_ORGANISATION, (ORG,)),
+        (store.SCENARIO_LOCK, (ORG,)),
+        (store.SCENARIO_OPEN_RUNS, (ORG,)),
+        (store.SCENARIO_INSERT, (HASH, '{"a":1}', ORG, "sub-1", 2, 3)),
+    ]
+    assert "set_config('pddt.organisation', %s, true)" in store.SCENARIO_SET_ORGANISATION                     # transaction-local
+    assert "pg_advisory_xact_lock(hashtextextended(%s, 0))" in store.SCENARIO_LOCK
+    for sql in (store.SCENARIO_INSERT, store.SCENARIO_READ, store.SCENARIO_OPEN_RUNS):
+        assert ORG not in sql and "{" not in sql                                                             # no value in the text
+
+
+def test_a_submit_over_the_quota_is_refused_without_an_insert_and_the_connection_is_kept():
+    conn = FakeConn(open_runs=store.SCENARIO_OPEN_RUNS_MAX)
+    r = runs(conn)
+    with pytest.raises(store.QuotaSpent):
+        r.submit(ORG, "sub", HASH, "{}", 1, 1)
+    assert store.SCENARIO_INSERT not in [s for s, _, _ in conn.seen] and not conn.closed
+    conn.open_runs = store.SCENARIO_OPEN_RUNS_MAX - 1
+    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)["status"] == "queued"
+    assert [s for s, _, _ in conn.seen].count("SELECT current_user AS who") == 1                           # the same connection
+    assert store.SCENARIO_OPEN_RUNS_MAX >= 1 and "('queued', 'running')" in store.SCENARIO_OPEN_RUNS
+
+
+def test_a_failed_call_drops_the_connection_and_the_next_call_opens_a_new_one():
+    class Broken(FakeConn):
+        def execute(self, sql, params=()):
+            if sql == store.SCENARIO_INSERT:
+                raise OSError("gone")
+            return super().execute(sql, params)
+
+    conns = [Broken(), FakeConn()]
+    r = store.ScenarioRuns({store.SCENARIO_ENV: "x"}, connect=lambda dsn: conns.pop(0))
+    with pytest.raises(OSError):
+        r.submit(ORG, "sub", HASH, "{}", 1, 1)
+    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)["status"] == "queued" and not conns
+
+
+def test_the_status_of_a_run_reads_as_its_organisation_and_another_organisations_run_is_none():
+    mine, theirs = uuid.uuid4(), uuid.uuid4()
+    rows = [{"run_id": mine, "organisation": ORG, "status": "queued"}, {"run_id": theirs, "organisation": "org-b", "status": "queued"}]
+    conn = FakeConn(rows=rows)
+    r = runs(conn)
+    assert r.status(ORG, str(mine))["run_id"] == mine
+    assert r.status(ORG, str(theirs)) is None                                                                  # row-level security hides it
+    assert r.status(ORG, str(uuid.uuid4())) is None
+    for bad in ("not-a-uuid", "", "1; DROP TABLE x"):
+        assert r.status(ORG, bad) is None
+    reads = [(s, p) for s, p, _ in conn.seen if s == store.SCENARIO_READ]
+    assert len(reads) == 3 and all(isinstance(p[0], uuid.UUID) for _, p in reads)                             # the id is bound as a UUID
+
+
+def test_no_organisation_is_refused_before_any_connection():
+    opened = []
+    r = store.ScenarioRuns({store.SCENARIO_ENV: "x"}, connect=lambda dsn: opened.append(dsn) or FakeConn())
+    for org in ("", None):
+        with pytest.raises(ValueError):
+            r.submit(org, "sub", HASH, "{}", 1, 1)
+    assert not opened

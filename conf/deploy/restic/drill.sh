@@ -17,12 +17,12 @@ only=()
 case "$kind" in
   airflow) live=pgdt_airflow_db drill=pgdt_airflow_drill user=airflow db=airflow ;;
   keycloak) live=pgdt-prd-kcdb drill=pgdt_kc_drill user=keycloak db=keycloak ;;
-  pub) live=pgdt_pub_prd drill=pgdt_pub_drill user="${DT_PUB_ADMIN_USER:-postgres}" db=pgdt_pub only=(-n pub -n pub_internal -n metadata -n tenancy) ;;
+  pub) live=pgdt_pub_prd drill=pgdt_pub_drill user="${DT_PUB_ADMIN_USER:-postgres}" db=pgdt_pub only=(-n pub -n pub_internal -n metadata -n tenancy -n scenario) ;;
   *) echo "FAIL: unknown kind $kind (airflow, keycloak, pub)"; exit 1 ;;
 esac
 target="${kind}_drill"
 rp=("$HOME/.local/bin/resticprofile" --quiet --config "$(dirname "$0")/profiles.yaml" --name "$kind")   # by path: a unit's PATH lacks it
-# "schema.table|rows" of every table pg_dump --data-only writes (pub: its four schemas only; an extension's own tables are not data)
+# "schema.table|rows" of every table pg_dump --data-only writes (pub: its five schemas only; an extension's own tables are not data)
 rows() { awk 't != "" { if ($0 == "\\.") { print t "|" n; t = "" } else n++; next } /^COPY / { t = $2; n = 0 }'; }
 
 remove() {

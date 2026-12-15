@@ -17,7 +17,7 @@ rootless daemon). The publication database:
      volume), create the roles from roles.sql, pg_restore the dump;
   4. compare the sha256 the restored database records for pub_001 to pub_011 (at or below Flyway's baseline: Flyway does not checksum them) with manifest.json and
      the files here (`apply_pub.recorded_form`); a version above it, from Flyway's history, by presence only (`flyway validate` checks its checksum), and Flyway applies next any the archive lacks (migrate.py --target pub);
-  5. count the rows of every table in the four schemas, here and in the running pgdt_pub (read-only). A table missing here, or more rows here than there, fails;
+  5. count the rows of every table in the backup's schemas (archive_pub.SCHEMAS), here and in the running pgdt_pub (read-only). A table missing here, or more rows here than there, fails;
      fewer rows here is information only: the live database may have been loaded since the archive was taken.
   With --rehearse-handover (#832; by hand, never by the timer), and only when the copy came back whole, pgdt_pub's Flyway handover is then rehearsed on
   the copy as the warehouse's is (steps 6 to 10 below), with db/flyway/handover_pub.sql run as the administrative role, db/flyway/pub.toml and the files
@@ -119,7 +119,7 @@ WH_UPGRADE_REPO = "pgdt_wh_drill_repo"          # --upgrade-to: a throwaway pgBa
 WH_VOLUMES = (WH_VOLUME, WH_UPGRADE_REPO)       # the only volumes this script creates or removes
 THROWAWAY = ("pgdt.throwaway", "true")          # db/rehearsal/lib.sh's label: a container without it is never removed
 DATABASE = "pgdt_pub"
-SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy")
+SCHEMAS = ap.SCHEMAS                            # the schemas the backup holds
 def psql_run(container, data, quiet=False, single_transaction=False, user=None, database=DATABASE, timeout=1800, write=False, env=None):
     """(exit code, stdout, stderr) of a script sent on stdin. A session in any container but the publication database's drill copy is read-only: the server
     refuses a write in it. `user` defaults to apply_pub's administrative role; the Keycloak drill names its stack's user and database, the warehouse drill the

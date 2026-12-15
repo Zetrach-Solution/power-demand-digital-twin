@@ -152,6 +152,13 @@ schemas:
           refuses any other role by asking current_user before it writes). The write is the API's own audit trail; nothing
           else in dt.api writes.
 
+  scenario:
+    role: registry
+    means: >
+      the scenario platform's runs in the pgdt_pub database (decision 0081 point 6, migrate_pub_202612152201): one row per
+      scenario run a member submitted through the API, and the namespace of the scenario results' Iceberg tables.
+    writers: [dt.api.store]   # ScenarioRuns, as the role pub_scenario_w (SELECT and INSERT on scenario.scenario_run only; the module refuses any other role)
+
   raw_data:
     role: source
     means: pre-normalisation landing area

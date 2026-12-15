@@ -49,6 +49,10 @@ added_metadata:        # tables a later migration created in metadata; migrate_p
   version: pub_011
   tables: [check_result]
 
+added_scenario:        # the schema scenario and its tables, created by a later migration; migrate_pub_003 was written before they existed
+  version: pub_202612152201
+  tables: [scenario_run]
+
 roles:
   pub_owner:           # owns every object; used by migrations only, never by a running service
     login: false
@@ -68,5 +72,10 @@ roles:
     login: true
     usage: [metadata]
     select: [metadata.access_log]
+  pub_scenario_w:      # the API's scenario write path: reads and inserts its organisation's runs (row-level security on pddt.organisation), nothing else
+    login: true
+    usage: [scenario]
+    select: [scenario.scenario_run]
+    insert: [scenario.scenario_run]
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database

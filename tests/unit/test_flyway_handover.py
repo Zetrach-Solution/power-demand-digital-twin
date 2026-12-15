@@ -73,7 +73,11 @@ def test_pub_hands_over_the_schemas_of_migrate_pub_001_which_hold_everything_the
     pub_001 = _code((REPO / "db" / "pub" / "migrate_pub_001_schemas_roles.sql").read_text(encoding="utf-8"))
     created = re.findall(r"CREATE SCHEMA IF NOT EXISTS (\w+)\s+AUTHORIZATION pub_owner;", pub_001)
     assert sorted(_schemas(PUB)) == sorted(created)
-    assert _created_in(sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql"))) <= set(created)
+    # A schema a migration above the baseline creates is pub_owner's from the start (Flyway runs it after the handover), so it needs no handing over.
+    files = sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql"))
+    later = {s for p in files if len(p.name.split("_")[2]) == 12 for s in re.findall(r"CREATE SCHEMA (\w+) AUTHORIZATION pub_owner;", _code(p.read_text(encoding="utf-8")))}
+    assert "scenario" in later and not later & set(created)
+    assert _created_in(files) <= set(created) | later
 
 
 def test_the_excluded_schemas_are_never_targets():
@@ -161,6 +165,8 @@ def test_pub_grants_pub_owner_instead_of_moving_owners_and_says_why():
     flat = _flat(PUB)
     assert "GRANT pub_owner TO pgdt_migrator WITH INHERIT TRUE, SET TRUE;" in flat
     assert "GRANT CONNECT ON DATABASE pgdt_pub TO pgdt_migrator;" in flat
+    # a migration that adds a schema or a login role (migrate_pub_202612152201) needs these two of the database owner
+    assert "GRANT CREATE ON DATABASE pgdt_pub TO pub_owner;" in flat and "GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;" in flat
     assert "OWNER TO pgdt_migrator" not in code                                        # nothing is given to the migration role itself
     assert "Why it grants pub_owner instead of moving owners." in PUB
     assert "dbt_runner" not in code

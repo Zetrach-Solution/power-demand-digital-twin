@@ -40,7 +40,7 @@ T1_DERIVED_COLUMNS = {"validation_tier", "series_basis", "ineligible_reason", "r
 
 # The sha256 of migrate_pub_003_grants.sql as the databases record it (LF line ends). The file is frozen: Flyway never runs it again (baseline 011).
 PUB_003_SHA256 = "1b4edde05d4b9c62e691642c231d4724fd96416f58134e94c3f027205b9d4671"
-SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy")
+SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy", "scenario")
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -53,7 +53,7 @@ def end_state(g=GRANTS):
     assert moved and set(moved) <= set(tables) and not set(moved) & set(internal) and set(g["added"]["tables"]) <= set(tables)
     for names in (tables, internal):
         assert names and len(names) == len(set(names)) and all(NAME.match(t) for t in names), names
-    assert set(g["roles"]) == {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r"}, sorted(g["roles"])
+    assert set(g["roles"]) == {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w"}, sorted(g["roles"])
     expand = {"pub.*": [f"pub.{t}" for t in tables], "pub_internal.*": [f"pub_internal.{t}" for t in internal]}
     out = {}
     for role, spec in g["roles"].items():
@@ -68,6 +68,9 @@ def end_state(g=GRANTS):
     assert "pub_internal" not in out["pub_api_ro"]["usage"] and not [r for r in out["pub_api_ro"]["select"] if r.startswith("pub_internal.")]
     assert all("pub_internal" not in out[r]["usage"] for r in ("pub_log_w", "pub_log_r"))
     assert out["pub_log_w"]["insert"] == ["metadata.access_log"] and not out["pub_log_w"]["select"]
+    # the scenario write role: its one table, read and insert, and no schema of the read models; no other role touches schema scenario
+    assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run"], "insert": ["scenario.scenario_run"]}
+    assert all("scenario" not in out[r]["usage"] for r in out if r != "pub_scenario_w")
     return tables, internal, out
 
 
@@ -269,7 +272,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
             apply_pub.container()
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     assert apply_pub.container() == "pgdt_pub_rehearsal"
-    assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012"]
+    assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

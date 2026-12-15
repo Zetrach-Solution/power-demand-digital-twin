@@ -1588,7 +1588,7 @@ prd_host_timers:
         WantedBy=timers.target
   publication restic backup:
     schedule: daily 02:30 Tokyo time, Persistent=true
-    command: resticprofile --name pub backup (conf/deploy/restic/profiles.yaml, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of the four schemas of pgdt_pub_prd that the 7-Zip backup holds, streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
+    command: resticprofile --name pub backup (conf/deploy/restic/profiles.yaml, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of the five schemas of pgdt_pub_prd that the 7-Zip backup holds, streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
     healthchecks: []
     enabled: false
     # As the Keycloak restic backup above, beside the 7-Zip publication backup of 02:50, which stays the backup of record and the off-site feed.

@@ -3213,7 +3213,7 @@ reference: restic runs `db/archive_warehouse.py --print-key` as its password com
 command line or in restic's environment. Each store is a kind; its snapshots hold one file, `<kind>.dump`, tagged `<kind>`: an
 uncompressed `pg_dump -Fc` streamed into restic by the profile's `stdin-command`, which restic compresses and deduplicates against the
 night before (the glossary has restic repository, restic snapshot, forget policy and resticprofile profile). The kinds are `airflow` on
-`pgdt-svc` (the pilot) and, on `pgdt-prd` (slice 2), `keycloak` (Keycloak's database in `pgdt-prd-kcdb`) and `pub` (the four schemas of
+`pgdt-svc` (the pilot) and, on `pgdt-prd` (slice 2), `keycloak` (Keycloak's database in `pgdt-prd-kcdb`) and `pub` (the five schemas of
 `pgdt_pub_prd` that its 7-Zip backup holds). Each store's 7-Zip backup stays the backup of record and the off-site copy's only feed
 (decision 0054 sends 7-Zip archives alone) until two clean monthly restic drills of that store; the follow-up that retires its timer
 comes after them. Like the pgBackRest repository, this one is on the same server as the data: it is **not** an off-site copy.
@@ -3959,6 +3959,29 @@ namespace, with `db/flyway/pub.toml` and the files above its baseline: `info`, `
 with the release's flags, and a second `migrate` that must apply nothing. It then checks that `metadata.schema_migrations` is a view that
 keeps its old rows and shows the new `pub_NNN` versions. The copy is a fresh server of the archive's image, so there is no `pg_hba.conf`
 step. A failure is a `FAIL:` line naming the step, and the copy is removed either way. The drill's timer never passes the flag.
+
+### The scenario write role (pub_scenario_w, migrate_pub_202612152201)
+
+The API's scenario write path (decision 0081 point 6) stores each submitted run in `scenario.scenario_run` of pgdt_pub as the login role
+`pub_scenario_w`: CONNECT, USAGE on the schema `scenario`, SELECT and INSERT on that one table, nothing else (`db/pub/grants.yml`).
+Row-level security is enabled and forced. The role reads and inserts only the rows whose `organisation` is the transaction's setting
+`pddt.organisation`, which `dt/api/store.py` (`ScenarioRuns`) sets with `set_config(..., true)` in each request's one transaction. A missing
+setting matches no row. The store refuses a connection whose `current_user` is not `pub_scenario_w`. It holds at most
+`SCENARIO_OPEN_RUNS_MAX` queued or running runs per organisation, counted under the organisation's transaction-scoped advisory lock.
+
+The Lead's host steps, in this order:
+
+1. **The database owner's two grants**, once per pgdt_pub that was handed over before `handover_pub.sql` gave them, as the superuser:
+   `GRANT CREATE ON DATABASE pgdt_pub TO pub_owner; GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;`.
+   Without them the migration stops before it changes anything, and names them.
+2. **The migration**: the release step's `migrate` ("Migrations through Flyway").
+3. **The password**: `PUB_SCENARIO_W_PASSWORD` in `production.sops.env` (and `staging.sops.env`), set with `ALTER ROLE pub_scenario_w PASSWORD ...`
+   over stdin, as for the other login roles. The API reads the role's DSN from `PGDT_PUB_DSN_SCENARIO`.
+
+The schema `scenario` is one of the publication database's backed-up schemas (`db/pub/archive_pub.py` `SCHEMAS`, which the restore check, the
+restore drill and the restic profile and drill take too), so a restore brings back the table, its policies, its grants and its rows with the
+migration Flyway's history records. A backup taken before the migration has no `scenario` to dump, and its table of contents is not asked for one.
+The release snapshot holds the schema and leaves the table's rows out (`db/pub/make_snapshot.py` `EXCLUDED_DATA`).
 
 ## Things that cost someone an afternoon
 
