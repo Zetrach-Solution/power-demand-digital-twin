@@ -24,9 +24,14 @@ No engine reads this table. Whether a forecast or the typical-day summary uses i
 seat's decision; this module only states the calendar.
 """
 
+import copy
 import datetime as dt
 import hashlib
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # dlt is imported where the load runs; --check needs none of it
+    from dlt.common.schema.typing import TColumnSchema
 
 # The values below are the file's own Japanese text, written as escapes so that no literal CJK character is in the
 # code (the language rule). In English, in order: the header 'national holiday or holiday: date, name'; the label
@@ -150,20 +155,22 @@ TRUNCATED = (TABLE, f"{STAGING_SCHEMA}.{TABLE_NAME}")
 PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")]
 PRIVILEGES += [(r, "TRUNCATE") for r in TRUNCATED]
 # The columns dlt writes, with the types migrate_042 gave them. loaded_at is not here: the table's default fills it. The last two are
-# dlt's own row columns (the load and the row), added by migrate_202612152330.
-COLUMNS = {
-    "holiday_date": {"data_type": "date", "nullable": False},
-    "name_ja": {"data_type": "text", "nullable": False},
+# dlt's own row columns (the load and the row), added by migrate_202612152330. Typed as dlt's column hints, each naming itself, so that
+# the resource and the schema take them as they are.
+COLUMNS: "dict[str, TColumnSchema]" = {
+    "holiday_date": {"name": "holiday_date", "data_type": "date", "nullable": False},
+    "name_ja": {"name": "name_ja", "data_type": "text", "nullable": False},
     "kind": {
+        "name": "kind",
         "data_type": "text",
         "nullable": False,
         "description": "one of " + ", ".join(KINDS) + " (the table's CHECK)",
     },
-    "source_id": {"data_type": "text", "nullable": False},
-    "source_sha256": {"data_type": "text", "nullable": False},
-    "load_batch_id": {"data_type": "bigint", "nullable": False},
-    "_dlt_load_id": {"data_type": "text", "nullable": False},
-    "_dlt_id": {"data_type": "text", "nullable": False},
+    "source_id": {"name": "source_id", "data_type": "text", "nullable": False},
+    "source_sha256": {"name": "source_sha256", "data_type": "text", "nullable": False},
+    "load_batch_id": {"name": "load_batch_id", "data_type": "bigint", "nullable": False},
+    "_dlt_load_id": {"name": "_dlt_load_id", "data_type": "text", "nullable": False},
+    "_dlt_id": {"name": "_dlt_id", "data_type": "text", "nullable": False},
 }
 RAW = (
     "calendar",
@@ -298,7 +305,7 @@ def resource(data):
         name=TABLE_NAME,
         table_name=TABLE_NAME,
         write_disposition="replace",
-        columns={n: {"name": n, **h} for n, h in COLUMNS.items()},
+        columns=copy.deepcopy(COLUMNS),
         schema_contract="freeze",
     )
 
@@ -314,7 +321,7 @@ def schema():
         new_table(
             TABLE_NAME,
             write_disposition="replace",
-            columns=[{"name": n, **h} for n, h in COLUMNS.items()],
+            columns=list(copy.deepcopy(COLUMNS).values()),
         )
     )
     return s
