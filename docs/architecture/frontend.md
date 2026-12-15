@@ -2,7 +2,7 @@
 
 The C4 components of the web application (`web/`, React 19 and Vite, running in the browser), one level below the containers of [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) section 1. Every component names the files under `web/src/` it is drawn from. A pull request that adds, removes or renames one of these components updates this table, and the component in [`model.yaml`](model.yaml) that the view below is drawn from, in the same pull request.
 
-![PGDT web app components, C4 level 3](diagrams/c4_l3_web_components.svg)
+![PDDT web app components, C4 level 3](diagrams/c4_l3_web_components.svg)
 
 The view groups the table's rows: the data chooser is drawn inside the generated client (it picks the client or the fixtures), and the
 map view stands for the map stack: MapLibre GL draws the vector basemap from one self-hosted PMTiles file (served by the gateway at

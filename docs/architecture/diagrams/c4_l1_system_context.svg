@@ -3,7 +3,7 @@
 <rect x="30" y="790" width="1160" height="100" rx="4" fill="#FFFFFF" stroke="#C9D1DA" stroke-width="1"/>
 <rect x="1210" y="790" width="360" height="100" rx="0" fill="#FFFFFF" stroke="#16304F" stroke-width="1.25"/>
 <rect x="560" y="410" width="480" height="150" rx="8" fill="#1168BD" stroke="#0E5AA7" stroke-width="1"/>
-<text x="800.0" y="475.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">PGDT</text>
+<text x="800.0" y="475.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Power Demand Digital Twin (PDDT)</text>
 <text x="800.0" y="488.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Software System]</text>
 <text x="800.0" y="504.2" font-size="11" fill="#FFFFFF" text-anchor="middle">Hourly net flow, demand and PV for every distribution substation, from public data only</text>
 <rect x="570" y="140" width="180" height="100" rx="16" fill="#08427B" stroke="#073763" stroke-width="1"/>
@@ -89,8 +89,8 @@
 <path d="M802.0,849 L836.0,849" fill="none" stroke="#55606B" stroke-width="1.5" stroke-dasharray="5 4" stroke-linejoin="miter"/>
 <path d="M836.0,849.0 L827.0,853.0 L827.0,845.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
-<text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">PGDT turns public data into substation estimates that signed-in members use</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 1, system context: PGDT as one system, the people who use it and the systems it depends on · as of 2026-11-26</text>
+<text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">PDDT turns public data into substation estimates that signed-in members use</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 1, system context: PDDT as one system, the people who use it and the systems it depends on · as of 2026-11-26</text>
 <rect x="291.55" y="185.5" width="116.9" height="29.0" fill="#FFFFFF"/>
 <text x="350.0" y="197.2" font-size="10" fill="#2B3640" text-anchor="middle">Fetches power-flow data</text>
 <text x="350.0" y="209.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
@@ -132,7 +132,7 @@
 <rect x="1187.65" y="755.5" width="84.7" height="29.0" fill="#FFFFFF"/>
 <text x="1230.0" y="767.2" font-size="10" fill="#2B3640" text-anchor="middle">Posts summaries</text>
 <text x="1230.0" y="779.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<text x="760.0" y="636.9" font-size="11" fill="#4A6380" text-anchor="middle" font-style="italic">Inside PGDT: ingest, estimation, the warehouse and publication databases, the</text>
+<text x="760.0" y="636.9" font-size="11" fill="#4A6380" text-anchor="middle" font-style="italic">Inside PDDT: ingest, estimation, the warehouse and publication databases, the</text>
 <text x="760.0" y="650.7" font-size="11" fill="#4A6380" text-anchor="middle" font-style="italic">API, sign-in, the web app and the host jobs. See the container view.</text>
 <text x="42.0" y="808.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">Key</text>
 <text x="86.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Person</text>
@@ -142,7 +142,7 @@
 <text x="846.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Relationship: verb phrase [protocol]</text>
 <text x="846.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Relationship not running</text>
 <text x="1220.0" y="807.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Name</text>
-<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PGDT system context</text>
+<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT system context</text>
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 1: system context</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>

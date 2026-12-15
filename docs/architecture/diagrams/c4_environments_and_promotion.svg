@@ -248,7 +248,7 @@
 <text x="914.0" y="830.8" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="bold">!</text>
 <text x="941.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Risk: one database for every environment</text>
 <text x="1220.0" y="807.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Name</text>
-<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PGDT environments and promotion</text>
+<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT environments and promotion</text>
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 deployment view: environments</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>

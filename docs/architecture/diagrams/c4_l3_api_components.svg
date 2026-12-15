@@ -199,13 +199,13 @@
 <text x="466.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">API container boundary</text>
 <text x="846.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Relationship: verb phrase [protocol]</text>
 <text x="1220.0" y="807.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Name</text>
-<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PGDT API components</text>
+<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT API components</text>
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 3: components</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
 <text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.1 · 2026-11-26</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
-<text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: PGDT Lead</text>
+<text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: PDDT Lead</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
 <text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0033, 0038, 0049</text>
 </svg>
