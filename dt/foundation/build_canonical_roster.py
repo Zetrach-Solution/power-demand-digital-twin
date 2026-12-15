@@ -1458,9 +1458,7 @@ def main():
     print("  coverage of per-attribute sources:")
     for col in ("src_v_pri", "src_v_sec", "src_capacity", "src_coord"):
         if LIVE:
-            r = psql(
-                _db.bind(_db.sql.SQL(COVERAGE_SQL).format(_db.sql.Identifier(col)))
-            )
+            r = psql(_db.bind(_db.sql.SQL(COVERAGE_SQL).format(_db.sql.Identifier(col))))
         else:
             ci = COLS.index(col)
             r = [
