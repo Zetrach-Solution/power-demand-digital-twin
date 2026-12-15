@@ -1066,7 +1066,8 @@ concerns:
       - dt/registry/run_record.py
       - dt/registry/runs.py
       - {path: dt/registry/model_registry.py, decision: "0080"}
-    owns: "the run record of an engine run and its registry in dt/registry/, and the registration of a model version at @challenger"
+      - {path: dt/registry/model_inputs.py, decision: "0080"}
+    owns: "the run record of an engine run and its registry in dt/registry/, the registration of a model version at @challenger, and the export of a model's input folder from its contracted dbt models with a full-content hash of each file"
     check: manual
     allow: []
     elsewhere: []
