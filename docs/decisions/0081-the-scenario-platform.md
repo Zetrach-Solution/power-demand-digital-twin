@@ -1,13 +1,14 @@
 # 0081. The scenario platform: a base case plus a scenario delta, one engine, results in Iceberg, three serving tiers
 
 - Date: 2026-12-15
-- Decided by: the project lead, in the Lead session (the decisions of 2026-12-15 on epic #1123); drafted by an agent job on four research
+- Decided by: the project lead, the decisions of 2026-12-15 recorded on epic #1123
+  (https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1123#issuecomment-7734984113); drafted by an agent job on four research
   reports and an enterprise red-team review of the same day
 - Status: Proposed. It becomes Accepted when the project lead approves the pull request that carries it.
 - Amends:
   - 0059 point 4, the row `async_jobs`: Celery with Valkey is dropped; a background job is an Airflow DAG run started through the Airflow
     REST API v2 (point 3). Point 7's open item "Polaris against Lakekeeper" is closed by point 2;
-  - 0080 (on its open pull request, branch `platform/adr-model-platform`) point 1, the projection: `lab_data.champion` is not kept as
+  - 0080 point 1, the projection: `lab_data.champion` is not kept as
     a projection; the MLflow alias is the only champion pointer (point 8);
   - 0080 point 2, in part: its batch inference pipeline is the one generic `estimate_run`, whose Param names the registered model; the
     calibration pipelines stay per model family. Point 6 (what-if is a simulation job tracked by MLflow) is extended, not changed;
