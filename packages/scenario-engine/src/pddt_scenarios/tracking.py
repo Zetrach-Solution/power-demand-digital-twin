@@ -11,6 +11,9 @@ model version after the alias has moved. A run logs:
 - inputs: the base case's logged model (where its version has one) and the Iceberg snapshots the run read or wrote (`log_snapshots`);
 - summary metrics, computed from the run's deltas (`log_summary`).
 
+A run whose steps are separate processes (the DAG `scenario_run`, `pddt_scenarios.job`) is started once by `scenario_run`; each later step
+finds it by its scenario run id (`find_run`) and logs into it again (`resume`).
+
 The experiment carries the tag `engine_class=W`, the scenario engine's class (decision 0081 point 1).
 
 MLflow is readable by every signed-in MLflow user (RUNBOOK, "MLflow on ESI"), so nothing here logs the member's organisation or
@@ -184,6 +187,35 @@ def scenario_run(
         mlflow.log_dict(spec.model_dump(mode="json"), SPEC_ARTIFACT)
         if resolved.model_id is not None:
             mlflow.log_input(model=LoggedModelInput(resolved.model_id))
+        yield active
+
+
+def find_run(scenario_run_id: str, client: MlflowClient, *, experiment: str = EXPERIMENT) -> Run:
+    """The MLflow run `scenario_run` started for the scenario run `scenario_run_id` (its tag `scenario_run_id`). None, or more than one,
+    raises LookupError; an id with a quote raises ValueError, as it would change the search's filter."""
+    if "'" in scenario_run_id:
+        raise ValueError(f"{scenario_run_id!r} is not a scenario run id")
+    found = client.get_experiment_by_name(experiment)
+    runs = (
+        []
+        if found is None
+        else client.search_runs(
+            [found.experiment_id],
+            filter_string=f"tags.scenario_run_id = '{scenario_run_id}'",
+            max_results=2,
+        )
+    )
+    if len(runs) != 1:
+        raise LookupError(
+            f"{len(runs)} MLflow runs in {experiment} carry scenario_run_id {scenario_run_id}, not one"
+        )
+    return runs[0]
+
+
+@contextmanager
+def resume(run: Run) -> Iterator[ActiveRun]:
+    """Log into a scenario run's MLflow run again (`find_run`), from a later step; the run ends with the block, FAILED if it raises."""
+    with mlflow.start_run(run_id=run.info.run_id) as active:
         yield active
 
 

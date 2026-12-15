@@ -2,7 +2,8 @@
 
 The scenario platform's spec, modification-type contract and modification types (decision 0081,
 `docs/decisions/0081-the-scenario-platform.md`). Import name: `pddt_scenarios`. A pure Python package: no Airflow or API, Iceberg only
-behind the optional `lake` extra, and MLflow only behind the optional `tracking` extra.
+behind the optional `lake` extra, and MLflow only behind the optional `tracking` extra. The run job, `pddt_scenarios.job`, is pure
+Python as well: the Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow (it needs the `jobs` extra).
 
 - `ScenarioSpec` (`pddt_scenarios.spec`): a base case (a registered model through its MLflow alias, `champion` by default, and a weather
   year), an ordered list of modifications (a discriminated union on `type` over the installed modification types) and parameters.
@@ -80,3 +81,36 @@ point 4) in the experiment `scenario-engine`, which carries the tag `engine_clas
 MLflow is readable by every signed-in MLflow user (RUNBOOK, "MLflow on ESI"), so a run carries neither the member's organisation nor
 subject: the organisation stays in `scenario_version` and `scenario.scenario_run`, and the run's `mlflow.user` tag is the engine's name.
 The tests run MLflow's tracking store and registry on SQLite in a temporary folder.
+
+## A scenario run: `pddt_scenarios.job`
+
+The steps of the Airflow DAG `scenario_run` (`orchestration/dags/scenario_run.py`, decision 0081 point 3), each callable with its own store,
+catalogue and base case source, and each with a `main()`-style function that `pgdt_pins.task` runs:
+
+- `plan(run_id)` claims a `queued` row of `scenario.scenario_run` (it becomes `running`; any other status is refused, a second claim
+  included), registers its spec with `lake.register`, resolves its base case once with `tracking.resolve_base_case`, starts the run's
+  MLflow run with `tracking.scenario_run` (above), and returns the sorted areas of the spec's stations;
+- `run_area(run_id, area)` finds that MLflow run (`tracking.find_run`) and reads the resolution back (`ResolvedBaseCase.from_run`), so
+  every area reads the same model version however the alias moves. It runs `engine.run` at each station of the area, on that station's
+  own modifications in the spec's order, writes the area's deltas with one `lake.write_result` under the row's `run_id`, and logs the
+  hourly table's snapshot to the MLflow run (`tracking.resume`, `log_snapshots`); `run_area_main` exits 99 (skipped) for an area with no
+  station;
+- `succeed(run_id)` logs the summary metrics of every delta the run wrote (`log_summary` over `lake.read_result`), then finishes the row;
+  `fail(run_id)` finishes a `running` row as `failed`. A step that raises after the claim marks the row `failed` with its error, and a
+  step that raises inside the MLflow run ends that run `FAILED`.
+
+The `RunStore` protocol is the run rows (`claim`, `load`, `finish`); the `BaseCaseSource` protocol is a station's area and its base case
+of a resolved model version (a source never resolves an alias itself). The catalogue is PyIceberg's own configuration (`load_catalog()`:
+`.pyiceberg.yaml` or `PYICEBERG_CATALOG__...`); MLflow is `MLFLOW_TRACKING_URI`, and a step refuses to start without it. The base case
+source is the one object installed in the entry-point group `pddt.base_cases`; none is installed yet (the production source is the next
+slice), so on a host a run fails at `plan` and its row says why.
+
+`PgRunStore` is the PostgreSQL `RunStore`, behind the extra `jobs` (psycopg, already in the lock): it logs in as `pub_scenario_runner`
+(`db/pub/migrate_pub_202612152230_scenario_runner.sql`), refuses any other `current_user`, binds every value, and claims with one
+conditional UPDATE. Its DSN is the first line of the file the host setting `PGDT_PUB_DSN_RUNNER_FILE` names (`conf/deploy/host.env.template`),
+which the DAG passes into the task's environment. It does not go through `dt/db`: that is the warehouse's client, while `pgdt_pub` is
+another database whose services each log in with their own role's DSN, as `dt/api/store.py` does. The DAG maps `run_area` one area at a
+time and runs one scenario run at a time, because `lake`'s read-before-write checks let two writers at once both pass (above).
+
+The tests (`tests/test_job.py`) run the steps on a `SqlCatalog` and an MLflow store and registry, each over SQLite, an in-memory store
+and a synthetic source.

@@ -20,7 +20,7 @@ import apply_pub  # noqa: E402
 import archive_pub as b  # noqa: E402
 import archive_warehouse as w  # noqa: E402  (the one place a backup writes plain files: private_staging)
 
-ROLES = {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w"}
+ROLES = {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w", "pub_scenario_runner"}
 
 
 def test_the_roles_come_from_grants_yml_with_no_password():

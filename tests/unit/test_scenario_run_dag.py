@@ -1,0 +1,125 @@
+"""The DAG scenario_run (orchestration/dags/scenario_run.py, decision 0081 point 3), without Airflow.
+
+The DAG file is loaded against the stand-ins of tests/unit/test_dag_files.py, and the tasks it builds are read: the run id param, the mapping of
+run_area over the areas plan prints, the result tables as outlets, the failure path and the time limits.
+"""
+import datetime
+import importlib.util
+import json
+import re
+
+from test_dag_files import ORCH, _Bash, _gaps, _load_dag_files, _Out, _Param
+
+DAG_FILE = ORCH / "dags" / "scenario_run.py"
+UUID = "0b5f8a1e-3c2d-4e6f-9a7b-1c2d3e4f5a6b"
+
+
+def _load(monkeypatch):
+    tasks, pins = _load_dag_files(monkeypatch, [DAG_FILE])
+    return {name.split(".", 1)[1]: t for name, t in tasks.items()}, pins
+
+
+def _dag_kw(t):
+    return t.dag.kw
+
+
+def test_one_triggered_dag_with_a_run_id_param_that_must_be_a_uuid(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    kw = _dag_kw(tasks["plan"])
+    assert kw["dag_id"] == "scenario_run" and kw["schedule"] is None and kw["catchup"] is False and kw["max_active_runs"] == 1
+    assert kw["default_args"] == {"owner": pins.OWNER}
+    (name,) = kw["params"]
+    param = kw["params"]["run_id"]
+    assert name == "run_id" and isinstance(param, _Param) and param.default is None and param.kw["type"] == "string"
+    pattern = re.compile(param.kw["pattern"])
+    assert pattern.match(UUID)
+    for bad in ("", "x", UUID.upper(), UUID + "; rm -rf /", '"$(id)"'):
+        assert not pattern.match(bad), bad
+
+
+def test_the_tasks_and_their_order(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    assert set(tasks) == {"plan", "areas", "run_area", "succeed", "fail"}
+    assert tasks["areas"].upstream == ["plan"]
+    assert tasks["run_area"].upstream == ["areas"]
+    assert tasks["succeed"].upstream == ["run_area"]
+    # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
+    assert sorted(tasks["fail"].upstream) == ["plan", "run_area", "succeed"]
+
+
+def test_each_step_runs_its_function_of_the_job_with_the_run_id_from_the_environment(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    for name in ("plan", "run_area", "succeed", "fail"):
+        cmd = tasks[name].kw["bash_command"]
+        assert f"from pddt_scenarios.job import {name}_main; sys.exit({name}_main())" in cmd, name
+        assert cmd.startswith(f'cd "{pins.REPO}"') and '--run-id "$PGDT_SCENARIO_RUN_ID"' in cmd, name
+        assert "{{" not in cmd, name                       # no template in the shell source: the param reaches the command as a variable only
+    assert tasks["run_area"].kw["bash_command"].endswith('--run-id "$PGDT_SCENARIO_RUN_ID" --area "$PGDT_SCENARIO_AREA"')
+    for name in ("plan", "succeed", "fail"):
+        env = tasks[name].kw["env"]
+        assert env["PGDT_SCENARIO_RUN_ID"] == "{{ params.run_id }}" and env["PGDT_SCENARIO_AREA"] == ""
+        assert env["PGDT_PUB_DSN_RUNNER_FILE"] == "/srv/secrets/pub_runner.dsn"     # the path from the host setting, never a DSN
+        assert {"PGDT_SCENARIO_RUN_ID", "PGDT_SCENARIO_AREA", "PGDT_PUB_DSN_RUNNER_FILE"} <= set(env["WSLENV"].split(":"))
+
+
+def test_run_area_is_mapped_over_one_environment_per_area_one_at_a_time(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    run_area = tasks["run_area"]
+    assert isinstance(run_area, _Bash) and run_area.mapped == ("env",)
+    assert run_area.kw["max_active_tis_per_dagrun"] == 1
+    assert run_area.kw["skip_on_exit_code"] == 99
+    assert _gaps(run_area, pins) == ()                    # held to the conventions through its partial arguments and a mapped environment
+    # the areas task parses plan's last line and gives each area the pinned environment, the rendered run id and the area
+    areas = tasks["areas"]
+    assert set(areas.kw) == {"execution_timeout"}         # a TaskFlow task with a time limit, its owner from the DAG's default_args
+    env = run_area.kw["env"]
+    assert env["PGDT_SCENARIO_AREA"] == "stand-in-area" and env["PGDT_SCENARIO_RUN_ID"] == "{{ params.run_id }}"
+    assert all(env[k] == pins.ENV[k] for k in ("DT_DB_CONTAINER", "DT_DSN", "ALLOW_DB_WRITE", "DT_DB_SUPERUSER", "PYTHONUTF8", "BASH_ENV"))
+
+
+def test_the_areas_task_imports_nothing_of_the_repository_and_only_parses_json():
+    source = DAG_FILE.read_text(encoding="utf-8")
+    body = source[source.index("def areas("):source.index("run_kw =")]
+    assert "import" not in body and "json.loads(planned)" in body
+
+
+def test_the_areas_task_gives_one_environment_per_area_in_plans_order(monkeypatch):
+    _load(monkeypatch)                                     # the stand-ins, then the DAG file once more as a module, to call its `areas`
+    spec = importlib.util.spec_from_file_location("scenario_run_areas", DAG_FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    planned = json.dumps(["chubu", "kanto", 'a"; rm -rf /'])
+    envs = module.areas(_Out(module.plan, lambda: planned), UUID).resolve()
+    # the area is a value of the environment, never shell source: the command quotes the variable
+    assert [e["PGDT_SCENARIO_AREA"] for e in envs] == ["chubu", "kanto", 'a"; rm -rf /']
+    assert all(e["PGDT_SCENARIO_RUN_ID"] == UUID and e["DT_DSN"] == "" for e in envs)
+    assert module.areas(_Out(module.plan, lambda: "[]"), UUID).resolve() == []     # no station: nothing to map, run_area is skipped
+
+
+def test_succeed_declares_the_two_result_tables_and_runs_when_no_area_failed(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    succeed = tasks["succeed"]
+    assert succeed.kw["trigger_rule"] == "none_failed"     # a spec with no station: run_area is skipped, and the run still succeeds
+    assert [(a.name, a.uri) for a in succeed.kw["outlets"]] == [
+        ("scenario.scenario_result_hourly", "iceberg://scenario/scenario_result_hourly"),
+        ("scenario.scenario_result_kpi", "iceberg://scenario/scenario_result_kpi"),
+    ]
+    assert all("outlets" not in t.kw for name, t in tasks.items() if name != "succeed")
+
+
+def test_fail_runs_when_any_step_failed(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    assert tasks["fail"].kw["trigger_rule"] == "one_failed"
+    assert "trigger_rule" not in tasks["plan"].kw and "trigger_rule" not in tasks["run_area"].kw
+
+
+def test_every_task_has_its_time_limit(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    minutes = {name: t.kw["execution_timeout"] for name, t in tasks.items()}
+    assert minutes == {name: datetime.timedelta(minutes=m) for name, m in
+                       {"plan": 15, "areas": 2, "run_area": 60, "succeed": 5, "fail": 5}.items()}
+
+
+def test_the_readme_lists_the_dag():
+    readme = (ORCH / "README.md").read_text(encoding="utf-8")
+    assert "scenario_run.py" in readme

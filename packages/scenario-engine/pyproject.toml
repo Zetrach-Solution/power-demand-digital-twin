@@ -24,6 +24,9 @@ dependencies = ["numpy", "pydantic>=2", "rfc8785"]
 lake = ["pyiceberg[pyarrow]"]
 # pddt_scenarios.tracking: each scenario run is an MLflow run (decision 0081 point 4); the lock pins mlflow-skinny 3.18.1.
 tracking = ["mlflow-skinny"]
+# pddt_scenarios.job: the steps of the DAG scenario_run, which read and finish the run rows of pgdt_pub with psycopg (PgRunStore), write
+# Iceberg and log each run to MLflow.
+jobs = ["pddt-scenario-engine[lake,tracking]", "psycopg"]
 # The tracking tests run MLflow's SQL tracking store and registry on SQLite, which the full mlflow distribution carries.
 test = ["hypothesis", "mlflow", "pytest", "sqlalchemy"]
 
