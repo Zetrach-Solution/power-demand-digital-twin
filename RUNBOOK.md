@@ -1109,6 +1109,28 @@ sops exec-env --same-process ~/.config/pgdt/staging.sops.env 'PYTHONPATH=conf/ga
 
 It reads the admin pair from the decrypted environment, passes it to the container by name, prints no secret, refuses any identity but `staging`, and skips a client that exists, so a second run changes nothing. Then sign in from the dev server and check that the staging API accepts the token.
 
+### The gateway's rate limits (#1131)
+
+The proxy limits requests per client before they reach the API (OWASP API4; glossary, "rate limit"). The `rate_limit` directive of caddy-ratelimit is built into the web image (`conf/gateway/Dockerfile.web`) and configured in `conf/gateway/Caddyfile`. A request over a zone's limit gets 429 with `Retry-After` and never reaches the API. Each zone counts a sliding window:
+
+| zone | requests | key | default |
+|---|---|---|---|
+| `api_public` | the two public documents (`GET /api/v1/copy`, `/api/v1/key-numbers`) | client address | 300 a minute |
+| `api_read` | every authenticated `/api` request | verified token subject (`sub`, else `azp`) | 600 a minute |
+| `api_write` | `POST`, `PUT`, `PATCH`, `DELETE` under `/api/v1/scenarios` (the write routes of #1123; none exist yet) | verified token subject | 30 a minute, counted in `api_read` as well |
+
+The subject comes only from a token that caddy-jwt has verified against the `pgdt` realm's keys (signature, expiry, audience `pgdt-api`). A forged token therefore gets a 401 and cannot pick a subject of its own to escape a limit. The API still validates every token itself.
+
+**Why these defaults** (env settings `GATEWAY_RATE_<ZONE>_WINDOW` and `_EVENTS` in `env.template`, defaulted in both compose files; change them in the stack's secrets file and recreate `caddy`):
+- `api_public` admits the latency sample of "Service levels" (100 requests in a row from one address) and the one-minute availability probe with room to spare.
+- Docker's port forwarding can show the proxy one address for many clients (rootless Docker does so by default), and then this zone caps all anonymous traffic together. That is why the authenticated zones are keyed by subject, not by address.
+- `api_read` allows ten requests a second, kept up for a whole minute, per member: far above a person using the map, but low enough to stop a runaway script.
+- `api_write` is twenty times stricter, because a scenario write starts work on the server.
+
+**When a member reports 429**, the response's `Retry-After` says when to try again. If real use hits a limit, raise that zone's `_EVENTS` in the secrets file and recreate the proxy. Write down the reason in the change that raises the default.
+
+**Not yet measured.** The module can export Prometheus counters (`caddy_rate_limit_declined_requests_total` and others), but nothing collects them. They need Caddy's `metrics` option, a listener that `pgdt-prometheus` can reach (the proxy publishes only 8443), and a decision about their per-key label, which holds subjects and client addresses. That is a follow-up. So is an alert on refusals, because the alert set has no rule of that kind to copy.
+
 ## Service levels (2026-11-24)
 
 Three objectives for the members' site and the APIs behind it. Each says what is measured, by what, and how much failure the month may hold (the error budget). They are

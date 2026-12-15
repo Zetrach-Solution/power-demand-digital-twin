@@ -236,7 +236,8 @@ def test_every_environment_variable_the_compose_file_reads_is_named_in_the_templ
         named |= set(re.findall(r"^([A-Z_]+)=", identity.read_text(encoding="utf-8"), re.M))
     assert used and used <= named, used - named
     assert not (GW / "env.example").exists(), "one template, no second list of the same names"
-    assert not re.search(r"^[A-Z_]+=[^\s#]", template, re.M) or all(m in ("127.0.0.1", "8443", "internal", "./certs.empty", "api:8000", "./snapshot", "/audit/series_export.jsonl") for m in re.findall(r"^[A-Z_]+=([^\s#]+)", template, re.M)), "the template holds names and rules; the only values are the defaults the compose file has too"
+    # The rate limits' values are their compose defaults too, held to them one by one in test_the_rate_limit_settings_are_declared_once_with_the_compose_defaults.
+    assert not re.search(r"^[A-Z_]+=[^\s#]", template, re.M) or all(m in ("127.0.0.1", "8443", "internal", "./certs.empty", "api:8000", "./snapshot", "/audit/series_export.jsonl") for m in re.findall(r"^(?!GATEWAY_RATE_)[A-Z_]+=([^\s#]+)", template, re.M)), "the template holds names and rules; the only values are the defaults the compose file has too"
 
 
 def test_the_realm_placeholder_is_the_one_compose_passes_to_keycloak():
@@ -339,6 +340,10 @@ def test_realm_checks_bite():
     assert any("single value" in p for p in mut(lambda r: next(m for m in web(r)["protocolMappers"] if m["name"] == "audience-claim")["config"].update({"aggregate.attrs": "false"})))
 
 
+API_REFUSAL = '\t\t\trespond @anonymous "authentication required" 401\n'
+API_PROXY = "\t\t\treverse_proxy {$GATEWAY_API_UPSTREAM}\n"
+
+
 def test_caddy_checks_bite():
     base = load_caddy()
     bad = {
@@ -347,8 +352,8 @@ def test_caddy_checks_bite():
         "compression": base.replace("encode zstd gzip", "encode gzip"),
         "api_matcher": base.replace("@api path /api /api/*", "@api path /api/*"),
         "api_refusal": base.replace('respond @anonymous "authentication required" 401', 'respond @anonymous "authentication required" 200'),
-        "api_order": re.sub(r'(\t\theader @anonymous[^\n]*\n\t\trespond @anonymous[^\n]*\n)(\t\treverse_proxy \{\$GATEWAY_API_UPSTREAM\}\n)', r"\2\1", base),
-        "strip": base.replace("\t\turi strip_prefix /api            # the API serves /v1/...; the origin's /api is only the door to it\n", ""),
+        "api_order": base.replace(API_REFUSAL, "").replace(API_PROXY, API_PROXY + API_REFUSAL),
+        "strip": base.replace("\t\t\turi strip_prefix /api            # the API serves /v1/...; the origin's /api is only the door to it\n", ""),
         "admin_console": base.replace("/auth/js/*", "/auth/js/* /auth/admin/*"),
         "master": base.replace("/auth/realms/pgdt /auth/realms/pgdt/*", "/auth/realms/*"),
         "second_proxy": base.replace('\t\trespond "not found" 404', "\t\treverse_proxy keycloak:8080"),
@@ -368,6 +373,192 @@ def test_caddy_checks_bite():
     for k, text in bad.items():
         assert text != base, f"the mutation {k} changed nothing"
         assert any(wants[k] in p for p in problems_caddy(text)), (k, problems_caddy(text))
+
+
+# ---- rate limits (#1131): the zones, their keys and their place in the route --------------------------------------------------------
+
+RATE_ZONES = {"PUBLIC": "api_public", "READ": "api_read", "WRITE": "api_write"}
+
+
+def caddy_block(text, head):
+    """The body of the first block whose opening line is `<head> {`, braces counted (a placeholder such as {client_ip} opens and closes on its line); None when there is none."""
+    m = re.search(r"(?m)^[ \t]*" + re.escape(head) + r" \{[ \t]*$", text or "")
+    if not m:
+        return None
+    depth = 1
+    for j in range(m.end(), len(text)):
+        depth += {"{": 1, "}": -1}.get(text[j], 0)
+        if depth == 0:
+            return text[m.end():j]
+    return None
+
+
+def line(body, pattern):
+    return re.search(r"(?m)^\s*" + pattern + r"\s*$", body or "")
+
+
+def problems_rate_limit(t):
+    out = []
+    pub, api = caddy_block(t, "handle @public_api"), caddy_block(t, "handle @api")
+    if pub is None or api is None:
+        return ["the public handle or the /api handle is missing: nothing to limit"]
+    # rate_limit and jwtauth have no place in Caddy's directive order: outside a route the Caddyfile does not adapt, and the gateway does not start.
+    pub_route = caddy_block(pub, "route")
+    if pub_route is None:
+        return out + ["the public steps are not in one route: rate_limit has no directive order, so the Caddyfile would not adapt"]
+    at = [pub_route.find(s) for s in ("rate_limit {", "uri strip_prefix /api", "reverse_proxy {$GATEWAY_API_UPSTREAM}")]
+    if -1 in at or at != sorted(at):
+        out.append("the public route does not limit, strip the prefix and proxy, in that order")
+    public = caddy_block(caddy_block(pub_route, "rate_limit"), "zone api_public")
+    if not line(public, r"key \{client_ip\}"):
+        out.append("the public documents are not limited per client address (zone api_public keyed by {client_ip})")
+    route = caddy_block(api, "route")
+    if route is None:
+        return out + ["the /api steps are not in one route: Caddy would sort them and limit before the token is verified"]
+    if t.count("rate_limit {") != pub_route.count("rate_limit {") + route.count("rate_limit {"):
+        out.append("a rate_limit sits outside the public and /api routes: it has no directive order, so the Caddyfile would not adapt")
+    at = [route.find(s) for s in ("respond @anonymous", "jwtauth {", "rate_limit {", "uri strip_prefix /api", "reverse_proxy {$GATEWAY_API_UPSTREAM}")]
+    if -1 in at or at != sorted(at):
+        out.append("the /api route does not refuse the anonymous request, verify the token, limit, strip the prefix and proxy, in that order")
+    jwt = caddy_block(route, "jwtauth")
+    if not line(jwt, r"jwk_url http://keycloak:8080/auth/realms/pgdt/protocol/openid-connect/certs") or re.search(r"skip_verification|sign_key", jwt or ""):
+        out.append("the token's signature is not verified against the pgdt realm's keys: a forged token could choose its own subject")
+    if not line(jwt, "audience_whitelist pgdt-api"):
+        out.append("the gateway does not require the pgdt-api audience the API requires")
+    if not line(jwt, "user_claims sub azp"):
+        out.append("the subject is not the token's sub, then azp")
+    limits = caddy_block(route, "rate_limit")
+    read, write = caddy_block(limits, "zone api_read"), caddy_block(limits, "zone api_write")
+    for name, zone in (("api_read", read), ("api_write", write)):
+        if not line(zone, r"key \{http\.auth\.user\.id\}"):
+            out.append(f"zone {name} is not keyed by the verified token subject")
+    read_match = caddy_block(read, "match")
+    if not line(read_match, r"path /api /api/\*") or "method" in (read_match or ""):
+        out.append("zone api_read does not cover every authenticated /api request")
+    write_match = caddy_block(write, "match")
+    methods = set((line(write_match, r"method ([A-Z ]+)") or [None, ""])[1].split())
+    if not {"POST", "PUT"} <= methods or methods & {"GET", "HEAD", "OPTIONS"}:
+        out.append(f"zone api_write does not count the write methods alone: {sorted(methods)}")
+    if not line(write_match, r"path /api/v1/scenarios /api/v1/scenarios/\*"):
+        out.append("zone api_write does not cover /api/v1/scenarios and everything under it")
+    for var, zone in {"PUBLIC": public, "READ": read, "WRITE": write}.items():
+        name = RATE_ZONES[var]
+        if not (line(zone, rf"window \{{\$GATEWAY_RATE_{var}_WINDOW\}}") and line(zone, rf"events \{{\$GATEWAY_RATE_{var}_EVENTS\}}")):
+            out.append(f"zone {name} does not take its window and events from GATEWAY_RATE_{var}_WINDOW and GATEWAY_RATE_{var}_EVENTS")
+    return out
+
+
+def test_the_committed_caddyfile_limits_every_route_to_the_api():
+    assert problems_rate_limit(load_caddy()) == []
+
+
+def test_the_rate_limit_checks_bite():
+    base = load_caddy()
+    bad = {
+        "public_unlimited": re.sub(r"\t\t\trate_limit \{\n.*?\n\t\t\t\}\n", "", base, count=1, flags=re.S),
+        "public_static_key": base.replace("key {client_ip}", "key static"),
+        "public_no_route": base.replace("\t\troute {\n\t\t\trate_limit {", "\t\t{\n\t\t\trate_limit {", 1),
+        "public_limit_after_proxy": base.replace("\t\t\turi strip_prefix /api\n\t\t\treverse_proxy {$GATEWAY_API_UPSTREAM}\n",
+                                                 "\t\t\treverse_proxy {$GATEWAY_API_UPSTREAM}\n\t\t\turi strip_prefix /api\n", 1),
+        "limit_outside_route": base.replace("\thandle /basemap/* {\n", "\thandle /basemap/* {\n\t\trate_limit {\n\t\t\tzone x {\n\t\t\t}\n\t\t}\n", 1),
+        "no_route": base.replace("\t\troute {\n\t\t\t@anonymous", "\t\t{\n\t\t\t@anonymous", 1),
+        "limit_before_verify": base.replace("\t\t\tjwtauth {", "\t\t\tjwtauth_moved {").replace("\t\t\turi strip_prefix /api  ", "\t\t\tjwtauth {\n\t\t\t}\n\t\t\turi strip_prefix /api  "),
+        "unverified": base.replace("\t\t\t\tjwk_url ", "\t\t\t\tskip_verification\n\t\t\t\tjwk_url "),
+        "other_realm": base.replace("realms/pgdt/protocol/openid-connect/certs", "realms/master/protocol/openid-connect/certs"),
+        "no_audience": base.replace("\t\t\t\taudience_whitelist pgdt-api\n", ""),
+        "claims": base.replace("user_claims sub azp", "user_claims email"),
+        "read_by_header": base.replace("\t\t\t\t\tkey {http.auth.user.id}\n\t\t\t\t\twindow {$GATEWAY_RATE_READ", "\t\t\t\t\tkey {http.request.header.Authorization}\n\t\t\t\t\twindow {$GATEWAY_RATE_READ"),
+        "write_by_address": base.replace("\t\t\t\t\tkey {http.auth.user.id}\n\t\t\t\t\twindow {$GATEWAY_RATE_WRITE", "\t\t\t\t\tkey {client_ip}\n\t\t\t\t\twindow {$GATEWAY_RATE_WRITE"),
+        "read_narrowed": base.replace("\t\t\t\t\t\tpath /api /api/*\n", "\t\t\t\t\t\tpath /api/v1/copy\n"),
+        "write_counts_reads": base.replace("method POST PUT PATCH DELETE", "method GET POST PUT PATCH DELETE"),
+        "write_misses_put": base.replace("method POST PUT PATCH DELETE", "method POST"),
+        "write_elsewhere": base.replace("path /api/v1/scenarios /api/v1/scenarios/*", "path /api/v1/scenario"),
+        "literal_limit": base.replace("events {$GATEWAY_RATE_WRITE_EVENTS}", "events 1000"),
+        "swapped_settings": base.replace("window {$GATEWAY_RATE_READ_WINDOW}", "window {$GATEWAY_RATE_WRITE_WINDOW}", 1),
+    }
+    wants = {"public_unlimited": "per client address", "public_static_key": "per client address", "public_no_route": "public steps are not in one route",
+             "public_limit_after_proxy": "public route does not limit", "limit_outside_route": "outside the public and /api routes", "no_route": "/api steps are not in one route", "limit_before_verify": "in that order",
+             "unverified": "signature", "other_realm": "signature", "no_audience": "audience", "claims": "sub, then azp", "read_by_header": "api_read is not keyed",
+             "write_by_address": "api_write is not keyed", "read_narrowed": "every authenticated", "write_counts_reads": "write methods alone",
+             "write_misses_put": "write methods alone", "write_elsewhere": "/api/v1/scenarios", "literal_limit": "GATEWAY_RATE_WRITE_EVENTS",
+             "swapped_settings": "GATEWAY_RATE_READ_WINDOW"}
+    for k, text in bad.items():
+        assert text != base, f"the mutation {k} changed nothing"
+        assert any(wants[k] in p for p in problems_rate_limit(text)), (k, problems_rate_limit(text))
+
+
+def template_values():
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location("env_check", GW / "env_check.py")
+    env_check = module_from_spec(spec)
+    spec.loader.exec_module(env_check)
+    return env_check.parse((GW / "env.template").read_text(encoding="utf-8"))
+
+
+def test_the_rate_limit_settings_are_declared_once_with_the_compose_defaults():
+    """Every {$GATEWAY_RATE_...} the Caddyfile reads is named in env.template with a value, and both compose files pass it to the proxy with that value as the default."""
+    used = set(re.findall(r"\{\$(GATEWAY_RATE_[A-Z_]+)\}", load_caddy()))
+    assert used == {f"GATEWAY_RATE_{z}_{k}" for z in RATE_ZONES for k in ("WINDOW", "EVENTS")}, used
+    template = template_values()
+    for name in sorted(used):
+        value = template.get(name, "")
+        assert re.fullmatch(r"[1-9]\d*(s|m|h)" if name.endswith("_WINDOW") else r"[1-9]\d*", value), (name, value)
+        for f in ("compose.yaml", "compose.lan.yaml"):
+            env = yaml.safe_load((GW / f).read_text(encoding="utf-8"))["services"]["caddy"]["environment"]
+            assert env.get(name) == "${" + name + ":-" + value + "}", (f, name, env.get(name))
+
+    def per_minute(zone):
+        n, unit = re.fullmatch(r"(\d+)(s|m|h)", template[f"GATEWAY_RATE_{zone}_WINDOW"]).groups()
+        return int(template[f"GATEWAY_RATE_{zone}_EVENTS"]) / (int(n) * {"s": 1 / 60, "m": 1, "h": 60}[unit])
+    assert per_minute("WRITE") < per_minute("READ"), "the write zone is the stricter one"
+
+
+def test_every_setting_the_caddyfile_reads_is_passed_to_the_proxy_by_both_compose_files():
+    used = set(re.findall(r"\{\$([A-Z_]+)\}", load_caddy()))
+    for f in ("compose.yaml", "compose.lan.yaml"):
+        env = yaml.safe_load((GW / f).read_text(encoding="utf-8"))["services"]["caddy"]["environment"]
+        assert used <= set(env), (f, used - set(env))
+
+
+def _caddy_with_the_image_modules():
+    import shutil
+    import subprocess
+    exe = shutil.which("caddy")
+    if not exe:
+        return None
+    listed = subprocess.run([exe, "list-modules"], capture_output=True, text=True, timeout=60)
+    return exe if listed.returncode == 0 and {"http.handlers.rate_limit", "http.authentication.providers.jwt"} <= set(listed.stdout.split()) else None
+
+
+def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
+    """`caddy adapt` parses the committed Caddyfile with the template's settings, and the zones it makes are the three named here with the template's values. It needs a caddy on
+    PATH built like the image (xcaddy with caddy-ratelimit and caddy-jwt, Dockerfile.web); where there is none, or a plain one, it skips and the text checks above still hold."""
+    import os
+    import subprocess
+    exe = _caddy_with_the_image_modules()
+    if exe is None:
+        pytest.skip("no caddy with caddy-ratelimit and caddy-jwt on PATH")
+    template = template_values()
+    env = dict(os.environ, GATEWAY_HOST="localhost", GATEWAY_TLS="internal", GATEWAY_API_UPSTREAM="api:8000",
+               **{k: v for k, v in template.items() if k.startswith("GATEWAY_RATE_")})
+    adapted = subprocess.run([exe, "adapt", "--config", str(GW / "Caddyfile"), "--adapter", "caddyfile"], capture_output=True, text=True, env=env, timeout=120)
+    assert adapted.returncode == 0, adapted.stderr[-2000:]
+    zones = {}
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("handler") == "rate_limit":
+                zones.update(node.get("rate_limits") or {})
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(json.loads(adapted.stdout))
+    assert set(zones) == set(RATE_ZONES.values()), sorted(zones)
+    for var, name in RATE_ZONES.items():
+        assert zones[name]["max_events"] == int(template[f"GATEWAY_RATE_{var}_EVENTS"]), (name, zones[name])
+    assert "client_ip" in zones["api_public"]["key"] and zones["api_read"]["key"] == zones["api_write"]["key"] == "{http.auth.user.id}", zones
 
 
 # ---- the done-check's own helpers ---------------------------------------------------------------------------------------------------
