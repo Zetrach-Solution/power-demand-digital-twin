@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import station_search  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -66,29 +67,28 @@ def copy_block(values):
 
 def update_script(run_id, values, commit):
     """One transaction: stage the values, update the run's stations, record the two definitions, read the table back, then ROLLBACK or COMMIT."""
-    nulls = sum(1 for v in values.values() if v is None)
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE kv_in (station_key text PRIMARY KEY, primary_kv integer) ON COMMIT DROP;\n"
-        "COPY kv_in (station_key, primary_kv) FROM STDIN;\n" + copy_block(values) + "\\.\n"
-        f"UPDATE pub.station s SET primary_kv = i.primary_kv FROM kv_in i WHERE s.run_id = '{run_id}' AND s.station_key = i.station_key;\n"
-        "INSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES "
-        f"('{run_id}', 'station_primary_kv_nulls', '{nulls}', 'stations'), ('{run_id}', 'station_primary_kv_source', '{SOURCE}', '') "
-        "ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        f"SELECT 'readback' || chr(9) || station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n"
-        + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY kv_in (station_key, primary_kv) FROM STDIN;\n", copy_block(values), "\\.\n",
+        db.bind("UPDATE pub.station s SET primary_kv = i.primary_kv FROM kv_in i WHERE s.run_id = %(run)s AND s.station_key = i.station_key;\n"
+                "INSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES "
+                "(%(run)s, 'station_primary_kv_nulls', %(nulls)s, 'stations'), (%(run)s, 'station_primary_kv_source', %(source)s, '') "
+                "ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
+                "SELECT 'readback' || chr(9) || station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = %(run)s ORDER BY station_key COLLATE \"C\";\n",
+                {"run": run_id, "nulls": str(sum(1 for v in values.values() if v is None)), "source": SOURCE}),
+        "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def rollback_script(run_id):
-    names = ", ".join(f"'{n}'" for n in DEFINITIONS)
-    return ("BEGIN;\n"
-            f"UPDATE pub.station SET primary_kv = NULL WHERE run_id = '{run_id}';\n"
-            f"DELETE FROM metadata.build_definition WHERE run_id = '{run_id}' AND name IN ({names});\n"
-            "COMMIT;\n")
+    return db.bind("BEGIN;\n"
+                   "UPDATE pub.station SET primary_kv = NULL WHERE run_id = %(run)s;\n"
+                   "DELETE FROM metadata.build_definition WHERE run_id = %(run)s AND name = ANY(%(names)s);\n"
+                   "COMMIT;\n", {"run": run_id, "names": list(DEFINITIONS)})
 
 
 def run_keys(name, run_id):
-    return [line for line in apply_pub.psql(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\"").splitlines() if line]
+    return [line for line in apply_pub.psql(name, "SELECT station_key FROM pub.station WHERE run_id = %s ORDER BY station_key COLLATE \"C\"", params=[run_id]).splitlines() if line]
 
 
 def read_back(output):
@@ -102,7 +102,7 @@ def read_back(output):
 
 
 def committed(name, run_id):
-    rows = apply_pub.psql(name, f"SELECT station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = '{run_id}'").splitlines()
+    rows = apply_pub.psql(name, "SELECT station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = %s", params=[run_id]).splitlines()
     return {k: (None if v == "NULL" else int(v)) for k, v in (r.split("\t") for r in rows if r)}
 
 
@@ -124,7 +124,7 @@ def main(argv=None):
     name = apply_pub.container()
     if args.rollback:
         apply_pub.psql(name, data=rollback_script(args.run_id).encode("utf-8"))
-        left = apply_pub.psql(name, f"SELECT count(*) FROM pub.station WHERE run_id = '{args.run_id}' AND primary_kv IS NOT NULL").strip()
+        left = apply_pub.psql(name, "SELECT count(*) FROM pub.station WHERE run_id = %s AND primary_kv IS NOT NULL", params=[args.run_id]).strip()
         if left != "0":
             sys.exit(f"the rollback ran, but {left} stations of run {args.run_id} still hold a primary voltage: look before anything else is loaded")
         print(f"run {args.run_id}: primary_kv set back to NULL and its two definitions removed")

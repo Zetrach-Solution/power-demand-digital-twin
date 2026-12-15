@@ -13,6 +13,8 @@ import apply_pub  # noqa: E402
 import load_key_numbers as loader  # noqa: E402
 import restore_check  # noqa: E402
 
+from dt.db import bind  # noqa: E402
+
 TAB = chr(9)
 DOC = {"_provenance": {"x": 1}, "stations": {"headline": 5968, "decision_layer": 5964, "estimated": 6270, "registry_daicho": 6378}, "regions": 10,
        "capture_fy2024": {"within_10pct": 0.25, "note": "a b'q", "in_band_102_108": True}, "tiers": {"register": {"total": {"T1": 1278}, "by_area": {"TEPCO": {"T1": 1249}}, "basis": "register stations with an estimate"}}, "valid_tiers": {"T1_measured": 1}, "src_layers": {"z1": 1378}}
@@ -41,7 +43,8 @@ class Db:
             lines.append(f"stored\t{key}\t{value}\t{sha}")
         return "\n".join(lines) + "\n"
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                          # apply_pub.psql binds the same way
         if data is not None:
             text = data.decode("utf-8")
             self.scripts.append(text)
@@ -105,11 +108,11 @@ def test_a_value_that_differs_in_the_rehearsal_or_after_the_commit_stops(kn, mon
     calls = {"n": 0}
     good, bad = Db(kn), Db(kn, tamper={"stations.headline": "5967"})
 
-    def fake(name, sql=None, data=None, single_transaction=False):
+    def fake(name, sql=None, data=None, single_transaction=False, params=None):
         if data is not None:
             calls["n"] += 1
             return good.stored()
-        return bad(name, sql, data) if (sql and "'stored'" in sql) else good(name, sql, data)
+        return bad(name, sql, data, params=params) if (sql and "'stored'" in sql) else good(name, sql, data, params=params)
     monkeypatch.setattr(apply_pub, "psql", fake)
     with pytest.raises(SystemExit, match="COMMITTED, but"):
         loader.main(["--run-id", "r1", "--key-numbers", str(kn), "--apply"])

@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 import apply_pub  # noqa: E402
 import archive_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.core import seal  # noqa: E402
 
 SCHEMAS = archive_pub.SCHEMAS
@@ -95,22 +96,21 @@ def classify(tables_with_run_id, all_tables):
 
 
 def fingerprint_sql(table, mode, run):
-    where = f" WHERE t.run_id = '{run}'" if mode == "run" else ""
-    return (f"SELECT '{table}' || chr(9) || count(*) || chr(9) || coalesce(md5(string_agg(md5(t::text), '' ORDER BY md5(t::text))), '') FROM {table} t{where}")
+    where = db.sql.SQL(" WHERE t.run_id = {}").format(run) if mode == "run" else db.sql.SQL("")
+    return db.bind(db.sql.SQL("SELECT {} || chr(9) || count(*) || chr(9) || coalesce(md5(string_agg(md5(t::text), '' ORDER BY md5(t::text))), '') FROM {} t{}").format(table, db.sql.Identifier(*table.split(".")), where))
 
 
 def privileges_sql():
-    schemas = ", ".join(f"'{s}'" for s in SCHEMAS)
-    return ("SELECT 'privileges' || chr(9) || count(*) || chr(9) || coalesce(md5(string_agg(x, ',' ORDER BY x)), '') FROM ("
+    return db.bind("SELECT 'privileges' || chr(9) || count(*) || chr(9) || coalesce(md5(string_agg(x, ',' ORDER BY x)), '') FROM ("
             "SELECT n.nspname || '.' || c.relname || '|' || pg_get_userbyid(a.grantee) || '|' || a.privilege_type x FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, "
-            f"aclexplode(c.relacl) a WHERE n.nspname IN ({schemas}) AND c.relkind IN ('r', 'p', 'v', 'm', 'S') "
+            "aclexplode(c.relacl) a WHERE n.nspname = ANY(%s) AND c.relkind IN ('r', 'p', 'v', 'm', 'S') "
             "UNION ALL "
             "SELECT 'schema ' || n.nspname || '|' || pg_get_userbyid(a.grantee) || '|' || a.privilege_type FROM pg_namespace n, "
-            f"aclexplode(n.nspacl) a WHERE n.nspname IN ({schemas})) s")
+            "aclexplode(n.nspacl) a WHERE n.nspname = ANY(%s)) s", [list(SCHEMAS), list(SCHEMAS)])
 
 
 def seal_sql(run):
-    return (f"SELECT 'seal' || chr(9) || count(*) || chr(9) || coalesce(max(value), '') FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{seal.SEAL_NAME}' AND value = '{run}'")
+    return db.bind("SELECT 'seal' || chr(9) || count(*) || chr(9) || coalesce(max(value), '') FROM metadata.build_definition WHERE run_id = %s AND name = %s AND value = %s", [run, seal.SEAL_NAME, run])
 
 
 def checks_sql(classes, run):
@@ -121,14 +121,13 @@ def checks_sql(classes, run):
 
 def extra_sql(classes, run):
     """Rows of any other run in the restored copy: zero for every table that has a run_id."""
-    parts = [f"SELECT '{t}' || chr(9) || count(*) FROM {t} WHERE run_id <> '{run}'" for t, m in classes if m == "run"]
+    parts = [db.bind(db.sql.SQL("SELECT {} || chr(9) || count(*) FROM {} WHERE run_id <> {}").format(t, db.sql.Identifier(*t.split(".")), run)) for t, m in classes if m == "run"]
     return "\n".join(p + ";" for p in parts) + "\n"
 
 
 def discover(name):
-    schemas = ", ".join(f"'{s}'" for s in SCHEMAS)
-    tables = [x for x in read(name, f"SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ({schemas}) AND c.relkind IN ('r', 'p') ORDER BY 1").splitlines() if x]
-    with_run = {x for x in read(name, f"SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid WHERE n.nspname IN ({schemas}) AND c.relkind IN ('r', 'p') AND a.attname = 'run_id' AND NOT a.attisdropped").splitlines() if x}
+    tables = [x for x in read(name, db.bind("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY(%s) AND c.relkind IN ('r', 'p') ORDER BY 1", [list(SCHEMAS)])).splitlines() if x]
+    with_run = {x for x in read(name, db.bind("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid WHERE n.nspname = ANY(%s) AND c.relkind IN ('r', 'p') AND a.attname = 'run_id' AND NOT a.attisdropped", [list(SCHEMAS)])).splitlines() if x}
     return classify(with_run, tables)
 
 
@@ -154,9 +153,9 @@ def dump_schema(name, target):
 
 
 def dump_rows(name, table, mode, run, target):
-    where = f" WHERE run_id = '{run}'" if mode == "run" else ""
+    where = db.sql.SQL(" WHERE run_id = {}").format(run) if mode == "run" else db.sql.SQL("")
     cmd = ["docker", "exec", "-e", READ_ONLY_SESSION, name, "psql", "-U", apply_pub.ADMIN, "-d", apply_pub.DATABASE, "-X", "-q",
-           "-v", "ON_ERROR_STOP=1", "-c", f"COPY (SELECT * FROM {table}{where}) TO STDOUT"]
+           "-v", "ON_ERROR_STOP=1", "-c", db.bind(db.sql.SQL("COPY (SELECT * FROM {}{}) TO STDOUT").format(db.sql.Identifier(*table.split(".")), where))]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc, open(target, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0) as gz:
         for chunk in iter(lambda: proc.stdout.read(1 << 20), b""):
             gz.write(chunk)

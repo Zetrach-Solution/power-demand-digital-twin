@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import legend_scale  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -32,8 +33,8 @@ def eligible_series(name, run, chunk=CHUNK, reader=None):
     read = reader or (lambda sql: apply_pub.psql(name, sql, read_only=True))
     offset = 0
     while True:
-        out = read("SELECT encode(q.net, 'hex') FROM pub.station s JOIN pub.station_series q ON q.run_id = s.run_id AND q.station_key = s.station_key "
-                   f"WHERE s.run_id = '{run}' AND s.rank_eligible_member ORDER BY s.station_key COLLATE \"C\" LIMIT {chunk} OFFSET {offset}")
+        out = read(db.bind("SELECT encode(q.net, 'hex') FROM pub.station s JOIN pub.station_series q ON q.run_id = s.run_id AND q.station_key = s.station_key "
+                           "WHERE s.run_id = %s AND s.rank_eligible_member ORDER BY s.station_key COLLATE \"C\" LIMIT %s OFFSET %s", [run, int(chunk), int(offset)]))
         lines = [x for x in out.split() if x]
         for line in lines:
             yield np.frombuffer(bytes.fromhex(line), dtype="<f2")
@@ -45,7 +46,7 @@ def eligible_series(name, run, chunk=CHUNK, reader=None):
 def script(run, value):
     if not re.fullmatch(r"[0-9]+\.[0-9]{4}", value):
         sys.exit(f"stop: the legend scale would be {value!r}: not a number with four decimals")
-    return f"BEGIN;\nINSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES ('{run}', '{legend_scale.NAME}', '{value}', 'MW');\nCOMMIT;\n"
+    return db.bind("BEGIN;\nINSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES (%s, %s, %s, 'MW');\nCOMMIT;\n", [run, legend_scale.NAME, value])
 
 
 def main(argv=None):
@@ -61,9 +62,9 @@ def main(argv=None):
     name = apply_pub.container()
     if args.apply:
         apply_pub.refuse_if_sealed(run, name)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info")
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{legend_scale.NAME}'").strip() != "0":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_definition WHERE run_id = %s AND name = %s", params=[run, legend_scale.NAME]).strip() != "0":
         sys.exit(f"run {run} already records {legend_scale.NAME}: nothing is overwritten")
     try:
         value = legend_scale.legend_scale(eligible_series(name, run))
@@ -74,7 +75,7 @@ def main(argv=None):
         print("dry run: nothing was written. Add --apply (with ALLOW_DB_WRITE=1) to record it.")
         return 0
     apply_pub.psql(name, data=script(run, value).encode("utf-8"))
-    got = apply_pub.psql(name, f"SELECT value || chr(9) || unit FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{legend_scale.NAME}'").strip()
+    got = apply_pub.psql(name, "SELECT value || chr(9) || unit FROM metadata.build_definition WHERE run_id = %s AND name = %s", params=[run, legend_scale.NAME]).strip()
     if got != f"{value}\tMW":
         sys.exit(f"COMMITTED, but the definition reads back as {got!r}, not {value!r}: look before anything else is done")
     print("recorded and read back equal")

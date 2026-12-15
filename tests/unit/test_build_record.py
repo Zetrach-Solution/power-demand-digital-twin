@@ -11,6 +11,7 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 import apply_pub  # noqa: E402
 import load_build_record as loader  # noqa: E402
 
+from dt.db import bind  # noqa: E402
 from dt.publish import build_record as br  # noqa: E402
 
 AREAS = ("HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUGOKU", "SHIKOKU", "KYUSHU", "OKINAWA")
@@ -86,7 +87,8 @@ class Db:
         info = text.split("VALUES (", 1)[1].split(", now())", 1)[0].replace("'", "").split(", ")
         return (["info\t" + "\t".join(info)] + ["definition\t" + "\t".join(r) for r in block("bd_in")] + ["area\t" + "\t".join(r) for r in block("ar_in")])
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             self.scripts.append(data.decode("utf-8"))
             if self.echo and "COPY bd_in" in self.scripts[-1]:
@@ -104,7 +106,7 @@ class Db:
         if "information_schema.columns" in sql:
             return "pub\tstation\npub\tstation_series\n"
         if sql.startswith("SELECT count(*)"):
-            return ("1" if any(b in sql for b in self.busy) else "0") + "\n"
+            return ("1" if any('"' + b.replace(".", '"."') + '"' in sql for b in self.busy) else "0") + "\n"      # the table as a quoted identifier
         raise AssertionError(sql)
 
 
@@ -154,11 +156,11 @@ def test_a_read_back_that_differs_stops_in_the_rehearsal_and_after_the_commit(fi
         loader.main(args + ["--apply"])
     after = {"n": 0}
 
-    def fake(name, sql=None, data=None, single_transaction=False):
+    def fake(name, sql=None, data=None, single_transaction=False, params=None):
         if data is not None:
             after["n"] += 1
             return "\n".join(want) + "\n"
-        return Db(tampered)(name, sql, data)
+        return Db(tampered)(name, sql, data, params=params)
     monkeypatch.setattr(apply_pub, "psql", fake)
     with pytest.raises(SystemExit, match="COMMITTED, but"):
         loader.main(args + ["--apply"])

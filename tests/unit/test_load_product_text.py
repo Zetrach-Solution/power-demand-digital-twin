@@ -113,7 +113,8 @@ class Db:
             out += chr(9).join(("stored", r["key"], r["lang"], text)) + NL
         return out
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         self.sent.append((sql, data))
         if data is not None:
             text = data.decode("utf-8")
@@ -221,10 +222,10 @@ def test_a_committed_row_that_differs_stops_with_the_message_to_roll_back(pub, c
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
 
     class Late(Db):
-        def __call__(self, name, sql=None, data=None, single_transaction=False):
+        def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
             if sql is not None and sql.startswith("SELECT 'stored'"):
                 self.tamper = {("pub.Headline", "ja"): "changed after the commit"}
-            return super().__call__(name, sql, data, single_transaction)
+            return super().__call__(name, sql, data, single_transaction, params)
 
     monkeypatch.setattr(apply_pub, "psql", Late())
     with pytest.raises(SystemExit, match="COMMITTED, but what was read back differs"):

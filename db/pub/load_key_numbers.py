@@ -29,6 +29,7 @@ import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 import restore_check  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
 from dt.registry import fingerprint  # noqa: E402
 
@@ -63,17 +64,17 @@ def rows_of(path):
 
 def script(run_id, rows, commit):
     columns = ("key", "value", "unit", "file_sha256")
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE kn_in (key text PRIMARY KEY, value text NOT NULL, unit text, file_sha256 text NOT NULL) ON COMMIT DROP;\n"
-        f"COPY kn_in ({', '.join(columns)}) FROM STDIN;\n" + roster_loader.copy_block(rows, columns) + "\\.\n"
-        f"INSERT INTO pub.key_number (run_id, {', '.join(columns)}) SELECT '{run_id}', {', '.join(columns)} FROM kn_in\n"
-        " ON CONFLICT (run_id, key) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit, file_sha256 = EXCLUDED.file_sha256;\n"
-        + readback_sql(run_id) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY kn_in (key, value, unit, file_sha256) FROM STDIN;\n", roster_loader.copy_block(rows, columns), "\\.\n",
+        db.bind("INSERT INTO pub.key_number (run_id, key, value, unit, file_sha256) SELECT %s, key, value, unit, file_sha256 FROM kn_in\n"
+                " ON CONFLICT (run_id, key) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit, file_sha256 = EXCLUDED.file_sha256;\n", [run_id]),
+        readback_sql(run_id), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def readback_sql(run_id):
-    return f"SELECT 'stored' || chr(9) || key || chr(9) || value || chr(9) || file_sha256 FROM pub.key_number WHERE run_id = '{run_id}' ORDER BY key COLLATE \"C\";\n"
+    return db.bind("SELECT 'stored' || chr(9) || key || chr(9) || value || chr(9) || file_sha256 FROM pub.key_number WHERE run_id = %s ORDER BY key COLLATE \"C\";\n", [run_id])
 
 
 def stored_of(output):
@@ -112,14 +113,14 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        apply_pub.psql(name, data=f"BEGIN;\nDELETE FROM pub.key_number WHERE run_id = '{run}';\nCOMMIT;\n".encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.key_number WHERE run_id = %s;\nCOMMIT;\n", [run]).encode())
         print(f"run {run}: the key numbers removed")
         return 0
     rows, flat = rows_of(args.key_numbers)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
     keys = {r["key"] for r in rows}
-    stray = sorted({k for k in apply_pub.psql(name, f"SELECT key FROM pub.key_number WHERE run_id = '{run}'").splitlines() if k} - keys)
+    stray = sorted({k for k in apply_pub.psql(name, "SELECT key FROM pub.key_number WHERE run_id = %s", params=[run]).splitlines() if k} - keys)
     if stray:
         sys.exit(f"pub.key_number already holds {len(stray)} keys of this run that are not in the file, first {stray[0]!r}; remove them with --rollback first")
     found = problems(flat, rows, *stored_of(apply_pub.psql(name, data=script(run, rows, commit=False).encode("utf-8"))))

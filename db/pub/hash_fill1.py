@@ -15,7 +15,6 @@ import argparse
 import hashlib
 import json
 import pathlib
-import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -23,12 +22,13 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.core import seal  # noqa: E402
 from dt.registry import fingerprint  # noqa: E402
 
 ROW_LEVEL = {"pub.key_number": "key", "metadata.build_definition": "name"}        # the only tables that may gain rows, and the column that names a row
 MAY_CHANGE = ("pub.product_copy",)        # the one table a reopening may name as expected to change: the product text is reloaded from the copy files (the Lead, 2026-11-04). Nothing else may be named.
-RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+RUN_ID = seal.RUN_ID
 
 
 BUILD_INFO = "metadata.build_info"
@@ -37,23 +37,23 @@ BUILD_INFO_MOVES = "key_numbers_sha256"        # the one column of one table tha
 
 def table_sql(table, run):
     row = f"(to_jsonb(t) - '{BUILD_INFO_MOVES}')::text" if table == BUILD_INFO else "t::text"
-    return (f"SELECT count(*) || chr(9) || coalesce(md5(string_agg(md5({row}), '' ORDER BY md5({row}))), '') FROM {table} t "
-            f"WHERE t.run_id = '{run}'")
+    return db.bind(f"SELECT count(*) || chr(9) || coalesce(md5(string_agg(md5({row}), '' ORDER BY md5({row}))), '') FROM {table} t "  # noqa: S608 (seal.FILL_1_TABLES; row from BUILD_INFO_MOVES)
+                   "WHERE t.run_id = %s", [run])
 
 
 def build_info_sha_sql(run):
-    return f"SELECT t.{BUILD_INFO_MOVES} FROM {BUILD_INFO} t WHERE t.run_id = '{run}' ORDER BY 1"
+    return db.bind(f"SELECT t.{BUILD_INFO_MOVES} FROM {BUILD_INFO} t WHERE t.run_id = %s ORDER BY 1", [run])  # noqa: S608 (BUILD_INFO, BUILD_INFO_MOVES)
 
 
 def rows_sql(table, run):
     """One line per row: its md5 and its name. A key number's md5 is over (key, value, unit) only: its file_sha256 is provenance (which file the rows came from), moves for every
     row when the file changes, and is proved separately (`key_shas`)."""
     digest = "md5(t.key || chr(9) || t.value || chr(9) || coalesce(t.unit, ''))" if table == "pub.key_number" else "md5(t::text)"
-    return f"SELECT {digest} || chr(9) || t.{ROW_LEVEL[table]} FROM {table} t WHERE t.run_id = '{run}' ORDER BY 1"
+    return db.bind(f"SELECT {digest} || chr(9) || t.{ROW_LEVEL[table]} FROM {table} t WHERE t.run_id = %s ORDER BY 1", [run])  # noqa: S608 (ROW_LEVEL; digest one of two fixed expressions)
 
 
 def key_shas_sql(run):
-    return f"SELECT DISTINCT t.file_sha256 FROM pub.key_number t WHERE t.run_id = '{run}' ORDER BY 1"
+    return db.bind("SELECT DISTINCT t.file_sha256 FROM pub.key_number t WHERE t.run_id = %s ORDER BY 1", [run])
 
 
 def key_file_sha(path):
