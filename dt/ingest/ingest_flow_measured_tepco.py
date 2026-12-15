@@ -23,12 +23,53 @@ from dt.ingest import flow_reload
 from dt.ingest import flow_source_hash as _fsh
 
 
-def psql(sql):
-    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", sql], capture_output=True)
+def psql(sql, params=None):
+    """Run one statement; `params` are bound into it by dt.db.bind (a sequence for %s, a mapping for %(name)s)."""
+    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", _db.bind(sql, params)], capture_output=True)
     if p.returncode:
         print("SQL ERR:", p.stderr.decode("utf-8", "replace")[:400])
         sys.exit(1)
     return p.stdout.decode("utf-8", "replace").strip()
+
+
+# The load's statements. Every value is bound (dt.db.bind through psql() above), never formatted into the text (#345);
+# for the values a load passes, the bound text is the text the loader wrote before (tests/unit/test_flow_loader_binds.py).
+# cjk-ok-begin: data
+SOURCE_CATALOG_SQL = """INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
+    license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
+  VALUES(%(sid)s,'TEPCO 潮流実績(66/154kV/基幹) FY2024','東京電力パワーグリッド','public','flow',
+    'https://www.tepco.co.jp/pg/consignment/system/',%(licence)s,'FY2024 (2024-04-01〜2025-03-31 8760h)',
+    'csv',%(file_name)s,'data/flow_fy2024',%(n_bytes)s,'cp932','2026-07-07',
+    'ingest_flow_measured_tepco','raw values as published, nothing estimated. The bank columns are the same source as the distribution substation demand truth (consistent with validation.tepco_bank_fy2024_full)')
+  ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()"""
+# cjk-ok-end
+RAW_INGESTION_SQL = """INSERT INTO metadata.raw_ingestion
+  (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
+  VALUES(%(sid)s,'public_data','flow_measured',%(spec)s::jsonb,
+    'dt/ingest/ingest_flow_measured_tepco.py',%(git)s,'partial','ingest_flow_measured_tepco','TEPCO FY2024 flow') RETURNING ingestion_id"""
+N_ROWS_SQL = "SELECT count(*) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+N_DEVICES_SQL = "SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+
+
+def source_catalog_statement(*, sid, licence, n_files, n_bytes):
+    """(query, params) of the source's metadata.source_catalog row."""
+    # cjk-ok-begin: data
+    return SOURCE_CATALOG_SQL, {
+        "sid": sid,
+        "licence": licence,
+        "file_name": f"{n_files}ファイル(tyouryu_*kV.zip展開)",
+        "n_bytes": int(n_bytes),
+    }
+    # cjk-ok-end
+
+
+def raw_ingestion_statement(*, sid, spec, git):
+    """(query, params) of the load's batch in metadata.raw_ingestion, status 'partial'."""
+    return RAW_INGESTION_SQL, {
+        "sid": sid,
+        "spec": json.dumps(spec, ensure_ascii=False),
+        "git": git,
+    }
 
 
 def fy_of(ts):
@@ -96,16 +137,8 @@ def main():
     # vouch for stops the load before anything is written
     file_sha = {fp: _fsh.verified_sha256(fp, ROOT, _fsh.load_manifest(ROOT)) for fp in files}
     # the publisher's terms as declared (page, read time, sha256, clause), never a string of the loader's own
-    lic = _decl.licence(_decl.load(), "TEPCO").replace("'", "''")
-    # cjk-ok-begin: data
-    psql(f"""INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
-    license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
-  VALUES('{sid}','TEPCO 潮流実績(66/154kV/基幹) FY2024','東京電力パワーグリッド','public','flow',
-    'https://www.tepco.co.jp/pg/consignment/system/','{lic}','FY2024 (2024-04-01〜2025-03-31 8760h)',
-    'csv','{len(files)}ファイル(tyouryu_*kV.zip展開)','data/flow_fy2024',{tot},'cp932','2026-07-07',
-    'ingest_flow_measured_tepco','raw values as published, nothing estimated. The bank columns are the same source as the distribution substation demand truth (consistent with validation.tepco_bank_fy2024_full)')
-  ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()""")
-    # cjk-ok-end
+    lic = _decl.licence(_decl.load(), "TEPCO")
+    psql(*source_catalog_statement(sid=sid, licence=lic, n_files=len(files), n_bytes=tot))
     spec = {
         "utility": util,
         "fiscal_year": FY,
@@ -116,10 +149,7 @@ def main():
     }
     bid = re.search(
         r"\d+",
-        psql(f"""INSERT INTO metadata.raw_ingestion
-  (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
-  VALUES('{sid}','public_data','flow_measured','{json.dumps(spec, ensure_ascii=False).replace(chr(39), chr(39) * 2)}'::jsonb,
-    'dt/ingest/ingest_flow_measured_tepco.py','{GIT}','partial','ingest_flow_measured_tepco','TEPCO FY2024 flow') RETURNING ingestion_id"""),
+        psql(*raw_ingestion_statement(sid=sid, spec=spec, git=GIT)),
     ).group()
     flow_reload.track_batch(
         psql, bid
@@ -189,12 +219,8 @@ def main():
     print(
         f"    reloaded FY{years}; {n_flag} flagged (fiscal_year, equipment_id) pairs carried and verified"
     )
-    n = psql(
-        f"SELECT count(*) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-    )
-    ne = psql(
-        f"SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-    )
+    n = psql(N_ROWS_SQL, [util, FY])
+    ne = psql(N_DEVICES_SQL, [util, FY])
     print(
         f"[TEPCO] batch#{bid} devices={ne} x rows={int(n):,} ({len(files)} files){f' duplicates removed: {nd}' if nd else ''}"
     )

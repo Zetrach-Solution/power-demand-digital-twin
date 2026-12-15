@@ -286,7 +286,9 @@ def test_a_loader_writes_the_declared_licence_and_no_licence_of_its_own(name):
     assert len(inserts) == 1, name
     ins = inserts[0]
     cols = [c.strip() for c in ins[ins.index("(") + 1:ins.index(")")].split(",")]
-    assert "license" in cols and "'{lic}'" in ins and "license=EXCLUDED.license" in ins, name
+    # the licence is bound (#345): the column takes %(licence)s, and the loader passes the declaration's text to it
+    assert "license" in cols and "%(licence)s" in ins and "license=EXCLUDED.license" in ins, name
+    assert re.search(r"\blicence=lic\b", src), name
     assigned = re.findall(r"^\s*lic\s*=(.*)$", src, re.M)
     assert assigned and all(a.strip().startswith("_decl.licence(_decl.load(),") for a in assigned), name
     assert not any(label in ins for label in OLD_LABELS), name
