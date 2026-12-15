@@ -19,7 +19,7 @@ def _pair_ok(v):
 
 
 def test_every_card_text_is_a_language_pair():
-    for v in list(T.TIER_WORDS.values()) + [T.TOKYO_NOTE, T.NOT_AVAILABLE, T.NO_COVARIATES, T.shared_note(3), T.ASOF["KANSAI"]]:
+    for v in list(T.TIER_WORDS.values()) + [T.TOKYO_NOTE, T.NOT_AVAILABLE, T.NO_COVARIATES, T.shared_note(3)]:
         assert _pair_ok(v), v
 
 
@@ -75,11 +75,17 @@ def test_tier_counts_by_area_lists_all_four_keys_and_sums_to_the_stations():
     assert c["TEPCO"]["T1"] == 1 and c["CHUBU"]["T2"] == 1 and c["KANSAI"]["T3"] == 1 and c["KANSAI"]["none"] == 1
 
 
-def test_card_labels_are_the_glossary_wording_and_reload_dates_follow_the_load_log():
+def test_card_labels_are_the_glossary_wording():
     assert T.shared_note(2)["en"].startswith("Series shared with another substation")
     assert T.shared_note(2)["ja"].startswith("他の配変と系列を共有")  # cjk-ok: ja-ui
     assert T.TOKYO_NOTE["ja"].startswith("標定区域:実測で標定済み。盲検の推計ではありません。")  # cjk-ok: ja-ui
-    assert "2026-10-13" in T.ASOF["KANSAI"]["en"] and "2026-10-13" in T.ASOF["CHUBU"]["en"] and "2026-10-14" in T.ASOF["HOKURIKU"]["en"]
+
+
+def test_no_area_carries_an_as_of_note_once_every_area_is_scored_on_its_current_data():
+    st, pa = _build()
+    doc = T.document(st, pa)
+    assert doc["areas"] == {}, "Kansai, Chubu and Hokuriku were scored again on 2026-11-07: the D48 note is no longer true"
+    assert "D48" not in json.dumps(doc, ensure_ascii=False)
 
 
 def test_a_station_the_engine_gave_no_covariates_keeps_its_series_and_carries_the_flag_words():
