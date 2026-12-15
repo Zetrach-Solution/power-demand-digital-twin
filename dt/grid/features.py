@@ -463,7 +463,8 @@ def _geometry_stop(a):
 
 
 THROWAWAY_NAME = re.compile(r"pgdt_[a-z0-9_]+")
-WRITE_ROLE = "pgdt_platform"  # the ingest layer's login; pgdt_ingest holds the writes (migrate_202612152200)
+# The ingest layer's login; pgdt_ingest holds the writes (migrate_202612152200).
+WRITE_ROLE = "pgdt_platform"
 
 
 def check_write_role(env):
