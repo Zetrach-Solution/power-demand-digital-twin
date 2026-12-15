@@ -483,3 +483,55 @@ sources:
             description: "Employees in manufacturing (industry E)."
           - name: estab_total
             description: "Establishments in all industries."
+  - name: dlt_state
+    schema: public_data
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    meta: {grant_migration: "202612152330"}
+    tables:
+      - name: _dlt_loads
+        description: "dlt's record of each completed load: one row per load, with the schema it loaded under. The rows a load wrote carry its load_id in their column _dlt_load_id."
+        columns:
+          - name: load_id
+            description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
+          - name: schema_name
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader."
+          - name: status
+            description: "0 when the load completed. dlt writes the row only then."
+          - name: inserted_at
+            description: "When dlt recorded the load as complete."
+          - name: schema_version_hash
+            description: "The hash of the dlt schema version the load was made under (_dlt_version.version_hash)."
+      - name: _dlt_version
+        description: "dlt's stored schema, one row per schema version it loaded under: the column names, types and hints it holds for the tables, and the contract."
+        columns:
+          - name: version
+            description: "The schema's version number, as dlt counts it."
+          - name: engine_version
+            description: "The version of dlt's schema format."
+          - name: inserted_at
+            description: "When dlt stored this version."
+          - name: schema_name
+            description: "The dlt schema's name; national_holidays for the holiday loader."
+          - name: version_hash
+            description: "The hash that identifies this version of the schema."
+          - name: schema
+            description: "The schema itself, as dlt's JSON."
+      - name: _dlt_pipeline_state
+        description: "dlt's pipeline state, one row per state version: dlt restores the pipeline from here on each run, so the loader keeps no state of its own on the host."
+        columns:
+          - name: version
+            description: "The state's version number, as dlt counts it."
+          - name: engine_version
+            description: "The version of dlt's state format."
+          - name: pipeline_name
+            description: "The pipeline's name; national_holidays for the holiday loader."
+          - name: state
+            description: "The state itself, compressed and encoded by dlt."
+          - name: created_at
+            description: "When dlt made this state version."
+          - name: version_hash
+            description: "The hash that identifies this version of the state."
+          - name: _dlt_load_id
+            description: "The load that stored this state version (_dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."

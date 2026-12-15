@@ -40,9 +40,10 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_no_other_file_claims_the_version_and_it_sorts_after_every_applied_one():
+def test_no_other_file_claims_the_version_and_it_sorts_after_every_numbered_one():
+    # a later timestamp version may follow it (migrate_202612152330); Flyway orders them (tests/unit/test_flyway_config.py)
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(202612152200) == 1 and max(n for n in numbers if n != 202612152200) < 202612152200
+    assert numbers.count(202612152200) == 1 and max(n for n in numbers if n < 1000) < 202612152200
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
