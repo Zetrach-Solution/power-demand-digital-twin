@@ -9,7 +9,7 @@ and dbt's graph, and holds every relation declared or listed. What it cannot see
   the publish schema  `pub` of the publication database pgdt_pub, as db/pub/grants.yml lists it (`pub_tables`): no role of the warehouse has a route
                       to pgdt_pub, and grants.yml is the file its grants are generated from. Its declarations are the sources of
                       dbt/models/published/, each named pgdt_pub with `served_from: pgdt_pub` (tests/unit/test_dbt_project.py holds that shape).
-  the list            the baseline, var c43_undeclared_baseline in dbt/dbt_project.yml, {database.schema.table: owner}. It never grows: a line that
+  the list            the baseline, var c43_undeclared_baseline in dbt/dbt_project.yml, read as {database.schema.table: owner}. It never grows: a line that
                       the list's first committed version did not hold fails (first_version reads that version from git; the list was first
                       committed as governance/undeclared_tables_baseline.txt). Every owner is a role of governance/policies/roles.yaml.
 
@@ -51,8 +51,12 @@ class ManifestError(RuntimeError):
 
 
 def baseline(path=DBT_PROJECT):
-    """{database.schema.table: owner} of the baseline list, var c43_undeclared_baseline of dbt/dbt_project.yml."""
-    return dict(yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))["vars"][BASELINE_VAR] or {})
+    """{database.schema.table: owner} of the baseline list, var c43_undeclared_baseline of dbt/dbt_project.yml: {warehouse|pgdt_pub: {schema:
+    {table: owner}}}, the schema `estimates` standing for the warehouse's estimates schema (the schema of source('estimates'))."""
+    from dt.db.client import ESTIMATES_SCHEMA
+    var = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))["vars"][BASELINE_VAR] or {}
+    return {f"{LAB if db == 'warehouse' else db}.{ESTIMATES_SCHEMA if (db, schema) == ('warehouse', 'estimates') else schema}.{table}": owner
+            for db, schemas in var.items() for schema, tables in (schemas or {}).items() for table, owner in (tables or {}).items()}
 
 
 def read_baseline(text):

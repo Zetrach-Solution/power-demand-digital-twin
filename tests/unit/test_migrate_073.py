@@ -12,6 +12,7 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
+import declared_tables as dtb  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_073_dbt_c36_inputs.sql"
@@ -108,6 +109,6 @@ def test_the_sources_ride_073_as_internal_inputs_and_the_declared_tables_left_th
     for s in (by_name["grid_features"], by_name["public_data_climate"]):
         for t in s["tables"]:
             assert t.get("columns") and all(c.get("description") for c in t["columns"]), t["name"]       # every column described
-    listed = list(yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["c43_undeclared_baseline"])
+    listed = list(dtb.baseline())
     for rel in SELECT:
         assert not [name for name in listed if name.endswith("." + rel)], rel               # C43: a declared relation leaves the list in the same change

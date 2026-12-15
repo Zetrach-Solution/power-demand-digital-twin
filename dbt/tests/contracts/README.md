@@ -197,7 +197,7 @@ catalogues. C43 is not in `governance/check_contracts.py`: this test and that un
 
 | what holds | test file | fails (returns a row) when |
 |---|---|---|
-| every relation is declared or listed | `c43_every_relation_is_declared_or_on_the_baseline.sql` | a relation of the catalogue is neither declared nor a `lab_database.` line of the list |
-| a declared relation leaves the list | the same file | a `lab_database.` line of the list is declared |
-| a relation that is gone leaves the list | the same file | a `lab_database.` line of the list is neither in the catalogue nor declared, and is not set aside on the copy |
+| every relation is declared or listed | `c43_every_relation_is_declared_or_on_the_baseline.sql` | a relation of the catalogue is neither declared nor a warehouse line of the list |
+| a declared relation leaves the list | the same file | a warehouse line of the list is declared |
+| a relation that is gone leaves the list | the same file | a warehouse line of the list is neither in the catalogue nor declared, and is not set aside on the copy |
 | the test looks at something | the same file | the catalogue or the declarations are empty |

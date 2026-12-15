@@ -10,7 +10,7 @@
 -- The declarations: dbt's own graph, at execute time. A source declares schema.identifier, unless it is a source of the publication database (named
 -- pgdt_pub or whose meta says served_from: pgdt_pub). A model, seed or snapshot that is not ephemeral declares its alias in the schema this run names
 -- and in every target's schema (var target_schemas: dbt_dev, dbt_prod), since dbt builds the same model into each.
--- The baseline: its warehouse lines (lab_database.*). On the development copy alone (the ci target's copy mark is set) a line of a schema the copy
+-- The baseline: its warehouse lines, by schema; the schema `estimates` is the schema of source('estimates'). On the development copy alone (the ci target's copy mark is set) a line of a schema the copy
 -- withholds (var c43_withheld_on_copy) and does not have is not judged gone; the warehouse of record, which has no mark, judges every line.
 -- The repository half (the publish schema of db/pub/grants.yml against the pgdt_pub sources, the list's growth against its first committed version,
 -- every owner a role) is tests/unit/test_declared_tables.py. This test and that unit test are C43's only form (#492).
@@ -32,10 +32,11 @@
   {%- endfor -%}
 {%- endif -%}
 {%- set listed = [] -%}
-{%- for rel in var('c43_undeclared_baseline') -%}
-  {%- if rel.startswith('lab_database.') -%}
-    {%- do listed.append(rel.split('.', 1)[1]) -%}
-  {%- endif -%}
+{%- set estimates = source('estimates', 'estimated_demand_fy2024').schema -%}
+{%- for key, tables in var('c43_undeclared_baseline').warehouse.items() -%}
+  {%- for table in tables -%}
+    {%- do listed.append((estimates if key == 'estimates' else key) ~ '.' ~ table) -%}
+  {%- endfor -%}
 {%- endfor %}
 with catalogue as (
     select n.nspname || '.' || c.relname as rel

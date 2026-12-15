@@ -43,11 +43,21 @@ GRAPH = graph(sources=[("canonical", "canonical", "node", "node", None), ("input
               models=[("dbt_ci", "substation_pv", "table"), ("dbt_ci", "scratch", "ephemeral")])
 
 
+class Rel(str):
+    """What source() gives a template: the relation's name, with its schema. The estimates source's schema is est_schema here."""
+
+    def __new__(cls, source_name, table):
+        rel = super().__new__(cls, f"{'est_schema' if source_name == 'estimates' else 'canonical'}.{table}")
+        rel.schema = rel.split(".")[0]
+        return rel
+
+
 def render(g=GRAPH, listed=None, execute=True):
+    """The dbt test, rendered. `listed`: the warehouse part of the list, {schema: {table: owner}}."""
     env = jinja2.Environment(extensions=["jinja2.ext.do"])
-    values = {**VARS, "c43_undeclared_baseline": {f"{LAB}.canonical.demand": "platform"} if listed is None else listed}
-    return env.from_string(DBT_TEST.read_text(encoding="utf-8")).render(execute=execute, graph=g, var=lambda key: values[key],
-                                                                         source=lambda s, t: f"canonical.{t}")
+    base = {"warehouse": {"canonical": {"demand": "platform"}} if listed is None else listed, "pgdt_pub": {"pub": {"area_series": "platform"}}}
+    values = {**VARS, "c43_undeclared_baseline": base}
+    return env.from_string(DBT_TEST.read_text(encoding="utf-8")).render(execute=execute, graph=g, var=lambda key: values[key], source=Rel)
 
 
 def _cte(sql, name, following):
@@ -74,17 +84,23 @@ def test_the_dbt_test_passes_a_catalogue_that_is_declared_or_listed():
 
 
 def test_the_dbt_test_fails_an_undeclared_relation():
-    assert run(CLEAN + ["lab_data.planted"]) == [("undeclared, and not on the baseline list", "lab_data.planted")]
+    assert run(CLEAN + ["est_schema.planted"]) == [("undeclared, and not on the baseline list", "est_schema.planted")]
+
+
+def test_the_dbt_test_reads_the_estimates_key_as_the_estimates_sources_schema():
+    listed = {"canonical": {"demand": "platform"}, "estimates": {"champion": "platform"}}
+    assert run(CLEAN + ["est_schema.champion"], listed) == []
+    assert "'est_schema.champion'" in render(listed=listed) and "'estimates.champion'" not in render(listed=listed)
 
 
 def test_the_dbt_test_fails_a_listed_relation_that_is_declared_now_or_gone():
-    listed = {f"{LAB}.canonical.demand": "platform", f"{LAB}.canonical.node": "platform", f"{LAB}.lab_data.dropped": "estimation"}
+    listed = {"canonical": {"demand": "platform", "node": "platform"}, "estimates": {"dropped": "estimation"}}
     assert run(CLEAN, listed) == [("on the baseline list and declared now: take its line off", "canonical.node"),
-                                  ("on the baseline list and gone from the catalogue: take its line off", "lab_data.dropped")]
+                                  ("on the baseline list and gone from the catalogue: take its line off", "est_schema.dropped")]
 
 
 def test_the_dbt_test_sets_aside_a_withheld_line_only_when_the_copy_says_so():
-    listed = {f"{LAB}.canonical.demand": "platform", f"{LAB}.exp_estimation.trial": "estimation"}
+    listed = {"canonical": {"demand": "platform"}, "exp_estimation": {"trial": "estimation"}}
     assert run(CLEAN, listed, set_aside=["exp_estimation.trial"]) == []
     assert run(CLEAN, listed) == [("on the baseline list and gone from the catalogue: take its line off", "exp_estimation.trial")]
 
@@ -104,7 +120,7 @@ def test_a_model_is_declared_in_every_targets_schema_a_source_by_its_identifier_
 
 
 def test_the_dbt_test_judges_only_the_warehouse_lines_of_the_list():
-    sql = render(listed={f"{LAB}.canonical.demand": "platform", "pgdt_pub.pub.area_series": "platform"})
+    sql = render()                                              # the list's pgdt_pub part holds pub.area_series
     assert "'canonical.demand'" in sql and "area_series" not in sql
 
 
