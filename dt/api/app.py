@@ -475,14 +475,18 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
         ):  # schema pub_internal is named in x-reads-internal and nowhere else
             misdeclared.append(path)
         scoped = extra.get(READS_ORGANISATION_KEY) or []
-        if any(not ORGANISATION_TABLE.fullmatch(str(r)) for r in scoped) or any(
-            str(r).startswith(ORGANISATION_SCHEMA)
-            for key in (READS_KEY, READS_INTERNAL_KEY, READS_FILES_KEY)
-            for r in extra.get(key) or []
+        if (
+            any(not ORGANISATION_TABLE.fullmatch(str(r)) for r in scoped)
+            or any(
+                str(r).startswith(ORGANISATION_SCHEMA)
+                for key in (READS_KEY, READS_INTERNAL_KEY, READS_FILES_KEY)
+                for r in extra.get(key) or []
+            )
         ):  # schema scenario is read scoped to the caller's organisation, declared in x-reads-organisation, and named nowhere else
             misdeclared.append(path)
+        # an organisation's rows are never bytes past the JSON disclosure, nor kept by a cache
         if scoped and (extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable"):
-            unsafe.append(path)  # an organisation's rows are never bytes past the JSON disclosure, nor kept by a cache
+            unsafe.append(path)
         if extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable":
             # A byte route skips the JSON disclosure; an immutable route is kept by a cache under an address that does not name the audience. Both may read
             # only what the member role may read (schema pub, metadata), which is the static half of "the body is the same for every audience". The runtime
