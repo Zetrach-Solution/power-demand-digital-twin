@@ -11,7 +11,11 @@ Iceberg only behind the optional `lake` extra.
   registered as a `ModificationType` in the entry-point group `pddt.scenarios` under the name of its `type`.
 - `BaseCase` and `Delta` (`pddt_scenarios.base_case`): frozen dataclasses of 8,760 hourly numpy values per station (net flow, demand,
   PV in kW) and the operating capacity in kVA.
+- `run(base_case, spec)` (`pddt_scenarios.engine`): the spec's modifications applied in order, each to the base case as modified by the
+  ones before it, composed into one delta with scenario-level KPIs. The order matters because D1 curtails the last PV in first.
 - D1, added PV (`pddt_scenarios.d1_added_pv`, entry point `add_pv`).
+- D2, added load (`pddt_scenarios.d2_added_load`, entry point `add_load`): a flat load or one shaped by the base case's demand, with
+  forward overload hours and energy above the operating margin (`OPERATING_MARGIN` in `pddt_scenarios.base_case`, shared with D1).
 
 A new modification type is a module with its model and `apply`, an entry point in `pyproject.toml`, a row in the tests' `EMPTY` table
 (the empty-delta identity), property-based tests of its own metamorphic property, and its glossary row.

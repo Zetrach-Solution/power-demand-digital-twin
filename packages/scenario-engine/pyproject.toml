@@ -26,6 +26,7 @@ test = ["hypothesis", "pytest", "sqlalchemy"]
 
 [project.entry-points."pddt.scenarios"]
 add_pv = "pddt_scenarios.d1_added_pv:MODIFICATION_TYPE"
+add_load = "pddt_scenarios.d2_added_load:MODIFICATION_TYPE"
 
 [tool.setuptools.packages.find]
 where = ["src"]

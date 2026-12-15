@@ -13,10 +13,12 @@ from strategies import base_cases
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta
 from pddt_scenarios.contract import ModificationType, apply_modification, modification_types
 from pddt_scenarios.d1_added_pv import AddPV
+from pddt_scenarios.d2_added_load import AddLoad
 
 # Each registered type's empty modification at a station: the one that changes nothing. A new type adds its row here, or the first test fails.
 EMPTY: dict[str, Callable[[str], BaseModel]] = {
     "add_pv": lambda station: AddPV(station_id=station, size_kw=0),
+    "add_load": lambda station: AddLoad(station_id=station, size_kw=0, profile="demand"),
 }
 
 

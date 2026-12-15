@@ -26,9 +26,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from pddt_scenarios.base_case import BaseCase, Delta
 from pddt_scenarios.contract import ModificationType
 
-OPERATING_MARGIN = 0.9
-"""UK Power Networks' default operating margin: curtailment starts at 90 percent of the rating."""
-
 
 class AddPV(BaseModel):
     """Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile."""
@@ -68,7 +65,7 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
             f"station {base_case.station_id!r}: the base case has no PV, so there is no profile to shape added PV"
         )
     added = spec.size_kw * (base_case.pv_kw / peak) if peak > 0 else np.zeros_like(net)
-    limit = OPERATING_MARGIN * base_case.capacity_kva
+    limit = base_case.limit_kw
 
     scenario_net = np.maximum(net - added, np.minimum(net, -limit))
     curtailed = np.minimum(added, np.maximum(0.0, (added - net) - limit))
