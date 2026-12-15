@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "tests" / "unit"))
 import foundation_binds_fixture as F  # noqa: E402
 
 from dt.db import bind  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  (the estimates schema, named once: the naming registry retires its spelling)
 
 UTILITIES = F.UTILITIES
 FY = 2024
@@ -128,7 +129,7 @@ DD = "dt/calib/dd_monthly_factor.py"
 
 def old_dd_z2(u):
     return f"""SELECT to_char(ts,'YYYY-MM'), sum(demand_net_mw)/count(DISTINCT ts)
-        FROM lab_data.estimated_demand_fy2024
+        FROM {E}.estimated_demand_fy2024
         WHERE utility='{u}' AND run_id LIKE 'stage2_pvaware%' AND src='z2'
         GROUP BY 1 ORDER BY 1"""
 
@@ -142,7 +143,7 @@ def old_dd_truth(U):
 def old_dd_estimate(U, keys):
     keys = "','".join(pd.Index(keys).str.replace("'", "''"))
     return f"""SELECT station_id, src, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
-                  FROM lab_data.estimated_demand_fy2024
+                  FROM {E}.estimated_demand_fy2024
                   WHERE utility='{U}' AND run_id LIKE 'stage2_pvaware%' AND station_id IN ('{keys}')"""
 
 
@@ -196,7 +197,7 @@ def old_p0_cov(U):
            sum(a.weight*(coalesce(e.emp_total,0)-coalesce(e.emp_manu,0))) tert,
            sum(a.weight*coalesce(e.emp_manu,0)) manu
       FROM canonical.mesh_substation_allocation a
-      JOIN lab_data.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
+      JOIN {E}.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
       LEFT JOIN public_data.census_mesh_1km c ON c.mesh_1km=a.mesh_code
       LEFT JOIN public_data.econ_census_mesh_1km e ON e.mesh_1km=a.mesh_code
       WHERE a.utility='{U}' GROUP BY 1 ORDER BY coalesce(m.station_name,m.station_id) COLLATE "C"
@@ -230,7 +231,7 @@ HC = "dt/foundation/hc_engine.py"
 
 
 def old_hc_master(U):
-    return f"SELECT station_id, sub_norm FROM lab_data.substation_master WHERE utility='{U}' AND sub_norm IS NOT NULL"
+    return f"SELECT station_id, sub_norm FROM {E}.substation_master WHERE utility='{U}' AND sub_norm IS NOT NULL"
 
 
 @pytest.mark.parametrize("U", UTILITIES)
@@ -251,7 +252,7 @@ KEITOZU = "dt/foundation/keitozu_integrate.py"
 
 def old_keitozu_estimate(chk):
     keys = "','".join(chk)
-    return f"""SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw FROM lab_data.estimated_demand
+    return f"""SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw FROM {E}.estimated_demand
       WHERE fiscal_year = 2024 AND utility='TEPCO' AND run_id LIKE 'stage2_pvaware%' AND station_id IN ('{keys}')"""
 
 
@@ -284,7 +285,7 @@ def old_v5r_reads(U):
         FROM public_data.area_demand_by_voltage WHERE utility='{U}' AND voltage_class IN ('high','low')
         AND year_month>='2024-04-01' AND year_month<'2025-04-01' GROUP BY 1 ORDER BY 1""",
         f"""SELECT to_char(ts,'YYYY-MM'), sum(demand_net_mw)/count(DISTINCT ts)
-        FROM lab_data.estimated_demand_fy2024 WHERE utility='{U}' AND run_id='stage2_pvaware_fy2024_{U.lower()}'
+        FROM {E}.estimated_demand_fy2024 WHERE utility='{U}' AND run_id='stage2_pvaware_fy2024_{U.lower()}'
         GROUP BY 1 ORDER BY 1""",
     ]
 
@@ -292,9 +293,9 @@ def old_v5r_reads(U):
 def old_v5r_factor_rows(U, fac, rid, alpha, beta):
     vals = ",".join(f"('{U}','{m}',{fac[m]},'{rid}',{alpha},{beta})" for m in fac)
     return [
-        f"DELETE FROM lab_data.v5r_monthly_factor WHERE utility='{U}'",
-        f"INSERT INTO lab_data.v5r_monthly_factor(utility,ym,factor,run_id,alpha,beta) VALUES {vals}",
-        f"SELECT count(*) FROM lab_data.v5r_monthly_factor WHERE utility='{U}'",
+        f"DELETE FROM {E}.v5r_monthly_factor WHERE utility='{U}'",
+        f"INSERT INTO {E}.v5r_monthly_factor(utility,ym,factor,run_id,alpha,beta) VALUES {vals}",
+        f"SELECT count(*) FROM {E}.v5r_monthly_factor WHERE utility='{U}'",
     ]
 
 
@@ -358,8 +359,8 @@ def old_pv_table(table, fy):
 def old_pv_apply(rows, table, fy):
     body = "".join(f"{u},{ts},{v:.1f},{fy}\n" for u, ts, v in sorted(rows, key=lambda r: (r[0], r[1])))
     return (
-        f"BEGIN;\nDELETE FROM lab_data.pv_regional_gen WHERE fy='{fy}';\n"
-        f"COPY lab_data.pv_regional_gen(utility, ts, pv_potential_mw, fy) FROM STDIN WITH (FORMAT csv);\n"
+        f"BEGIN;\nDELETE FROM {E}.pv_regional_gen WHERE fy='{fy}';\n"
+        f"COPY {E}.pv_regional_gen(utility, ts, pv_potential_mw, fy) FROM STDIN WITH (FORMAT csv);\n"
         + body
         + "\\.\n"
         f"INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES "
@@ -387,7 +388,7 @@ def test_compute_pv_regional_on_the_fixture_gives_what_main_gave(monkeypatch):
     P.apply(rows)
     assert db.inputs[-1] == old_pv_apply(rows, P.TABLE, P.FY)
     assert F.sha(db.inputs[-1]) == PINS["pv_apply"]
-    assert P.TABLE == "lab_data.pv_regional_gen" and P.FY == "FY2024"
+    assert P.TABLE == f"{E}.pv_regional_gen" and P.FY == "FY2024"
 
 
 # ── dt/foundation/pv1_haihen_alloc.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -397,17 +398,17 @@ OLD_SELECT = ", ".join(["utility", "station_id"] + [f"{c}::text" for c in VALUE_
 
 def old_pv1_check(frozen):
     nine = (
-        f"SELECT {OLD_SELECT} FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility <> '{frozen}' "
+        f"SELECT {OLD_SELECT} FROM {E}.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility <> '{frozen}' "
         'ORDER BY utility COLLATE "C", station_id COLLATE "C"'
     )
     totals = (
         "SELECT utility, "
         + ", ".join(f"sum({c})::text" for c in VALUE_COLS)
-        + f" FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility = '{frozen}' GROUP BY 1"
+        + f" FROM {E}.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility = '{frozen}' GROUP BY 1"
     )
     return [
         f"COPY ({nine}) TO STDOUT WITH CSV",
-        f"COPY (SELECT {OLD_SELECT} FROM lab_data.pv1_haihen_capacity WHERE utility = '{frozen}' "
+        f"COPY (SELECT {OLD_SELECT} FROM {E}.pv1_haihen_capacity WHERE utility = '{frozen}' "
         f"AND fy = 'FY2024' ORDER BY station_id COLLATE \"C\") TO STDOUT WITH CSV",
         f"COPY ({totals}) TO STDOUT WITH CSV",
     ]
@@ -440,7 +441,7 @@ OLD_ROSTER_AREAS = "('TEPCO','KANSAI','CHUGOKU','HOKKAIDO','SHIKOKU','TOHOKU','K
 def old_roster_master(u):
     return (
         "SELECT station_id,station_name,coalesce(lon::text,''),coalesce(lat::text,''),"
-        "CASE node_type WHEN 'haihen' THEN 0 ELSE 1 END FROM lab_data.substation_master "
+        f"CASE node_type WHEN 'haihen' THEN 0 ELSE 1 END FROM {E}.substation_master "
         f"WHERE utility='{u}' AND node_type IN ('haihen','intermediate') ORDER BY station_id COLLATE \"C\""
     )
 
@@ -460,7 +461,7 @@ def old_tepco_fill(sid, name, nt, is22, op, lon, lat, pref, at):
     lonv = str(lon) if lon is not None else "NULL"
     latv = str(lat) if lat is not None else "NULL"
     geomv = f"ST_SetSRID(ST_MakePoint({lon},{lat}),4326)" if lon is not None else "NULL"
-    return f"""INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,pref,source,attrs)
+    return f"""INSERT INTO {E}.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,pref,source,attrs)
           VALUES('TEPCO','{esc(sid)}','{esc(name)}','{nt}',{22 if is22 else 6.6},{op if op else "NULL"},{lonv},{latv},{geomv},{("'" + esc(pref) + "'") if pref else "NULL"},'haihen_list','{esc(at)}'::jsonb)"""
 
 
@@ -533,7 +534,7 @@ P4_SOURCE = re.search(r"'roster_gold_repair_20260717[^']*'", _source(P4)).group(
 
 def old_p4_insert(i, nm, lat, lon):
     nm = nm.replace("'", "''")
-    return f"""INSERT INTO lab_data.substation_master
+    return f"""INSERT INTO {E}.substation_master
       (utility, station_id, station_name, node_type, lat, lon, is_active, source)
       VALUES ('HOKURIKU','RKFIX_{i:03d}','{nm}','haihen',{lat},{lon},true,
               {P4_SOURCE})
