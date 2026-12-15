@@ -815,6 +815,34 @@ The archive is then restored as its store's section says: the warehouse by "The 
 database by "The publication database backup" (Restore), Airflow's metadata database as the warehouse; no restore of a Keycloak
 archive has been tried ("The Keycloak backup").
 
+**The off-site restore drill** (#486). An off-site copy counts only once a copy that came back from the remote has been restored. The
+unit `pgdt-prd-offsite-drill` of `pgdt-prd` (`conf/deploy/host_tasks.yaml`, prd_host_timers "off-site restore drill"; the second
+Sunday of each month at 06:00, a week after the local drill of "Restore drills on ESI") does it for the two kinds that account copies:
+
+1. `rclone sync` of `<PGDT_OFFSITE_REMOTE>:<PGDT_OFFSITE_FOLDER>/keycloak` and `.../pub`, the archives of the last 3 days
+   (`--max-age 3d`), into the unit's cache folder `~/.cache/pgdt-prd-offsite-drill/<kind>` (`CacheDirectory=`; `--delete-excluded`
+   keeps nothing older there). rclone checks each download against the remote's own hash (QuickXorHash on OneDrive) and only reads the
+   remote, so the drill holds in the append-only mode too. An unset setting stops the unit before rclone runs;
+2. `db/pub/restore_drill.py --keycloak prd`, then `db/pub/restore_drill.py`, with that folder as `DT_KEYCLOAK_BACKUP_DIR` and
+   `DT_PUB_BACKUP_DIR`: the drills of "Restore drills on ESI", on the downloaded archives, opened with the backups' key.
+
+A night whose copy did not reach the remote leaves the folder empty; the drill finds no archive and the unit fails, which
+`systemctl --user --failed` shows. The cache folder keeps the last run's download (about the size of one publication archive) until
+the next run replaces it.
+
+**The Lead's first run, as `pgdt-prd`** (`sudo -iu pgdt-prd`, then `export XDG_RUNTIME_DIR=/run/user/$(id -u)`), after the off-site
+copy's setup above and one clean night of `pgdt-prd-offsite-backup`:
+
+```bash
+cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role prd   # writes the unit, disabled
+systemctl --user start pgdt-prd-offsite-drill.service                        # the restore test: download, then both drills
+journalctl --user -u pgdt-prd-offsite-drill.service -n 80 --no-pager         # each drill ends with a line `clean`, its recovery time and the archive's age
+```
+
+Record the run in the table of "Restore drills on ESI" as the drill `off-site`. After a clean run, one pull request sets `enabled: true`
+on "off-site restore drill" and adds `pgdt-prd-offsite-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run
+enables it.
+
 ## Contracts that check database state are not run for a pull request (2026-11-04)
 
 In CI, for a pull request (`GITHUB_EVENT_NAME=pull_request`), `check_contracts.py` cuts C1, C33 and C34 (`contract_scope.STATE_CONTRACTS`); `--skip-state` does the same by hand.

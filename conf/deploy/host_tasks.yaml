@@ -1424,6 +1424,49 @@ prd_host_timers:
 
         [Install]
         WantedBy=timers.target
+  off-site restore drill:
+    schedule: monthly, the second Sunday 06:00 Tokyo time, Persistent=true
+    command: rclone sync of the off-site copy's pub and keycloak folders (the host settings PGDT_RCLONE_CONFIG_FILE, PGDT_OFFSITE_REMOTE, PGDT_OFFSITE_FOLDER), the archives of the last 3 days, into the unit's cache folder; then db/pub/restore_drill.py --keycloak prd and db/pub/restore_drill.py on pgdt_pub_prd with that folder as DT_KEYCLOAK_BACKUP_DIR and DT_PUB_BACKUP_DIR; written, disabled until the Lead has run it once by hand (RUNBOOK, "Off-site copy (OneDrive)", "The off-site restore drill")
+    healthchecks: []
+    enabled: false
+    # #486: the off-site copy counts only once a copy that came back from the remote has been restored. rclone downloads the newest copies,
+    # each checked against the remote's own hash as rclone does on every transfer, and only reads the remote (sync writes the local side
+    # alone, so it holds in the append-only mode too). --max-age 3d bounds the download to the last nights; --delete-excluded keeps the
+    # cache folder to those. The two drills of the monthly restore drill above then open the downloaded archives with the key, check each
+    # dump against its manifest, restore it into its throwaway and count it against the running database. A night with no recent copy leaves
+    # the folder empty, the drill finds no archive and the unit fails, which `systemctl --user --failed` shows. The second Sunday keeps it
+    # apart from the local drill of the first; the off-site copy (04:00) and the restic check (Sunday 05:00) are done by 06:00.
+    units:
+      pgdt-prd-offsite-drill.service: |
+        [Unit]
+        Description=PGDT production restore drill of the off-site copy: the newest publication database and Keycloak archives downloaded from the remote and restored (reads the remote; writes only its cache folder and its throwaway containers pgdt_kc_drill and pgdt_pub_drill)
+        After=network-online.target docker.service pgdt-prd-kcdb.service pgdt-prd-pubdb.service
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        Environment=DT_PUB_CONTAINER=pgdt_pub_prd
+        Environment=DT_PUB_BACKUP_DIR=%C/pgdt-prd-offsite-drill/pub
+        Environment=DT_KEYCLOAK_BACKUP_DIR=%C/pgdt-prd-offsite-drill/keycloak
+        CacheDirectory=pgdt-prd-offsite-drill
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/keycloak" %C/pgdt-prd-offsite-drill/keycloak --max-age 3d --delete-excluded'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/pub" %C/pgdt-prd-offsite-drill/pub --max-age 3d --delete-excluded'
+        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd
+        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py
+        TimeoutStartSec=4h
+      pgdt-prd-offsite-drill.timer: |
+        [Unit]
+        Description=PGDT production restore drill of the off-site copy, monthly, the second Sunday 06:00 Tokyo time
+
+        [Timer]
+        OnCalendar=Sun *-*-08..14 06:00:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=1min
+
+        [Install]
+        WantedBy=timers.target
   quarantine expiry:
     schedule: daily 05:30 Tokyo time, Persistent=true
     command: conf/deploy/staging_deploy.py expire --environment production --apply, the clone ~/pgdt/repo's copy, run by uv with the locked PyYAML as RUNBOOK "Staging on ESI" runs the deploy; removes the quarantine volumes of `rebuild` that are 14 days old (decision 0055), at most 2 a run; written, disabled until the Lead has run it once by hand (RUNBOOK, "Production on ESI")
