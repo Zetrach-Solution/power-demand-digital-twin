@@ -25,6 +25,7 @@ import load_findings as loader  # noqa: E402
 from test_station_series import NOTES, block, export  # noqa: E402,F401  (the fake export fixture)
 
 from dt.api import disclose  # noqa: E402
+from dt.db import bind  # noqa: E402
 from dt.publish import findings  # noqa: E402
 
 # key: (utility, capacity MW, member, strict). The fixture's series are ramps 1 MW apart: t1 lowest, then t2, then k1, so hour 0 has the lowest national sum and nobody is below zero.
@@ -44,7 +45,8 @@ class Db:
         self.defs = dict(DEFS if defs is None else defs)
         self.scripts = []
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             text = data.decode("utf-8")
             self.scripts.append(text)
@@ -248,6 +250,6 @@ def test_the_rollback_removes_only_the_three_findings_of_the_run_from_both_table
     monkeypatch.setattr(apply_pub, "psql", db)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = db.scripts
-    assert "DELETE FROM pub.finding WHERE run_id = 'r1' AND key IN ('opening_finding', 'peak_finder', 'share_below_zero')" in script
-    assert "DELETE FROM pub_internal.finding WHERE run_id = 'r1' AND key IN ('opening_finding', 'peak_finder', 'share_below_zero')" in script
+    assert "DELETE FROM pub.finding WHERE run_id = 'r1' AND key = ANY('{opening_finding,peak_finder,share_below_zero}')" in script
+    assert "DELETE FROM pub_internal.finding WHERE run_id = 'r1' AND key = ANY('{opening_finding,peak_finder,share_below_zero}')" in script
     assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and hashlib.md5(b"").hexdigest()

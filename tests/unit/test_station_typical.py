@@ -15,6 +15,7 @@ import apply_pub  # noqa: E402
 import load_station_typical as loader  # noqa: E402
 from test_station_series import FILES, MANIFEST, NOTES, export  # noqa: E402,F401  (the fake export fixture)
 
+from dt.db import bind  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 from dt.publish import station_series as ss  # noqa: E402
 from dt.publish import station_typical as st  # noqa: E402
@@ -81,7 +82,8 @@ class Db:
         self.series = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] if series is None else list(series)
         self.count = count
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             self.scripts.append(data.decode("utf-8"))
             text = data.decode("utf-8")

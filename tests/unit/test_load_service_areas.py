@@ -12,6 +12,7 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 import apply_pub  # noqa: E402
 import load_service_areas as loader  # noqa: E402
 
+from dt.db import bind  # noqa: E402
 from dt.publish import service_areas as sa  # noqa: E402
 
 
@@ -37,7 +38,8 @@ class Db:
         body = text.split(f"COPY {table} ", 1)[1].split("FROM STDIN;\n", 1)[1].split("\\.\n", 1)[0]
         return [line.split("\t") for line in body.split("\n") if line]
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             self.scripts.append(data.decode("utf-8"))
             if "COPY sa_in" in self.scripts[-1] and self.scripts[-1].rstrip().endswith("COMMIT;"):

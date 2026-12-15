@@ -33,6 +33,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import service_areas, station_frames, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 
@@ -46,27 +47,26 @@ def array_literal(items):
 
 
 def script(run_id, frame, order, definitions, commit, variable="net"):
-    md5 = hashlib.md5(frame).hexdigest()
     row = {"frame": chr(92) * 2 + "x" + frame.hex(), "column_order": array_literal(order)}      # the bytea in COPY text: a doubled backslash, x, then hex (no escaping needed)
     defs = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(definitions.items())]
-    return (
+    values = {"run": run_id, "variable": variable, "len": len(frame), "md5": hashlib.md5(frame).hexdigest()}
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '15min';\n"
         "CREATE TEMP TABLE fr_in (frame bytea NOT NULL, column_order text[] NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE fd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        "COPY fr_in (frame, column_order) FROM STDIN;\n" + row["frame"] + TAB + roster_loader.copy_field(row["column_order"]) + "\n\\.\n"
-        "COPY fd_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
-        f"INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT '{run_id}', '{variable}', frame, column_order FROM fr_in\n"
-        " ON CONFLICT (run_id, variable) DO UPDATE SET frame = EXCLUDED.frame, column_order = EXCLUDED.column_order;\n"
-        f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM fd_in\n"
-        " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        "DO $check$ DECLARE f record; n integer; BEGIN\n"
-        f"  SELECT length(p.frame) AS len, md5(p.frame) AS md5, p.column_order = i.column_order AS same_order INTO f FROM pub.frames p, fr_in i WHERE p.run_id = '{run_id}' AND p.variable = '{variable}';\n"
-        f"  IF f.len IS DISTINCT FROM {len(frame)} OR f.md5 IS DISTINCT FROM '{md5}' OR f.same_order IS NOT TRUE THEN RAISE EXCEPTION 'the frame read back differs from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM fd_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
-        "  IF n <> (SELECT count(*) FROM fd_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
-        "END $check$;\n"
-        + parity(run_id, variable) +
-        f"SELECT 'loaded' || chr(9) || {len(frame)} || chr(9) || cardinality(column_order) FROM pub.frames WHERE run_id = '{run_id}' AND variable = '{variable}';\n" + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY fr_in (frame, column_order) FROM STDIN;\n", row["frame"], TAB, roster_loader.copy_field(row["column_order"]), "\n\\.\n"
+        "COPY fd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(defs, ("name", "value", "unit")), "\\.\n",
+        db.bind("INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT %(run)s, %(variable)s, frame, column_order FROM fr_in\n"
+                " ON CONFLICT (run_id, variable) DO UPDATE SET frame = EXCLUDED.frame, column_order = EXCLUDED.column_order;\n"
+                "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM fd_in\n"
+                " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
+                "DO $check$ DECLARE f record; n integer; BEGIN\n"
+                "  SELECT length(p.frame) AS len, md5(p.frame) AS md5, p.column_order = i.column_order AS same_order INTO f FROM pub.frames p, fr_in i WHERE p.run_id = %(run)s AND p.variable = %(variable)s;\n"
+                "  IF f.len IS DISTINCT FROM %(len)s OR f.md5 IS DISTINCT FROM %(md5)s OR f.same_order IS NOT TRUE THEN RAISE EXCEPTION 'the frame read back differs from the build'; END IF;\n"
+                "  SELECT count(*) INTO n FROM fd_in i JOIN metadata.build_definition d ON d.run_id = %(run)s AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
+                "  IF n <> (SELECT count(*) FROM fd_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
+                "END $check$;\n", values), parity(run_id, variable),
+        db.bind("SELECT 'loaded' || chr(9) || %(len)s || chr(9) || cardinality(column_order) FROM pub.frames WHERE run_id = %(run)s AND variable = %(variable)s;\n", values), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 COUNTS = ("units", "hourly_units", "blank_units", "bytes")
 
@@ -76,16 +76,17 @@ def parity(run_id, variable):
     units, hourly units and blank units. Nothing for net, which is what the others are compared with."""
     if variable == "net":
         return ""
-    names = ", ".join("'frames_" + variable + "_" + c + "'" for c in COUNTS)
-    return (
+    return db.bind(
         "DO $parity$ DECLARE n integer; BEGIN\n"
-        f"  IF NOT EXISTS (SELECT 1 FROM pub.frames a JOIN pub.frames b ON b.run_id = a.run_id AND b.variable = 'net' WHERE a.run_id = '{run_id}' AND a.variable = '{variable}'\n"
+        "  IF NOT EXISTS (SELECT 1 FROM pub.frames a JOIN pub.frames b ON b.run_id = a.run_id AND b.variable = 'net' WHERE a.run_id = %(run)s AND a.variable = %(variable)s\n"
         "                  AND a.column_order = b.column_order AND length(a.frame) = length(b.frame)) THEN\n"
-        f"    RAISE EXCEPTION 'the {variable} frame is not the twin of the net frame in column order and length, or the net frame is not loaded'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM metadata.build_definition v JOIN metadata.build_definition b ON b.run_id = v.run_id AND b.name = replace(v.name, 'frames_{variable}_', 'frames_') AND b.value = v.value\n"
-        f"   WHERE v.run_id = '{run_id}' AND v.name IN ({names});\n"
-        f"  IF n <> {len(COUNTS)} THEN RAISE EXCEPTION 'the {variable} frame has other counts of units, hourly or blank units than the net frame'; END IF;\n"
-        "END $parity$;\n")
+        "    RAISE EXCEPTION %(twin)s; END IF;\n"
+        "  SELECT count(*) INTO n FROM metadata.build_definition v JOIN metadata.build_definition b ON b.run_id = v.run_id AND b.name = replace(v.name, %(prefix)s, 'frames_') AND b.value = v.value\n"
+        "   WHERE v.run_id = %(run)s AND v.name = ANY(%(names)s);\n"
+        "  IF n <> %(counts)s THEN RAISE EXCEPTION %(other)s; END IF;\n"
+        "END $parity$;\n", {"run": run_id, "variable": variable, "prefix": f"frames_{variable}_", "names": [f"frames_{variable}_{c}" for c in COUNTS], "counts": len(COUNTS),
+                            "twin": f"the {variable} frame is not the twin of the net frame in column order and length, or the net frame is not loaded",
+                            "other": f"the {variable} frame has other counts of units, hourly or blank units than the net frame"})
 
 
 def loaded(output):
@@ -96,8 +97,8 @@ def loaded(output):
     return None
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def main(argv=None):
@@ -118,11 +119,10 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        names = ", ".join("'" + n + "'" for n in station_frames.definition_names(args.variable))
-        if args.variable == "net" and apply_pub.psql(name, f"SELECT count(*) FROM pub.frames WHERE run_id = '{run}' AND variable <> 'net'").strip() != "0":
+        if args.variable == "net" and apply_pub.psql(name, "SELECT count(*) FROM pub.frames WHERE run_id = %s AND variable <> 'net'", params=[run]).strip() != "0":
             sys.exit("refusing to remove the net frame while a pv or demand frame of the run is loaded: roll those back first")
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.frames WHERE run_id = '{run}' AND variable = '{args.variable}';\n"
-                                   f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({names});\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.frames WHERE run_id = %(run)s AND variable = %(variable)s;\n"
+                                          "DELETE FROM metadata.build_definition WHERE run_id = %(run)s AND name = ANY(%(names)s);\nCOMMIT;\n", {"run": run, "variable": args.variable, "names": list(station_frames.definition_names(args.variable))}).encode())
         print(f"run {run}: the {args.variable} frame and its definitions removed")
         return 0
     if not (args.export and args.tier_notes):
@@ -133,13 +133,13 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    roster = keys_of(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run}'")
+    roster = keys_of(name, "SELECT station_key FROM pub.station WHERE run_id = %s", [run])
     if roster != set(notes["stations"]):
         sys.exit(f"pub.station holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     units = []
-    for line in apply_pub.psql(name, f"SELECT station_key || chr(9) || frame_col || chr(9) || coalesce(geometry->>'type', '') FROM pub.service_area WHERE run_id = '{run}' ORDER BY frame_col").splitlines():
+    for line in apply_pub.psql(name, "SELECT station_key || chr(9) || frame_col || chr(9) || coalesce(geometry->>'type', '') FROM pub.service_area WHERE run_id = %s ORDER BY frame_col", params=[run]).splitlines():
         if line:
             units.append(line.split(TAB))
     order = [u[0] for u in units]
@@ -149,7 +149,7 @@ def main(argv=None):
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     field = station_frames.SERIES_FIELD[args.variable]                  # the series this frame holds: pub.station_series.net, .pv or .gross
     column = field
-    have = dict(line.split(TAB) for line in apply_pub.psql(name, f"SELECT station_key || chr(9) || md5({column}) FROM pub.station_series WHERE run_id = '{run}'").splitlines() if line)
+    have = dict(line.split(TAB) for line in apply_pub.psql(name, f"SELECT station_key || chr(9) || md5({column}) FROM pub.station_series WHERE run_id = %s", params=[run]).splitlines() if line)  # noqa: S608 (station_frames.SERIES_FIELD)
     if set(have) != {r["key"] for r in series}:
         sys.exit(f"pub.station_series holds {len(have)} stations of run {run} and the plan {len(series)}: load the series first, from the same export")
     differ = sorted(r["key"] for r in series if have[r["key"]] != hashlib.md5(r[field]).hexdigest())
@@ -160,7 +160,7 @@ def main(argv=None):
         net_frame, net_stats, net_defs = station_frames.build(order, {r["key"]: r["net"] for r in series}, placed)
         if net_stats != stats or station_frames.blank_columns(net_frame, len(order)) != station_frames.blank_columns(frame, len(order)):
             sys.exit(f"stop: the {args.variable} frame and the net frame differ in their blank units, which one rule over the same units cannot produce")
-        recorded = apply_pub.psql(name, f"SELECT value FROM metadata.build_definition WHERE run_id = '{run}' AND name = 'frames_sha256'").strip()
+        recorded = apply_pub.psql(name, "SELECT value FROM metadata.build_definition WHERE run_id = %s AND name = 'frames_sha256'", params=[run]).strip()
         if recorded != net_defs["frames_sha256"][0]:
             sys.exit("stop: the net frame loaded for this run is not the one these inputs build (frames_sha256 differs): load the pv and demand frames from the export the net frame came from")
     sha_name = "frames_sha256" if args.variable == "net" else f"frames_{args.variable}_sha256"
@@ -175,7 +175,7 @@ def main(argv=None):
         return 0
     if loaded(apply_pub.psql(name, data=script(run, frame, order, definitions, commit=True, variable=args.variable).encode("utf-8"))) != want:
         sys.exit("COMMITTED, but the load did not report the frame loaded: run --rollback and look")
-    size = apply_pub.psql(name, f"SELECT length(frame) FROM pub.frames WHERE run_id = '{run}' AND variable = '{args.variable}'").strip()
+    size = apply_pub.psql(name, "SELECT length(frame) FROM pub.frames WHERE run_id = %s AND variable = %s", params=[run, args.variable]).strip()
     if size != str(len(frame)):
         sys.exit(f"COMMITTED, but the stored frame is {size} bytes, not {len(frame)}: run --rollback and look")
     print(f"run {run}: committed the {args.variable} frame ({size} bytes) and {len(definitions)} definitions")

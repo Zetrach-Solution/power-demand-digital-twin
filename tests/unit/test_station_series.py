@@ -14,6 +14,7 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 import apply_pub  # noqa: E402
 import load_station_series as loader  # noqa: E402
 
+from dt.db import bind  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 from dt.publish import station_series as ss  # noqa: E402
 
@@ -81,7 +82,8 @@ class Db:
         self.after_commit_only = after_commit_only
         self.roster = list(NOTES["stations"]) if roster is None else list(roster)
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         self.sent.append((sql, data))
         if sql is not None:
             if "FROM metadata.build_info" in sql:

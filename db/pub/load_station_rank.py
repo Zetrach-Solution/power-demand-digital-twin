@@ -35,6 +35,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 from dt.publish import station_rank, station_series  # noqa: E402
 
@@ -52,26 +53,25 @@ def chunk_script(run_id, table, rows, commit):
     """`rows`: [(station_key, rank bytes)]."""
     tab, nl = chr(9), chr(10)
     block = "".join(key + tab + hex_field(rank) + tab + hashlib.md5(rank).hexdigest() + nl for key, rank in rows)
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE rk_in (station_key text PRIMARY KEY, rank bytea, md5 text) ON COMMIT DROP;\n"
-        "COPY rk_in (station_key, rank, md5) FROM STDIN;\n" + block + "\\.\n"
-        f"INSERT INTO {table} (run_id, station_key, rank) SELECT '{run_id}', station_key, rank FROM rk_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET rank = EXCLUDED.rank;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM rk_in i\n"
-        f"   LEFT JOIN {table} t ON t.run_id = '{run_id}' AND t.station_key = i.station_key\n"
-        "   WHERE t.station_key IS NULL OR md5(t.rank) <> i.md5;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %', left(bad, 400); END IF;\n"
+        "COPY rk_in (station_key, rank, md5) FROM STDIN;\n", block, "\\.\n",
+        db.bind(f"INSERT INTO {table} (run_id, station_key, rank) SELECT %(run)s, station_key, rank FROM rk_in\n"  # noqa: S608 (TABLES)
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET rank = EXCLUDED.rank;\n"
+                "DO $check$ DECLARE bad text; BEGIN\n"
+                "  SELECT string_agg(i.station_key, ', ') INTO bad FROM rk_in i\n"
+                f"   LEFT JOIN {table} t ON t.run_id = %(run)s AND t.station_key = i.station_key\n"
+                "   WHERE t.station_key IS NULL OR md5(t.rank) <> i.md5;\n"
+                "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %%', left(bad, 400); END IF;\n", {"run": run_id}),
         "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM rk_in;\n" + stored_sql(run_id, table, [k for k, _ in rows]) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "SELECT 'loaded' || chr(9) || count(*) FROM rk_in;\n", stored_sql(run_id, table, [k for k, _ in rows]), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def stored_sql(run_id, table, keys):
     """One `stored` line per station: the md5 of the rank the table holds, read after the writes."""
-    quoted = ", ".join("'" + k.replace("'", "''") + "'" for k in keys)
-    return ("SELECT 'stored' || chr(9) || station_key || chr(9) || md5(rank) || chr(9) || length(rank)\n"
-            f" FROM {table} WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\";\n")
+    return db.bind("SELECT 'stored' || chr(9) || station_key || chr(9) || md5(rank) || chr(9) || length(rank)\n"  # noqa: S608 (TABLES)
+                   f" FROM {table} WHERE run_id = %s AND station_key = ANY(%s) ORDER BY station_key COLLATE \"C\";\n", [run_id, list(keys)])
 
 
 def mismatches(rows, output):
@@ -111,15 +111,15 @@ def chunks(rows, size):
     return [rows[i:i + size] for i in range(0, len(rows), size)]
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def roster_flags(name, run):
     """{key: (utility, member, strict)} from the roster the roster loader wrote."""
     out = {}
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || s.rank_eligible_member::int || chr(9) || i.rank_eligible_strict::int\n"
-                          f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'")
+                          " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     for line in text.splitlines():
         parts = line.split(chr(9))
         if len(parts) == 4:
@@ -147,8 +147,8 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = '{run}';\n"
-                                   f"DELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM pub_internal.station_rank_strict WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
         print(f"run {run}: the ranks removed from both tables")
         return 0
     if not (args.export and args.tier_notes):
@@ -159,14 +159,14 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
     flags = roster_flags(name, run)
     if set(flags) != set(notes["stations"]):
         sys.exit(f"the roster holds {len(flags)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     planned = {r["key"]: r for r in series}
-    loaded = keys_of(name, f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'")
+    loaded = keys_of(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", [run])
     if loaded != set(planned):
         sys.exit(f"pub.station_series holds {len(loaded)} stations of run {run} and the plan {len(planned)}: load the series first, from the same export")
     stations = []
@@ -183,7 +183,7 @@ def main(argv=None):
         sys.exit("stop: the ranks differ from a direct count: " + "; ".join(problems))
     plan = {"member": sorted(member.items(), key=lambda kv: kv[0].encode("utf-8")), "strict": sorted(strict.items(), key=lambda kv: kv[0].encode("utf-8"))}
     for kind, table in TABLES:
-        stray = sorted(keys_of(name, f"SELECT station_key FROM {table} WHERE run_id = '{run}'") - {k for k, _ in plan[kind]})
+        stray = sorted(keys_of(name, f"SELECT station_key FROM {table} WHERE run_id = %s", [run]) - {k for k, _ in plan[kind]})  # noqa: S608 (TABLES)
         if stray:
             sys.exit(f"{table} already holds {len(stray)} stations of this run that are not in the plan, first {stray[0]!r}; remove them with --rollback first")
     for area, c in facts["areas"].items():
@@ -213,7 +213,7 @@ def main(argv=None):
                 sys.exit(f"{table} chunk {number} COMMITTED, but what the database holds differs from the rule for {len(bad)} stations, first {bad[0]!r}. "
                          f"Chunks up to it are committed: run --rollback and look")
             print(f"  {table} chunk {number} of {len(parts)}: {len(part)} stations committed")
-        total = apply_pub.psql(name, f"SELECT count(*) FROM {table} WHERE run_id = '{run}'").strip()
+        total = apply_pub.psql(name, f"SELECT count(*) FROM {table} WHERE run_id = %s", params=[run]).strip()  # noqa: S608 (TABLES)
         if total != str(len(plan[kind])):
             sys.exit(f"COMMITTED, but {table} holds {total} rows for {len(plan[kind])} planned: run --rollback and look")
     print(f"run {run}: committed {len(plan['member'])} member rows and {len(plan['strict'])} strict rows, each chunk read back against the rule")
