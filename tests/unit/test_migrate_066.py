@@ -185,6 +185,8 @@ def test_the_rollback_restores_the_builders_tables_and_migrate_052s_view_and_run
     assert ("create view canonical.v_fit_pv_city_solar with (security_barrier = true) as select city_key, res_kw, com_kw, res_cnt, com_cnt "
             "from staging.fit_pv_city_solar;") in code
     assert "grant select on canonical.v_fit_pv_city_solar to dbt_runner;" in code
+    comment = re.search(r"COMMENT ON VIEW canonical\.v_fit_pv_city_solar IS\s+('(?:[^']|'')*');", (REPO / "db" / "migrate_052_dbt_fit_city_and_census.sql").read_text(encoding="utf-8"))
+    assert comment and f"COMMENT ON VIEW canonical.v_fit_pv_city_solar IS\n    {comment.group(1)};" in ROLLBACK   # migrate_052's comment, word for word
     assert "execute format('grant select on %s to %i', stored[i], r);" in code
     assert "cascade" not in _strings_out(code)
     assert ROLLBACK.count("7715257019992313899") == 2 and "7652183840304943142" not in ROLLBACK   # the guard names the record

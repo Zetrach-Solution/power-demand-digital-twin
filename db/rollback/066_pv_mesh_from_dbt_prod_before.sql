@@ -1,7 +1,8 @@
 -- Reversal of migrate_066: canonical.mesh_city_map, staging.fit_pv_city_solar and public_data.pv_mesh_1km stored again as the tables
 -- dt/foundation/build_pv_mesh_dasymetric.py created (their columns and types, and the keys of the city map and the residential PV), filled from the dbt models
--- in dbt_prod, with the readers' grants by role; canonical.v_fit_pv_city_solar again as migrate_052 created it, with dbt_runner's SELECT; a canonical.correction_log
--- line per relation, the catalogue rows and the ledger row.
+-- in dbt_prod, with the readers' grants by role; canonical.v_fit_pv_city_solar again as migrate_052 created it, with its comment and dbt_runner's SELECT; a
+-- canonical.correction_log line per relation, the catalogue rows and the ledger row. The view gets no catalogue row: migrate_052 wrote none, and migrate_066
+-- deleted one only if something else had.
 --
 -- The rows are the models', which migrate_066 found equal to the hand-built tables', row for row, before the swap. The table comments are written in English
 -- here; the builder's own comments come back when it rebuilds the tables.
@@ -116,6 +117,8 @@ BEGIN
   CREATE VIEW canonical.v_fit_pv_city_solar WITH (security_barrier = true) AS
    SELECT city_key, res_kw, com_kw, res_cnt, com_cnt
      FROM staging.fit_pv_city_solar;
+  COMMENT ON VIEW canonical.v_fit_pv_city_solar IS
+    'Every row of staging.fit_pv_city_solar, columns city_key, res_kw, com_kw, res_cnt, com_cnt. What dbt_runner reads in place of the staging table, which it cannot reach. Pinned by migrate_052 and tests/unit/test_migrate_052.py.';
   EXECUTE format('ALTER VIEW canonical.v_fit_pv_city_solar OWNER TO %I', owners[2]);
   REVOKE ALL ON canonical.v_fit_pv_city_solar FROM PUBLIC;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dbt_runner') THEN
