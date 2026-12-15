@@ -65,10 +65,14 @@ def test_every_script_slo_3_names_runs_enabled_and_pings_a_check_slo_3_names():
     cell = measured_by()
     checks = set(named(cell)) & check_keys(HEALTHCHECKS.read_text(encoding="utf-8"))
     declarations = yaml.safe_load(HOST_TASKS.read_text(encoding="utf-8"))
-    scripts = [n for n in named(cell) if PATH.match(n) and n.endswith(".py") and not n.startswith("tests/")]
+    scripts = [
+        n for n in named(cell) if PATH.match(n) and n.endswith(".py") and not n.startswith("tests/")
+    ]
     assert scripts
     for script in scripts:
-        assert pinging(declarations, script) & checks, f"{script}: no enabled declaration runs it and pings a check SLO 3 names"
+        assert pinging(declarations, script) & checks, (
+            f"{script}: no enabled declaration runs it and pings a check SLO 3 names"
+        )
 
 
 def test_the_checks_bite_on_the_old_claim():
@@ -76,4 +80,7 @@ def test_the_checks_bite_on_the_old_claim():
     keys = check_keys(HEALTHCHECKS.read_text(encoding="utf-8"))
     assert not set(named(old)) & keys
     declarations = yaml.safe_load(HOST_TASKS.read_text(encoding="utf-8"))
-    assert not pinging(declarations, "governance/check_backup_fresh.py") & {"watchdog-databases", "watchdog-exposure"}
+    assert not pinging(declarations, "governance/check_backup_fresh.py") & {
+        "watchdog-databases",
+        "watchdog-exposure",
+    }
