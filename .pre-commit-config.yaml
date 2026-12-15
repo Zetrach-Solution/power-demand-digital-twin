@@ -300,7 +300,9 @@ repos:
         name: no version or state word in a file name (decision 0026)
         entry: 'a file name carries a version or a state word (decision 0026: versions live in tags and changelogs, never in names)'
         language: fail
-        files: (?i)(^|[/_.-])(new|final|old|tmp|temp|copy|bak|backup|latest|draft|wip|v[0-9]+[a-z]?)([_.-][^/]*)?$
+        # `backup` before a systemd unit extension names the job (pgdt-warehouse-backup.timer, decision 0079), not a copy; the Lead's
+        # 2026-12-15 change to the 0026 pattern, instead of growing the exclude list (#878).
+        files: (?i)(^|[/_.-])(new|final|old|tmp|temp|copy|bak|backup(?!\.(service|timer)$)|latest|draft|wip|v[0-9]+[a-z]?)([_.-][^/]*)?$
         exclude: |
           (?x)^(
             artifacts/calibration/v6_5\.json$|
