@@ -110,3 +110,8 @@ def applied(name, read_only=None):
     rows = psql(name, "SELECT version || '|' || coalesce(sha256, '') FROM metadata.schema_migrations", read_only=read_only).splitlines()
     return dict(r.split("|") for r in rows if r)
 
+
+def schemas(name, read_only=None):
+    """The names of the schemas the database holds (pg_namespace), for a tool that asks which of its schemas the source has, as `applied` reads the ledger."""
+    return set(psql(name, "SELECT nspname FROM pg_namespace", read_only=read_only).split())
+
