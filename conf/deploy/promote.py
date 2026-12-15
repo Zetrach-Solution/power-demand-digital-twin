@@ -7,8 +7,8 @@
     python conf/deploy/promote.py finish --deployment-id <id> --outcome success     # record how the deploy step ended (success is probed first)
     python conf/deploy/promote.py status                                            # the recorded production deployments, newest first (read-only)
 
-Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY). It talks to the GitHub REST API, and it reads one host folder: the image
-records of decision 0051, slice 2 (`conf/deploy/image_digests.py`, the folder PGDT_IMAGE_RECORDS names). It reads no checkout.
+Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY). It talks to the GitHub REST API only: it reads no host folder and no
+checkout.
 
 What it records and what it does not do. The members' site (8443) is the stack `pgdt_gateway_lan` on this host, started from a checkout of the release tag by
 `conf/gateway/release_up.sh lan up` (compose.lan.yaml and env/lan.env; decision 0051, slice 1) with the operator's secrets file, which pins pgdt-api and pgdt-web by
@@ -19,11 +19,12 @@ answer the RUNBOOK's availability probe; any other finish says "not probed" in i
 A deployment that has ended takes a new status only from a later attempt of the run that ended it (Actions' re-run of failed jobs, the retry): appended, never
 rewritten, naming its attempt; the newest terminal status is the outcome, and a different run never writes over an ended deployment.
 
-The digests (decision 0051, slice 5). A grid production record carries the pgdt-api and pgdt-web digests it deployed, in its payload (`images`). `promote` reads them
-from the image record of the tag's commit, which the build workflow wrote when that commit merged; a commit with no record is refused, and so is a grid promotion
-where PGDT_IMAGE_RECORDS is unset. `rollback` copies the digests of its target record, never builds and never asks for a value: it refuses a target that carries
-none, and, when PGDT_IMAGE_RECORDS is set, a target whose digests are not the ones the image record of its commit names. A data-platform record carries no digests:
-pgdt-svc's clone is moved to its tag (decision 0073), not served from these images.
+The digests (decision 0051, slice 5). A grid production record carries the pgdt-api and pgdt-web digests it deployed, in its payload (`images`). `promote` copies
+them from the staging deployment record of the tag's commit (environment `staging`, task `deploy:images`, its payload's `images`; the newest of that commit that
+ended in success): production gets the digests staging served and the Lead walked, read from GitHub's records, never typed and never read from a host folder. A
+grid commit whose served staging record carries none is refused. `rollback` copies the digests of its target record, never builds and never asks for a value: it
+refuses a target that carries none, and a target whose digests are not the ones the served staging record of its commit names. A data-platform record carries no
+digests: pgdt-svc's clone is moved to its tag (decision 0073), not served from these images.
 
 The fallback for records made before digests (grid-0.6.0, promoted on 2026-11-24 from a bundle built by hand): a rollback to such a record is asked for by tag
 (`--by-tag`, the workflow input `by_tag`) and redeployed from its bundle (plan_rollback; RUNBOOK, "Promoting to the members' site").
@@ -75,7 +76,6 @@ IMAGES = ("pgdt-api", "pgdt-web")
 PIN_VARS = {"pgdt-api": "PGDT_API_IMAGE", "pgdt-web": "PGDT_WEB_IMAGE"}
 DIGEST_PRODUCTS = ("grid",)
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-RECORDS_ENV = "PGDT_IMAGE_RECORDS"
 RELEASE_UP = "PGDT_ENV_DIR=<folder of secrets files> ./conf/gateway/release_up.sh lan up"
 
 
@@ -146,14 +146,9 @@ def changelog_has_entry(text, tag):
     return re.search(r"^## \[" + re.escape(tag) + r"\]", text or "", re.M) is not None
 
 
-def images_of_record(rec):
-    """{pgdt-api: digest, pgdt-web: digest} of an image record (conf/deploy/image_digests.py), which was checked when it was read."""
-    return {n: rec["images"][n]["digest"] for n in IMAGES}
-
-
 def images_of(deployment):
-    """The digests a production record carries, or None when it carries none (a record made before slice 5, or a data-platform one). A payload that names them in
-    any other form is Refused: a record that cannot be read is never taken as one with no digests."""
+    """The digests a production or staging record carries, or None when it carries none (a production record made before slice 5, or a data-platform one). A
+    payload that names them in any other form is Refused: a record that cannot be read is never taken as one with no digests."""
     images = (deployment.get("payload") or {}).get("images")
     if images is None:
         return None
@@ -167,9 +162,19 @@ def pins(images):
     return {PIN_VARS[n]: f"{n}@{images[n]}" for n in IMAGES}
 
 
-def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging_ok, deployments, image_record=None, first_changelog=None):
-    """What `promote` will do, or Refused. existing_tags maps each tag name to the commit it points to (None when not read). image_record is the image record of
-    the sha (as image_digests.read returns it), or None when there is none; a grid promotion needs one. first_changelog is the product's changelog as the
+def served_images(staging, sha):
+    """The digests of the served staging record of sha (staging_served), or Refused: a grid promotion and a grid rollback take only what staging served."""
+    if staging is None:
+        raise Refused(f"staging has no successful deployment record of {sha[:10]} (environment `{STAGING_ENVIRONMENT}`, task `{STAGING_TASK}`)")
+    images = images_of(staging)
+    if images is None:
+        raise Refused(f"the staging deployment record {staging.get('id')} of {sha[:10]} carries no image digests, so there is none to promote (decision 0051, slices 3 and 5)")
+    return images
+
+
+def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging, deployments, first_changelog=None):
+    """What `promote` will do, or Refused. existing_tags maps each tag name to the commit it points to (None when not read). staging is the served staging record
+    of the sha (staging_served), or None when staging never served it; a grid promotion takes its digests. first_changelog is the product's changelog as the
     history first holds it (GitHub.first_file), the floor of check_version_is_next."""
     product, _ = parse_tag(tag)
     check_sha(sha)
@@ -187,17 +192,12 @@ def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging_ok
         raise Refused(f"{sha[:10]} is not on main: a release tag goes only on a main commit (decision 0026 point 2)")
     if not changelog_has_entry(changelog_text, tag):
         raise Refused(f"docs/changelog/{product}.md at {sha[:10]} has no entry `## [{tag}]`: the entry comes first (decision 0026 point 5)")
-    if not staging_ok:
+    if staging is None:
         raise Refused(f"staging has no successful deployment record of {sha[:10]}: promote only a build that was served and walked on 18443 "
                       "(the deploy job of build_images.yml records it)")
     plan ={"action": "promote", "tag": tag, "sha": sha, "product": product, "create_tag": create_tag}
     if product in DIGEST_PRODUCTS:
-        if image_record is None:
-            raise Refused(f"{sha[:10]} has no image record: the build workflow (build_images.yml) never built that commit, so there is no digest to promote "
-                          "(decision 0051, slices 2 and 5). Promote a main commit whose build ran")
-        if image_record.get("commit") != sha:
-            raise Refused(f"the image record read for {sha[:10]} is the record of {str(image_record.get('commit'))[:10]}")
-        plan["images"] = images_of_record(image_record)
+        plan["images"] = served_images(staging, sha)
     return plan
 
 
@@ -226,8 +226,11 @@ def attempt_url(run_url, environ=None):
 
 
 def staging_served(deployments, sha):
-    """Whether a staging deployment record of this commit ended in success (its newest terminal status). Actions' own deployments (task `deploy`) do not count."""
-    return any(d.get("environment") == STAGING_ENVIRONMENT and d.get("task") == STAGING_TASK and d.get("sha") == sha and outcome(d) == "success" for d in deployments)
+    """The newest staging deployment record of this commit that ended in success (its newest terminal status), or None. Actions' own deployments (task `deploy`)
+    do not count. Its payload's `images` are the digests staging served (conf/deploy/staging_deploy.py deployment_body)."""
+    served = [d for d in deployments
+              if d.get("environment") == STAGING_ENVIRONMENT and d.get("task") == STAGING_TASK and d.get("sha") == sha and outcome(d) == "success"]
+    return max(served, key=lambda d: (d.get("created_at") or "", d.get("id") or 0)) if served else None
 
 
 def recorded(deployments):
@@ -236,10 +239,10 @@ def recorded(deployments):
     return sorted(mine, key=lambda d: (d.get("created_at") or "", d.get("id") or 0), reverse=True)
 
 
-def plan_rollback(deployments, read_record=None, by_tag=False):
+def plan_rollback(deployments, served=None, by_tag=False):
     """The rollback target and what to redeploy, or Refused. The target is the previous successful record (the module's text); a grid target's digests are copied
-    from its record. read_record(sha) gives the image record of a commit (None when it has none); read_record is None when PGDT_IMAGE_RECORDS is unset, and then
-    the digests are not compared with the image records. by_tag is the fallback for a target recorded before digests (grid-0.6.0)."""
+    from its record and compared with what staging served of its commit: served(sha) gives that staging record (GitHub.staging_served), and only a test passes
+    none. by_tag is the fallback for a target recorded before digests (grid-0.6.0)."""
     recs = recorded(deployments)
     if not recs:
         raise Refused("there is no recorded production deployment to roll back")
@@ -265,15 +268,11 @@ def plan_rollback(deployments, read_record=None, by_tag=False):
         return plan
     if by_tag:
         raise Refused(f"{target['ref']} (deployment {target['id']}) carries its digests, so it is redeployed by digest: run rollback without by_tag")
-    if read_record is not None:
-        rec = read_record(target["sha"])
-        if rec is None:
-            raise Refused(f"the digests of {target['ref']} (deployment {target['id']}) are not in the image records: {RECORDS_ENV} holds no record of "
-                          f"{target['sha'][:10]}")
-        named = images_of_record(rec)
+    if served is not None:
+        named = served_images(served(target["sha"]), target["sha"])
         for n in IMAGES:
             if named[n] != images[n]:
-                raise Refused(f"{n} {images[n]} of deployment {target['id']} is not in the image records: the record of {target['sha'][:10]} names {named[n]}")
+                raise Refused(f"{n} {images[n]} of deployment {target['id']} is not what staging served: the staging record of {target['sha'][:10]} names {named[n]}")
     plan["images"] = images
     return plan
 
@@ -407,7 +406,7 @@ class GitHub:
     def with_statuses(self, deps):
         return [{**d, "statuses": self.paged(f"/deployments/{d['id']}/statuses")} for d in deps]
 
-    def staging_ok(self, sha):
+    def staging_served(self, sha):
         return staging_served(self.with_statuses(self.paged(f"/deployments?environment={STAGING_ENVIRONMENT}&task={urllib.parse.quote(STAGING_TASK)}&sha={sha}")), sha)
 
     def deployments(self):
@@ -474,28 +473,6 @@ def as_app_tag_command(tag, sha, message):
             f"python -I governance/as_app.py -- git push origin refs/tags/{tag}")
 
 
-# ---- the image records of this host (decision 0051, slice 2) ----
-
-def host_record_reader(environ=None, mod=None):
-    """read(sha) over the folder PGDT_IMAGE_RECORDS names: the image record of a commit, or None when it has none. None instead of a reader when the variable
-    is unset. A folder or a record that does not hold is Refused, never taken as no record."""
-    env = os.environ if environ is None else environ
-    if not env.get(RECORDS_ENV):
-        return None
-    mod = mod or load(HERE / "image_digests.py")
-    try:
-        folder = mod.records_dir(env)
-    except mod.RecordError as e:
-        raise Refused(str(e)) from None
-
-    def read(sha):
-        try:
-            return mod.read(folder, sha)
-        except mod.RecordError as e:
-            raise Refused(f"the image record of {sha[:10]} does not hold: {e}") from None
-    return read
-
-
 # ---- the commands ----
 
 def summary(lines):
@@ -525,21 +502,15 @@ def record(gh, plan, run_url):
     return deployment_id
 
 
-def cmd_promote(gh, tag, sha, run_url, read_record=None):
+def cmd_promote(gh, tag, sha, run_url):
     product, _ = parse_tag(tag)
     check_sha(sha)
-    image_record = None
-    if product in DIGEST_PRODUCTS:
-        if read_record is None:
-            raise Refused(f"{RECORDS_ENV} is not set on this runner: a grid promotion records the digests of its commit's image record, so it runs where the "
-                          "records are (the runner that builds them)")
-        image_record = read_record(sha)
     tags = gh.tags()
     if tag in tags:
         tags[tag] = gh.tag_commit(tag)
     changelog = f"docs/changelog/{product}.md"
     plan = plan_promote(tag, sha, existing_tags=tags, on_main=gh.on_main(sha), changelog_text=gh.file_at(changelog, sha),
-                        staging_ok=gh.staging_ok(sha), deployments=gh.deployments(), image_record=image_record,
+                        staging=gh.staging_served(sha), deployments=gh.deployments(),
                         first_changelog=None if tag in tags else gh.first_file(changelog, sha))
     if plan["create_tag"]:
         message = f"{tag}: promoted to production from {sha[:10]} (#1772)"
@@ -552,15 +523,15 @@ def cmd_promote(gh, tag, sha, run_url, read_record=None):
     return 0 if record(gh, plan, run_url) else 1
 
 
-def record_rollback(gh, run_url, read_record=None, by_tag=False):
+def record_rollback(gh, run_url, by_tag=False):
     """Resolve the rollback from the records and record it: (plan, deployment id). The plan names what to redeploy (release_env, release_checkout); slice 4's
     gated job calls this, then starts the stack with those values."""
-    plan = plan_rollback(gh.deployments(), read_record=read_record, by_tag=by_tag)
+    plan = plan_rollback(gh.deployments(), served=gh.staging_served, by_tag=by_tag)
     return plan, record(gh, plan, run_url)
 
 
-def cmd_rollback(gh, run_url, read_record=None, by_tag=False):
-    record_rollback(gh, run_url, read_record, by_tag)
+def cmd_rollback(gh, run_url, by_tag=False):
+    record_rollback(gh, run_url, by_tag)
     return 0
 
 
@@ -599,9 +570,9 @@ def main(argv=None):
     run_url = os.environ.get("RUN_URL", "")
     try:
         if args.cmd == "promote":
-            return cmd_promote(gh, args.tag.strip(), args.sha.strip().lower(), run_url, read_record=host_record_reader())
+            return cmd_promote(gh, args.tag.strip(), args.sha.strip().lower(), run_url)
         if args.cmd == "rollback":
-            return cmd_rollback(gh, run_url, read_record=host_record_reader(), by_tag=args.by_tag)
+            return cmd_rollback(gh, run_url, by_tag=args.by_tag)
         if args.cmd == "finish":
             return cmd_finish(gh, args.deployment_id, args.outcome, run_url)
         return cmd_status(gh)
