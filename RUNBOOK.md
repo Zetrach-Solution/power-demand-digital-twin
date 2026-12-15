@@ -3122,7 +3122,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-db.service` | `docker start -a pgdt-db`, the container `archive_warehouse.py record restore` made ("Warehouse of record on ESI"); 127.0.0.1:15432 for dbt | written; enabled once `record restore` has made the container |
 | `pgdt-airflow-db.service` | `docker run` of `pgdt_airflow_db` on `pgdt_airflow_data`; 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT` (55434 unset); the password file `PGDT_AIRFLOW_DB_PASSWORD_FILE`, read only to make a new cluster | written; enabled below |
 | `pgdt-airflow.service` | `orchestration/wsl/start_airflow.sh`; the UI on 127.0.0.1 at `PGDT_AIRFLOW_API_PORT` | written; enabled below |
-| `pgdt-mlflow.service` | `orchestration/wsl/start_mlflow.sh` | written, never enabled |
+| `pgdt-mlflow-db.service`, `pgdt-mlflow.service`, `pgdt-mlflow-proxy.service` | the platform's MLflow: its PostgreSQL, the server on 127.0.0.1:15501 and oauth2-proxy on 127.0.0.1:15500 ("MLflow on ESI", below) | written; enabled by hand in that section |
 | `pgdt-prometheus.service`, `pgdt-otelcol.service`, `pgdt-grafana.service` | the metrics store, its gateway collector and its diagnosis surface, native binaries ("Observability on ESI (decision 0058)") | written; enabled by hand in that section |
 | `pgdt-alert-github.service`, `pgdt-alertmanager.service` | the incident issue receiver and the alert router, containers ("Incident issues", decision 0076) | written; enabled by hand in that section |
 | `pgdt-warehouse-backup.timer` 02:00, `pgdt-airflow-db-backup.timer` 03:15, `pgdt-offsite-backup.timer` 04:00 | the WSL timers' commands, from this clone, logs in `~/pgdt/logs`; no Healthchecks ping | written and enabled: the backups of record and the off-site writer of the kinds `warehouse` and `airflow` ("The cut-over", below) |
@@ -3334,6 +3334,99 @@ off-site copy's 3-hour limit):
 timers), `PGDT_OFFSITE_KINDS` emptied on WSL, and this pull request reverted, pins included. The WSL Airflow database timer is
 retired (#744): an undo leaves Airflow's metadata database without a nightly backup until that timer is restored from git. After writes on the record, the undo is a one-way door ("Warehouse of record on ESI",
 Clearing the slot).
+
+## MLflow on ESI (2026-12-15)
+
+The platform's MLflow, tracking and model registry only (no AI gateway, no model serving), runs on the data platform account
+`pgdt-svc` as three units of `conf/deploy/host_tasks.yaml` (`svc_host_services`, MLflow), each a container on the Docker network
+`pgdt-mlflow`, images pinned by digest:
+
+| unit | what | reached at |
+|---|---|---|
+| `pgdt-mlflow-db.service` | `pgdt_mlflow_db`, PostgreSQL 16 on the volume `pgdt_mlflow_data`: the role `mlflow`, the database `mlflow` (runs, experiments, the registry) and `mlflow_auth` (users and permissions; `conf/deploy/mlflow/initdb.sql`, run once on a new volume) | the network only |
+| `pgdt-mlflow.service` | `pgdt-mlflow`, MLflow 3.18 with its basic-auth app (`conf/deploy/mlflow/basic_auth.ini`: READ by default), `--serve-artifacts` into `~/pgdt/mlflow/artifacts`, so no client holds storage credentials | `127.0.0.1:15501`, for MLflow service accounts |
+| `pgdt-mlflow-proxy.service` | oauth2-proxy, the identity-aware proxy for people: signs in through the members' Keycloak (realm `pgdt`, client `mlflow`, client role `user`), then hands MLflow the person's e-mail with the proxy's password | `127.0.0.1:15500`, for a browser |
+
+Who may do what is MLflow's, never the proxy's: an experiment's or a registered model's creator manages it, everyone signed in may read.
+The engines' registered models are created by the MLflow service account `promotion` (`dt/engine/mlflow_registry.py`), so it alone
+may set their aliases. Clients use the `mlflow` package of `requirements_lock.txt`, at the host setting `MLFLOW_TRACKING_URI`
+(`orchestration/wsl/airflow_env.sh` exports it to Airflow), and sign in from MLflow's own `~/.mlflow/credentials`; the Astronomer
+MLflow provider for Airflow is deprecated and not used. From another machine, both ports are reached with `ssh -L`.
+
+**The Lead's host steps, once, in order**, after a deploy of a release with this change (the deploy's `install_user_env.sh --role svc`
+writes the units):
+
+1. **Keycloak, as `pgdt-prd`** (`sudo -iu pgdt-prd`, `XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"): the client and its role, from the partial import; then the role for each person who may use MLflow.
+   ```bash
+   kc() { docker exec -i pgdt-prd-keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+   docker exec -it pgdt-prd-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080/auth --realm master --user <named administrator>
+   kc create partialImport -r pgdt -f - < ~/pgdt/repo/conf/gateway/realm-pgdt.mlflow.json
+   id="$(kc get clients -r pgdt -q clientId=mlflow --fields id --format csv --noquotes)"
+   kc get "clients/$id/roles" -r pgdt --fields name                    # user; if the list is empty: kc create "clients/$id/roles" -r pgdt -s name=user
+   kc add-roles -r pgdt --uusername <person> --cclientid mlflow --rolename user
+   docker exec pgdt-prd-keycloak rm -f /opt/keycloak/.keycloak/kcadm.config
+   ```
+   The client's secret goes from `pgdt-prd` to `pgdt-svc` in one pipe from an administrator's shell, never through a file of another
+   account: `sudo -u pgdt-prd -H bash -lc 'DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock ~/bin/docker exec pgdt-prd-keycloak
+   /opt/keycloak/bin/kcadm.sh get clients/<id>/client-secret -r pgdt --fields value --format csv --noquotes' | sudo -u pgdt-svc -H sh
+   -c 'umask 077; mkdir -p ~/.config/pgdt/mlflow; head -n 1 > ~/.config/pgdt/mlflow/client.secret'` (sign in with `config credentials`
+   in that container first, as above).
+2. **The secrets, as `pgdt-svc`**, in the folder `PGDT_MLFLOW_SECRETS_DIR` names (host env file, an absolute path), with
+   `PGDT_MEMBERS_SITE_ORIGIN` (`pgdt-prd`'s value) and `MLFLOW_TRACKING_URI=http://127.0.0.1:15501`:
+   ```bash
+   install -d -m 700 ~/.config/pgdt/mlflow && cd ~/.config/pgdt/mlflow && umask 077
+   for f in db.password admin.password proxy.password; do openssl rand -hex 24 > "$f"; done
+   openssl rand -hex 32 > flask.secret
+   openssl rand -base64 32 | tr -- '+/' '-_' > cookie.secret
+   ```
+3. **Images and volume**: `docker pull` each of the three references the units name (by digest), then `docker volume create pgdt_mlflow_data`.
+4. **Start**: `systemctl --user enable --now pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service`. MLflow makes its
+   tables and its first administrator, `pgdt-admin`, on the first start.
+5. **Accounts**, as the administrator: the three MLflow service accounts, and one user per person, named by their Keycloak e-mail,
+   whose password is `proxy.password` (only the proxy sends it):
+   ```bash
+   cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=pgdt-admin MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/admin.password)" .venv/bin/python - <<'EOF'
+   import pathlib, secrets
+   from mlflow.server import get_app_client
+   c, d = get_app_client("basic-auth", tracking_uri="http://127.0.0.1:15501"), pathlib.Path.home() / ".config/pgdt/mlflow"
+   for name in ("airflow", "promotion", "research"):
+       pw = secrets.token_hex(24); c.create_user(name, pw); (d / f"{name}.password").write_text(pw + "\n")
+   c.create_user("<person's e-mail>", (d / "proxy.password").read_text().split()[0])
+   EOF
+   chmod 600 ~/.config/pgdt/mlflow/*.password
+   ```
+   Then `~/.mlflow/credentials` (mode 0600) of each account that runs a client: `pgdt-svc`'s as `airflow`, the research lane's as
+   `research`, and the account that registers the engines as `promotion`, each `[mlflow]` with `mlflow_tracking_username` and
+   `mlflow_tracking_password`.
+6. **Check it**:
+   ```bash
+   curl -fsS http://127.0.0.1:15501/health; curl -fsS http://127.0.0.1:15500/ping                         # OK, OK
+   curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:15501/api/2.0/mlflow/experiments/search?max_results=1'   # 401: no account, no answer
+   .venv/bin/python -c 'import mlflow; mlflow.set_tracking_uri("http://127.0.0.1:15501"); print(mlflow.search_experiments(max_results=1))'   # as airflow
+   ```
+   The Keycloak test, from the Lead's machine: `ssh -L 15500:127.0.0.1:15500` to `pgdt-svc`, open `http://localhost:15500`, sign in at
+   Keycloak: MLflow's UI opens; a Keycloak user without the role `mlflow:user` gets 403, and one with it but no MLflow user gets 401.
+   The alias test: once `promotion` has registered an engine, setting its alias as `airflow` answers 403 (`PERMISSION_DENIED`).
+
+**Back up.** Until a timer does it, a backup by hand before each upgrade: `docker exec pgdt_mlflow_db pg_dump -Fc -U mlflow mlflow`
+and the same of `mlflow_auth`, into `~/pgdt/backups`, and the artifact folder. It joins restic for the small stores as two more kinds of
+`RESTIC_STORES` in `db/archive_warehouse.py`, `mlflow` and `mlflow_auth`, each the same `docker exec pgdt_mlflow_db pg_dump -Fc -Z 0 -U
+mlflow <database>` the `airflow` kind runs, with a timer beside `pgdt-airflow-db-restic`; the artifact folder is a path, not a dump, so
+it needs `restic backup ~/pgdt/mlflow/artifacts --tag mlflow-artifacts`, which the stdin kinds do not express yet. Neither is built here.
+
+**Upgrade**, every minor release (MLflow supports no mixed-version rolling upgrade): one pull request raises `mlflow` in
+`requirements_lock.txt` and the image's tag and digest together (a test holds the two minors equal). After its deploy, as `pgdt-svc`:
+pull the new image; back up as above; stop every writer, `systemctl --user stop pgdt-mlflow-proxy.service pgdt-mlflow.service` (a DAG
+task that logs fails and is retried); migrate with the new image, `docker run --rm --network pgdt-mlflow --env PGPASSWORD="$(head -n 1
+~/.config/pgdt/mlflow/db.password)" <new image> mlflow db upgrade postgresql+psycopg2://mlflow@mlflow-db:5432/mlflow` (the auth
+database migrates itself at start); then `systemctl --user start pgdt-mlflow.service pgdt-mlflow-proxy.service` and the checks of step 6.
+
+**Undo.** `systemctl --user disable --now pgdt-mlflow-proxy.service pgdt-mlflow.service pgdt-mlflow-db.service`. The volume and the
+artifact folder are kept: removing either is one-way.
+
+**Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
+`stop_mlflow.sh`, `check_mlflow_listener.sh`, and `scoring_service.py`'s fallback to 127.0.0.1:5500): when this server has served the
+research lane for a week. They go in one change.
 
 ## Observability on ESI (decision 0058)
 
