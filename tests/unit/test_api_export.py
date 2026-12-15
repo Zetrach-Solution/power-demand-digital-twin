@@ -99,6 +99,30 @@ def test_the_japanese_caveat_is_served_when_asked_and_a_missing_copy_row_stops_t
         store.headroom_export("reverse", "ja", None, "internal")          # the fake database has no internal-variant row in Japanese
 
 
+def test_a_japanese_file_says_its_area_kind_and_basis_values_in_japanese_under_the_same_column_names():
+    rows = table(get("partner", "kind=reverse&lang=ja"))
+    assert tuple(rows[0]) == export.MEMBER_COLUMNS
+    ja = [dict(zip(rows[0], r, strict=False)) for r in rows[1:]]
+    assert [r["area"] for r in ja] == ["北海道", "東北"]  # cjk-ok: ja-ui
+    assert {r["kind"] for r in ja} == {"発電の追加(逆潮流)"}  # cjk-ok: ja-ui
+    assert [r["basis"] for r in ja] == ["モデルによる推計", "公開された潮流に基づく"]  # cjk-ok: ja-ui
+    load = table(get("partner", "kind=load&lang=ja"))
+    assert {r[3] for r in load[1:]} == {"需要の追加"}  # cjk-ok: ja-ui
+    en = table(get("partner", "kind=reverse"))
+    assert [(r[2], r[3], r[11]) for r in en[1:]] == [("A", "reverse", "model estimate"), ("B", "reverse", "built on a published flow")]
+
+
+def test_a_value_with_no_copy_row_in_the_language_asked_stops_the_file():
+    db, store = make_store()
+    db.copy_gaps = {"workbench-controls.Map, area label, B"}
+    with pytest.raises(RuntimeError, match=r"Map, area label, B.*cannot say its values"):
+        store.headroom_export("reverse", "ja", None, "member")
+    with pytest.raises(ValueError, match="basis value"):
+        export.word_keys("reverse", [{"utility": "A", "basis": "something new"}])
+    assert export.word_keys("load", [{"utility": "A", "basis": None}]) == {("kind", "load"): "headroom.Headroom, side, load",
+                                                                          ("area", "A"): "workbench-controls.Map, area label, A"}
+
+
 def test_the_file_note_never_carries_a_placeholder_and_the_route_is_a_declared_byte_route():
     with pytest.raises(ValueError):
         export.file_note("built {built} run {run}", "2026-10-22", "2026-10-22", None)

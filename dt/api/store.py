@@ -1333,7 +1333,8 @@ class PubStore:
     ) -> dict[str, Any] | None:
         """The rows of the export file: every station that shows a value for `kind` on the map, in the map's order, with the build date and the copy row that is the file's
         caveat. Both views read only schema pub and metadata; the internal view adds the run id when the file is rendered, not here. None for an unknown run or kind or
-        a run with no value; a run that has values and no file note in the copy is an incomplete build and fails loudly."""
+        a run with no value; a run that has values and no file note in the copy is an incomplete build and fails loudly. A file not in English also carries `words`, the
+        copy rows that say its area, kind and basis values in its language (export.word_keys); a value without one fails loudly too."""
         run = self.run(run_id, view)
         if run is None or kind not in export.KINDS or lang not in export.LANGS:
             return None
@@ -1363,7 +1364,18 @@ class PubStore:
             raise RuntimeError(
                 f"build {run} has no build date or no copy row {key!r} ({lang}): the export file cannot carry its caveat"
             )
+        words = None
+        if lang != "en":
+            keys = export.word_keys(kind, rows)
+            texts = self.copy_rows(run, set(keys.values()), view)
+            missing = sorted({k for k in keys.values() if lang not in texts.get(k, {})})
+            if missing:
+                raise RuntimeError(
+                    f"build {run} has no copy row {missing} ({lang}): the export file cannot say its values in that language"
+                )
+            words = {cv: texts[k][lang] for cv, k in keys.items()}
         return {
+            "words": words,
             "kind": kind,
             "runId": run,
             "built": built[0]["built"].isoformat(),

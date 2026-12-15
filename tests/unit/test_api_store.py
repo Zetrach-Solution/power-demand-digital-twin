@@ -30,6 +30,7 @@ KEYS = ("A/1", "A/2")
 class FakeDB:
     def __init__(self):
         self.calls = []
+        self.copy_gaps = set()  # copy rows a test removes from the build
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql))
@@ -90,6 +91,11 @@ class FakeDB:
             return [{"station_key": "A/2", "member_reason": "noOwnSeries"}]
         if "SELECT station_key, reason FROM pub.headroom_flags" in sql:
             return [{"station_key": "A/2", "reason": "no-published-flow"}]
+        if "FROM pub.product_copy WHERE run_id = %s AND key = ANY(%s)" in sql:
+            words = {"headroom.Headroom, side, reverse flow": "発電の追加(逆潮流)", "headroom.Headroom, side, load": "需要の追加",  # cjk-ok: ja-ui
+                     "headroom.Basis marker, model estimate": "モデルによる推計", "headroom.Basis marker, published flow": "公開された潮流に基づく",  # cjk-ok: ja-ui
+                     "workbench-controls.Map, area label, A": "北海道", "workbench-controls.Map, area label, B": "東北"}  # cjk-ok: ja-ui
+            return [{"key": k, "lang": "ja", "text": words[k]} for k in params[1] if k in words and k not in self.copy_gaps]
         if "FROM pub.product_copy" in sql:
             rows = [("shell.Title", "en", "Grid"), ("shell.Title", "ja", "G"), ("grid-web.Opening, short", "en", "Opened at the hour"), ("grid-web.Opening, short", "ja", "O"),
                     ("headroom.Note. Long", "en", "A note.")]
