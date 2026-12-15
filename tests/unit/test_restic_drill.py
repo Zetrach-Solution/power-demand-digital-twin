@@ -1,6 +1,7 @@
 """conf/deploy/restic/drill.sh, the small stores' restic restore drill (decision 0071), run with stand-ins for docker and resticprofile on PATH;
 and conf/deploy/restic/profiles.yaml, resticprofile's configuration of their backups."""
 
+import ast
 import os
 import pathlib
 import shutil
@@ -14,6 +15,19 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 DRILL = REPO / "conf" / "deploy" / "restic" / "drill.sh"
 PROFILES = REPO / "conf" / "deploy" / "restic" / "profiles.yaml"
 BASH = shutil.which("bash")
+HOST_TASKS = REPO / "conf" / "deploy" / "host_tasks.yaml"
+
+
+def _apply_pub_admin():
+    """The name and default of the named setting db/pub/apply_pub.py ADMIN reads: `ADMIN = os.environ.get(<name>, <default>)`."""
+    tree = ast.parse((REPO / "db" / "pub" / "apply_pub.py").read_text(encoding="utf-8"))
+    call = next(n.value for n in tree.body if isinstance(n, ast.Assign) and [t.id for t in n.targets if isinstance(t, ast.Name)] == ["ADMIN"])
+    assert isinstance(call, ast.Call) and ast.unparse(call.func) == "os.environ.get" and not call.keywords
+    name, default = (ast.literal_eval(a) for a in call.args)
+    return name, default
+
+
+ADMIN_SETTING, ADMIN_DEFAULT = _apply_pub_admin()
 
 # docker as the drill calls it: the drill copy's label lives in $STATE/copy, every call is logged to $STATE/calls, and the counts and
 # pg_restore's exit code come from the environment.
@@ -44,7 +58,7 @@ esac
 
 
 def _drill(tmp_path, kind="airflow", restored="public.dag|12\npublic.task_instance|900\n", running="public.dag|12\npublic.task_instance|950\n",
-           pg_restore=0, dump=0, copy=None):
+           pg_restore=0, dump=0, copy=None, admin=None):
     bin_dir, state, home = tmp_path / "bin", tmp_path / "state", tmp_path / "home"
     local_bin = home / ".local" / "bin"                    # resticprofile is called by its path there, never found on PATH (a unit's PATH lacks it)
     for d in (bin_dir, state, local_bin):
@@ -56,7 +70,10 @@ def _drill(tmp_path, kind="airflow", restored="public.dag|12\npublic.task_instan
         (state / "copy").write_text(copy + "\n", encoding="utf-8")
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(home), "STATE": str(state), "RESTORED": restored,
            "RUNNING": running, "PG_RESTORE_CODE": str(pg_restore), "DUMP_CODE": str(dump)}
-    r = subprocess.run([BASH, str(DRILL), kind], capture_output=True, text=True, env=env, timeout=60)
+    env.pop(ADMIN_SETTING, None)
+    if admin is not None:
+        env[ADMIN_SETTING] = admin
+    r =subprocess.run([BASH, str(DRILL), kind], capture_output=True, text=True, env=env, timeout=60)
     calls = (state / "calls").read_text(encoding="utf-8").splitlines() if (state / "calls").exists() else []
     return r, calls, (state / "copy").exists()
 
@@ -118,6 +135,37 @@ def test_pub_restores_into_the_publication_drill_copy_with_the_running_roles_and
     assert "docker exec -i pgdt_pub_drill pg_restore -U postgres -d pgdt_pub --exit-on-error" in calls
     sql = DRILL.read_text(encoding="utf-8")
     assert "schemas=\"'pub','pub_internal','metadata','tenancy'\"" in sql and "${schemas:+AND n.nspname IN ($schemas)}" in sql
+
+
+def test_pubs_role_in_the_profile_and_the_drill_is_the_named_setting_apply_pub_admin_reads():
+    """The pub dump and its drill take the administrative role from the same setting as db/pub/apply_pub.py ADMIN (decision 0023): the same
+    variable, the same default, so whatever role the 7-Zip publication backup and drill run as, the restic ones run as."""
+    profile = yaml.safe_load(PROFILES.read_text(encoding="utf-8"))["pub"]["backup"]["stdin-command"]
+    assert f' -U {{{{ or .Env.{ADMIN_SETTING} "{ADMIN_DEFAULT}" }}}} ' in profile
+    assert f'user="${{{ADMIN_SETTING}:-{ADMIN_DEFAULT}}}"' in DRILL.read_text(encoding="utf-8")
+
+
+@needs_bash
+def test_the_pub_drill_runs_as_the_role_the_setting_names_when_it_is_set(tmp_path):
+    r, calls, _ = _drill(tmp_path, kind="pub", restored="pub.station|3\n", running="pub.station|3\n", admin="pgdt_pub_admin")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "docker exec pgdt_pub_prd pg_dumpall -U pgdt_pub_admin -l pgdt_pub --roles-only --no-role-passwords" in calls
+    assert "docker exec -i pgdt_pub_drill pg_restore -U pgdt_pub_admin -d pgdt_pub --exit-on-error" in calls
+    assert all(" -U postgres " not in c for c in calls)
+    run = next(c for c in calls if c.startswith("docker run "))
+    assert " -e POSTGRES_USER=pgdt_pub_admin " in run
+
+
+def test_the_restic_pub_units_see_the_admin_setting_as_the_7zip_pub_units_do():
+    """Neither the restic pub backup nor the drill unit sets the role on its own: each reads it from the account's environment, as the 7-Zip
+    publication backup (archive_pub.py, apply_pub.ADMIN) does, and the restic drill runs in the same unit as the 7-Zip one."""
+    units = {name: text for task in yaml.safe_load(HOST_TASKS.read_text(encoding="utf-8"))["prd_host_timers"].values()
+             if isinstance(task, dict) for name, text in (task.get("units") or {}).items()}
+    pub = ("pgdt-prd-pub-backup.service", "pgdt-prd-pub-restic.service", "pgdt-prd-restore-drill.service")
+    settings = {n: [line.strip() for line in units[n].splitlines() if ADMIN_SETTING in line] for n in pub}
+    assert len({tuple(s) for s in settings.values()}) == 1, settings
+    drill = units["pgdt-prd-restore-drill.service"]
+    assert "db/pub/restore_drill.py\n" in drill and "conf/deploy/restic/drill.sh pub" in drill
 
 
 @needs_bash

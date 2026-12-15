@@ -7,6 +7,7 @@
 # in a read-only session. A failed pg_restore, a missing table or more rows in the copy fails; fewer rows is a note (the stores are written
 # all the time). pg_restore stops reading after the archive's last entry, so restic may die of SIGPIPE on a clean restore: pg_restore's exit
 # status and the row counts judge the copy, never the pipeline's. Only a container of the drill's name that carries the label is removed.
+# pub's role is db/pub/apply_pub.py ADMIN's named setting, DT_PUB_ADMIN_USER with its default postgres (a test holds the two equal).
 # Exit 0 with a last line `... clean: ...`; 1 with lines `FAIL: ...`.
 set -euo pipefail
 kind="${1:?usage: drill.sh airflow|keycloak|pub}"
