@@ -165,7 +165,6 @@ def _view_regex():
     "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
     "SELECT flow_measured.utility, flow_measured.fiscal_year, flow_measured.equipment_id, flow_measured.equipment_type FROM public_data.flow_measured "
     "WHERE (flow_measured.voltage_kv_sec IS NOT NULL);",
-    "SELECT utility, fiscal_year, equipment_id, equipment_type FROM flow_measured WHERE (voltage_kv_sec IS NOT NULL);",   # public_data on the search_path
 ])
 def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     assert _view_regex().search(deparsed)
@@ -178,7 +177,6 @@ def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured JOIN validation.flow_truth_membership USING (utility) "
     "WHERE (voltage_kv_sec IS NOT NULL);",
     "SELECT utility, fiscal_year, equipment_id FROM public_data.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
-    "SELECT utility, fiscal_year, equipment_id, equipment_type FROM validation.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
 ])
 def test_the_text_assertion_refuses_a_changed_definition(widened):
     assert not _view_regex().search(widened)
@@ -203,3 +201,10 @@ def test_the_source_rides_085_and_the_contract_test_reads_it():
     text = (REPO / "dbt" / "tests" / "contracts" / CONTRACT_TEST).read_text(encoding="utf-8")
     assert "source('canonical_flow', 'v_flow_secondary_voltage')" in text
     assert "flow_measured" not in re.sub(r"--[^\n]*", "", text)                                # the table only through the view
+
+def test_the_view_text_is_deparsed_with_every_schema_named():
+    # Flyway's search_path (its defaultSchema) would otherwise drop the schema from the text the regular expression pins.
+    code = _code(SQL)
+    pin, deparse, back = (code.index("set_config('search_path', 'pg_catalog', true)"), code.index("pg_get_viewdef("),
+                          code.index("set_config('search_path', path_before, true)"))
+    assert pin < deparse < back

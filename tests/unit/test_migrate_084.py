@@ -153,7 +153,6 @@ def _view_regex():
 @pytest.mark.parametrize("deparsed", [
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog;",
     "SELECT table_catalog.schema_name, table_catalog.table_name, table_catalog.sensitivity, table_catalog.usage FROM metadata.table_catalog;",
-    "SELECT schema_name, table_name, sensitivity, usage FROM table_catalog;",          # under Flyway: metadata, its defaultSchema, is on the search_path
 ])
 def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     assert _view_regex().search(deparsed)
@@ -164,7 +163,6 @@ def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog WHERE (sensitivity = 'public'::text);",
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog JOIN validation.station_key_map ON true;",
     "SELECT schema_name, table_name, sensitivity FROM metadata.table_catalog;",
-    "SELECT schema_name, table_name, sensitivity, usage FROM validation.table_catalog;",
 ])
 def test_the_text_assertion_refuses_a_changed_definition(widened):
     assert not _view_regex().search(widened)
@@ -192,3 +190,10 @@ def test_the_source_rides_084_and_the_contract_tests_read_it():
         assert "source('canonical_catalog', 'v_table_classification')" in text, name
         assert "table_catalog" not in re.sub(r"--[^\n]*", "", text), name                   # the table only through the view
         assert "pending" not in text.lower(), name                                            # the view implies migrate_028: no PENDING branch
+
+def test_the_view_text_is_deparsed_with_every_schema_named():
+    # Flyway's search_path (its defaultSchema) would otherwise drop the schema from the text the regular expression pins.
+    code = _code(SQL)
+    pin, deparse, back = (code.index("set_config('search_path', 'pg_catalog', true)"), code.index("pg_get_viewdef("),
+                          code.index("set_config('search_path', path_before, true)"))
+    assert pin < deparse < back

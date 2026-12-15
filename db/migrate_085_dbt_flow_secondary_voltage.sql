@@ -116,6 +116,7 @@ DO $$
 DECLARE
   bad text;
   def text;
+  path_before text := current_setting('search_path');
   owner_seen boolean;
   seen boolean;
 BEGIN
@@ -129,8 +130,13 @@ BEGIN
   IF bad IS DISTINCT FROM 'utility,fiscal_year,equipment_id,equipment_type' THEN
     RAISE EXCEPTION 'migrate_085: canonical.v_flow_secondary_voltage has the columns %, not utility,fiscal_year,equipment_id,equipment_type', bad;
   END IF;
+  -- pg_get_viewdef leaves out the schema of a relation on the search_path, and Flyway sets the path to its defaultSchema, metadata
+  -- (db/flyway/warehouse.toml): the 0.6.11 deploy stopped here on `FROM table_catalog`. Deparse with pg_catalog alone on the path, so
+  -- every relation is schema-qualified and the regular expression pins the schema; then put the path back.
+  PERFORM set_config('search_path', 'pg_catalog', true);
   def := btrim(regexp_replace(pg_get_viewdef('canonical.v_flow_secondary_voltage'::regclass), '[[:space:]]+', ' ', 'g'));
-  IF def !~ $re$^SELECT (flow_measured\.)?"?utility"?, (flow_measured\.)?"?fiscal_year"?, (flow_measured\.)?"?equipment_id"?, (flow_measured\.)?"?equipment_type"? FROM (public_data\.)?flow_measured WHERE \((flow_measured\.)?"?voltage_kv_sec"? IS NOT NULL\);\Z$re$ THEN
+  PERFORM set_config('search_path', path_before, true);
+  IF def !~ $re$^SELECT (flow_measured\.)?"?utility"?, (flow_measured\.)?"?fiscal_year"?, (flow_measured\.)?"?equipment_id"?, (flow_measured\.)?"?equipment_type"? FROM public_data\.flow_measured WHERE \((flow_measured\.)?"?voltage_kv_sec"? IS NOT NULL\);\Z$re$ THEN
     RAISE EXCEPTION 'migrate_085: canonical.v_flow_secondary_voltage is not "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured WHERE voltage_kv_sec IS NOT NULL": %', def;
   END IF;
   IF NOT coalesce((SELECT 'security_barrier=true' = ANY (c.reloptions) FROM pg_class c WHERE c.oid = 'canonical.v_flow_secondary_voltage'::regclass), false) THEN
