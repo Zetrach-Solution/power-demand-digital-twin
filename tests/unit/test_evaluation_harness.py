@@ -305,6 +305,75 @@ def test_mlflow_models_evaluate_logs_the_eight_kpis(experiment):
         assert logged[name] == pytest.approx(expected[name], rel=1e-12)
 
 
+@pytest.fixture()
+def local_store(experiment):
+    """The temporary SQLite store of `experiment`, set as the active experiment so that a run `evaluate` starts lands there. Not a `file:`
+    URI: MLflow 3.18 refuses the file store unless MLFLOW_ALLOW_FILE_STORE opts out (decision 0080 point 1)."""
+    mlflow, exp = experiment
+    mlflow.set_experiment(experiment_id=exp)
+    return mlflow
+
+
+def by_hand():
+    """Two substations whose summary is known by hand: `big` (10 MW) is 10 % over, `small` (1 MW) 2 MW over, so the load-weighted median
+    of every KPI is `big`'s."""
+    big, small = daily(10.0, 3.0), daily(1.0, 0.3)
+    est, tru, cap = frames(
+        {"big": (1.1 * big, big), "small": (small + 2.0, small)}, {"big": 50, "small": 50}
+    )
+    expected = {
+        "hourly_error_rate_pct": 10.0,
+        "monthly_error_rate_pct": 10.0,
+        "annual_error_rate_pct": 10.0,
+        "peak_error_rate_pct": 10.0,
+        "hourly_absolute_error_mw": 0.1 * np.median(big),
+        "annual_absolute_error_mw": 0.1 * big.mean(),
+        "peak_absolute_error_mw": 0.1 * np.percentile(big, 99),
+        "correlation": 1.0,
+    }
+    return est, tru, cap, expected
+
+
+def test_evaluate_is_an_mlflow_evaluation_run_of_the_eight_kpis(local_store):
+    mlflow = local_store
+    est, tru, cap, by_hand_values = by_hand()
+    harness = H.score(est, tru, cap)["all"]
+    result = M.evaluate(
+        est,
+        tru,
+        cap,
+        model_uri="models:/synthetic@challenger",
+        protocol="synthetic-protocol",
+        dataset_name="synthetic-fy2024",
+    )
+    run = mlflow.get_run(result.run_id)
+    assert mlflow.active_run() is None  # the run it started is ended
+    for name in H.NAMES:
+        assert harness[name] == pytest.approx(by_hand_values[name], rel=1e-9)
+        assert result.metrics[name] == harness[name]
+        assert run.data.metrics[name] == pytest.approx(harness[name], rel=1e-12)
+    assert run.data.tags["kpi_set"] == M.kpi_set()
+    assert run.data.tags["evaluation_protocol"] == "synthetic-protocol"
+    assert run.data.tags["model_uri"] == "models:/synthetic@challenger"
+
+
+def test_evaluate_logs_the_evaluation_set_with_its_full_content_digest(local_store):
+    mlflow = local_store
+    est, tru, cap, _ = by_hand()
+    long = M.to_long(est, tru, cap)
+    assert len(long) > 10_000  # beyond the rows MLflow's own digest reads
+    with mlflow.start_run() as run:  # an active run is reused, not replaced
+        M.evaluate(est, tru, cap, model_uri="runs:/abc/model", protocol="p", dataset_name="set")
+    inputs = mlflow.get_run(run.info.run_id).inputs.dataset_inputs
+    assert len(inputs) == 1
+    logged = inputs[0].dataset
+    assert logged.name == "set"
+    assert logged.digest == M._content_hash(*(long[c] for c in long.columns))[: M.DIGEST_CHARS]
+    late = est.copy()
+    late.iloc[-1, -1] += 1.0  # the last row of the long frame
+    assert M.evaluation_dataset(late, tru, cap, "set").digest != logged.digest
+
+
 # ---------------------------------------------------------------- parity with the reference evaluator
 
 _REFERENCE = paths.setting("PGDT_REFERENCE_EVALUATOR_DIR", required=False)  # read only
