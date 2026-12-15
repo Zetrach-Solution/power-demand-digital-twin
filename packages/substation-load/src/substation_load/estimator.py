@@ -15,10 +15,13 @@ Tokyo area (the load-factor model, its clip ranges, the area index and the calib
 factor) from the metered annual means `y`, and keeps them in fitted attributes that end in an
 underscore; `predict(X)` returns the hourly frame. X is the feature set of features.py.
 
-`from_published` gives the estimator fitted with the manuscript's published calibration, the
-values of constants.toml: the estimate the manuscript reports, to the last digit. `fit` on the
-same inputs reproduces those values to about 1e-7 (the load-factor coefficients), which moves
-hourly values by up to 1 kW at the output's rounding; `fit_report_` records the difference.
+`from_published` gives the estimator fitted with the manuscript's frozen model version,
+published_calibration.json: the estimate the manuscript reports, to the last digit. It recomputes
+the calibration-area load factor from the inputs, records it beside the frozen value and refuses
+to build when the two disagree at the configured precision. `fit` on the same inputs reproduces
+the frozen coefficients to about 1e-7 (the load-factor model), which moves hourly values by up to
+1 kW at the output's rounding; `fit_report_` records the difference. Every learned value comes
+from `fit` or from a stored model version; constants.toml holds none.
 Evaluation is not part of the estimator: it is the pipeline's validation step (evaluate.py).
 """
 
@@ -34,8 +37,6 @@ from .config import CALIBRATION_AREA, Calibration, Constants
 from .features import COVARIATES, AreaFeatures, Features
 from .inputs import HOURS
 
-# Lambda_T is used at four decimals (constants.toml, [level]).
-CALIBRATION_AREA_LOAD_FACTOR_DECIMALS = 4
 # The output's precision: MW at 1 kW.
 OUTPUT_DECIMALS = 3
 
@@ -50,6 +51,11 @@ class SubstationLoadEstimator(BaseEstimator):
     calibration_area : str
         The area whose ground truth fits the coefficients (domain term: the calibration area).
     """
+
+    # Fitted attributes (set by fit, from_calibration or from_published; declared, not assigned).
+    calibration_: Calibration
+    calibration_source_: str
+    fit_report_: dict
 
     def __init__(
         self, constants: Constants | None = None, calibration_area: str = CALIBRATION_AREA
@@ -73,10 +79,61 @@ class SubstationLoadEstimator(BaseEstimator):
         return est
 
     @classmethod
-    def from_published(cls, constants: Constants | None = None) -> SubstationLoadEstimator:
-        """An estimator fitted with the manuscript's published calibration (constants.toml)."""
-        constants = constants if constants is not None else config.load()
-        return cls.from_calibration(constants.level.calibration(), constants, source="published")
+    def from_published(
+        cls,
+        X: Features,
+        y: pd.Series,
+        constants: Constants | None = None,
+        path=None,
+    ) -> SubstationLoadEstimator:
+        """The manuscript's frozen model version (published_calibration.json), checked on the inputs.
+
+        The calibration-area load factor is recomputed from X and y (the metered annual means of
+        the calibration area) and recorded beside the frozen value in `fit_report_`; the frozen
+        value is the one used, so the run reproduces the manuscript. A recomputed value that does
+        not round to the frozen one at the configured decimals is refused.
+        """
+        published = config.published_calibration(path)
+        est = cls.from_calibration(published.calibration, constants, source="published")
+        est.fit_report_ = {"provenance": dict(published.provenance)}
+        return est.check_load_factor(X, y)
+
+    def check_load_factor(self, X: Features, y: pd.Series) -> SubstationLoadEstimator:
+        """Recompute Lambda_T from the inputs for a stored model version, record it beside the
+        value the version holds (`fit_report_`), and refuse a version it does not round to."""
+        check_is_fitted(self, "calibration_")
+        record = self._load_factor(X, y)
+        used = self.calibration_.calibration_area_load_factor
+        record.update(used=used, difference=record["recomputed"] - used)
+        if record["rounded"] != used:
+            raise ValueError(
+                f"the calibration-area load factor recomputed from the inputs, "
+                f"{record['recomputed']}, rounds to {record['rounded']}, not to the model "
+                f"version's {used}"
+            )
+        self.fit_report_ = {**self.fit_report_, "calibration_area_load_factor": record}
+        return self
+
+    def _load_factor(self, X: Features, y: pd.Series) -> dict:
+        """Lambda_T recomputed from the inputs, unrounded and at the configured decimals."""
+        y = schemas.CALIBRATION_TARGET.validate(y)
+        record = level.calibration_area_load_factor(X.listed_substations, y, self.calibration_area)
+        decimals = self._constants().level.calibration_area_load_factor_decimals
+        record.pop("metered")
+        record.update(decimals=decimals, rounded=round(record["recomputed"], decimals))
+        return record
+
+    def metrics(self) -> dict[str, float]:
+        """The run's recorded numbers, flat, for an experiment tracker (MLflow metrics)."""
+        check_is_fitted(self, "calibration_")
+        r = self.fit_report_.get("calibration_area_load_factor") or {}
+        out = {
+            f"calibration_area_load_factor_{k}": float(r[k])
+            for k in ("recomputed", "used", "difference")
+            if k in r
+        }
+        out["calibration_area_load_factor"] = float(self.calibration_.calibration_area_load_factor)
+        return out
 
     # ---- fit ------------------------------------------------------------------------------------
     def fit(self, X: Features, y: pd.Series) -> SubstationLoadEstimator:
@@ -89,19 +146,11 @@ class SubstationLoadEstimator(BaseEstimator):
         y = schemas.CALIBRATION_TARGET.validate(y)
         phi = cfg.level.residential_pv_capacity_factor
         area = self.calibration_area
-        d = X.listed_substations[X.listed_substations.utility == area].copy()
-        d["metered_mw"] = d.substation.map(y)
-        loaded = d.metered_mw.notna() & (d.metered_mw > 0.5)
-        lam_t = float(d.metered_mw[loaded].sum() / d.capacity_mw.sum())
-        report: dict = dict(
-            listed_substations=int(len(d)),
-            metered_substations=int(loaded.sum()),
-            metered_total_mw=float(d.metered_mw[loaded].sum()),
-            listed_capacity_mw=float(d.capacity_mw.sum()),
-            calibration_area_load_factor=lam_t,
-        )
+        metered = level.calibration_area_load_factor(X.listed_substations, y, area)["metered"]
+        lam_t = self._load_factor(X, y)
+        lam_t.update(used=lam_t["rounded"], difference=lam_t["recomputed"] - lam_t["rounded"])
+        report: dict = dict(calibration_area_load_factor=lam_t)
         subs = X.substations[(X.substations.utility == area) & X.substations.has_cells]
-        metered = d[loaded][["substation", "capacity_mw", "metered_mw"]]
         cols = ["households", "manufacturing_employees", "tertiary_employees", "establishments"]
         for tag, pv_res, pv_all in (
             ("bounded_pv", "pv_res_mw", "pv_mw"),
@@ -120,12 +169,12 @@ class SubstationLoadEstimator(BaseEstimator):
             r_squared=m["r_squared"],
             ln_households_per_capacity_range=m["ln_households_per_capacity_range"],
             ln_employees_per_establishment_range=m["ln_employees_per_establishment_range"],
-            calibration_area_load_factor=round(lam_t, CALIBRATION_AREA_LOAD_FACTOR_DECIMALS),
+            calibration_area_load_factor=lam_t["rounded"],
             area_index_manufacturing_share=a["manufacturing_share"],
             area_index_ln_households_per_capacity=a["ln_households_per_capacity"],
             area_index_pv_per_capacity=a["pv_per_capacity"],
         )
-        published = cfg.level.calibration()
+        published = config.published_calibration().calibration
         report["against_published"] = {
             k: dict(
                 fitted=getattr(self.calibration_, k),

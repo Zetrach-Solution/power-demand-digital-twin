@@ -1,12 +1,14 @@
-"""The estimator's constants: constants.toml, the one parameter file, as a typed pydantic model.
+"""The estimator's configuration and the schema of its learned parameters, as pydantic models.
 
-The sections and fields follow the parameter table of the manuscript (Appendix A, "Constants of
-the estimator"); each field's description gives its origin as the table states it. The values live
-only in constants.toml: this module declares their types and reads the file, and sets no value.
+`Constants` is constants.toml, the one parameter file: the hyperparameters and settings of the
+manuscript's parameter table (Appendix A, "Constants of the estimator"), each field's description
+giving its origin as the table states it. This module declares their types, reads the file and
+sets no value.
 
-`Calibration` lists the entries the table marks "calibration area" and that have a closed-form fit:
-the estimator's fitted coefficients (estimator.py). The rest are hyperparameters, fixed by
-definition, by physics or by the calibration area once.
+`Calibration` is the schema of what the table's values learned from data become: the parameters
+`SubstationLoadEstimator.fit` estimates in the calibration area and each model version records
+(calibration.json). None of them is configuration. The manuscript's own are a frozen model version
+checked in beside this module, published_calibration.json, with its provenance.
 """
 
 from __future__ import annotations
@@ -99,8 +101,8 @@ class Calibration(_Section):
     )
     beta1: float = Field(description="Load-factor model, ln(h/C). Origin: calibration area.")
     beta2: float = Field(description="Load-factor model, ln(e/n). Origin: calibration area.")
-    fit_substations: int = Field(description="Substations of the fit (1,126).")
-    r_squared: float = Field(description="R^2 of the load-factor model (0.314).")
+    fit_substations: int = Field(description="Substations the load-factor model is fitted on.")
+    r_squared: float = Field(description="R^2 of the load-factor model.")
     ln_households_per_capacity_range: Pair = Field(
         description="Clip range of ln(h/C). Origin: range of the fitting sample."
     )
@@ -108,7 +110,7 @@ class Calibration(_Section):
         description="Clip range of ln(e/n). Origin: range of the fitting sample."
     )
     calibration_area_load_factor: float = Field(
-        description="Lambda_T, metered total over listed capacity, used at four decimals. "
+        description="Lambda_T, metered total over listed capacity, at the configured decimals. "
         "Origin: calibration area."
     )
     area_index_manufacturing_share: float = Field(
@@ -123,9 +125,12 @@ class Calibration(_Section):
     )
 
 
-class Level(Calibration):
+class Level(_Section):
     residential_pv_capacity_factor: float = Field(
-        description="phi: 0.148. Origin: the estimator's own PV series."
+        description="phi. Origin: the estimator's own PV series."
+    )
+    calibration_area_load_factor_decimals: int = Field(
+        description="Lambda_T is used at this many decimals. Origin: the parameter table."
     )
     circuit_ratio: Pair = Field(
         description="Circuit level acceptance, F/(C lambda). Origin: as the class interval."
@@ -133,10 +138,6 @@ class Level(Calibration):
     circuit_min_model_level_mw: float = Field(
         description="Circuit level acceptance: modelled level > 0.5 MW."
     )
-
-    def calibration(self) -> Calibration:
-        """The published calibration: this section's fitted coefficients."""
-        return Calibration(**{k: getattr(self, k) for k in Calibration.model_fields})
 
 
 class Shape(_Section):
@@ -189,6 +190,24 @@ class Constants(_Section):
 def default_path() -> pathlib.Path:
     """constants.toml as shipped with the package."""
     return pathlib.Path(str(resources.files(__package__).joinpath("constants.toml")))
+
+
+class PublishedCalibration(_Section):
+    """A checked-in model version: the learned parameters and where they come from."""
+
+    provenance: dict[str, str]
+    calibration: Calibration
+
+
+def published_calibration_path() -> pathlib.Path:
+    """published_calibration.json as shipped with the package: the manuscript's model version."""
+    return pathlib.Path(str(resources.files(__package__).joinpath("published_calibration.json")))
+
+
+def published_calibration(path: pathlib.Path | str | None = None) -> PublishedCalibration:
+    """Read the manuscript's frozen model version (or another checked-in one)."""
+    p = published_calibration_path() if path is None else pathlib.Path(path)
+    return PublishedCalibration.model_validate_json(p.read_text(encoding="utf-8"))
 
 
 def load(path: pathlib.Path | str | None = None) -> Constants:

@@ -27,11 +27,17 @@ def test_the_calibration_area_matches_the_clean_room_estimate():
         build_features,
         load,
         load_inputs,
+        load_truth,
     )
+    from substation_load.features import calibration_target
 
     cfg = load()
-    raw = load_inputs(InputLocation(inputs=REFERENCE / "data" / "inputs"), ("TEPCO",))
-    out = SubstationLoadEstimator.from_published(cfg).predict(build_features(raw, cfg, ("TEPCO",)))
+    location = InputLocation(inputs=REFERENCE / "data" / "inputs", truth=REFERENCE / "data" / "truth")
+    X = build_features(load_inputs(location, ("TEPCO",)), cfg, ("TEPCO",))
+    est = SubstationLoadEstimator.from_published(X, calibration_target(load_truth(location)), cfg)
+    lam = est.fit_report_["calibration_area_load_factor"]          # recomputed from the inputs, the frozen value used
+    print(f"calibration-area load factor: recomputed {lam['recomputed']!r}, used {lam['used']!r}, difference {lam['difference']!r}")
+    out = est.predict(X)
     ref = pd.read_parquet(REFERENCE / "out" / "hourly_TEPCO.parquet")
     assert len(out) == len(ref)
     keys_differ = np.flatnonzero(out.substation.to_numpy() != ref.substation.to_numpy())

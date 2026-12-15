@@ -38,4 +38,4 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-substation_load = ["constants.toml"]
+substation_load = ["constants.toml", "published_calibration.json"]

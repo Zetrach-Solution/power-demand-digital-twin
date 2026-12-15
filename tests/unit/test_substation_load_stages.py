@@ -22,11 +22,22 @@ def cfg():
     return config.load()
 
 
+@pytest.fixture(scope="module")
+def published():
+    return config.published_calibration().calibration
+
+
+def _level(cfg, published):
+    """The level stage's parameters: the configured ones and a model version's learned ones."""
+    return {**cfg.level.model_dump(), **published.model_dump()}
+
+
 # ---- configuration ------------------------------------------------------------------------------
 
-def test_the_packaged_parameter_file_validates_and_carries_the_manuscript_values(cfg):
-    assert cfg.level.calibration_area_load_factor == 0.3501
+def test_the_packaged_parameter_file_validates_and_holds_no_learned_value(cfg):
+    assert cfg.level.calibration_area_load_factor_decimals == 4
     assert cfg.shape.references == 5
+    assert not set(config.Calibration.model_fields) & set(type(cfg.level).model_fields)   # learned values are a model version's
     assert cfg.balance.class1_ratio == (0.6, 1.4)
     assert config.default_path().read_bytes().isascii()       # Japanese patterns are \u escapes in TOML strings
     assert chr(0x4F4E) + chr(0x5727) in cfg.substation_list.distribution_voltage_pattern   # "low voltage"
@@ -42,10 +53,11 @@ def test_an_unknown_or_missing_constant_is_refused(cfg):
         config.Constants.model_validate(data)
 
 
-def test_the_published_calibration_is_the_level_sections_fitted_entries(cfg):
-    cal = cfg.level.calibration()
-    assert set(type(cal).model_fields) < set(type(cfg.level).model_fields)
-    assert cal.beta1 == cfg.level.beta1 and cal.area_index_pv_per_capacity == cfg.level.area_index_pv_per_capacity
+def test_the_manuscripts_model_version_is_a_checked_in_artefact_with_provenance():
+    pub = config.published_calibration()
+    assert "84b97bf" in pub.provenance["source"] and "manuscript" in pub.provenance["source"]
+    assert pub.calibration.calibration_area_load_factor == 0.3501 and pub.calibration.fit_substations == 1126
+    assert config.published_calibration_path().read_bytes().isascii()
 
 
 # ---- names ----------------------------------------------------------------------------------------
@@ -132,17 +144,17 @@ def _frame(n=6, area="A"):
     })
 
 
-def test_area_load_factors_transfer_the_calibration_area_value(cfg):
+def test_area_load_factors_transfer_the_calibration_area_value(cfg, published):
     frame = pd.concat([_frame(area="TEPCO"), _frame(area="KANSAI")], ignore_index=True)
     agg = pd.DataFrame({"manufacturing_share": [0.2, 0.3], "households_per_mw": [300.0, 250.0]}, index=["TEPCO", "KANSAI"])
-    lf = level.area_load_factors(frame, agg, cfg.level.model_dump(), "TEPCO")
-    assert lf["TEPCO"] == cfg.level.calibration_area_load_factor
+    lf = level.area_load_factors(frame, agg, _level(cfg, published), "TEPCO")
+    assert lf["TEPCO"] == published.calibration_area_load_factor
     assert 0.2 < lf["KANSAI"] < 0.5
 
 
-def test_modelled_levels_keep_the_area_total(cfg):
+def test_modelled_levels_keep_the_area_total(cfg, published):
     frame = _frame()
-    lev = level.modelled_levels(frame, pd.Series({"A": 0.33}), cfg.level.model_dump())
+    lev = level.modelled_levels(frame, pd.Series({"A": 0.33}), _level(cfg, published))
     assert (lev.capacity_mw * lev.load_factor).sum() == pytest.approx(0.33 * frame.capacity_mw.sum(), rel=1e-12)
     assert lev.has_covariates.all()
 
@@ -190,12 +202,19 @@ def test_pv_is_allocated_in_proportion_to_effective_capacity(cfg):
 
 # ---- the estimator API ----------------------------------------------------------------------------
 
-def test_the_estimator_follows_scikit_learn_conventions(cfg):
+def test_the_calibration_area_load_factor_is_metered_total_over_listed_capacity():
+    listed = pd.DataFrame({"utility": ["TEPCO"] * 3 + ["KANSAI"], "substation": ["a", "b", "c", "a"], "capacity_mw": [10.0, 20.0, 30.0, 99.0]})
+    r = level.calibration_area_load_factor(listed, pd.Series({"a": 4.0, "b": 0.4, "x": 50.0}), "TEPCO")
+    # b is not metered (0.5 MW or less), c has no series, x is not listed: 4 MW over the 60 MW listed
+    assert r["recomputed"] == pytest.approx(4.0 / 60.0) and r["metered_substations"] == 1 and r["listed_capacity_mw"] == 60.0
+
+
+def test_the_estimator_follows_scikit_learn_conventions(cfg, published):
     est = SubstationLoadEstimator(constants=cfg)
     assert est.get_params() == {"constants": cfg, "calibration_area": "TEPCO"}
     assert not hasattr(est, "calibration_")                       # the constructor does nothing else
     with pytest.raises(NotFittedError):
         est.levels(None)
-    fitted = SubstationLoadEstimator.from_published(cfg)
-    assert fitted.calibration_ == cfg.level.calibration() and fitted.calibration_source_ == "published"
+    fitted = SubstationLoadEstimator.from_calibration(published, cfg)
+    assert fitted.calibration_ == published and fitted.calibration_source_ == "artefact"
     assert not hasattr(clone(fitted), "calibration_")              # clone drops what fit learnt

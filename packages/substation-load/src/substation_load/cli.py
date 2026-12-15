@@ -1,8 +1,10 @@
 """The command line (batch.py does the work): `python -m substation_load` or `substation-load`.
 
 python -m substation_load score     --inputs DIR --area AREA --out DIR [--fiscal-year 2024]
-                                     [--model-uri URI] [--run-id ID] [--model-version V]
-python -m substation_load run       --inputs DIR --out DIR [--calibration calibration.json]
+                                     (--model-uri URI | --truth DIR) [--run-id ID]
+                                     [--model-version V]
+python -m substation_load run       --inputs DIR --truth DIR --out DIR
+                                     [--calibration calibration.json]
 python -m substation_load fit       --inputs DIR --truth DIR [--out DIR]
 python -m substation_load evaluate  --estimate DIR --truth DIR
 """
@@ -28,11 +30,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--fiscal-year", type=int, default=2024)
     p.add_argument("--out", required=True)
     p.add_argument("--model-uri", default=None)
+    p.add_argument("--truth", default=None, help="without a model URI: Lambda_T is recomputed")
     p.add_argument("--run-id", default="")
     p.add_argument("--model-version", default="")
     p = sub.add_parser("run", help="every area, with the per-substation records")
     p.add_argument("--inputs", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--truth", required=True)
     p.add_argument("--calibration", default=None, help="calibration.json; default: published")
     p = sub.add_parser("fit", help="estimate the calibration-area coefficients")
     p.add_argument("--inputs", required=True)
@@ -47,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if a.cmd == "score":
         written = batch.score(
-            inputs.InputLocation(inputs=a.inputs),
+            inputs.InputLocation(inputs=a.inputs, truth=a.truth),
             a.area,
             pathlib.Path(a.out),
             a.fiscal_year,
@@ -58,14 +62,14 @@ def main(argv: list[str] | None = None) -> None:
         print(written)
     elif a.cmd == "run":
         from .config import Calibration
-        from .estimator import SubstationLoadEstimator
 
+        calibration = None
         if a.calibration:
             text = pathlib.Path(a.calibration).read_text(encoding="utf-8")
-            est = SubstationLoadEstimator.from_calibration(Calibration.model_validate_json(text))
-        else:
-            est = SubstationLoadEstimator.from_published()
-        batch.run(inputs.InputLocation(inputs=a.inputs), pathlib.Path(a.out), est)
+            calibration = Calibration.model_validate_json(text)
+        batch.run(
+            inputs.InputLocation(inputs=a.inputs, truth=a.truth), pathlib.Path(a.out), calibration
+        )
     elif a.cmd == "fit":
         est = batch.fit(
             inputs.InputLocation(inputs=a.inputs, truth=a.truth),

@@ -111,7 +111,9 @@ def log_model(
     The model carries its code (model_code.py, and the package through code_paths), the parameter
     file and the fitted coefficients as artefacts (TOML and JSON), the signature, the requirements
     pinned from uv.lock, and the tags `git_sha`, `image_digest` and `calibration_source`. With
-    `registered_model_name` the new model version carries the same tags.
+    `registered_model_name` the new model version carries the same tags. The run gets the
+    estimator's metrics: the calibration-area load factor the version holds and, where it was
+    recomputed from the inputs (`fit`, `from_published`), the recomputed value and the difference.
     """
     from sklearn.utils.validation import check_is_fitted
 
@@ -154,6 +156,7 @@ def log_model(
             tags=tags,
             **kwargs,
         )
+    mlflow.log_metrics(estimator.metrics())
     if registered_model_name and info.registered_model_version is not None:
         client = mlflow.MlflowClient()
         for k, v in tags.items():

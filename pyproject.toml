@@ -33,7 +33,7 @@ where = [".", "packages/substation-load/src"]
 include = ["dt", "dt.*", "substation_load", "substation_load.*"]
 
 [tool.setuptools.package-data]
-substation_load = ["constants.toml"]
+substation_load = ["constants.toml", "published_calibration.json"]
 
 # Lint and format: plain ruff, configured here and nowhere else. CI (gates.yml, the unit job), the agent job's pre-commit manual stage and the pre-commit hooks run
 #   python -m ruff check .

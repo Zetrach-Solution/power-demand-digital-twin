@@ -127,6 +127,28 @@ def cross_validated_r2(X: np.ndarray, y: np.ndarray, seed: int = 20260803, folds
     return 1.0 - float(((y - pred) ** 2).sum()) / float(((y - y.mean()) ** 2).sum())
 
 
+def calibration_area_load_factor(listed: pd.DataFrame, metered: pd.Series, area: str) -> dict:
+    """Lambda_T: the metered total of the calibration area over the capacity of all its listed
+    distribution substations, including those without a metered series.
+
+    listed: utility, substation, capacity_mw (features.Features.listed_substations).
+    metered: metered annual mean per substation key, MW (features.calibration_target). A substation
+    counts as metered when its annual mean exceeds 0.5 MW.
+    """
+    d = listed[listed.utility == area].copy()
+    d["metered_mw"] = d.substation.map(metered)
+    loaded = d.metered_mw.notna() & (d.metered_mw > 0.5)
+    total, capacity = float(d.metered_mw[loaded].sum()), float(d.capacity_mw.sum())
+    return dict(
+        listed_substations=int(len(d)),
+        metered_substations=int(loaded.sum()),
+        metered_total_mw=total,
+        listed_capacity_mw=capacity,
+        recomputed=float(d.metered_mw[loaded].sum() / d.capacity_mw.sum()),
+        metered=d[loaded][["substation", "capacity_mw", "metered_mw"]],
+    )
+
+
 def fitting_sample(metered: pd.DataFrame, covariates: pd.DataFrame) -> pd.DataFrame:
     """The metered substations the coefficients are fitted on.
 

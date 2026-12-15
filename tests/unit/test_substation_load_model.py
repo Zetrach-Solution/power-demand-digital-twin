@@ -109,6 +109,17 @@ def X(world, cfg):
     return features.build_features(inputs.load_inputs(world, ("KANSAI",)), cfg, ("KANSAI",))
 
 
+@pytest.fixture(scope="module")
+def published():
+    return config.published_calibration().calibration
+
+
+def metered(X, factor):
+    """Metered annual means of the synthetic calibration area whose total is `factor` of its listed capacity."""
+    tepco = X.substations[X.substations.utility == "TEPCO"]
+    return pd.Series(factor * tepco.capacity_mw.to_numpy(), index=tepco.substation.to_numpy(), name="metered_mw")
+
+
 def test_the_loader_reads_and_checks_every_input(world):
     raw = inputs.load_inputs(world, ("KANSAI",))
     assert len(raw.capacity_tables) == 15 and list(raw.line_flows) == ["KANSAI"]
@@ -135,7 +146,7 @@ def test_features_are_typed_frames(X):
 
 
 def test_predict_returns_the_hourly_frame_of_both_classes(X, cfg):
-    out = SubstationLoadEstimator.from_published(cfg).predict(X)
+    out = SubstationLoadEstimator.from_published(X, metered(X, 0.3501), cfg).predict(X)
     schemas.HOURLY_ESTIMATE.validate(out)
     assert len(out) == 12 * 8760 and out.utility.eq("KANSAI").all()
     assert out.substation.is_monotonic_increasing
@@ -154,6 +165,17 @@ def test_fit_estimates_and_records_the_calibration_area_coefficients(X, cfg):
     assert set(est.fit_report_["against_published"]) == set(config.Calibration.model_fields)
 
 
+def test_the_published_version_recomputes_the_load_factor_and_refuses_a_disagreement(X, cfg, published):
+    est = SubstationLoadEstimator.from_published(X, metered(X, 0.35012), cfg)    # rounds to the frozen 0.3501
+    r = est.fit_report_["calibration_area_load_factor"]
+    assert r["used"] == published.calibration_area_load_factor == est.calibration_.calibration_area_load_factor
+    assert r["recomputed"] == pytest.approx(0.35012) and r["difference"] == pytest.approx(0.00002)
+    assert est.metrics()["calibration_area_load_factor_difference"] == pytest.approx(0.00002)
+    assert "84b97bf" in est.fit_report_["provenance"]["source"]
+    with pytest.raises(ValueError, match="rounds to 0.36"):
+        SubstationLoadEstimator.from_published(X, metered(X, 0.36), cfg)
+
+
 def test_the_selection_is_checked():
     from substation_load.pyfunc import selection
 
@@ -164,14 +186,14 @@ def test_the_selection_is_checked():
         selection(pd.DataFrame({"area": ["KANTO"], "fiscal_year": [2024]}))
 
 
-def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(world, cfg, tmp_path):
+def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(world, cfg, published, tmp_path):
     pytest.importorskip("mlflow")
     from mlflow.pyfunc import PythonModelContext
 
     from substation_load.pyfunc import SIGNATURE, SubstationLoadModel
 
     cal = tmp_path / "calibration.json"
-    cal.write_text(cfg.level.calibration().model_dump_json(), encoding="utf-8")
+    cal.write_text(published.model_dump_json(), encoding="utf-8")
     model = SubstationLoadModel()
     model.load_context(PythonModelContext(artifacts={"constants": str(config.default_path()), "calibration": str(cal)},
                                           model_config={"input_location": world.model_dump(mode="json")}))
@@ -181,7 +203,7 @@ def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(world, cfg, tmp
     assert SIGNATURE.inputs.input_names() == ["area", "fiscal_year"]
 
 
-def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requirements(world, cfg, tmp_path, monkeypatch):
+def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requirements(world, X, cfg, published, tmp_path, monkeypatch):
     mlflow = pytest.importorskip("mlflow")
     if shutil.which("uv") is None:
         pytest.skip("log_model exports the requirements from uv.lock with uv")
@@ -191,16 +213,19 @@ def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requiremen
     mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
     exp = mlflow.create_experiment("substation-load-test", artifact_location=(tmp_path / "artifacts").as_uri())
     with mlflow.start_run(experiment_id=exp):
-        info = log_model(SubstationLoadEstimator.from_published(cfg), input_location=world, git_sha="a" * 40,
+        run = mlflow.active_run().info.run_id
+        info = log_model(SubstationLoadEstimator.from_published(X, metered(X, 0.35012), cfg), input_location=world, git_sha="a" * 40,
                          image_digest="sha256:" + "b" * 64, registered_model_name="substation-load")
     client = mlflow.MlflowClient()
+    logged = client.get_run(run).data.metrics
+    assert logged["calibration_area_load_factor"] == 0.3501 and logged["calibration_area_load_factor_difference"] == pytest.approx(0.00002)
     version = client.get_model_version("substation-load", info.registered_model_version)
     assert version.tags["git_sha"] == "a" * 40 and version.tags["calibration_source"] == "published"
     local = pathlib.Path(mlflow.artifacts.download_artifacts(info.model_uri, dst_path=str(tmp_path / "model")))
     assert not list(local.rglob("*.pkl")), "models from code: nothing is pickled"
     reqs = (local / "requirements.txt").read_text(encoding="utf-8")
     assert "pandas==3.1.2" in reqs and "numpy==2.5.5" in reqs
-    assert json.loads((local / "artifacts" / "calibration.json").read_text(encoding="utf-8")) == cfg.level.calibration().model_dump(mode="json")
+    assert json.loads((local / "artifacts" / "calibration.json").read_text(encoding="utf-8")) == published.model_dump(mode="json")
     model = mlflow.pyfunc.load_model(info.model_uri)
     out = model.predict(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2024]}), params={"run_id": "r2", "model_version": "1"})
     assert len(out) == 12 * 8760 and out.model_version.eq("1").all()

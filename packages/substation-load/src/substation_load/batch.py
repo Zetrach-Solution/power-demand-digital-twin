@@ -2,7 +2,8 @@
 
 `score` is the image's entry point: one area and fiscal year per call (the national estimate is
 about 52 million rows, so a caller runs the areas one at a time), through the MLflow model when a
-model URI is given, or the published calibration in process otherwise; it writes
+model URI is given, or in process with the manuscript's frozen model version and the ground truth
+otherwise (the calibration-area load factor is recomputed from the inputs on every run); it writes
 hourly_<AREA>.parquet with the run id and model version on every row. `run` reproduces the
 clean-room repository's output folder (every area, substations.csv and the other records) for the
 evaluation and the parity check. `fit` estimates the calibration-area coefficients and writes them.
@@ -19,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import config, features, inputs
-from .config import AREAS, FISCAL_YEAR
+from .config import AREAS, FISCAL_YEAR, Calibration
 from .estimator import SubstationLoadEstimator, hourly_frame
 
 
@@ -69,24 +70,47 @@ def score(
         areas = selection(request)
         cfg = config.load()
         X = features.build_features(inputs.load_inputs(location, areas), cfg, areas)
-        frame = SubstationLoadEstimator.from_published(cfg).predict(X).assign(**params)
+        est = SubstationLoadEstimator.from_published(X, _target(location), cfg)
+        frame = est.predict(X).assign(**params)
     out.mkdir(parents=True, exist_ok=True)
     write_hourly(out, area, frame, lineage=True)
     return out / f"hourly_{area}.parquet"
 
 
+def _target(location: inputs.InputLocation):
+    """The calibration area's metered annual means, from the ground-truth folder."""
+    if location.truth is None:
+        raise ValueError(
+            "the calibration-area load factor is computed from the inputs on every run: "
+            "give the ground-truth folder (--truth), or a model URI"
+        )
+    return features.calibration_target(inputs.load_truth(location))
+
+
 def run(
     location: inputs.InputLocation,
     out: pathlib.Path,
-    estimator: SubstationLoadEstimator,
+    calibration: Calibration | None = None,
     areas: tuple[str, ...] = AREAS,
-) -> None:
-    """Every area, as the clean-room repository writes it: hourly files and the records."""
+) -> SubstationLoadEstimator:
+    """Every area, as the clean-room repository writes it: hourly files and the records.
+
+    With no `calibration` the manuscript's frozen model version is used; either way Lambda_T is
+    recomputed from the inputs, checked against the version's and written to fit_report.json.
+    """
     out.mkdir(parents=True, exist_ok=True)
-    cfg = estimator.constants if estimator.constants is not None else config.load()
+    cfg = config.load()
     raw = inputs.load_inputs(location, areas)
     t0 = time.time()
     base = features.base_features(raw, cfg)
+    y = _target(location)
+    if calibration is None:
+        estimator = SubstationLoadEstimator.from_published(base, y, cfg)
+    else:
+        estimator = SubstationLoadEstimator.from_calibration(calibration, cfg).check_load_factor(
+            base, y
+        )
+    (out / "fit_report.json").write_text(json.dumps(estimator.fit_report_, indent=1), "utf-8")
     tables: list[pd.DataFrame] = []
     infos: list[dict] = []
     chosen: list[tuple] = []
@@ -137,6 +161,7 @@ def run(
         f"[done] {len(sub):,} substations, Class 1 {summary['class1']:,} "
         f"({time.time() - t0:.0f} s) -> {out}"
     )
+    return estimator
 
 
 def fit(location: inputs.InputLocation, out: pathlib.Path | None = None) -> SubstationLoadEstimator:

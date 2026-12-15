@@ -13,7 +13,8 @@
 # and writes hourly_<AREA>.parquet to the folder given, with the run id and the model version on every row. The national estimate is about
 # 52 million rows, so a caller runs it one area at a time. With --model-uri it loads that MLflow model (MLFLOW_TRACKING_URI from the
 # environment) in this image's own environment: the image is the runtime, and MLflow is never asked to rebuild one. Without it, the
-# published calibration packaged with the code is used.
+# manuscript's frozen model version packaged with the code is used, and --truth (the calibration area's ground truth, mounted read-only)
+# is required: the calibration-area load factor is recomputed from the inputs on every run.
 #
 # Every base image is pinned by tag and digest, the form Dependabot's docker ecosystem raises (.github/dependabot.yml). Python is the same
 # digest as conf/deploy/api.Dockerfile (python:3.12-slim, Debian 13, Python 3.12.16), read through mirror.gcr.io (Docker Hub rate-limits
