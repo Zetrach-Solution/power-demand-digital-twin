@@ -477,7 +477,6 @@ repos:
             governance/role_probes\.py$|
             governance/safe_start_docker\.ps1$|
             governance/start_lab_stack\.ps1$|
-            governance/undeclared_tables_baseline\.txt$|
             governance/verify\.py$|
             orchestration/dags/pgdt_dbt\.py$|
             pipelines/persist_stage2_fy2024\.py$|
@@ -818,7 +817,6 @@ repos:
             governance/verify\.py$|
             governance/watchdog\.py$|
             orchestration/airflow_conf/pgdt_airflow_db\.py$|
-            orchestration/availability_ping\.py$|
             orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
             orchestration/scoring_service\.py$|
