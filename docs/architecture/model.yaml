@@ -45,6 +45,7 @@ decisions:
   "0063": {status: proposed}
   "0064": {status: proposed}
   "0065": {status: proposed}
+  "0070": {status: accepted}
   "SO-10": {status: in force, standing_order: true}
 
 people:
@@ -155,8 +156,12 @@ containers:
     description: schedules jobs
     to_be: {description: the only scheduler; assets, slices: "7 \u00b7 8"}
   mlflow:
+    # Drawn parked: its WSL2 service retired with the Windows exit (#744). The platform's MLflow on ESI (pgdt-svc's units pgdt-mlflow-db,
+    # pgdt-mlflow and pgdt-mlflow-proxy, enabled by hand: RUNBOOK, "MLflow on ESI") is not drawn yet. orchestration/scoring_service.py and
+    # weekly_compare.py are run by hand; no DAG calls them.
     name: MLflow
     technology: tracking server
+    status: parked
     description: research experiments
     to_be: {description: experiments only, slices: rule}
   host_jobs:
@@ -276,10 +281,10 @@ infrastructure:
   task_scheduler: {name: Task Scheduler, technology: Windows}
   ci_runners: {name: Self-hosted CI runners, technology: Actions runner,
                description: "services: ai, deploy"}
+  # The Windows host's backup folders: no job writes them since the Windows exit (#744); their archives are kept (RUNBOOK, the host settings).
   backup_warehouse: {name: warehouse database, technology: file archive, shape: cylinder,
-                     description: "$DT_BACKUP_DIR \u00b7 encrypted", caption: "(today: lab_database)"}
-  backup_sealed: {name: sealed copy, technology: file archive, shape: cylinder, description: "$DT_SEALED_DIR \u00b7 read-only"}
-  backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 newest 14"}
+                     description: "$DT_BACKUP_DIR \u00b7 kept, no writer", caption: "(today: lab_database)"}
+  backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 kept, no writer"}
   release_bundles: {name: release bundles, technology: file archive, shape: cylinder, description: "$PGDT_RELEASE_DIR/TAG"}
 
 # The environments and promotion view (decision 0051). slice: the slice that builds or built the element.
@@ -337,12 +342,13 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage}
+  # parked: the Airflow of pgdt-svc on ESI runs with PGDT_LINEAGE=off (RUNBOOK, "The data platform on ESI"), and Marquez runs on the Windows host.
+  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
+                    to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
   airflow_dbt: {from: airflow, to: dbt, verb: Runs dbt build, protocol: CLI, to_be: {protocol: "CLI, dbt-ol"}}
   airflow_checks: {from: airflow, to: checks, verb: Runs verify daily, protocol: process,
                    to_be: {verb: Runs the contracts daily}}
-  airflow_mlflow: {from: airflow, to: mlflow, verb: Logs weekly research scores, protocol: HTTP}
   host_jobs_ping: {from: host_jobs, to: healthchecks, verb: Pings, protocol: HTTPS}
   host_jobs_probe: {from: host_jobs, to: gateway, verb: "Probes /healthz on 8443 every 5 minutes", protocol: HTTPS}
   watchdog_pings: {from: watchdog, to: healthchecks, verb: Pings a check per finding, protocol: HTTPS}
@@ -389,8 +395,6 @@ relations:
   lan_browser_site: {from: lan_browser, to: gateway_lan, verb: "Opens the members' site", protocol: "HTTPS :8443"}
   lan_rollback_api: {from: gateway_lan, to: api_lan, verb: "On rollback only: forwards /api",
                      protocol: "HTTP, host.docker.internal:8001", status: parked}
-  airflow_marquez_deploy: {from: airflow_wsl, to: lineage, verb: Lineage, protocol: HTTP}
-  scheduler_archives: {from: task_scheduler, to: backup_warehouse, verb: Archives, protocol: pg_dump}
   scheduler_pings: {from: task_scheduler, to: healthchecks, verb: Pings, protocol: HTTPS}
   runners_poll: {from: ci_runners, to: github, verb: Polls, protocol: HTTPS}
   # environments and promotion
@@ -424,7 +428,9 @@ deployment:
     host_processes: {name: Host processes, technology: "host .venv, services", badge: PY}
     wsl_vm: {name: WSL2 VM, technology: "48 GB, 16 CPUs"}
     docker: {name: Docker Desktop, technology: Docker Engine, badge: DK}
-    ubuntu: {name: Ubuntu-24.04, technology: WSL2 distro, badge: UB}
+    # The ESI server (to-do E13, decision 0070): the view draws its data platform account alone; its other accounts are under not_drawn.
+    esi: {name: ESI server, technology: Linux}
+    esi_svc: {name: pgdt-svc, technology: systemd user units}
     d_drive: {name: "D: drive", technology: "local disk, same machine"}
     lan_browser: {name: LAN browser}
     host_browser: {name: Host browser}
@@ -470,8 +476,14 @@ deployment:
       node: docker
       containers: [warehouse_db]
       binds: ["127.0.0.1:5432"]
-      note: "size: RUNBOOK"
+      note: frozen at E13's T0
       defined_by: {compose: docker-compose.yml, services: [db]}
+    warehouse_record:
+      node: esi_svc
+      containers: [warehouse_db]
+      binds: ["127.0.0.1:15432"]
+      note: of record
+      defined_by: {outside: "the unit pgdt-db of conf/deploy/host_tasks.yaml svc_host_services, the container db/dev_database.py's profile record makes"}
     pub_db:
       node: docker
       containers: [pub_db]
@@ -479,11 +491,12 @@ deployment:
       defined_by: {compose: docker-compose.yml, services: [pgdt_pub]}
     airflow_db:
       name: pgdt_airflow_db
-      node: docker
+      node: esi_svc
       technology: PostgreSQL 16
       shape: cylinder
       binds: ["127.0.0.1:55434"]
       note: Airflow metadata
+      # run by the unit pgdt-airflow-db of conf/deploy/host_tasks.yaml svc_host_services, as docker-compose.yml's service airflow_db defines it
       defined_by: {compose: docker-compose.yml, services: [airflow_db]}
     lineage:
       name: pgdt_lineage
@@ -492,32 +505,19 @@ deployment:
       technology: Marquez
       binds: ["127.0.0.1:13000", "127.0.0.1:15000", "127.0.0.1:15001"]
       defined_by: {compose: orchestration/lineage/docker-compose.yml, services: [db, api, web]}
-    lake:
-      name: pgdt-lake
-      node: docker
-      technology: "SeaweedFS, Apache Polaris"
-      binds: ["127.0.0.1:8333", "127.0.0.1:8181", "127.0.0.1:8182"]
-      note: "ESI development, decision 0060"
-      defined_by: {compose: conf/lake/compose.yaml, services: [seaweedfs, polaris, polaris-realm]}
     otel:
       name: OTel collector
       node: docker
       technology: OpenTelemetry
       binds: ["127.0.0.1:4317", "127.0.0.1:4318"]
       defined_by: {outside: "outside this repository (ARCHITECTURE.md section 5)"}
-    airflow_wsl:
+    airflow_svc:
       name: Airflow
-      node: ubuntu
+      node: esi_svc
       containers: [airflow]
-      binds: ["127.0.0.1:8080"]
-      note: metadata in pgdt_airflow_db
-      defined_by: {outside: "orchestration/wsl/airflow_env.sh (a WSL2 service)"}
-    mlflow_wsl:
-      name: MLflow
-      node: ubuntu
-      containers: [mlflow]
-      binds: ["127.0.0.1:5500"]
-      defined_by: {outside: "orchestration/wsl/mlflow_env.sh (a WSL2 service)"}
+      binds: ["127.0.0.1:18080"]
+      note: unit pgdt-airflow
+      defined_by: {outside: "the unit pgdt-airflow of conf/deploy/host_tasks.yaml svc_host_services (orchestration/wsl/start_airflow.sh; the port is the host setting PGDT_AIRFLOW_API_PORT)"}
     web_lan:
       node: lan_browser
       containers: [web]
@@ -536,33 +536,37 @@ deployment:
     - envs: [conf/gateway/env/prd.env]
       reason: production on ESI (RUNBOOK, Production on ESI), the user units of conf/deploy/host_tasks.yaml prd_host_services, not a compose stack;
         drawn once it serves the members
+    - compose: conf/lake/compose.yaml
+      reason: the lake services of decision 0060 (SeaweedFS, Apache Polaris) on loopback of the ESI development account; the view draws ESI's data
+        platform account pgdt-svc alone
 
 # Scheduled host jobs, by class (the deployment view draws the classes, not every task). checks: the Healthchecks checks of
 # infra/terraform/healthchecks (local.checks) that each class pings; the test fails on a check no class names, or the reverse.
-# scheduler: Task Scheduler (the default; the deployment view lists the class in its box) or Airflow (a DAG in Ubuntu; listed under
-# the Airflow instance), so a class is drawn where it runs.
+# scheduler: Task Scheduler (the default; the deployment view lists the class in the Windows host's box), Airflow (a DAG of pgdt-svc on ESI)
+# or systemd (user timers of the ESI accounts); the deployment view lists both in the ESI box, so a class is drawn where it runs.
 host_jobs:
-  # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, not on the Windows host, so they are listed in
-  # `tasks` and add nothing to the drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
+  # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, so they are listed in `tasks` and add nothing to the
+  # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
-  # publication backups and its off-site copy ping their own -prd checks, which take the -wsl checks' slots when #468 makes pgdt-prd the
-  # serving site or at #744, whichever comes first. Until then the WSL Keycloak, publication and off-site timers ping their -wsl checks,
-  # kept outside CHECKS; the WSL warehouse backup's check is retired (the free plan's check limit).
+  # publication backups and its off-site copy ping their own -prd checks. Not drawn: the three WSL timers of the transition backups (conf/deploy/host_tasks.yaml
+  # wsl_timers), which back up the Windows host's pgdt_pub and lan Keycloak, the stores the members' site serves, until the #468 cut-over plus
+  # its rollback window; their checks are outside local.checks (liveness_ping.WSL_UNTIL_EXIT). The other WSL timers, the seal task and their
+  # checks retired with the Windows exit (#744).
   backups:
-    line: "seal 02:30; backups, WSL timers 01:45, 02:00, 02:50"
-    tasks: [PGDT_SealBackups, Keycloak backup WSL timer, warehouse backup WSL timer, pub backup WSL timer,
-            off-site copy WSL timer, pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
+    line: "backups: systemd timers on ESI"
+    scheduler: systemd
+    tasks: [pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
             pgdt-warehouse-pitr-check (ESI)]
-    checks: [keycloak-backup-prd, seal-backups, pub-backup-prd, offsite-backup-prd,
+    checks: [keycloak-backup-prd, pub-backup-prd, offsite-backup-prd,
              warehouse-backup-svc, airflow-db-backup-svc, offsite-backup-svc, warehouse-pitr-check-svc, restore-drill-svc]
   housekeeping:
     line: "retention 03:40"
     tasks: [PGDT_Retention]
     checks: [retention]
   liveness:
-    line: liveness and availability, every 5 min
-    tasks: [PGDT_LivenessPing (the availability probe), liveness ping WSL timer (t0)]
-    checks: [t0, members-site, members-api, docker-engine, pub-database]
+    line: availability, every 5 min
+    tasks: [PGDT_LivenessPing (the availability probe)]
+    checks: [members-site, members-api, docker-engine, pub-database]
   keep_alives:
     line: "keep-alives: PGDT_Svc_*, every 5 min"
     tasks: [PGDT_Svc_ApiLan]
@@ -587,11 +591,11 @@ host_jobs:
 # The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites.
 views:
   c4_l1_system_context: {version: "1.2", date: "2026-11-26", decisions: ["0033", "0049"]}
-  c4_l2_containers_as_is: {version: "1.3", date: "2026-11-27", decisions: ["0033", "0039"]}
-  c4_l2_containers_to_be: {version: "1.2", date: "2026-11-26", decisions: ["0049", "0033"]}
+  c4_l2_containers_as_is: {version: "1.4", date: "2026-12-15", decisions: ["0033", "0039"]}
+  c4_l2_containers_to_be: {version: "1.3", date: "2026-12-15", decisions: ["0049", "0033"]}
   c4_l3_api_components: {version: "1.1", date: "2026-11-26", decisions: ["0033", "0038", "0049"], owner: PGDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
-  c4_deployment: {version: "1.6", date: "2026-11-27", decisions: ["0033", "0041"]}
+  c4_deployment: {version: "1.7", date: "2026-12-15", decisions: ["0033", "0041", "0070"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}
   well_architected_scorecard: {version: "1.3", date: "2026-11-27", decisions: ["0041", "0049"]}
   c4_environments_and_promotion: {version: "1.4", date: "2026-11-26", decisions: ["0051", "SO-10"]}
@@ -659,7 +663,7 @@ concerns:
       replaces: [conf/deploy/host_tasks.yaml]      # only the timers that are data jobs; the file stays for the host's own timers (decisions 0063 and 0070)
       row: "E17"
     canonical: [conf/deploy/host_tasks.yaml, governance/host_tasks.py]
-    owns: "the Windows host's scheduled tasks and the WSL timers, compared with the live host and rendered for the Lead, the user-space host's timers and services (rendered for its installer, orchestration/host/install_user_env.sh), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
+    owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the WSL timers of the transition backups (declared and shape-checked only, until the #468 cut-over plus its rollback window), the user-space host's timers and services (rendered for its installer, orchestration/host/install_user_env.sh), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
     check: auto
     allow: []
     elsewhere:
@@ -684,7 +688,7 @@ concerns:
       - {path: db/e13_freeze.py, extends: db/archive_warehouse.py}
       - {path: db/pgbackrest/, decision: "0062"}
       - {path: conf/deploy/restic/, decision: "0071"}
-    owns: "one encrypted, verified archive per store per night, its off-site copy (db/archive_offsite.py: the newest encrypted archive of each store to the project lead's OneDrive with rclone, the ruling of 2026-12-01, decision 0054), the development database on ESI (db/dev_database.py with its init files db/dev_database_init/, reached only as `archive_warehouse.py devdb`: the warehouse's allowed schemas dumped by archive_warehouse.py's own dump, restored into a checked container on the ESI server), the Windows warehouse's freeze at T0 when the warehouse of record moves to ESI (db/e13_freeze.py, reached only as `archive_warehouse.py freeze`, to-do E13: read-only by default, dbt_runner NOLOGIN, undone exactly), and WAL archiving and point-in-time recovery of the warehouse of record on ESI with pgBackRest (db/pgbackrest/: the image layer and its configuration, decision 0062; the container is swapped by `archive_warehouse.py record upgrade` and put back with --undo; the repository is a local named volume, retention is the tool's own, and the nightly 7-Zip dump stays as the off-site feed), restic for the small stores on resticprofile (conf/deploy/restic/profiles.yaml, decision 0071: one local repository per account, ~/pgdt/backups/restic, one profile per store whose dump is streamed in by stdin-command, the tool's own forget policy and a weekly `check`; its restore drill conf/deploy/restic/drill.sh), and the drill that restores the archives (db/pub/restore_drill.py: the publication database's archive, with --keycloak a Keycloak PostgreSQL archive, with --pgbackrest a point-in-time restore of the warehouse of record, each into a labelled throwaway; db/archive_warehouse.py also takes Airflow's metadata database, the container pgdt_airflow_db); governance/check_backup_fresh.py judges freshness; the gateway Keycloak's backup (db/archive_keycloak.py, admitted by decision 0052), encrypted with the backups' key, nightly for the members' site by the WSL timer pgdt-keycloak-backup-wsl and by hand before a gateway change, both under one retention (decision 0053, amending 0052 point 6)"
+    owns: "one encrypted, verified archive per store per night, its off-site copy (db/archive_offsite.py: the newest encrypted archive of each store to the project lead's OneDrive with rclone, the ruling of 2026-12-01, decision 0054), the development database on ESI (db/dev_database.py with its init files db/dev_database_init/, reached only as `archive_warehouse.py devdb`: the warehouse's allowed schemas dumped by archive_warehouse.py's own dump, restored into a checked container on the ESI server), the Windows warehouse's freeze at T0 when the warehouse of record moves to ESI (db/e13_freeze.py, reached only as `archive_warehouse.py freeze`, to-do E13: read-only by default, dbt_runner NOLOGIN, undone exactly), and WAL archiving and point-in-time recovery of the warehouse of record on ESI with pgBackRest (db/pgbackrest/: the image layer and its configuration, decision 0062; the container is swapped by `archive_warehouse.py record upgrade` and put back with --undo; the repository is a local named volume, retention is the tool's own, and the nightly 7-Zip dump stays as the off-site feed), restic for the small stores on resticprofile (conf/deploy/restic/profiles.yaml, decision 0071: one local repository per account, ~/pgdt/backups/restic, one profile per store whose dump is streamed in by stdin-command, the tool's own forget policy and a weekly `check`; its restore drill conf/deploy/restic/drill.sh), and the drill that restores the archives (db/pub/restore_drill.py: the publication database's archive, with --keycloak a Keycloak PostgreSQL archive, with --pgbackrest a point-in-time restore of the warehouse of record, each into a labelled throwaway; db/archive_warehouse.py also takes Airflow's metadata database, the container pgdt_airflow_db); governance/check_backup_fresh.py judges freshness; the gateway Keycloak's backup (db/archive_keycloak.py, admitted by decision 0052), encrypted with the backups' key, nightly for the members' site by pgdt-prd's timer pgdt-prd-keycloak-backup and by hand before a gateway change, both under one retention (decision 0053, amending 0052 point 6)"
     check: auto
     allow:
       - path: db/pub/make_snapshot.py
@@ -705,7 +709,7 @@ concerns:
     elsewhere:
       - where: "lab_database's backup/backup.ps1 and restore.ps1 (another repository), which no task runs nightly since the database stack's own backup task was disabled on 2026-12-01"
         second: untracked
-        why: "db/archive_warehouse.py, run by the WSL timer pgdt-warehouse-backup-wsl, is the nightly backup (RUNBOOK, The nightly backup); restore.ps1 goes when the drill has an entry point"
+        why: "db/archive_warehouse.py, run by pgdt-svc's timer pgdt-warehouse-backup, is the nightly backup (RUNBOOK, The nightly backup); restore.ps1 goes when the drill has an entry point"
       - where: "keycloak_backup_sa.py in the state folder, the version of the Keycloak backup that signs in as the service account pgdt-ops, run by hand and not scheduled"
         second: untracked
         why: "waits for the gateway administration steps (G2), which are on hold; it then replaces the sign-in of db/archive_keycloak.py, and this entry goes"
@@ -723,12 +727,8 @@ concerns:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay. The host check t0 also judges the disks' capacity (80% warns, 90% fails)"
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
     check: auto
-    allow:
-      - path: governance/guardrails/pw_seal_backups.ps1
-        second: untracked
-        why: "the seal job's ping wrapper, installed under Program Files from here for PGDT_SealBackups (host_tasks.py compare holds the installed copy to it); it retires when the job pings through liveness_ping.py (review B3)"
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
         second: untracked

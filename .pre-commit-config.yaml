@@ -396,7 +396,6 @@ repos:
             docs/MODEL_CARD\.md$|
             docs/PRODUCTIONIZATION_PLAN\.md$|
             docs/ROADMAP\.md$|
-            docs/architecture/deployment\.md$|
             docs/architecture/diagrams/README\.md$|
             docs/architecture/diagrams/make_diagrams\.py$|
             docs/architecture/model\.yaml$|
@@ -474,7 +473,6 @@ repos:
             governance/empty_key_ledger\.txt$|
             governance/empty_keys\.py$|
             governance/golden\.py$|
-            governance/guardrails/seal_backups\.ps1$|
             governance/migration_engine_reads\.py$|
             governance/policies/layering\.yaml$|
             governance/role_probes\.py$|
@@ -552,7 +550,6 @@ repos:
             tests/unit/test_start_lab_stack\.py$|
             tests/unit/test_state_cache\.py$|
             tests/unit/test_t2_capture\.py$|
-            tests/unit/test_wsl_dev_env\.py$|
             web/src/data/schema\.d\.ts$
           )
       - id: retired-names-in-paths

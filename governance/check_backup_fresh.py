@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the newest archive of a nightly database backup is stale, shrunken or unencrypted, or the sealed copy is stale or not intact.
+"""Fail when the newest archive or snapshot of a nightly database backup is stale, shrunken or unencrypted.
 
 On 2026-09-11 the nightly backup had not run for two nights, and nothing said so. A
 Windows Update restart left no session for the account the task runs as, and the
@@ -7,30 +7,15 @@ task runs only inside one (IWA-88). The task still read "Ready", and its last
 result was still 0 from the run before. The age of the newest archive is the one
 signal that does not depend on the job reporting its own failure.
 
-TWINS are the backup writers whose folders the off-site copy reads: the warehouse database (db/archive_warehouse.py), the members' site
-Keycloak (db/archive_keycloak.py, stack lan, decision 0053: one encrypted lan-<UTC stamp>.7z per run), the publication database
-(db/pub/archive_pub.py) and Airflow's metadata database (db/archive_warehouse.py on pgdt_airflow_db). A twin is judged here while the
-WSL timers of the Ubuntu account (conf/deploy/host_tasks.yaml, wsl_timers) declare it, enabled (judged_twins): Airflow's metadata database
-is backed up only by a timer of the ESI account pgdt-svc (svc_host_timers), whose folder this host cannot read, so the warehouse (the
-frozen Windows copy), publication and Keycloak backups are judged here. No Windows task writes a backup; the Windows account's folders
-of the same settings keep the archives of the retired tasks and are not judged. For each judged WSL folder it fails when:
-  - the folder is not named, is the Windows account's own folder, or cannot be read, or holds no archive of its kind;
-  - the newest archive is older than MAX_AGE: 26 hours, the nightly run plus slack, so a check made while that night's run is still
-    writing does not fail;
-  - the newest archive is under MIN_RATIO of the previous one of the same kind, which is what a run killed partway through leaves;
-  - the newest archive is a plain .dump: encryption was skipped.
-The folders are named by the settings DT_BACKUP_DIR, DT_KEYCLOAK_BACKUP_DIR and DT_PUB_BACKUP_DIR of the WSL account's host env file:
-the check reads that file under PGDT_WSL_HOME (governance/host_tasks.py wsl_resolver) and reads a /mnt/<drive>/... value as
-<drive>:/... (db/archive_keycloak.py host_path). A timer is not readable from here; its Healthchecks check reports a failed or missed
-run. Read-only: it lists files and reads them.
-
-Since 2026-10-15 it judges the sealed copy (the host setting DT_SEALED_DIR, written by the SYSTEM task PGDT_SealBackups, read-only for
-the agents' account) by its FILES: the newest encrypted sealed archive must be under SEALED_MAX_AGE old and MANIFEST.sha256 must list
-it with the hash it really has. The sealing task copies the warehouse archives of the folder its script
-(governance/guardrails/seal_backups.ps1) reads as the host setting DT_SEAL_SOURCE_DIR of this account; the check fails unless that is
-the WSL account's DT_BACKUP_DIR, the folder the warehouse backup writes. The task itself cannot be read by the agents' account (a
-SYSTEM task is invisible to a standard user), so its existence rests on the elevated apply of 2026-10-15 and this check says so.
-SEALED_MAX_AGE is the one place the bound lives: the 0029 probe imports it.
+TWINS are the backup writers whose folders the off-site copy reads (db/archive_offsite.py): the warehouse database (db/archive_warehouse.py),
+the members' site Keycloak (db/archive_keycloak.py, decision 0053: one encrypted <stack>-<UTC stamp>.7z per run), the publication database
+(db/pub/archive_pub.py) and Airflow's metadata database (db/archive_warehouse.py on pgdt_airflow_db). The backups of record run on ESI
+(conf/deploy/host_tasks.yaml, svc_host_timers and prd_host_timers); until the #468 cut-over plus its rollback window, the WSL timers of
+the transition backups (wsl_timers) also back up the stores the members' site serves on the Windows host. Each has its own Healthchecks check, and no
+folder of the Windows host is judged here (#744). assess_files judges a folder's archives by their files alone: it fails when the folder holds no archive of
+its kind, when the newest is older than MAX_AGE (26 hours, the nightly run plus slack, so a check made while that night's run is still
+writing does not fail), when it is under MIN_RATIO of the previous one of the same kind (what a run killed partway through leaves), or
+when it is a plain .dump (encryption was skipped). Read-only: it lists files and reads them.
 
 header_encrypted(path) proves from a 7z file's own header, without the key, that it is encrypted the way the backups encrypt (AES, file
 names included: -mhe=on). This check judges archives by their names; db/archive_offsite.py, which sends archives off the host, refuses any
@@ -41,27 +26,22 @@ setting PGDT_PITR_CONTAINER, reads `pgbackrest --stanza=pgdt-warehouse --output=
 pg_stat_archiver through dt.db (both reads) and fails when: the stanza is missing or its status code is not 0; there is no backup; the newest backup of any type is
 older than MAX_AGE; the newest full is older than FULL_MAX_AGE (8 days); the repository cipher is none; last_failed_time is later than
 last_archived_time; or archive_mode is not on. It prints the newest full, differential and incremental, the WAL range and the archive's lag.
-On Windows nothing of this changes.
 
 A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow, keycloak, pub): resticprofile's profile of the kind
 (conf/deploy/restic/profiles.yaml) reads `restic snapshots --tag <kind> --json` in the account's repository with the backups' key, and the check
 fails when the repository cannot be read, the kind has no snapshot, or its newest snapshot is older than MAX_AGE. It prints the newest
 snapshot's age. Without the option nothing of the above changes.
 
-Exit codes: 0 passed, 1 failed, 2 not applicable (the sealed copy and the WSL account's folders are read through the
-Windows host's settings; a non-Windows host with neither --pgbackrest nor PGDT_PITR_CONTAINER gets this, not a FAIL — see verify.py's own
-summary, which counts the two apart).
+Exit codes: 0 passed, 1 failed, 2 not applicable (a host with neither --pgbackrest, PGDT_PITR_CONTAINER nor --restic, such as the
+Windows host, whose folders are not judged since the Windows exit (#744), gets this, not a FAIL; verify.py's summary counts the two apart).
 
     python governance/check_backup_fresh.py
     python governance/check_backup_fresh.py --pgbackrest pgdt-db       # Linux: the pgBackRest repository of the warehouse of record
     python governance/check_backup_fresh.py --restic <kind>            # Linux: the restic repository's snapshots of a small store
 """
 import datetime as dt
-import hashlib
-import ntpath
 import os
 import pathlib
-import posixpath
 import re
 import struct
 import sys
@@ -72,13 +52,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from dt import paths  # noqa: E402  (standard library only)
 
 BACKUP_SETTING = "DT_BACKUP_DIR"                       # the host setting that names the warehouse backup's folder
-SEALED_SETTING = "DT_SEALED_DIR"                       # the host setting of the sealed copy: the agents' account can read it and cannot change it
-SEAL_TASK = "PGDT_SealBackups"                       # SYSTEM, 02:30, copies each new archive into the sealed folder (gap (b), 2026-10-15)
-SEAL_SOURCE_SETTING = "DT_SEAL_SOURCE_DIR"           # the folder that task seals from: the WSL account's DT_BACKUP_DIR as this host reads it
 MAX_AGE = dt.timedelta(hours=26)
-SEALED_MAX_AGE = dt.timedelta(hours=52)     # the sealed copy: two nightly runs and slack. Control Plane's 0029 probe imports this, so the two cannot drift
-SEALED_MANIFEST = "MANIFEST.sha256"
 MIN_RATIO = 0.8
+SEALED_MAX_AGE = dt.timedelta(hours=52)  # kept for Control Plane's 0029 probe, which imports it; goes when that probe retires
 PITR_SETTING = "PGDT_PITR_CONTAINER"                # the host setting that names the container whose pgBackRest repository is judged (Linux)
 PGBACKREST_STANZA = "pgdt-warehouse"               # the warehouse's stanza (decision 0062; db/dev_database.py PITR_STANZA)
 FULL_MAX_AGE = dt.timedelta(days=8)                # the newest full: weekly on Saturday, plus a day of slack
@@ -86,14 +62,14 @@ NAME = re.compile(r"^lab_database_\d{8}_\d{6}\.(7z|dump)$")
 PUB_SETTING = "DT_PUB_BACKUP_DIR"                    # the host setting of the publication database's backup (db/pub/archive_pub.py), encrypted archives only
 PUB_NAME = re.compile(r"^pgdt_pub_\d{8}_\d{6}\.7z$")
 KEYCLOAK_SETTING = "DT_KEYCLOAK_BACKUP_DIR"         # the host setting of the gateway Keycloak's backups (db/archive_keycloak.py)
-KEYCLOAK_STACK = "lan"                             # the stack the WSL timer's nightly backup saves: its archives are lan-<stamp>.7z
-# The stacks with a nightly Keycloak backup: the WSL timer's lan, and prd, production on ESI (conf/deploy/host_tasks.yaml prd_host_timers).
+KEYCLOAK_STACK = "lan"                             # the members' site's stack on the Windows host: its archives are lan-<stamp>.7z
+# The stacks whose Keycloak archives the kind keycloak holds: lan, and prd, production on ESI (conf/deploy/host_tasks.yaml prd_host_timers).
 # Each account's DT_KEYCLOAK_BACKUP_DIR holds its own stack's archives only; the off-site copy takes the kind keycloak by this name.
 KEYCLOAK_STACKS = (KEYCLOAK_STACK, "prd")
 KEYCLOAK_NAME = re.compile(rf"^(?:{'|'.join(KEYCLOAK_STACKS)})-\d{{8}}T\d{{6}}Z\.7z$")   # db/archive_keycloak.py archive_pattern(); a test holds them together
 AIRFLOW_NAME = re.compile(r"^airflow_\d{8}_\d{6}\.7z$")    # db/archive_warehouse.py on pgdt_airflow_db: <database>_<stamp>.7z
-# The timers that write a backup folder (conf/deploy/host_tasks.yaml, wsl_timers or svc_host_timers): (the timer's entry there, the setting of
-# the account that names its folder, the archives it writes). The warehouse and Airflow database backups share one folder, told apart by name.
+# The timers that write a backup folder (conf/deploy/host_tasks.yaml, svc_host_timers or prd_host_timers): (the timer's entry there, the
+# setting of the account that names its folder, the archives it writes). The warehouse and Airflow database backups share one folder, told apart by name.
 TWINS = (
     ("Keycloak backup", KEYCLOAK_SETTING, KEYCLOAK_NAME),
     ("warehouse backup", BACKUP_SETTING, NAME),
@@ -138,46 +114,6 @@ def assess_files(files, now, where="the directory"):
         if same and newest.size < MIN_RATIO * same[-1].size:
             problems.append(f"the newest archive is {newest.size / same[-1].size:.0%} of the one before "
                             f"({newest.size:,} against {same[-1].size:,} bytes): a run cut short?")
-    return problems
-
-
-def read_manifest(folder):
-    """{archive name: sha256} from MANIFEST.sha256 in `folder` (sha256sum format: hash, two spaces or ' *', name)."""
-    out = {}
-    for line in pathlib.Path(folder, SEALED_MANIFEST).read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^([0-9a-fA-F]{64}) [ *](.+)$", line.strip())
-        if m:
-            out[m.group(2)] = m.group(1).lower()
-    return out
-
-
-def sha256_of(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def assess_sealed(files, manifest, now, hash_of):
-    """Problems as sentences for the sealed copy; empty when its newest encrypted archive is fresh, listed and intact.
-
-    `manifest` is {name: sha256} or None when it could not be read; `hash_of(name)` hashes the sealed file of that name."""
-    seven = [f for f in files if f.name.endswith(".7z")]      # only encrypted archives count; a plain .dump is not a seal
-    if not seven:
-        return ["no sealed encrypted archive"]
-    newest = seven[-1]
-    problems = []
-    age = now - newest.mtime
-    if age > SEALED_MAX_AGE:
-        problems.append(f"the newest sealed archive, {newest.name}, is {age.total_seconds() / 3600:.0f} h old "
-                        f"(limit {SEALED_MAX_AGE.total_seconds() / 3600:.0f} h)")
-    if manifest is None:
-        problems.append(f"{SEALED_MANIFEST} cannot be read")
-    elif newest.name not in manifest:
-        problems.append(f"the newest sealed archive, {newest.name}, is not listed in {SEALED_MANIFEST}")
-    elif hash_of(newest.name) != manifest[newest.name]:
-        problems.append(f"the newest sealed archive, {newest.name}, does not match its hash in {SEALED_MANIFEST}")
     return problems
 
 
@@ -290,94 +226,6 @@ def header_encrypted(path):
     if SEVEN_ZIP_AES not in coders:
         return False, "its header is packed without AES: a plain archive, or one written without -mhe=on, whose file names are readable"
     return True, ""
-
-
-def same_folder(a, b, windows=True):
-    """True when two paths of this host name one folder: Windows compares them without regard to case or slash."""
-    mod = ntpath if windows else posixpath
-    return mod.normcase(mod.normpath(a)) == mod.normcase(mod.normpath(b))
-
-
-def judged_twins(declared=None):
-    """The entries of TWINS whose WSL timer conf/deploy/host_tasks.yaml declares enabled (`declared`, its loaded form; None reads the file).
-    A disabled or undeclared timer writes no archive here, so its folder would only grow old: it is not judged."""
-    _, host_tasks = _twin_helpers()
-    timers = (declared if declared is not None else host_tasks.load())["wsl_timers"]
-    return tuple(twin for twin in TWINS if timers.get(twin[0], {}).get("enabled"))
-
-
-def twin_folders(value, windows_value, windows=True, twins=TWINS):
-    """[(entry, setting, pattern, folder or None, problem or None)] for each of `twins` (TWINS, or judged_twins()). `value(setting)` is
-    the WSL account's setting (governance/host_tasks.py wsl_resolver, which raises Unresolved) and `windows_value(setting)` this account's, or None. The folder is
-    the WSL account's value as this host reads it (db/archive_keycloak.py host_path: /mnt/<drive>/... is <drive>:/... on Windows). A
-    folder that is not named, or that is the Windows account's own, is a problem; when the WSL account's home or host env file cannot be
-    read at all, the one problem stands for every folder."""
-    host_path, host_tasks = _twin_helpers()
-    out = []
-    for entry, setting, pattern in twins:
-        try:
-            raw = value(setting)
-        except host_tasks.Unresolved as e:
-            if setting not in str(e):                       # the home or the host env file of that account, not this one setting
-                return [("backups", setting, pattern, None, f"their folders are not named: {e}")]
-            out.append((entry, setting, pattern, None, f"its folder is not named: {e}"))
-            continue
-        folder = host_path(raw, windows=windows)
-        own = windows_value(setting)
-        if own and same_folder(folder, host_path(own, windows=windows), windows):
-            out.append((entry, setting, pattern, folder, f"its folder {folder} ({setting} of the WSL account) is the Windows account's own "
-                                                         f"folder; a WSL timer writes a folder of its own (conf/deploy/host_tasks.yaml)"))
-            continue
-        out.append((entry, setting, pattern, folder, None))
-    return out
-
-
-def _twin_helpers():
-    """(db/archive_keycloak.py host_path, the module governance/host_tasks.py), imported only when the twins are judged: both modules
-    read PyYAML, which the rest of this check does not need."""
-    for p in (pathlib.Path(__file__).resolve().parents[1] / "db", pathlib.Path(__file__).resolve().parent):
-        if str(p) not in sys.path:
-            sys.path.insert(0, str(p))
-    import archive_keycloak
-    import host_tasks
-    return archive_keycloak.host_path, host_tasks
-
-
-def assess_twins(now, value, windows_value, windows=True, read=archives, twins=TWINS):
-    """(problems, lines to print) for the WSL timers' folders, judged by their files alone (assess_files): a systemd timer of the WSL
-    account cannot be read from here, and its Healthchecks check reports a failed or missed run. A folder that is not there yet, or
-    cannot be read, is a failure that names it."""
-    problems, lines = [], []
-    for entry, setting, pattern, folder, problem in twin_folders(value, windows_value, windows, twins):
-        if problem:
-            problems.append(f"{entry} (WSL): {problem}")
-            continue
-        try:
-            files = read(folder, pattern)
-        except OSError as e:
-            problems.append(f"{entry} (WSL): its folder {folder} ({setting} of the WSL account) does not exist or cannot be read: {e}")
-            continue
-        lines.append(f"=== {len(files)} archive(s) of the {entry} (WSL) in {folder}")
-        if files:
-            lines.append(f"        newest {files[-1].name}, finished {files[-1].mtime:%Y-%m-%d %H:%M}, {files[-1].size:,} bytes")
-        problems += [f"{entry} (WSL): {m}" for m in assess_files(files, now, where=f"its folder {folder}")]
-    return problems, lines
-
-
-def assess_seal_source(source, value, windows=True):
-    """Problems as sentences for the sealing task's source, `source` (this account's DT_SEAL_SOURCE_DIR, or None): it must be the WSL
-    account's DT_BACKUP_DIR (`value`, governance/host_tasks.py wsl_resolver) as this host reads it. When that setting cannot be read,
-    the WSL folders' own problem names it, and nothing is said here."""
-    if not source:
-        return [f"its source is not named: {SEAL_SOURCE_SETTING} is not set (conf/deploy/host.env.template)"]
-    host_path, host_tasks = _twin_helpers()
-    try:
-        wsl = host_path(value(BACKUP_SETTING), windows=windows)
-    except host_tasks.Unresolved:
-        return []
-    if not same_folder(source, wsl, windows):
-        return [f"its source {source} ({SEAL_SOURCE_SETTING}) is not the warehouse backup's folder {wsl} ({BACKUP_SETTING} of the WSL account)"]
-    return []
 
 
 def _age(seconds):
@@ -546,9 +394,8 @@ def main_restic(kind, now=None, run=None):
     return 1 if problems else 0
 
 
-def main(is_windows=None, argv=()):
-    """is_windows is injected by the tests, so no test has to patch os.name (that changes pathlib for the whole process). `argv` is the
-    command line (the entry point passes sys.argv[1:])."""
+def main(argv=()):
+    """`argv` is the command line (the entry point passes sys.argv[1:])."""
     sys.stdout.reconfigure(encoding="utf-8")
     kind = next((a.split("=", 1)[1] if "=" in a else (argv[i + 1] if i + 1 < len(argv) else "") for i, a in enumerate(argv)
                  if a == "--restic" or a.startswith("--restic=")), None)
@@ -557,54 +404,12 @@ def main(is_windows=None, argv=()):
             print("  FAIL  --restic needs a kind (airflow, keycloak, pub)")
             return 1
         return main_restic(kind)
-    if is_windows is None:
-        is_windows = os.name == "nt"
-    if not is_windows:
-        container = next((a.split("=", 1)[1] if "=" in a else argv[i + 1] for i, a in enumerate(argv)
-                          if a == "--pgbackrest" or a.startswith("--pgbackrest=")), None) \
-            or paths.setting(PITR_SETTING, required=False)
-        if container:
-            return main_pgbackrest(container)
-        print("  N/A   the sealed copy and the WSL account's backup folders are read through the Windows host's settings; "
-              "not applicable on this host")
-        return 2
-    # The WSL timers' backups (conf/deploy/host_tasks.yaml, wsl_timers), those declared enabled: each folder as the WSL account's host env
-    # file names it, read here.
-    _, host_tasks = _twin_helpers()
-    wsl_value = host_tasks.wsl_resolver(nt=is_windows)
-    problems, twin_lines = assess_twins(dt.datetime.now(), wsl_value, lambda n: paths.setting(n, required=False), windows=is_windows,
-                                        twins=judged_twins())
-    for line in twin_lines:
-        print(line)
-    # The sealed copy is judged by its files, not by its task: the sealing task is SYSTEM's and invisible to this account.
-    problems += [f"sealed copy: {m}" for m in assess_seal_source(paths.setting(SEAL_SOURCE_SETTING, required=False), wsl_value, windows=is_windows)]
-    sealed_dir = paths.setting(SEALED_SETTING, required=False)
-    sealed = None
-    if not sealed_dir:
-        problems.append(f"the sealed backup directory is not named: {SEALED_SETTING} is not set (conf/deploy/host.env.template)")
-    else:
-        try:
-            sealed = archives(sealed_dir)
-        except OSError as e:
-            problems.append(f"the sealed backup directory {sealed_dir} cannot be read: {e}")
-    if sealed is not None:
-        print(f"=== {len(sealed)} sealed archive(s) in {sealed_dir}")
-        print(f"        this account cannot read the task {SEAL_TASK} (a SYSTEM task); that it exists was proven by the elevated apply "
-              f"of 2026-10-15, and this check judges the sealed files instead: the newest .7z under "
-              f"{SEALED_MAX_AGE.total_seconds() / 3600:.0f} h old, listed in {SEALED_MANIFEST} with its real hash")
-        try:
-            manifest = read_manifest(sealed_dir)
-        except (OSError, ValueError):             # unreadable, or not text (UnicodeDecodeError is a ValueError): assess_sealed reports a missing manifest
-            manifest = None
-        problems += [f"sealed copy: {m}" for m in assess_sealed(sealed, manifest, dt.datetime.now(),
-                                                                 lambda n: sha256_of(pathlib.Path(sealed_dir, n)))]
-    if not problems:
-        print(f"  PASS  each judged WSL backup's newest archive is under {MAX_AGE.total_seconds() / 3600:.0f} h old, encrypted and whole, "
-              "and the sealed copy is fresh and listed in its manifest with its real hash")
-    for p in problems:
-        print(f"  FAIL  {p}")
-    print(f"\n{'all passed' if not problems else f'{len(problems)} FAILED'}")
-    return 1 if problems else 0
+    container = next((a.split("=", 1)[1] if "=" in a else argv[i + 1] for i, a in enumerate(argv)
+                      if a == "--pgbackrest" or a.startswith("--pgbackrest=")), None) or paths.setting(PITR_SETTING, required=False)
+    if container:
+        return main_pgbackrest(container)
+    print(f"  N/A   no backup is judged on this host: give --pgbackrest, --restic or the host setting {PITR_SETTING}")
+    return 2
 
 
 if __name__ == "__main__":

@@ -338,7 +338,7 @@ def test_the_cached_admin_session_is_removed_even_when_a_read_fails(fake, tmp_pa
     ("/run/desktop/mnt/host/c", True, "C:/"),
     ("C:/pgdt_scratch/x.json", True, "C:/pgdt_scratch/x.json"),
     ("/srv/pgdt/x.json", True, "/srv/pgdt/x.json"),
-    # under Linux (the Keycloak backup's WSL timer) the drive is where WSL mounts it, so a bind source that is there is found
+    # under Linux in WSL (a backup by hand there) the drive is where WSL mounts it, so a bind source that is there is found
     ("/run/desktop/mnt/host/c/pgdt_scratch/x.json", False, WSL_MOUNTS + "c/pgdt_scratch/x.json"),
     ("/run/desktop/mnt/host/D/backup", False, WSL_MOUNTS + "d/backup"),
     ("/run/desktop/mnt/host/c", False, WSL_MOUNTS + "c"),
@@ -349,7 +349,7 @@ def test_the_cached_admin_session_is_removed_even_when_a_read_fails(fake, tmp_pa
     ("c:\\pgdt_release/conf\\x.json", False, WSL_MOUNTS + "c/pgdt_release/conf/x.json"),
     ("C:\\pgdt_release\\x.json", True, "C:\\pgdt_release\\x.json"),
     ("E:/pgdt_release/x.json", True, "E:/pgdt_release/x.json"),
-    # a folder a setting of the WSL account names (/mnt/<drive>/..., a WSL twin's backup folder) is read on Windows as that drive's folder
+    # a drive's folder as WSL names it (/mnt/<drive>/...) is read on Windows as that drive's folder
     (WSL_MOUNTS + "e/backup/keycloak_wsl", True, "E:/backup/keycloak_wsl"),
     (WSL_MOUNTS + "E/backup", True, "E:/backup"),
     (WSL_MOUNTS + "c", True, "C:/"),
@@ -594,8 +594,9 @@ def test_the_production_stack_is_keycloak_on_postgres_found_by_the_labels_its_un
 
 
 def test_the_off_site_copy_takes_each_nightly_stacks_archives_and_no_other(tmp_path):
-    """check_backup_fresh.KEYCLOAK_NAME, the kind keycloak of the off-site copy, names the archives of the stacks with a nightly backup (lan on
-    the WSL host, prd on ESI's production account) as archive_pattern() names them, and never a backup by hand of another stack."""
+    """check_backup_fresh.KEYCLOAK_NAME, the kind keycloak of the off-site copy, names the archives of its stacks (lan, the members' site on the
+    Windows host, backed up by hand since its WSL timer retired, #744; prd, nightly on ESI's production account) as archive_pattern() names them,
+    and never a backup of another stack."""
     sys.path.insert(0, str(REPO / "governance"))
     import check_backup_fresh as fresh
     assert set(fresh.KEYCLOAK_STACKS) == {"lan", "prd"} and set(fresh.KEYCLOAK_STACKS) <= set(kb.stacks())

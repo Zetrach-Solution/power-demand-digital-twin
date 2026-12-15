@@ -29,11 +29,11 @@ def test_every_setting_the_code_asks_for_is_in_the_template_with_a_meaning():
 
 def test_the_environment_wins_then_the_host_env_file_then_a_refusal_that_names_the_setting(tmp_path):
     host_env = tmp_path / "host.env"
-    host_env.write_text("\ufeff# this host\r\nDT_BACKUP_DIR = ignored, not NAME=value\r\nDT_SEALED_DIR=E:\\sealed\\lab   # a comment\r\n"
+    host_env.write_text("\ufeff# this host\r\nDT_BACKUP_DIR = ignored, not NAME=value\r\nDT_KEYCLOAK_BACKUP_DIR=E:\\keycloak\\lab   # a comment\r\n"
                         "DT_PUB_BACKUP_DIR=   # empty is unset\r\nDT_WATCHDOG_DIR=/srv/first\nDT_WATCHDOG_DIR=/srv/last\n", encoding="utf-8")
-    env = {"PGDT_HOST_ENV": str(host_env), "DT_SEALED_DIR": "", "PGDT_RELEASE_DIR": "/srv/releases"}
+    env = {"PGDT_HOST_ENV": str(host_env), "DT_KEYCLOAK_BACKUP_DIR": "", "PGDT_RELEASE_DIR": "/srv/releases"}
     assert paths.setting("PGDT_RELEASE_DIR", environ=env) == "/srv/releases"                # the environment
-    assert paths.setting("DT_SEALED_DIR", environ=env) == "E:\\sealed\\lab"                 # the file, backslashes kept, comment cut; an empty variable is unset
+    assert paths.setting("DT_KEYCLOAK_BACKUP_DIR", environ=env) == "E:\\keycloak\\lab"                 # the file, backslashes kept, comment cut; an empty variable is unset
     assert paths.setting("DT_WATCHDOG_DIR", environ=env) == "/srv/last"                     # the last line wins
     for name in ("DT_BACKUP_DIR", "DT_PUB_BACKUP_DIR"):
         with pytest.raises(paths.Unset, match=f"{name} is not set.*{host_env.name}"):
@@ -87,9 +87,9 @@ def test_the_command_line_prints_a_value_or_says_why_there_is_none(tmp_path):
 @pytest.mark.skipif(usable_bash() is None, reason="no bash")
 def test_the_shell_reads_the_host_env_file_as_python_does(tmp_path):
     host_env = tmp_path / "host.env"
-    host_env.write_bytes("\ufeffDT_SEALED_DIR=E:\\sealed\\lab   # a comment\r\nDT_WATCHDOG_DIR=/srv/first\nDT_WATCHDOG_DIR=/srv/last\n"
+    host_env.write_bytes("\ufeffDT_KEYCLOAK_BACKUP_DIR=E:\\keycloak\\lab   # a comment\r\nDT_WATCHDOG_DIR=/srv/first\nDT_WATCHDOG_DIR=/srv/last\n"
                          "  PGDT_RELEASE_DIR=  /srv/releases  \nDT_PUB_BACKUP_DIR=\n".encode("utf-8"))
-    expected = {"DT_SEALED_DIR": "E:\\sealed\\lab", "DT_WATCHDOG_DIR": "/srv/last", "PGDT_RELEASE_DIR": "/srv/releases",
+    expected = {"DT_KEYCLOAK_BACKUP_DIR": "E:\\keycloak\\lab", "DT_WATCHDOG_DIR": "/srv/last", "PGDT_RELEASE_DIR": "/srv/releases",
                 "DT_PUB_BACKUP_DIR": "", "PGDT_REHEARSAL_DIR": "", "DT_BACKUP_DIR": "/srv/from_env"}
     env = {k: v for k, v in os.environ.items() if k not in expected}
     env.update(PGDT_HOST_ENV=host_env.as_posix(), DT_BACKUP_DIR="/srv/from_env")

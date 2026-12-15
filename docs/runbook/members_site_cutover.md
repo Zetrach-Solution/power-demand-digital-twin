@@ -65,14 +65,16 @@ stops before its accounts are exported, so no account changes between the export
    `pgdt-web`'s redirect URIs, web origins and post-logout URI rewritten to the ESI origin; then
    `systemctl --user restart pgdt-prd-keycloak.service`, `admin_setup.py` again for the master realm, and every account checked with
    `conf/gateway/keycloak_users.py` against the export (exit 0, no account named).
-5. **The watch moves with the site** (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free plan's limit, step 2): the
-   Lead deletes the three `-wsl` checks, runs `terraform apply` with `TF_VAR_deferred_checks` unset, copies `keycloak-backup-prd.url`,
-   `offsite-backup-prd.url` and `check-results-prd.url` into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, and merges the pull request that
-   moves the three names of `WSL_UNTIL_EXIT` to `RETIRED` in `liveness_ping.py`.
+5. **The watch stays on both sites** (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free plan's limit): nothing is
+   deleted in Healthchecks. The WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` `wsl_timers`) keep backing up the stopped
+   Windows site, the way back, and keep pinging `pgdt-pub-backup-wsl`, `pgdt-keycloak-backup-wsl` and `pgdt-offsite-backup-wsl`
+   until the rollback window ends (phase 3). `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd` and `pgdt-check-results-prd` already
+   watch ESI's site; `pgdt-offsite-backup-prd` has no slot until phase 3, so until then the Lead reads `pgdt-prd-offsite-backup`'s
+   result each morning (`systemctl --user list-timers 'pgdt-prd-*'`, `systemctl --user --failed`).
 6. **Point the members to ESI** by the means decision D1 below names.
 7. **Probe it** as phase 1, step 2, and have one member sign in. The cut-over is done when RUNBOOK "Production on ESI" says so: the
-   four `-prd` checks `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd`, `pgdt-offsite-backup-prd` and `pgdt-check-results-prd` exist
-   and each has pinged once.
+   three `-prd` checks `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd` and `pgdt-check-results-prd` exist and each has pinged once.
+   The fourth, `pgdt-offsite-backup-prd`, is created in phase 3.
 
 ## The way back
 
@@ -104,8 +106,8 @@ Until the cut-over starts again at phase 1, the Lead runs no `staging_deploy.py 
 are pointed at Windows. A release problem on ESI in that time is fixed before phase 1, not by a deploy.
 
 4. Point the members back by the reverse of D1, then the Service levels probe against the Windows site's address.
-5. The Healthchecks move of phase 2, step 5 is not undone: the WSL timers still back up the Windows site, unwatched, until the Lead
-   restores the three `-wsl` checks or the cut-over is tried again. Say so in the issue.
+5. Nothing in Healthchecks is undone: phase 2, step 5 deleted no check, so the WSL timers of the transition backups still back up the Windows
+   site and their three `-wsl` checks still watch them.
 6. Each account step 2 named is told what changed. Because step 2 cannot see a password changed on ESI, the message that a password
    set on ESI is the old one again goes to every member who could have signed in on ESI since the switch. Then the cause is found
    and fixed, and the cut-over starts again at phase 1, with `systemctl --user enable --now pgdt-prd-web.service` as its first
@@ -114,8 +116,14 @@ are pointed at Windows. A release problem on ESI in that time is fixed before ph
 ## Phase 3: the rollback window and the retirement
 
 For 14 days after the switch, the Windows members' site stays stopped and unchanged (RUNBOOK, "Production on ESI", The rollback
-window). After 14 days with the service levels met, the Lead retires it with the Windows exit (#744). Removing its volumes is a one-way
-door and its own step there, never part of this sheet.
+window), and the WSL timers of the transition backups keep backing it up, watched. After 14 days with the service levels met, the Lead retires it
+with the Windows exit (#744). Removing its volumes is a one-way door and its own step there, never part of this sheet.
+
+The transition backups retire at the same point, their retire condition met (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free
+plan's limit, step 2): the Lead disables the three WSL timers of `wsl_timers`, deletes `pgdt-pub-backup-wsl`,
+`pgdt-keycloak-backup-wsl` and `pgdt-offsite-backup-wsl`, runs `terraform apply` with `TF_VAR_deferred_checks` unset, copies `offsite-backup-prd.url` into
+`pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, and merges the pull request that deletes `wsl_timers` and `WSL_UNTIL_EXIT` in
+`orchestration/liveness_ping.py`. `pgdt-offsite-backup-prd` then pings once, and every `-prd` check exists.
 
 ## Decisions for the project lead
 

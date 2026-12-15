@@ -24,7 +24,7 @@ The columns, and the rules a row must keep (the table's CHECK constraints say th
     duration_ms   how long the check took, when known
 
 What is expected (`expected()`, served beside the rows by GET /v1/checks): each check a producer writes on every run (`producers()`), and its expected interval, the time
-between two runs of that producer, derived from where the run is scheduled: the enabled task or the WSL timer of conf/deploy/host_tasks.yaml whose action runs the producer
+between two runs of that producer, derived from where the run is scheduled: the enabled task or the host timer of conf/deploy/host_tasks.yaml whose action runs the producer
 (a script, or a callable named as pgdt_pins.task takes it) with --results-jsonl, or the Airflow DAG under orchestration/dags whose code runs it so (its `schedule`, read from the file as text, never by importing it). Nothing
 here types an interval. A check whose producer no declaration runs has an unknown interval (null): the page can show when it last ran, never that it is stale. A check with
 an interval and no row is unknown; one whose newest row is older than its interval is stale. The table holds no interval column.
@@ -566,7 +566,7 @@ def _shortest(
     timer_runs: Callable[[Mapping[str, Any]], bool],
     dag_runs: Callable[[str], bool],
 ) -> tuple[str | None, str | None]:
-    """(the shortest interval, the task, timer or DAG that sets it) among the enabled tasks, the WSL timers and the user-space host's timers (by their
+    """(the shortest interval, the task, timer or DAG that sets it) among the enabled tasks and the user-space host's timers (by their
     .timer units' calendar lines, governance/host_tasks.py timer_calendars() and calendar_gap()) of the declared file and the DAGs of `dags` (read_dags()) that the three predicates accept (a host timer by
     timer_runs); (None, None) when none does, or when the ones that do fire only once or are run by hand."""
     found: list[tuple[int, str, str]] = []
@@ -577,11 +577,6 @@ def _shortest(
                 for e in (every(t) for t in task.get("triggers") or [] if isinstance(t, str))
                 if e
             ]
-    for name, timer in (declared.get("wsl_timers") or {}).items():
-        if isinstance(timer, dict) and timer_runs(timer):
-            e = every(str(timer.get("schedule", "")))
-            if e:
-                found.append((seconds(e) or 0, e, str(name)))
     host_tasks = _host_tasks()
     host_timers = [
         (name, timer)
@@ -606,7 +601,7 @@ def _shortest(
 def schedule_of(
     script: str, declared: Mapping[str, Any], dags: Mapping[str, Mapping[str, Any]] | None = None
 ) -> tuple[str | None, str | None]:
-    """(expected interval, the task, timer or DAG that sets it) for one producer script: the shortest interval among the enabled tasks and the WSL timers of the declared
+    """(expected interval, the task, timer or DAG that sets it) for one producer script: the shortest interval among the enabled tasks and the host timers of the declared
     file whose action runs the script with --results-jsonl, and the DAGs of `dags` (read_dags()) whose code runs it so; (None, None) when none does, or when the ones
     that do fire only once or are run by hand."""
     return _shortest(
@@ -626,7 +621,7 @@ def ping_schedule(
     check: str, declared: Mapping[str, Any], dags: Mapping[str, Mapping[str, Any]] | None = None
 ) -> tuple[str | None, str | None]:
     """(expected interval, the task, timer or DAG that sets it) for one Healthchecks check of infra/terraform/healthchecks (its file key): the shortest interval
-    among the enabled tasks, the WSL timers and the user-space host's timers (the ESI account pgdt-svc's among them) of the declared file whose
+    among the enabled tasks and the user-space host's timers (the ESI account pgdt-svc's among them) of the declared file whose
     `healthchecks` lists the check, and the DAGs whose code runs liveness_ping.py with it;
     (None, None) when none does. The checks' periods come from here, as the producers' intervals do, so neither is typed twice."""
     pinged = re.compile(re.escape(PING_SCRIPT) + r"\s+" + re.escape(check) + r"(?![\w-])")
@@ -733,7 +728,7 @@ def expected(
     path: pathlib.Path | str = SCHEDULES, dags: pathlib.Path | str = DAGS
 ) -> list[dict[str, Any]]:
     """Every expected check, ordered by subject and check id (byte order, as GET /v1/checks orders its rows): {check_id, subject, source, audience, expected_every (an ISO
-    8601 duration, or None when no declaration schedules the producer), scheduled_by (the task, WSL timer or DAG it comes from, or None)}. Raises OSError when the declared
+    8601 duration, or None when no declaration schedules the producer), scheduled_by (the task, timer or DAG it comes from, or None)}. Raises OSError when the declared
     file or the DAG folder cannot be read, and SyntaxError for a DAG file that does not parse: an interval is never guessed."""
     import yaml
 
