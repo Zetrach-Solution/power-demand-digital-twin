@@ -161,8 +161,8 @@ def test_the_reviewer_identity_may_only_comment_or_review(monkeypatch):
     aa.check_command(["gh", "pr", "edit", "123", "--remove-label", "reserved"], ident="reviewer")
     aa.check_command(["gh", "pr", "edit", "123", "--add-label=reserved"], ident="reviewer")
     # from outside a checkout, naming this repository and no other
-    aa.check_command(["gh", "pr", "edit", "123", "-R", "Zetrach-Solution/power-grid-digital-twin", "--add-label", "reserved"], ident="reviewer")
-    aa.check_command(["gh", "pr", "edit", "123", "--repo=Zetrach-Solution/power-grid-digital-twin", "--remove-label=reserved"], ident="reviewer")
+    aa.check_command(["gh", "pr", "edit", "123", "-R", "Zetrach-Solution/power-demand-digital-twin", "--add-label", "reserved"], ident="reviewer")
+    aa.check_command(["gh", "pr", "edit", "123", "--repo=Zetrach-Solution/power-demand-digital-twin", "--remove-label=reserved"], ident="reviewer")
 
 
 @pytest.mark.parametrize("argv,why", [
@@ -186,7 +186,7 @@ def test_the_reviewer_identity_may_only_comment_or_review(monkeypatch):
     (["gh", "pr", "edit", "123", "--repo", "x/y", "--add-label", "reserved"], "may only name this repository"),
     (["gh", "pr", "edit", "123", "-R", "Zhihua-Zhong/power-grid-dt", "--add-label", "reserved"], "may only name this repository"),
     (["gh", "pr", "edit", "123"], "exactly one --add-label"),
-    (["gh", "pr", "edit", "123", "-R", "Zetrach-Solution/power-grid-digital-twin"], "exactly one --add-label"),
+    (["gh", "pr", "edit", "123", "-R", "Zetrach-Solution/power-demand-digital-twin"], "exactly one --add-label"),
     (["gh", "pr", "edit", "123", "--add-label", "reserved", "--remove-label", "reserved"], "exactly one --add-label"),
     (["gh", "pr", "edit", "123", "--add-label", "reserved", "--add-label", "reserved"], "exactly one --add-label"),
     (["gh", "label", "create", "reserved"], "may only run `gh pr comment`, `gh pr review` or"),
@@ -496,12 +496,12 @@ def test_a_network_failure_is_tried_again_too(monkeypatch):
 
 def test_the_owner_is_written_once_and_joins_either_repository_name():
     assert aa.OWNER == "Zetrach-Solution"
-    assert aa.full_name() == "Zetrach-Solution/power-grid-digital-twin" and aa.full_name(aa.OPS_REPOSITORY) == "Zetrach-Solution/pgdt-ops"
+    assert aa.full_name() == "Zetrach-Solution/power-demand-digital-twin" and aa.full_name(aa.OPS_REPOSITORY) == "Zetrach-Solution/pgdt-ops"
 
 
 def test_the_token_scope_is_the_product_unless_the_agents_ask_for_the_ops_repository_or_the_archive(monkeypatch):
     monkeypatch.delenv("PGDT_APP_REPO", raising=False)
-    product = ("power-grid-digital-twin", {"repositories": ["power-grid-digital-twin"]})
+    product = ("power-demand-digital-twin", {"repositories": ["power-demand-digital-twin"]})
     assert aa.token_scope("agents") == product and aa.token_scope("reviewer") == product
     monkeypatch.setenv("PGDT_APP_REPO", aa.OPS_REPOSITORY)
     assert aa.token_scope("agents") == ("pgdt-ops", {"repositories": ["pgdt-ops"]})
@@ -509,13 +509,13 @@ def test_the_token_scope_is_the_product_unless_the_agents_ask_for_the_ops_reposi
     monkeypatch.setenv("PGDT_APP_REPO", "power-grid-dt-history")
     assert aa.token_scope("agents") == ("power-grid-dt-history", {"repository_ids": [1324706573]})
     # one token for the archive and the product: the issue transfers
-    monkeypatch.setenv("PGDT_APP_REPO", "power-grid-dt-history+power-grid-digital-twin")
-    assert aa.token_scope("agents")[1] == {"repositories": ["power-grid-digital-twin"], "repository_ids": [1324706573]}
-    for name in (aa.OPS_REPOSITORY, "power-grid-dt-history", "power-grid-dt-history+power-grid-digital-twin"):
+    monkeypatch.setenv("PGDT_APP_REPO", "power-grid-dt-history+power-demand-digital-twin")
+    assert aa.token_scope("agents")[1] == {"repositories": ["power-demand-digital-twin"], "repository_ids": [1324706573]}
+    for name in (aa.OPS_REPOSITORY, "power-grid-dt-history", "power-grid-dt-history+power-demand-digital-twin"):
         monkeypatch.setenv("PGDT_APP_REPO", name)
         with pytest.raises(aa.AppError, match="not allowed for the 'reviewer' identity"):
             aa.token_scope("reviewer")
-    for name in ("some-other-repo", "power-grid-dt", "power-grid-digital-twin+power-grid-dt-history", "pgdt-ops+power-grid-digital-twin"):
+    for name in ("some-other-repo", "power-grid-dt", "power-demand-digital-twin+power-grid-dt-history", "pgdt-ops+power-demand-digital-twin"):
         monkeypatch.setenv("PGDT_APP_REPO", name)
         with pytest.raises(aa.AppError):
             aa.token_scope("agents")
@@ -543,24 +543,24 @@ def test_mint_asks_for_the_archive_by_id_and_refuses_a_bad_scope_before_any_requ
 
 def test_the_whoami_line_names_the_scope(monkeypatch, capsys):
     monkeypatch.setattr(aa, "mint", lambda ident=aa.DEFAULT_IDENTITY: ("tok", "later", "b[bot]", "1+b[bot]@x"))
-    monkeypatch.setenv("PGDT_APP_REPO", "power-grid-dt-history+power-grid-digital-twin")
+    monkeypatch.setenv("PGDT_APP_REPO", "power-grid-dt-history+power-demand-digital-twin")
     assert aa.main(["--identity", "agents", "--whoami"]) == 0
-    assert "installation token for power-grid-dt-history+power-grid-digital-twin minted" in capsys.readouterr().out
+    assert "installation token for power-grid-dt-history+power-demand-digital-twin minted" in capsys.readouterr().out
 
 
 # ── the root guard: a push to the product repository sends no history but its own (B6, checklist 0.4) ─────────────────────────────
 
 @pytest.mark.parametrize("url, product", [
-    ("https://github.com/Zetrach-Solution/power-grid-digital-twin.git", True),
-    ("https://github.com/Zetrach-Solution/power-grid-digital-twin", True),
-    ("https://x-access-token@github.com/zetrach-solution/Power-Grid-Digital-Twin/", True),
-    ("git@github.com:Zetrach-Solution/power-grid-digital-twin.git", True),
-    ("ssh://git@github.com/Zetrach-Solution/power-grid-digital-twin", True),
+    ("https://github.com/Zetrach-Solution/power-demand-digital-twin.git", True),
+    ("https://github.com/Zetrach-Solution/power-demand-digital-twin", True),
+    ("https://x-access-token@github.com/zetrach-solution/Power-Demand-Digital-Twin/", True),
+    ("git@github.com:Zetrach-Solution/power-demand-digital-twin.git", True),
+    ("ssh://git@github.com/Zetrach-Solution/power-demand-digital-twin", True),
     ("https://github.com/Zetrach-Solution/power-grid-dt-history.git", False),
     (f"https://github.com/{aa.OWNER}/power-grid-dt.git", False),               # the old name (spelled so the cut-over's consumer check passes)
-    ("https://github.com/Zetrach-Solution/power-grid-digital-twin-web.git", False),
-    ("https://github.com/someone/power-grid-digital-twin.git", False),
-    ("https://example.com/Zetrach-Solution/power-grid-digital-twin.git", False),
+    ("https://github.com/Zetrach-Solution/power-demand-digital-twin-web.git", False),
+    ("https://github.com/someone/power-demand-digital-twin.git", False),
+    ("https://example.com/Zetrach-Solution/power-demand-digital-twin.git", False),
     ("../a-local-clone", False), ("", False)])
 def test_the_product_repository_is_known_by_its_url(url, product):
     assert aa.is_product_url(url) is product

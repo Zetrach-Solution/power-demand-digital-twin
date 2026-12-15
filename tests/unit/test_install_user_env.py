@@ -628,16 +628,16 @@ def _clone(home, origin, tag=None):
 
 @needs_bash
 @pytest.mark.parametrize("origin,ok", [
-    ("git@github.com:Zetrach-Solution/power-grid-digital-twin.git", True),
-    ("https://github.com/Zetrach-Solution/power-grid-digital-twin", True),
-    ("/srv/clones/power-grid-digital-twin", False),
-    ("https://github.com/someone-else/power-grid-digital-twin.git", False)])
+    ("git@github.com:Zetrach-Solution/power-demand-digital-twin.git", True),
+    ("https://github.com/Zetrach-Solution/power-demand-digital-twin", True),
+    ("/srv/clones/power-demand-digital-twin", False),
+    ("https://github.com/someone-else/power-demand-digital-twin.git", False)])
 def test_step_4_prints_the_clones_origin_and_pinned_tag_and_fails_an_origin_that_is_not_githubs(tmp_path, origin, ok):
     env, _ = _stand_in(tmp_path)
     _clone(tmp_path / "home", origin, tag="data-platform-0.3.0")
     out = _run(env, "--check").stdout
     assert f"clone origin: {origin}; pinned tag: data-platform-0.3.0" in out
-    fix = "git -C " + str(tmp_path / "home" / "pgdt" / "repo") + " remote set-url origin git@github.com:Zetrach-Solution/power-grid-digital-twin.git"
+    fix = "git -C " + str(tmp_path / "home" / "pgdt" / "repo") + " remote set-url origin git@github.com:Zetrach-Solution/power-demand-digital-twin.git"
     assert (fix not in out) is ok, out
     assert ("pgdt/repo's origin is not GitHub's" in out) is not ok
 
@@ -645,7 +645,7 @@ def test_step_4_prints_the_clones_origin_and_pinned_tag_and_fails_an_origin_that
 @needs_bash
 def test_a_clone_on_a_branch_has_no_pinned_tag(tmp_path):
     env, _ = _stand_in(tmp_path)
-    _clone(tmp_path / "home", "git@github.com:Zetrach-Solution/power-grid-digital-twin.git")
+    _clone(tmp_path / "home", "git@github.com:Zetrach-Solution/power-demand-digital-twin.git")
     assert "pinned tag: none" in _run(env, "--check").stdout
 
 

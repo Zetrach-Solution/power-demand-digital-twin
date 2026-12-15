@@ -12,7 +12,7 @@ import re
 
 DB_NAMESPACE = "postgres://pgdt-db"           # the development database by its pgdt name (a name, not an address)
 GIT_NAMESPACE = "git://github.com"
-REPOSITORY_DATASET = "Zetrach-Solution/power-grid-digital-twin@main"   # the product repository's main branch (owner/name as in governance/as_app.py)
+REPOSITORY_DATASET = "Zetrach-Solution/power-demand-digital-twin@main"   # the product repository's main branch (owner/name as in governance/as_app.py)
 FILE_NAMESPACE = "file://pgdt_clone"          # the Linux clone's tree, by repository-relative path
 
 ALLOWED = {

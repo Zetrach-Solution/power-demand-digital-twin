@@ -1,6 +1,6 @@
-# Spec: the method page ([#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) point 4, ranked first by the panel)
+# Spec: the method page ([#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) point 4, ranked first by the panel)
 
-Owner of the shape: product designer. Owner of the words: the PM (copy), the Validator (anything about what is checked or how far it can be trusted). Builder: product engineer. Status: spec for the build the project lead approved on 2026-11-06 (section 1 of the [#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) combined proposal, fourth in the PM's order). Every figure on the page comes from `docs/key_numbers.json` or the build's own record, never typed; this spec carries placeholders only.
+Owner of the shape: product designer. Owner of the words: the PM (copy), the Validator (anything about what is checked or how far it can be trusted). Builder: product engineer. Status: spec for the build the project lead approved on 2026-11-06 (section 1 of the [#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) combined proposal, fourth in the PM's order). Every figure on the page comes from `docs/key_numbers.json` or the build's own record, never typed; this spec carries placeholders only.
 
 ## Why
 

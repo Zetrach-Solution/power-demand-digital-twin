@@ -1,6 +1,6 @@
-# Spec: navigation by task ([#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) point 5, option 5B)
+# Spec: navigation by task ([#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) point 5, option 5B)
 
-Owner: product designer. Builder: product engineer. Status: spec for the build the project lead approved on 2026-11-06 (section 1 of the [#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) combined proposal, second in the PM's order). Frame: `docs/design/wireframes/ux_options_1136.png`, point 5 (synthetic data only).
+Owner: product designer. Builder: product engineer. Status: spec for the build the project lead approved on 2026-11-06 (section 1 of the [#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) combined proposal, second in the PM's order). Frame: `docs/design/wireframes/ux_options_1136.png`, point 5 (synthetic data only).
 
 ## Today
 

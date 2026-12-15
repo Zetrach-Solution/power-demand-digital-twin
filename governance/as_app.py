@@ -69,7 +69,7 @@ Settings, from the environment (none is a secret):
                           default to the App the project lead created on 2026-09-15
   PGDT_APP_REPO           the token's scope: unset, the product repository; for `agents` only,
                           pgdt-ops, power-grid-dt-history (the archive, by its id) or
-                          power-grid-dt-history+power-grid-digital-twin (both, for the transfers)
+                          power-grid-dt-history+power-demand-digital-twin (both, for the transfers)
 
 **The residual (decision 0019 §4):** both private keys sit under the same operating-system
 user. The separation between the two identities is by tooling and by the record, not by the
@@ -91,7 +91,7 @@ import urllib.error
 import urllib.request
 
 OWNER = "Zetrach-Solution"                    # the organization that owns the repositories
-REPOSITORY = "power-grid-digital-twin"        # the product repository: the token is scoped to it only, by default
+REPOSITORY = "power-demand-digital-twin"        # the product repository: the token is scoped to it only, by default
 OPS_REPOSITORY = "pgdt-ops"                   # the agents' operating repository (2026-11-22); the agents identity only
 # The private repository before the cut-over to the product repository's single root commit (the project lead's rulings of 2026-12-03): renamed
 # power-grid-dt-history and archived. Its token is minted by id, so it reaches the repository under its old name and after the rename alike.

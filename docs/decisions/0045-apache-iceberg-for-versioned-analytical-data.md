@@ -16,7 +16,7 @@ An open table format over Parquet files, which gives tables snapshots, tags, tim
 
 1. **Iceberg holds the project's versioned analytical data.** First the hourly estimate of every run, kept side by side; then the frozen baseline as a tag, the scenario outputs of later analysis modules, and the raw source files.
 2. **PostgreSQL stays the serving and transactional store.** The publication database behind the API, the register, identity and PostGIS work stay where they are.
-3. **Work starts after the December demo** and goes through the platform engineer ([#326](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/326)). The first slice moves one consumer to read a pinned snapshot and expresses golden's reference as a snapshot id; the contracts that change are named in that pull request and the full contracts run after it.
+3. **Work starts after the December demo** and goes through the platform engineer ([#326](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/326)). The first slice moves one consumer to read a pinned snapshot and expresses golden's reference as a snapshot id; the contracts that change are named in that pull request and the full contracts run after it.
 
 ## Consequences
 
@@ -27,4 +27,4 @@ An open table format over Parquet files, which gives tables snapshots, tags, tim
 ## Evidence
 
 - The project lead, Lead session, 2026-11-18 JST: adopt Iceberg, the mainstream solution, for the registry-of-versions idea they had wanted for the data. Paraphrased in English.
-- Issue [#326](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/326).
+- Issue [#326](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/326).

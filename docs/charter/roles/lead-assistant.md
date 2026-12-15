@@ -42,7 +42,7 @@ one-line fix, it opens a ticket for the owner.
   on the required checks (SO-11).
 - **Code**: L2 in `governance/`, `orchestration/`, `.github/workflows/` and their tests,
   for one purpose: to cut or merge process tooling and to carry the engineering-quality
-  track ([#322](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/322)), both the project lead's first priority (2026-11-22). Never `dt/`,
+  track ([#322](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/322)), both the project lead's first priority (2026-11-22). Never `dt/`,
   `db/`, `pipelines/`, `web/` or data. Each pull request is reviewed by every role that
   owns a changed path, and by the reviewer; it merges its own on the required checks
   (SO-11).

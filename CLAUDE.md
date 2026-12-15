@@ -5,7 +5,7 @@ Hourly net flow, total demand and PV for 5,968 distribution substations in ten u
 public. Data assets (warehouse and publication-database rows, exports, measured flows, anything under
 `proprietary`) do not leave the project before ESI phase 4 ends, but for the encrypted backup archives
 of decision 0054 (the project lead, 2026-12-11, recorded on #497:
-https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/497#issuecomment-7610186494).
+https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/497#issuecomment-7610186494).
 
 ## Before you start
 

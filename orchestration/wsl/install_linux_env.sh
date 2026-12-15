@@ -156,7 +156,7 @@ trust_source() {
 
 if [ "$mode" = dev ]; then
   DEV="$PGDT_HOME/dev"
-  GITHUB_URL=https://github.com/Zetrach-Solution/power-grid-digital-twin.git   # --dev alone reaches GitHub; the rebuild never does
+  GITHUB_URL=https://github.com/Zetrach-Solution/power-demand-digital-twin.git   # --dev alone reaches GitHub; the rebuild never does
   # The agents App's key as a path Linux can open. PGDT_APP_KEY may hold a Windows path, with a CR or a BOM when it
   # was read from a Windows file. Only the path is handled here.
   key="${PGDT_APP_KEY:-}"

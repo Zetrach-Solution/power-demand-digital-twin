@@ -45,7 +45,7 @@ footer caveat of the workbench is `workbench.md`'s.
   never the area: it does not say how many of the area's substations show a value, because the file travels
   without the page and a selection must not read as the area's total (Reviewer, [Zetrach-Solution/power-grid-dt-history#1229](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1229)). The file name carries the same
   scope as area codes, which is the data side's.
-- **The size mark** (project lead, 2026-11-10, [#290](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/290); the Validator's conditions in
+- **The size mark** (project lead, 2026-11-10, [#290](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/290); the Validator's conditions in
   `PGDT_state/validator/ruling_headroom_threshold_mark_2026-11-09.md`, and section F of
   `headroom_ruling_2026-10-22.md` as amended on 2026-11-10: a typed size is allowed as the mark, not as a line over
   the duration curve). The counts' `_one` rows are EN only, as for every count row in this file. The member types a size; a substation is
@@ -425,7 +425,7 @@ JA UI copy:
 
 ## KPI strip
 
-The headroom page's KPI strip (`docs/design/spec-one-fact-one-place.md` section 4, [#328](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/328) and [Zetrach-Solution/power-grid-dt-history#1589](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1589)), as the project
+The headroom page's KPI strip (`docs/design/spec-one-fact-one-place.md` section 4, [#328](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/328) and [Zetrach-Solution/power-grid-dt-history#1589](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1589)), as the project
 lead ruled on 2026-11-19. The page is the indicative headroom module; the rail keeps "Rail, headroom map".
 
 - **The page's name** is "Indicative headroom" wherever the width allows, and "Headroom" only in the rail, which keeps

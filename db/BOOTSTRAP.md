@@ -28,7 +28,7 @@ docker exec -i "$PGDT_DB" pg_dumpall -U postgres --globals-only --no-role-passwo
 `-Fc` is the compressed custom format; `pg_restore` can restore it in parallel (`-j`). A dump holds no role: the
 `.globals.sql` file holds the cluster's roles, their memberships and settings, with no password hash. Without it a restore
 fails every grant, owner change and row-level security policy that names a role, and comes up without the policies
-([#357](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/357)). The nightly archive (`db/archive_warehouse.py`) holds both files.
+([#357](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/357)). The nightly archive (`db/archive_warehouse.py`) holds both files.
 
 ## 3. Start the new host
 

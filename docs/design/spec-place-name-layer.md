@@ -1,4 +1,4 @@
-# Spec: a place-name layer above the service-area fills ([#304](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/304) follow-up)
+# Spec: a place-name layer above the service-area fills ([#304](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/304) follow-up)
 
 Owner: product designer. Builder: product engineer. Status: spec, 2026-11-11, asked for by the lead assistant after the walk of main d244e69a. Whether it becomes a [Zetrach-Solution/power-grid-dt-history#799](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/799) item is the product manager's call. Nothing here changes a figure, a colour scale or a copy row that carries a claim.
 

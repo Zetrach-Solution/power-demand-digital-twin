@@ -1,4 +1,4 @@
-# Spec: screening, the member states a condition and the map shows who meets it ([#317](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/317))
+# Spec: screening, the member states a condition and the map shows who meets it ([#317](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/317))
 
 Owned by the product designer. Written 2026-11-17 from the project lead's ask (screening above or below a value), the Lead's benchmark (`PGDT_state/lead/research/inspector_and_screening_benchmark_2026-11-17.md`; no product found filters on a derived statistic of a station, so the slot is ours), the Lead's corrections, and the Validator's ruling of 2026-11-17 on what a screen may and may not say. Where the benchmark and the Validator differ, the Validator wins.
 

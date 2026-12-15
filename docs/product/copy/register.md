@@ -31,7 +31,7 @@ change to the wording comes back here first.
   is counted, not corrected. The page carries
   the negative-demand note, because the means include those hours.
 - A per-substation validation tier, as a column and as a filter, on every build (decision 0038, 2026-10-27; the Lead lifted the D54
-  interim rule for internal pages on 2026-10-22, [#13](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/13); grid-0.5.2 item 1). It uses the same switch as the panel's
+  interim rule for internal pages on 2026-10-22, [#13](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/13); grid-0.5.2 item 1). It uses the same switch as the panel's
   tier. It was kept off member builds because one filter click would list every station with held-back measurements;
   the record lets members see that designation, never the measured values. Per-area tier
   counts stay on the card's area line; the register adds no tier count of its own.
@@ -194,22 +194,22 @@ Added by Platform for the tighter register, with the product manager's agreement
 
 ## grid-0.5.1: what levels outside Tokyo rest on
 
-Product manager, 2026-10-21 ([#212](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/212)), from the client panel's grid-0.5.0 verdict. The "Levels note" row says, where levels
+Product manager, 2026-10-21 ([#212](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/212)), from the client panel's grid-0.5.0 verdict. The "Levels note" row says, where levels
 are shown, that outside the Tokyo area they rest on two Tokyo constants, one of them scaled by an adjustment whose
 inputs cannot be rebuilt or checked today. It restates the validation account ("What is calibrated, and where") and states no number. It goes on the map beside the
 legend, on the station panel and card, and on the register beside the mean columns; the same row, word for word, is in
-`hourly-lead-view.md`, `station-card.md` and `register.md`. The rebuild itself is [#203](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/203) (research lane). When the account
+`hourly-lead-view.md`, `station-card.md` and `register.md`. The rebuild itself is [#203](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/203) (research lane). When the account
 changes, the row follows it. Claims route: Validator, then Reviewer, then the Lead.
 
-**grid-0.5.2 ([#227](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/227)).** The row now ends by saying that no date is set to rebuild the adjustment's inputs. The
-Researcher has no date (2026-10-22), and [#203](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/203) waits until the project lead chooses to start it, so the clause gives
+**grid-0.5.2 ([#227](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/227)).** The row now ends by saying that no date is set to rebuild the adjustment's inputs. The
+Researcher has no date (2026-10-22), and [#203](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/203) waits until the project lead chooses to start it, so the clause gives
 no reason. The Validator confirmed on 2026-10-22 that `dt/validate/lf_transfer_verdict.py` checks only the end result
 of an earlier, unadjusted transfer against the physical band, and nothing about how the adjustment was built, so
 "cannot be rebuilt or checked" stands.
 
 ## grid-0.5.2: the validation tier in the register (item 1)
 
-Product manager, 2026-10-22, from the client panel's grid-0.5.1 verdict (its first ask) and the Lead's lift of [#13](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/13) for
+Product manager, 2026-10-22, from the client panel's grid-0.5.1 verdict (its first ask) and the Lead's lift of [#13](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/13) for
 internal pages the same day.
 - **Rows:** a column, its four values, a filter and the caveat line. The values and the caveat are the station card's
   rows, word for word (`station-card.md`, "Validation tier, ..."), in the glossary's terms. Nothing new is claimed.

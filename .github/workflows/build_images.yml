@@ -20,7 +20,7 @@
 # that push) and scanned by grype (anchore/scan-action), which reports only, as the host's SCAN_FAIL_ON `none` does, and never holds the record. The SBOMs and the
 # findings are the run artifact `image-supply-chain`. syft and grype are the versions the two actions pin at their pinned commits.
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
-# https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
+# https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
 # the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds both build contexts to that.
 #
 # Staging deploys itself (decision 0051, slice 3; rule A of 2026-11-22): the `deploy` job then starts the committed `staging` identity (compose.lan.yaml, the members'

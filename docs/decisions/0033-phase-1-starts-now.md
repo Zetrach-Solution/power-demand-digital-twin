@@ -38,7 +38,7 @@ frontend".
    (all already in `requirements_lock.txt`).
    - It serves an OpenAPI 3.1 document, and `web/` uses a TypeScript client generated from
      it.
-   - Its first endpoints are the view contract of issue [#231](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/231), served as data: service
+   - Its first endpoints are the view contract of issue [#231](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/231), served as data: service
      areas, register, series, copy, key numbers and frames.
    - The roadmap's endpoints follow: area to stations, station series, hosting capacity,
      version and provenance, and the metric catalogue.
@@ -83,9 +83,9 @@ frontend".
 
 ## Consequences
 
-- Issue [#231](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/231) becomes the API's first endpoints rather than a set of exported files. The
+- Issue [#231](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/231) becomes the API's first endpoints rather than a set of exported files. The
   existing pages stay as they are until `grid-0.6.0` replaces them.
 - The product engineer's charter line "the API and identity layer that Stage 3 adds" is
   read as "the front end's use of them". The API itself is the platform engineer's, as
   item 6 says.
-- Topic issue: [#232](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/232).
+- Topic issue: [#232](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/232).

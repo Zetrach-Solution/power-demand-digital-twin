@@ -138,7 +138,7 @@ declare -A ROLE_TIMERS=(
   [svc]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer pgdt-warehouse-backup.timer pgdt-airflow-db-backup.timer pgdt-offsite-backup.timer"
   [prd]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.timer pgdt-prd-check-results.timer"
 )
-CLONE_ORIGIN=Zetrach-Solution/power-grid-digital-twin     # the one origin a clone of an ESI account has (host_tasks.py CLONE_ORIGIN_NAME; a test holds them equal)
+CLONE_ORIGIN=Zetrach-Solution/power-demand-digital-twin     # the one origin a clone of an ESI account has (host_tasks.py CLONE_ORIGIN_NAME; a test holds them equal)
 MODULES="ip_set xt_set"          # .devcontainer/egress-allowlist.sh makes an ipset and matches it in iptables (the role user)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

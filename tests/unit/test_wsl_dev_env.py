@@ -47,7 +47,7 @@ def test_the_dev_checkout_is_lf_and_its_origin_is_github():
     assert code.count("-c core.autocrlf=false -c core.eol=lf") == 2          # both clone routes
     assert 'git -C "$DEV" config core.autocrlf false' in code and 'git -C "$DEV" config core.eol lf' in code
     assert 'remote set-url origin "$GITHUB_URL"' in code
-    assert "GITHUB_URL=https://github.com/Zetrach-Solution/power-grid-digital-twin.git" in code
+    assert "GITHUB_URL=https://github.com/Zetrach-Solution/power-demand-digital-twin.git" in code
 
 
 def test_the_key_is_handed_to_as_app_by_path_and_never_shown():

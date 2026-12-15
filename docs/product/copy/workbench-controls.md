@@ -45,7 +45,7 @@ panel are `grid-web.md`'s; the headroom statistic, the side switch, the reasons,
   by dragging across the time dock's year track or its chart to zoom (glossary). The text never says "brush", which
   is chart-library jargon.
 - A station with no estimated service area, or with no recorded location, has its own sentence here: the singular
-  of `grid-web.md`'s map notes, in the same words. Neither is drawn on the map ([#305](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/305)). Neither says "register": the map covers the substations of register coverage, and the register
+  of `grid-web.md`'s map notes, in the same words. Neither is drawn on the map ([#305](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/305)). Neither says "register": the map covers the substations of register coverage, and the register
   is a larger list (Validator, 2026-10-27).
 - **The search list tags a substation that is not on the map** with "Search, tag, not on the map", for either reason
   above, so a reader who picks it expects the card and no area on the map (Designer's walk, [Zetrach-Solution/power-grid-dt-history#799](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/799) comment 6788543181).
@@ -144,7 +144,7 @@ JA UI copy:
 
 ## Time cursor and window
 
-The window is the span of time the charts show and playback loops inside (`docs/design/spec-time-mode.md`, [#320](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/320)).
+The window is the span of time the charts show and playback loops inside (`docs/design/spec-time-mode.md`, [#320](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/320)).
 Nothing is averaged over it and the map never reads it, so no row pairs the window with a value. "Window, label" names
 it in the time dock only while it is not the whole year; "Window, reset" returns it to the whole year;
 "Window, start" and "Window, end" are the accessible names of the two handles that set its edges. `{from}` and `{to}`
@@ -159,7 +159,7 @@ control. A chart that draws means says so ("Chart, daily mean", "Chart, monthly 
 steps one hour and Page Up or Page Down steps one day (Product Engineer, 2026-11-12, from the laptop-size walk).
 
 "Cursor, previous day" and "Cursor, next day" are the accessible names of the two buttons beside the hour in the
-phone's time row, which move the time cursor one day back or forward inside the window ([#314](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/314)). The buttons show an
+phone's time row, which move the time cursor one day back or forward inside the window ([#314](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/314)). The buttons show an
 arrow and no text, so each row says the whole action.
 
 | Key | EN |
@@ -253,7 +253,7 @@ JA UI copy:
 
 ## Time dock
 
-The region under the net-flow map that holds time ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349)): the time bar, and once a substation is selected, its
+The region under the net-flow map that holds time ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349)): the time bar, and once a substation is selected, its
 series over the window. Its name is the glossary's "time series".
 
 - **"Time dock, heading" is the dock's title**, at the left of its header row, and "Time dock, substations" sits
@@ -284,12 +284,12 @@ JA UI copy:
 
 ## Series, selection and comparison
 
-- **The empty right panel says what to click** ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349)). "Inspector, empty, click" is its first line, the action,
+- **The empty right panel says what to click** ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349)). "Inspector, empty, click" is its first line, the action,
   "Inspector, empty, shift-click" its second and "Inspector, empty, search" its third. The second begins with
   "Shift + " in both languages, and the third holds " / " once, so the page can draw each key as a key cap. A phone
   has neither key, so it shows the first line only. All three go once a substation is selected; under the list of
   selected substations, "Inspector, empty, shift-click" stays as the way to add one.
-- **The right panel holds the selection only** ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349), slice 3; the Designer's proposal, section 3). On the net-flow
+- **The right panel holds the selection only** ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 3; the Designer's proposal, section 3). On the net-flow
   page it has no tabs and the same parts at every scope, in this order: the header, "Selection, heading" (each
   selected substation with its colour, a button that highlights it, and "Compare, remove"), "Inspector, section,
   properties", and the context. Before the first selection the properties show their labels with a dash for each
@@ -348,7 +348,7 @@ JA UI copy:
 
 ## Derived views
 
-The three views under the time dock's year track ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349), slice 2; the Designer's proposal of 2026-11-24, section 3):
+The three views under the time dock's year track ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 2; the Designer's proposal of 2026-11-24, section 3):
 the heat map, the duration curve and the daily profile. They stand side by side, all over the window and the dock's
 variable; no control chooses between them. The terms are in `docs/GLOSSARY.md` first.
 
@@ -466,7 +466,7 @@ JA UI copy:
 
 ## Legend marks and the finding strip
 
-The legend and the finding strip follow `docs/design/spec-legend-and-finding-strip.md` ([#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) options 1B and 3B).
+The legend and the finding strip follow `docs/design/spec-legend-and-finding-strip.md` ([#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) options 1B and 3B).
 
 **The legend names each mark in view, in words, and a mark's hover text reuses the same row.** Rows that already
 have a home are reused, not repeated:
@@ -477,9 +477,9 @@ have a home are reused, not repeated:
 
 The new rows are:
 - the sentence for a substation with no value. The map draws no mark for a substation without an estimated service
-  area, so the legend has no row for one ([#305](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/305)); the map note says how many there are;
+  area, so the legend has no row for one ([#305](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/305)); the map note says how many there are;
 - "All symbols";
-- **one short row per mark in the collapsed legend** (Product Designer, [#308](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/308)), with the full sentences behind "All
+- **one short row per mark in the collapsed legend** (Product Designer, [#308](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/308)), with the full sentences behind "All
   symbols". The no-value mark reuses "Legend, no value" and the long-feeder notch reuses `headroom.md`'s "Flag, long
   feeder, chip";
 - **the outline ring of substations sent from the list** ("Grid, show on map"): "Legend mark, from the list, short"
@@ -599,7 +599,7 @@ Engineer, 2026-11-11, by key. The export panel's rows come after Platform's expo
 - **No row grades or bands a value.** A verbal grade or band (high, medium, low, or a letter) is a verdict and
   claims a precision the value does not have. The map's colour classes are a scale, not a verdict.
 - **An order by headroom carries two lines above the list, once** (decision 0044 point 4, the Validator's ruling on
-  [#325](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/325), part b). "Grid, order, headroom, key" says that the order is of indicative values and carries their error,
+  [#325](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/325), part b). "Grid, order, headroom, key" says that the order is of indicative values and carries their error,
   that substations close in value are not ordered with any confidence, and that it is not a ranking of where to
   connect. "Grid, order, headroom, count" states the denominator: `{n}` the substations shown with a value on the
   side the list is ordered by, which are the ones in the order; `{m}` the rows shown; `{none}` the rows with no

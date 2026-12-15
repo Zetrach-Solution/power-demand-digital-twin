@@ -347,7 +347,7 @@ PLAIN = re.compile(r"[A-Za-z0-9@:._-]+")                          # a served val
 PLAIN_PATH = re.compile(r"/[A-Za-z0-9@:._/-]+")                   # a served path (a file of Profile.host_values): an absolute path of the same characters
 PLAIN_PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*@sha256:[0-9a-f]{64}")   # a served pin: a local name or a registry path (`images`), always by digest
 REGISTRY_REF = re.compile(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}")   # what `images` takes: a GHCR image by digest, never a tag
-ATTESTATION_REPO = "Zetrach-Solution/power-grid-digital-twin"     # the repository whose build workflow attests the images (decision 0051)
+ATTESTATION_REPO = "Zetrach-Solution/power-demand-digital-twin"     # the repository whose build workflow attests the images (decision 0051)
 HEALTHZ = "/healthz"
 SITE_ORIGIN = re.compile(r"https://([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*):(8443)")   # the proxy publishes 8443
 
