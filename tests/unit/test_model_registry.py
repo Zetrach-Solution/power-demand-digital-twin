@@ -66,13 +66,13 @@ def test_a_logged_pyfunc_is_registered_at_challenger(store):
     assert info.signature.params is not None and info.signature.outputs is not None
     v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert v.tags["git_sha"] == SHA and v.tags["image_digest"] == DIGEST
-    model = client.get_registered_model("toy")
+    model = client.get_registered_model("toy-candidates")
     assert model.tags["engine_class"] == "R"
     assert model.aliases == {"challenger": v.version} or model.aliases == {
         "challenger": int(v.version)
     }
-    assert client.get_model_version_by_alias("toy", "challenger").version == v.version
-    out = mlflow.pyfunc.load_model("models:/toy@challenger").predict(
+    assert client.get_model_version_by_alias("toy-candidates", "challenger").version == v.version
+    out = mlflow.pyfunc.load_model("models:/toy-candidates@challenger").predict(
         pd.DataFrame({"x": [1.0, 2.0]}), params={"scale": 2.0}
     )
     assert list(out["y"]) == [2.0, 4.0]
@@ -84,7 +84,7 @@ def test_a_second_register_creates_no_version(store):
     first = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     again = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert again.version == first.version
-    assert len(client.search_model_versions("name = 'toy'")) == 1
+    assert len(client.search_model_versions("name = 'toy-candidates'")) == 1
     second = R.register(
         log_toy(tmp_path, exp).model_uri,
         "toy",
@@ -102,13 +102,26 @@ def test_resolve_agrees_with_the_alias(store):
     v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     version, run_id, model_id = R.resolve("toy", "challenger", client=client)
     assert (version, run_id, model_id) == (int(v.version), info.run_id, info.model_id)
-    by_alias = client.get_model_version_by_alias("toy", "challenger")
+    by_alias = client.get_model_version_by_alias("toy-candidates", "challenger")
     assert (version, run_id) == (int(by_alias.version), by_alias.run_id)
     assert R.resolve("toy", "challenger") == (
         version,
         run_id,
         model_id,
     )  # the client of MLFLOW_TRACKING_URI
+
+
+def test_champion_lives_on_a_model_register_never_writes(store):
+    """MLflow grants per registered model, so the champion's model is one the registering account may not write (RUNBOOK)."""
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert [m.name for m in client.search_registered_models()] == ["toy-candidates"]
+    # what the promotion account does
+    promoted = client.copy_model_version("models:/toy-candidates@challenger", "toy")
+    client.set_registered_model_alias("toy", "champion", promoted.version)
+    assert promoted.tags == v.tags
+    assert R.resolve("toy", client=client) == (int(promoted.version), info.run_id, info.model_id)
 
 
 def test_an_engine_class_mismatch_is_refused(store):
@@ -128,7 +141,7 @@ def test_an_engine_class_mismatch_is_refused(store):
             image_digest=DIGEST,
             client=client,
         )
-    assert len(client.search_model_versions("name = 'toy'")) == 1
+    assert len(client.search_model_versions("name = 'toy-candidates'")) == 1
 
 
 def test_a_run_without_its_git_sha_is_refused(store):
@@ -170,7 +183,7 @@ def test_champion_is_never_set_here(store):
     v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     with pytest.raises(ValueError, match="champion"):
         R.set_alias("toy", "champion", v.version, client=client)
-    assert "champion" not in client.get_registered_model("toy").aliases
+    assert "champion" not in client.get_registered_model("toy-candidates").aliases
 
 
 def test_main_registers_and_resolves(store, capsys):
