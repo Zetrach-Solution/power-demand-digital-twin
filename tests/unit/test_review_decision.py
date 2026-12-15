@@ -133,7 +133,7 @@ def test_reviewed_cli_prints_a_github_output_line(tmp_path, capsys):
 
 
 # The revision loop (decision 0078 (amends 0066)): reviewer.yml's job `revise` asks the agent for a revision, as the reviewer App, in a comment that begins @claude.
-REPO = {"full_name": "Zetrach-Solution/power-grid-digital-twin"}
+REPO = {"full_name": "Zetrach-Solution/power-demand-digital-twin"}
 
 
 def _pr(**over):

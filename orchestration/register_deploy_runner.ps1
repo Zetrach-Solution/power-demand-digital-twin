@@ -11,7 +11,7 @@ printing it and deletes the file after use. With neither variable set it stops b
 Reuses the runner package already on this host (no download). Safe to run again: an existing deploy runner is left alone.
 #>
 $ErrorActionPreference = "Stop"
-$repoUrl = "https://github.com/Zetrach-Solution/power-grid-digital-twin"
+$repoUrl = "https://github.com/Zetrach-Solution/power-demand-digital-twin"
 $package = Get-ChildItem "C:\actions-runner-pgdt-ai\actions-runner-win-x64-*.zip" | Select-Object -First 1
 $target  = "C:\actions-runner-pgdt-deploy"
 $tokenFile = $env:PGDT_RUNNER_TOKEN_FILE

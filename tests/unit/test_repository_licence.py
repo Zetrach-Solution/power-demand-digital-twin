@@ -37,7 +37,7 @@ def test_license_is_the_polyform_shield_text_unchanged_with_its_required_notices
 def test_notice_names_the_project_the_licensor_the_contact_the_fallback_and_the_vendored_code():
     text = (ROOT / "NOTICE").read_text(encoding="utf-8")
     holder = re.match(r"Required Notice: Copyright 2026 (.+) \(https://", (ROOT / "LICENSE").read_text(encoding="utf-8")).group(1)
-    assert text.startswith(f"Power Grid Digital Twin (PGDT)\nCopyright 2026 {holder}\n"), "NOTICE names the licensor LICENSE names"
+    assert text.startswith(f"Power Demand Digital Twin (PDDT)\nCopyright 2026 {holder}\n"), "NOTICE names the licensor LICENSE names"
     assert "In short; LICENSE governs" in text
     assert "PolyForm Shield License 1.0.0" in text and "Licensor Line of Business:" in text
     assert "ten consecutive years" in text and "Apache License, Version 2.0" in text

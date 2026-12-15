@@ -7,7 +7,7 @@ variable "owner" {
 variable "repository" {
   description = "The repository name."
   type        = string
-  default     = "power-grid-digital-twin"
+  default     = "power-demand-digital-twin"
 }
 
 # The required reviewers of the environment `production`, by numeric GitHub user id. No default, and never written into the repository:

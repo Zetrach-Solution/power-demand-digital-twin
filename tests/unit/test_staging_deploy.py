@@ -1088,7 +1088,7 @@ def test_images_swaps_the_api_and_web_pins_by_digest_and_keeps_the_served_databa
     assert entry["action"] == "images" and entry["outcome"] == "served" and entry["previous"] == first["id"] and entry["replaced"] == TAG1
     steps = [c[0] for c in host.calls if c[0] in ("verify", "pull", "restart")]
     assert steps[-5:] == ["verify", "verify", "pull", "pull", "restart"]
-    assert sd.verify_command(GHCR_API) == ["gh", "attestation", "verify", "oci://" + GHCR_API, "--repo", "Zetrach-Solution/power-grid-digital-twin"]
+    assert sd.verify_command(GHCR_API) == ["gh", "attestation", "verify", "oci://" + GHCR_API, "--repo", "Zetrach-Solution/power-demand-digital-twin"]
     back = sd.user_rollback(stage, host, prober=lambda: (True, "ok"))                     # a rollback goes back to the bundle's own pins
     assert back["tag"] == TAG1 and served(stage) == sd.served_values(first)
 

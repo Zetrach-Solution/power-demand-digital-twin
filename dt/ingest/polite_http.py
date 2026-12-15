@@ -21,7 +21,9 @@ import urllib.request
 import urllib.robotparser
 
 # The project and where to reach it (the naming registry's stage 2: no person or academic name in the identity public servers see).
-USER_AGENT = "PGDT-data-engineer/1.0 (+https://github.com/Zetrach-Solution/power-grid-digital-twin)"
+USER_AGENT = (
+    "PGDT-data-engineer/1.0 (+https://github.com/Zetrach-Solution/power-demand-digital-twin)"
+)
 GAP_SECONDS = 6.0
 TIMEOUT = 60
 

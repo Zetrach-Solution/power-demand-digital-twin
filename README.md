@@ -1,4 +1,6 @@
-# National distribution-substation digital twin
+# Power Demand Digital Twin (PDDT)
+
+A national distribution-substation digital twin.
 
 Hourly net flow, total demand and PV for **5,968 distribution substations** across
 all ten Japanese utility areas, for FY2024 — 8,760 points each — estimated from
@@ -17,7 +19,7 @@ to score the published result.
 
 The published engine is **not** a forecast, and not yet a scenario engine. There is
 no `simulate` here. Forecast and scenario engines are planned (issue
-[#249](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/249)). They will register as their own engine classes (F and W) with their own
+[#249](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/249)). They will register as their own engine classes (F and W) with their own
 model card and evaluation set, because inferring the present from observations and
 projecting a consequence from an assumption are different kinds of claim, and every
 figure says which engine produced it.

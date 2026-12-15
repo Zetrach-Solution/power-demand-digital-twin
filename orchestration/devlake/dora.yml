@@ -9,7 +9,7 @@
 # Done when the DORA dashboard shows the E40 baseline for the last 14 days and both alerts of grafana_alerts.yml fire in a test.
 
 project: pgdt
-repo: Zetrach-Solution/power-grid-digital-twin
+repo: Zetrach-Solution/power-demand-digital-twin
 
 connection:
   plugin: github

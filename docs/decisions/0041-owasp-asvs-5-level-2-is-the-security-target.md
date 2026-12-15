@@ -6,7 +6,7 @@
 
 ## Context
 
-The project lead asked for separate administrator and user accounts and for security to the current enterprise standard ([#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281)). The platform has a gateway (Caddy and Keycloak), an API, a front end and a publication database, and it is moving toward members who pay for the data and, later, a public showcase on outside hosting. Until now no yardstick said what "secure enough" means, so a gap could not be sized and a finding could not be called closed.
+The project lead asked for separate administrator and user accounts and for security to the current enterprise standard ([#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281)). The platform has a gateway (Caddy and Keycloak), an API, a front end and a publication database, and it is moving toward members who pay for the data and, later, a public showcase on outside hosting. Until now no yardstick said what "secure enough" means, so a gap could not be sized and a finding could not be called closed.
 
 ## Decision
 
@@ -30,4 +30,4 @@ ASVS is the mainstream yardstick for web application security: a numbered list o
 
 ## Evidence
 
-[#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) (the combined proposal); [Zetrach-Solution/power-grid-dt-history#1138](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1138) and [Zetrach-Solution/power-grid-dt-history#1140](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1140) (the access log and the caller in it); `PGDT_state/platform/security_roles_proposal_2026-11-06.md`; OWASP ASVS 5.0.0 (owasp.org; its release and 17-chapter structure were read on 2026-11-06 in the proposal's section 2).
+[#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) (the combined proposal); [Zetrach-Solution/power-grid-dt-history#1138](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1138) and [Zetrach-Solution/power-grid-dt-history#1140](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1140) (the access log and the caller in it); `PGDT_state/platform/security_roles_proposal_2026-11-06.md`; OWASP ASVS 5.0.0 (owasp.org; its release and 17-chapter structure were read on 2026-11-06 in the proposal's section 2).

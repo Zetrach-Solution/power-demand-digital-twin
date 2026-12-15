@@ -1232,8 +1232,8 @@ names:
        note: "the freshness check, the seal and the retention denials accept both prefixes for the whole retention horizon, strictly before stage 3 renames the database"}
     - {name: "lab_database (a folder under the Windows backup root)", kind: folder, target: "pgdt_db (same root)", stage: 3, note: "the retention denials list the new folder in stage 2"}
     - {name: 'C:\srv\lab_database', kind: folder, target: retire, stage: 3, decide: "project lead, with the tools stack and the Windows account"}
-    - {name: power-grid-dt, kind: repository, target: power-grid-digital-twin, stage: 3, ratchet: false,
-       note: "the private product repository until the cut-over to one root commit (the project lead's rulings of 2026-12-03): the new repository Zetrach-Solution/power-grid-digital-twin takes main's tree as its root, and the old one is renamed power-grid-dt-history and archived (unchanged, below); governance/as_app.py names the new one, and the history before the root stays in the archive"}
+    - {name: power-grid-dt, kind: repository, target: power-demand-digital-twin, stage: 3, ratchet: false,
+       note: "the private product repository until the cut-over to one root commit (the project lead's rulings of 2026-12-03): the new repository Zetrach-Solution/power-demand-digital-twin takes main's tree as its root, and the old one is renamed power-grid-dt-history and archived (unchanged, below); governance/as_app.py names the new one, and the history before the root stays in the archive"}
     - {name: "the Workspace lab_database repository (local, no remote)", kind: repository, target: open, stage: 2,
        decide: "project lead: a pgdt-db-stack folder, or the jobs checkout; the compose file of this repository is the source of truth"}
     - {name: db/init/06_tables_lab_data.sql, kind: file, target: "follows the schema", stage: 3, note: "init runs only on an empty volume"}

@@ -1,7 +1,7 @@
 # Dependency review on every pull request.
 #
 # The decision: on 2026-12-09 the project lead decided that the supply-chain checks run on GitHub-native products instead of homegrown
-# ones, recorded on issue #701 (https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/701#issuecomment-7546647670); the
+# ones, recorded on issue #701 (https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/701#issuecomment-7546647670); the
 # approval of the pull request that makes this change is the project lead's too. The evidence it rests on: the repository is public, and on
 # 2026-12-09 GitHub's API reported visibility=public, secret_scanning=enabled and secret_scanning_push_protection=enabled for it, so
 # dependency review is available to it and secret scanning with push protection is on.

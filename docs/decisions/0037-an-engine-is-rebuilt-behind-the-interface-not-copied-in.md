@@ -21,7 +21,7 @@ The audit behind decision 0034 found the current engine wired into the pipeline 
 
 ## Decision
 
-1. **The seam comes first.** The engine interface and registry ([#235](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/235)) and C17's entry set derived from the registry land before any code of the new method merges. The champion reads ([#236](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/236)) and the web emitter ([#239](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/239)) land before its output reaches a shared table. This is decision 0034's order; this record makes it the gate for the new method rather than a queue position.
+1. **The seam comes first.** The engine interface and registry ([#235](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/235)) and C17's entry set derived from the registry land before any code of the new method merges. The champion reads ([#236](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/236)) and the web emitter ([#239](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/239)) land before its output reaches a shared table. This is decision 0034's order; this record makes it the gate for the new method rather than a queue position.
 2. **The method is rebuilt, not copied.** The source session's code is a reference specification, not a contribution.
    - The method is written again as a package under `dt/engine/`, behind the interface: `fit` is its calibration inside TEPCO, and `predict` is its national allocation for a year.
    - The package is named for the method, never for a version (decision 0026). The name enters `docs/GLOSSARY.md` before it enters code.
@@ -34,7 +34,7 @@ The audit behind decision 0034 found the current engine wired into the pipeline 
    - Tests run under pytest, with at least 80% line coverage of the package measured by pytest-cov.
    - It is type-checked once the platform adds a type checker to `requirements_lock.txt`; the tool is chosen in that pull request.
    - No absolute path, no workspace outside this repository, and no constant typed in from a commit message or a chat.
-   - Every fit logs its run id, configuration, input checksums and metrics to the tracking server ([#249](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/249)).
+   - Every fit logs its run id, configuration, input checksums and metrics to the tracking server ([#249](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/249)).
 5. **Its class is declared and checked.** The intake pull request declares the engine class (decision 0036). C17 runs over it through the registry, and C17's self-test covers the new package's registry entry: removing the entry from the reachable set must fail the check. If any path reaches a measured flow or an examiner statistic outside the calibration area, the engine is class S, and it waits for the hold-out contract (decision 0036, point 5). As class R it is bound by `docs/REJECTED.md`: a component recorded there as failed enters only with the new evidence that file asks for.
 6. **It enters as a challenger.**
    - The Validator scores it against estimate-0.6.5 on the same evaluation set and with the same metric. The claim names the baseline tag and the denominator (decision 0026).
@@ -50,8 +50,8 @@ This is a reference implementation ported behind a stable interface and checked 
 
 ## Consequences
 
-- Platform's [#235](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/235) moves ahead of the publication-database work that is not yet open. Branches start now. Pull requests follow the fill chain already in the gate, because the seam's merge and its engine-equivalence run need the database.
-- [#237](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/237) (moving the shared helpers out of v6_5) needs the estimation seat's consent. Restarting the seat also settles [#196](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/196), the formatting of the estimation-owned files.
+- Platform's [#235](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/235) moves ahead of the publication-database work that is not yet open. Branches start now. Pull requests follow the fill chain already in the gate, because the seam's merge and its engine-equivalence run need the database.
+- [#237](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/237) (moving the shared helpers out of v6_5) needs the estimation seat's consent. Restarting the seat also settles [#196](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/196), the formatting of the estimation-owned files.
 - The source session's handover is a short list: outputs, input checksums, run configuration, the selection statement (point 3), and a written description of the method. Nothing else is needed from it.
 - The method's own record, which names it and states what it changes against estimate-0.6.5, is the estimation scientist's, as decision 0017 requires of every new method.
 - Ruled out: copying the source code into `dt/`; naming the package or a table for a version; merging the method before the seam; any of the method's output in a shared table before the champion reads land.
@@ -59,5 +59,5 @@ This is a reference implementation ported behind a stable interface and checked 
 ## Evidence
 
 - Decision 0034, and `PGDT_state/lead/roadmap_realignment_audit_2026-10-22.md` (the wiring found by the audit).
-- Issue [#249](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/249) (the target architecture), [#235](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/235) to [#239](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/239) (the seam), [#196](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/196) (the vacant estimation seat).
+- Issue [#249](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/249) (the target architecture), [#235](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/235) to [#239](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/239) (the seam), [#196](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/196) (the vacant estimation seat).
 - Decision 0036 (engine classes and the hold-out).

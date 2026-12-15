@@ -63,7 +63,7 @@ checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the c
             that venv. A failed smoke import puts the previous commit back. The moves are recorded in $PGDT_STATE_DIR/operator/ops_checkout.jsonl,
             beside the jobs checkout's record and in its form, so `--back` and `--show` read one checkout's moves only.
             `--target clone --role user|svc|prd` moves ~/pgdt/repo of an ESI account (Linux only; refused on Windows) to a release tag. `--to`
-            refuses, before it changes anything, an origin that is not GitHub's Zetrach-Solution/power-grid-digital-twin (HTTPS or SSH), a name
+            refuses, before it changes anything, an origin that is not GitHub's Zetrach-Solution/power-demand-digital-twin (HTTPS or SSH), a name
             that is not a conf/deploy/promote.py TAG, a tag the clone does not know or whose commit is not on origin/main, and a clone with any
             change or untracked file. Then `git checkout --detach <tag>`, orchestration/wsl/install_linux_env.sh --env, the private data root
             from the private store (data_manifest.py --restore-private: a missing or unequal file fails the move, before Flyway), and an import

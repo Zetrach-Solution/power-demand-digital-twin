@@ -99,5 +99,5 @@ It also found deferrals whose reasons have lapsed.
 - The platform engineer files and builds the seam: engine interface, registry entry,
   champion reads, helper move, and the literal-run-id contract.
 - `docs/PRODUCTIONIZATION_PLAN.md` follows this record and 0033 in its English rewrite
-  (issue [#234](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/234)).
+  (issue [#234](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/234)).
 - The team state's queue is renormalised to the lanes and the 0033 workstreams.

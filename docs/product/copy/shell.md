@@ -273,7 +273,7 @@ JA UI copy:
 
 ## grid-0.5.1: one line each at 1024 px, in English
 
-Product manager, 2026-10-21 ([#211](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/211), option A). With the map's top at 360 px or less as the target, two English rows
+Product manager, 2026-10-21 ([#211](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/211), option A). With the map's top at 360 px or less as the target, two English rows
 wrapped to two lines at 1024 x 768 where the Japanese fits on one: the headline here and the estimated-service-area
 note in `hourly-lead-view.md`. Both are shortened in place. Each was tried in the served page at 1024 px and fits on
 one line. The headline keeps the coverage, the year, that these are estimates, and the pointer to the validation

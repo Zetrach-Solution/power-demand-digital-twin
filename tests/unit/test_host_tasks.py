@@ -1321,7 +1321,7 @@ def test_a_missing_ops_checkout_a_plain_folder_another_repository_and_no_jobs_ve
     plain.mkdir(parents=True)
     (plain / "x").write_text("x\n", encoding="utf-8")
     refused("not a checkout of its own", clone=plain)
-    _g(ops["clone"], "remote", "set-url", "origin", "https://github.com/Zetrach-Solution/power-grid-digital-twin.git")
+    _g(ops["clone"], "remote", "set-url", "origin", "https://github.com/Zetrach-Solution/power-demand-digital-twin.git")
     refused("not a clone of pgdt-ops")
     _g(ops["clone"], "remote", "set-url", "origin", "https://github.com/Zhihua-Zhong/pgdt-ops.git")   # the account the repository left
     refused("its origin is not github.com/Zetrach-Solution/pgdt-ops")
@@ -1433,12 +1433,12 @@ def test_the_clone_accepts_githubs_repository_by_https_or_ssh(clone, url):
     assert entry["to"] == clone["c1"] and entry["tag"] == "data-platform-0.1.0" and _head(clone["path"]) == clone["c1"]
 
 
-@pytest.mark.parametrize("url", ["/srv/clones/power-grid-digital-twin", "https://github.com/someone-else/power-grid-digital-twin.git",
+@pytest.mark.parametrize("url", ["/srv/clones/power-demand-digital-twin", "https://github.com/someone-else/power-demand-digital-twin.git",
                                  f"https://github.com/Zetrach-Solution/pgdt-ops.git", f"https://example.test/github.com/{ht.CLONE_ORIGIN_NAME}.git",
                                  f"git@github.com:{ht.CLONE_ORIGIN_NAME}-fork.git"])
 def test_an_origin_that_is_not_githubs_repository_is_refused_with_the_command_that_fixes_it(clone, url):
     _g(clone["path"], "remote", "set-url", "origin", url)
-    with pytest.raises(ht.Refused, match=r"remote set-url origin git@github\.com:Zetrach-Solution/power-grid-digital-twin\.git"):
+    with pytest.raises(ht.Refused, match=r"remote set-url origin git@github\.com:Zetrach-Solution/power-demand-digital-twin\.git"):
         _move(clone, "data-platform-0.1.0")
     assert _head(clone["path"]) == clone["c2"] and not clone["record"].exists()
 
@@ -1612,7 +1612,7 @@ PROMOTE_ON_MAIN = {"GITHUB_REPOSITORY": ht.CLONE_ORIGIN_NAME, "GITHUB_EVENT_NAME
     ({"GITHUB_EVENT_NAME": "workflow_run"}, None),
     ({"GITHUB_EVENT_NAME": "pull_request"}, "the event is 'pull_request'"),
     ({"GITHUB_EVENT_NAME": "push"}, "the event"),
-    ({"GITHUB_REPOSITORY": "someone/power-grid-digital-twin"}, "the repository"),
+    ({"GITHUB_REPOSITORY": "someone/power-demand-digital-twin"}, "the repository"),
     ({"GITHUB_REF": "refs/heads/feature"}, "the ref"),
     ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/gates.yml@refs/heads/main"}, "the workflow"),
     ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/promote.yml@refs/heads/feature"}, "the workflow"),

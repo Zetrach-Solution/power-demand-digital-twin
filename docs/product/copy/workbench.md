@@ -32,7 +32,7 @@ ships; the workbench uses the module rows below. The opening-finding rows and th
   substations (glossary row in [Zetrach-Solution/power-grid-dt-history#787](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/787)), because per substation those hours include the negative-demand defect. For a
   substation outside the counted set the analysis refuses and says why (Validator, 2026-10-22).
 - The orientation strip's `{date}` values are the sources' checked and built dates, from the build, one pair per source group.
-- **Navigation by task** ([#281](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/281) point 5, `docs/design/spec-navigation-by-task.md`). The rail has five entries: Overview,
+- **Navigation by task** ([#281](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/281) point 5, `docs/design/spec-navigation-by-task.md`). The rail has five entries: Overview,
   Headroom map, Net-flow analysis, Data and Documentation, each a glossary term. An entry is drawn only when its page has
   content. The tabs reuse rows that already have a home: Data's register tab is `Shell, navigation, register`, and
   Documentation's About tab is `Shell, navigation, about` (`shell.md`). The accuracy panel by area is Monitoring's
@@ -40,8 +40,8 @@ ships; the workbench uses the module rows below. The opening-finding rows and th
   once that is published, and the glossary keeps the two apart. "Documentation, validation pending" is shown only after a
   redirect from the old validation route: it says that the full account is not published yet and points to the
   Validation tab, so it is true beside that tab (Validator, 2026-11-10), and it makes no claim about what is checked. Documentation's tabs are, in this order, About, Method and Sources and terms, and `/docs` opens on About
-  (Designer, [#306](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/306), 2026-11-11). Data's tabs are Register and Download.
-- **The Overview runs from overview to functions to disclosure** (the project lead's feedback of 2026-11-11, [#306](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/306);
+  (Designer, [#306](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/306), 2026-11-11). Data's tabs are Register and Download.
+- **The Overview runs from overview to functions to disclosure** (the project lead's feedback of 2026-11-11, [#306](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/306);
   [Zetrach-Solution/power-grid-dt-history#799](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/799) item 19). Under the function cards there are two groups of links, each a chip that opens the tab that holds it.
   No chip is drawn for a tab without content. The groups reuse rows that already have a home, so a page and the link to
   it never read differently:
@@ -311,7 +311,7 @@ The row names say "covers" for what the Validator calls the basis, because "basi
   drawn where `validation_panel.calibration_area.<AREA>` is true, and that area's figures are never set beside another area's as
   like with like.
 - **The panel is on Monitoring's Validation tab** (`docs/design/spec-accuracy-panel.md`, [Zetrach-Solution/power-grid-dt-history#1250](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1250);
-  `docs/design/spec-monitoring.md`, [#318](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/318)), labelled "Monitoring, tab, validation". Each block has its own covers row, the area total's included.
+  `docs/design/spec-monitoring.md`, [#318](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/318)), labelled "Monitoring, tab, validation". Each block has its own covers row, the area total's included.
 - **Partial figures have their own block,** heading and basis. They are never on the same axis, table or colour scale as the
   whole-station ones.
 - **No verdict word** (accurate, precise, reliable, good, poor, validated for a number of substations, verified, passes), no
@@ -643,7 +643,7 @@ JA UI copy:
 ## Datasets
 
 The Data page v3 lists the published datasets, one row each (`PGDT_state/design/data_platform_v3_2026-11-24/proposal.md`,
-[#351](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/351)). A dataset's definition is its dbt source entry in `dbt/models/published/`; its `meta.dataset.copy` names the two rows
+[#351](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/351)). A dataset's definition is its dbt source entry in `dbt/models/published/`; its `meta.dataset.copy` names the two rows
 below, `<copy>, title` and `<copy>, summary`, so the Japanese title stays in this file (the language rule). The words are the
 approved mock's, for the product manager to confirm.
 
@@ -760,7 +760,7 @@ JA UI copy:
 
 ## Monitoring
 
-The Monitoring entry and its four views (`docs/design/spec-monitoring.md`, [#318](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/318)), keyed to the spec's slots. The
+The Monitoring entry and its four views (`docs/design/spec-monitoring.md`, [#318](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/318)), keyed to the spec's slots. The
 names and what a member sees are the PM's ruling of 2026-11-17; the accuracy rows (the grid's columns and states,
 the band words) are the Validator's to rule.
 
@@ -911,7 +911,7 @@ JA UI copy:
 ## Monitoring, check-result text
 
 The words a producer writes into a check-result row (`measured` and `detail` of `metadata.check_result`, served by
-`GET /v1/checks`), in the page's language ([#352](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/352), proposal section 6, item 3). A producer writes its text in English
+`GET /v1/checks`), in the page's language ([#352](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/352), proposal section 6, item 3). A producer writes its text in English
 and in one place: `dt/publish/check_result.py` for the freshness rows, `db/pub/restore_check.py` for the restore steps.
 The page shows that text through these rows, so a Japanese page never shows a producer's English sentence where a row
 gives its words.
@@ -979,7 +979,7 @@ JA UI copy:
 
 ## Inspector frame
 
-The rows of the inspector's one frame (`docs/design/spec-inspector-structure.md`, [#319](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/319), the Designer's Draft
+The rows of the inspector's one frame (`docs/design/spec-inspector-structure.md`, [#319](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/319), the Designer's Draft
 [Zetrach-Solution/power-grid-dt-history#1515](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1515)), keyed to its slots. The frame reuses every row that already says the same thing, so only the new ones are
 below.
 
@@ -1012,7 +1012,7 @@ below.
   The substation rows are station scope only. For an area, a municipality or Japan the tab shows "Inspector,
   method, sums" and "Inspector, method, headroom, sums" in their place, because there each figure is a sum and a
   basis sentence about one substation would not describe it (the Validator, 2026-11-17). The net-flow page has no
-  Method tab ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349), slice 3): its series rows are behind the time dock's info button, beside the variable the dock
+  Method tab ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 3): its series rows are behind the time dock's info button, beside the variable the dock
   draws, and the net flow row points to the basis in the panel's properties.
 - **The caveat line under the key figures** reuses "Headroom, caveat, member, lead" and its link "Claim reference"
   (`headroom.md`), with no new row. It wraps to two lines and is never truncated.
@@ -1020,7 +1020,7 @@ below.
   the words of the existing caveat.
 - **The tab labels** are short nouns. In JA the Headroom tab drops the glossary's "indicative" word, which the
   cell's own label keeps. Only the headroom page has tabs: the net-flow page's panel holds the selection only, with
-  no tab row ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349), slice 3), so the Profile tab's row is gone.
+  no tab row ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 3), so the Profile tab's row is gone.
 
 | Key | EN |
 |---|---|
@@ -1080,7 +1080,7 @@ JA UI copy:
 
 ## Screening
 
-The rows of the screen control (`docs/design/spec-screening.md`, [#317](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/317), the Designer's [Zetrach-Solution/power-grid-dt-history#1516](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1516)), keyed to its slots.
+The rows of the screen control (`docs/design/spec-screening.md`, [#317](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/317), the Designer's [Zetrach-Solution/power-grid-dt-history#1516](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1516)), keyed to its slots.
 The Validator rules the rows that carry a claim.
 
 - **A screen is a line the member draws.** No row names a share of capacity, and none uses the words the spec
@@ -1456,7 +1456,7 @@ JA UI copy:
 
 ## The laptop frame
 
-The rows the laptop frame adds (`docs/design/spec-one-fact-one-place.md`, [#328](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/328) and [Zetrach-Solution/power-grid-dt-history#1589](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1589)), as the project lead ruled
+The rows the laptop frame adds (`docs/design/spec-one-fact-one-place.md`, [#328](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/328) and [Zetrach-Solution/power-grid-dt-history#1589](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1589)), as the project lead ruled
 on 2026-11-19. The spec gives each fact one home on the page; these rows are the short marks that stay on the page,
 the names of the info buttons that open the full sentences, and the labels that give a bar its base. Each full
 sentence is an approved row already, moved, not rewritten.
@@ -1513,7 +1513,7 @@ sentence is an approved row already, moved, not rewritten.
   laptop frame's one home); the year is not typed either, since the time card's date carries it. The operating
   capacity beside it keeps "Card label, capacity" (`headroom.md`).
 - **The tab labels are the existing rows**: "Inspector, tab, headroom", "Inspector, tab, data" and "Inspector, tab,
-  method" on the headroom page. The net-flow page has no tabs ([#349](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/349), slice 3).
+  method" on the headroom page. The net-flow page has no tabs ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 3).
 
 | Key | EN |
 |---|---|

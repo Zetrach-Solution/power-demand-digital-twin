@@ -2,7 +2,7 @@
 # The job-started hook of an ESI account's deploy runner (decision 0073; RUNBOOK, "Deploying to an ESI account"): any exit but 0 fails the job before a step runs.
 # An accepted job's checkouts, its workspace and this clone (its working directory), lose a .git/config.lock or .git/index.lock that a cancelled job left
 # (#355; actions/checkout has no option for it): one older than 10 minutes that no git process (pgrep) names is moved to .git/archive/, never deleted.
-REPOSITORY=Zetrach-Solution/power-grid-digital-twin
+REPOSITORY=Zetrach-Solution/power-demand-digital-twin
 refuse() { echo "deploy_runner_hook: refused: $1; this runner takes promote.yml on main of $REPOSITORY only (decision 0073)" >&2; exit 1; }
 [ "${GITHUB_REPOSITORY:-}" = "$REPOSITORY" ] || refuse "the repository is '${GITHUB_REPOSITORY:-}'"
 [[ "${GITHUB_EVENT_NAME:-}" =~ ^(workflow_dispatch|workflow_run)$ ]] || refuse "the event is '${GITHUB_EVENT_NAME:-}'"

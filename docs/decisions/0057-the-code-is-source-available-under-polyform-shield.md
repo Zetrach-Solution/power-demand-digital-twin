@@ -57,5 +57,5 @@ ten-year promise covers the case of an abandoned project. Selling other terms be
 - The licence protects the code, not the method: the method is published in papers, and a reimplementation from them is not bound by
   it. What stays scarce is the data, the calibration and the operation.
 - Dependencies must still be compatible. The dependency licence check (C45) keeps copyleft and unknown licences as reviewed exceptions.
-  The AGPL-3.0 exception (`pymupdf`) must go before publication (issue [#389](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/389)), because AGPL's terms cannot be combined with Shield's
+  The AGPL-3.0 exception (`pymupdf`) must go before publication (issue [#389](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/389)), because AGPL's terms cannot be combined with Shield's
   non-compete clause in a distributed work.

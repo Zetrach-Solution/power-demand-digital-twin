@@ -108,7 +108,7 @@ estimate.
 ## 5. Queue
 
 Tickets labelled `role` › `data`. Most arrive as source dossiers from the data scout, or
-from the forecasting plan ([Zetrach-Solution/power-grid-dt-history#860](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/860), [#249](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/249)).
+from the forecasting plan ([Zetrach-Solution/power-grid-dt-history#860](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/860), [#249](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/249)).
 
 The first items, in order (lead assistant, 2026-10-24):
 1. Distribution flows for further fiscal years, by area. The data-currency check of

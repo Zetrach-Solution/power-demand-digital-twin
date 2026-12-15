@@ -35,4 +35,4 @@ Required status checks plus GitHub's code-owner review on a short list of author
 - A change to any file of the list waits for the project lead's code-owner review (or their bypass): `roles.yaml` is not on it, `policy.py`, the setup action and its script, the guard's workflow files and the engine registration are.
 - One advisory check less on every pull request (64 % red noise, two jobs, a `pull_request_target` workflow that read the head as data).
 - A change to a path another role owns is no longer visibly flagged by a check; the route in the Reviewer's verdict says it, and the role's practice is its own READY or comment.
-- The measurement is in issue [#344](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/344).
+- The measurement is in issue [#344](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/344).

@@ -55,7 +55,7 @@ follows:
   names that action. These three rows are the only opening rows the time card reads. The name says which hour the
   button is about, not what a press does, because at the opening hour a press does nothing.
 - **Two map notes, kept apart** (Lead, 2026-10-22). "Map note, no service area" is for substations with recorded
-  coordinates but no estimated service area. The map does not draw them (Product Designer, [#305](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/305): the hollow circles
+  coordinates but no estimated service area. The map does not draw them (Product Designer, [#305](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/305): the hollow circles
   are gone from both maps), and search finds them. "Map note, not drawn" is for those with neither a service area
   nor coordinates. `{n_points}` and `{n_unplaced}` are build values, from the build definitions `service_area_points`
   and `service_area_unplaced`, never typed. The notes do not say "in the

@@ -37,5 +37,5 @@ re-checks what the platform enforces.
 ## Evidence
 
 The project lead's approval of pull request #700 (2026-12-09T09:30:36Z) and their decisions recorded on
-[issue #701](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/701#issuecomment-7546647670); issues #578 and #678;
+[issue #701](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/701#issuecomment-7546647670); issues #578 and #678;
 `infra/terraform/github/main.tf`.

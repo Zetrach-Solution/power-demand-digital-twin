@@ -31,8 +31,8 @@ _SPEC.loader.exec_module(sc)
 
 BASH = usable_bash()
 ORG = "Zetrach-Solution"
-REPO = f"{ORG}/power-grid-digital-twin"
-FORK = "someone/power-grid-digital-twin"
+REPO = f"{ORG}/power-demand-digital-twin"
+FORK = "someone/power-demand-digital-twin"
 TOKEN = "fake-installation-token-for-tests"   # not shaped like a real token, so the secret scan stays quiet
 JIT = "eyJKSVRjb25maWciOiJzZWNyZXQifQ_SECRET_JIT_VALUE"
 NOW = 1_800_000_000
@@ -196,7 +196,7 @@ def scale(gh, docker, key, *extra, clock=lambda: NOW, creds=None):
 
 def api(gh, key):
     """The scaler's GitHub over the stand-in, for a direct call of poll or queued_jobs."""
-    return sc.GitHub(sc.InstallationToken(1, 2, key, ["power-grid-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW), gh)
+    return sc.GitHub(sc.InstallationToken(1, 2, key, ["power-demand-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW), gh)
 
 
 # ---- the App's JWT and the installation token
@@ -205,7 +205,7 @@ def api(gh, key):
 def test_the_jwt_is_rs256_for_the_runner_app_and_lives_under_ten_minutes(key):
     fake_sign.inputs.clear()
     gh = FakeGitHub()
-    tok = sc.InstallationToken(sc.APP_ID, sc.INSTALLATION, key, ["power-grid-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW)
+    tok = sc.InstallationToken(sc.APP_ID, sc.INSTALLATION, key, ["power-demand-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW)
     assert tok.value() == f"{TOKEN}1"
     head, payload = (_b64json(p) for p in fake_sign.inputs[0].split("."))
     assert head == {"alg": "RS256", "typ": "JWT"}
@@ -215,14 +215,14 @@ def test_the_jwt_is_rs256_for_the_runner_app_and_lives_under_ten_minutes(key):
     assert (method, path) == ("POST", "/app/installations/188247194/access_tokens")
     jwt = auth.split(" ", 1)[1]
     assert jwt.count(".") == 2 and jwt.rsplit(".", 1)[1] == sc.as_app.b64url(SIG)                       # header.payload.signature
-    assert body == {"repositories": ["power-grid-digital-twin"], "permissions": {"organization_self_hosted_runners": "write", "actions": "read"}}
+    assert body == {"repositories": ["power-demand-digital-twin"], "permissions": {"organization_self_hosted_runners": "write", "actions": "read"}}
     assert "not shown" in repr(tok) and TOKEN not in repr(tok)
 
 
 def test_the_token_is_minted_once_and_again_five_minutes_before_it_expires(key):
     now = [NOW]
     gh = FakeGitHub(clock=lambda: now[0])
-    tok = sc.InstallationToken(sc.APP_ID, sc.INSTALLATION, key, ["power-grid-digital-twin"], sign=fake_sign, call=gh, clock=lambda: now[0])
+    tok = sc.InstallationToken(sc.APP_ID, sc.INSTALLATION, key, ["power-demand-digital-twin"], sign=fake_sign, call=gh, clock=lambda: now[0])
     assert tok.value() == f"{TOKEN}1" and tok.value() == f"{TOKEN}1" and gh.minted == 1
     now[0] = NOW + 3600 - 301                                                                          # still more than the margin left
     assert tok.value() == f"{TOKEN}1" and gh.minted == 1
@@ -890,7 +890,7 @@ def meta_reads(gh):
 def fresh_gh():
     """A FakeGitHub whose token is already minted, for GitHubMeta alone."""
     gh = FakeGitHub()
-    return gh, sc.GitHub(sc.InstallationToken("1", "2", "k", ["power-grid-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW), gh)
+    return gh, sc.GitHub(sc.InstallationToken("1", "2", "k", ["power-demand-digital-twin"], sign=fake_sign, call=gh, clock=lambda: NOW), gh)
 
 
 def test_every_runner_mounts_one_copy_read_with_the_installation_token_once_a_round(key):
