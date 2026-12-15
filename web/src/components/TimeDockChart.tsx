@@ -117,7 +117,7 @@ export function TimeDockChart({ height = 150 }: { height?: number }) {
         {/* The plot's own box, over the chart: it takes the pointer, and the cursor and the brush are drawn in it from the same hours as the axis. */}
         <div
           ref={plot}
-          className="absolute cursor-crosshair touch-none select-none outline-none"
+          className="absolute cursor-crosshair touch-none select-none outline-hidden"
           // Focused by a press, so that Escape reaches it; a pointer's focus draws no ring (the brush and the cursor show where it is).
           style={{ left: PLOT.left, right: PLOT.right, top: PLOT.top, bottom: PLOT.bottom, outline: "none" }}
           tabIndex={-1}

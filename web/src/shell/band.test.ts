@@ -20,9 +20,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the frame's bands", () => {
   it("the Tailwind screens are the band's edges: `sm` the tablet's, `desk` the desktop's", () => {
-    const config = readFileSync(join(__dirname, "../../tailwind.config.ts"), "utf8");
-    expect(config).toContain(`sm: "${TABLET_FROM}px"`);
-    expect(config).toContain(`desk: "${DESKTOP_FROM}px"`);
+    const theme = readFileSync(join(__dirname, "../styles/index.css"), "utf8");
+    expect(theme).toContain(`--breakpoint-sm: ${TABLET_FROM}px;`);
+    expect(theme).toContain(`--breakpoint-desk: ${DESKTOP_FROM}px;`);
     expect(TABLET_QUERY).toBe(`(min-width: ${TABLET_FROM}px)`);
     expect(DESKTOP_QUERY).toBe(`(min-width: ${DESKTOP_FROM}px)`);
   });

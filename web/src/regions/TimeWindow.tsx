@@ -134,7 +134,7 @@ export function WindowTrack({
         aria-valuemax={HOURS - 1}
         aria-valuenow={at}
         aria-valuetext={`${date} ${hh}:00`}
-        className="absolute top-1/2 flex h-6 w-3 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent max-desk:h-11 max-desk:w-11"
+        className="absolute top-1/2 flex h-6 w-3 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center outline-hidden focus-visible:ring-2 focus-visible:ring-accent max-desk:h-11 max-desk:w-11"
         style={{ left: `${pct(at)}%` }}
         onPointerDown={(e: PointerEvent<HTMLSpanElement>) => {
           e.stopPropagation();
@@ -267,7 +267,7 @@ export function MonthBar({
   const pct = (h: number) => (h / (HOURS - 1)) * 100;
   return (
     <div
-      className="min-w-0 outline-none"
+      className="min-w-0 outline-hidden"
       tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || isWholeYear(timeWindow)) return;

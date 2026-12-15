@@ -121,7 +121,7 @@ export function DisplayControl() {
           aria-label={name}
           tabIndex={-1}
           className={cn(
-            "z-30 overflow-y-auto border border-line bg-surface text-sm shadow-float outline-none",
+            "z-30 overflow-y-auto border border-line bg-surface text-sm shadow-float outline-hidden",
             phone
               ? "fixed inset-x-0 bottom-0 max-h-[70vh] rounded-t-ctl"
               : "absolute left-0 top-full mt-1 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-ctl",

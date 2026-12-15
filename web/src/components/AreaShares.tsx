@@ -52,13 +52,13 @@ export function AreaShares() {
               ) : (
                 <>
                   <span
-                    className="h-2 flex-1 rounded-sm bg-line"
+                    className="h-2 flex-1 rounded-xs bg-line"
                     role="img"
                     aria-label={base}
                     title={base}
                     data-testid="ranking-bar"
                   >
-                    <span className="block h-full rounded-sm bg-ink" style={{ width: `${share * 100}%` }} />
+                    <span className="block h-full rounded-xs bg-ink" style={{ width: `${share * 100}%` }} />
                   </span>
                   <span className="w-10 shrink-0 text-right tabular-nums">{Math.round(share * 100)}%</span>
                 </>

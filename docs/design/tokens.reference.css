@@ -1,5 +1,5 @@
 /* VALUES for the look chosen by the project lead on 2026-11-13: Control, light and dark (spec-shell-control.md). Dark is the showpiece and the demo default.
-   This file becomes web/src/styles/tokens.css. Format matches web/tailwind.config.ts: hsl(var(--name) / <alpha-value>), so each value is 'H S% L%'.
+   This file becomes web/src/styles/tokens.css. Format matches the @theme of web/src/styles/index.css: hsl(var(--name)), so each value is 'H S% L%'.
    Each comment carries the exact hex and the OKLCH source; contrast ratios in design-system.md section 3 are computed from the hex values.
    Names follow the Product Engineer's placeholders; the additions are marked in spec-shell-control.md section 9. */
 

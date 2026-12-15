@@ -365,7 +365,7 @@ export function InspectorDock({
             aria-valuemax={maxWidth(available)}
             aria-valuenow={width}
             tabIndex={0}
-            className="group relative w-[7px] shrink-0 cursor-col-resize focus-visible:outline-none"
+            className="group relative w-[7px] shrink-0 cursor-col-resize focus-visible:outline-hidden"
             style={{ touchAction: "none" }}
             onKeyDown={onSplitterKey}
             onDoubleClick={() => change({ ...state, width: null })}

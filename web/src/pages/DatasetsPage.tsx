@@ -32,7 +32,7 @@ function Marked({ text, words }: { text: string; words: string }): ReactNode {
     while (j < text.length && hit[j] === hit[i]) j++;
     parts.push(
       hit[i] ? (
-        <mark key={i} className="rounded-sm bg-accent/35 text-ink">
+        <mark key={i} className="rounded-xs bg-accent/35 text-ink">
           {text.slice(i, j)}
         </mark>
       ) : (

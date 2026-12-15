@@ -185,7 +185,7 @@ export function HeadroomMapRegion() {
           {t("Legend mark, from the list, short", { ns: "workbench-controls" })}
         </span>
       ) : undefined,
-      sample: <span className="inline-block h-3 w-5 rounded-sm border-2 border-ink" />,
+      sample: <span className="inline-block h-3 w-5 rounded-xs border-2 border-ink" />,
       text: wc("Legend mark, from the list") ? (
         <span data-testid="legend-from-list">{t("Legend mark, from the list", { ns: "workbench-controls" })}</span>
       ) : null,
@@ -196,7 +196,7 @@ export function HeadroomMapRegion() {
       short: <span data-testid="legend-no-value-short">{t("Legend, no value", { ns: "workbench-controls" })}</span>,
       sample: (
         <span
-          className="inline-block h-3 w-5 rounded-sm border border-line"
+          className="inline-block h-3 w-5 rounded-xs border border-line"
           style={{
             background:
               "repeating-linear-gradient(135deg, hsl(var(--mute)) 0 2px, hsl(var(--no-value, var(--surface-2))) 2px 5px)",

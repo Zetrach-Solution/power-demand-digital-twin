@@ -80,14 +80,14 @@ export function HeadroomNational() {
                   {names[a]?.[lang] ?? a}
                 </span>
                 <span
-                  className="h-2 flex-1 rounded-sm bg-line"
+                  className="h-2 flex-1 rounded-xs bg-line"
                   role="img"
                   aria-label={base}
                   title={base}
                   data-testid="headroom-bar"
                 >
                   <span
-                    className="block h-full rounded-sm bg-ink"
+                    className="block h-full rounded-xs bg-ink"
                     style={{ width: `${row.m === 0 ? 0 : (row.n / row.m) * 100}%` }}
                   />
                 </span>

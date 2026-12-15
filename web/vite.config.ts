@@ -1,6 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
@@ -96,7 +97,7 @@ const devProxy = (mode: string) => {
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), requireApiUrl(), servePmtiles(), thirdPartyNotices(), publishedCopy()],
+  plugins: [react(), tailwindcss(), requireApiUrl(), servePmtiles(), thirdPartyNotices(), publishedCopy()],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   // The chart library is imported only when a chart first shows, so the dev server would find it late and reload the page once; naming it here has it bundled at start.
   optimizeDeps: { include: ["echarts/core", "echarts/charts", "echarts/components", "echarts/renderers"] },
