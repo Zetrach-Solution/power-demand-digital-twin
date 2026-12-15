@@ -66,7 +66,7 @@ export function useHeadroomStatistic(): ReactNode | null {
   const { t, i18n } = useTranslation("headroom");
   const share = useReachedShare();
   const direction = useDirection();
-  const side = direction === "load" ? "Headroom, side, load" : "Headroom, side, reverse flow";
+  const side: string = direction === "load" ? "Headroom, side, load" : "Headroom, side, reverse flow";
   if (!i18n.exists(side, { ns: "headroom" }) || !i18n.exists("Legend, headroom statistic", { ns: "headroom" }))
     return null;
   // Each part is its own text, so that each stays one copy row on the page.
@@ -83,6 +83,6 @@ export function useHeadroomStatistic(): ReactNode | null {
 export function useHeadroomSide(): string | null {
   const { t, i18n } = useTranslation("headroom");
   const direction = useDirection();
-  const side = direction === "load" ? "Headroom, side, load" : "Headroom, side, reverse flow";
+  const side: string = direction === "load" ? "Headroom, side, load" : "Headroom, side, reverse flow";
   return i18n.exists(side, { ns: "headroom" }) ? t(side) : null;
 }

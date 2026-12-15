@@ -64,7 +64,7 @@ export function StationExport({
   const [format, setFormat] = useState<StationExportFormat>("csv");
   const [state, setState] = useState<State>({ phase: "idle" });
   const root = useRef<HTMLDivElement>(null);
-  const has = (k: string) => i18n.exists(k, { ns: NS });
+  const has = (k: string): boolean => i18n.exists(k, { ns: NS });
 
   // State that follows an input is adjusted while rendering, when that input changes (react.dev, "You Might Not Need an Effect").
   const [lastStation, setLastStation] = useState(station);
@@ -211,7 +211,7 @@ export function StationExport({
 
   if (!bundle || !has(label)) return null;
 
-  const word = (key: string, vars?: Record<string, unknown>) => (has(key) ? t(key, vars) : null);
+  const word = (key: string, vars: Record<string, unknown> = {}) => (has(key) ? t(key, vars) : null);
   const notAvailable =
     switchedOff ||
     countFailure?.kind === "not-available" ||
@@ -334,7 +334,7 @@ export function StationExport({
                     }}
                     data-testid={`${testid}-scope-${k.id}`}
                   />
-                  {t(k.key, k.vars)}
+                  {t(k.key, k.vars ?? {})}
                 </label>
               ) : null,
             )}

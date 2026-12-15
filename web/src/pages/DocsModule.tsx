@@ -153,7 +153,7 @@ function MethodPage({ sourcesTab }: { sourcesTab: boolean }) {
         <h3 className="text-base font-semibold">{t(heading)}</h3>
         {drawn.map((r) => (
           <p key={r.key} className="text-sm leading-relaxed" data-testid="method-row">
-            {t(r.key, r.vars)}
+            {t(r.key, r.vars ?? {})}
           </p>
         ))}
       </section>
