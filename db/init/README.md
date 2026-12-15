@@ -8,11 +8,15 @@ run **only when the data directory is empty** (an existing volume is not touched
 |---|---|
 | `01_extensions.sql` | extensions (PostGIS and others) |
 | `02_schemas.sql` | the schemas |
-| `03_roles.sql` | roles and privileges (41 statements); the starting point for least privilege in production |
+| `03_roles.sql` | roles and privileges; the starting point for least privilege in production |
 | `04_metadata_catalog.sql` | the table and column dictionary |
-| `05..08_tables_*.sql` | the tables of each tier (public_data / lab_data / proprietary / digital twin) |
+| `05`, `06`, `08_tables_*.sql` | the tables of each tier (public_data / lab_data / digital twin) |
 | `09_rls_policies.sql` | row-level access control |
 | `demo_data.sql` | a little seed data for a smoke test |
+
+**There is no proprietary tier**: PGDT's raw data is open data only (#728), so no file builds a `proprietary`
+schema, its tables or grants on it. The value `proprietary` stays among the sensitivity classes the dictionary
+accepts (`04_metadata_catalog.sql`, decision 0020): it is a label, not a schema.
 
 This is not the job of `db/migrate_*.sql`. **init builds the structure from nothing; a migration changes a structure that exists.**
 

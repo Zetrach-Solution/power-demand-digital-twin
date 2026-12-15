@@ -274,7 +274,7 @@ def test_pgdt_dbt_is_triggered_as_a_manual_run_and_waited_for(dag):
 
 def test_the_targets_are_pinned_and_only_the_estimate_is_given_the_write_opt_in(dag, monkeypatch):
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    monkeypatch.setenv("DT_DSN", "host=localhost port=55432")
+    monkeypatch.setenv("DT_DSN", "host=localhost port=15432")
     module, tasks = _load(monkeypatch)
     writes = {"estimate": 1}
     for t in tasks.values():
