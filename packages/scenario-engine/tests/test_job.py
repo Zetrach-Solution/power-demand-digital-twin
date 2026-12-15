@@ -19,12 +19,13 @@ pytest.importorskip("mlflow")
 
 import mlflow  # noqa: E402
 from mlflow import MlflowClient  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
 from pddt_scenarios import job, lake, tracking  # noqa: E402
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta  # noqa: E402
 from pddt_scenarios.engine import run  # noqa: E402
-from pddt_scenarios.spec import ScenarioSpec, canonical_json, spec_hash  # noqa: E402
+from pddt_scenarios.spec import SIZE_KW_MAX, ScenarioSpec, canonical_json, spec_hash  # noqa: E402
 from pddt_scenarios.tracking import ResolvedBaseCase  # noqa: E402
 
 
@@ -259,6 +260,32 @@ def test_a_plan_that_raises_after_the_claim_marks_the_run_failed(
     assert store.rows[run_id]["status"] == "failed" and store.rows[run_id]["error"].startswith(
         "plan: KeyError"
     )
+
+
+@pytest.mark.parametrize(
+    "modification, bound",
+    [
+        ({"type": "add_pv", "station_id": "kanto-1", "size_kw": 1e6}, str(SIZE_KW_MAX)),
+        (
+            {"type": "add_pv", "station_id": "kanto 1", "size_kw": 1.0},
+            "String should match pattern",
+        ),
+    ],
+)
+def test_a_stored_spec_over_a_bound_fails_at_plan_with_the_bound_in_the_row(
+    catalog: SqlCatalog, client: MlflowClient, modification: dict[str, Any], bound: str
+):
+    # A row stored before the bounds: its spec_json validated then, and the claim's own validation through ScenarioSpec refuses it now.
+    store = MemoryRuns()
+    run_id = store.add(_spec())
+    store.rows[run_id]["spec_json"]["modifications"] = [modification]
+    with pytest.raises(ValidationError):
+        job.plan(run_id, store=store, catalog=catalog, source=Synthetic(), client=client)
+    row = store.rows[run_id]
+    assert row["status"] == "failed"
+    assert row["error"].startswith("plan: ValidationError") and bound in row["error"]
+    with pytest.raises(LookupError):
+        tracking.find_run(run_id, client)
 
 
 def test_every_area_reads_the_version_plan_resolved_after_the_alias_moved(

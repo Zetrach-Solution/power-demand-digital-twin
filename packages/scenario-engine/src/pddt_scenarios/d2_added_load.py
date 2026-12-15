@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
 from pddt_scenarios.contract import ModificationType
+from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
 
 
 class AddLoad(BaseModel):
@@ -33,9 +34,15 @@ class AddLoad(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     type: Literal["add_load"] = "add_load"
-    station_id: str = Field(min_length=1, description="The station the load is added at.")
+    station_id: str = Field(
+        min_length=1,
+        max_length=STATION_ID_MAX,
+        pattern=STATION_ID_PATTERN,
+        description="The station the load is added at.",
+    )
     size_kw: float = Field(
         ge=0,
+        le=SIZE_KW_MAX,
         allow_inf_nan=False,
         description="The added load's highest hourly value in the year, in kW; 0 adds nothing.",
     )

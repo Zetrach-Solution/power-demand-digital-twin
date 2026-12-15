@@ -33,6 +33,19 @@ uv pip install -p .venv/bin/python -e packages/scenario-engine --no-deps
 
 The tests use synthetic series only.
 
+## Limits
+
+Decision 0081 point 6 bounds a member's input (OWASP API4, unrestricted resource consumption). `pddt_scenarios.limits` declares every
+limit once, each with its reason in its docstring, and `pddt_scenarios.spec` re-exports them. The pydantic models apply them: the length of
+`modifications`, the count, names and string values of `parameters`, the model name and alias, each modification's `station_id` (the
+register's identifier set) and each size in kW (finite, and at most `SIZE_KW_MAX`). The bounds are in `spec_json_schema()` as `maxItems`,
+`maxProperties`, `propertyNames`, `maxLength`, `pattern` and `maximum`, so a client validating against the schema agrees with the server.
+
+`run_cost(spec)` is the run cost: the spec's distinct stations times its modifications. `ScenarioSpec` refuses a spec over `RUN_COST_MAX`,
+the one bound a JSON Schema cannot state. The largest valid spec's canonical JSON stays under `SPEC_JSON_BYTES_MAX`, which a test checks.
+Validating through `ScenarioSpec` is the only check: the API calls it on a submitted spec, and `job.plan` calls it again when it claims the
+row, so a stored spec over a bound added since fails its run at `plan`, with the bound in the row's error. No caller keeps a copy of a limit.
+
 ## Scenario results in Apache Iceberg
 
 `pddt_scenarios.lake`, behind the extra `lake` (PyIceberg with PyArrow; both already in the lock), holds the scenario results as Iceberg

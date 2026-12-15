@@ -13,7 +13,8 @@ The steps, each a separate process under Airflow:
 3. `succeed(run_id)`: the run's summary metrics, from every delta it wrote (`tracking.log_summary`), then the row becomes `succeeded`; or
    `fail(run_id)`: a row still `running` becomes `failed`.
 
-A step that raises after the claim marks the row `failed` with its error before it raises again, so the row says why; `fail` covers what no
+A step that raises after the claim marks the row `failed` with its error before it raises again, so the row says why; so does a claimed
+row whose stored spec no longer validates (a bound of `pddt_scenarios.limits` it is over names itself in the error). `fail` covers what no
 step could record, a task killed at its time limit among them. A row that is not `running` is never changed by `run_area`, `succeed` or
 `fail`.
 
@@ -45,7 +46,7 @@ from collections.abc import Callable, Sequence
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios import lake, tracking
 from pddt_scenarios.base_case import BaseCase
@@ -85,7 +86,8 @@ class RunStore(Protocol):
     """The run rows: claim one, read one, finish one."""
 
     def claim(self, run_id: str) -> tuple[ScenarioSpec, str]:
-        """Turn a `queued` row into `running` and return its spec and organisation. Raises RunRefused for any other status, or no row."""
+        """Turn a `queued` row into `running` and return its spec and organisation. Raises RunRefused for any other status, or no row, and
+        pydantic's ValidationError, with the row claimed, when the stored spec no longer validates."""
         ...
 
     def load(self, run_id: str) -> tuple[ScenarioSpec, str, str]:
@@ -139,7 +141,11 @@ def plan(
 ) -> list[str]:
     """Claim the run, register its spec as a scenario version, resolve its base case once and start its MLflow run with that resolution,
     and return the sorted areas of its stations."""
-    spec, organisation = store.claim(run_id)
+    try:
+        spec, organisation = store.claim(run_id)
+    except ValidationError as exc:  # claimed, but the stored spec is over a bound added since it was stored: the row says which
+        store.finish(run_id, FAILED, _error(exc, "plan"))
+        raise
     try:
         lake.ensure_tables(catalog)
         version = lake.register(catalog, spec, organisation)
