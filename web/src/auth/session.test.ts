@@ -65,7 +65,7 @@ describe("the audience comes from the token, and only from the token", () => {
     const target = aud === "internal" ? INTERNAL : MEMBER;
     return fetch(new Request(req.url.replace("http://gateway", target), req));
   };
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   afterAll(() => {
     server.close();
     setTokenProvider(() => null);

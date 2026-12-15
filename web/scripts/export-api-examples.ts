@@ -37,7 +37,7 @@ const calls: [operationId: string, path: string][] = [
 
 for (const audience of ["member", "internal"] as Audience[]) {
   const server = setupServer(...mockHandlers(audience, BASE));
-  server.listen({ onUnhandledRequest: "error" });
+  server.listen({ onUnhandledFrame: "error" });
   for (const [name, path] of calls) {
     const res = await fetch(BASE + path);
     const body = await res.json();
