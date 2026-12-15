@@ -92,9 +92,9 @@ class FakeDB:
         if "SELECT station_key, reason FROM pub.headroom_flags" in sql:
             return [{"station_key": "A/2", "reason": "no-published-flow"}]
         if "FROM pub.product_copy WHERE run_id = %s AND key = ANY(%s)" in sql:
-            words = {"headroom.Headroom, side, reverse flow": "発電の追加(逆潮流)", "headroom.Headroom, side, load": "需要の追加",  # cjk-ok: ja-ui
-                     "headroom.Basis marker, model estimate": "モデルによる推計", "headroom.Basis marker, published flow": "公開された潮流に基づく",  # cjk-ok: ja-ui
-                     "workbench-controls.Map, area label, A": "北海道", "workbench-controls.Map, area label, B": "東北"}  # cjk-ok: ja-ui
+            words = {"headroom.Headroom, side, reverse flow": "ja reverse", "headroom.Headroom, side, load": "ja load",  # stand-ins: the language rule keeps Japanese out
+                     "headroom.Basis marker, model estimate": "ja model", "headroom.Basis marker, published flow": "ja published",
+                     "workbench-controls.Map, area label, A": "ja area A", "workbench-controls.Map, area label, B": "ja area B"}
             return [{"key": k, "lang": "ja", "text": words[k]} for k in params[1] if k in words and k not in self.copy_gaps]
         if "FROM pub.product_copy" in sql:
             rows = [("shell.Title", "en", "Grid"), ("shell.Title", "ja", "G"), ("grid-web.Opening, short", "en", "Opened at the hour"), ("grid-web.Opening, short", "ja", "O"),

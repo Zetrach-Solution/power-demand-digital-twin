@@ -103,11 +103,11 @@ def test_a_japanese_file_says_its_area_kind_and_basis_values_in_japanese_under_t
     rows = table(get("partner", "kind=reverse&lang=ja"))
     assert tuple(rows[0]) == export.MEMBER_COLUMNS
     ja = [dict(zip(rows[0], r, strict=False)) for r in rows[1:]]
-    assert [r["area"] for r in ja] == ["北海道", "東北"]  # cjk-ok: ja-ui
-    assert {r["kind"] for r in ja} == {"発電の追加(逆潮流)"}  # cjk-ok: ja-ui
-    assert [r["basis"] for r in ja] == ["モデルによる推計", "公開された潮流に基づく"]  # cjk-ok: ja-ui
+    assert [r["area"] for r in ja] == ["ja area A", "ja area B"]  # the fake database's Japanese rows are ASCII stand-ins (the language rule)
+    assert {r["kind"] for r in ja} == {"ja reverse"}
+    assert [r["basis"] for r in ja] == ["ja model", "ja published"]
     load = table(get("partner", "kind=load&lang=ja"))
-    assert {r[3] for r in load[1:]} == {"需要の追加"}  # cjk-ok: ja-ui
+    assert {r[3] for r in load[1:]} == {"ja load"}
     en = table(get("partner", "kind=reverse"))
     assert [(r[2], r[3], r[11]) for r in en[1:]] == [("A", "reverse", "model estimate"), ("B", "reverse", "built on a published flow")]
 
