@@ -1,0 +1,48 @@
+{
+  "ifResourceExists": "SKIP",
+  "clients": [
+    {
+      "clientId": "mlflow",
+      "name": "PGDT MLflow, through the proxy of the data platform account (pgdt-mlflow-proxy)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:15500/oauth2/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:15500/"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-mlflow",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "mlflow",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "mlflow": [
+        {
+          "name": "user",
+          "description": "May use the platform's MLflow: its runs, experiments and model registry (oauth2-proxy --allowed-role=mlflow:user)",
+          "clientRole": true
+        }
+      ]
+    }
+  }
+}

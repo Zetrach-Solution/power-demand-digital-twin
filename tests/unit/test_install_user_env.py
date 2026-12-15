@@ -1002,14 +1002,114 @@ def test_the_svc_databases_are_the_record_profiles_container_and_docker_composes
     assert airflow["image"] == warehouse["image"] == "pgdt-postgis-h3:16-3.4-h3.4.2.2"
 
 
-def test_the_svc_airflow_and_mlflow_units_run_the_wsl_start_scripts_from_the_clone():
+def test_the_svc_airflow_unit_runs_the_wsl_start_script_from_the_clone():
     airflow = _sections(SVC_UNITS["pgdt-airflow.service"])
     assert _svc_exec("pgdt-airflow.service") == "/bin/bash %h/pgdt/repo/orchestration/wsl/start_airflow.sh"
     assert ("After", "docker.service pgdt-airflow-db.service") in airflow["Unit"] and ("Wants", "pgdt-airflow-db.service") in airflow["Unit"]
     assert ("KillMode", "mixed") in airflow["Service"] and ("PrivateTmp", "true") in airflow["Service"]
-    assert _svc_exec("pgdt-mlflow.service") == "/bin/bash %h/pgdt/repo/orchestration/wsl/start_mlflow.sh"
-    for script in ("start_airflow.sh", "start_mlflow.sh"):
-        assert (REPO / "orchestration" / "wsl" / script).is_file()
+    assert (REPO / "orchestration" / "wsl" / "start_airflow.sh").is_file()
+
+
+MLFLOW_UNITS = ("pgdt-mlflow-db.service", "pgdt-mlflow.service", "pgdt-mlflow-proxy.service")
+MLFLOW_SECRETS = {"pgdt-mlflow-db.service": ("db.password",), "pgdt-mlflow.service": ("db.password", "admin.password", "flask.secret"),
+                  "pgdt-mlflow-proxy.service": ("client.secret", "cookie.secret", "proxy.password")}
+MLFLOW_ENV = {"pgdt-mlflow.service": {"PGPASSWORD": "db.password", "MLFLOW_AUTH_ADMIN_PASSWORD": "admin.password",
+                                      "MLFLOW_FLASK_SERVER_SECRET_KEY": "flask.secret"},
+              "pgdt-mlflow-proxy.service": {"OAUTH2_PROXY_CLIENT_SECRET": "client.secret", "OAUTH2_PROXY_COOKIE_SECRET": "cookie.secret",
+                                            "OAUTH2_PROXY_BASIC_AUTH_PASSWORD": "proxy.password"}}
+MLFLOW_PUBLISH = {"pgdt-mlflow-db.service": [], "pgdt-mlflow.service": ["127.0.0.1:15501:5000"], "pgdt-mlflow-proxy.service": ["127.0.0.1:15500:4180"]}
+PINNED = re.compile(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}")
+
+
+def _lock_version(package):
+    return re.search(rf"^{package}==(\S+)", (REPO / "requirements_lock.txt").read_text(encoding="utf-8"), re.M).group(1)
+
+
+def test_the_mlflow_units_pin_their_images_publish_on_the_loopback_alone_and_hold_no_secret():
+    """The platform's MLflow (RUNBOOK, "MLflow on ESI"): three containers after Airflow's, each image pinned name:tag@digest and never pulled
+    by a start; the database's is the gateway's keycloak-db image and the server's minor is the client's of the lock, so a raise of either
+    moves both. Only the server (service accounts) and the proxy (people) publish, on the loopback; every secret is a file of the folder
+    PGDT_MLFLOW_SECRETS_DIR names, read into docker's environment and handed over by name."""
+    svc = list(SVC_UNITS)
+    assert svc[svc.index("pgdt-airflow.service") + 1:][:3] == list(MLFLOW_UNITS)
+    images = {}
+    for unit in MLFLOW_UNITS:
+        text, run = SVC_UNITS[unit], _svc_exec(unit)
+        service = _sections(text)["Service"]
+        assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and ("WorkingDirectory", "%h/pgdt/repo") in service, unit
+        assert text.count("docker run ") == text.count("docker run --pull never --rm --name ") == 1, unit
+        assert "--network pgdt-mlflow " in run and re.findall(r"--publish (\S+)", run) == MLFLOW_PUBLISH[unit], unit
+        assert any(k == "ExecStartPost" and "curl -fsS" in v for k, v in service) or unit == "pgdt-mlflow-db.service", unit   # a start ends healthy
+        assert 'dir="$$(pgdt_setting PGDT_MLFLOW_SECRETS_DIR)"' in run and f"for f in {' '.join(MLFLOW_SECRETS[unit])}; do" in run, unit
+        for name, secret in MLFLOW_ENV.get(unit, {}).items():
+            assert f'{name}="$$(head -n 1 "$$dir/{secret}")"' in run and f" --env {name} " in run, (unit, name)
+        found = PINNED.findall(run)
+        assert len(found) == 1, (unit, found)
+        images[unit] = found[0]
+    assert images["pgdt-mlflow-db.service"] == GATEWAY_COMPOSE["keycloak-db"]["image"]
+    server = re.fullmatch(r"ghcr\.io/mlflow/mlflow:v(\d+\.\d+)\.\d+-full@sha256:[0-9a-f]{64}", images["pgdt-mlflow.service"])
+    assert server and _lock_version("mlflow").rsplit(".", 1)[0] == server.group(1)                         # no mixed minors (RUNBOOK, upgrade)
+    assert images["pgdt-mlflow-proxy.service"].startswith("quay.io/oauth2-proxy/oauth2-proxy:v")
+    mlflow = _svc_exec("pgdt-mlflow.service")
+    assert " mlflow server --app-name basic-auth --host mlflow " in mlflow and " --serve-artifacts --artifacts-destination /mlflow/artifacts'" in mlflow
+    assert "--backend-store-uri postgresql+psycopg2://mlflow@mlflow-db:5432/mlflow " in mlflow                    # the password is PGPASSWORD's
+    for path in re.findall(r"%h/pgdt/repo/(conf/deploy/mlflow/[\w.]+)", SVC_UNITS["pgdt-mlflow-db.service"] + SVC_UNITS["pgdt-mlflow.service"]):
+        assert (REPO / path).is_file(), path
+    ini = (REPO / "conf" / "deploy" / "mlflow" / "basic_auth.ini").read_text(encoding="utf-8")
+    assert "default_permission = READ\n" in ini and "database_uri = postgresql+psycopg2://mlflow@mlflow-db:5432/mlflow_auth\n" in ini
+    assert "CREATE DATABASE mlflow_auth OWNER mlflow;" in (REPO / "conf" / "deploy" / "mlflow" / "initdb.sql").read_text(encoding="utf-8")
+    template = (REPO / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
+    assert re.search(r"^PGDT_MLFLOW_SECRETS_DIR=\s+#", template, re.M) and re.search(r"^MLFLOW_TRACKING_URI=\s+# .*127\.0\.0\.1:15501", template, re.M)
+
+
+def test_the_mlflow_proxy_is_the_keycloak_client_its_partial_import_declares_and_no_stack_imports_it():
+    """conf/gateway/realm-pgdt.mlflow.json is the client the proxy signs people in with: its id, its one redirect on the published loopback
+    port, and the client role the proxy requires. It is posted once to production's Keycloak by the Lead; no compose file mounts it."""
+    import json
+    realm = json.loads((REPO / "conf" / "gateway" / "realm-pgdt.mlflow.json").read_text(encoding="utf-8"))
+    (client,) = realm["clients"]
+    proxy = _svc_exec("pgdt-mlflow-proxy.service")
+    assert realm["ifResourceExists"] == "SKIP" and f" --client-id={client['clientId']} " in proxy
+    assert not client["publicClient"] and client["standardFlowEnabled"] and not client["directAccessGrantsEnabled"] and "secret" not in client
+    assert client["redirectUris"] == [re.search(r"--redirect-url=(\S+)", proxy).group(1)] == ["http://localhost:15500/oauth2/callback"]
+    roles = [r["name"] for r in realm["roles"]["client"][client["clientId"]]]
+    assert f" --allowed-role={client['clientId']}:{roles[0]} " in proxy and len(roles) == 1
+    assert " --pass-basic-auth=true --prefer-email-to-user=true " in proxy and '--oidc-issuer-url="$$origin/auth/realms/pgdt"' in proxy
+    for compose in (REPO / "conf" / "gateway").glob("compose*.yaml"):
+        assert "realm-pgdt.mlflow.json" not in compose.read_text(encoding="utf-8"), compose.name
+
+
+@needs_bash
+def test_the_mlflow_shells_hand_docker_names_keep_the_values_in_its_environment_and_stop_without_a_secret(tmp_path):
+    home = tmp_path / "home"
+    _stub(home / "bin", "docker", 'printf "%s\\n" "$@" > "$HOME/argv"; env > "$HOME/env"\n')
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    values = {f: f"value-of-{f.replace('.', '-')}" for files in MLFLOW_SECRETS.values() for f in files}
+    for f, v in values.items():
+        (secrets / f).write_text(v + "\n", encoding="utf-8")
+    host_env = tmp_path / "host.env"
+    host_env.write_text(f"PGDT_MLFLOW_SECRETS_DIR={secrets.as_posix()}\nPGDT_MEMBERS_SITE_ORIGIN=https://members.example:8443\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PGDT_", "OAUTH2_", "MLFLOW_")) and k != "PGPASSWORD"}
+    env.update(HOME=home.as_posix(), PGDT_HOST_ENV=host_env.as_posix())
+    for unit in MLFLOW_UNITS:
+        command = shlex.split(_svc_exec(unit))[-1].replace("$$", "$").replace("%h", home.as_posix())
+        r = subprocess.run([BASH, "-c", command], capture_output=True, text=True, env=env, cwd=REPO, timeout=30)
+        assert r.returncode == 0, (unit, r.stderr)
+        argv = (home / "argv").read_text(encoding="utf-8").splitlines()
+        seen = (home / "env").read_text(encoding="utf-8")
+        assert argv[:3] == ["run", "--pull", "never"] and not [a for a in argv if "value-of-" in a], unit
+        for name, secret in MLFLOW_ENV.get(unit, {}).items():
+            assert f"{name}={values[secret]}" in seen, (unit, name)
+        if unit == "pgdt-mlflow-db.service":
+            assert f"{secrets.as_posix()}/db.password:/run/secrets/mlflow_db_password:ro" in argv
+        if unit == "pgdt-mlflow-proxy.service":
+            assert "--oidc-issuer-url=https://members.example:8443/auth/realms/pgdt" in argv
+        (home / "argv").unlink()
+        (secrets / MLFLOW_SECRETS[unit][-1]).rename(secrets / "gone")
+        r = subprocess.run([BASH, "-c", command], capture_output=True, text=True, env=env, cwd=REPO, timeout=30)
+        assert r.returncode == 1 and f"no {MLFLOW_SECRETS[unit][-1]} in the folder" in r.stderr and not (home / "argv").exists(), unit
+        (secrets / "gone").rename(secrets / MLFLOW_SECRETS[unit][-1])
 
 
 @needs_bash

@@ -47,6 +47,16 @@ def _text(path):
     return (DBT / path).read_text(encoding="utf-8")
 
 
+def _model_files():
+    """Every properties file under models/ that declares models: models/schema.yml and a folder's own, such as models/engine_inputs/<engine>/."""
+    return [p for p in sorted((DBT / "models").rglob("*.yml")) if "models" in (yaml.safe_load(p.read_text(encoding="utf-8")) or {})]
+
+
+def _models():
+    """Every model entry of those files."""
+    return [m for p in _model_files() for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]]
+
+
 def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target():
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
@@ -134,12 +144,13 @@ def test_the_pins_name_the_warehouse_of_record_not_a_frozen_server():
 
 
 def test_no_model_names_a_schema_or_writes_canonical():
-    for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").rglob("*.sql")):   # tests/contracts/ too
+    for f in list((DBT / "models").rglob("*.sql")) + list((DBT / "tests").rglob("*.sql")):   # a folder's models and tests/contracts/ too
         text = re.sub(r"--[^\n]*", "", f.read_text(encoding="utf-8"))   # comments may say CREATE
         assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", text, re.I), f.name
         assert "schema=" not in text.replace(" ", "") and "+schema" not in text, f.name
-    for f in (DBT / "models").glob("*.sql"):
-        assert "{{ source(" in f.read_text(encoding="utf-8"), f"{f.name} reads no source"
+    for f in (DBT / "models").rglob("*.sql"):
+        text = f.read_text(encoding="utf-8")
+        assert "{{ source(" in text or "{{ ref(" in text, f"{f.name} reads no declared relation"
 
 
 def test_no_strangler_proof_is_left_and_the_build_runs_every_test():
@@ -766,9 +777,9 @@ def test_no_description_the_docs_site_shows_carries_a_typed_count():
     The basis is described in words ("the substations that have a service-area polygon"), never by its size."""
     import re
     bad = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|when it was written|(?<![\d,])\d+ (?:of|stations|cells|substations)")
-    for name in ("sources.yml", "schema.yml"):
-        for where, text in _descriptions(yaml.safe_load(_text(f"models/{name}"))):
-            assert not bad.search(text), (name, where, bad.search(text).group(0))
+    for path in [DBT / "models" / "sources.yml", *_model_files()]:
+        for where, text in _descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
+            assert not bad.search(text), (path.name, where, bad.search(text).group(0))
     assert list(_descriptions({"a": [{"description": "581,339 cells when it was written"}]}))        # the walker finds nested ones
     assert bad.search("the 57 stations with no counterpart") and bad.search("6,095 stations when it was written")
 
@@ -853,13 +864,13 @@ NOT_EMPTY_ELSEWHERE = {"station_features", "substation_pv"}
 def test_each_model_is_held_not_empty_by_dbt_utils_on_its_first_key_column():
     """#493: dbt_utils.at_least_one, with a description, on the first column of each model's key test; one singular not-empty test left."""
     held = {}
-    for m in yaml.safe_load(_text("models/schema.yml"))["models"]:
+    for m in _models():
         for c in m["columns"]:
             for t in c.get("data_tests") or []:
                 if isinstance(t, dict) and "dbt_utils.at_least_one" in t:
                     assert "not_null" in c["data_tests"] and t["dbt_utils.at_least_one"]["description"].strip(), m["name"]
                     held.setdefault(m["name"], []).append(c["name"])
-    assert held == {m: [k[0]] for m, k in PACKAGE_KEYS.items() if m not in NOT_EMPTY_ELSEWHERE} | {"pv_capacity_cell": ["mesh_code"]}
+    assert held == {m: [k[0]] for m, k in PACKAGE_KEYS.items() if m not in NOT_EMPTY_ELSEWHERE} | {m: [k] for m, k in ONE_COLUMN_KEYS.items()}
     assert sorted(p.name for p in (DBT / "tests").glob("*_not_empty.sql")) == ["station_features_not_empty.sql"]
 
 
@@ -870,6 +881,12 @@ PACKAGE_KEYS = {
     "mesh_city_map": ["mesh_1km"], "pv_cell_weight": ["utility_area", "mesh_code"], "pv_mesh_1km": ["mesh_1km"], "pv_rollup_movement": ["class"],
     "pv_rollup_report": ["item"], "station_features": ["node_id", "product"], "substation_mesh": ["utility", "station_id"],
     "substation_pv_area_weighted": ["utility", "station_id"], "substation_pv": ["utility", "station_id"],
+    "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
+}
+# The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
+ONE_COLUMN_KEYS = {
+    "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
+    "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
 }
 
 
@@ -882,7 +899,7 @@ def test_dbt_utils_is_locked_and_holds_each_model_key_that_a_singular_test_held(
     assert re.fullmatch(r"[0-9a-f]{40}", locked["sha1_hash"])
     assert "dbt_packages/" in _text(".gitignore").splitlines()
     keys = {}
-    for m in yaml.safe_load(_text("models/schema.yml"))["models"]:
+    for m in _models():
         for t in m.get("data_tests") or []:
             (name, body), = t.items()
             assert body["description"].strip(), m["name"]
@@ -890,6 +907,23 @@ def test_dbt_utils_is_locked_and_holds_each_model_key_that_a_singular_test_held(
                 keys[m["name"]] = body["arguments"]["combination_of_columns"]
     assert keys == PACKAGE_KEYS
     assert not list((DBT / "tests").glob("*_key_unique.sql"))
+
+
+def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_file_it_stands_for():
+    """models/engine_inputs/<engine>/ (docs/proposals/2026-12-15_engine_input_contracts.md): views with an enforced contract, set once for the folder
+    in dbt_project.yml; each column carries a description and the data_type the contract checks, in the order the query returns the columns; each
+    model names the engine's file it stands for (meta.engine_input), and no two name the same file."""
+    assert yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"] == {"+materialized": "view", "+contract": {"enforced": True}}
+    root = DBT / "models" / "engine_inputs"
+    entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
+    queries = {p.stem: re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")) for p in root.rglob("*.sql")}
+    assert queries and set(queries) == set(entries)
+    files = [m["config"]["meta"]["engine_input"] for m in entries.values()]
+    assert len(files) == len(set(files))
+    for name, m in entries.items():
+        assert not {"materialized", "contract"} & set(m["config"]), name                                   # the folder's setting holds
+        assert m["description"].strip() and all(c["description"].strip() and c.get("data_type") for c in m["columns"]), name
+        assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [c["name"] for c in m["columns"]], name
 
 
 @pytest.mark.parametrize("call, refusal", [

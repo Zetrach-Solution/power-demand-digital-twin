@@ -156,8 +156,9 @@ containers:
     description: schedules jobs
     to_be: {description: the only scheduler; assets, slices: "7 \u00b7 8"}
   mlflow:
-    # Runs nowhere: its WSL2 service retired with the Windows exit (#744) and pgdt-svc's unit pgdt-mlflow.service is written, never enabled
-    # (conf/deploy/host_tasks.yaml svc_host_services). orchestration/scoring_service.py and weekly_compare.py are run by hand; no DAG calls them.
+    # Drawn parked: its WSL2 service retired with the Windows exit (#744). The platform's MLflow on ESI (pgdt-svc's units pgdt-mlflow-db,
+    # pgdt-mlflow and pgdt-mlflow-proxy, enabled by hand: RUNBOOK, "MLflow on ESI") is not drawn yet. orchestration/scoring_service.py and
+    # weekly_compare.py are run by hand; no DAG calls them.
     name: MLflow
     technology: tracking server
     status: parked

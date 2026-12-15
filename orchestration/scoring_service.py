@@ -28,14 +28,14 @@ Usage:
         --run-name v6.6 --tracking-uri http://127.0.0.1:5500
 
 Each call, unless `--no-mlflow` is given, logs one run to the MLflow tracking server
-(`orchestration/wsl/start_mlflow.sh`): the input file's content hash, `dt/validate`'s
+(the host setting MLFLOW_TRACKING_URI: the platform's, RUNBOOK "MLflow on ESI"; unset, the
+research lane's `orchestration/wsl/start_mlflow.sh` on 127.0.0.1:5500): the input file's content hash, `dt/validate`'s
 own commit, the station basis, n, and the metrics — so a reader can always tell what
 produced a number, the same discipline `dt/registry` holds the platform lane to.
 """
 import argparse
 import hashlib
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -45,6 +45,7 @@ import pandas as pd
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from dt import paths  # noqa: E402
 from dt.engine.estimate.v6_5 import IDX, REGIONS  # noqa: E402
 from dt.validate.station_scores import cv_rmse, iter_scored, load_completeness, load_truth  # noqa: E402
 
@@ -273,7 +274,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("estimate", type=pathlib.Path, help="the estimate export (parquet)")
     ap.add_argument("--run-name", help="MLflow run name (default: the file's own name)")
-    ap.add_argument("--tracking-uri", default=os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5500"))
+    ap.add_argument("--tracking-uri", default=paths.setting("MLFLOW_TRACKING_URI", required=False) or "http://127.0.0.1:5500")
     ap.add_argument("--no-mlflow", action="store_true", help="score only; do not log a run")
     a = ap.parse_args(argv)
     if not a.estimate.exists():
