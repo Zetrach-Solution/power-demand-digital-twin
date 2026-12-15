@@ -902,7 +902,7 @@ PACKAGE_KEYS = {
 ONE_COLUMN_KEYS = {
     "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
     "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
-    "substation_load_economic_census_cells": "mesh_code",
+    "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
 }
 
 
@@ -1001,6 +1001,23 @@ def test_the_curtailment_input_never_carries_the_actual_output():
     assert "canonical.v_pv_curtailment" in granted and "public_data.pv_curtailment_fy2024" not in granted
     declared = {t["name"]: [c["name"] for c in t["columns"]] for s in _all_sources() if s["name"] == "canonical_engine_inputs" for t in s["tables"]}
     assert declared["v_pv_curtailment"] == ["utility", "ts", "pv_curtail_mw"]
+
+
+def test_the_tokyo_line_endpoints_seed_is_the_tracked_edge_table_and_builds_the_engines_equipment_id():
+    """#1101, slice 3: the seed tepco_edges_raw is a copy of artifacts/out/tepco_edges_raw.csv, which the production engine reads and
+    dt/foundation/tepco_amatrix_build.py writes; the two stay byte-equal, so a rebuild of one fails here until the other follows. The model builds
+    equipment_id as the engine does from the same columns, and the seed reads every column as text, so no value is retyped on load."""
+    seed = DBT / "seeds" / "tepco_edges_raw.csv"
+    assert seed.read_bytes() == (REPO / "artifacts" / "out" / "tepco_edges_raw.csv").read_bytes()
+    header = seed.read_text(encoding="utf-8-sig").splitlines()[0].split(",")
+    (entry,) = [s for s in yaml.safe_load(_text("seeds/tepco_edges_raw.yml"))["seeds"] if s["name"] == "tepco_edges_raw"]
+    assert [c["name"] for c in entry["columns"]] == header and all(c["description"].strip() for c in entry["columns"])
+    assert entry["config"]["column_types"] == dict.fromkeys(header, "text")
+    engine = (REPO / "dt" / "engine" / "estimate" / "v6_5" / "engine.py").read_text(encoding="utf-8")
+    assert 'ed["eid"] = ed.dirn + "/" + ed.stem + "_line#" + ed.colidx.astype(str)' in engine
+    query = _text("models/engine_inputs/substation_load/substation_load_tokyo_line_endpoints.sql")
+    assert "(dirn || '/' || stem || '_line#' || colidx)::text              as equipment_id," in query
+    assert "{{ ref('tepco_edges_raw') }}" in query and "where is_line::boolean" in query
 
 
 @pytest.mark.parametrize("call, refusal", [

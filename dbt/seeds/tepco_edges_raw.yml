@@ -1,0 +1,40 @@
+version: 2
+
+seeds:
+  - name: tepco_edges_raw
+    description: "TEPCO Power Grid's line edge table: one row per line column of its published flow files of fiscal year 2024 (the hourly flow records of its 66 kV, 154 kV and backbone systems), with the column's label decoded into the station where the line is metered and the line's name, and the far-end station the name gives. The CSV beside this file is a copy of artifacts/out/tepco_edges_raw.csv, the file dt/foundation/tepco_amatrix_build.py writes and the production engine reads; tests/unit/test_dbt_project.py holds the two equal byte for byte, so a change of one fails until the other follows. Read by the model substation_load_tokyo_line_endpoints."
+    # Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by `dbt seed --select tepco_edges_raw`. Every column is
+    # read as text, as the file writes it; the model casts and renames. The file's own header is kept, so the copy stays byte-equal to its original.
+    config:
+      column_types: {dirn: text, stem: text, colidx: text, raw: text, meas: text, meas_typ: text, dev: text, is_bank: text, is_line: text, far: text,
+                     far_hit: text, meas_key: text, edge: text}
+      meta:
+        inputs:
+          - {source: "Flow records (published flow files, one set per utility)", publisher: "TEPCO Power Grid", page: "https://www.tepco.co.jp/pg/consignment/system/", year: "not recorded", terms: "https://www.tepco.co.jp/legal/", terms_read: "2026-10-16", consent: "Not requested"}
+    columns:
+      - name: dirn
+        description: "The folder of flow files the column came from: 66kV, 154kV, or kikan (the backbone system)."
+      - name: stem
+        description: "The flow file's name without its extension."
+      - name: colidx
+        description: "The column's position in the flow file's header, counted from zero (column zero is the time stamp)."
+      - name: raw
+        description: "The column's label as published: the metering station, its kind in brackets, and the line's name."
+      - name: meas
+        description: "The station at which the line is metered, read from the label. Empty where the label names none."
+      - name: meas_typ
+        description: "The kind of the metering station as the label abbreviates it, one character (substation, switching station, power station or office). Empty where the label gives none."
+      - name: dev
+        description: "The line's name, read from the label."
+      - name: is_bank
+        description: "True where the column is a transformer bank; the builder writes line columns only, so every row says False."
+      - name: is_line
+        description: "True where the column is a line; the builder writes line columns only, so every row says True."
+      - name: far
+        description: "The far-end station the line's name gives (the name without its line number, circuit count and branch), in the normalised form of the station keys."
+      - name: far_hit
+        description: "True where the far end matched a station name of the capacity lists, the register or the metering stations."
+      - name: meas_key
+        description: "The metering station in the normalised form of the station keys."
+      - name: edge
+        description: "The pair of normalised station names the line joins, as the builder wrote it."
