@@ -20,7 +20,8 @@ export function SeriesDownload({ scope }: { scope: SeriesExportScope }) {
   const lang = i18n.language as Lang;
   const asOf = useBundle().data?.opening.asOf;
   const [state, setState] = useState<State>({ phase: "idle" });
-  const buttonKey = scope.scope === "station" ? "Series download, button, substation" : "Series download, button, area";
+  const buttonKey: string =
+    scope.scope === "station" ? "Series download, button, substation" : "Series download, button, area";
   if (!i18n.exists(buttonKey, { ns: NS })) return null;
   const target = scope.scope === "station" ? scope.key : scope.area;
   const preparing = state.phase === "preparing";
@@ -37,7 +38,8 @@ export function SeriesDownload({ scope }: { scope: SeriesExportScope }) {
     }
   };
 
-  const line = (key: string, vars?: Record<string, unknown>) => (i18n.exists(key, { ns: NS }) ? t(key, vars) : null);
+  const line = (key: string, vars: Record<string, unknown> = {}) =>
+    i18n.exists(key, { ns: NS }) ? t(key, vars) : null;
   let message: string | null = null;
   if (state.phase === "preparing") message = line("Series download, preparing");
   if (state.phase === "failed") {

@@ -206,7 +206,7 @@ function PropertiesSection() {
   const stations = useGrid((s) => s.stations);
   const years = useSelectedYears();
   const lowest = new Map(years.map(({ key, year }) => [key, lowestFinite(year.net)]));
-  const has = (row: string, ns: string) => i18n.exists(row, { ns });
+  const has = (row: string, ns: string): boolean => i18n.exists(row, { ns });
   const columns = stations.flatMap((k, place) => {
     const u = bundle?.units.find((x) => x.key === k);
     return u ? [{ u, place }] : [];

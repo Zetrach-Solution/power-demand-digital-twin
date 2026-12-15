@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useBundle, useHeadroomMap, useReachedShare } from "@/data/hooks";
@@ -332,7 +333,7 @@ export default function DataModule() {
 
 const nf0 = (v: number, lang: Lang) => new Intl.NumberFormat(lang === "ja" ? "ja-JP" : "en-GB").format(v);
 
-type T = (key: string, vars?: Record<string, unknown>) => string;
+type T = TFunction<"workbench-controls">;
 
 const columnLabel = (c: SortColumn, t: T): string => {
   switch (c) {

@@ -95,7 +95,7 @@ function HowToRead({ lang }: { lang: Lang }) {
   const columns = GRID_COLUMNS.filter((k) => has(k) && has(`${k}, tooltip`));
   const gridNotes = ["Accuracy, unit", "Accuracy, calibration area"].filter(has);
   const pipeline = ["Monitoring, how to read, current", "Monitoring, tile, checks, tooltip"].filter(has);
-  const p = (key: string, vars?: Record<string, unknown>) => (
+  const p = (key: string, vars: Record<string, unknown> = {}) => (
     <p key={key} className="text-sm leading-relaxed" data-testid="monitoring-read-row">
       {t(key, vars)}
     </p>
