@@ -274,6 +274,7 @@ def test_a_resume_is_refused_when_the_table_and_the_batches_disagree(batches, ta
 def test_the_batch_insert_goes_on_stdin_not_the_command_line():
     """2026-10-29: a quarter's discrepancy list in load_spec passed Windows' command-line limit through db.text."""
     src = pathlib.Path(f.__file__).read_text(encoding="utf-8")
-    load = src[src.index("    for t, period in left:"):src.index("def _q(")]
-    assert "INSERT INTO metadata.raw_ingestion" in load and "db.text(" not in load
+    load = src[src.index("    for t, period in left:"):src.index('if __name__ == "__main__":')]
+    assert "RAW_INGESTION_SQL" in load and "db.text(" not in load
+    assert f.RAW_INGESTION_SQL.startswith("INSERT INTO metadata.raw_ingestion")
     assert norm('db.psql(["-v", "ON_ERROR_STOP=1", "-qtA"], strict=True, capture_output=True, input=') in norm(load)
