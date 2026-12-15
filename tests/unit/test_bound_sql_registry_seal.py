@@ -22,6 +22,7 @@ import seal_run  # noqa: E402
 
 from dt.core import seal  # noqa: E402
 from dt.db import bind  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  (the estimates schema, named once: the naming registry retires its spelling)
 from dt.registry import fingerprint, run_record, runs  # noqa: E402
 
 UTILITIES = yaml.safe_load((ROOT / "conf" / "run" / "fy2024.yaml").read_text(encoding="utf-8"))["regions"]
@@ -83,7 +84,7 @@ def _inputs_db():
             return "2025-03-31 23:00:00+09"
         if s.startswith("SELECT md5("):
             return "abc"
-        if "lab_data.latest_ingestion" in s:
+        if f"{E}.latest_ingestion" in s:
             return [["src", "2026-10-01 00:00:00+00"]]
         if "pg_rewrite" in s:
             return [[BASE]]
@@ -104,7 +105,7 @@ def two_tables(monkeypatch):
 
 def _old_latest_load(table):
     s, t = table.split(".", 1)
-    return f"""SELECT source_id, loaded_at::text FROM lab_data.latest_ingestion
+    return f"""SELECT source_id, loaded_at::text FROM {E}.latest_ingestion
                     WHERE target_schema = {old_lit(s)} AND target_table = {old_lit(t)}
                     ORDER BY loaded_at DESC, source_id LIMIT 1"""
 
@@ -157,13 +158,13 @@ def _registry_db(utility="TEPCO", champion=()):
     def answer(s):
         if "to_regclass" in s:
             return "t"
-        if "FROM lab_data.run_registration" in s:
+        if f"FROM {E}.run_registration" in s:
             return json.dumps(dict(REG, utility=utility))
-        if "FROM lab_data.run_input" in s:
+        if f"FROM {E}.run_input" in s:
             return "[]"
-        if "FROM lab_data.estimation_run" in s:
+        if f"FROM {E}.estimation_run" in s:
             return json.dumps({"utility": utility, "git_commit": "abc", "engine": "e", "created_at": "2026-08-01", "is_published": True})
-        if "lab_data.champion" in s:
+        if f"{E}.champion" in s:
             return json.dumps(list(champion))
         raise AssertionError(s)
     return Recorder(answer)
@@ -175,9 +176,9 @@ def test_the_latest_registration_statements_are_the_old_text(run_id):
     runs.latest(run_id, db)
     assert db.seen[1:] == [
         f"""SELECT row_to_json(r) FROM (
-                      SELECT * FROM lab_data.run_registration WHERE run_id = {old_lit(run_id)}
+                      SELECT * FROM {E}.run_registration WHERE run_id = {old_lit(run_id)}
                       ORDER BY reg_id DESC LIMIT 1) r""",
-        f"""SELECT coalesce(json_agg(i ORDER BY kind, name), '[]') FROM lab_data.run_input i
+        f"""SELECT coalesce(json_agg(i ORDER BY kind, name), '[]') FROM {E}.run_input i
                       WHERE reg_id = {REG["reg_id"]}""",
     ]
 
@@ -189,9 +190,9 @@ def test_promote_is_the_old_text_with_an_apostrophe_in_the_reason(utility, decis
     run_id = f"stage2_pvaware_fy2024_{utility.lower()}"
     assert runs.promote(utility, run_id, REASON, decision_ref, db) == REG["reg_id"]
     assert db.seen[-1] == (
-        f"BEGIN; UPDATE lab_data.champion SET retired_at = now() "
+        f"BEGIN; UPDATE {E}.champion SET retired_at = now() "
         f"WHERE utility = {old_lit(utility)} AND retired_at IS NULL; "
-        f"INSERT INTO lab_data.champion (utility, run_id, reg_id, reason, decision_ref) "
+        f"INSERT INTO {E}.champion (utility, run_id, reg_id, reason, decision_ref) "
         f"VALUES ({old_lit(utility)}, {old_lit(run_id)}, {REG['reg_id']}, {old_lit(REASON)}, {old_lit(decision_ref)}); COMMIT;"
     )
     assert "'the Lead''s GO on #345" in db.seen[-1]
@@ -203,8 +204,8 @@ def test_the_trail_statements_are_the_old_text(utility):
     db = _registry_db(utility, champion=[{"run_id": run_id, "promoted_at": "2026-09-11", "reason": REASON}])
     runs.trail_run(run_id, db)
     assert f"""SELECT row_to_json(e) FROM (SELECT utility, git_commit, engine, created_at::text,
-                       is_published FROM lab_data.estimation_run WHERE run_id = {old_lit(run_id)}) e""" in db.seen
-    assert f"""SELECT coalesce(json_agg(c), '[]') FROM lab_data.champion c
+                       is_published FROM {E}.estimation_run WHERE run_id = {old_lit(run_id)}) e""" in db.seen
+    assert f"""SELECT coalesce(json_agg(c), '[]') FROM {E}.champion c
                             WHERE utility = {old_lit(utility)} AND retired_at IS NULL""" in db.seen
 
 
@@ -246,9 +247,9 @@ def test_register_is_the_old_text(utility, accept, monkeypatch):
     values = ", ".join("(" + ", ".join(old_lit(i.get(k)) for k in ("kind", "name", "digest", "rows", "latest", "source_id", "loaded_at")) + ")"
                        for i in INPUTS)
     assert db.seen[-1] == (
-        f"WITH r AS (INSERT INTO lab_data.run_registration ({', '.join(reg_cols)}) "
+        f"WITH r AS (INSERT INTO {E}.run_registration ({', '.join(reg_cols)}) "
         f"VALUES ({', '.join(old_lit(v) for v in reg_cols.values())}) RETURNING reg_id), "
-        f"i AS (INSERT INTO lab_data.run_input (reg_id, kind, name, digest, rows, latest, source_id, loaded_at) "
+        f"i AS (INSERT INTO {E}.run_input (reg_id, kind, name, digest, rows, latest, source_id, loaded_at) "
         f"SELECT r.reg_id, v.kind, v.name, v.digest, v.rows::bigint, v.latest, v.source_id, v.loaded_at::timestamptz "
         f"FROM r, (VALUES {values}) AS v(kind, name, digest, rows, latest, source_id, loaded_at) RETURNING 1) "
         f"SELECT reg_id FROM r, (SELECT count(*) FROM i) n;"
@@ -279,7 +280,7 @@ def test_the_fingerprint_statements_are_the_old_text(monkeypatch):
 
 def test_the_run_record_statements_are_the_old_text():
     assert run_record.LOAD_SQL == (
-        "SELECT coalesce(json_object_agg(run_id, persist_record), '{}'::json) FROM lab_data.estimation_run "
+        f"SELECT coalesce(json_object_agg(run_id, persist_record), '{{}}'::json) FROM {E}.estimation_run "
         "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = " + str(run_record.FISCAL_YEAR))
     assert run_record.FRESH_SQL == (
         "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "
@@ -342,7 +343,7 @@ def test_the_reason_allowlist_still_refuses_a_quote_before_anything_is_bound():
 
 
 # ---- pipelines/persist_stage2_fy2024.py: the callers of the deleted runs.lit() ------------------------------------------------------------------------
-OLD_SLOT_SQL = """INSERT INTO lab_data.estimation_run
+OLD_SLOT_SQL = """INSERT INTO {schema}.estimation_run
   (run_id, utility, method, period_start, period_end, params, git_commit, created_by, created_at,
    is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record)
   VALUES ({run_id}, {utility}, 'stage2_pvaware_unified', {start}, {end}, {params}, {commit},
@@ -352,8 +353,8 @@ OLD_SLOT_SQL = """INSERT INTO lab_data.estimation_run
     params = EXCLUDED.params, git_commit = EXCLUDED.git_commit, created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at, notes = EXCLUDED.notes, engine = EXCLUDED.engine,
     level_method = EXCLUDED.level_method, persist_record = EXCLUDED.persist_record,
-    metrics = CASE WHEN lab_data.estimation_run.metrics = '{{}}'::jsonb THEN '{{}}'::jsonb
-                   ELSE jsonb_build_object('superseded', lab_data.estimation_run.metrics,
+    metrics = CASE WHEN {schema}.estimation_run.metrics = '{{}}'::jsonb THEN '{{}}'::jsonb
+                   ELSE jsonb_build_object('superseded', {schema}.estimation_run.metrics,
                                            'superseded_at', now()::text,
                                            'reason', 'rows replaced by a re-run of persist; '
                                                      'awaiting the validator''s scorer') END"""
@@ -378,7 +379,7 @@ def _old_slot_sql(persist, row, reg_id, params, commit):
     return OLD_SLOT_SQL.format(run_id=L(row["run_id"]), utility=L(row["utility"]),
                                start=L(str(persist.IDX[0].date())), end=L(str(persist.IDX[-1].date())), params=params_sql,
                                commit=L((commit or "")[:7]), notes=L(notes), fy=L(f"FY{persist.FY}"), engine=L(persist.ENGINE_ID),
-                               persist_record=persist_record)
+                               persist_record=persist_record, schema=E)
 
 
 @pytest.mark.parametrize("utility", UTILITIES)
@@ -393,7 +394,7 @@ def test_the_run_record_is_the_old_text_for_ascii_station_ids(persist, utility):
 def test_a_run_record_whose_json_holds_an_escape_is_the_same_value_in_other_text(persist):
     """The named change: a station id outside ASCII is a \\uXXXX escape in the record's JSON, so that literal is bound as an E'' string."""
     row = dict(run_id="stage2_pvaware_fy2024_kansai", utility="KANSAI", z1=1, f_src="x",
-               record=dict(fiscal_year=2024, stations=1, rows=8760, by_src={"z1": [["KANSAI", "北"]]}))
+               record=dict(fiscal_year=2024, stations=1, rows=8760, by_src={"z1": [["KANSAI", chr(0x5317)]]}))
     params = persist.build_params("KANSAI", persist.PUBLISHED_TABLE)
     new, old = persist.slot_sql(row, 7, params, "abc"), _old_slot_sql(persist, row, 7, params, "abc")
     assert new != old and new.isascii()
@@ -411,7 +412,7 @@ def test_the_persist_reads_are_the_old_text(persist, utility):
         f"""SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
                        FROM information_schema.columns
                        WHERE table_schema = {old_lit(s)} AND table_name = {old_lit(t)}""",
-        f"SELECT run_id FROM lab_data.champion WHERE utility = {old_lit(utility)} AND retired_at IS NULL",
+        f"SELECT run_id FROM {E}.champion WHERE utility = {old_lit(utility)} AND retired_at IS NULL",
     ]
 
 
