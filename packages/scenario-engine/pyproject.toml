@@ -22,7 +22,10 @@ dependencies = ["numpy", "pydantic>=2", "rfc8785"]
 [project.optional-dependencies]
 # pddt_scenarios.lake: scenario results as Apache Iceberg tables. SQLAlchemy is PyIceberg's SQL catalog, which the tests run on SQLite.
 lake = ["pyiceberg[pyarrow]"]
-test = ["hypothesis", "pytest", "sqlalchemy"]
+# pddt_scenarios.tracking: each scenario run is an MLflow run (decision 0081 point 4); the lock pins mlflow-skinny 3.18.1.
+tracking = ["mlflow-skinny"]
+# The tracking tests run MLflow's SQL tracking store and registry on SQLite, which the full mlflow distribution carries.
+test = ["hypothesis", "mlflow", "pytest", "sqlalchemy"]
 
 [project.entry-points."pddt.scenarios"]
 add_pv = "pddt_scenarios.d1_added_pv:MODIFICATION_TYPE"
