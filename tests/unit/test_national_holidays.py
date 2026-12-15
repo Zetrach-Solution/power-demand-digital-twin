@@ -153,7 +153,7 @@ def test_the_preflight_refuses_a_role_without_truncate_before_any_write():
         nh.preflight(query)
     assert [sql for sql, _ in calls] == [nh.MISSING_SQL, nh.UNPRIVILEGED_SQL]   # reads only
     relations, privileges = calls[1][1]
-    assert list(zip(relations, privileges)) == list(nh.PRIVILEGES)
+    assert list(zip(relations, privileges, strict=True)) == list(nh.PRIVILEGES)
     assert "has_table_privilege(t, p)" in nh.UNPRIVILEGED_SQL                   # the session's own role, the one dlt connects as
 
 
