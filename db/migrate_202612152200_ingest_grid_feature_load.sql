@@ -29,7 +29,7 @@
 -- create there; and none of the other agent roles can write the five tables.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
--- Reversal: REVOKE INSERT, TRUNCATE ON grid.feature_dwelling_500m, grid.feature_landuse_500m, grid.feature_census_500m, grid.feature_climate_500m, grid.feature_report FROM pgdt_ingest; and Flyway's history row for 086 (the loader then needs the superuser again: revert its refusal of DT_DB_SUPERUSER in the same change).
+-- Reversal: REVOKE INSERT, TRUNCATE ON grid.feature_dwelling_500m, grid.feature_landuse_500m, grid.feature_census_500m, grid.feature_climate_500m, grid.feature_report FROM pgdt_ingest; and Flyway's history row for 202612152200 (the loader then needs the superuser again: revert its refusal of DT_DB_SUPERUSER in the same change).
 
 -- 0. the refusal: only the warehouse of record
 DO $$

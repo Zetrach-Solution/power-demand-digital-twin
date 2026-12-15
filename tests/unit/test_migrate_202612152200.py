@@ -53,6 +53,8 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 def test_the_header_names_its_reversal_and_why():
     header = _header()
     assert ("-- Reversal: REVOKE INSERT, TRUNCATE ON " + ", ".join(TABLES) + " FROM pgdt_ingest;") in header
+    # the history row the reversal removes is this migration's own, never an earlier one's
+    assert re.findall(r"history row for (\d+)", header) == ["202612152200"]
     assert "#479" in header and "Decision 0065" in header
     assert "dt/grid/features.py" in header and "DT_DB_SUPERUSER" in header
 
