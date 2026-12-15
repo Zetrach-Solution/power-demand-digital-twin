@@ -19,7 +19,6 @@ lab_database.canonical.correction_log                            platform
 lab_database.canonical.demand                                    platform
 lab_database.canonical.edge                                      estimation
 lab_database.canonical.flow                                      estimation
-lab_database.canonical.haihen_roster                             estimation
 lab_database.canonical.mesh_msm                                  estimation
 lab_database.canonical.mesh_substation_allocation_v1_bak         estimation
 lab_database.canonical.metric_catalog                            estimation
@@ -62,7 +61,6 @@ lab_database.metadata.table_catalog                              platform
 lab_database.metadata.table_doc                                  platform
 lab_database.public_data.chubu_syscapa                           data_engineer
 lab_database.public_data.chugoku_syscapa                         data_engineer
-lab_database.public_data.econ_census_mesh_1km                    data_engineer
 lab_database.public_data.fit_area_pv                             platform
 lab_database.public_data.fit_setsubi_pv                          data_engineer
 lab_database.public_data.flow_input_hold                         platform

@@ -24,22 +24,22 @@ is classed against the warehouse:
 - **(b)** present, but the engine's file needs a transformation beyond that (named in the row);
 - **(c)** absent from the warehouse: the loader it needs and its public source.
 
-"Built" says whether this slice adds the model. A model is built only where dbt's role already reads its source (`dbt/grants.yml`): a model
-whose source is not granted would fail every full build of the prod target until its migration is applied, so those are listed for the Lead
-(below) instead.
+"Built" says which slice adds the model. Slice 1 built a model only where dbt's role already read its source (`dbt/grants.yml`). Slice 2
+(#1106) adds the four (a) and (b) models whose source needed a grant, with the migration that gives it
+(`db/migrate_202612151030_dbt_engine_inputs.sql`): until the Lead applies it, those four models fail a build of the prod target.
 
 | # | engine file | class | warehouse relation | transformation, or loader and public source | built | evidence |
 |---|---|---|---|---|---|---|
-| 1 | `capacity_tables.parquet` | a | `canonical.haihen_roster` | columns `utility, official_code, name, pri_kv, sec_kv, equip_mw, opcap_mw`, numerics cast to float8 | no: no dbt grant | `engine:tools/extract_inputs.py:103`; `dt/foundation/build_canonical_roster.py:239`; `db/migrate_080_engine_role.sql:125`; `governance/undeclared_tables_baseline.txt:22` |
+| 1 | `capacity_tables.parquet` | a | `canonical.haihen_roster` | columns `utility, official_code, name, pri_kv, sec_kv, equip_mw, opcap_mw`, numerics cast to float8 | **slice 2**: `substation_load_capacity_tables` (SELECT on the table) | `engine:tools/extract_inputs.py:103`; `dt/foundation/build_canonical_roster.py:239`; `db/migrate_080_engine_role.sql:125`; `governance/undeclared_tables_baseline.txt:22` |
 | 2 | `substation_locations.parquet` | a | `<estimates>.substation_master` where `node_type = 'haihen'` | projection and casts | **yes**: `substation_load_substation_locations` | `engine:tools/extract_inputs.py:113`; `dbt/models/sources_inputs.yml:324`; `dbt/models/substation_mesh.sql:23`; `dbt/grants.yml:57` |
 | 3 | `grid_cells.parquet` | a | `canonical.mesh_substation_allocation` | `mesh_code` text to bigint; `utility` | **yes**: `substation_load_grid_cells` | `engine:tools/extract_inputs.py:124`; `dbt/models/sources.yml:8`, key at `:11`; `dbt/grants.yml:27` |
 | 4 | `population_census_cells.parquet` | a | `public_data.census_mesh_1km` | `mesh_1km` to `mesh_code` bigint, `households` to float8 | **yes**: `substation_load_population_census_cells` | `engine:tools/extract_inputs.py:130`; `dbt/models/sources_inputs.yml:127`; `dt/ingest/ingest_census_mesh_national.py:2`; `dbt/grants.yml:70` |
-| 5 | `economic_census_cells.parquet` | a | `public_data.econ_census_mesh_1km` | `mesh_1km, emp_total, emp_manu, estab_total` to `mesh_code, employees, manufacturing_employees, establishments` | no: no dbt grant | `engine:tools/extract_inputs.py:135`; `dt/ingest/ingest_econ_mesh_national.py:76`; `db/migrate_080_engine_role.sql:121`; `governance/undeclared_tables_baseline.txt:65` |
+| 5 | `economic_census_cells.parquet` | a | `public_data.econ_census_mesh_1km` | `mesh_1km, emp_total, emp_manu, estab_total` to `mesh_code, employees, manufacturing_employees, establishments` | **slice 2**: `substation_load_economic_census_cells` (SELECT on the table) | `engine:tools/extract_inputs.py:135`; `dt/ingest/ingest_econ_mesh_national.py:76`; `db/migrate_080_engine_role.sql:121`; `governance/undeclared_tables_baseline.txt:65` |
 | 6 | `pv_capacity_residential_cells.parquet` | a | dbt model `pv_mesh_1km` (`public_data.pv_mesh_1km` is a view over it) | `mesh_1km, pv_res_kw` to `mesh_code, pv_kw` | **yes**: `substation_load_pv_capacity_residential_cells` | `engine:tools/extract_inputs.py:146`; `dbt/models/pv_mesh_1km.sql`; `dbt/models/sources.yml:152` |
 | 7 | `pv_capacity_commercial_cells.parquet` | a | `public_data.pv_com_mesh_1km` | `mesh_1km, pv_com_kw` to `mesh_code, pv_kw` | **yes**: `substation_load_pv_capacity_commercial_cells` | `engine:tools/extract_inputs.py:152`; `dbt/models/sources.yml:171`; `dbt/grants.yml:30` |
 | 8 | `pv_registry_size_bands.parquet` | b | `public_data.fit_area_pv` (Table B, quarter ending 2024-09-30) | installed new plus transferred capacity, AC, by municipality and band, summed to the four bands and to the utility area by a municipality-to-area map that is not a warehouse table (it is code in `dt/foundation/build_fit_regional.py`). Today the engine's file is the tracked CSV `artifacts/fit/fit_regional_capacity_202409.csv`, which has no generator | no | `engine:tools/extract_inputs.py:160`; `dt/foundation/build_fit_regional.py:1`; `db/migrate_043_fit_area_pv.sql:35`; `docs/MODEL_CARD.md:71`; `governance/undeclared_tables_baseline.txt:66` |
-| 9 | `area_pv_potential.parquet` | b | `<estimates>.pv_regional_gen` | FY2024 rows; `ts` to the naive Japan-time hour | no: no dbt grant | `engine:tools/extract_inputs.py:169`; `dt/foundation/compute_pv_regional_fy2024.py:2`; `db/migrate_080_engine_role.sql:117`; `governance/undeclared_tables_baseline.txt:50` |
-| 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (decision 0006) | `ts` to the naive hour, and a grain decision (below, "Period and vintage") | no: no dbt grant | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
+| 9 | `area_pv_potential.parquet` | b | `<estimates>.pv_regional_gen` | FY2024 rows; `ts` to the naive Japan-time hour | **slice 2**: `substation_load_area_pv_potential`, through the view `canonical.v_pv_regional_gen` (`<estimates>` stays closed to dbt) | `engine:tools/extract_inputs.py:169`; `dt/foundation/compute_pv_regional_fy2024.py:2`; `db/migrate_080_engine_role.sql:117`; `governance/undeclared_tables_baseline.txt:50` |
+| 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (decision 0006) | `ts` to the naive time, at the warehouse's half-hourly grain; the grain decision is open (below, "Period and vintage") | **slice 2**: `substation_load_area_pv_curtailment`, through the view `canonical.v_pv_curtailment`, which has no `pv_actual_mw` | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
 | 11 to 20 | `line_flows/<AREA>.parquet`, ten files | b | `public_data.flow_estimation_input` | `equipment_type = 'line'`, `fiscal_year = 2024`; `ts` to the naive Japan-time hour; `flow_mw` numeric to float8. One model for the ten files: the area is the column `utility` | **yes**: `substation_load_line_flows` | `engine:tools/extract_inputs.py:183`; `db/migrate_041_flow_truth_year.sql:185`; `db/migrate_002_flow_measured.sql:10`; `dbt/models/sources.yml:85`; `dbt/grants.yml:53` |
 | 21 | `tokyo_line_endpoints.parquet` | c | none | a loader of the tracked `artifacts/out/tepco_edges_raw.csv` (the decoded column labels of TEPCO Power Grid's system-record workbooks, https://www.tepco.co.jp/pg/consignment/system/): a dbt seed, as `dbt/seeds/source_catalog.csv` is, with `equipment_id` built as the extractor builds it | no | `engine:tools/extract_inputs.py:203`; `docs/MODEL_CARD.md:68`; `governance/data_files.py:64` |
 | 22 | `tokyo_circuit_members.parquet` | c | none | a loader of the reading of TEPCO Power Grid's system diagrams (same page, 13 regional sheets); the reading is outside this repository | no | `engine:tools/extract_inputs.py:215`; `engine:INPUTS.md:134` |
@@ -50,7 +50,9 @@ whose source is not granted would fail every full build of the prod target until
 | 27 | `tokyo_transformer_flows.parquet` (truth) | b | `validation.flow_lt_truth` (TEPCO, FY2024, transformers) | station names normalized as the snapshot's `station_norm`, whose rule has to be named first (`dt/core/naming.py` holds `norm2`); calibration-area truth, read only by calibrate and evaluate | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:244`; `docs/DATA_CONTRACT.md:82`; `dbt/grants.yml:175` |
 | 28 | `tokyo_truth_name_map.parquet` (truth) | b | `validation.station_key_map` where `kind = 'truth'` and `utility = 'TEPCO'` | `src_name, key` to `station_name, substation`, distinct | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:250`; `dbt/grants.yml:99` (the master rows' view, the pattern to copy) |
 
-**Counts: 7 (a), 16 (b), 5 (c).** This slice builds 6 models, which stand for 15 of the 28 files (rows 2, 3, 4, 6, 7 and 11 to 20).
+**Counts: 7 (a), 16 (b), 5 (c).** Slice 1 built 6 models, which stand for 15 of the 28 files (rows 2, 3, 4, 6, 7 and 11 to 20); slice 2
+builds 4 more (rows 1, 5, 9 and 10), so 10 models stand for 19 files. Every (a) input is built. Left: rows 8 and 26 (each waits on a decision,
+below), the two truth files (rows 27 and 28) and the five (c) tables (rows 21 to 25).
 
 The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco_tier1_assembly`, `tepco_pdf_edge_candidate`;
 `governance/undeclared_tables_baseline.txt:90`); none of them is declared, and none is shown to hold rows 21 to 25, so those stay (c).
@@ -69,6 +71,24 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
   test holds the folder's rule: views, an enforced contract, a type and a description on every column, the query's column order, one model
   per engine file. `tests/unit/test_dbt_sources_no_counts.py` reads every folder too.
 - No grant and no migration: every source the six models read is already granted (`dbt/grants.yml:27`, `:30`, `:53`, `:57`, `:70`).
+
+## What slice 2 adds (#1106)
+
+- Four models in the same folder, by the same rules: `substation_load_capacity_tables` (key `(utility, official_code)`),
+  `substation_load_economic_census_cells` (key `mesh_code`), `substation_load_area_pv_potential` (key `(utility, hour)`, fiscal year 2024 only)
+  and `substation_load_area_pv_curtailment` (key `(utility, ts)`, every row at the warehouse's half-hourly grain, not aggregated; its
+  description states the open grain question).
+- `db/migrate_202612151030_dbt_engine_inputs.sql` (a timestamp version, RUNBOOK "Migrations through Flyway"), written from the
+  `"202612151030"` blocks of `dbt/grants.yml`: SELECT for the layer role `pgdt_transform` on `canonical.haihen_roster` and
+  `public_data.econ_census_mesh_1km`, and two security-barrier views it alone reads. `canonical.v_pv_regional_gen` is every row of the
+  potential PV table, since `<estimates>` stays closed to dbt but for the relations migration 047 opened. `canonical.v_pv_curtailment` holds
+  `utility, ts, pv_curtail_mw` and not `pv_actual_mw`, so decision 0006 is enforced by the database: no dbt role can read the actual output.
+  The four are declared in `dbt/models/sources_inputs.yml`, and the two tables now declared leave `governance/undeclared_tables_baseline.txt`.
+- Unit tests: `tests/unit/test_migrate_202612151030.py` ties the migration to `grants.yml`, and a test in `tests/unit/test_dbt_project.py`
+  holds the curtailment model's contract, query, view and grants free of `pv_actual_mw`.
+- No reader grant. dbt's `grants` config was the intended route for the engine job's reader, but no role exists for a model platform job,
+  and `pgdt_engine` (migrate_080) is the production estimate's login, whose reads are pinned to what that code reads. `dbt_prod` stays closed to
+  every other role (migrate_061; the tests of 062 to 064). The reader's role is an open item (below, step 3).
 
 How the engine reads them is the model platform's next slice: one query per model, `ORDER BY` the key the extractor sorted by
 (`engine:tools/extract_inputs.py`), since a view has no row order (`docs/DATA_CONTRACT.md` §7); `line_flows` filtered by `utility`.
@@ -91,23 +111,27 @@ How the engine reads them is the model platform's next slice: one query per mode
 
 Host and decision steps, in order:
 
-1. **First build on the development target**, and its timing: `dbt build --select path:models/engine_inputs` with the dev login (dbt/README.md).
+1. **First build on the development target**, and its timing: `dbt build --select path:models/engine_inputs` with the dev login (dbt/README.md),
+   once slice 2's migration is applied (step 3), so the four slice-2 models build too.
    The five tests of `substation_load_line_flows` each scan every row of the flow records, since a read of the estimation input cannot prune
    partitions (`docs/DATA_CONTRACT.md` §5.2), and the DAG `pgdt_dbt` will run them after every flow load
    (`source:public_data.flow_estimation_input+`). If the five scans are too slow under the 15-minute statement timeout, the model becomes an
    incremental table by fiscal year; that is a follow-up, not this slice.
 2. **Row counts against the engine's manifest**, per model and per area for `line_flows`, to settle the vintage rows above.
-3. **The reader's route.** The engine's job reads `dbt_prod`, which is closed to every other role. The existing pattern is a view per model
-   owned by Platform with the readers' grants (migrate_062 onward); dbt's own `grants` config with one migration for `USAGE` on `dbt_prod` is
-   the alternative. Either is a migration this slice does not write.
-4. **Grants for the next models** (each a `select_by_migration` line in `dbt/grants.yml`, its declaration in `dbt/models/sources_inputs.yml`,
-   its line deleted from `governance/undeclared_tables_baseline.txt`, and a migration): `canonical.haihen_roster` (row 1, and row 26),
-   `public_data.econ_census_mesh_1km` (rows 5 and 26), `<estimates>.pv_regional_gen` (row 9), `public_data.fit_area_pv` (row 8);
-   a column view of `public_data.pv_curtailment_fy2024` without `pv_actual_mw` (row 10, `views_by_migration`); two views of `validation` for
-   the calibration truth, TEPCO only (rows 27 and 28, the pattern of `canonical.v_station_key_master`, `dbt/grants.yml:101`).
-5. **Decisions that are not the platform's:** the municipality-to-area map of row 8 as a seed or a table; the station-name rule of row 27;
-   the curtailment grain of row 10; and whether `area_aggregates` is recomputed from the warehouse (a change of the engine's input, for the
-   estimation owner) or loaded as published.
+3. **Apply slice 2's migration** before the next build of the prod target: `db/migrate_202612151030_dbt_engine_inputs.sql`, through Flyway.
+   Until then the four slice-2 models fail every build of the prod target.
+4. **The reader's role, and its route.** The engine's job reads `dbt_prod`, which is closed to every other role. No database role exists for
+   a model platform job; `pgdt_engine` is the production estimate's login and reads only what that code reads (migrate_080). Once the role
+   exists, the route is a choice between the existing pattern (a view per model owned by Platform with the readers' grants, migrate_062
+   onward) and dbt's own `grants` config on the folder (`+grants: {select: [<role>]}` in `dbt/dbt_project.yml`, for the prod target only),
+   which needs one migration for `USAGE` on `dbt_prod`.
+5. **Grants for the next models**, as slice 2 did (a `select_by_migration` line in `dbt/grants.yml`, its declaration in
+   `dbt/models/sources_inputs.yml`, its line deleted from `governance/undeclared_tables_baseline.txt`, and a migration):
+   `public_data.fit_area_pv` (row 8); two views of `validation` for the calibration truth, TEPCO only (rows 27 and 28, the pattern of
+   `canonical.v_station_key_master` in `dbt/grants.yml`).
+6. **Decisions that are not the platform's:** the municipality-to-area map of row 8 as a seed or a table; the station-name rule of row 27;
+   the curtailment grain of row 10 (the slice-2 model keeps the warehouse's half-hours until it is decided); and whether `area_aggregates`
+   is recomputed from the warehouse (a change of the engine's input, for the estimation owner) or loaded as published.
 
 Missing inputs, not loaded in this slice: rows 21 to 25, the five Tokyo system-record tables. The circuit tables come from a reading of
 TEPCO Power Grid's system diagrams, whose publisher forbids reproduction (`governance/data_files.py:107`), so a loader needs the licence
