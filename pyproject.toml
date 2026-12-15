@@ -166,7 +166,7 @@ exclude = [
     "orchestration/airflow_conf/**", "orchestration/lake/**", "orchestration/runners/**",
     "orchestration/availability_ping.py", "orchestration/freshness.py",
     "orchestration/lineage_datasets.py", "orchestration/liveness_ping.py", "orchestration/pgdt_pins.py", "orchestration/post_to_linear.py",
-    "orchestration/scoring_service.py", "orchestration/weekly_compare.py", "orchestration/with_db_lock.py",
+    "orchestration/scoring_service.py", "orchestration/weekly_compare.py",
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",
     "tests/unit/node_required.py", "tests/unit/product_text_fixture.py",
     "*.md", "*.ipynb", "*.pyi",   # Python sources only: ruff also formats the code blocks of Markdown
