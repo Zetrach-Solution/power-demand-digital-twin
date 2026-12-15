@@ -102,7 +102,6 @@ repos:
             docs/changelog|
             db/migrate_010_smartmeter_proprietary\.sql$|
             db/migrate_022_drop_staging_leftovers\.sql$|
-            orchestration/research_candidates\.yaml$|
             data/flow_sources\.yaml$|
             tests/unit/test_staging_deploy\.py$|
             orchestration/setup_pgdt_env\.ps1$|
@@ -830,9 +829,7 @@ repos:
             orchestration/availability_ping\.py$|
             orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
-            orchestration/post_to_linear\.py$|
             orchestration/scoring_service\.py$|
-            orchestration/weekly_compare\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/test_api_route_snapshot\.py$|
