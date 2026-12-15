@@ -92,6 +92,16 @@ describe("the phone time row's day buttons (#314)", () => {
     expect(useGrid.getState().cursor).toBe(2000);
   });
 
+  it("pauses a running play loop, in either direction", () => {
+    for (const direction of [-1, 1] as const) {
+      place(1000, [0, HOURS - 1]);
+      useGrid.getState().setPlaying(true);
+      stepDay(direction);
+      expect(useGrid.getState().playing).toBe(false);
+      expect(useGrid.getState().cursor).toBe(1000 + direction * DAY_HOURS);
+    }
+  });
+
   it("draws no day button while the rows are not served: no key shows", () => {
     const keep = (rows: Record<string, string>) =>
       Object.fromEntries(
