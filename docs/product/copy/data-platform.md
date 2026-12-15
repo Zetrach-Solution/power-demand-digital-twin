@@ -2,8 +2,7 @@
 
 Product manager, 2026-10-19, for Control Plane. This is the wording for data-platform-0.1.3, after the client panel's
 pre-check (10-19). The data console is English only today (Lead, 10-19); the JA rows are kept for a later language
-switch. The data console is the data team's site on
-port 8766 (glossary: data console). Control Plane places the text as given, and any change to the wording comes back
+switch. The data console is the data team's pages (glossary: data console). Control Plane places the text as given, and any change to the wording comes back
 here first. The freshness page's own rows are in `freshness.md`. Every term is in `docs/GLOSSARY.md`.
 
 **Rules the text follows.**
@@ -38,18 +37,6 @@ capacity is corrected.
 | Substation PV, total column | Certified residential plus commercial PV capacity behind the substation, in kW, rounded to 0.1 kW. Summed before rounding, so it can differ from the two rounded columns by 0.1 kW. |
 
 "Strangler of …" leaves the model's description: it is a build note, and it belongs in a comment.
-
-## 3. The run history's failure lines (`/runs.html`)
-
-| Key | EN |
-|---|---|
-| Nightly check, any failure (replaces the current default) | Last night's check of the whole project did not finish cleanly. No data was changed. |
-| Nightly check, the run of 2026-10-16 05:00 (its own line) | Last night's check of the whole project could not update its working copy of the project, which had been left on the wrong version: the same cause as the morning's housekeeping at 06:00. No data was changed. |
-| Morning export, any failure | Part of the morning's housekeeping did not finish. No data was changed. |
-| Morning export, the run of 2026-10-16 06:00 (its own line) | The morning's housekeeping could not update its working copy of the project, which had been left on the wrong version. No data was changed, and the next morning's run was normal. |
-| A run that finished with failed steps (the generated line) | The run finished, but not all of its steps did. |
-
-The step's name stays in the run's task list, where it already is. It leaves the sentence.
 
 ## 4. The freshness page's left-column footnote
 

@@ -139,7 +139,7 @@ rows above are unchanged.
 - **Where it sits:** directly under the page's opening sentence ("Generated ... Two separate questions ..."), before the
   table. It is read with the build time it qualifies and stands next to the right column's heading below it.
 
-JA UI copy (kept for a later language switch, as above; nothing on port 8766 reads it today):
+JA UI copy (kept for a later language switch, as above; nothing reads it today):
 
 ```text
 | Right column, checked line | 右の列は{checked}に手作業で確認しました。 |
@@ -165,7 +165,7 @@ which counts the database; this line does not repeat it, and never says "loaded"
 - The item key stays "FY2025 load order": the page's test in [Zetrach-Solution/power-grid-dt-history#759](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/759) finds the row by that key, and a key is a name, not
   a claim. The heading says what the line is about (Reviewer, on [Zetrach-Solution/power-grid-dt-history#761](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/761)).
 
-JA UI copy (kept for a later language switch, as above; nothing on port 8766 reads it today):
+JA UI copy (kept for a later language switch, as above; nothing reads it today):
 
 ```text
 | FY2025 load order | 2025年度の潮流は、各電力会社が公開した後に、エリアごとに取り込みます。取り込んだエリアは左の列に示します。日付は決めていません。取り込んでも、新しい推計のリリースまでは公表値は変わりません。 |
