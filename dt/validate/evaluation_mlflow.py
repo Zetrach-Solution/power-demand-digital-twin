@@ -1,6 +1,6 @@
 """The evaluation harness's result in MLflow (#1100): run metrics, and an optional adapter to MLflow's classic evaluation API.
 
-The scoring is `dt/validate/evaluation_harness.py`'s and nowhere else; this module only carries its numbers into MLflow (pinned at 3.18.0 in
+The scoring is `dt/validate/evaluation_harness.py`'s and nowhere else; this module only carries its numbers into MLflow (pinned at 3.18.1 in
 requirements_lock.txt).
 
 The supported path: score, then log the result to the active run.
