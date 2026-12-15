@@ -291,10 +291,10 @@ def read_stations(run_ids):
     present for the utility and year are read separately so that a stray one is reported rather than skipped."""
     from dt import db
 
-    quoted = ",".join("'" + r.replace("'", "''") + "'" for r in sorted(run_ids))
     found = {}
     for u, r in db.rows(
-        f"SELECT DISTINCT utility, run_id FROM lab_data.estimated_demand WHERE fiscal_year={FISCAL_YEAR} ORDER BY 1, 2"
+        "SELECT DISTINCT utility, run_id FROM lab_data.estimated_demand WHERE fiscal_year=%s ORDER BY 1, 2",
+        params=[FISCAL_YEAR],
     ):
         found.setdefault(u, set()).add(r)
     check_runs(found, run_ids)
@@ -306,8 +306,9 @@ def read_stations(run_ids):
             "array_to_string(array_agg(demand_net_mw ORDER BY ts), ','), "
             "array_to_string(array_agg(demand_gross_mw ORDER BY ts), ','), "
             "array_to_string(array_agg(pv_mw ORDER BY ts), ',') "
-            f"FROM lab_data.estimated_demand WHERE fiscal_year={FISCAL_YEAR} AND utility='{u}' AND run_id IN ({quoted}) "
-            "GROUP BY station_id ORDER BY station_id"
+            "FROM lab_data.estimated_demand WHERE fiscal_year=%s AND utility=%s AND run_id = ANY(%s) "
+            "GROUP BY station_id ORDER BY station_id",
+            params=[FISCAL_YEAR, u, sorted(run_ids)],
         ).splitlines():
             if line:
                 stations.append((u,) + parse_station_line(line))

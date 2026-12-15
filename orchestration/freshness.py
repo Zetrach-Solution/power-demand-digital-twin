@@ -38,8 +38,8 @@ FLOW_SOURCES = HERE.parent / "data" / "flow_sources.yaml"      # its `collection
 CATALOGUE = freshness_rows.CATALOGUE                           # dbt/models/sources.yml: each utility's published year and the date it was read
 YEARS = (2024, 2025)                  # the fiscal years shown; FY2024 is the estimation year, FY2025 the new one
 VIEW = "public_data.input_coverage"
-SELECT = ("SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at "
-          f"FROM {VIEW} ORDER BY utility, fiscal_year")
+SELECT = ("SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at "   # VIEW spelled out: one literal, nothing formatted into it
+          "FROM public_data.input_coverage ORDER BY utility, fiscal_year")
 COLUMNS = ("utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at")
 BANNER_EN = "Internal preview — not for publication"
 BANNER_JA = "内部プレビュー — 公表不可"                 # cjk-ok: ja-ui
