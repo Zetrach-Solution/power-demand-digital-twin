@@ -10,7 +10,8 @@ the change:
 - t2_capture's winter pattern `'%\\_winter'` is now bound, and psycopg writes a value with a backslash as an E-string: ` E'%\\\\_winter'`, the same pattern.
 
 Every other statement is the same text, byte for byte. The scorer (station_scores) is also driven end to end on a fixed fixture
-(tests/unit/validate_scorer_fixture.py), and its frames, scores and labels are pinned to what the code on main gave on that fixture. No database."""
+(tests/unit/validate_scorer_fixture.py): its frames are compared exactly with main's loaders on that fixture, and its scores and labels are pinned
+to what the code on main gave. No database."""
 
 import ast
 import importlib
@@ -129,10 +130,30 @@ def test_station_scores_completeness_is_the_same_text(monkeypatch):
     assert fake.sent == [OLD_COMPLETENESS]
 
 
-# What the code on main gave on the fixture (load_truth, load_estimate with the old run clause, load_completeness, iter_scored, cv_rmse), recorded
-# before the change: sha256 of each frame as CSV, and every score.
+def old_load_truth(frame, U):
+    """station_scores.load_truth as it was on main, its qdf the fake frame: the old statement, the same reshaping."""
+    tru = frame(OLD_TEPCO_TRUTH if U == "TEPCO" else old_truth(U), ["nm", "ts", "mw"], ["mw"])
+    if tru.empty:
+        return None
+    tru["key"] = tru.nm.map(S.norm2)
+    tw = tru.pivot_table(index="ts", columns="key", values="mw", aggfunc="sum")
+    tw.index = pd.to_datetime(tw.index)
+    return tw.reindex(S.IDX)
+
+
+def old_load_estimate(frame, U, keys, run_clause):
+    """station_scores.load_estimate as it was on main, its qdf the fake frame."""
+    est = frame(old_estimate(U, keys, run_clause), ["key", "ts", "mw"], ["mw"])
+    ew = est.pivot_table(index="ts", columns="key", values="mw", aggfunc="first")
+    ew.index = pd.to_datetime(ew.index)
+    return ew.reindex(S.IDX)
+
+
+# What the code on main gave on the fixture, recorded before the change: the sha256 of the completeness map (text only), and every score (rounded,
+# as the scorer rounds them). The truth and estimate frames are not pinned by hash: the fixture's series come from np.sin and np.cos, whose last bit
+# can differ between CPUs (NumPy's SIMD paths), so a hash of their full-precision text holds on one runner and not another. They are compared exactly,
+# in the same process, with main's loaders (old_load_truth, old_load_estimate) on the same fixture.
 MAIN_COMPMAP = "fff96a6f331a718942bc2c0eb2721eb42ebc0fe74e730fa0b9b6722e656da318"
-MAIN_EW = "b5420dd9177d878bf8d521d08414ca3f6daa1706094c682ac82db108896c6f55"
 ALPHA = {"r": 0.997, "ape": 10.0, "mq": "station", "em": 11.0, "pk": 11.9, "pkm": 1, "spk": 11.9, "wpk": 11.9, "lfe": 0.655, "lft": 0.667,
          "cv_rmse": 10.5, "n_hours": 8759, "masked_hours": 1}
 DELTA1 = {"r": 0.999, "ape": 0.0, "em": 13.0, "pk": 1.5, "pkm": 0, "spk": 1.7, "wpk": 0.3, "lfe": 0.644, "lft": 0.634,
@@ -140,7 +161,7 @@ DELTA1 = {"r": 0.999, "ape": 0.0, "em": 13.0, "pk": 1.5, "pkm": 0, "spk": 1.7, "
 MAIN = {
     "KANSAI": dict(
         run=dict(run_id=RUN_PREFIX + "kansai"),
-        tw="2828dd6e138d0f7ed9da586dac8eab8e24840f52f877315c41dac700413d7ecc",
+        clause=f"run_id = '{RUN_PREFIX}kansai'",
         scores={
             "Alpha": ALPHA,
             "Bravo": {"r": 1.0, "ape": 1.7, "mq": "partial", "em": 5.9, "pk": 4.1, "pkm": 1, "spk": 4.1, "wpk": 2.8, "lfe": 0.724, "lft": 0.706,
@@ -152,7 +173,7 @@ MAIN = {
     ),
     "TEPCO": dict(
         run=dict(run_prefix="stage2_pvaware"),
-        tw="54a8d1c434723a26a919ae2f102e50d7cb8841a14134d96325db050c8c8aeb95",
+        clause="run_id LIKE 'stage2_pvaware%'",
         scores={"Alpha": ALPHA, "Delta1": dict(DELTA1, mq="station")},
     ),
 }
@@ -166,14 +187,17 @@ def test_the_scorer_on_the_fixture_gives_what_main_gave(monkeypatch, U):
     assert F.digest(pd.Series({str(k): v for k, v in compmap.items()}, dtype=object)) == MAIN_COMPMAP
     tw = S.load_truth(U)
     ew = S.load_estimate(U, tw.columns, **MAIN[U]["run"])
-    assert F.digest(tw) == MAIN[U]["tw"] and F.digest(ew) == MAIN_EW
+    # main's loaders on the same fixture, in this process: the frames are the same, value for value and label for label
+    clause = MAIN[U]["clause"]
+    old_tw = old_load_truth(F.FakeFrame(), U)
+    pd.testing.assert_frame_equal(tw, old_tw, check_exact=True)
+    pd.testing.assert_frame_equal(ew, old_load_estimate(F.FakeFrame(), U, old_tw.columns, clause), check_exact=True)
     scores, masked = F.score(U, tw, ew, compmap)
     assert scores == MAIN[U]["scores"]
     assert list(scores) == list(MAIN[U]["scores"])  # the same stations, in the same order
     assert masked == {"rows": 1, "stations": 1}
     # the statements sent: the old text, but for the key list, now one array (named above)
     keys = list(tw.columns)
-    clause = f"run_id = '{RUN_PREFIX}kansai'" if U == "KANSAI" else "run_id LIKE 'stage2_pvaware%'"
     est = old_estimate(U, keys, clause).replace("IN ('" + "','".join(keys) + "')", _any(keys))
     assert fake.sent == [OLD_COMPLETENESS, OLD_TEPCO_TRUTH if U == "TEPCO" else old_truth(U), est]
 
