@@ -18,7 +18,7 @@ containers and systemd units. A mainstream product the project knows and does no
 | **The Windows host retires.** The transition backups, `api_lan`, the session runner, the Windows staging stack and the host's own containers go with the cut-over's rollback window | #744; `conf/deploy/host_tasks.yaml` (`tasks`, `wsl_timers`) | neither section declares a unit and no workflow selects a Windows runner |
 | **Every account deploys itself.** Staging and production on ESI take their releases from GHCR through a deploy runner of their own, behind the approval of the environment `production`, as `pgdt-svc` already does | decisions 0051 (slices 4, 6, 7 and 8) and 0073; #497, #799, #803 | `promote.yml` deploys every product with no step by hand, and nothing reads the host image records |
 | **The backups of record run on their own.** The pgBackRest timers of the warehouse, the restic timers of the small stores and their drills, written disabled, are enabled after a first run by hand | decisions 0062 and 0071; RUNBOOK, "Production on ESI" and "The data platform on ESI" | every timer of `svc_host_timers` and `prd_host_timers` is enabled and each drill has a recorded run |
-| **Diagnosis and alerts come from ESI.** The collectors on ESI replace the Windows collector, and production's availability ping gets checks of its own | decisions 0058, 0076 and 0077 | the Windows collector is gone and `pgdt-prd-availability-ping` is enabled |
+| **Diagnosis and alerts come from ESI.** The collectors on ESI replace the Windows collector, and the blackbox exporter of `pgdt-svc` probes the members' site, its alerts routed by Alertmanager | decisions 0058, 0076 and 0077; #1117 | the Windows collector is gone and `pgdt-blackbox` is enabled |
 
 ## Next: the data platform
 
