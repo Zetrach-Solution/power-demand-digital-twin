@@ -224,6 +224,7 @@ paths:
   tests/unit/test_flow_followups.py:      {owner: data_engineer, tier: routine}   # tests dt/ingest/flow_reload.py and flow_source_hash.py
   tests/unit/test_flow_loader_binds.py:   {owner: data_engineer, tier: routine}   # tests the bound statements of dt/ingest/flow_reload.py and the three flow loaders (#345)
   tests/unit/test_ingest_loader_binds.py: {owner: data_engineer, tier: routine}   # tests the bound statements of the other dt/ingest loaders (#345, slice 3b)
+  tests/unit/test_national_holidays_dlt.py: {owner: data_engineer, tier: routine}  # tests dt/ingest/national_holidays.py's load through dlt, on duckdb (#1173)
   tests/unit/test_db_client.py:           {owner: platform, tier: light}
   tests/unit/test_disclosure.py:          {owner: platform, tier: light}
   tests/unit/test_hash_rule.py:           {owner: platform, tier: light}
