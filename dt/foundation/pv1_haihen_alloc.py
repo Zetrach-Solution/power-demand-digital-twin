@@ -207,7 +207,15 @@ if not CHECK:
 # ── Check mode ──
 COLS = ("utility", "station_id") + VALUE_COLS
 TOTAL_COLS = ("utility",) + VALUE_COLS
-SELECT = ", ".join(["utility", "station_id"] + [f"{c}::text" for c in VALUE_COLS])
+_sql = _db.sql
+# The columns read, composed by psycopg.sql: each of VALUE_COLS an identifier, as text.
+SELECT = _sql.SQL(", ").join(
+    [_sql.SQL("utility, station_id")]
+    + [_sql.SQL("{}::text").format(_sql.Identifier(c)) for c in VALUE_COLS]
+)
+TOTALS = _sql.SQL(", ").join(
+    _sql.SQL("sum({})::text").format(_sql.Identifier(c)) for c in VALUE_COLS
+)
 
 
 def _rebuilt(path):
@@ -215,18 +223,25 @@ def _rebuilt(path):
         return [{c: row[c] for c in COLS} for row in csv.DictReader(f)]
 
 
-def _rows(sql, cols):
+def _rows(query, params, cols):
+    """The rows of `query`, its `params` bound (dt.db.bind), as dicts of text."""
+    copy = _sql.SQL("COPY ({}) TO STDOUT WITH CSV").format(query)
     return [
         dict(zip(cols, row, strict=False))
-        for row in csv.reader(io.StringIO(q(f"COPY ({sql}) TO STDOUT WITH CSV")))
+        for row in csv.reader(io.StringIO(q(_db.bind(copy, params))))
     ]
 
 
 def _frozen_rows():
     """HOKURIKU's stored rows as CSV text with LF line ends, in byte order of station_id."""
     text = q(
-        f"COPY (SELECT {SELECT} FROM lab_data.pv1_haihen_capacity WHERE utility = '{FROZEN}' "
-        f"AND fy = 'FY2024' ORDER BY station_id COLLATE \"C\") TO STDOUT WITH CSV"
+        _db.bind(
+            _sql.SQL(
+                "COPY (SELECT {} FROM lab_data.pv1_haihen_capacity WHERE utility = %s "
+                "AND fy = 'FY2024' ORDER BY station_id COLLATE \"C\") TO STDOUT WITH CSV"
+            ).format(SELECT),
+            [FROZEN],
+        )
     )
     return text.replace("\r\n", "\n")
 
@@ -250,8 +265,11 @@ problems = _check.compare_rows(
     "lab_data.pv1_haihen_capacity",
     [x for x in rebuilt if x["utility"] != FROZEN],
     _rows(
-        f"SELECT {SELECT} FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility <> '{FROZEN}' "
-        'ORDER BY utility COLLATE "C", station_id COLLATE "C"',
+        _sql.SQL(
+            "SELECT {} FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility <> %s "
+            'ORDER BY utility COLLATE "C", station_id COLLATE "C"'
+        ).format(SELECT),
+        [FROZEN],
         COLS,
     ),
     keys=("utility", "station_id"),
@@ -268,9 +286,10 @@ problems += _check.compare_rows(
     f"lab_data.pv1_haihen_capacity[{FROZEN} totals]",
     totals,
     _rows(
-        "SELECT utility, "
-        + ", ".join(f"sum({c})::text" for c in VALUE_COLS)
-        + f" FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility = '{FROZEN}' GROUP BY 1",
+        _sql.SQL(
+            "SELECT utility, {} FROM lab_data.pv1_haihen_capacity WHERE fy = 'FY2024' AND utility = %s GROUP BY 1"
+        ).format(TOTALS),
+        [FROZEN],
         TOTAL_COLS,
     ),
     keys=("utility",),

@@ -30,6 +30,7 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 sys.path.insert(0, str(_R))
+from dt import db  # values are bound by dt.db (params=); the engine's qdf takes none
 from dt.engine.estimate.v6_5 import IDX, ROOT, norm2, qdf
 
 # ★Missing input (confirmed 2026-07-28): this pointed at a past session's temp area, and its cite_daily_temp.csv no
@@ -151,13 +152,14 @@ for u in sorted(dd.u.unique()):
     rho_hat = np.clip(rho_hat, 0.6, 1.6)
     rho_hat = rho_hat / rho_hat.mean()
     z2 = (
-        qdf(
-            f"""SELECT to_char(ts,'YYYY-MM'), sum(demand_net_mw)/count(DISTINCT ts)
+        db.frame(
+            """SELECT to_char(ts,'YYYY-MM'), sum(demand_net_mw)/count(DISTINCT ts)
         FROM lab_data.estimated_demand_fy2024
-        WHERE utility='{u}' AND run_id LIKE 'stage2_pvaware%' AND src='z2'
+        WHERE utility=%s AND run_id LIKE 'stage2_pvaware%%' AND src='z2'
         GROUP BY 1 ORDER BY 1""",
             ["ym", "mw"],
             ["mw"],
+            params=[u],
         )
         .set_index("ym")
         .reindex(MONTHS)
@@ -183,12 +185,13 @@ rows = []
 for U in ["TOHOKU", "KANSAI", "CHUGOKU", "HOKURIKU", "SHIKOKU", "OKINAWA", "HOKKAIDO"]:
     if U not in fac:
         continue
-    tru = qdf(
-        f"""SELECT equipment_name, to_char(ts,'YYYY-MM-DD HH24:00'), sum(flow_mw)
-                  FROM validation.flow_lt_truth WHERE utility='{U}' AND fiscal_year=2024
+    tru = db.frame(
+        """SELECT equipment_name, to_char(ts,'YYYY-MM-DD HH24:00'), sum(flow_mw)
+                  FROM validation.flow_lt_truth WHERE utility=%s AND fiscal_year=2024
                   GROUP BY 1,2""",
         ["nm", "ts", "mw"],
         ["mw"],
+        params=[U],
     )
     if tru.empty:
         print(f"  {U}: no ground truth, cannot judge")
@@ -198,13 +201,13 @@ for U in ["TOHOKU", "KANSAI", "CHUGOKU", "HOKURIKU", "SHIKOKU", "OKINAWA", "HOKK
     tw = tru.pivot_table(index="ts", columns="key", values="mw", aggfunc="sum")
     tw.index = pd.to_datetime(tw.index)
     tw = tw.reindex(IDX)
-    keys = "','".join(tw.columns.str.replace("'", "''"))
-    est = qdf(
-        f"""SELECT station_id, src, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
+    est = db.frame(
+        """SELECT station_id, src, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
                   FROM lab_data.estimated_demand_fy2024
-                  WHERE utility='{U}' AND run_id LIKE 'stage2_pvaware%' AND station_id IN ('{keys}')""",
+                  WHERE utility=%s AND run_id LIKE 'stage2_pvaware%%' AND station_id = ANY(%s)""",
         ["key", "src", "ts", "mw"],
         ["mw"],
+        params=[U, list(tw.columns)],
     )
     if est.empty:
         print(f"  {U}: no match in the estimate")

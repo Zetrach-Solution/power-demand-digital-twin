@@ -54,13 +54,17 @@ ros["key"] = ros.nm.map(norm2)
 miss = ros[~ros.key.isin(mkeys) & ros.lat.notna()].drop_duplicates("key")
 n_ins = 0
 for i, r in enumerate(miss.itertuples()):
-    nm = r.nm.replace("'", "''")
     # cjk-ok-begin: data   (the source value below is stored in the master table; kept byte-identical)
-    psql(f"""INSERT INTO lab_data.substation_master
+    psql(
+        _db.bind(
+            """INSERT INTO lab_data.substation_master
       (utility, station_id, station_name, node_type, lat, lon, is_active, source)
-      VALUES ('HOKURIKU','RKFIX_{i:03d}','{nm}','haihen',{r.lat},{r.lon},true,
+      VALUES ('HOKURIKU',%s,%s,'haihen',%s,%s,true,
               'roster_gold_repair_20260717(master-roster漂移補完·canonical.haihen_roster由来)')
-      ON CONFLICT DO NOTHING""")
+      ON CONFLICT DO NOTHING""",
+            [f"RKFIX_{i:03d}", r.nm, r.lat, r.lon],
+        )
+    )
     # cjk-ok-end
     n_ins += 1
 print(f"  added {n_ins} stations (RKFIX_*)")

@@ -26,6 +26,7 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 sys.path.insert(0, str(_R))
+from dt import db  # values are bound by dt.db (params=); the engine's qdf takes none
 from dt.engine.estimate.v6_5 import ROOT, norm2, qdf
 
 # The far-end proposals are in the private data root, not in Git (docs/DATA_CONTRACT.md §5.4): stop before the edge table is touched.
@@ -135,12 +136,12 @@ tw = tw.reindex(IDX)
 chk = [k for k, _, _ in ch if k in tw.columns]
 verdict_rows = []
 if chk:
-    keys = "','".join(chk)
-    eo = qdf(
-        f"""SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw FROM lab_data.estimated_demand
-      WHERE fiscal_year = 2024 AND utility='TEPCO' AND run_id LIKE 'stage2_pvaware%' AND station_id IN ('{keys}')""",
+    eo = db.frame(
+        """SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw FROM lab_data.estimated_demand
+      WHERE fiscal_year = 2024 AND utility='TEPCO' AND run_id LIKE 'stage2_pvaware%%' AND station_id = ANY(%s)""",
         ["k", "ts", "mw"],
         ["mw"],
+        params=[chk],
     )
     ew = eo.pivot_table(index="ts", columns="k", values="mw", aggfunc="first")
     ew.index = pd.to_datetime(ew.index)

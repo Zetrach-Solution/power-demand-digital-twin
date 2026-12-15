@@ -41,6 +41,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
+from dt import db  # values are bound by dt.db (params=); the engine's qdf takes none
 from dt.calib import regen_check as _check
 from dt.engine.estimate.v6_5 import REGIONS, ROOT, norm2, qdf
 from dt.registry import derived as _derived
@@ -230,21 +231,22 @@ ph_share = cap_ph / (cap_load + cap_ph)
 rows = []
 lv_rows = []
 for U in REGIONS:
-    r = qdf(
-        f"""SELECT name, coalesce(equip_mw,opcap_mw) cap, coalesce(units,0) units,
+    r = db.frame(
+        """SELECT name, coalesce(equip_mw,opcap_mw) cap, coalesce(units,0) units,
                        coalesce(sec_kv,'') sec, coalesce(pri_kv,'') pri
                 FROM canonical.haihen_roster
-                WHERE utility='{U}' AND coalesce(equip_mw,opcap_mw) BETWEEN 0.1 AND 150
+                WHERE utility=%s AND coalesce(equip_mw,opcap_mw) BETWEEN 0.1 AND 150
                 ORDER BY name COLLATE "C", cap DESC, official_code COLLATE "C"
                 """,
         ["nm", "cap", "units", "sec", "pri"],
         ["cap", "units"],
+        params=[U],
     )
     r = r[~r.apply(bad, axis=1)].copy()
     r["key"] = r["nm"].map(norm2)
     r = r.drop_duplicates("key")
-    covU = qdf(
-        f"""SELECT coalesce(m.station_name,m.station_id) nm,
+    covU = db.frame(
+        """SELECT coalesce(m.station_name,m.station_id) nm,
            sum(a.weight*coalesce(c.households,0)) hh,
            sum(a.weight*(coalesce(e.emp_total,0)-coalesce(e.emp_manu,0))) tert,
            sum(a.weight*coalesce(e.emp_manu,0)) manu
@@ -252,10 +254,11 @@ for U in REGIONS:
       JOIN lab_data.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
       LEFT JOIN public_data.census_mesh_1km c ON c.mesh_1km=a.mesh_code
       LEFT JOIN public_data.econ_census_mesh_1km e ON e.mesh_1km=a.mesh_code
-      WHERE a.utility='{U}' GROUP BY 1 ORDER BY coalesce(m.station_name,m.station_id) COLLATE "C"
+      WHERE a.utility=%s GROUP BY 1 ORDER BY coalesce(m.station_name,m.station_id) COLLATE "C"
     """,
         ["nm", "hh", "tert", "manu"],
         ["hh", "tert", "manu"],
+        params=[U],
     )
     covU["key"] = covU["nm"].map(norm2)
     r = r.join(covU.drop_duplicates("key").set_index("key")[["hh", "tert", "manu"]], on="key")

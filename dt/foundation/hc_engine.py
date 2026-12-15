@@ -127,7 +127,10 @@ for c in ("loc", "up"):
     gc[c] = pd.to_numeric(gc[c], errors="coerce")
 for U in gc["u"].unique():
     mk = df(
-        f"SELECT station_id, sub_norm FROM lab_data.substation_master WHERE utility='{U}' AND sub_norm IS NOT NULL",
+        _db.bind(
+            "SELECT station_id, sub_norm FROM lab_data.substation_master WHERE utility=%s AND sub_norm IS NOT NULL",
+            [U],
+        ),
         ["sid", "sub"],
     )
     mk["k"] = mk["sub"].map(strip_nm)
