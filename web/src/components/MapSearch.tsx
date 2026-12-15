@@ -10,7 +10,7 @@ import { searchMunicipalities, searchUnits } from "@/lib/search";
 
 /**
  * The map's search box: substation name, register key or municipality, matched in the browser over the bundle's units. A result selects the
- * unit and focuses it, whether it has a polygon or is drawn as a point. Where the map is under 560 px wide (`stack`) it sits under the legend, across the map; wider, it
+ * unit and focuses it, whether it has a polygon or only a position. Where the map is under 560 px wide (`stack`) it sits under the legend, across the map; wider, it
  * is top right, or between the legend and the Function switch where that switch is on the map (tablet widths).
  */
 export function MapSearch({

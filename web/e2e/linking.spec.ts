@@ -435,6 +435,11 @@ test("every unit in the bundle can be reached, as a polygon, as a point or by se
       } else await page.mouse.click(px[0], px[1]);
       await expect(map).toHaveAttribute("data-selected", key);
     }
+  // On the station dots (the net-flow map's default) the unit with no outline has no dot either: a click where it stands does not select it (#305).
+  await show(page, "map");
+  const bare = await projectStable(page, [135 + 1.4 * 2 + 0.3 * (9 % 4), 34 + 0.3 * Math.floor(9 / 4)]);
+  await page.mouse.click(bare[0], bare[1]);
+  await expect(map).not.toHaveAttribute("data-selected", "AREA_C/S10");
   // The unit with no outline (AREA_C/S10) says so on its card; a unit with an outline does not.
   await page.getByTestId("map-search-input").fill("AREA_C/S10");
   await page.getByTestId("map-search-result").first().click();

@@ -16,7 +16,7 @@ export const useServiceAreas = (href: string | undefined) =>
     enabled: href !== undefined,
     ...FOREVER,
   });
-/** How the map shows the unit: "polygon", "point" (no polygon: a dot at its location) or "none" (nothing drawn). Null until the geometry has loaded. */
+/** How the map shows the unit: "polygon", "point" (no polygon: nothing drawn, a ring at its location only while selected) or "none" (nothing drawn). Null until the geometry has loaded. */
 export function useOutline(unitKey: string | null): Outline | null {
   const bundle = useBundle();
   const geometry = useServiceAreas(bundle.data?.serviceAreasHref);
