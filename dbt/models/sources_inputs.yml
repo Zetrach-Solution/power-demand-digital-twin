@@ -108,7 +108,7 @@ sources:
     meta: {grant_migration: "052"}
     tables:
       - name: fit_b_city
-        description: "The feed-in-tariff municipal sheets, one row per sheet, municipality, energy type, capacity class and value. Only one data month is loaded (202509), so the latest month is that month today."
+        description: "The feed-in-tariff municipal sheets, one row per sheet, municipality, energy type, capacity class and value. The city totals read one data month, the project variable fit_data_month, never the latest loaded; tests/fit_b_city_has_the_pinned_month.sql fails if the source has no row of it."
         columns:
           - name: data_month
             description: "The data month, as yyyymm text."

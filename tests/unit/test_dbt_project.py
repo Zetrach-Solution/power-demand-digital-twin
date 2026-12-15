@@ -1715,7 +1715,7 @@ def test_a_change_of_the_pv_mesh_sql_is_seen_because_a_build_does_not_apply_it()
     on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build
     the new definitions and creates the views again; then these digests move with it."""
     import hashlib
-    pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "120832050039d0d6", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
+    pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "465bcf558402e711", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
     for path, digest in pins.items():
         body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text(path))).strip()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
