@@ -262,7 +262,9 @@ class ScenarioRuns:
             conn.execute(SCENARIO_LOCK, (organisation,))
             open_runs = conn.execute(SCENARIO_OPEN_RUNS, (organisation,)).fetchall()[0]["n"]
             if open_runs >= self.open_runs_max:
-                raise QuotaSpent(f"{open_runs} runs queued or running; the quota is {self.open_runs_max}")
+                raise QuotaSpent(
+                    f"{open_runs} runs queued or running; the quota is {self.open_runs_max}"
+                )
             values = (spec_hash, spec_json, organisation, subject, stations, modifications)
             return cast(Row, conn.execute(SCENARIO_INSERT, values).fetchall()[0])
 
