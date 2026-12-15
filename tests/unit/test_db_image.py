@@ -1,6 +1,7 @@
 """db/Dockerfile, one recipe for every PostgreSQL major chosen by PG_MAJOR, and db/build_image.py, the module that fills its base from db/base_images.json and
 builds the upgrade rehearsal's images for db/pub/restore_drill.py --build (#786).
-Nothing here runs Docker."""
+Nothing here runs Docker. A production image on an end-of-life Debian base fails here after the day recorded below (#1124)."""
+import datetime
 import importlib.util
 import json
 import pathlib
@@ -92,6 +93,51 @@ def test_build_prints_and_runs_each_command_in_order_and_stops_at_the_first_fail
     with pytest.raises(SystemExit, match="docker build of pgdt-pg-upgrade:16-to-18 failed"):
         build_image.build(cmds)
     assert ran == cmds[:2]
+
+
+# ---- no production image on an end-of-life Debian base (#1124)
+
+# Debian releases whose support has ended, LTS included (https://wiki.debian.org/LTS, read 2026-12-15): buster's LTS ended 2024-06-30 and
+# bullseye's 2026-08-31. A base on one of them receives no security patches.
+END_OF_LIFE = {"buster": datetime.date(2024, 6, 30), "bullseye": datetime.date(2026, 8, 31)}
+KNOWN_RELEASES = {*END_OF_LIFE, "bookworm", "trixie"}
+# The last day a production image may still stand on an end-of-life base. bullseye carries the 16 image of the warehouse of record until the
+# PostgreSQL 18 cut (RUNBOOK, "Upgrading the warehouse of record to PostgreSQL 18"). The project lead sets this date on merge; moving it
+# later is the lead's decision, recorded in the pull request that moves it.
+ALLOWED_UNTIL = {"bullseye": datetime.date(2027, 1, 31)}
+PGBACKREST_DOCKERFILE = (REPO / "db" / "pgbackrest" / "Dockerfile").read_text(encoding="utf-8")
+
+
+def end_of_life_bases(table, pgbackrest_dockerfile, today):
+    """(where, release) of each production image base on an end-of-life Debian release past its allowed day: every entry of db/base_images.json
+    (the images db/Dockerfile builds: 16 the record's, 18 the default of a new environment) and every release arm of db/pgbackrest/Dockerfile."""
+    found = [(f"db/base_images.json {major}", entry["debian"]) for major, entry in sorted(table.items())]
+    arms = sorted(set(re.findall(r"^\s+(\w+)\)", pgbackrest_dockerfile, re.M)) & KNOWN_RELEASES)   # each release once (the build and final stages)
+    found += [("db/pgbackrest/Dockerfile", release) for release in arms]
+    return [(where, r) for where, r in found if r in END_OF_LIFE and today > ALLOWED_UNTIL.get(r, END_OF_LIFE[r])]
+
+
+def test_every_base_names_a_known_debian_release_and_the_pins_agree():
+    assert {entry["debian"] for entry in TABLE.values()} <= KNOWN_RELEASES
+    assert TABLE["16"]["debian"] == "bullseye" and "pgdg11" in DOCKERFILE, "the 16 pins are PGDG's Debian 11 builds"
+    assert TABLE["18"]["debian"] == "trixie" and "postgis/postgis:18-3.7 on Debian 13 (trixie)" in DOCKERFILE
+    assert {"bullseye", "trixie"} <= set(re.findall(r"^\s+(\w+)\)", PGBACKREST_DOCKERFILE, re.M))
+
+
+def test_no_production_image_stands_on_an_end_of_life_base_past_its_allowed_day():
+    """Fails on the day after ALLOWED_UNTIL while any production image still names an end-of-life base: the fix is the upgrade, then the
+    16 entry and the bullseye arm removed, never a later date without the lead."""
+    assert end_of_life_bases(TABLE, PGBACKREST_DOCKERFILE, datetime.date.today()) == []
+
+
+def test_the_end_of_life_check_bites_the_day_after_the_allowed_day():
+    last = ALLOWED_UNTIL["bullseye"]
+    assert end_of_life_bases(TABLE, PGBACKREST_DOCKERFILE, last) == []
+    assert end_of_life_bases(TABLE, PGBACKREST_DOCKERFILE, last + datetime.timedelta(days=1)) == [
+        ("db/base_images.json 16", "bullseye"), ("db/pgbackrest/Dockerfile", "bullseye")]
+    buster = {"15": {"debian": "buster"}, "18": {"debian": "trixie"}}
+    assert end_of_life_bases(buster, "", datetime.date(2024, 7, 1)) == [("db/base_images.json 15", "buster")], "no allowance: its own end"
+    assert end_of_life_bases({"18": {"debian": "trixie"}}, "      trixie) exit 0 ;; \\\n", last + datetime.timedelta(days=1)) == []
 
 
 def test_build_image_is_a_module_and_the_restore_drill_is_its_entry_point():

@@ -41,7 +41,8 @@ On the Windows host (`dump`, `send`):
 
 On the ESI account (`restore`, on the host's own python3 and the standard library):
   1. the newest <db>_dev_<stamp>.dump of --dir (refused when other accounts may enter the folder) and its roles file; Docker answers;
-     the image pgdt-postgis-h3:16-3.4-h3.4.2.2 (the warehouse's) is built from this clone's db/Dockerfile when absent; the network
+     the server image of --pg-major (SERVERS: 18 by default, pgdt-postgis-h3:18-3.7-h3.4.2.3 on trixie; 16, the record's today, until it has
+     moved) is built from this clone's db/Dockerfile when absent, the data volume at that image's mount and PGDATA; the network
      pgdt-dev is made when absent;
   2. the table of contents is read again (pg_restore -l in a container with no network), and refused as at the dump;
   3. a new container pgdt-dev-db-next on the volume that is not live (pgdt-dev-db-a and pgdt-dev-db-b in turn, recorded in <secrets>/live:
@@ -110,7 +111,8 @@ gives it until the cut-over), and another is refused. What differs:
     pgdt-db.service starts the container after a restart of the server; it is enabled by hand after the restore.
 
 `record upgrade` (decision 0062, to-do E13t) puts the warehouse of record's running container on the pgBackRest image
-(db/pgbackrest/Dockerfile), on the same data volume, which no step touches:
+(db/pgbackrest/Dockerfile) of the major its image is (SERVERS; refused while that major's pgBackRest is not pinned), on the same data volume,
+which no step touches:
   - `--check` reports only: pgdt-db exists on pgdt-db-data, the new image exists, the repository volume pgdt-db-pgbackrest exists or will
     be made, the key (BACKUP_ENCRYPT_PASSWORD of the .env that PGDT_BACKUP_ENV_FILE names) is readable, and the free space on Docker's
     data root; no earlier upgrade's container is still there;
@@ -161,7 +163,28 @@ ALLOWED_SCHEMAS = ("canonical", "dbt_dev", "dbt_prod", "digital_twin", "grid", E
 WITHHELD_SCHEMAS = ("archive", "exp_estimation")
 # The extensions the copy needs (check.sql asks for each): a dump of named schemas holds none unless named (--extension each).
 EXTENSIONS = ("postgis", "postgis_raster", "h3", "h3_postgis", "pgcrypto", "pg_trgm")
-IMAGE = "pgdt-postgis-h3:16-3.4-h3.4.2.2"       # db/Dockerfile's tag, which docker-compose.yml names for the warehouse
+
+
+@dataclasses.dataclass(frozen=True)
+class Server:
+    """One PostgreSQL major a new environment can be made on: db/Dockerfile's image for it and where its cluster lives."""
+    major: str
+    image: str            # db/Dockerfile's tag of the major (db/build_image.py fills its base from db/base_images.json)
+    mount: str            # where the data volume is mounted: the image's VOLUME
+    pgdata: str           # the cluster on that volume, as the server sees it (the 18 layout is the production cut's, 18/data)
+    pitr: str | None      # db/pgbackrest/Dockerfile's tag on the image; None while the major's pgBackRest is not pinned there
+
+
+# The majors (#1124). A new environment, either profile's restore, is made on DEFAULT_MAJOR: 18 on Debian 13 (trixie), since the 16 image's
+# Debian 11 (bullseye) base receives no patches. 16 stays selectable (`restore --pg-major 16`) until the warehouse of record has moved (RUNBOOK,
+# "Upgrading the warehouse of record to PostgreSQL 18"). `record upgrade` takes the major of the image the record runs, never this default.
+SERVERS = {
+    "16": Server("16", "pgdt-postgis-h3:16-3.4-h3.4.2.2", "/var/lib/postgresql/data", "/var/lib/postgresql/data",
+                 "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.3"),
+    "18": Server("18", "pgdt-postgis-h3:18-3.7-h3.4.2.3", "/var/lib/postgresql", "/var/lib/postgresql/18/data", None),
+}
+DEFAULT_MAJOR = "18"
+IMAGE = SERVERS["16"].image                      # the warehouse of record's image today, which docker-compose.yml names for the warehouse
 NEXT = "pgdt-dev-db-next"                        # devdb's new copy, beside the live one until the swap
 CI_ROLE = "pgdt_ci_ro"
 DBT_ROLE = "dbt_runner"                          # dbt's prod target's login role: the record's first TCP role (TCP_ROLE_LINES), NOLOGIN on a warehouse frozen at T0 (db/e13_freeze.py)
@@ -194,7 +217,7 @@ RECORD_SETTINGS = ("autovacuum_analyze_scale_factor=0.05", "autovacuum_naptime=3
 # The record's point-in-time recovery (decision 0062): pgBackRest inside the warehouse's container, its repository on a named volume.
 # PITR_SETTINGS are the record's alone, on the command line of `record upgrade`'s container: neither docker-compose.yml's warehouse nor
 # the development database has them (a test holds both). The cipher key reaches the container by this environment name, from the .env.
-PITR_IMAGE = "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.3"   # db/pgbackrest/Dockerfile's tag
+PITR_IMAGE = SERVERS["16"].pitr                  # db/pgbackrest/Dockerfile's tag on the 16 image, the record's today
 PITR_STANZA = "pgdt-warehouse"
 PITR_VOLUME = "pgdt-db-pgbackrest"
 PITR_MOUNT = "/var/lib/pgbackrest"
@@ -575,12 +598,14 @@ def systemctl(*args):
         return False
 
 
-def prepare(docker, log, profile=DEVDB):
-    """Docker answers; the image, built from db/Dockerfile when it is absent; the profile's network, made when it is absent."""
+def prepare(docker, log, profile=DEVDB, server=SERVERS[DEFAULT_MAJOR]):
+    """Docker answers; the server's image, built from db/Dockerfile for its major when it is absent (db/build_image.py: the base and digest of
+    db/base_images.json, no cache); the profile's network, made when it is absent."""
+    import build_image
     docker("version", "--format", "{{.Server.Version}}", what="docker version (the Docker daemon does not answer)")
-    if not docker.ok("image", "inspect", IMAGE):
-        log(f"building {IMAGE} from db/Dockerfile")
-        docker("build", "-t", IMAGE, "-f", str(ROOT / "db" / "Dockerfile"), str(ROOT / "db"), timeout=TIMEOUT["build"], what=f"docker build {IMAGE}")
+    if not docker.ok("image", "inspect", server.image):
+        log(f"building {server.image} from db/Dockerfile (PostgreSQL {server.major})")
+        docker(*build_image.command(server.major, server.image)[1:], timeout=TIMEOUT["build"], what=f"docker build {server.image}")
     if not docker.ok("network", "inspect", profile.network):
         docker("network", "create", "--label", profile.label, profile.network)
         log(f"network {profile.network} made")
@@ -646,9 +671,9 @@ def save_log(docker, hide, log, target=NEXT, profile=DEVDB):
     return next((ln.strip() for ln in reversed(text.splitlines()) if CHECK_LINE.search(ln)), "")
 
 
-def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB):
+def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB, server=SERVERS[DEFAULT_MAJOR]):
     """Steps 2 and 3 of the ESI account. devdb: into NEXT on the volume that is not live. record: into the profile's container on its
-    one volume, which must not exist yet. Returns (the container, its volume, the live volume or None, the number of tables). A failure
+    one volume, which must not exist yet. Either on `server`'s image, the volume at its mount and its PGDATA. Returns (the container, its volume, the live volume or None, the number of tables). A failure
     saves the container's log, removes the container and the volume this run made, and raises Failure."""
     if profile.swap:
         live = live_volume(docker, keys / "live")
@@ -658,7 +683,7 @@ def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep
         live, target, volume = None, profile.container, profile.volumes[0]
     w.check_globals(roles)
     with open(dump_file, "rb") as f:
-        toc = docker("run", "--rm", "-i", "--network", "none", IMAGE, "pg_restore", "-l", stdin=f, timeout=TIMEOUT["toc"],
+        toc = docker("run", "--rm", "-i", "--network", "none", server.image, "pg_restore", "-l", stdin=f, timeout=TIMEOUT["toc"],
                      what="pg_restore -l (the table of contents)")
     tables = check_toc(toc)
     rest_list = restore_list(toc)
@@ -679,13 +704,13 @@ def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep
     for f, _ in copies:
         os.chmod(f, 0o644)                        # docker cp keeps the mode and makes root the owner; the server's account must read them
     log(f"restoring {tables} tables into {target} on the volume {volume} " + (f"(live: {live or 'none'})" if profile.swap else "(an empty slot)")
-        + f", pg_restore --jobs {jobs}")
+        + f", pg_restore --jobs {jobs}, PostgreSQL {server.major} ({server.image})")
     try:
         docker("volume", "create", "--label", profile.label, volume)
         docker("create", "--name", target, "--label", profile.label, "--network", profile.network,
-               *[a for port in profile.publish for a in ("--publish", port)], "--volume", f"{volume}:/var/lib/postgresql/data",
+               *[a for port in profile.publish for a in ("--publish", port)], "--volume", f"{volume}:{server.mount}", "--env", f"PGDATA={server.pgdata}",
                f"--shm-size={SHM}", *[a for name in env for a in ("--env", name)], "--env", f"PGDT_DEV_DB_NAME={db}",
-               "--env", f"PGDT_TOC_TABLES={tables}", "--env", f"PGDT_RESTORE_JOBS={jobs}", IMAGE, "postgres", *SERVER,
+               "--env", f"PGDT_TOC_TABLES={tables}", "--env", f"PGDT_RESTORE_JOBS={jobs}", server.image, "postgres", *SERVER,
                *[a for setting in profile.settings for a in ("-c", setting)],
                env={**os.environ, **env}, what=f"docker create {target}")
         for src, dst in copies:
@@ -811,20 +836,36 @@ def pitr_key(args):
     return key
 
 
+def server_of(docker, container):
+    """The entry of SERVERS whose image `container` runs; None when it runs another (the pgBackRest image of an earlier upgrade, say)."""
+    image = docker("container", "inspect", "--format", "{{.Config.Image}}", container).strip()
+    return next((s for s in SERVERS.values() if s.image == image), None)
+
+
 def upgrade_check(docker, key_reader, log, profile=RECORD):
-    """`record upgrade --check`: reports and writes nothing. Returns the number of blocking problems."""
-    problems = 0
+    """`record upgrade --check`: reports and writes nothing. Returns (the number of blocking problems, the record's Server or None). The
+    pgBackRest image is the one of the major the record's container runs, never DEFAULT_MAJOR's."""
+    problems, server = 0, None
     volume = profile.volumes[0]
     if docker.ok("container", "inspect", profile.container) and volume in mounts(docker, profile.container):
         log(f"ok: the container {profile.container} exists on {volume}")
+        server = server_of(docker, profile.container)
+        if server is None:
+            problems += 1
+            log(f"BLOCKED: {profile.container} runs no server image of db/dev_database.py's SERVERS: it is upgraded already, or made by hand")
+        elif server.pitr is None:
+            problems += 1
+            log(f"BLOCKED: {profile.container} runs PostgreSQL {server.major}, whose pgBackRest image is not pinned yet (db/pgbackrest/Dockerfile)")
+            server = None
     else:
         problems += 1
         log(f"BLOCKED: the container {profile.container} does not exist on the volume {volume}")
-    if docker.ok("image", "inspect", PITR_IMAGE):
-        log(f"ok: the image {PITR_IMAGE} exists")
-    else:
+    if server and docker.ok("image", "inspect", server.pitr):
+        log(f"ok: the image {server.pitr} exists")
+    elif server:
         problems += 1
-        log(f"BLOCKED: the image {PITR_IMAGE} does not exist: docker build -t {PITR_IMAGE} -f db/pgbackrest/Dockerfile db/pgbackrest/ (RUNBOOK)")
+        log(f"BLOCKED: the image {server.pitr} does not exist: docker build --build-arg BASE={server.image} -t {server.pitr} "
+            f"-f db/pgbackrest/Dockerfile db/pgbackrest/ (RUNBOOK)")
     log(f"ok: the repository volume {PITR_VOLUME} exists" if docker.ok("volume", "inspect", PITR_VOLUME)
         else f"ok: the repository volume {PITR_VOLUME} does not exist and will be made")
     try:
@@ -839,19 +880,20 @@ def upgrade_check(docker, key_reader, log, profile=RECORD):
         log(f"BLOCKED: {left[-1]} is still there from an earlier upgrade: `record upgrade --undo` returns to it, or remove it by hand once the upgrade is trusted")
     root, free = docker_root_free(docker)
     log(f"free space on Docker's data root {root}: " + (f"{free / 2**30:,.1f} GiB" if free is not None else "not measurable by this account"))
-    return problems
+    return problems, server
 
 
-def pitr_create(docker, name, keys, key, profile=RECORD):
-    """`docker create` of the upgraded warehouse: everything the profile gives, the repository volume and the cipher key, and PITR_SETTINGS."""
+def pitr_create(docker, name, keys, key, server, profile=RECORD):
+    """`docker create` of the upgraded warehouse on `server`'s pgBackRest image, its data volume where the server's image mounts it:
+    everything the profile gives, the repository volume and the cipher key, and PITR_SETTINGS."""
     env = {secret_env: (keys / secret).read_text(encoding="utf-8").strip() for secret, secret_env in profile.passwords}
     if not all(env.values()):
         w.stop(f"a password file of {keys} is missing or empty: the record's restore made them")
     env[PITR_KEY_ENV] = key
     docker("create", "--name", name, "--label", profile.label, "--network", profile.network,
-           *[a for port in profile.publish for a in ("--publish", port)], "--volume", f"{profile.volumes[0]}:/var/lib/postgresql/data",
-           "--volume", f"{PITR_VOLUME}:{PITR_MOUNT}", f"--shm-size={SHM}", *[a for n in env for a in ("--env", n)],
-           PITR_IMAGE, "postgres", *SERVER, *[a for s in (*profile.settings, *PITR_SETTINGS) for a in ("-c", s)],
+           *[a for port in profile.publish for a in ("--publish", port)], "--volume", f"{profile.volumes[0]}:{server.mount}",
+           "--env", f"PGDATA={server.pgdata}", "--volume", f"{PITR_VOLUME}:{PITR_MOUNT}", f"--shm-size={SHM}", *[a for n in env for a in ("--env", n)],
+           server.pitr, "postgres", *SERVER, *[a for s in (*profile.settings, *PITR_SETTINGS) for a in ("-c", s)],
            env={**os.environ, **env}, what=f"docker create {name}")
 
 
@@ -921,8 +963,8 @@ def read_back(docker, container, log):
 def upgrade(docker, keys, key, log, stamp=None, profile=RECORD, sleep=time.sleep, clock=time.monotonic):
     """The record's container swapped for one on the pgBackRest image, on the same volume: the old one renamed aside and kept, never
     removed here. The data volume is not touched; neither is the repository volume once it exists, and it is made when it does not."""
-    problems = upgrade_check(docker, lambda: None, log, profile)     # the key is read by the caller; the rest is checked here
-    if problems:
+    problems, server = upgrade_check(docker, lambda: None, log, profile)   # the key is read by the caller; the rest is checked here
+    if problems or server is None:
         w.stop(f"{problems} blocking problems (above): nothing was changed")
     stamp = stamp or time.strftime(STAMP)
     old, name, unit, volume = ASIDE.format(container=profile.container, stamp=stamp), profile.container, profile.unit, profile.volumes[0]
@@ -933,7 +975,7 @@ def upgrade(docker, keys, key, log, stamp=None, profile=RECORD, sleep=time.sleep
         if not docker.ok("volume", "inspect", PITR_VOLUME):
             docker("volume", "create", "--label", profile.label, PITR_VOLUME)
             log(f"the repository volume {PITR_VOLUME} made")
-        pitr_create(docker, name, keys, key, profile)
+        pitr_create(docker, name, keys, key, server, profile)
         start_unit(docker, unit, volume, log)
         wait_initialised(docker, name, sleep, clock)
         read_back(docker, name, log)
@@ -1056,13 +1098,13 @@ def run_upgrade(args, log, profile=RECORD):
         aside = undo(docker, log, profile=profile)
         return f"{profile.container} is the container before the upgrade again; the new one is kept as {aside}; no volume was touched"
     if args.check:
-        problems = upgrade_check(docker, lambda: pitr_key(args), log, profile)
+        problems, _server = upgrade_check(docker, lambda: pitr_key(args), log, profile)
         if problems:
             w.stop(f"{problems} blocking problems (above)")
         return "nothing was written"
     keys = secrets_dir(profile)
     old = upgrade(docker, keys, pitr_key(args), log, profile=profile)
-    return (f"{profile.container} runs on {PITR_IMAGE} with WAL archiving on; the old container is kept as {old}; next: "
+    return (f"{profile.container} runs on its pgBackRest image with WAL archiving on; the old container is kept as {old}; next: "
             f"pgbackrest stanza-create, check, the first full backup (RUNBOOK)")
 
 
@@ -1090,8 +1132,9 @@ def run_restore(args, log, profile=DEVDB):
         w.stop(f"{dump_file.name} is a dump of {db}; the warehouse of record is the database {DEFAULT_DB}")
     keys = private_dir(secrets_dir(profile))
     docker = Docker(args.docker or shutil.which("docker") or str(pathlib.Path.home() / "bin" / "docker"))
-    prepare(docker, log, profile)
-    target, volume, live, tables = restore(docker, dump_file, roles, db, keys, log, args.jobs, profile=profile)
+    server = SERVERS[args.pg_major]
+    prepare(docker, log, profile, server)
+    target, volume, live, tables = restore(docker, dump_file, roles, db, keys, log, args.jobs, profile=profile, server=server)
     if profile.swap:
         swap(docker, volume, live, keys, db, tables, log)
     else:
@@ -1125,7 +1168,11 @@ def main(argv=None, verb="devdb"):
                                   f"restore: the folder of the dump (default: ~/{profile.dumps})")
     ap.add_argument("--docker", help="restore: the docker CLI (default: docker on PATH, else ~/bin/docker)")
     ap.add_argument("--jobs", type=int, default=JOBS, help="restore: pg_restore's parallel jobs")
+    ap.add_argument("--pg-major", choices=sorted(SERVERS), default=DEFAULT_MAJOR,
+                    help=f"restore: the PostgreSQL major of the new environment (default {DEFAULT_MAJOR}; 16 until the warehouse of record has moved)")
     args = ap.parse_args(argv)
+    if args.pg_major != DEFAULT_MAJOR and args.command != "restore":
+        ap.error("--pg-major is for restore: record upgrade takes the major of the image the record runs")
     if args.undo and args.command != "upgrade":
         ap.error("--undo is for record upgrade")
     if args.undo and args.check:
