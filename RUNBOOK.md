@@ -2452,7 +2452,7 @@ dump's comment and grants on `public` apply to it, as pg_dump wrote them, as cha
 |---|---|---|
 | guard | `db/dev_database_init/guard.sql`, read through `dt/db` on the warehouse's server, before the dump | refuses the dump, naming the object, while a view, materialized view, rule or foreign key outside the withheld schemas depends on a relation in one of them, or a schema or extension is in neither allowlist |
 | dump | `db/dev_database.py` (`archive_warehouse.py devdb dump` or `send`), on the Windows host | `pg_dump -Fc` with `--schema` for each allowed schema, `--extension` for each extension the copy needs, and `--no-large-objects`, and the roles (`pg_dumpall --globals-only --no-role-passwords`) in the warehouse's container, by `db/archive_warehouse.py`'s commands; refused when `pg_restore -l` of the dump names a table outside the allowlist, or the roles carry a password; staged in the backups' private working copy and removed whatever happens |
-| restore | `db/dev_database.py` (`archive_warehouse.py devdb restore`), on the ESI account's `python3` | the dump folder refused unless only the account may enter it; the server image of `--pg-major` (18 by default, `pgdt-postgis-h3:18-3.7-h3.4.2.3`; 16 until the warehouse of record has moved, "Upgrading the warehouse of record to PostgreSQL 18") built from `db/Dockerfile` when absent; the table of contents read again; a new container on the volume that is not live (`pgdt-dev-db-a` and `pgdt-dev-db-b` in turn), which must be gone first; then the swap, only on the check's line |
+| restore | `db/dev_database.py` (`archive_warehouse.py devdb restore`), on the ESI account's `python3` | the dump folder refused unless only the account may enter it; the server image of `--pg-major` (18 by default, `pgdt-postgis-h3:18-3.7-h3.4.2.3`; 16 selectable until the warehouse of record has moved, "Upgrading the warehouse of record to PostgreSQL 18") built from `db/Dockerfile` when absent; the table of contents read again; a new container on the volume that is not live (`pgdt-dev-db-a` and `pgdt-dev-db-b` in turn), which must be gone first; then the swap, only on the check's line |
 | init files | `db/dev_database_init/` | run by the postgres image's own entrypoint at the new container's first start, after the roles: `restore.sh` (`createdb` of the database from `template0`, as the warehouse's: owner `postgres`, `UTF8`, locale `C`; then `pg_restore --jobs 16` into it, without `--create`, with the dump's table of contents less its `CREATE SCHEMA public` entry; owners kept; then `vacuumdb --analyze-only --jobs 8`: a restore writes no planner statistics, and the first CI run found 112 of 270 tables never analysed) and `check.sql` (the CI role's password and its `work_mem`, then the checks, and on a pass the copy's mark `pgdt.copy = development`) |
 | server settings | the container's command line, for as long as it lives | the Windows warehouse's tuning, as the comment on `docker-compose.yml`'s command lists it: `shared_buffers=16GB`, `effective_cache_size=40GB`, `work_mem=64MB`, `maintenance_work_mem=2GB`, `max_parallel_workers_per_gather=4` (`TUNING`; a test holds them equal; with the defaults the first CI run took minutes per query), and for the restore `max_wal_size=16GB`, `max_connections=200`. `shared_buffers` takes effect only at a start, so it is a command-line setting, not `ALTER SYSTEM`. One role setting rides on every restore: `pgdt_ci_ro` takes `work_mem=512MB` (`ALTER ROLE` in `check.sql`), since at 64MB contract C2's `count(DISTINCT)` spilled 118 GB of temporary files to a rotational disk on ESI; other roles keep 64MB. During a rebuild two servers run, so the account needs memory for two |
 | user unit `pgdt-dev-db.service` | `conf/deploy/host_tasks.yaml`, `user_host_services` | `docker start -a pgdt-dev-db`, `docker stop` on stop; written by `install_user_env.sh`, enabled by hand (below) |
@@ -2999,8 +2999,9 @@ ANALYZE and pgBackRest times apart, `columns with an explicit collation other th
 
 The warehouse of record runs PostgreSQL 16 on `postgis/postgis:16-3.4`, a Debian 11 (bullseye) base whose support, LTS included, ended
 on 2026-08-31: nothing under the only store that cannot be rebuilt receives patches. pgBackRest 2.59.3 built from source (#1118) is the
-stop-gap, not the fix. In code, 18 on Debian 13 (trixie) is already the default for a new environment: `db/dev_database.py` `SERVERS`
-and `DEFAULT_MAJOR`, `restore --pg-major 16` while 16 is still needed. `tests/unit/test_db_image.py` fails after the day it records
+stop-gap, not the fix. In code, 18 on Debian 13 (trixie) is already the default for a new development database: `db/dev_database.py`
+`SERVERS` and `DEFAULT_MAJOR`, `devdb restore --pg-major 16` while 16 is still needed. `record restore` takes 16 alone (`Profile.majors`)
+until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. `tests/unit/test_db_image.py` fails after the day it records
 (`ALLOWED_UNTIL`, which the project lead sets) while any production image still stands on bullseye. That covers the record, `pgdt-pubdb`
 and `pgdt_airflow_db`: all three run the 16 image of `db/Dockerfile`.
 
@@ -3048,7 +3049,7 @@ Each item is its own pull request, merged before proof P1:
 
 1. **The trixie pins.** Once the first `--build` has printed them (`dpkg-query -W`), pin the 18 packages: `db/Dockerfile` (the `18` arm and
    the `upgrade` target) and `db/pgbackrest/Dockerfile` (the `trixie` arm and the 18 tag). Then set `SERVERS["18"].pitr` in
-   `db/dev_database.py` to that tag. Until then `record upgrade` refuses an 18 container, and a record restored on 18 has no PITR.
+   `db/dev_database.py` to that tag. Until then `record upgrade` refuses an 18 container.
 2. **The 18 container of the record.** No verb makes it today: `record upgrade` changes the image within one major. Its definition is
    `pgdt-db` from the 18 pgBackRest image, `pgdt-db-data` at `/var/lib/postgresql`, `PGDATA` and `PGBACKREST_PG1_PATH` at
    `/var/lib/postgresql/18/data` (`db/pgbackrest/pgbackrest.conf` names the 16 path), the cipher key by name, `PITR_SETTINGS`,
@@ -3061,7 +3062,7 @@ Each item is its own pull request, merged before proof P1:
 4. **The monthly restore drill on an 18 record.** `db/pub/restore_drill.py --pgbackrest` mounts its copy at the 16 `PGDATA`. It needs
    the 18 layout before `pgdt-restore-drill.timer` runs against the upgraded record.
 5. **After the cut,** in one pull request: remove the `16` entry of `db/base_images.json`, the `bullseye` arm of
-   `db/pgbackrest/Dockerfile`, `SERVERS["16"]` with `--pg-major 16`, and `ALLOWED_UNTIL["bullseye"]`. Before that, move
+   `db/pgbackrest/Dockerfile`, `SERVERS["16"]` with `--pg-major 16`, and `ALLOWED_UNTIL["bullseye"]`; `RECORD.majors` becomes 18. Before that, move
    `pgdt-pubdb` and `pgdt_airflow_db`, which run the same 16 image, each with its own dump and restore (they are not stores of record).
 
 #### Proofs before the window
@@ -3136,8 +3137,13 @@ Run as `pgdt-svc`, with `DOCKER_HOST` set to its socket. `<stamp>` is the window
   stanza (that loses its history) or to retry the cut is the lead's decision.
 - **R1, after the 18 server started.** Restore R1's label from the repository into a new volume, on the 16 pgBackRest image, with
   `--set <label> --type=immediate` ("A point-in-time restore by hand", which names what replaces what and who decides). Before step 14,
-  nothing is lost. After it, every write since the cut is lost, and that is the lead's call. `repo1-retention-full=2`, so the second full
-  of the 18 history expires R1: with weekly fulls, the rollback window closes about two weeks after the cut. `pgdt-db-pg16-<stamp>`
+  nothing is lost. After it, every write since the cut is lost, and that is the lead's call. **The window is short.** With
+  `repo1-retention-full=2` (`db/pgbackrest/pgbackrest.conf`), step 13's full is the first of the 18 history and R1 the second newest:
+  the next full, the first run of `pgdt-warehouse-pitr-full.timer` (Saturday 20:00 Tokyo time) after step 13, expires R1. The rollback
+  window closes then, at most one week after the cut and less when the window is late in the week. To keep R1 longer, the lead decides
+  before step 13, and a pull request merged before the window adds `--repo1-retention-full=<2 + extra weeks>` (3 keeps R1 one more
+  week) to the full unit's command (`conf/deploy/host_tasks.yaml`, `pgdt-warehouse-pitr-full.service`; an option on the command line
+  wins over the file), and a later one removes it. Every extra full kept costs one more full's space on the repository volume. `pgdt-db-pg16-<stamp>`
   shares its files with 18 through the links. It is kept for reference, never started, and removed by the after-cut pull request
   (missing item 5).
 
