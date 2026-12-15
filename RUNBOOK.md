@@ -1201,7 +1201,7 @@ below is sized for that and is revised when it changes.
 |---|---|---|---|---|
 | 1 | **Availability.** The members' site (8443) serves its login page and `GET /api/v1/copy` with status 200. | The probe below, every deploy and every promotion; between them `availability_ping.py` every 5 minutes, alerting through Healthchecks: the members' site's `/healthz`, the API's `GET /api/v1/copy` through the site, `docker info`, and `pg_isready` in `pgdt_pub`. The login page is seen only by the probe below. | 99.0% of 10-minute watchdog intervals | 7.2 hours |
 | 2 | **Latency.** `GET /api/v1/copy` through the gateway (the cheapest call that goes browser, gateway, API, database). | The latency sample below, run at every promotion and by hand. | p95 at most 250 ms | 5% of requests slower than 250 ms by definition of a p95 |
-| 3 | **Data freshness.** The newest nightly archive of `lab_database` and of `pgdt_pub` is under 26 hours old, whole and encrypted. This bounds how much published data a restore can lose. | `governance/check_backup_fresh.py`, run by `verify.py` and, by design, by the watchdog every 10 minutes (`PGDT_DatabaseWatchdog`, declared in `conf/deploy/host_tasks.yaml`). | 99.0% of watchdog runs find the backups fresh | 7.2 hours |
+| 3 | **Data freshness.** Every night a new archive of `lab_database` (the warehouse of record) and of `pgdt_pub_prd` (the served publication database) is written, whole and encrypted. This bounds how much published data a restore can lose. | Two Healthchecks checks, one per backup: `warehouse-backup-svc` (the ESI timer `pgdt-warehouse-backup`, `db/archive_warehouse.py`) and `pub-backup-prd` (the timer `pgdt-prd-pub-backup`, `db/pub/archive_pub.py`). Each unit pings success only when its writer's own judge passed on the new archive (`check_backup_fresh.assess_files`: encrypted, not shrunken) and `/fail` otherwise; a check is down on a `/fail` or when no success arrives within its period plus grace (`infra/terraform/healthchecks/main.tf`). `tests/unit/test_runbook_slo.py` holds this cell to those files. | Both checks up 99.0% of the time | 7.2 hours |
 
 **Measured on 2026-11-24, 100 requests each, from the host.** `GET /api/v1/copy` through the gateway: members' site (8443, by its LAN address) p50 36 ms, p95 61 ms, max 224 ms,
 100 of 100 answered 200; staging (18443) p50 31 ms, p95 134 ms, max 217 ms, 100 of 100. The APIs' own `/healthz`: api_lan (8001) p95 5 ms, api_demo (8010) p95 9 ms, 100 of 100. The target of
@@ -1217,7 +1217,10 @@ below is sized for that and is revised when it changes.
   the wrong account, 13 hours when Docker Desktop's engine stopped; 2026-11-26: about 10 hours when Docker Desktop stopped before 02:00, with no alert). **One such event is
   more than four times the whole 30-day budget**, which is the honest size of the risk of a single host and is what the objective is there to show.
 - *Latency* is measured by sample, not continuously, for the same reason.
-- *Freshness* is the one the watchdog already measures. It is the age of the backups, which bounds the recovery point (up to 24 hours, 02:00 for `lab_database` and 02:50 for `pgdt_pub`),
+- *Freshness* is measured by the two backup checks' state on Healthchecks, and the budget is counted from their down time (each check's flips in the Healthchecks API). No
+  script measures it on a schedule: the watchdog does not run `governance/check_backup_fresh.py`, `verify.py` runs it only when a person runs `verify.py`, and on Linux it is
+  not applicable there unless `PGDT_PITR_CONTAINER` is set. The hourly pgBackRest check (`warehouse-pitr-check-svc`), which would read the warehouse's age continuously, is
+  written disabled. It is the age of the backups, which bounds the recovery point (up to 24 hours, 02:00 for `lab_database` and 02:50 for `pgdt_pub_prd`),
   not the age of the figures a member reads. The age of the last publication run as the member sees it is not an objective yet: it needs the API to report it.
 
 **The probe and the sample** (read-only; the address is the members' site on the LAN; use `https://localhost:18443` with `--resolve localhost:18443:127.0.0.1` for staging):
