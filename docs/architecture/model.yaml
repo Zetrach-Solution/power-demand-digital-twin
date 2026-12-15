@@ -1061,8 +1061,11 @@ concerns:
       ring: adopt
       replaces: [dt/registry/run_record.py]      # the run record fields that MLflow holds too
       row: "none yet"
-    canonical: [dt/registry/run_record.py, dt/registry/runs.py]
-    owns: "the run record of an engine run and its registry in dt/registry/"
+    canonical:
+      - dt/registry/run_record.py
+      - dt/registry/runs.py
+      - {path: dt/registry/model_registry.py, decision: "0080"}
+    owns: "the run record of an engine run and its registry in dt/registry/, and the registration of a model version at @challenger"
     check: manual
     allow: []
     elsewhere: []

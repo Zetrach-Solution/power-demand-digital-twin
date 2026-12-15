@@ -3373,8 +3373,8 @@ The platform's MLflow, tracking and model registry only (no AI gateway, no model
 | `pgdt-mlflow-proxy.service` | oauth2-proxy, the identity-aware proxy for people: signs in through the members' Keycloak (realm `pgdt`, client `mlflow`, client role `user`), then hands MLflow the person's e-mail with the proxy's password | `127.0.0.1:15500`, for a browser |
 
 Who may do what is MLflow's, never the proxy's: an experiment's or a registered model's creator manages it, everyone signed in may read.
-The engines' registered models are created by the MLflow service account `promotion` (`dt/engine/mlflow_registry.py`), so it alone
-may set their aliases. Clients use the `mlflow` package of `requirements_lock.txt`, at the host setting `MLFLOW_TRACKING_URI`
+The engines' registered models are created by the MLflow service account `promotion`, which alone may write `<engine>`, the model
+that holds `@champion`; `airflow` registers versions at `@challenger` of `<engine>-candidates` ("Registering a model version" below). Clients use the `mlflow` package of `requirements_lock.txt`, at the host setting `MLFLOW_TRACKING_URI`
 (`orchestration/wsl/airflow_env.sh` exports it to Airflow), and sign in from MLflow's own `~/.mlflow/credentials`; the Astronomer
 MLflow provider for Airflow is deprecated and not used. From another machine, both ports are reached with `ssh -L`.
 
@@ -3421,7 +3421,7 @@ writes the units):
    chmod 600 ~/.config/pgdt/mlflow/*.password
    ```
    Then `~/.mlflow/credentials` (mode 0600) of each account that runs a client: `pgdt-svc`'s as `airflow`, the research lane's as
-   `research`, and the account that registers the engines as `promotion`, each `[mlflow]` with `mlflow_tracking_username` and
+   `research`, and the account that promotes the engines as `promotion`, each `[mlflow]` with `mlflow_tracking_username` and
    `mlflow_tracking_password`.
 6. **Check it**:
    ```bash
@@ -3431,7 +3431,33 @@ writes the units):
    ```
    The Keycloak test, from the Lead's machine: `ssh -L 15500:127.0.0.1:15500` to `pgdt-svc`, open `http://localhost:15500`, sign in at
    Keycloak: MLflow's UI opens; a Keycloak user without the role `mlflow:user` gets 403, and one with it but no MLflow user gets 401.
-   The alias test: once `promotion` has registered an engine, setting its alias as `airflow` answers 403 (`PERMISSION_DENIED`).
+   The alias test: once `promotion` has created an engine's two registered models (below), setting an alias of `<engine>` as
+   `airflow` answers 403 (`PERMISSION_DENIED`).
+
+**Registering a model version.** `dt/registry/model_registry.py` registers a logged pyfunc (its `models:/m-...` URI, or `runs:/...`)
+as a version of the engine's candidates model, `<engine>-candidates`, tagged `git_sha` (the source run's `mlflow.source.git.commit`)
+and `image_digest`, and points `@challenger` at it; a consumer resolves an alias with its `resolve`, never a version number. It runs as
+the MLflow service account `airflow`, the calibration pipeline's (decision 0080 point 2), from `pgdt-svc`'s `~/.mlflow/credentials`.
+In MLflow 3.18.1's basic auth, `CreateModelVersion` and `SetRegisteredModelAlias` both need `can_update` on the registered model
+(`validate_can_create_model_version` and `validate_can_set_model_or_prompt_version_alias` in `mlflow/server/auth/__init__.py`), and
+permissions are granted per registered model, never per alias: an account that may set `@challenger` on a model may set `@champion` on
+it too. So each engine has **two registered models**, MLflow's own pattern for promotion between models (`copy_model_version`):
+`<engine>-candidates`, on which `airflow` holds EDIT and sets `@challenger`, and `<engine>`, which holds `@champion` and on which
+`airflow` holds READ only, so the server refuses it `@champion` (the alias test of step 6). A registered model's creator is made its
+MANAGE, and a MANAGE holder may grant on it (`GRANT_USER_PERMISSION` needs `validate_can_manage_resource`), so `promotion` creates both:
+```bash
+cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/promotion.password)" .venv/bin/python - <<'EOF'
+from mlflow import MlflowClient
+from mlflow.server import get_app_client
+auth = get_app_client("basic-auth", tracking_uri="http://127.0.0.1:15501")
+for name, permission in (("<engine>", "READ"), ("<engine>-candidates", "EDIT")):
+    MlflowClient().create_registered_model(name)
+    auth.grant_user_permission("airflow", "registered_model", name, permission)
+EOF
+```
+`register` then finds the candidates model and tags it `engine_class`. Promotion (decision 0080 point 4) runs as `promotion`, in an
+approved release: `MlflowClient().copy_model_version("models:/<engine>-candidates@challenger", "<engine>")` copies the version with its
+tags, and `@champion` is set on the copy. `resolve("<engine>")` follows the copy to its candidate for the logged model's id.
 
 **Back up.** Until a timer does it, a backup by hand before each upgrade: `docker exec pgdt_mlflow_db pg_dump -Fc -U mlflow mlflow`
 and the same of `mlflow_auth`, into `~/pgdt/backups`, and the artifact folder. It joins restic for the small stores as two more kinds of
