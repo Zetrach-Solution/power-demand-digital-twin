@@ -1,0 +1,144 @@
+"""The one loader: every file the estimator and its evaluation read, from a configured location.
+
+Nothing else in the package opens an input file. `InputLocation` says where the files are (the
+caller's configuration: the command line, or the MLflow model's `model_config`); `load_inputs`
+reads the 26 public input files of the estimate, `load_truth` the two ground-truth files of the
+calibration area, and each frame is checked against its schema (schemas.py) as it is read. The
+two directories are kept apart on purpose: the estimate's inputs hold no substation-level
+measurement of load, and only `fit` and the evaluation read the truth.
+
+The line flows are the bulk of the data (74 million rows): they are read one area at a time, when
+the feature step asks for that area, and not held.
+"""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+
+import pandas as pd
+from pydantic import BaseModel, ConfigDict
+
+from . import schemas
+from .config import AREAS
+
+HOURS = pd.date_range("2024-04-01", periods=8760, freq="h")  # FY2024, Japan time
+
+
+class InputLocation(BaseModel):
+    """Where the input files are: `inputs` holds the public inputs, `truth` the ground truth."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    inputs: pathlib.Path
+    truth: pathlib.Path | None = None
+
+
+# The public inputs: (attribute, file name, schema). Plus line_flows/<AREA>.parquet, one per area.
+INPUT_FILES = (
+    ("capacity_tables", "capacity_tables.parquet", schemas.CAPACITY_TABLES),
+    ("substation_locations", "substation_locations.parquet", schemas.SUBSTATION_LOCATIONS),
+    ("grid_cells", "grid_cells.parquet", schemas.GRID_CELLS),
+    ("population_census", "population_census_cells.parquet", schemas.POPULATION_CENSUS),
+    ("economic_census", "economic_census_cells.parquet", schemas.ECONOMIC_CENSUS),
+    ("pv_residential", "pv_capacity_residential_cells.parquet", schemas.PV_CAPACITY_CELLS),
+    ("pv_commercial", "pv_capacity_commercial_cells.parquet", schemas.PV_CAPACITY_CELLS),
+    ("pv_registry_size_bands", "pv_registry_size_bands.parquet", schemas.PV_REGISTRY_SIZE_BANDS),
+    ("area_pv_potential", "area_pv_potential.parquet", schemas.AREA_PV_POTENTIAL),
+    ("area_pv_curtailment", "area_pv_curtailment.parquet", schemas.AREA_PV_CURTAILMENT),
+    ("area_aggregates", "area_aggregates.parquet", schemas.AREA_AGGREGATES),
+    ("tokyo_line_endpoints", "tokyo_line_endpoints.parquet", schemas.TOKYO_LINE_ENDPOINTS),
+    ("tokyo_circuit_members", "tokyo_circuit_members.parquet", schemas.TOKYO_CIRCUIT_MEMBERS),
+    ("tokyo_circuit_grades", "tokyo_circuit_grades.parquet", schemas.TOKYO_CIRCUIT_GRADES),
+    (
+        "tokyo_circuit_connections",
+        "tokyo_circuit_connections.parquet",
+        schemas.TOKYO_CIRCUIT_CONNECTIONS,
+    ),
+    (
+        "tokyo_duplicate_line_series",
+        "tokyo_duplicate_line_series.parquet",
+        schemas.TOKYO_DUPLICATE_LINE_SERIES,
+    ),
+)
+TRUTH_FILES = (
+    ("tokyo_transformer_flows", "tokyo_transformer_flows.parquet", schemas.TOKYO_TRANSFORMER_FLOWS),
+    ("tokyo_truth_name_map", "tokyo_truth_name_map.parquet", schemas.TOKYO_TRUTH_NAME_MAP),
+)
+
+
+def _read(path: pathlib.Path, schema) -> pd.DataFrame:
+    return schema.validate(pd.read_parquet(path))
+
+
+class LineFlows(Mapping):
+    """line_flows/<AREA>.parquet, read and checked when an area is asked for; nothing is kept."""
+
+    def __init__(self, folder: pathlib.Path, areas: tuple[str, ...]):
+        self.folder, self.areas = folder, tuple(areas)
+
+    def __getitem__(self, area: str) -> pd.DataFrame:
+        if area not in self.areas:
+            raise KeyError(area)
+        return _read(self.folder / f"{area}.parquet", schemas.LINE_FLOWS)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.areas)
+
+    def __len__(self) -> int:
+        return len(self.areas)
+
+
+@dataclass(frozen=True)
+class RawInputs:
+    """The public inputs, one frame per file (INPUTS.md of the clean-room repository)."""
+
+    capacity_tables: pd.DataFrame
+    substation_locations: pd.DataFrame
+    grid_cells: pd.DataFrame
+    population_census: pd.DataFrame
+    economic_census: pd.DataFrame
+    pv_residential: pd.DataFrame
+    pv_commercial: pd.DataFrame
+    pv_registry_size_bands: pd.DataFrame
+    area_pv_potential: pd.DataFrame
+    area_pv_curtailment: pd.DataFrame
+    area_aggregates: pd.DataFrame
+    tokyo_line_endpoints: pd.DataFrame
+    tokyo_circuit_members: pd.DataFrame
+    tokyo_circuit_grades: pd.DataFrame
+    tokyo_circuit_connections: pd.DataFrame
+    tokyo_duplicate_line_series: pd.DataFrame
+    line_flows: Mapping[str, pd.DataFrame]
+
+
+@dataclass(frozen=True)
+class RawTruth:
+    """The calibration area's ground truth: Tokyo's transformer flows and their name map."""
+
+    tokyo_transformer_flows: pd.DataFrame
+    tokyo_truth_name_map: pd.DataFrame
+
+
+def load_inputs(location: InputLocation, areas: tuple[str, ...] = AREAS) -> RawInputs:
+    """Read the public inputs; the line flows of `areas` are read later, one area at a time."""
+    root = pathlib.Path(location.inputs)
+    if not (root / "capacity_tables.parquet").exists():
+        raise FileNotFoundError(f"no inputs under {root}")
+    frames = {name: _read(root / file, schema) for name, file, schema in INPUT_FILES}
+    return RawInputs(**frames, line_flows=LineFlows(root / "line_flows", tuple(areas)))
+
+
+def load_truth(location: InputLocation | pathlib.Path | str) -> RawTruth:
+    """Read the ground truth: from `location.truth`, or from the folder given."""
+    folder = location.truth if isinstance(location, InputLocation) else location
+    if folder is None:
+        raise ValueError("the input location names no ground-truth folder")
+    root = pathlib.Path(folder)
+    return RawTruth(**{name: _read(root / file, schema) for name, file, schema in TRUTH_FILES})
+
+
+def hourly(series: pd.Series) -> pd.Series:
+    """Put a series on the FY2024 hour grid; an hour with no value is NaN."""
+    return series[~series.index.duplicated(keep="first")].reindex(HOURS)

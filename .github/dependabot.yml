@@ -4,7 +4,9 @@
 # requirements_lock.txt is compiled by `uv pip compile --universal --generate-hashes --no-deps` (the recipe is its first lines), with no header
 # and no committed input file, so Dependabot reads it as a plain requirements file: it raises a pin and rewrites that pin's hashes, but it does not
 # resolve the lock again. A bump that needs a new or raised pin of another package is regenerated with the recipe in its own pull request.
-# dbt's environment is a uv project (dbt/pyproject.toml and dbt/uv.lock), which Dependabot's uv ecosystem updates and locks itself.
+# dbt's environment is a uv project (dbt/pyproject.toml and dbt/uv.lock), which Dependabot's uv ecosystem updates and locks itself; so is the
+# substation load engine's (packages/substation-load), whose direct pins must stay equal to requirements_lock.txt's
+# (tests/unit/test_substation_load_model.py): a raise there is made in both, so its pull request fails until the lock follows.
 #
 # Patch and minor updates are grouped; major versions of Python and web packages are not proposed (2026-11-24, from the first run: 99 Python updates were
 # unsatisfiable together, python-dateutil 4.0.0 against graphene's python-dateutil<3; 32 web updates moved React 18 to 19, Vite 7 to 8, TypeScript 5 to 7
@@ -64,7 +66,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: uv
-    directory: /dbt
+    directories: ["/dbt", "/packages/substation-load"]
     schedule:
       interval: weekly
       day: monday
@@ -78,9 +80,10 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-  # Base images in FROM lines, written name:tag@sha256 (#799): the agent sandbox, the API and the gateway's web image. Python stays on 3.12.
+  # Base images in FROM lines, written name:tag@sha256 (#799): the agent sandbox, the API, the gateway's web image and the substation load
+  # estimator's image. Python stays on 3.12.
   - package-ecosystem: docker
-    directories: ["/.devcontainer", "/conf/deploy", "/conf/gateway"]
+    directories: ["/.devcontainer", "/conf/deploy", "/conf/gateway", "/packages/substation-load"]
     schedule:
       interval: weekly
       day: monday

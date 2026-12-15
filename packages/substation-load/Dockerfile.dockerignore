@@ -1,0 +1,7 @@
+# The build context is packages/substation-load; the image takes only what its builder stage copies (Dockerfile).
+*
+!pyproject.toml
+!uv.lock
+!src/
+**/__pycache__
+**/*.pyc

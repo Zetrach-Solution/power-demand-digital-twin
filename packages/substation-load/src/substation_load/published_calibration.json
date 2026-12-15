@@ -1,0 +1,28 @@
+{
+ "provenance": {
+  "model": "substation load engine",
+  "source": "the submitted manuscript's parameter table (Appendix A, 'Constants of the estimator'), as config/constants.toml of the clean-room repository SubstationLoadEngine carries it at commit 84b97bf",
+  "kind": "frozen model version: the coefficients the manuscript's estimate was computed with",
+  "fitted_on": "the calibration area (TEPCO), ground truth of FY2024",
+  "calibration_area_load_factor": "used at four decimals, as the manuscript states; from_published recomputes it from the inputs on every run and checks the two agree"
+ },
+ "calibration": {
+  "beta0": -3.2506544063924974,
+  "beta1": 0.27055932833752633,
+  "beta2": 0.23330289811054242,
+  "fit_substations": 1126,
+  "r_squared": 0.31363481332286625,
+  "ln_households_per_capacity_range": [
+   -3.6375861597263857,
+   7.198203259622881
+  ],
+  "ln_employees_per_establishment_range": [
+   1.4766784225881595,
+   4.526028351383349
+  ],
+  "calibration_area_load_factor": 0.3501,
+  "area_index_manufacturing_share": 0.04057840182632549,
+  "area_index_ln_households_per_capacity": 0.2319568043999095,
+  "area_index_pv_per_capacity": -0.16188766072921798
+ }
+}

@@ -26,7 +26,9 @@ def test_the_package_declares_no_dependencies_and_builds_with_setuptools():
     assert cfg["project"]["name"] == "pgdt"
     assert "dependencies" not in cfg["project"] and "optional-dependencies" not in cfg["project"] and "dynamic" not in cfg["project"]
     assert cfg["build-system"]["build-backend"] == "setuptools.build_meta"
-    assert cfg["tool"]["setuptools"]["packages"]["find"]["include"] == ["dt", "dt.*"]
+    find = cfg["tool"]["setuptools"]["packages"]["find"]
+    assert find["include"] == ["dt", "dt.*", "substation_load", "substation_load.*"]     # the repository and the substation load package, from source
+    assert find["where"] == [".", "packages/substation-load/src"]
 
 
 def test_the_lock_pins_the_build_backend_with_hashes():

@@ -156,7 +156,7 @@ def test_mypy_holds_that_every_import_resolves_a_negative_control(tmp_path):
     a first-party module that moved, a name its module does not define and a package missing from the lock are errors; an installed package
     without types (pyproject.toml's follow_untyped_imports override) is not."""
     cfg = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mypy"]
-    assert cfg["files"] == ["dt", "pipelines", "packages/scenario-engine/src"] and "ignore_missing_imports" not in cfg
+    assert cfg["files"] == ["dt", "pipelines", "packages/scenario-engine/src", "packages/substation-load/src"] and "ignore_missing_imports" not in cfg
     probe = tmp_path / "probe_876.py"
     probe.write_text("import dt.no_such_module_876\nfrom dt.paths import no_such_name_876\nimport no_such_package_876\nimport pandas\n", encoding="utf-8")
     r = subprocess.run([sys.executable, "-m", "mypy", "--config-file", str(REPO / "pyproject.toml"), "--cache-dir", str(tmp_path / "cache"), str(probe)],
