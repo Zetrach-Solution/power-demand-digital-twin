@@ -25,8 +25,8 @@ SKIP_DB_FILES = frozenset({"governance/as_app.py", "governance/verify.py", "gove
 # The files that pin the libraries every contract and every engine run on. A change to one can change any contract's answer, so it runs the database contracts, and so the
 # database job, whatever else it touches, even if a safe place above listed it. tests/unit/test_lock_change_gates.py drops each from this rule and checks that is caught.
 DEPENDENCY_FILES = frozenset({"requirements_lock.txt", "pyproject.toml"})
-# The files that define what the database job checks. A change to one of them runs the database job whatever else it touches (db_job_needed).
-DB_JOB_GATE_FILES = frozenset({".github/workflows/gates.yml", "governance/check_contracts.py", "governance/contract_scope.py", "governance/golden.py"})
+# The files that define or are what the database job checks (docs/key_numbers.json: the generator's --check). A change to one runs the job whatever else it touches.
+DB_JOB_GATE_FILES = frozenset({".github/workflows/gates.yml", "governance/check_contracts.py", "governance/contract_scope.py", "governance/golden.py", "docs/key_numbers.json"})
 HEADING = re.compile(r"^# (C\d+[a-z]?)(?=[  ])", re.M)
 # The line that closes the last section. What follows it in the runner (timings, summary, the exit status) is in no section, so no cut can blank it. HEADING does not match it.
 END_MARKER = re.compile(r"^# end of contracts\b", re.M)

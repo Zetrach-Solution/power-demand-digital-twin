@@ -311,6 +311,12 @@ def test_db_job_needed_runs_the_job_for_a_path_a_database_contract_reads_or_a_fi
     assert cs.db_job_needed([]) and cs.db_job_needed(None)
 
 
+def test_a_change_to_the_published_figures_alone_runs_the_database_job_but_cuts_the_contracts():
+    # No contract reads docs/key_numbers.json since C15 left the runner (#492); the generator's --check in the database job does, so the job still runs for it.
+    assert cs.db_job_needed(["docs/key_numbers.json"]) and cs.db_job_needed(["web/src/a.tsx", "docs/key_numbers.json"])
+    assert not cs.db_contracts_needed(["docs/key_numbers.json"])
+
+
 def test_the_needs_db_job_command_answers_true_in_doubt():
     def ask(value):
         env = {**os.environ}
