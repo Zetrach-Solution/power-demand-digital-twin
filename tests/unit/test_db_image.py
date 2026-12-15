@@ -74,7 +74,7 @@ def test_the_rehearsal_builds_the_server_then_the_upgrade_target_then_pgbackrest
     assert upgrade == build_image.command("18", "pgdt-pg-upgrade:16-to-18", "upgrade")
     assert pgbackrest == ["docker", "build", "--no-cache", "--build-arg", "BASE=pgdt-postgis-h3:18-3.7-h3.4.2.3", "-t",
                           "pgdt-postgis-h3:18-3.7-h3.4.2.3-pgbackrest2.60.0", "-f", str(REPO / "db" / "pgbackrest" / "Dockerfile"), str(REPO / "db" / "pgbackrest")]
-    for new_image in ("pgdt-postgis-h3:18-3.7-h3.4.2.3", "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.1", "pgbackrest2.60.0", "x:18-a-pgbackrest@sha256:ab"):
+    for new_image in ("pgdt-postgis-h3:18-3.7-h3.4.2.3", "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.3", "pgbackrest2.60.0", "x:18-a-pgbackrest@sha256:ab"):
         with pytest.raises(SystemExit, match="is not <name>:18-<versions>-pgbackrest<v>"):
             build_image.rehearsal_commands("18", "pgdt-pg-upgrade:16-to-18", new_image)
 

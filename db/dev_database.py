@@ -194,7 +194,7 @@ RECORD_SETTINGS = ("autovacuum_analyze_scale_factor=0.05", "autovacuum_naptime=3
 # The record's point-in-time recovery (decision 0062): pgBackRest inside the warehouse's container, its repository on a named volume.
 # PITR_SETTINGS are the record's alone, on the command line of `record upgrade`'s container: neither docker-compose.yml's warehouse nor
 # the development database has them (a test holds both). The cipher key reaches the container by this environment name, from the .env.
-PITR_IMAGE = "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.1"   # db/pgbackrest/Dockerfile's tag
+PITR_IMAGE = "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.3"   # db/pgbackrest/Dockerfile's tag
 PITR_STANZA = "pgdt-warehouse"
 PITR_VOLUME = "pgdt-db-pgbackrest"
 PITR_MOUNT = "/var/lib/pgbackrest"
