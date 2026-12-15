@@ -259,7 +259,7 @@ def judge(registry, tracked, sources, past, signatures=None, decisions=(), secti
         elif check == "auto" and (cid in signatures) == bool(by):
             bad.append(f"{where}: auto needs exactly one of a signature in {SELF_REL} and a checked_by contract")
         if by and by not in sections:
-            bad.append(f"{where}: checked_by {by}, which is not a contract of {RUNNER_REL}")
+            bad.append(f"{where}: checked_by {by}, which is not a contract of {RUNNER_REL} or dbt/tests/contracts/")
         for e in canonical + allow:
             p = str(e.get("path") or "")
             if not p:
@@ -325,13 +325,12 @@ def _named(name, text):
 
 
 def runner_contracts(root=ROOT):
-    """The contract ids of the runner: its sections (contract_scope's headings) and the ids its checks are named with (C16b is a check of
-    section C16)."""
+    """The contract ids: the runner's sections (contract_scope's headings), the ids its checks are named with (C16b is a check of section C16),
+    and the contracts dbt's tests hold (dbt/tests/contracts/c43_*.sql is C43, #492)."""
     path = pathlib.Path(root) / RUNNER_REL
-    if not path.is_file():
-        return set()
-    src = path.read_text(encoding="utf-8")
-    return {m.group(1) for m in contract_scope.HEADING.finditer(src)} | set(re.findall(r"""check\(\s*f?["'](C\d+[a-z]?) """, src))
+    src = path.read_text(encoding="utf-8") if path.is_file() else ""
+    dbt = {f"C{int(m.group(1))}" for p in (pathlib.Path(root) / "dbt" / "tests" / "contracts").glob("c*.sql") if (m := re.match(r"c(\d+)_", p.name))}
+    return {m.group(1) for m in contract_scope.HEADING.finditer(src)} | set(re.findall(r"""check\(\s*f?["'](C\d+[a-z]?) """, src)) | dbt
 
 
 def scan(root=ROOT, files=None, registry=None, past=None, signatures=None):

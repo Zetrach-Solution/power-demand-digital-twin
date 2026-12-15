@@ -108,7 +108,6 @@ def test_the_sources_ride_073_as_internal_inputs_and_the_declared_tables_left_th
     for s in (by_name["grid_features"], by_name["public_data_climate"]):
         for t in s["tables"]:
             assert t.get("columns") and all(c.get("description") for c in t["columns"]), t["name"]       # every column described
-    baseline = (REPO / "governance" / "undeclared_tables_baseline.txt").read_text(encoding="utf-8")
-    listed = [line.split()[0] for line in baseline.splitlines() if line.strip() and not line.startswith("#")]
+    listed = list(yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["c43_undeclared_baseline"])
     for rel in SELECT:
         assert not [name for name in listed if name.endswith("." + rel)], rel               # C43: a declared relation leaves the list in the same change

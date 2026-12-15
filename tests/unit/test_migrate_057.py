@@ -88,7 +88,7 @@ def test_the_source_is_declared_once_as_an_internal_input_riding_057_and_left_th
     assert cols == ["utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at", "refreshed_at"]          # migrate_054's columns, in its order
     catalogue = yaml.safe_load((REPO / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8"))["sources"]
     assert not any(f"{s['schema']}.{t['name']}" == REL for s in catalogue for t in s["tables"])          # not a catalogue entry
-    baseline = (REPO / "governance" / "undeclared_tables_baseline.txt").read_text(encoding="utf-8")
+    baseline = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["c43_undeclared_baseline"]
     assert "lab_database.public_data.input_coverage" not in baseline                                   # C43: a declared relation leaves the list in the same change
 
 

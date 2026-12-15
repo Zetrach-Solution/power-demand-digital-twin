@@ -175,5 +175,5 @@ def test_the_sources_ride_065_as_internal_inputs_and_the_declared_table_left_the
     assert tables == {"hosting_capacity": ["node_id"], "v_demand_values": ["node_id", "run_id", "ts", "demand_mw"], "v_estimation_run_published": ["run_id", "is_published"]}
     declared = {f"{s['schema']}.{t['name']}" for s in inputs for t in s["tables"]}
     assert not set(BEHIND) & declared                                                       # the tables behind the views are not declared: dbt names only the views
-    baseline = (REPO / "governance" / "undeclared_tables_baseline.txt").read_text(encoding="utf-8")
+    baseline = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["c43_undeclared_baseline"]
     assert "lab_database.canonical.hosting_capacity" not in baseline                       # C43: a declared relation leaves the list in the same change

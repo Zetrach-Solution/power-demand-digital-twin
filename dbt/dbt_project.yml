@@ -64,6 +64,109 @@ vars:
     v5r_reconciled_fy2024_shikoku: "f3e30fb"
     v5r_reconciled_fy2024_tepco: "f3e30fb"
     v5r_reconciled_fy2024_tohoku: "f3e30fb"
+  # Contract C43, the declared-table contract (decision 0049, rule 3): the relations dbt did not declare when the contract landed (2026-11-26), each
+  # with its owner, a role of governance/policies/roles.yaml: the role that owns the code that writes it or, where no code here writes it, the role
+  # that owns its schema's writers. Any other relation of the warehouse that dbt does not declare fails tests/contracts/c43_*.sql. The list may shrink
+  # and never grow: a listed relation that is now declared, or gone, fails until its line is deleted here, in the change that declares or drops it,
+  # and tests/unit/test_declared_tables.py fails on a line the list's first committed version (governance/undeclared_tables_baseline.txt, read from
+  # git) did not hold, on an owner that is not a role, and on a pgdt_pub line that the publish schema (db/pub/grants.yml) no longer needs.
+  c43_undeclared_baseline:
+    lab_database.canonical.admin_city_simplified: estimation
+    lab_database.canonical.admin_pref_simplified: estimation
+    lab_database.canonical.audit_scorecard: estimation
+    lab_database.canonical.channel_map: estimation
+    lab_database.canonical.correction_log: platform
+    lab_database.canonical.demand: platform
+    lab_database.canonical.edge: estimation
+    lab_database.canonical.flow: estimation
+    lab_database.canonical.mesh_msm: estimation
+    lab_database.canonical.mesh_substation_allocation_v1_bak: estimation
+    lab_database.canonical.metric_catalog: estimation
+    lab_database.canonical.node: platform
+    lab_database.canonical.pdf_edge: estimation
+    lab_database.canonical.release: estimation
+    lab_database.canonical.source_catalog: estimation
+    lab_database.canonical.substation_voronoi: estimation
+    lab_database.canonical.topology: estimation
+    lab_database.canonical.uncertainty_band: estimation
+    lab_database.canonical.v_flow_canon: estimation
+    lab_database.digital_twin.v_latest_demand: platform
+    lab_database.digital_twin.v_station_summary: platform
+    lab_database.lab_data.champion: platform
+    lab_database.lab_data.estimated_demand: estimation
+    lab_database.lab_data.estimated_demand_fy2024_ub: estimation
+    lab_database.lab_data.estimation_run: estimation
+    lab_database.lab_data.gpn_state: estimation
+    lab_database.lab_data.grid_node_degree: estimation
+    lab_database.lab_data.grid_raster: estimation
+    lab_database.lab_data.grid_topology: platform
+    lab_database.lab_data.latest_ingestion: platform
+    lab_database.lab_data.method_catalog: estimation
+    lab_database.lab_data.pv1_fit_device_regional: estimation
+    lab_database.lab_data.pv1_fit_muni_capacity: estimation
+    lab_database.lab_data.pv1_fit_regional_capacity: estimation
+    lab_database.lab_data.pv1_jika_kensu: estimation
+    lab_database.lab_data.pv_regional_gen: estimation
+    lab_database.lab_data.run_input: platform
+    lab_database.lab_data.run_registration: platform
+    lab_database.lab_data.transmission_line: estimation
+    lab_database.lab_data.uncertainty_band: estimation
+    lab_database.lab_data.v5r_monthly_factor: estimation
+    lab_database.lab_data.v_estimation_features: estimation
+    lab_database.metadata.access_log: platform
+    lab_database.metadata.column_catalog: data_engineer
+    lab_database.metadata.raw_ingestion: data_engineer
+    lab_database.metadata.source_catalog: data_engineer
+    lab_database.metadata.table_catalog: platform
+    lab_database.metadata.table_doc: platform
+    lab_database.public_data.chubu_syscapa: data_engineer
+    lab_database.public_data.chugoku_syscapa: data_engineer
+    lab_database.public_data.fit_area_pv: platform
+    lab_database.public_data.fit_setsubi_pv: data_engineer
+    lab_database.public_data.flow_input_hold: platform
+    lab_database.public_data.future_pop_mesh_1km: data_engineer
+    lab_database.public_data.grid_capacity_norm: data_engineer
+    lab_database.public_data.haihen_capacity: data_engineer
+    lab_database.public_data.hokkaido_syscapa: data_engineer
+    lab_database.public_data.hokuriku_syscapa: data_engineer
+    lab_database.public_data.isj_chomoku: estimation
+    lab_database.public_data.isj_city: estimation
+    lab_database.public_data.kyuden_grid_capacity: data_engineer
+    lab_database.public_data.kyushu_syscapa: data_engineer
+    lab_database.public_data.landuse_mesh_1km: data_engineer
+    lab_database.public_data.mesh_economic: platform
+    lab_database.public_data.mesh_population: platform
+    lab_database.public_data.msm_site: platform
+    lab_database.public_data.msm_surface_repday: data_engineer
+    lab_database.public_data.msm_weather: data_engineer
+    lab_database.public_data.national_holiday: platform
+    lab_database.public_data.official_haihen_roster: data_engineer
+    lab_database.public_data.okinawa_syscapa: data_engineer
+    lab_database.public_data.pv_config_estimate: data_engineer
+    lab_database.public_data.pv_curtailment_fy2024: data_engineer
+    lab_database.public_data.shikoku_syscapa: data_engineer
+    lab_database.public_data.tepco_pdf_edge_candidate: data_engineer
+    lab_database.public_data.tepco_tier1_assembly: data_engineer
+    lab_database.public_data.tepco_topo_edge: estimation
+    lab_database.public_data.tepco_yosochoryu_line: data_engineer
+    lab_database.public_data.tepco_yosochoryu_ss: data_engineer
+    lab_database.public_data.tohoku_syscapa: data_engineer
+    lab_database.raw_data.estat_econ_census: data_engineer
+    lab_database.raw_data.estat_mesh_pop: data_engineer
+    lab_database.raw_data.kyudenflow_tr: data_engineer
+    lab_database.raw_data.tepcoflow: data_engineer
+    lab_database.release.v63_run_meta: platform
+    lab_database.release.v63_station_monthly: platform
+    lab_database.release.v63_station_monthly_v5r: platform
+    lab_database.staging.fit_city_xwalk: data_engineer
+    lab_database.staging.fit_pv_city_solar: estimation
+    pgdt_pub.pub.area_series: platform
+    pgdt_pub.pub.station_mean: platform
+    pgdt_pub.pub.station_rank: platform
+  # The schemas the development copy withholds (db/dev_database.py, WITHHELD_SCHEMAS; a unit test holds the two equal). On a server that carries the
+  # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
+  # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.
+  c43_withheld_on_copy: [archive, exp_estimation]
 
 models:
   pgdt:
