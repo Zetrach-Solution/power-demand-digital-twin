@@ -2385,7 +2385,8 @@ or, once it is certain nothing mounts it and its content is wanted, pass `--reus
 **The rollback window.** For 14 days after the cut-over the Windows members' site is kept as it is: no change to it, its volumes kept,
 and no invitation on either host, since an account made on one would be missing on the other. The way back for the move is to point
 the members back to the Windows site. After 14 days with the service levels met ("Service levels"), the Lead retires the Windows
-members' site; removing its volumes is a one-way door.
+members' site; removing its volumes is a one-way door. The cut-over itself, from the parallel run through the switch to the way back,
+and the project lead's open decisions for it, are the sheet [`docs/runbook/members_site_cutover.md`](docs/runbook/members_site_cutover.md).
 
 **The cut-over is not done** (#468) until the four `-prd` checks, `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd`,
 `pgdt-offsite-backup-prd` and `pgdt-check-results-prd`, exist in Healthchecks and each has pinged once: the deletes and the second
