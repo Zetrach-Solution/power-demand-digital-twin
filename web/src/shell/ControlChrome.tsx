@@ -1,4 +1,4 @@
-import { Activity, BookOpen, ChevronRight, Database, Home, ListChecks, Map } from "lucide-react";
+import { Activity, BookOpen, ChevronRight, Database, House, ListChecks, Map } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -25,7 +25,7 @@ export function useRailItems(): RailItem[] {
     {
       path: "/",
       label: label("Rail, overview", "Navigation, overview"),
-      icon: Home,
+      icon: House,
       group: "work" as const,
     },
     {

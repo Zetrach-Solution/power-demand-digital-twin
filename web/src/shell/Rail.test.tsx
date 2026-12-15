@@ -1,11 +1,11 @@
-import { Home, Map, Table2 } from "lucide-react";
+import { House, Map, Table2 } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { Rail, type RailItem } from "./Rail";
 
 const ITEMS: RailItem[] = [
-  { path: "/", label: "Overview", icon: Home, group: "work" },
+  { path: "/", label: "Overview", icon: House, group: "work" },
   { path: "/map", label: "Map", icon: Map, group: "work" },
   { path: "/data", label: "Stations", icon: Table2, group: "lookup" },
 ];

@@ -1,4 +1,4 @@
-import { MoreHorizontal, type LucideIcon } from "lucide-react";
+import { Ellipsis, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { prefetchRoute } from "@/lib/prefetch";
@@ -199,7 +199,7 @@ function MoreItem({
         className={cn(ITEM, "min-w-0 flex-1 sm:hidden", active && "bg-surface-2 text-ink")}
       >
         {active && <ActiveBar />}
-        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        <Ellipsis className="h-5 w-5" aria-hidden="true" />
         <span className={LABEL}>{label}</span>
       </button>
       {open && (
