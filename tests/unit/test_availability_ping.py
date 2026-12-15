@@ -201,9 +201,15 @@ def test_the_site_probes_connect_to_the_named_address_with_the_origins_host_and_
         opened.append((req.full_url, timeout, context is not None))
         yield types.SimpleNamespace(status=200)
 
+    @contextlib.contextmanager
+    def director_open(fullurl, data=None, timeout=None):            # OpenerDirector.open's signature: a positional timeout would be the body
+        assert data is None
+        opened.append((fullurl.full_url, timeout, False))
+        yield types.SimpleNamespace(status=200)
+
     def opener(connect, ctx):
         made.append((connect, ctx.verify_mode))
-        return types.SimpleNamespace(open=answer)
+        return types.SimpleNamespace(open=director_open)
     monkeypatch.setattr(ap, "connecting_opener", opener)
     monkeypatch.setattr(ap.urllib.request, "urlopen", answer)
     assert ap.probe_members({**ENV, "PGDT_MEMBERS_CONNECT": " 192.0.2.53 "}) == (True, "HTTP 200")

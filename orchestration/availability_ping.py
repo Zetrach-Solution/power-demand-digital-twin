@@ -160,7 +160,8 @@ def probe_path(path, env=None, fetch=None):
         except (OSError, ssl.SSLError):
             return False, "PGDT_MEMBERS_CA unreadable"
         address = (env.get("PGDT_MEMBERS_CONNECT") or "").strip()
-        fetch = (connecting_opener({urllib.parse.urlsplit(origin).hostname: address}, ctx).open if address
+        opener = connecting_opener({urllib.parse.urlsplit(origin).hostname: address}, ctx) if address else None
+        fetch = ((lambda req, timeout: opener.open(req, timeout=timeout)) if opener  # by keyword: OpenerDirector.open's second parameter is the body
                  else lambda req, timeout: urllib.request.urlopen(req, context=ctx, timeout=timeout))
     try:
         status = http_status(origin + path, fetch, HTTP_TIMEOUT, "pgdt-availability")
