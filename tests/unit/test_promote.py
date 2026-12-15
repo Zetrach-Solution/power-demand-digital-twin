@@ -840,7 +840,8 @@ def test_only_the_record_job_writes_and_it_runs_in_the_production_environment():
     assert "environment" not in jobs["status"] and set(jobs["status"]["permissions"].values()) == {"read"}
     # The deploy job (decision 0073) reads the code and writes only its deployment status, after the gate, on the account's own runner.
     deploy = jobs["deploy-svc"]
-    assert deploy["environment"] == "production" and deploy["needs"] == "record"
+    assert "environment" not in deploy and deploy["needs"] == "record"                                # one approval per release: the record job's
+    assert [n for n, j in jobs.items() if j.get("environment") == "production"] == ["record"]
     assert deploy["permissions"] == {"contents": "read", "deployments": "write"}
     assert deploy["runs-on"] == ["self-hosted", "linux", "pgdt-svc"]
 
