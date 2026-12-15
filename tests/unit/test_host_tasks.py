@@ -1183,7 +1183,8 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_
                                                                                    "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer"]
     assert {name: t["enabled"] for name, t in d[ht.PRD_HOST_SECTION].items()} == {
         "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True, "availability ping": False,
-        "restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False, "publication restic backup": False, "restic check": False}
+        "restore drill": False, "off-site restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False,
+        "publication restic backup": False, "restic check": False}
     for name, twin in (("Keycloak backup", "Keycloak backup"), ("publication backup", "publication backup"), ("off-site copy", "off-site copy")):
         when = [ln for u, x in d[ht.PRD_HOST_SECTION][name]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
         twin_when = [ln for u, x in d["wsl_timers"][twin]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
@@ -1228,6 +1229,35 @@ def test_the_prd_restore_drill_runs_both_drills_against_the_production_container
     assert ht.unit_environment(service) == ["DOCKER_HOST", "DT_PUB_CONTAINER"] and "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in service
     assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in service and "Type=oneshot\n" in service and "Nice=" not in service
     assert "OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
+
+
+def test_the_prd_off_site_restore_drill_downloads_the_recent_copies_with_rclone_and_restores_them_with_the_drill():
+    """#486: a copy that came back from the remote is restored. rclone sync reads the remote and writes only the unit's cache folder (so it
+    holds in the append-only mode), one folder per kind the production account copies; the archive drills then read those folders as their
+    backup folders. Written disabled until the Lead has run it once by hand; the second Sunday keeps it off the local drill's."""
+    d = ht.load(DECLARED)
+    entry = d[ht.PRD_HOST_SECTION]["off-site restore drill"]
+    assert entry["enabled"] is False and entry["healthchecks"] == []
+    assert "pgdt-prd-offsite-drill.timer" not in ht.enabled_host_timers(d, "prd")
+    units = ht.user_host_units(d, "prd")
+    service, timer = units["pgdt-prd-offsite-drill.service"][1], units["pgdt-prd-offsite-drill.timer"][1]
+    runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
+    assert len(runs) == 4
+    for kind, run in zip(("keycloak", "pub"), runs[:2], strict=True):
+        assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and " exec rclone --config " in run, kind
+        for setting in ("PGDT_RCLONE_CONFIG_FILE", "PGDT_OFFSITE_REMOTE", "PGDT_OFFSITE_FOLDER"):
+            assert f"pgdt_setting {setting})" in run and f":?{setting} is not set}}" in run, (kind, setting)   # an unset setting stops the run
+        assert run.count("rclone ") == 1 and 'is not set}" sync "$${r:?' in run, kind            # one rclone command, sync from the remote
+        assert run.endswith(f'/{kind}" %C/pgdt-prd-offsite-drill/{kind} --max-age 3d --delete-excluded\''), kind
+    assert runs[2:] == ["%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd", "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py"]
+    assert ht.unit_scripts(service) == ["db/pub/restore_drill.py"]
+    assert ht.unit_environment(service) == ["DOCKER_HOST", "DT_PUB_CONTAINER", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR"]
+    assert "Environment=DT_PUB_BACKUP_DIR=%C/pgdt-prd-offsite-drill/pub\n" in service
+    assert "Environment=DT_KEYCLOAK_BACKUP_DIR=%C/pgdt-prd-offsite-drill/keycloak\n" in service
+    assert "CacheDirectory=pgdt-prd-offsite-drill\n" in service and "Type=oneshot\n" in service and "Wants=network-online.target\n" in service
+    restore_drill = (ROOT / "db" / "pub" / "restore_drill.py").read_text(encoding="utf-8")
+    assert "paths.setting(akc.DIR_SETTING)" in restore_drill and "paths.setting(ap.DIR_SETTING)" in restore_drill   # the folders the drills read
+    assert "OnCalendar=Sun *-*-08..14 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
 
 
 def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows_and_the_landing_folder_in_order():
