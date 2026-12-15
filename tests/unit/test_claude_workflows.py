@@ -108,7 +108,7 @@ def test_admit_records_the_number_and_the_revision_flag_from_the_event_before_th
     assert on["revision"]["type"] == "boolean" and on["revision"]["default"] is False
     assert _load("claude.yml")["jobs"]["admit"]["with"] == {"number": "${{ github.event.issue.number }}", "sender": "${{ github.event.sender.login }}",
                                                            "revision": "${{ github.event.issue.pull_request != null }}"}
-    assert _load("claude_db.yml")["jobs"]["admit"]["with"] == {"number": "${{ inputs.issue }}"}        # a dispatch is never a revision
+    assert _load("claude_db.yml")["jobs"]["admit"]["with"] == {"number": "${{ fromJSON(inputs.issue) }}"}        # a dispatch is never a revision
     # The model's jobs write no revision flag: result.json holds the number (cross-checked) and the pull request's text.
     for name, job in (("claude.yml", "agent"), ("claude_db.yml", "work")):
         bundle = next(s for s in _load(name)["jobs"][job]["steps"] if "result.json" in str(s.get("run", "")))["run"]

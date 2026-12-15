@@ -38,7 +38,8 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/claude_admit.yml  # zizmor: ignore[self-repository] a local reusable workflow resolves at the caller's own commit
     with:
-      number: ${{ inputs.issue }}
+      # A dispatch input reaches `inputs` as a string (only booleans keep their type); claude_admit.yml's `number` takes a number.
+      number: ${{ fromJSON(inputs.issue) }}
 
   work:
     needs: admit
