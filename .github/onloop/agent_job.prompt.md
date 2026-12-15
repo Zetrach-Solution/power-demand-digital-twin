@@ -33,3 +33,14 @@ later job checks your commits, pushes them and opens the pull request. Its gates
 11. When you are done, write the pull request text to the file the task names: its title on the first line, then a blank line, then
     a short description in plain English (what you changed, which tests you ran and their result, anything left open). The job adds
     `Closes #<n>`.
+12. Bash runs only an allow list of command forms (`claude.yml`, `--allowedTools`); every other form is refused. A refused call is a
+    form to rewrite, never a reason to stop. The forms that run:
+    - read with the Read, Grep and Glob tools and with `git log`, `git show`, `git diff`, `git status` and `ls` (not `git grep`, `cat`,
+      `find`, `wc`, `cd`); the branch is already checked out from main, so never `git fetch`, `git checkout`, `git switch` or `git rebase`;
+    - change files with Edit and Write; record with `git add`, `git rm`, `git mv`, `git restore` and `git commit`;
+    - Python as `.venv/bin/python -m <module>` or `.venv/bin/python <script>` (pytest, ruff, mypy, pre_commit);
+    - the web front end as `npm --prefix web <command>` (`ci`, `install <pkg>@<version>`, `run lint`, `run typecheck`, `run test`,
+      `run build`); never `cd web` and never `npx`;
+    - lock files with `uv pip compile`.
+    GitHub (issues, comments, other pull requests) is out of reach: the task is the issue's title and body. If the task cannot be done
+    in these forms, commit what you can, and name each refused command and what it was for in the pull request text.
