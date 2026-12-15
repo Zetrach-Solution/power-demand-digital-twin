@@ -11,7 +11,6 @@ Usage:
 Run it right after touching the data layer, before a commit and before building the explorer.
 """
 import pathlib as _pl
-import re
 import subprocess
 import sys
 
@@ -254,11 +253,8 @@ else:
 #   suffix it strips, into an empty key, and the engine drops the row: 56 Tohoku
 #   substations never reached the estimate. Every empty key on a row the engine reads
 #   must now be on the ratchet ledger governance/empty_key_ledger.txt; the faults it
-#   must catch are planted in tests/unit/test_empty_keys.py. The ledger's size is pinned, and the row
-#   counts have floors, here, so growth or a query that reads nothing has to touch
-#   this file. The size is pinned, not capped: with a ceiling, lines deleted from the
-#   ledger could be added back up to it without anyone touching this file.
-_EK_LEDGER_MAX = 123        # exactly the ledger's lines (register 61 + roster 62 on 2026-09-12); lower it with each deletion
+#   must catch, and the ledger's pinned size, are in tests/unit/test_empty_keys.py (no database, so on every pull
+#   request that touches the ledger). The row counts have floors here, so a query that reads nothing has to touch this file.
 _EK_MIN_REGISTER = 6000     # register rows read (7,277 on 2026-09-12)
 _EK_MIN_ROSTER = 6000       # roster rows with capacity (6,613 on 2026-09-12)
 import empty_keys as _ek
@@ -267,15 +263,12 @@ import empty_keys as _ek
 _ek_found, _ek_nreg, _ek_nros = _ek.collect(lambda sql: ["|".join(r) for r in q(sql)])
 _ek_ledger = _ek.read_ledger()
 _ek_probs = _ek.problems(_ek_found, _ek_ledger)
-if len(_ek_ledger) != _EK_LEDGER_MAX:
-    _ek_probs.append(f"the ledger has {len(_ek_ledger)} lines and _EK_LEDGER_MAX is {_EK_LEDGER_MAX}: they move "
-                     f"together, and only down (delete a line, lower the number in the same commit)")
 if _ek_nreg < _EK_MIN_REGISTER or _ek_nros < _EK_MIN_ROSTER:
     _ek_probs.append(f"read {_ek_nreg} register and {_ek_nros} roster rows, under the floors "
                      f"{_EK_MIN_REGISTER}/{_EK_MIN_ROSTER}: the query read (almost) nothing")
 check("C14 station-count ladder: no station dropped for an empty name key", not _ek_probs,
       f"empty keys {len(_ek_found)} of {_ek_nreg} register + {_ek_nros} roster rows, ledger "
-      f"{len(_ek_ledger)}/{_EK_LEDGER_MAX}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
+      f"{len(_ek_ledger)}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
                                                 if _ek_probs else ", all on the ledger"))
 
 # C15 ★One source for the published figures: key_numbers.json equals the database (catches a typed or stale figure; DATA_CONTRACT §3)
@@ -301,11 +294,11 @@ check("C15 key_numbers.json = database (one source for the published figures)", 
 #   The repository was re-rooted on 2026-12-04 (decision 0056): the code of every run made before then is in the archived history, read-only, which this
 #   repository's root superseded. governance/provenance_archive.txt lists those commits, each with that root; a run at one of them has its provenance there,
 #   while the root it names is this repository's root. No commit can join the archive now, so the list is bounded by it; a line no published run uses is stale.
+#   The list's form (full shas, this repository's root) needs no database: tests/unit/test_provenance_archive.py holds it on the file.
 _parch_file = _root/"governance"/"provenance_archive.txt"
 _parch = dict(l.split()[:2] for l in _parch_file.read_text(encoding="utf-8").splitlines()
               if l.strip() and not l.startswith("#")) if _parch_file.exists() else {}
 _roots = set(_sp.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=_root, capture_output=True, text=True).stdout.split())
-_parch_bad = sorted(o for o, r in _parch.items() if r not in _roots or not re.fullmatch(r"[0-9a-f]{40}", o))
 
 
 def _archived(sha):
@@ -333,10 +326,9 @@ _pdebt = {l.strip() for l in _pdebt_file.read_text(encoding="utf-8").splitlines(
 _new_orphan = sorted(set(_orphan_pub) - _pdebt)
 _cleared = sorted(_pdebt - set(_orphan_pub))
 check("C21 the provenance commit of every published run is in this repository (the debt does not grow)",
-      not _new_orphan and not _cleared and not _parch_bad and not _parch_unused,
+      not _new_orphan and not _cleared and not _parch_unused,
       (f"★newly published without provenance: {_new_orphan[:3]} ({len(_new_orphan)} runs at {sorted({x.split('@')[1] for x in _new_orphan})}) " if _new_orphan else "")
       + (f"the ledger is stale (resolved): {_cleared[:3]} " if _cleared else "")
-      + (f"★provenance_archive.txt names a root that is not this repository's, or a short sha: {_parch_bad[:3]} " if _parch_bad else "")
       + (f"provenance_archive.txt is stale (no published run at): {_parch_unused[:3]}" if _parch_unused else "")
       or f"{sum(1 for r in _rows if r[2]=='t')} published, {len(_orphan_pub)} without provenance"
          f" = as the ledger lists (v5R: regenerating moves figures, so it needs a decision);"

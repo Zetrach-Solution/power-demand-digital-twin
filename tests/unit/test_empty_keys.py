@@ -4,7 +4,6 @@ The cases are the real ones found on 2026-09-12: Tohoku stations whose official 
 is a number, and Kyushu's Nakama substation, whose name is the word for "intermediate".
 """
 import pathlib
-import re
 import sys
 
 import pytest
@@ -88,7 +87,7 @@ def test_the_runner_section_keeps_its_data_checks_and_runs_no_self_test():
     src = (ek.ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     sec = src[src.index("# C14 "):src.index("# C15 ")]
     assert "_ek.collect(" in sec and "_ek.problems(_ek_found, _ek_ledger)" in sec
-    assert "len(_ek_ledger) != _EK_LEDGER_MAX" in sec and "_EK_MIN_REGISTER" in sec and "_EK_MIN_ROSTER" in sec
+    assert "_EK_MIN_REGISTER" in sec and "_EK_MIN_ROSTER" in sec
     assert "self_test(" not in sec
 
 
@@ -107,13 +106,13 @@ def test_one_parser_for_every_caller():
         ek.parse("TOHOKU\t0740")
 
 
-def test_the_ledger_size_is_pinned_in_check_contracts():
-    # C14 needs the database; this is its ratchet on the files alone. Deleting a ledger line
-    # must lower _EK_LEDGER_MAX in the same commit, and no line can come back under a ceiling.
-    src = (ek.ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    cap = int(re.search(r"^_EK_LEDGER_MAX = (\d+)", src, re.M).group(1))
-    assert cap == len(ek.read_ledger())
-    assert "len(_ek_ledger) != _EK_LEDGER_MAX" in src
+LEDGER_LINES = 123     # exactly the lines of governance/empty_key_ledger.txt (register 61 + roster 62 on 2026-09-12); lower it with each deletion
+
+
+def test_the_ledger_size_is_pinned():
+    # C14's ratchet on the file alone, held here and not by the runner, so a pull request that touches the ledger runs it. Pinned, not capped:
+    # deleting a line must lower LEDGER_LINES in the same commit, so no deleted line can come back under a ceiling.
+    assert len(ek.read_ledger()) == LEDGER_LINES
 
 
 def test_the_real_ledger_reads_and_every_name_is_empty_today():
