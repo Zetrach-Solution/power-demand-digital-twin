@@ -20,6 +20,7 @@ import tuning  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.db import bind  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  named once: the naming registry retires it
 from dt.publish import freshness_rows  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 
@@ -55,7 +56,7 @@ def test_tuning_a_value_with_an_apostrophe_is_one_literal():
 
 # ── dt/publish/hourly_export.py ──────────────────────────────────────────────────
 def old_found():
-    return f"SELECT DISTINCT utility, run_id FROM lab_data.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} ORDER BY 1, 2"
+    return f"SELECT DISTINCT utility, run_id FROM {E}.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} ORDER BY 1, 2"
 
 
 def old_series(u, run_ids):
@@ -65,7 +66,7 @@ def old_series(u, run_ids):
         "array_to_string(array_agg(demand_net_mw ORDER BY ts), ','), "
         "array_to_string(array_agg(demand_gross_mw ORDER BY ts), ','), "
         "array_to_string(array_agg(pv_mw ORDER BY ts), ',') "
-        f"FROM lab_data.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} AND utility='{u}' AND run_id IN ({quoted}) "
+        f"FROM {E}.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} AND utility='{u}' AND run_id IN ({quoted}) "
         "GROUP BY station_id ORDER BY station_id"
     )
 
