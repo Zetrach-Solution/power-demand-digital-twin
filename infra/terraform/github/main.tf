@@ -132,7 +132,7 @@ resource "github_repository_environment_deployment_policy" "main" {
 # refuses the same jobs on the host, as defence in depth.
 # Not here: the repository's approval of workflow runs from fork pull requests ("Require approval for all external contributors"). Provider
 # 6.6.0 has no resource for it, nor has any release up to 6.13.0 (integrations/terraform-provider-github#2108): it stays a repository setting
-# (RUNBOOK, "GitHub settings as code (OpenTofu)").
+# (RUNBOOK, "GitHub settings as code (Terraform)").
 resource "github_actions_runner_group" "deploy" {
   name                       = "pgdt-deploy"
   visibility                 = "selected"

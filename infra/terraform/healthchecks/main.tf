@@ -3,7 +3,7 @@
 # local.checks is the one list of the checks: file key (the <key> of $PGDT_STATE_DIR/secrets/healthchecks_<key>.url, the name
 # orchestration/liveness_ping.py is called with) -> the check's name, period (timeout), grace and what a ping means, all in seconds.
 # The period is the interval of the task, WSL or ESI timer, or Airflow DAG that pings the check, as conf/deploy/host_tasks.yaml and the DAG
-# files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); tests/unit/test_healthchecks_tofu.py fails when
+# files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); tests/unit/test_healthchecks_terraform.py fails when
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
@@ -137,7 +137,8 @@ locals {
 }
 
 resource "healthchecksio_check" "this" {
-  for_each = local.checks
+  # A deferred check (var.deferred_checks) is left out of the plan; its address stays the same when it joins.
+  for_each = { for key, check in local.checks : key => check if !contains(var.deferred_checks, key) }
 
   name    = each.value.name
   desc    = each.value.desc

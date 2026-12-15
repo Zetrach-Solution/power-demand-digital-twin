@@ -36,7 +36,7 @@
 # producers run today in the DAG pgdt_check_results and the hand-back's row in pgdt_pipeline, not here. The API image carries this file and the DAG files to read
 # them. A Healthchecks check's period is read the same way, from the task or WSL timer whose `healthchecks` lists it or the DAG that runs
 # liveness_ping.py with it (check_result.ping_schedule()); the check's timeout in infra/terraform/healthchecks must equal it, which
-# tests/unit/test_healthchecks_tofu.py holds, so a trigger moved here moves that timeout in the same pull request.
+# tests/unit/test_healthchecks_terraform.py holds, so a trigger moved here moves that timeout in the same pull request.
 
 accounts:
   operator: the Windows account that is logged on to run Docker Desktop, the agents and these tasks (the one whose shell runs what render prints)
