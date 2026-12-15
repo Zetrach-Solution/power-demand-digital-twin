@@ -9,6 +9,7 @@ always connected below a substation; w_com_k admits the part of the commercial c
 below 2 MW, so that the effective capacity of the area matches the registry's capacity in that size
 band.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -19,7 +20,9 @@ from .inputs import HOURS, hourly
 
 def visible_share(size_bands: pd.DataFrame) -> pd.Series:
     """Share of registered capacity in plants below 2 MW, per area."""
-    below = size_bands.below_10kw_mw + size_bands.from_10_to_50kw_mw + size_bands.from_50kw_to_2mw_mw
+    below = (
+        size_bands.below_10kw_mw + size_bands.from_10_to_50kw_mw + size_bands.from_50kw_to_2mw_mw
+    )
     return below / (below + size_bands.from_2mw_mw)
 
 

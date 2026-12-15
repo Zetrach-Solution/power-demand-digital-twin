@@ -12,6 +12,7 @@ transformer capacity. A listed row is not a distribution substation if
 The remaining rows are keyed by substation name. The estimate covers the distribution substations
 that also appear in the located substation list, which ties them to a supply area.
 """
+
 from __future__ import annotations
 
 import re
@@ -30,7 +31,8 @@ def _is_distribution(row, c: dict) -> bool:
     if re.search(c["excluded_name_pattern"], str(row["name"])):
         return False
     if re.search(c["ehv_supply_secondary_kv_pattern"], sec) and not re.search(
-            c["distribution_voltage_pattern"], sec):
+        c["distribution_voltage_pattern"], sec
+    ):
         return False
     return True
 
@@ -51,8 +53,9 @@ def distribution_substations(capacity_tables: pd.DataFrame, c: dict) -> pd.DataF
     r = r[r.apply(_is_distribution, axis=1, c=c)].copy()
     r["substation"] = r["name"].map(substation_key)
     r = r[r.substation != ""]
-    r = r.sort_values(["utility", "name", "capacity_mw"], ascending=[True, True, False],
-                      kind="mergesort")
+    r = r.sort_values(
+        ["utility", "name", "capacity_mw"], ascending=[True, True, False], kind="mergesort"
+    )
     r = r.drop_duplicates(["utility", "substation"], keep="first")
     return r[["utility", "substation", "name", "capacity_mw"]].reset_index(drop=True)
 
@@ -64,8 +67,9 @@ def located_keys(locations: pd.DataFrame) -> pd.DataFrame:
     return m
 
 
-def substation_list(capacity_tables: pd.DataFrame, locations: pd.DataFrame,
-                    c: dict) -> pd.DataFrame:
+def substation_list(
+    capacity_tables: pd.DataFrame, locations: pd.DataFrame, c: dict
+) -> pd.DataFrame:
     """The substations the estimate covers: distribution substations of the capacity tables that
     appear in the substation list with a location. Sorted by utility and key."""
     d = distribution_substations(capacity_tables, c)

@@ -3,8 +3,10 @@
 # The sections and entries follow the parameter table of the manuscript (Appendix A, "Constants of
 # the estimator") one to one, in the same order. Each entry gives the value used and, in the comment,
 # its origin as the table states it. Values marked "calibration area" were set once on the ground
-# truth of the Tokyo area and are the same in all ten service areas; `calibrate` recomputes them and
-# reports any difference, but the estimator only ever reads them from here.
+# truth of the Tokyo area and are the same in all ten service areas. They are the manuscript's
+# published calibration: `SubstationLoadEstimator.from_published` takes them as its fitted
+# coefficients, and `SubstationLoadEstimator.fit` re-estimates them from the Tokyo ground truth and
+# records the difference (config.py, `Calibration`, lists which entries those are).
 #
 # The last section, [implementation], holds the few numbers the computation needs that the table
 # does not list. They are definitions of how a stated rule is evaluated, not additional rules.
@@ -18,9 +20,11 @@ upstream_capacity_mw = 150.0
 # Extra-high-voltage supply point: secondary voltage 22 or 33 kV only. Origin: definition.
 # A row whose secondary voltage names 22 or 33 kV and no distribution voltage is a supply point.
 ehv_supply_secondary_kv_pattern = "22|33"
-distribution_voltage_pattern = '6\.6|6kV|3\.3|3kV|低圧|以下'
+# The last two alternatives read "low voltage" and "or below".
+distribution_voltage_pattern = "6\\.6|6kV|3\\.3|3kV|\u4f4e\u5727|\u4ee5\u4e0b"
 # Switching and intermediate stations are excluded by name. Origin: definition.
-excluded_name_pattern = "中間|開閉"
+# "intermediate", "switching"
+excluded_name_pattern = "\u4e2d\u9593|\u958b\u9589"
 # Supply-area cell size: 1 km grid, each cell to one substation. Origin: national grid of the census.
 cell_size_km = 1.0
 # Residential PV band: below 10 kW. Origin: registry size band (the registry files are split there).
@@ -36,8 +40,11 @@ sign_flip_mean_residual_mw = -0.5
 class1_ratio = [0.6, 1.4]
 # Lines to generating plants, interconnections, ties and directly supplied customers are excluded
 # by name. Origin: definition.
-generator_pattern = "水力|火力|原子力|地熱|風力|発電|変換所|太陽光|ソーラー|需要家"
-tie_pattern = "連絡|連系"
+# hydro, thermal, nuclear, geothermal, wind, generation, converter station, solar, solar
+# (the loanword), customer
+generator_pattern = "\u6c34\u529b|\u706b\u529b|\u539f\u5b50\u529b|\u5730\u71b1|\u98a8\u529b|\u767a\u96fb|\u5909\u63db\u6240|\u592a\u967d\u5149|\u30bd\u30fc\u30e9\u30fc|\u9700\u8981\u5bb6"
+# "tie", "interconnection"
+tie_pattern = "\u9023\u7d61|\u9023\u7cfb"
 
 # ---------------------------------------------------------------------------------------------
 [level]
@@ -61,7 +68,7 @@ residential_pv_capacity_factor = 0.148
 calibration_area_load_factor = 0.3501
 # Area index, Eq. (lambdaarea): 0.0406 (manufacturing share), 0.2320 (ln h/C), -0.1619 (PV per
 # capacity). Origin: calibration area. Fitted on the 1,126 substations with the registered PV
-# capacity before the hosting bound (`calibrate`, area_index_registry_pv).
+# capacity before the hosting bound (`fit`, area_index_registry_pv).
 area_index_manufacturing_share = 0.04057840182632549
 area_index_ln_households_per_capacity = 0.2319568043999095
 area_index_pv_per_capacity = -0.16188766072921798

@@ -19,6 +19,7 @@ A residual whose annual mean is below -0.5 MW is read as a reversed metering con
 sign is flipped; a residual whose annual mean is not above 0.5 MW is not a substation.
 An hour without a published value counts as zero flow.
 """
+
 from __future__ import annotations
 
 import re
@@ -29,7 +30,7 @@ import pandas as pd
 from .inputs import HOURS
 from .names import substation_key
 
-_LINE_NAME_END = re.compile(r"線(No\.?\d*)?$")
+_LINE_NAME_END = re.compile(r"\u7dda(No\.?\d*)?$")  # a trailing "line", or "line No. n"
 
 
 def flow_matrix(lines: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -63,13 +64,14 @@ def residuals_from_direction_labels(lines: pd.DataFrame, c: dict) -> pd.DataFram
     """Nodal residuals of an area whose series carry a direction label 'A→B'."""
     wide, meta = flow_matrix(lines)
     gen, tie = re.compile(c["generator_pattern"]), re.compile(c["tie_pattern"])
-    into, out_of = {}, {}
+    into: dict[str, list[str]] = {}
+    out_of: dict[str, list[str]] = {}
     for e in wide.columns:
         d = meta.at[e, "flow_positive_dir"]
         if pd.isna(d) or "→" not in str(d) or tie.search(str(d)):
             continue
         a, b = str(d).split("→")[0], str(d).split("→")[-1]
-        if _LINE_NAME_END.search(b.strip()):          # the far end names a line, not a node
+        if _LINE_NAME_END.search(b.strip()):  # the far end names a line, not a node
             continue
         ka, kb = substation_key(a), substation_key(b)
         if ka and not gen.search(a):
@@ -79,8 +81,9 @@ def residuals_from_direction_labels(lines: pd.DataFrame, c: dict) -> pd.DataFram
     return _assemble(wide, into, out_of, c)
 
 
-def residuals_from_endpoint_table(lines: pd.DataFrame, endpoints: pd.DataFrame,
-                                  c: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+def residuals_from_endpoint_table(
+    lines: pd.DataFrame, endpoints: pd.DataFrame, c: dict
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Tokyo: nodal residuals from the decoded line endpoints, and the own-line sums.
 
     Returns (R, own): R is the nodal residual; own is, for each substation, the sum of the line
@@ -88,7 +91,8 @@ def residuals_from_endpoint_table(lines: pd.DataFrame, endpoints: pd.DataFrame,
     """
     wide, meta = flow_matrix(lines)
     gen, tie = re.compile(c["generator_pattern"]), re.compile(c["tie_pattern"])
-    into, out_of = {}, {}
+    into: dict[str, list[str]] = {}
+    out_of: dict[str, list[str]] = {}
     ed = endpoints[endpoints.is_line].sort_values("equipment_id", kind="mergesort")
     cols = set(wide.columns)
     for r in ed.itertuples(index=False):
@@ -102,7 +106,7 @@ def residuals_from_endpoint_table(lines: pd.DataFrame, endpoints: pd.DataFrame,
         if r.far_end_resolved and isinstance(r.far_end, str) and r.far_end and r.far_end != k:
             out_of.setdefault(r.far_end, []).append(r.equipment_id)
     R = _assemble(wide, into, out_of, c)
-    own = {}
+    own: dict[str, list[str]] = {}
     for e in wide.columns:
         nm = str(meta.at[e, "equipment_name"]) if pd.notna(meta.at[e, "equipment_name"]) else ""
         if gen.search(nm) or tie.search(nm):

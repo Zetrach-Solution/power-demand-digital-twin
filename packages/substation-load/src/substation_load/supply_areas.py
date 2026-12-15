@@ -13,6 +13,7 @@ transformers can pass. The excess goes to the nearest substations of the same ar
 room, the most over-allocated substation first, so no capacity is lost and every area keeps its
 registered total.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -48,24 +49,44 @@ def assign_cells(cells: pd.DataFrame, owners: pd.DataFrame) -> pd.DataFrame:
         lat, lon = cell_centres(g.mesh_code.to_numpy())
         k = min(4, len(o))
         d, j = cKDTree(np.column_stack([o.lat.to_numpy(), o.lon.to_numpy()])).query(
-            np.column_stack([lat, lon]), k=k)
+            np.column_stack([lat, lon]), k=k
+        )
         d, j = d.reshape(len(lat), k), j.reshape(len(lat), k)
         i = np.where(d == d[:, :1], j, np.iinfo(np.int64).max).min(axis=1)
-        out.append(pd.DataFrame(dict(mesh_code=g.mesh_code.to_numpy(), utility=u,
-                                     station_id=o.station_id.to_numpy()[i])))
+        out.append(
+            pd.DataFrame(
+                dict(
+                    mesh_code=g.mesh_code.to_numpy(),
+                    utility=u,
+                    station_id=o.station_id.to_numpy()[i],
+                )
+            )
+        )
     return pd.concat(out, ignore_index=True)
 
 
-def owner_totals(assignment: pd.DataFrame, population: pd.DataFrame, economic: pd.DataFrame,
-                 pv_residential: pd.DataFrame, pv_commercial: pd.DataFrame) -> pd.DataFrame:
+def owner_totals(
+    assignment: pd.DataFrame,
+    population: pd.DataFrame,
+    economic: pd.DataFrame,
+    pv_residential: pd.DataFrame,
+    pv_commercial: pd.DataFrame,
+) -> pd.DataFrame:
     """Sum the cell statistics over each owner's cells. Missing cells count as zero."""
-    a = (assignment
-         .merge(population, on="mesh_code", how="left")
-         .merge(economic, on="mesh_code", how="left")
-         .merge(pv_residential.rename(columns={"pv_kw": "pv_res_kw"}), on="mesh_code", how="left")
-         .merge(pv_commercial.rename(columns={"pv_kw": "pv_com_kw"}), on="mesh_code", how="left"))
-    cols = ["households", "employees", "manufacturing_employees", "establishments",
-            "pv_res_kw", "pv_com_kw"]
+    a = (
+        assignment.merge(population, on="mesh_code", how="left")
+        .merge(economic, on="mesh_code", how="left")
+        .merge(pv_residential.rename(columns={"pv_kw": "pv_res_kw"}), on="mesh_code", how="left")
+        .merge(pv_commercial.rename(columns={"pv_kw": "pv_com_kw"}), on="mesh_code", how="left")
+    )
+    cols = [
+        "households",
+        "employees",
+        "manufacturing_employees",
+        "establishments",
+        "pv_res_kw",
+        "pv_com_kw",
+    ]
     a[cols] = a[cols].fillna(0.0)
     t = a.groupby(["utility", "station_id"], sort=True)[cols].sum().reset_index()
     t["tertiary_employees"] = t.employees - t.manufacturing_employees
@@ -74,8 +95,10 @@ def owner_totals(assignment: pd.DataFrame, population: pd.DataFrame, economic: p
 
 def _xyz(lat, lon):
     la, lo = np.radians(np.asarray(lat, float)), np.radians(np.asarray(lon, float))
-    return np.column_stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)]) \
+    return (
+        np.column_stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)])
         * EARTH_RADIUS_KM
+    )
 
 
 def bound_pv(owners: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -127,9 +150,15 @@ def bound_pv(owners: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
                 stranded += excess
         before = float(g.pv_res_kw.sum() + g.pv_com_kw.sum())
         assert abs(float(tot.sum()) - before) < 1.0, f"{u}: PV capacity not conserved"
-        summary.append(dict(utility=u, substations_over_capacity=len(over),
-                            excess_mw=excess0 / 1000.0, stranded_mw=stranded / 1000.0,
-                            total_mw=before / 1000.0))
+        summary.append(
+            dict(
+                utility=u,
+                substations_over_capacity=len(over),
+                excess_mw=excess0 / 1000.0,
+                stranded_mw=stranded / 1000.0,
+                total_mw=before / 1000.0,
+            )
+        )
         out.append(g.assign(pv_res_kw=res, pv_com_kw=com))
     return pd.concat(out, ignore_index=True), pd.DataFrame(summary)
 
@@ -138,8 +167,15 @@ def substation_totals(owners: pd.DataFrame, keyed_locations: pd.DataFrame) -> pd
     """Sum owner totals to substation keys (a key whose name is listed twice owns both cell sets)."""
     k = keyed_locations[["utility", "station_id", "substation"]]
     t = owners.merge(k, on=["utility", "station_id"], how="inner")
-    cols = ["households", "employees", "manufacturing_employees", "tertiary_employees",
-            "establishments", "pv_res_kw", "pv_com_kw"]
+    cols = [
+        "households",
+        "employees",
+        "manufacturing_employees",
+        "tertiary_employees",
+        "establishments",
+        "pv_res_kw",
+        "pv_com_kw",
+    ]
     s = t.groupby(["utility", "substation"], sort=True)[cols].sum().reset_index()
     s["pv_res_mw"] = s.pv_res_kw / 1000.0
     s["pv_com_mw"] = s.pv_com_kw / 1000.0

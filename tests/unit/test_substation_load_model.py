@@ -1,0 +1,238 @@
+"""The substation load estimator end to end on a synthetic input folder: the loader, the features, `fit` and `predict`, the MLflow model
+(its signature, `predict`, a log and load through a temporary SQLite store) and the package's own environment and image files.
+
+The synthetic world: two areas, a calibration area (TEPCO) of three substations and KANSAI of twelve, each substation at the centre of a
+1 km cell of a small grid, every cell with households and employment, no PV capacity, and KANSAI's line flows published from one source
+node to each substation, so every KANSAI substation has a nodal residual. Nothing here is real data.
+"""
+import json
+import pathlib
+import re
+import shutil
+import tomllib
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from substation_load import config, features, inputs, schemas, supply_areas
+from substation_load.estimator import SubstationLoadEstimator
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+PACKAGE = REPO / "packages" / "substation-load"
+ARROW = chr(0x2192)
+HOURS_MS = inputs.HOURS.astype("datetime64[ms]")
+AREAS = {"TEPCO": (53, 39, 3), "KANSAI": (52, 35, 12)}     # first-level cell (p, u) and the number of substations
+
+
+def _cells(p, u):
+    return [p * 1000000 + u * 10000 + q * 1000 + v * 100 + 55 for q in range(8) for v in range(8)]
+
+
+def _strings(values):
+    return pd.Series(values, dtype="str")
+
+
+def write_world(root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "line_flows").mkdir()
+    rows, locs, cells = [], [], []
+    for area, (p, u, n) in AREAS.items():
+        codes = _cells(p, u)
+        cells += [(c, area) for c in codes]
+        for i in range(n):
+            lat, lon = (float(x[0]) for x in supply_areas.cell_centres(np.array([codes[i * 5]])))
+            rows.append((area, f"{area[0]}{i:02d}", 20.0))
+            locs.append((area, f"{area}-{i}", f"{area[0]}{i:02d}", 20.0, lat, lon))
+    cap = pd.DataFrame(rows, columns=["utility", "name", "equip_mw"])
+    pd.DataFrame({"utility": _strings(cap.utility), "official_code": _strings(cap.name), "name": _strings(cap.name),
+                  "pri_kv": _strings(["66kV"] * len(cap)), "sec_kv": _strings(["6.6kV"] * len(cap)),
+                  "equip_mw": cap.equip_mw, "opcap_mw": np.nan}).to_parquet(root / "capacity_tables.parquet")
+    loc = pd.DataFrame(locs, columns=["utility", "station_id", "station_name", "opcap_mva", "lat", "lon"])
+    for c in ("utility", "station_id", "station_name"):
+        loc[c] = _strings(loc[c])
+    loc.assign(source=_strings(["synthetic"] * len(loc))).to_parquet(root / "substation_locations.parquet")
+    grid = pd.DataFrame(cells, columns=["mesh_code", "utility"]).astype({"mesh_code": "int64"})
+    grid.assign(utility=_strings(grid.utility)).to_parquet(root / "grid_cells.parquet")
+    rng = np.random.default_rng(3)
+    codes = grid.mesh_code
+    pd.DataFrame({"mesh_code": codes, "households": rng.uniform(500, 3000, len(codes))}).to_parquet(root / "population_census_cells.parquet")
+    emp = rng.uniform(500, 5000, len(codes))
+    pd.DataFrame({"mesh_code": codes, "employees": emp, "manufacturing_employees": emp * 0.2,
+                  "establishments": rng.uniform(20, 200, len(codes))}).to_parquet(root / "economic_census_cells.parquet")
+    for band in ("residential", "commercial"):
+        pd.DataFrame({"mesh_code": pd.Series([], dtype="int64"), "pv_kw": pd.Series([], dtype=float)}).to_parquet(
+            root / f"pv_capacity_{band}_cells.parquet")
+    areas = _strings(list(AREAS))
+    pd.DataFrame({"utility": areas, "below_10kw_mw": 10.0, "from_10_to_50kw_mw": 10.0, "from_50kw_to_2mw_mw": 20.0,
+                  "from_2mw_mw": 10.0}).to_parquet(root / "pv_registry_size_bands.parquet")
+    hourly = pd.DataFrame({"utility": _strings(np.repeat(list(AREAS), len(HOURS_MS))), "hour": np.tile(HOURS_MS, len(AREAS))})
+    solar = np.clip(np.sin(np.pi * (inputs.HOURS.hour.to_numpy() - 6) / 12), 0, None) * 100.0
+    hourly.assign(pv_potential_mw=np.tile(solar, len(AREAS))).to_parquet(root / "area_pv_potential.parquet")
+    hourly.assign(pv_curtail_mw=0.0).to_parquet(root / "area_pv_curtailment.parquet")
+    pd.DataFrame({"utility": areas, "manufacturing_share": 0.2, "households_per_mw": 300.0}).to_parquet(root / "area_aggregates.parquet")
+    pd.DataFrame({"equipment_id": _strings([]), "header": _strings([]), "metering_station": _strings([]), "is_line": pd.Series([], dtype=bool),
+                  "far_end": _strings([]), "far_end_resolved": pd.Series([], dtype=bool)}).to_parquet(root / "tokyo_line_endpoints.parquet")
+    pd.DataFrame({"region": _strings([]), "busbar": _strings([]), "circuit": _strings([]), "substation": _strings([])}).to_parquet(
+        root / "tokyo_circuit_members.parquet")
+    pd.DataFrame({"busbar": _strings([]), "circuit": _strings([]), "kind": _strings([]), "grade": _strings([])}).to_parquet(
+        root / "tokyo_circuit_grades.parquet")
+    pd.DataFrame({"busbar": _strings([]), "circuit": _strings([]), "direct_customers": pd.Series([], dtype=float),
+                  "generators": pd.Series([], dtype=float)}).to_parquet(root / "tokyo_circuit_connections.parquet")
+    pd.DataFrame({"equipment_id": _strings([])}).to_parquet(root / "tokyo_duplicate_line_series.parquet")
+    # KANSAI: one line from the source node to each substation, a daily cycle around 0.35 of capacity, larger for later substations
+    t = np.arange(len(HOURS_MS))
+    lines = []
+    for i in range(AREAS["KANSAI"][2]):
+        mw = 0.35 * 20.0 * (1 + 0.05 * i) * (1 + 0.2 * np.cos(2 * np.pi * (t % 24 - 12) / 24))
+        lines.append(pd.DataFrame({"utility": "KANSAI", "equipment_id": f"L{i:02d}", "equipment_no": f"L{i:02d}", "equipment_name": "Src",
+                                   "flow_positive_dir": f"Src{ARROW}K{i:02d}", "scope": "66kV/synthetic", "hour": HOURS_MS, "flow_mw": mw}))
+    lf = pd.concat(lines, ignore_index=True)
+    for c in ("utility", "equipment_id", "equipment_no", "equipment_name", "flow_positive_dir", "scope"):
+        lf[c] = _strings(lf[c])
+    lf.to_parquet(root / "line_flows" / "KANSAI.parquet")
+    return inputs.InputLocation(inputs=root)
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    return write_world(tmp_path_factory.mktemp("substation_load") / "inputs")
+
+
+@pytest.fixture(scope="module")
+def cfg():
+    return config.load()
+
+
+@pytest.fixture(scope="module")
+def X(world, cfg):
+    return features.build_features(inputs.load_inputs(world, ("KANSAI",)), cfg, ("KANSAI",))
+
+
+def test_the_loader_reads_and_checks_every_input(world):
+    raw = inputs.load_inputs(world, ("KANSAI",))
+    assert len(raw.capacity_tables) == 15 and list(raw.line_flows) == ["KANSAI"]
+    assert len(raw.line_flows["KANSAI"]) == 12 * 8760
+    with pytest.raises(KeyError):
+        raw.line_flows["TEPCO"]                                  # an area not asked for is not read
+
+
+def test_a_file_off_its_schema_is_refused(world, tmp_path):
+    bad = tmp_path / "inputs"
+    shutil.copytree(world.inputs, bad)
+    pd.read_parquet(bad / "area_aggregates.parquet").drop(columns="households_per_mw").to_parquet(bad / "area_aggregates.parquet")
+    with pytest.raises(Exception, match="households_per_mw"):
+        inputs.load_inputs(inputs.InputLocation(inputs=bad))
+
+
+def test_features_are_typed_frames(X):
+    assert len(X.substations) == 15 and X.substations.has_cells.all()
+    assert list(X.hourly) == ["KANSAI"] and X.circuits is None
+    h = X.hourly["KANSAI"]
+    assert set(h.residuals.columns) >= {f"K{i:02d}" for i in range(12)}
+    assert len(h.pv_profile) == 8760 and (h.pv_profile >= 0).all()
+    assert X.areas.at["KANSAI", "visible_share"] == pytest.approx(0.8)
+
+
+def test_predict_returns_the_hourly_frame_of_both_classes(X, cfg):
+    out = SubstationLoadEstimator.from_published(cfg).predict(X)
+    schemas.HOURLY_ESTIMATE.validate(out)
+    assert len(out) == 12 * 8760 and out.utility.eq("KANSAI").all()
+    assert out.substation.is_monotonic_increasing
+    assert set(out["class"]) == {1, 2}                            # the later substations' residuals exceed 1.4 times the level
+    assert np.allclose(out.gross_demand_mw - out.net_load_mw, out.pv_mw, atol=2e-3)
+    assert (out.net_load_mw.round(3) == out.net_load_mw).all()     # MW at 1 kW
+
+
+def test_fit_estimates_and_records_the_calibration_area_coefficients(X, cfg):
+    tepco = X.substations[X.substations.utility == "TEPCO"]
+    y = pd.Series(0.3 * tepco.capacity_mw.to_numpy() * np.array([0.9, 1.0, 1.1]), index=tepco.substation.to_numpy(), name="metered_mw")
+    est = SubstationLoadEstimator(constants=cfg).fit(X, y)
+    assert est.calibration_source_ == "fit"
+    assert est.calibration_.calibration_area_load_factor == round(float(y.sum() / tepco.capacity_mw.sum()), 4)
+    assert est.calibration_.fit_substations == 3
+    assert set(est.fit_report_["against_published"]) == set(config.Calibration.model_fields)
+
+
+def test_the_selection_is_checked():
+    from substation_load.pyfunc import selection
+
+    assert selection(pd.DataFrame({"area": ["KANSAI", "TEPCO", "KANSAI"], "fiscal_year": [2024] * 3})) == ("KANSAI", "TEPCO")
+    with pytest.raises(ValueError, match="fiscal years"):
+        selection(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2023]}))
+    with pytest.raises(ValueError, match="unknown areas"):
+        selection(pd.DataFrame({"area": ["KANTO"], "fiscal_year": [2024]}))
+
+
+def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(world, cfg, tmp_path):
+    pytest.importorskip("mlflow")
+    from mlflow.pyfunc import PythonModelContext
+
+    from substation_load.pyfunc import SIGNATURE, SubstationLoadModel
+
+    cal = tmp_path / "calibration.json"
+    cal.write_text(cfg.level.calibration().model_dump_json(), encoding="utf-8")
+    model = SubstationLoadModel()
+    model.load_context(PythonModelContext(artifacts={"constants": str(config.default_path()), "calibration": str(cal)},
+                                          model_config={"input_location": world.model_dump(mode="json")}))
+    out = model.predict(None, pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2024]}), {"run_id": "r1", "model_version": "7"})
+    assert list(out.columns) == SIGNATURE.outputs.input_names()
+    assert out.run_id.eq("r1").all() and out.model_version.eq("7").all()
+    assert SIGNATURE.inputs.input_names() == ["area", "fiscal_year"]
+
+
+def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requirements(world, cfg, tmp_path, monkeypatch):
+    mlflow = pytest.importorskip("mlflow")
+    if shutil.which("uv") is None:
+        pytest.skip("log_model exports the requirements from uv.lock with uv")
+    from substation_load.pyfunc import log_model
+
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
+    exp = mlflow.create_experiment("substation-load-test", artifact_location=(tmp_path / "artifacts").as_uri())
+    with mlflow.start_run(experiment_id=exp):
+        info = log_model(SubstationLoadEstimator.from_published(cfg), input_location=world, git_sha="a" * 40,
+                         image_digest="sha256:" + "b" * 64, registered_model_name="substation-load")
+    client = mlflow.MlflowClient()
+    version = client.get_model_version("substation-load", info.registered_model_version)
+    assert version.tags["git_sha"] == "a" * 40 and version.tags["calibration_source"] == "published"
+    local = pathlib.Path(mlflow.artifacts.download_artifacts(info.model_uri, dst_path=str(tmp_path / "model")))
+    assert not list(local.rglob("*.pkl")), "models from code: nothing is pickled"
+    reqs = (local / "requirements.txt").read_text(encoding="utf-8")
+    assert "pandas==3.1.2" in reqs and "numpy==2.5.5" in reqs
+    assert json.loads((local / "artifacts" / "calibration.json").read_text(encoding="utf-8")) == cfg.level.calibration().model_dump(mode="json")
+    model = mlflow.pyfunc.load_model(info.model_uri)
+    out = model.predict(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2024]}), params={"run_id": "r2", "model_version": "1"})
+    assert len(out) == 12 * 8760 and out.model_version.eq("1").all()
+
+
+# ---- the package's own environment and image --------------------------------------------------------------
+
+def _root_pins():
+    pins = {}
+    for line in (REPO / "requirements_lock.txt").read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^([A-Za-z0-9_.-]+)==([^ ;\\]+)", line)
+        if m:
+            pins[m.group(1).lower().replace("_", "-")] = m.group(2)
+    return pins
+
+
+def test_the_packages_pins_are_the_repository_locks_and_its_own():
+    project = tomllib.loads((PACKAGE / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    lock = {p["name"]: p.get("version") for p in tomllib.loads((PACKAGE / "uv.lock").read_text(encoding="utf-8"))["package"]}
+    root = _root_pins()
+    for dep in project["dependencies"]:
+        name, version = dep.split("==")
+        assert root[name] == version, f"{name}: requirements_lock.txt has {root[name]}, the package pins {version}"
+        assert lock[name] == version, f"{name}: uv.lock has {lock[name]}, the package pins {version}"
+
+
+def test_the_image_is_pinned_by_digest_runs_as_a_user_and_syncs_from_the_lock():
+    text = (PACKAGE / "Dockerfile").read_text(encoding="utf-8")
+    froms = re.findall(r"^FROM (\S+)", text, re.M)
+    assert froms and all(re.fullmatch(r"[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}", f) for f in froms)
+    assert "uv sync --frozen --no-dev --no-editable" in text
+    assert re.search(r"^USER 10001$", text, re.M)
+    assert '"substation-load", "score"' in text
+    dependabot = (REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    assert '"/packages/substation-load"' in dependabot

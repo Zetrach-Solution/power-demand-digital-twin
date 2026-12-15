@@ -14,6 +14,7 @@ exists for it at its busbar. A circuit published at both of its ends is valued f
 the [implementation] constants). Where two circuits claim one substation, the first in busbar then
 circuit order is kept.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -33,8 +34,14 @@ def _circuit_series(lines: pd.DataFrame, duplicates: set[str], c: dict):
     return W, meta
 
 
-def circuit_values(lines: pd.DataFrame, members: pd.DataFrame, grades: pd.DataFrame,
-                   connections: pd.DataFrame, duplicates: set[str], c: dict) -> pd.DataFrame:
+def circuit_values(
+    lines: pd.DataFrame,
+    members: pd.DataFrame,
+    grades: pd.DataFrame,
+    connections: pd.DataFrame,
+    duplicates: set[str],
+    c: dict,
+) -> pd.DataFrame:
     """One row per circuit read in the records: its annual mean flow and whether it is usable."""
     W, meta = _circuit_series(lines, duplicates, c)
     grade = {(r.busbar, r.circuit): (r.kind, r.grade) for r in grades.itertuples()}
@@ -48,19 +55,22 @@ def circuit_values(lines: pd.DataFrame, members: pd.DataFrame, grades: pd.DataFr
             if v:
                 out[(b, f)] = v[-1]
         return out
+
     customers, generators = counted("direct_customers"), counted("generators")
 
     by_circuit: dict = {}
     for e in W.columns:
         by_circuit.setdefault(meta.at[e, "circuit"], {}).setdefault(
-            meta.at[e, "equipment_name"], []).append(e)
+            meta.at[e, "equipment_name"], []
+        ).append(e)
 
     rows = []
     for (bus, f), g in members.groupby(["busbar", "circuit"], sort=True):
         kind, gr = grade.get((bus, f), ("", ""))
         ids = by_circuit.get(circuit_key(f), {}).get(bus, [])
-        value = (float(np.nanmean(np.abs(np.nansum(W[ids].to_numpy(float), axis=1))))
-                 if ids else np.nan)
+        value = (
+            float(np.nanmean(np.abs(np.nansum(W[ids].to_numpy(float), axis=1)))) if ids else np.nan
+        )
         # both ends published: value the load tapped on the circuit
         stations = by_circuit.get(circuit_key(f), {})
         far = [v for k_, v in stations.items() if k_ != bus]
@@ -68,15 +78,34 @@ def circuit_values(lines: pd.DataFrame, members: pd.DataFrame, grades: pd.DataFr
             A = np.nansum(W[ids].to_numpy(float), axis=1)
             B = np.nansum(W[far[0]].to_numpy(float), axis=1)
             live = (np.abs(A) > c["two_end_live_mw"]) & (np.abs(B) > c["two_end_live_mw"])
-            agree = (live.sum() >= c["two_end_min_live_hours"]
-                     and float((np.sign(A[live]) == np.sign(B[live])).mean()) > 0.5)
+            agree = (
+                live.sum() >= c["two_end_min_live_hours"]
+                and float((np.sign(A[live]) == np.sign(B[live])).mean()) > 0.5
+            )
             value = float(np.mean(np.abs(A - B))) if agree else float(np.mean(np.abs(A + B)))
         cu, ge = customers.get((bus, f)), generators.get((bus, f))
-        usable = (bool(ids) and kind == "to_substations" and gr == "confirmed"
-                  and cu is not None and cu == 0 and not (ge is not None and ge > 0))
-        rows.append(dict(busbar=bus, circuit=f, kind=kind, grade=gr, n_series=len(ids),
-                         direct_customers=cu, generators=ge, value_mw=value, usable=usable,
-                         substations=" ".join(sorted(set(g.substation.dropna())))))
+        usable = (
+            bool(ids)
+            and kind == "to_substations"
+            and gr == "confirmed"
+            and cu is not None
+            and cu == 0
+            and not (ge is not None and ge > 0)
+        )
+        rows.append(
+            dict(
+                busbar=bus,
+                circuit=f,
+                kind=kind,
+                grade=gr,
+                n_series=len(ids),
+                direct_customers=cu,
+                generators=ge,
+                value_mw=value,
+                usable=usable,
+                substations=" ".join(sorted(set(g.substation.dropna()))),
+            )
+        )
     return pd.DataFrame(rows)
 
 
@@ -89,14 +118,16 @@ def measured_levels(circuits: pd.DataFrame, levels: pd.DataFrame, c: dict) -> pd
     lev = levels.set_index("substation")
     lo, hi = c["circuit_ratio"]
     out = {}
-    for r in circuits[circuits.usable].sort_values(["busbar", "circuit"],
-                                                   kind="stable").itertuples():
-        targets = [k for k in r.substations.split() if k in lev.index
-                   and lev.at[k, "capacity_mw"] > 0]
+    for r in (
+        circuits[circuits.usable].sort_values(["busbar", "circuit"], kind="stable").itertuples()
+    ):
+        targets = [
+            k for k in r.substations.split() if k in lev.index and lev.at[k, "capacity_mw"] > 0
+        ]
         if not targets:
             continue
         cap = lev.loc[targets, "capacity_mw"].to_numpy(float)
-        for k, share in zip(targets, cap / cap.sum()):
+        for k, share in zip(targets, cap / cap.sum(), strict=True):
             if k in out:
                 continue
             model = float(lev.at[k, "level_mw"])
@@ -105,6 +136,10 @@ def measured_levels(circuits: pd.DataFrame, levels: pd.DataFrame, c: dict) -> pd
             ratio = r.value_mw * share / model
             if lo <= ratio <= hi:
                 out[k] = (r.value_mw * share, ratio, r.busbar, r.circuit)
-    return pd.DataFrame([dict(substation=k, level_mw=v[0], ratio=v[1], busbar=v[2], circuit=v[3])
-                         for k, v in sorted(out.items())],
-                        columns=["substation", "level_mw", "ratio", "busbar", "circuit"])
+    return pd.DataFrame(
+        [
+            dict(substation=k, level_mw=v[0], ratio=v[1], busbar=v[2], circuit=v[3])
+            for k, v in sorted(out.items())
+        ],
+        columns=["substation", "level_mw", "ratio", "busbar", "circuit"],
+    )
