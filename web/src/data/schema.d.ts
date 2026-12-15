@@ -841,7 +841,7 @@ export interface components {
             reason?: "no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand";
         };
         StationSearch: {
-            /** @description The text searched */
+            /** @description The text searched, as normalised. */
             query: string;
             limit: number;
             /** @description True when more stations match than `limit`. */
@@ -920,12 +920,12 @@ export interface components {
          */
         MemberReason: "noOwnSeries" | "negativeDemand";
         /**
-         * @description The view a response is built for (the token's audience claim has the values internal
+         * @description The view a response is built for (the token's audience claim has the values internal, authenticated and partner; the last two are the member view).
          * @enum {string}
          */
         Audience: "member" | "internal";
         RegisterSourceText: {
-            /** @description The first link's text */
+            /** @description The first link's text, or the whole Source cell when it has no link. */
             source: string;
             /** @description Every link of the Source cell, in order. The dataset or disclosure page comes first and the terms page last; a row may carry a link between them (Chubu's grid map). */
             links: {
@@ -936,7 +936,7 @@ export interface components {
             provides: string;
             /** @description The publisher's terms as the product manager summarises them. It interprets nothing and grants nothing. */
             terms: string;
-            /** @description The date the product manager read the terms page */
+            /** @description The date the product manager read the terms page, as written. */
             dateRead: string;
         };
         RegisterSource: {
@@ -972,7 +972,7 @@ export interface components {
             builtOn: string;
         };
         Files: {
-            /** @description INTERNAL ONLY. Absent from a member response */
+            /** @description INTERNAL ONLY. Absent from a member response, which holds no run id. */
             runId?: string;
             /** Format: date-time */
             builtAt: string;
@@ -1007,7 +1007,7 @@ export interface components {
                 group: "estimate" | "measured" | "register_grid" | "mesh";
                 /** @description The copy key prefix, `stem.row prefix`: the title is `<copy>, title` and the one line `<copy>, summary`. */
                 copy: string;
-                /** @description The dbt description */
+                /** @description The dbt description, in English. */
                 description: string;
                 /** @example MW */
                 unit: string | null;
@@ -1022,9 +1022,9 @@ export interface components {
                     /** Format: date */
                     asOf?: string;
                 };
-                /** @description The utility areas the file's substations belong to */
+                /** @description The utility areas the file's substations belong to, counted from the file. */
                 areas: number;
-                /** @description The distinct substations in the file */
+                /** @description The distinct substations in the file, counted from it. */
                 stations: number;
                 columns: {
                     name: string;
@@ -1071,26 +1071,26 @@ export interface components {
                 number,
                 number
             ] | null;
-            /** @description False when the unit has no series of its own; it is drawn blank */
+            /** @description False when the unit has no series of its own; it is drawn blank, which is not zero. */
             hasSeries: boolean;
             /**
              * @description The one counted set, for both audiences (decision 0038): the unit has its own series and no FY2024 hour of total demand below zero; validated (T1)
              *     stations stay in. The strict rule (T1 out) is kept internally for the opening finding and is not served here.
              */
             rankingEligible: boolean;
-            /** @description Layer z1 only */
+            /** @description Layer z1 only, with a capacity. The same for both audiences. */
             loadHeadroomEligible: boolean;
-            /** @description Layers z1 */
+            /** @description Layers z1, z1s and z2, with a capacity. */
             reverseHeadroomEligible: boolean;
             /** @description Why the unit is flagged. Served to both audiences (decision 0038). */
             flagReason?: string;
             /** @description Capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station. */
             capacity: number | null;
-            /** @description The register field C was read from. A parameter of the record */
+            /** @description The register field C was read from. A parameter of the record, not part of the shape. */
             capacitySource?: string | null;
             /** @description INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28). */
             layer?: components["schemas"]["Layer"];
-            /** @description The basis marker (published flow */
+            /** @description The basis marker (published flow, or model estimate). Served to both audiences (decision 0038). */
             basis?: string;
         };
         Bundle: {
@@ -1098,7 +1098,7 @@ export interface components {
             /** @description Both kinds for both audiences (decision 0038 point 2 was dropped on 2026-11-02). */
             headroomKinds: components["schemas"]["HeadroomKind"][];
             units: components["schemas"]["Unit"][];
-            /** @description Area codes in the register's fixed order */
+            /** @description Area codes in the register's fixed order, north to south. */
             areas: string[];
             areaNames: {
                 [key: string]: {
@@ -1112,7 +1112,7 @@ export interface components {
              */
             serviceAreasHref: string;
             opening: components["schemas"]["OpeningFinding"];
-            /** @description The fixed colour scale */
+            /** @description The fixed colour scale, a build value. One colour means one number across the whole view. */
             legendScale: number;
             /** @description Internal only: absent from a member response, at every depth. */
             runId?: string;
@@ -1177,7 +1177,7 @@ export interface components {
         FrameColumns: {
             /** @description INTERNAL ONLY. Absent from a member response. */
             runId?: string;
-            /** @description The register key of each column */
+            /** @description The register key of each column, in file order. */
             columns: string[];
             /** @description 8760 */
             hours: number;
@@ -1187,9 +1187,9 @@ export interface components {
             bytes: number;
         };
         Frame: {
-            /** @description One value per unit in unit order */
+            /** @description One value per unit in unit order, MW. */
             values: (number | null)[];
-            /** @description The colour cap */
+            /** @description The colour cap, the build's recorded legend scale (the same number as `legendScale` in the bundle). One number per build, whatever the hour or window. */
             cap: number;
         };
         AreaFrame: {
@@ -1211,7 +1211,7 @@ export interface components {
         Series: {
             /** @description Hourly values in MW: 8,760 for the whole year, or the window's hours (to - from + 1) when from and to are given. */
             values: number[];
-            /** @description The first hour */
+            /** @description The first hour, present when a window was asked for. */
             from?: number;
             /** @description Internal only: absent from a member response, at every depth. */
             runId?: string;
@@ -1230,14 +1230,14 @@ export interface components {
             runId?: string;
         };
         TypicalDays: {
-            /** @description 12 months from April x weekday/weekend x 24 hours */
+            /** @description 12 months from April x weekday/weekend x 24 hours, flattened, MW. */
             values: number[];
             /** @description Internal only: absent from a member response, at every depth. */
             runId?: string;
         };
         HeadroomMap: {
             kind: components["schemas"]["HeadroomKind"];
-            /** @description reached90 per unit in unit order */
+            /** @description reached90 per unit in unit order, MW floored at zero; null means no value. */
             values: (number | null)[];
             /** @description Per unit, the full reason there is no value. Served to both audiences (decision 0038). */
             reasons?: ("no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand" | null)[];
@@ -1257,7 +1257,7 @@ export interface components {
                     [key: string]: number;
                 };
             };
-            /** @description The fixed top of the colour scale */
+            /** @description The fixed top of the colour scale, a build value. */
             scale: number;
             /** @description Per unit in unit order; null where the station has no value. See Headroom.longFeederLikely. */
             longFeederLikely?: (boolean | null)[];
@@ -1279,7 +1279,7 @@ export interface components {
             capacity: number;
             /** @description The register field C was read from. */
             capacitySource?: string;
-            /** @description The value reached in at least 90 percent of FY2024 hours */
+            /** @description The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour. */
             reached90: number;
             /** @description True when reached90 is above the capacity (existing flow runs the other way and offsets the new one); null when the station has no capacity. */
             aboveCapacity: boolean | null;
@@ -1299,9 +1299,9 @@ export interface components {
                 hour: number;
                 value: number;
             };
-            /** @description The headroom's own duration curve */
+            /** @description The headroom's own duration curve, highest to lowest, floored at zero. */
             duration: number[];
-            /** @description Gridlines to draw */
+            /** @description Gridlines to draw, MW; a build choice. No project-size line is ever drawn. */
             gridlines: number[];
             /** @description Internal only: absent from a member response, at every depth. */
             runId?: string;
@@ -1319,7 +1319,7 @@ export interface components {
             }[];
             /** @description Whether the rule that chose this view is agreed (a build value). The screens switch their placeholder line on it. The one opening shape is served in the bundle and at GET /v1/findings/opening. */
             agreed: boolean;
-            /** @description The named margin in percentage points (2 for now) */
+            /** @description The named margin in percentage points (2 for now), recorded in the build. A definition, not a result. */
             marginPp: number;
             /** @description An example station, the lowest on the eligible set within the first area of `areas`. Never labelled "lowest in the country". */
             station: {
@@ -1562,7 +1562,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404 */
+                /** @description The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address. */
                 buildHash: string;
             };
             cookie?: never;
@@ -1588,7 +1588,7 @@ export interface operations {
             query?: {
                 /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
-                /** @description A single hour. Give hour */
+                /** @description A single hour. Give hour, or from and to. */
                 hour?: number;
                 from?: number;
                 to?: number;
@@ -2007,7 +2007,7 @@ export interface operations {
                 /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. */
                 areas?: string[];
                 eligibleOnly?: boolean;
-                /** @description First hour of a window (inclusive). With from and to the response holds only that window */
+                /** @description First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year. */
                 from?: number;
                 /** @description Last hour of the window (inclusive). */
                 to?: number;
