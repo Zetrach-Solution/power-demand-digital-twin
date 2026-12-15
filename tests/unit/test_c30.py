@@ -53,9 +53,6 @@ def test_it_returns_each_violating_device_and_fails_when_it_looks_at_almost_noth
     assert re.search(r"where test_case is null\s+having count\(\*\) < 100\s*$", CODE)
 
 
-def test_the_documents_carry_the_runners_count():
-    # the count itself is C27's: it holds these mentions to the runner's own total, so it is read here, not typed
-    n = re.search(r"\|\s*contracts\s*\|\s*(\d+)\s*\|", (REPO / "README.md").read_text(encoding="utf-8")).group(1)
-    claude = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
-    assert f"{n} contracts" in claude and f"{n} of them" in claude
+def test_the_dbt_contracts_readme_names_the_test():
+    # the documents' contract count is C27's (tests/unit/test_contracts_tiers.py)
     assert "c30_a_device_with_a_secondary_voltage_is_a_transformer.sql" in (REPO / "dbt" / "tests" / "contracts" / "README.md").read_text(encoding="utf-8")
