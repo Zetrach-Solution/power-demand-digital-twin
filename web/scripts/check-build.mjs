@@ -47,7 +47,7 @@ else if (!/VITE_API_URL is not set/.test(`${refused.stdout}${refused.stderr}`))
   fail("the build failed, but not with the VITE_API_URL message");
 
 // The stand-in API.
-const api = spawn(process.execPath, ["node_modules/vite-node/vite-node.mjs", "scripts/scale/server.ts"], {
+const api = spawn(process.execPath, ["scripts/run-ts.mjs", "scripts/scale/server.ts"], {
   env: { ...process.env, SCALE_PORT: String(API_PORT), SCALE_UNITS: "400", SCALE_POLYGONS: "simple" },
   stdio: "ignore",
 });
@@ -70,7 +70,7 @@ try {
   if (!/"status":\s*"ok"/.test(hello)) throw new Error(`${API} did not answer as the stand-in API`);
 
   // 2. Built with the URL: no fixture, no switch.
-  const built = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
+  const built = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--logLevel", "warn"], {
     env: { ...process.env, VITE_API_URL: API, VITE_BASEMAP_URL: "" },
     stdio: "inherit",
   });
@@ -95,11 +95,9 @@ try {
   if (notices.includes("carries no licence file")) fail("THIRD_PARTY_NOTICES.txt has a package with no licence text");
 
   // The member's scripts carry no held-back copy: the text of a row the disclosure rules hold back, as against the name of a row an internal-audience read still names.
-  const held = spawnSync(
-    process.execPath,
-    ["node_modules/vite-node/vite-node.mjs", "scripts/heldBackInBundle.ts", dir],
-    { encoding: "utf8" },
-  );
+  const held = spawnSync(process.execPath, ["scripts/run-ts.mjs", "scripts/heldBackInBundle.ts", dir], {
+    encoding: "utf8",
+  });
   if (held.status !== 0) fail(`held-back copy in the bundle: ${held.stderr || held.stdout}`);
 
   // 3. Served, it ignores ?audience=internal.
@@ -123,7 +121,7 @@ try {
   // one port). The host here stands for the gateway: it serves the build and forwards /api to the stand-in API.
   const rel = spawnSync(
     process.execPath,
-    ["node_modules/vite/bin/vite.js", "build", "--outDir", "dist-relative", "--emptyOutDir"],
+    ["node_modules/vite/bin/vite.js", "build", "--outDir", "dist-relative", "--emptyOutDir", "--logLevel", "warn"],
     { env: { ...process.env, VITE_API_URL: "/api", VITE_BASEMAP_URL: "" }, stdio: "inherit" },
   );
   if (rel.status !== 0) throw new Error("the build with relative addresses failed");

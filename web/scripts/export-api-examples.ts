@@ -1,5 +1,5 @@
 // Writes one example response per operation of the contract, for each audience, from the synthetic fixtures through the contract mock.
-// Usage: npx vite-node scripts/export-api-examples.ts <output directory>
+// Usage: node scripts/run-ts.mjs scripts/export-api-examples.ts <output directory>
 // The examples are synthetic (invented stations and values); none of them is an estimate.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
