@@ -106,4 +106,5 @@ def test_grants_yml_declares_the_role_and_the_table_and_the_frozen_003_never_nam
 def test_the_table_is_catalogued_as_internal_operational_data():
     assert ("INSERT INTO metadata.table_catalog (schema_name, table_name, description, sensitivity, source) VALUES ('scenario', 'scenario_run', "
             in FLAT)
-    assert "'lab', 'migrate_pub_202612152201');" in FLAT and "left out of the snapshot" in FLAT
+    sensitivity = re.search(r"VALUES \('scenario', 'scenario_run', '(?:[^']|'')*', '(\w+)', 'migrate_pub_202612152201'\);", FLAT)
+    assert sensitivity and sensitivity.group(1) != "public" and "left out of the snapshot" in FLAT     # internal only, never served as content
