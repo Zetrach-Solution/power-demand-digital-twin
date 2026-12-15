@@ -1,5 +1,5 @@
-"""The two tiers of contracts (2026-11-24): the unit job runs the contracts that read no database (`--no-db`), the database job runs the rest (`--db-only`) and only when a path
-it reads changed. The split is derived from governance/contract_scope.py, never listed twice; the no-database tier fails closed."""
+"""The gates workflow's jobs and the contract runner's place in them: every contract in governance/check_contracts.py reads the database (#492), so only the database
+job runs the runner; the unit job runs ruff, mypy, the pattern rules, the workflow linters and the unit tests."""
 import json
 import os
 import pathlib
@@ -26,29 +26,9 @@ def _step(job, name):
     return next(s for s in JOBS[job]["steps"] if s.get("name") == name)
 
 
-def test_the_two_tiers_partition_every_contract_section_and_the_split_is_derived_not_listed():
+def test_every_contract_section_is_a_database_contract():
     ids = [cid for cid, _, _ in cs.sections(SRC)]
-    no_db = cs.no_db_ids(SRC)
-    assert len(ids) == len(set(ids)) and set(no_db) | cs.DB_CONTRACTS == set(ids)
-    assert not set(no_db) & cs.DB_CONTRACTS and cs.DB_CONTRACTS <= set(ids)                  # a database contract is a section; no section is in both
-    assert no_db == []           # every file-only contract is a unit test (#492); C27, the last to leave, is below
-    assert "no_db_ids" in (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8") and "NO_DB_CONTRACTS" not in SRC     # no second list
-
-
-def test_each_tier_cuts_exactly_the_other_half_and_the_cut_source_is_valid():
-    ids = {cid for cid, _, _ in cs.sections(SRC)}
-    skip_no_db, why = cs.plan(SRC, None, state=False, fast=False, tier="no-db")
-    skip_db_only, _ = cs.plan(SRC, None, state=False, fast=False, tier="db-only")
-    assert set(skip_no_db) == cs.DB_CONTRACTS                                                       # nothing a database contract reads from was kept alive: the no-database half is independent
-    kept_for_a_reader = ids - cs.DB_CONTRACTS - set(skip_db_only)
-    assert set(skip_db_only) <= ids - cs.DB_CONTRACTS and not kept_for_a_reader       # no file-only contract defines a name a database contract reads: `_root` is in the header
-    assert set(skip_no_db) | (ids - cs.DB_CONTRACTS) == ids                                         # together: every contract runs at least once
-    assert "no-database tier" in why
-    for skip in (skip_no_db, skip_db_only):
-        out = cs.cut(SRC, skip, state_ids=skip, state_label="not run in this job")
-        compile(out, "check_contracts.py", "exec")
-        assert out.count("\n") == SRC.count("\n")                                                  # line numbers and the contract count (C27) do not move
-        assert out.split("\n")[cs.end_line(SRC):] == SRC.split("\n")[cs.end_line(SRC):]           # the summary and the exit status survive the cut (the no-database tier cuts the last section)
+    assert len(ids) == len(set(ids)) and set(ids) == cs.DB_CONTRACTS       # a contract that reads no database is a unit test (#492), not a section of the runner
 
 
 def _undefined_names(source):
@@ -66,51 +46,16 @@ def _undefined_names(source):
     return r.returncode, r.stdout[-600:] + r.stderr[-300:]
 
 
-def test_no_kept_section_of_either_tier_reads_a_name_that_only_a_cut_section_defines():
-    """The database job once died with `NameError: _root` (2026-11-24): C16 defined it, the db-only tier cut C16, a later section read it. The cut source must have no undefined name."""
-    for tier in ("no-db", "db-only"):
-        skip, _ = cs.plan(SRC, None, state=False, fast=False, tier=tier)
+def test_no_kept_section_of_a_cut_reads_a_name_that_only_a_cut_section_defines():
+    """The database job once died with `NameError: _root` (2026-11-24): C16 defined it, a tier cut C16, a later section read it. The cut source must have no undefined name."""
+    for skip in (sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0]):              # the state cut and the fast tier
         rc, out = _undefined_names(cs.cut(SRC, skip, state_ids=skip, state_label="not run in this job"))
-        assert rc == 0, (tier, out)
+        assert rc == 0, (skip, out)
     root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
     assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
     planted = SRC.replace(root_line, "\n#").replace("\n# C21 ", root_line + "\n# C21 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
     rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
-
-
-def _planted(tmp_path, body):
-    """A copy of governance/ whose runner has one more section, first in file order and outside DB_CONTRACTS, running `body`."""
-    gov = tmp_path / "governance"
-    shutil.copytree(REPO / "governance", gov, ignore=shutil.ignore_patterns("__pycache__", "archive"))
-    src = (gov / "check_contracts.py").read_text(encoding="utf-8").replace("\r\n", "\n")
-    marker = "# C1 "
-    assert marker in src
-    (gov / "check_contracts.py").write_text(src.replace(marker, "# C98 planted: a contract that is not a database contract but reads the database\n" + body + "\n" + marker, 1), encoding="utf-8")
-    return gov / "check_contracts.py"
-
-
-def _run(script):
-    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(REPO), "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""}
-    return subprocess.run([sys.executable, str(script), "--no-db"], cwd=str(script.parent.parent), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-
-
-def test_a_no_database_contract_that_queries_the_database_is_an_error_not_a_skip(tmp_path):
-    r = _run(_planted(tmp_path, 'q("SELECT 1")'))
-    assert r.returncode != 0 and "no-database tier" in (r.stderr + r.stdout) and "PASS  C98" not in r.stdout, (r.returncode, r.stderr[-400:])
-
-
-def test_a_no_database_contract_that_starts_psql_or_docker_is_an_error_not_a_skip(tmp_path):
-    for body in ('import subprocess as _s\n_s.run(["docker", "version"])', 'import subprocess as _s\n_s.run(["psql", "--version"])'):
-        r = _run(_planted(tmp_path / ("p" + str(abs(hash(body)))), body))
-        assert r.returncode != 0 and "no-database tier" in (r.stderr + r.stdout), (body, r.stderr[-400:])
-
-
-def test_a_clean_no_database_run_passes_every_contract_of_its_half_and_cuts_the_rest():
-    r = subprocess.run([sys.executable, str(REPO / "governance" / "check_contracts.py"), "--no-db"], cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                       env={**os.environ, "PYTHONUTF8": "1", "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""})
-    assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and f"passed {len(cs.sections(SRC))} / failed 0" in r.stdout
 
 
 def test_c27_the_repositorys_own_contract_count_matches_the_runner():
@@ -165,10 +110,10 @@ def test_no_merge_queue_and_the_database_job_runs_on_request_only_with_every_con
     assert not _if_holds(JOBS["changes"]["if"], "workflow_dispatch")                           # `changes` runs on a pull request only; `web`'s answer is then empty, not 'false'
     assert "needs.changes.outputs.web != 'false'" in JOBS["web"]["if"]
     run = _step("gates", "contracts and the golden reference")["run"]
-    assert 'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=(--db-only); fi' in run and 'if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi' in run   # a manual run's mode stays empty: every contract
+    assert "--db-only" not in run and 'if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi' in run   # a manual run's mode stays empty: every contract
 
 
-UNIT_STEP = "pre-commit's manual stage (ruff, mypy, contracts that read no database) and pytest (the files the change reaches, on a pull request), side by side"
+UNIT_STEP = "pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters) and pytest (the files the change reaches, on a pull request), side by side"
 
 
 def test_the_unit_checks_run_pre_commit_beside_pytest_and_neither_hides_the_other():
@@ -191,19 +136,19 @@ def test_the_unit_checks_run_pre_commit_beside_pytest_and_neither_hides_the_othe
 
 
 def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_repository_whatever_the_change():
-    """The gate's SKIP leaves ruff, mypy and the contracts that read no database; each always runs and takes no file names, so a pull request's range
+    """The gate's SKIP leaves ruff, mypy, the pattern rules and the workflow linters; ruff and mypy always run and takes no file names, so a pull request's range
     narrows none of them: ruff checks `.` and mypy its configured files, as the gate did before it ran pre-commit. The pattern hooks (pygrep and
     fail) act on files, so the range narrows them to the changed files (tests/unit/test_precommit_hooks.py)."""
     hooks = {h["id"]: h for r in yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"] for h in r["hooks"]}
-    assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "contracts-no-db", "db-layer-docker", "no-superuser-literal",
+    assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "db-layer-docker", "no-superuser-literal",
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
                                                              "psql-shell-out", "no-new-entry-point", "no-host-path",
                                                              "zizmor", "actionlint", "squawk", "migration-not-in-a-transaction"}
-    for hid in ("ruff-check", "ruff-format", "mypy", "contracts-no-db"):
+    for hid in ("ruff-check", "ruff-format", "mypy"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid
         assert "manual" in hooks[hid].get("stages", ["manual"]), hid                             # no `stages`: every stage
     assert hooks["ruff-check"]["entry"] == "python -m ruff check ." and hooks["ruff-format"]["entry"] == "python -m ruff format --check ."
-    assert hooks["mypy"]["entry"] == "python -m mypy" and "governance/check_contracts.py --no-db" in hooks["contracts-no-db"]["entry"]
+    assert hooks["mypy"]["entry"] == "python -m mypy" and "check_contracts.py" not in yaml.safe_dump(hooks)     # the runner reads the database: no hook runs it
 
 
 def test_mypy_holds_that_every_import_resolves_a_negative_control(tmp_path):
@@ -245,16 +190,16 @@ def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(t
     rng = f"--from-ref {base} --to-ref HEAD" if base else "--all-files"
     assert f"pre-commit said run --hook-stage manual {rng} SKIP=pytest-changed,web-checks first on PATH " in r.stdout
     assert re.search(r"first on PATH \S*/\.venv/bin\n", r.stdout), r.stdout                    # the hooks' `python` is the venv's
-    assert f"ruff check, ruff format --check, mypy, contracts that read no database, zizmor, actionlint (exit {hooks_rc})" in r.stdout
+    assert f"ruff check, ruff format --check, mypy, the pattern rules, zizmor, actionlint (exit {hooks_rc})" in r.stdout
     assert cpus and f"pytest said tests -n {cpus}" in r.stdout                                  # both ran and are shown
     assert ("--changed-from " + base in r.stdout) == bool(base)
     assert ("::error::pre-commit" in r.stdout) == (hooks_rc != 0)
     assert ("::error::pytest: exit" in r.stdout) == (tests_rc != 0)
 
 
-def test_the_database_job_runs_the_database_half_on_a_pull_request_and_everything_on_a_push():
+def test_the_database_job_runs_the_contracts_and_the_golden_reference():
     run = _step("gates", "contracts and the golden reference")["run"]
-    assert 'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=(--db-only); fi' in run and 'check_contracts.py "${mode[@]}"' in run
+    assert 'check_contracts.py "${mode[@]}"' in run
     golden = next(s for s in JOBS["gates"]["steps"] if s.get("id") == "golden")
     assert "golden.py --check" in golden["run"] and golden["if"] == "${{ steps.scope.outputs.needed != 'false' }}"   # every database-job run that needs it, a push too
 

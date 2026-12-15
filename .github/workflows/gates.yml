@@ -1,18 +1,18 @@
 # The gates, in two tiers (the project lead's decisions of 2026-12-08 and 2026-12-09; RUNBOOK.md, "Tiered gates"). There is no merge queue (decision 0068; the
 # ruleset in infra/terraform/github/main.tf): a pull request merges once its required check passes, and main is checked after the merge.
 #   T1, a pull request (`pull_request`): `changes`, the front end (`web`: types, lint, formatting, unit tests) and `unit` (one job: ruff and mypy, which also
-#       holds that every import resolves, the contracts that read no database, the unit tests the change reaches).
+#       holds that every import resolves, the unit tests the change reaches).
 #       `unit` also refuses a pull request that grows the homegrown platform code (the step's comment; the project lead, 2026-12-11).
 #   T3, a push to main: full_suite.yml, build_images.yml and the scans are their own workflows.
 #   The database job `gates` (every contract, the golden reference) runs on request only (workflow_dispatch; the project lead, 2026-12-09).
-# The ruleset requires `unit tests (no database)` only (issue #678): it runs the contracts that read no database. The database job and
+# The ruleset requires `unit tests (no database)` only (issue #678). The database job and
 # `end-to-end (web/e2e)` are no required check.
 #
 # The golden reference is not read again while its recorded pass holds: the same database fingerprint and the same inputs, within a day (2026-12-03;
 # governance/state_cache.py, the step's comment).
 #
-# Two tiers of contracts (2026-11-24). `unit` (no database) runs the contracts that read none (`check_contracts.py --no-db`) on every pull request; the
-# database job runs every contract. The count of contracts does not change (C27 counts them against the runner).
+# The contract runner (governance/check_contracts.py) runs in the database job only: every contract left in it reads the database, and the contracts that
+# read none are unit tests (#492).
 #
 # Why two jobs. The unit tests (`unit`, one job) need no database; `gates` does. Splitting them means a database outage (there was a twenty-six day one) cannot
 # hide a genuine code regression behind an infrastructure failure.
@@ -161,12 +161,12 @@ jobs:
         run: npm test
 
   # The unit tests, the required check, on a GitHub-hosted runner. The environment is set up once (setup-pgdt: uv, its cache keyed on the lock), and lint and types
-  # (mypy also holds that every import of dt/ and pipelines/ resolves), the contracts that read no database and the test files the change reaches run in it.
+  # (mypy also holds that every import of dt/ and pipelines/ resolves) and the test files the change reaches run in it.
   # It needs no database (DT_DB_CONTAINER and DT_DSN point nowhere, so a test that reaches for one fails rather than finding a database). A pull request runs the
   # test files its change reaches (`--changed-from`, tests/conftest.py; governance/contract_scope.py `tests_needed`: the import graph, and the tests that read a
   # changed file as text), or all of them when the rule cannot tell; a manual run, where BASE_SHA is empty, runs the whole suite. pytest-xdist sizes its workers to the runner's CPUs (nproc).
-  # pre-commit and pytest run side by side in one step (2026-12-09: the contracts' minute no longer comes before the tests), and each is reported, so a
-  # failure of one does not hide the other. Lint, types and the contracts that read no database are the manual stage of .pre-commit-config.yaml, declared there once
+  # pre-commit and pytest run side by side in one step (2026-12-09), and each is reported, so a
+  # failure of one does not hide the other. Lint and types are the manual stage of .pre-commit-config.yaml, declared there once
   # (#869): `ruff check .`, `ruff format --check .` and `mypy`, configured in pyproject.toml, over the whole repository whatever the change. The job is not skipped
   # by any path condition: a skipped required check counts as passed.
   unit:
@@ -210,17 +210,16 @@ jobs:
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
       # The fast checks are declared once, in .pre-commit-config.yaml (#869): its manual stage, less pytest (the foreground here) and the web checks (the web job),
-      # is ruff, mypy (which also holds that every import resolves: pyproject.toml, [tool.mypy]; #876), the contracts that read no database, the database
+      # is ruff, mypy (which also holds that every import resolves: pyproject.toml, [tool.mypy]; #876), the database
       # layer's pattern rules and the workflow linters zizmor and actionlint (on the changed workflow files). pre-commit runs in the background while pytest
       # runs in the foreground (2026-12-09: in sequence they took about 60 s before the tests started). Its hooks call the `python` on PATH, so the venv's bin
       # comes first. A pull request gives pre-commit its range (--from-ref/--to-ref); a manual run, where BASE_SHA is empty, gives --all-files. pre-commit's
       # log is printed whole afterwards; the step fails when either failed.
-      - name: pre-commit's manual stage (ruff, mypy, contracts that read no database) and pytest (the files the change reaches, on a pull request), side by side
+      - name: pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters) and pytest (the files the change reaches, on a pull request), side by side
         env:
           # The suite runs in this step, and this check passes only when it passed: contract C19 is judged here.
           DT_C19_JUDGED_BY: the unit tests job
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-        # Fails closed: a contract in this set that tries to read the database raises (governance/check_contracts.py --no-db), it is not skipped.
         run: |
           cpus="$(nproc)"
           range=(--all-files)
@@ -233,8 +232,8 @@ jobs:
           .venv/bin/python -m pytest tests -q -n "$cpus" -p no:cacheprovider "${changed[@]}" || tests=$?
           hooks=0
           wait "$hpid" || hooks=$?
-          echo "==== pre-commit, manual stage: ruff check, ruff format --check, mypy, contracts that read no database, zizmor, actionlint (exit $hooks)"; cat "$RUNNER_TEMP/precommit.log"
-          if [ "$hooks" != 0 ]; then echo "::error::pre-commit (ruff, mypy, the contracts that read no database or a workflow linter): exit $hooks"; fi
+          echo "==== pre-commit, manual stage: ruff check, ruff format --check, mypy, the pattern rules, zizmor, actionlint (exit $hooks)"; cat "$RUNNER_TEMP/precommit.log"
+          if [ "$hooks" != 0 ]; then echo "::error::pre-commit (ruff, mypy, a pattern rule or a workflow linter): exit $hooks"; fi
           if [ "$tests" != 0 ]; then echo "::error::pytest: exit $tests"; fi
           [ "$hooks" = 0 ] && [ "$tests" = 0 ]
 
@@ -348,7 +347,7 @@ jobs:
       # Contract C43 (decision 0049, the declared-table contract) compares the database's tables with dbt's declarations, from a `dbt parse` of this checkout.
       # dbt has its own locked environment (dbt/uv.lock, kept apart from requirements_lock.txt: dbt/pyproject.toml says why); `dbt parse` reads no database.
       # uv is the runner image's (the setup action's Linux step uses it too), so nothing is downloaded but the locked packages.
-      # A pull request runs the contracts that read the database (`--db-only`; the others ran in the unit job). A push: every contract, the state contracts under the
+      # A push: every contract, the state contracts under the
       # pull request's state rule, applied to what the merge brought (`--skip-state`, contract_scope.change_base; no base lists nothing and cuts nothing). A manual run: every contract.
       # dbt's tests of the contracts run beside both (E29, 2026-12-04): `dbt test --target ci --select path:tests/contracts`, the data tests that take over contracts, on
       # the same database, so a contract and the test that replaces it give their verdicts in the same run. They start in the background as soon as dbt's environment
@@ -370,7 +369,6 @@ jobs:
           .venv/bin/python governance/golden.py --check > "$RUNNER_TEMP/golden.log" 2>&1 &
           pid=$!
           mode=()
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=(--db-only); fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi
           contracts=0
           dbt_tests=0

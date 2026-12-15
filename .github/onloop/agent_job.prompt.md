@@ -23,7 +23,7 @@ later job checks your commits, pushes them and opens the pull request. Its gates
 8. Run the unit tests that cover what you changed, `.venv/bin/python -m pytest -q <files>`, then `.venv/bin/python -m ruff check .`,
    `.venv/bin/python -m ruff format --check .` and `.venv/bin/python -m mypy`. One command runs the pull request gate's fast checks for
    your change: `.venv/bin/python -m pre_commit run --hook-stage manual --from-ref origin/main --to-ref HEAD`. It checks committed work
-   only, which rule 9 already asks for: commit first, then run it. For a data-layer change also run `.venv/bin/python governance/check_contracts.py --no-db`. Fix what fails before you finish.
+   only, which rule 9 already asks for: commit first, then run it. Fix what fails before you finish.
 9. Commit early and as you go with `git commit` (the author is set for you; do not change it): work that is not committed when the run
    ends is lost. The subject starts with the owning role of the main path changed, in brackets, as `governance/policies/roles.yaml`
    names it, for example `[platform] ...`. End every message with a blank line and then

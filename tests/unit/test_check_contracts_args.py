@@ -27,9 +27,3 @@ def test_changed_from_without_a_value_is_refused():
     p = run("--changed-from")
     assert p.returncode == 2 and "needs a value" in p.stderr, (p.stdout, p.stderr)
 
-
-def test_the_two_tier_flags_are_known_and_cannot_be_given_together():
-    p = run("--no-db", "--db-only")
-    assert p.returncode == 2 and "together" in p.stderr, (p.stdout, p.stderr)
-    usage = run("--help").stdout
-    assert "--no-db" in usage and "--db-only" in usage

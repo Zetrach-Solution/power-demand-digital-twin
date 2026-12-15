@@ -1314,7 +1314,7 @@ of the publication run). Whoever stops it for a window checks that 8001 stays fr
 ## The GitHub rulesets (2026-10-09)
 
 `main` and the release tags are protected by rulesets: no direct push, no force push, one required check (`unit tests (no
-database)`, which runs the contracts that read no database; issue #678), tags immutable. The ruleset of `main` requires one approving review, never the
+database)`, issue #678), tags immutable. The ruleset of `main` requires one approving review, never the
 author's own, and a code owner's approval when a changed path is in `.github/CODEOWNERS` (`require_code_owner_review = true`: the project lead for the files listed as `code_owner_review` in `governance/policies/roles.yaml`, decision 0048); a push dismisses earlier approvals. The only bypass actor is the repository admin role, in pull-request mode only: an admin merges through a pull request, never pushes. The ruleset's Rule insights and the organisation audit log record every merge to `main` and every bypass (decision 0068); the pull-request list filter `reviewed-by:pgdt-reviewer[bot]` lists the pull requests the reviewer App approved. The rulesets are a repository setting (Settings, Rules, Rulesets); the one-click way out is
 Enforcement status: Disabled on the ruleset, the project lead only. A merge that is refused
 for ruleset reasons is not a bug in a check: read the message the ruleset gives.
@@ -1335,10 +1335,10 @@ out of these folders to escape the sum is a review finding. The agent brief, the
 
 | Tier | Runs on | Content |
 |---|---|---|
-| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: ruff, mypy (which also holds that every import resolves), the contracts that read no database (`check_contracts.py --no-db`) and the suite in shards |
+| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: ruff, mypy (which also holds that every import resolves) and the suite in shards |
 | T3, after the merge | a push to `main`, the schedule | `full_suite.yml`, `build_images.yml` and the staging deploy, the scans |
 
-The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27, a unit test, counts them against the runner; the count does not change): every contract left in the runner reads the database, so the database job runs them and the unit job's `--no-db` run finds none (#492). The unit tests the change reaches (#547) are not chosen by path yet, so T1 still runs the whole suite, about a minute in parallel shards.
+The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27, a unit test, counts them against the runner; the count does not change): every contract left in the runner reads the database, so only the database job runs it; the contracts that read none are unit tests (#492). The unit tests the change reaches (#547) are not chosen by path yet, so T1 still runs the whole suite, about a minute in parallel shards.
 
 **The end-to-end specs are in no tier.** The project lead ruled on 2026-12-08 that they leave CI: the product is not live yet, and a front-end change is checked by hand in the UI inner loop. `e2e.yml` answers `workflow_dispatch` alone, no `pull_request`, no `merge_group`, no `push`, and the ruleset requires none of its checks. They run on request (see "The end-to-end specs run in eight shards" below).
 
@@ -1751,7 +1751,7 @@ names them). The label `esi` is retired: no workflow selects it and `.github/run
 **One unit job** (2026-12-09): the required check `unit tests (no database)` is the single job `unit` of `gates.yml`, on a GitHub-hosted
 runner. It sets the Python environment up once (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`,
 then the venv from the lock and the editable install of the repository), then runs pre-commit's manual stage (ruff; mypy, which also holds
-that every import of `dt/` and `pipelines/` resolves, `pyproject.toml` `[tool.mypy]`; the contracts that read no database) in the background
+that every import of `dt/` and `pipelines/` resolves, `pyproject.toml` `[tool.mypy]`; the database layer's pattern rules; the workflow linters) in the background
 beside pytest with pytest-xdist over the runner's CPUs (`nproc`). Each is reported, so one failure never hides the other. A pull request runs only the tests its change reaches: on `pull_request` the step adds `--changed-from "$BASE_SHA"` (the
 pull request's base), and `tests/conftest.py` lists `git diff --name-only BASE...HEAD`, asks `contract_scope.tests_needed` (the import
 graph of `import_closure`, plus the tests that name a changed file in their text) and skips the other test files before importing them.

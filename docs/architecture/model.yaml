@@ -699,8 +699,6 @@ concerns:
         why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
       - path: db/rehearsal/window_copy.sh
         why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
-      - path: governance/check_contracts.py
-        why: "names the database programs only to refuse them in the no-database tier (its audit hook)"
       - path: db/rehearsal/restore_rehearsal.sh
         second: untracked
         why: "a warehouse restore measurement beside RUNBOOK's restore drill; db/archive_warehouse.py has no drill entry point yet"
