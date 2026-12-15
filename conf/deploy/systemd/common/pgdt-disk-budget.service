@@ -1,0 +1,12 @@
+[Unit]
+Description=PGDT disk budget: ~/pgdt and the Docker data root against PGDT_DISK_BUDGET_GB, failed when over
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=PGDT_DISK_BUDGET_GB=500
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

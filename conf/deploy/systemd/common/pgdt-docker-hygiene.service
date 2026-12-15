@@ -1,0 +1,12 @@
+[Unit]
+Description=PGDT Docker hygiene: Docker's own prune of the dangling images older than 24 hours and of the build cache down to 20 GB
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision
+ExecStart=%h/bin/docker buildx prune --force --max-used-space 20gb
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h

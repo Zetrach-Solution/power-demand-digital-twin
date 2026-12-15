@@ -116,7 +116,6 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
     assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
-              | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]}
               | {k for f in UNIT_FILES.glob("*/*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
     assert pinged <= checks, sorted(pinged - checks)
     assert not pinged & set(d["pending_checks"]), "a check is both pinged and pending"
@@ -594,21 +593,21 @@ def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda t: t["units"].update({"pgdt-sample-host.service": "[Service]\nWorkingDirectory=${PGDT_DAG_STATE_DIR}\n"}), "names a placeholder"),
     (lambda t: t.pop("schedule"), "needs a schedule, a command and a list of healthchecks"),
-    (lambda t: t["units"].pop("pgdt-sample-host.timer"), "a .timer among them"),
+    (lambda t: t["units"].pop("pgdt-sample-wsl.timer"), "a .timer among them"),
     (lambda t: t.update(colour="red"), "unknown fields"),
+    (lambda t: t.pop("enabled"), "`enabled` must be true or false"),
     (lambda t: t["units"].update({"sample.service": "[Unit]\n"}), "is not named pgdt-"),
-    (lambda t: t["units"].update({"pgdt-sample-host.service": "[Unit]\r\nDescription=x\r\n"}), "LF line ends"),
+    (lambda t: t["units"].update({"pgdt-sample-wsl.service": "[Unit]\r\nDescription=x\r\n"}), "LF line ends"),
 ])
-def test_a_malformed_user_host_timer_is_refused(tmp_path, change, message):
+def test_a_malformed_wsl_timer_is_refused(tmp_path, change, message):
     doc = yaml.safe_load(SAMPLE_DECLARED)
     timer = {"schedule": "daily", "command": "a sample", "healthchecks": [], "enabled": True,
-             "units": {"pgdt-sample-host.service": "[Service]\nType=oneshot\n", "pgdt-sample-host.timer": "[Timer]\nOnCalendar=daily\n"}}
-    doc[ht.USER_HOST_SECTION] = {"sample host timer": timer}
+             "units": {"pgdt-sample-wsl.service": "[Service]\nType=oneshot\n", "pgdt-sample-wsl.timer": "[Timer]\nOnCalendar=daily\n"}}
+    doc[ht.WSL_SECTION] = {"sample": timer}
     p = tmp_path / "good.yaml"
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    assert list(ht.user_host_units(ht.load(p))) == ["pgdt-sample-host.service", "pgdt-sample-host.timer"]
+    assert list(ht.load(p)[ht.WSL_SECTION]) == ["sample"]
     change(timer)
     p = tmp_path / "bad.yaml"
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
@@ -645,60 +644,30 @@ def test_a_wsl_unit_may_name_only_host_settings(tmp_path):
         ht.load(p)
 
 
-def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume(monkeypatch, capsys):
-    """Docker hygiene is Docker Engine's native prune, run by a systemd user timer on every role (#879): the units render as declared, no
-    command reaches a volume or a container, and the image prune is never --all, so only dangling images are in reach and no tagged image,
-    a recorded one among them (RUNBOOK, "Images are built once per merge"), is ever removed."""
-    d = ht.load(DECLARED)
-    units = d[ht.USER_HOST_SECTION]["Docker hygiene"]["units"]
-    assert list(units) == ["pgdt-docker-hygiene.service", "pgdt-docker-hygiene.timer"]
-    for unit, text in units.items():
-        rc, out = _run(monkeypatch, capsys, ["render", unit])
-        assert rc == 0 and out == text, unit
-        assert "--volumes" not in out and "volume" not in out.lower(), unit
-    service = units["pgdt-docker-hygiene.service"]
-    runs = [line.split("=", 1)[1] for line in service.splitlines() if line.startswith("ExecStart=")]
-    assert runs == ["%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision",
-                    "%h/bin/docker buildx prune --force --max-used-space 20gb"]
-    for run in runs:                                                             # dangling only: neither spelling of --all, on any command
-        assert not {"--all", "-a"} & set(run.split()), run
-    assert "orchestration" not in service and "system prune" not in service
-    assert not [r for r in runs if re.search(r"\bcontainers?\b", r)]             # no container command (the OCI label is not one)
-    row = next(line for line in (ROOT / "RUNBOOK.md").read_text(encoding="utf-8").splitlines() if line.startswith("| `pgdt-docker-hygiene.timer` |"))
-    for run in runs:                                                             # RUNBOOK's timer table names the very commands the unit runs
-        assert run.replace("%h/bin/docker ", "docker ") in row, run
-    for role in ht.HOST_ROLES:
-        assert "pgdt-docker-hygiene.timer" in ht.enabled_host_timers(d, role), role
-
-
-def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enables_the_housekeeping_timers_and_the_backups(monkeypatch, capsys):
-    """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are. Its role has the
-    housekeeping timers of user_host_timers, then svc_host_services; its timers are unit files (decision 0079), the three backups enabled by
-    their [Install] and the others written disabled. Airflow and MLflow run there alone: the WSL host declares no unit of theirs (decision 0070)."""
+def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_timer_files_enable_the_backups(monkeypatch, capsys):
+    """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are: svc_host_services;
+    its timers are unit files (decision 0079), the three backups enabled by their [Install] and the others written disabled. Airflow and MLflow
+    run there alone: the WSL host declares no unit of theirs (decision 0070)."""
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
-    assert list(svc)[:4] == list(ht.user_host_units(d, "user"))[:4]
     assert {"pgdt-db.service", "pgdt-airflow-db.service", "pgdt-airflow.service", "pgdt-mlflow.service"} <= set(svc)
     for unit, (_, text) in svc.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
-    assert ht.enabled_host_timers(d, "user") == ["pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer"]
-    assert ht.enabled_host_timers(d, "svc") == ht.enabled_host_timers(d, "user")
+    assert not set(svc) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}   # no WSL unit of Airflow or MLflow
     assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
         "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
-def test_the_role_prd_has_the_housekeeping_timers_then_its_five_services_and_its_timers_are_unit_files(monkeypatch, capsys):
-    """The production account pgdt-prd (to-do E21b), read by install_user_env.sh --role prd as the other accounts' are: user_host_timers, then
-    prd_host_services; its timers are unit files (decision 0079), the Keycloak, publication and off-site backups and the check results enabled
+def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkeypatch, capsys):
+    """The production account pgdt-prd (to-do E21b), read by install_user_env.sh --role prd as the other accounts' are: prd_host_services; its
+    timers are unit files (decision 0079), the Keycloak, publication and off-site backups and the check results enabled
     by their [Install], the others written disabled.
     Every one of its own units is named pgdt-prd-*, so no unit of another account's role is installed or replaced by it."""
     d = ht.load(DECLARED)
     prd = ht.user_host_units(d, "prd")
-    housekeeping = list(d[ht.USER_HOST_SECTION]["Docker hygiene"]["units"]) + list(d[ht.USER_HOST_SECTION]["disk budget"]["units"])
-    assert list(prd)[:4] == housekeeping
-    own = list(prd)[4:] + [f.name for f in PRD_UNITS.iterdir()]
+    own = list(prd) + [f.name for f in PRD_UNITS.iterdir()]
     assert own and all(u.startswith("pgdt-prd-") for u in own)
     assert not set(own) & (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "svc")))
     assert {"pgdt-prd-pubdb.service", "pgdt-prd-api.service", "pgdt-prd-web.service", "pgdt-prd-kcdb.service", "pgdt-prd-keycloak.service"} <= set(prd)
@@ -706,7 +675,6 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_five_services_and_its
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
         assert "127.0.0.1" not in text and "--publish 127." not in text, unit                  # nothing of production listens on the loopback
-    assert ht.enabled_host_timers(d, "prd") == ht.enabled_host_timers(d, "user")
     assert {f.stem: "[Install]" in f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.timer")} == {
         "pgdt-prd-keycloak-backup": True, "pgdt-prd-pub-backup": True, "pgdt-prd-offsite-backup": True, "pgdt-prd-check-results": True,
         "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False,
@@ -754,7 +722,6 @@ def test_the_prd_off_site_restore_drill_downloads_the_recent_copies_with_rclone_
     backup folders. Written disabled until the Lead has run it once by hand; the second Sunday keeps it off the local drill's."""
     service, timer = prd_unit("pgdt-prd-offsite-drill.service"), prd_unit("pgdt-prd-offsite-drill.timer")
     assert "[Install]" not in timer and "liveness_ping" not in service                          # written disabled, no Healthchecks check (decision 0079)
-    assert "pgdt-prd-offsite-drill.timer" not in ht.enabled_host_timers(ht.load(DECLARED), "prd")
     runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
     assert len(runs) == 4
     for kind, run in zip(("keycloak", "pub"), runs[:2], strict=True):
@@ -782,10 +749,8 @@ def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_
     """#486: the kinds pgdt-svc copies off site come back from the remote and open with the key. rclone sync reads the remote and writes
     only the unit's cache folder (so it holds in the append-only mode); 7zz t then opens the newest copy of each kind. Written disabled
     until the Lead has run it once by hand; the second Saturday keeps it off the restic drill (first Saturday) and the Sunday units."""
-    d = ht.load(DECLARED)
     service, timer = _svc_offsite_check()
     assert "[Install]" not in timer and "liveness_ping" not in service                          # written disabled, no Healthchecks check (decision 0079)
-    assert "pgdt-offsite-check.timer" not in ht.enabled_host_timers(d, "svc")
     runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
     assert len(runs) == 4
     for kind, run in zip(("warehouse", "airflow"), runs[:2], strict=True):
@@ -945,12 +910,9 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda d: d[ht.USER_HOST_SECTION]["disk budget"]["units"].update(
-        {"pgdt-disk-budget.service": "[Service]\nExecStart=${DT_BACKUP_DIR}/x\n"}), "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["Airflow"]["units"].update({"pgdt-airflow.service": "[Service]\nWorkingDirectory=${PGDT_DAG_STATE_DIR}\n"}),
      "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"]["units"].update({"pgdt-dev-db.service": "[Service]\nType=simple\n"}), "is declared twice"),
-    (lambda d: d[ht.USER_HOST_SECTION]["disk budget"].update(enabled="no"), "`enabled` must be true or false"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(enabled=False), "needs exactly"),
 ])
 def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
@@ -966,13 +928,6 @@ def test_an_environment_line_with_more_than_one_plain_assignment_is_refused():
     assert ht.unit_environment("Environment=A=1\nEnvironment=B_2=\n") == ["A", "B_2"]
     with pytest.raises(ValueError, match="one NAME=value per line"):
         ht.unit_environment('Environment="A=1" B=2\n')
-
-
-def test_a_host_timers_calendar_lines_are_read_from_its_timer_units_only():
-    entry = {"units": {"pgdt-a.service": "[Service]\nOnCalendar=not a timer\n",
-                       "pgdt-a.timer": "[Timer]\nOnCalendar=*-*-* 08:30:00 Asia/Tokyo \nOnCalendar=Sat *-*-* 20:00\nPersistent=true\n"}}
-    assert ht.timer_calendars(entry) == ["*-*-* 08:30:00 Asia/Tokyo", "Sat *-*-* 20:00"]
-    assert ht.timer_calendars({"units": {"pgdt-b.service": "[Service]\n"}}) == [] and ht.timer_calendars({}) == []
 
 
 
@@ -1500,14 +1455,18 @@ def test_the_plan_runs_the_env_installer_then_imports_the_roles_scripts_in_the_c
     unit = ("[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py record\n"
             "ExecStart=/usr/bin/python3 -m orchestration.runners\n")
     other = "[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python orchestration/other_role.py\n"
-    doc = {"user_host_timers": {"a": {"enabled": True, "units": {"a.service": "[Service]\nExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget\n"}}},
-           "svc_host_timers": {"c": {"enabled": True, "units": {"c.service": other}}}}          # a section no role reads any more
+    common = "[Service]\nExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget\n"
+    doc = {"user_host_timers": {"a": {"enabled": True, "units": {"a.service": other}}},
+           "svc_host_timers": {"c": {"enabled": True, "units": {"c.service": other}}}}          # sections no role reads any more
     (checkout / "conf" / "deploy" / "host_tasks.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
-    for role, text in (("svc", unit), ("prd", other)):                                     # the role's unit files (decision 0079)
-        (checkout / "conf" / "deploy" / "systemd" / role).mkdir(parents=True)
-        (checkout / "conf" / "deploy" / "systemd" / role / "pgdt-b.service").write_text(text, encoding="utf-8")
+    for folder, text in (("common", common), ("svc", unit), ("prd", other)):                # the unit files (decision 0079)
+        (checkout / "conf" / "deploy" / "systemd" / folder).mkdir(parents=True)
+        (checkout / "conf" / "deploy" / "systemd" / folder / "pgdt-b.service").write_text(text, encoding="utf-8")
     assert ht.clone_scripts(checkout, "svc") == ["db/archive_warehouse.py"]            # a script's own path; `bash x.sh` is not a Python script
     assert ht.clone_scripts(checkout, "prd") == ["orchestration/other_role.py"]
+    (checkout / "conf" / "deploy" / "systemd" / "common" / "pgdt-b.service").write_text(other, encoding="utf-8")
+    assert ht.clone_scripts(checkout, "svc") == ["orchestration/other_role.py", "db/archive_warehouse.py"]   # common/ is every role's
+    (checkout / "conf" / "deploy" / "systemd" / "common" / "pgdt-b.service").write_text(common, encoding="utf-8")
     calls = []
 
     def run(argv, cwd=None):

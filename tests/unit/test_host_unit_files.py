@@ -1,6 +1,6 @@
 """The ESI accounts' systemd unit files (decision 0079): conf/deploy/systemd/<role>/, each installed as it is by
 orchestration/host/install_user_env.sh step 5. Slice 1 moved pgdt-svc's timers out of conf/deploy/host_tasks.yaml (svc_host_timers), slice 2
-pgdt-prd's (prd_host_timers). Their proof is here: each file is the unit governance/host_tasks.py rendered from that section at the base
+pgdt-prd's (prd_host_timers), slice 3 every role's housekeeping two (user_host_timers, into common/). Their proof is here: each file is the unit governance/host_tasks.py rendered from that section at the base
 commit and the installer wrote, byte for byte, but for the [Install] section of a timer that section declared disabled (decision 0079 point 2)."""
 import importlib.util
 import pathlib
@@ -12,10 +12,11 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UNITS = ROOT / "conf" / "deploy" / "systemd"
-BASE = "f91f63bd314848042999df23cb589b5cad3ab5eb"     # origin/main when slice 2 moved prd_host_timers out; svc_host_timers is unchanged from slice 1's base to it
+BASE = "f91f63bd314848042999df23cb589b5cad3ab5eb"     # origin/main when slice 2 moved prd_host_timers out; svc_host_timers is unchanged from slice 1's base to it, user_host_timers from it to slice 3
 INSTALL = "\n[Install]\nWantedBy=timers.target\n"     # what a timer declared enabled has and one declared disabled loses
-# each role's section at the base, and the timers it declared enabled beyond the housekeeping two
-MOVED = {"svc": ("svc_host_timers", {"pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}),
+# each folder's section at the base, and the timers it declared enabled
+MOVED = {"common": ("user_host_timers", {"pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer"}),
+         "svc": ("svc_host_timers", {"pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}),
          "prd": ("prd_host_timers", {"pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer", "pgdt-prd-offsite-backup.timer",
                                      "pgdt-prd-check-results.timer"})}
 sys.path.insert(0, str(ROOT / "governance"))
@@ -61,15 +62,15 @@ def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_
                 installed = installed[:-len(INSTALL)]
             assert files[unit] == installed.encode("ascii"), (name, unit)
             moved += 1
-    assert moved == len(files) == {"svc": 24, "prd": 20}[role]
+    assert moved == len(files) == {"common": 4, "svc": 24, "prd": 20}[role]
 
 
 @pytest.mark.parametrize("role", sorted(MOVED))
 def test_the_timers_a_folder_enables_are_the_ones_the_base_enabled(base, role):
     mod, declared = base
-    d = mod.load(declared)
+    section = mod.load(declared)[MOVED[role][0]]
     enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data}
-    assert enabled == set(mod.enabled_host_timers(d, role)) - set(mod.enabled_host_timers(d, "user")) == MOVED[role][1]
+    assert enabled == {u for e in section.values() if e["enabled"] for u in e["units"] if u.endswith(".timer")} == MOVED[role][1]
 
 
 def test_every_unit_file_is_a_plain_unit_the_installer_writes_as_it_is():

@@ -1,5 +1,6 @@
 """The user-space host's setup (RUNBOOK, "A user-space host (no sudo)"): orchestration/host/install_user_env.sh and the user units it installs,
-conf/deploy/host_tasks.yaml user_host_timers and user_host_services (the runner pool's scaler, the staging units), and, for --role svc, the
+every role's housekeeping timers, conf/deploy/systemd/common, and conf/deploy/host_tasks.yaml user_host_services (the runner pool's scaler, the
+staging units), and, for --role svc, the
 data platform account pgdt-svc's svc_host_services and its timers' unit files, conf/deploy/systemd/svc (to-do E13, decision 0079), and for
 --role prd the same of the production account pgdt-prd. Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
 docker, systemctl and curl, and the host's files under PGDT_HOST_ROOT; the PATH step runs, sourced, in a temporary HOME; --disk-budget measures
@@ -27,14 +28,15 @@ sys.path.insert(0, str(REPO / "governance"))
 import host_tasks as ht  # noqa: E402
 
 DECLARED = ht.load(ht.DECLARED)
-HOST_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}
+COMMON_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "common").iterdir())}
+HOST_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}}
 SERVICE_UNITS = {unit for entry in DECLARED[ht.USER_HOST_SERVICES].values() for unit in entry["units"]}
 SVC_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "svc").iterdir())}
-SVC_UNITS = {**{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
+SVC_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
 SVC_SERVICES = {unit for entry in DECLARED[ht.SVC_HOST_SERVICES].values() for unit in entry["units"]}
 SVC_TIMERS = {unit for unit in SVC_FILES if unit.endswith(".timer")}
 PRD_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "prd").iterdir())}
-PRD_UNITS = {**{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}, **PRD_FILES}
+PRD_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}, **PRD_FILES}
 needs_bash = pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 
 
@@ -50,7 +52,7 @@ def _setting(name):
 
 
 def _role_list(table, role):
-    """The words of `[<role>]="..."` in the script's associative array `table` (ROLE_UNITS, ROLE_TIMERS)."""
+    """The words of `[<role>]="..."` in the script's associative array `table` (ROLE_UNITS)."""
     block = SCRIPT[SCRIPT.index(f"declare -A {table}=("):]
     block = block[:block.index("\n)\n")]
     return re.search(rf'^  \[{role}\]="([^"]*)"$', block, re.M).group(1).split()
@@ -349,24 +351,23 @@ def test_the_modules_are_the_egress_allowlists():
     assert "ip_set and xt_set modules" in allowlist and "ipset create" in allowlist
 
 
-# ---- the units it installs: conf/deploy/host_tasks.yaml user_host_timers and user_host_services
+# ---- the units it installs: conf/deploy/systemd/common and conf/deploy/host_tasks.yaml user_host_services
 
 
-def test_each_role_installs_exactly_its_declared_units_and_enables_exactly_the_timers_declared_enabled():
+def test_each_role_installs_its_declared_services_and_the_common_and_role_unit_files_and_enables_the_timers_with_install():
     for role in ht.HOST_ROLES:
         assert _role_list("ROLE_UNITS", role) == list(ht.user_host_units(DECLARED, role)), role
-        assert _role_list("ROLE_TIMERS", role) == ht.enabled_host_timers(DECLARED, role), role
-    assert list(SVC_UNITS)[:4] == list(HOST_UNITS)[:4] == ["pgdt-docker-hygiene.service", "pgdt-docker-hygiene.timer",
-                                                            "pgdt-disk-budget.service", "pgdt-disk-budget.timer"]
+    assert sorted(COMMON_FILES) == ["pgdt-disk-budget.service", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.service", "pgdt-docker-hygiene.timer"]
     assert not set(SVC_UNITS) & (SERVICE_UNITS | {"pgdt-runner-scaler.service"})          # the user account's services stay its own
     installer = SCRIPT.split("install_units() {", 1)[1].split("\n}\n", 1)[0]
-    assert 'for unit in ${ROLE_UNITS[$role]}; do' in installer and 'for file in "$units"/pgdt-*; do' in installer
-    assert 'for unit in ${ROLE_TIMERS[$role]} $(grep -lx' in installer                      # then each timer file with [Install] (decision 0079)
+    assert 'for unit in ${ROLE_UNITS[$role]}; do' in installer and 'for file in "$units"/{common,$role}/pgdt-*; do' in installer
+    assert """for unit in $(grep -lx '\\[Install\\]' "$units"/{common,$role}/*.timer""" in installer   # each timer file with [Install] (decision 0079)
+    assert "ROLE_TIMERS" not in SCRIPT                                                      # and no list beside the files
 
 
 def test_the_script_installs_exactly_the_declared_units_and_each_parses():
     units = _role_list("ROLE_UNITS", "user")
-    assert units == list(HOST_UNITS)
+    assert units == list(ht.user_host_units(DECLARED))
     for unit, text in HOST_UNITS.items():
         parsed = _sections(text)
         if unit.endswith(".timer"):
@@ -383,8 +384,7 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
             service = parsed["Service"]
             assert ("Type", "oneshot") in service and [v for k, v in service if k == "ExecStart"], unit
             assert "Install" not in parsed, unit                        # a service runs from its timer alone
-    for name, timer in DECLARED[ht.USER_HOST_SECTION].items():
-        assert timer["enabled"] is True and timer["healthchecks"] == [], name
+    assert "liveness_ping" not in "".join(COMMON_FILES.values())        # no Healthchecks check pings the housekeeping timers yet
 
 
 def test_the_svc_deploy_runner_is_a_service_of_svc_alone_and_no_timer_deploys_or_fetches():
@@ -406,13 +406,18 @@ def test_the_origin_the_installer_accepts_is_the_one_checkout_clone_accepts():
 
 def test_docker_hygiene_is_dockers_own_prune_of_images_and_build_cache_never_a_volume_or_container():
     """The unit runs Docker's native prune commands with the account's rootless client, the same 24-hour age and 20 GB build cache budget as
-    before; no command names a volume, a container or `system prune`."""
+    before (#879); no command names a volume, a container or `system prune`, and the image prune is never --all, so only dangling images are
+    in reach and no tagged image, a recorded one among them (RUNBOOK, "Images are built once per merge"), is ever removed."""
     service = _sections(HOST_UNITS["pgdt-docker-hygiene.service"])["Service"]
     runs = [v for k, v in service if k == "ExecStart"]
     assert runs == ["%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision",
                     "%h/bin/docker buildx prune --force --max-used-space 20gb"]
-    assert not [r for r in runs if re.search(r"volume|\bcontainer\b|system prune|--dry-run", r)]
+    assert not [r for r in runs if re.search(r"volume|\bcontainers?\b|system prune|--dry-run", r)]
+    assert not [r for r in runs if {"--all", "-a"} & set(r.split())] and "orchestration" not in HOST_UNITS["pgdt-docker-hygiene.service"]
     assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service
+    row = next(line for line in (REPO / "RUNBOOK.md").read_text(encoding="utf-8").splitlines() if line.startswith("| `pgdt-docker-hygiene.timer` |"))
+    for run in runs:                                                             # RUNBOOK's timer table names the very commands the unit runs
+        assert run.replace("%h/bin/docker ", "docker ") in row, run
 
 
 def test_the_disk_budget_unit_runs_this_script_with_its_default():
@@ -1194,15 +1199,17 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 
 @needs_bash
 @pytest.mark.parametrize("role, files, units, timers", [
+    ("user", {}, HOST_UNITS, []),
     ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
     ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
                                    "pgdt-prd-pub-backup.timer"]),
 ])
 def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_install_and_a_second_run_changes_nothing(tmp_path, role, files, units,
                                                                                                                       timers):
-    """Decision 0079, slices 1 and 2: install_units, sourced with the role, in a temporary HOME; systemctl, a function, remembers what it
-    enabled. Each file of conf/deploy/systemd/<role> lands in ~/.config/systemd/user as it is; the timers enabled are the housekeeping two and
-    those whose file has [Install]; a second run prints `ok:` for every file and changes nothing (the --check of the host steps)."""
+    """Decision 0079, slices 1 to 3: install_units, sourced with the role, in a temporary HOME; systemctl, a function, remembers what it
+    enabled. Each file of conf/deploy/systemd/common and <role> lands in ~/.config/systemd/user as it is; the timers enabled are those whose
+    file has [Install], the housekeeping two among them; a second run prints `ok:` for every file and changes nothing (the --check of the
+    host steps)."""
     home = tmp_path / "home"
     script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole={role}\nstamp=T\n'
               'systemctl() { case "$2" in is-enabled|is-active) [ -e "$HOME/enabled-$4" ] ;; enable) : > "$HOME/enabled-$4" ;; esac; }\n'
@@ -1211,7 +1218,7 @@ def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_ins
     first = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
     assert first.returncode == 0, first.stdout + first.stderr
     folder = home / ".config" / "systemd" / "user"
-    for unit, text in files.items():
+    for unit, text in {**COMMON_FILES, **files}.items():
         assert (folder / unit).read_bytes() == text.encode("ascii"), unit
     assert sorted(re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)) == sorted(
         ["pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", *timers])

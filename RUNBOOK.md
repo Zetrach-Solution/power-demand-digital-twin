@@ -1692,8 +1692,8 @@ it is put in place, and a file it replaces is kept beside it as `<file>.before_<
 - `~/pgdt/repo`, `~/pgdt/setup` (a scratch area) and `~/pgdt/logs`, with their retention below. The script never makes the clone; it
   says how when `~/pgdt/repo` is not one.
 
-**The timers.** Two are declared in `conf/deploy/host_tasks.yaml` `user_host_timers`; the script writes each from
-`governance/host_tasks.py render <unit>` into `~/.config/systemd/user` and enables it. The third is systemd's own.
+**The timers.** Two are the unit files of `conf/deploy/systemd/common`, which every role installs (decision 0079); the script writes
+each as it is into `~/.config/systemd/user` and enables it by its `[Install]` section. The third is systemd's own.
 
 | timer | when | what |
 |---|---|---|

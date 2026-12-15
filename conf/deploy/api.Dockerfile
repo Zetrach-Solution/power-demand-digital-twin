@@ -19,7 +19,6 @@ COPY dt ./dt
 COPY governance/policies/disclosure.yaml governance/policies/disclosure.yaml
 COPY docs/key_numbers.json docs/key_numbers.json
 COPY conf/deploy/host_tasks.yaml conf/deploy/host_tasks.yaml
-COPY governance/host_tasks.py governance/host_tasks.py
 COPY conf/deploy/systemd conf/deploy/systemd
 COPY orchestration/dags orchestration/dags
 RUN python conf/deploy/api_closure.py --out /out \
