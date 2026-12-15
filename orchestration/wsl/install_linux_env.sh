@@ -120,8 +120,8 @@ build_env() {
   "$UV" pip sync -p .venv/bin/python requirements_lock.txt
   # the repository itself, after the sync (which would remove it): `import dt` then works from any folder. No dependency is added.
   "$UV" pip install -p .venv/bin/python -e . --no-deps --no-build-isolation
-  # the scenario engine's package, so that the DAG scenario_run's tasks import pddt_scenarios.job; its extras (lake, jobs: PyIceberg, PyArrow,
-  # psycopg) are in the lock and already synced, so --no-deps adds nothing but the package and its entry points
+  # the scenario engine's package, so that the DAG scenario_run's tasks import pddt_scenarios.job; its extras (lake, tracking, jobs: PyIceberg,
+  # PyArrow, MLflow, psycopg) are in the lock and already synced, so --no-deps adds nothing but the package and its entry points
   "$UV" pip install -p .venv/bin/python -e packages/scenario-engine --no-deps --no-build-isolation
   .venv/bin/python -c "import sys, numpy, pandas, scipy, geopandas, pddt_scenarios.job; print('project environment:', sys.version.split()[0], 'numpy', numpy.__version__, 'pandas', pandas.__version__)"
   "$UV" pip freeze -p .venv/bin/python > "$versions"

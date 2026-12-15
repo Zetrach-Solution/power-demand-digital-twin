@@ -4,10 +4,14 @@ A run is one row of `scenario.scenario_run` in the publication database, which t
 The steps, each a separate process under Airflow:
 
 1. `plan(run_id)`: claim the row (`queued` becomes `running`; any other status is refused), register the spec as a scenario version in
-   Iceberg (`lake.register`), and return the sorted areas of the spec's stations;
-2. `run_area(run_id, area)`, once per area: for each station of the spec in that area, `engine.run` on its base case with the station's own
-   modifications, then one `lake.write_result` of the area's deltas under the row's `run_id`;
-3. `succeed(run_id)`: the row becomes `succeeded`; or `fail(run_id)`: a row still `running` becomes `failed`.
+   Iceberg (`lake.register`), resolve its base case's alias once (`tracking.resolve_base_case`), start the run's MLflow run with that
+   resolution (`tracking.scenario_run`), and return the sorted areas of the spec's stations;
+2. `run_area(run_id, area)`, once per area: read the resolution back from the MLflow run (`ResolvedBaseCase.from_run`), so every area
+   reads the same model version however the alias moves; for each station of the spec in that area, `engine.run` on its base case with
+   the station's own modifications; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
+   to the MLflow run (`tracking.log_snapshots`);
+3. `succeed(run_id)`: the run's summary metrics, from every delta it wrote (`tracking.log_summary`), then the row becomes `succeeded`; or
+   `fail(run_id)`: a row still `running` becomes `failed`.
 
 A step that raises after the claim marks the row `failed` with its error before it raises again, so the row says why; `fail` covers what no
 step could record, a task killed at its time limit among them. A row that is not `running` is never changed by `run_area`, `succeed` or
@@ -21,10 +25,13 @@ Where things come from:
 
 - the catalogue from PyIceberg's own configuration (`load_catalog()`: `.pyiceberg.yaml`, or `PYICEBERG_CATALOG__...` variables), never a
   setting of this package;
+- MLflow from `MLFLOW_TRACKING_URI` (the host setting of the same name, which `orchestration/wsl/airflow_env.sh` exports to Airflow and its
+  tasks); a step refuses to start without it, rather than log to a local store no one reads;
 - the run rows from `PgRunStore`, as the login role `pub_scenario_runner` (extra `jobs`), over the DSN in the file the environment variable
   `PGDT_PUB_DSN_RUNNER_FILE` names (the host setting of the same name; the DAG passes it on);
-- the base cases from the one `BaseCaseSource` installed in the entry-point group `pddt.base_cases`. None is installed yet: the production
-  source, which resolves `models:/<name>@champion`, is the next slice, and until then `plan` fails the row saying so.
+- the base cases from the one `BaseCaseSource` installed in the entry-point group `pddt.base_cases`, given the model version `plan` resolved
+  (a source never resolves an alias itself). None is installed yet: the production source, which reads a resolved version's base case,
+  is the next slice, and until then `plan` fails the row saying so.
 """
 
 from __future__ import annotations
@@ -40,12 +47,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel
 
-from pddt_scenarios import lake
+from pddt_scenarios import lake, tracking
 from pddt_scenarios.base_case import BaseCase
 from pddt_scenarios.engine import run
-from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec, spec_hash
+from pddt_scenarios.spec import ScenarioSpec, spec_hash
+from pddt_scenarios.tracking import ResolvedBaseCase
 
 if TYPE_CHECKING:
+    from mlflow import MlflowClient
     from pyiceberg.catalog import Catalog
 
 QUEUED, RUNNING, SUCCEEDED, FAILED = "queued", "running", "succeeded", "failed"
@@ -62,6 +71,10 @@ SOURCE_GROUP = "pddt.base_cases"
 
 DSN_FILE_VAR = "PGDT_PUB_DSN_RUNNER_FILE"
 RUNNER_ROLE = "pub_scenario_runner"
+TRACKING_VAR = "MLFLOW_TRACKING_URI"
+
+HOURLY = ".".join(lake.HOURLY_TABLE)
+"""The hourly result table's name in the MLflow run's inputs: its snapshot names the KPI table's (`lake.KPI_SNAPSHOT_PROPERTY`)."""
 
 
 class RunRefused(Exception):
@@ -85,11 +98,11 @@ class RunStore(Protocol):
 
 
 class BaseCaseSource(Protocol):
-    """Where a station's area and its base case come from."""
+    """Where a station's area and its base case come from: the base case of the model version `plan` resolved, never of an alias."""
 
     def area_of(self, station_id: str) -> str: ...
 
-    def base_case(self, ref: BaseCaseRef, station_id: str) -> BaseCase: ...
+    def base_case(self, resolved: ResolvedBaseCase, station_id: str) -> BaseCase: ...
 
 
 def stations(spec: ScenarioSpec) -> list[str]:
@@ -115,22 +128,44 @@ def _error(exc: BaseException, where: str) -> str:
     return f"{where}: {type(exc).__name__}: {exc}"[:ERROR_MAX]
 
 
-def plan(run_id: str, *, store: RunStore, catalog: Catalog, source: BaseCaseSource) -> list[str]:
-    """Claim the run, register its spec as a scenario version, and return the sorted areas of its stations."""
+def plan(
+    run_id: str,
+    *,
+    store: RunStore,
+    catalog: Catalog,
+    source: BaseCaseSource,
+    client: MlflowClient,
+    dag_run_id: str | None = None,
+) -> list[str]:
+    """Claim the run, register its spec as a scenario version, resolve its base case once and start its MLflow run with that resolution,
+    and return the sorted areas of its stations."""
     spec, organisation = store.claim(run_id)
     try:
         lake.ensure_tables(catalog)
-        lake.register(catalog, spec, organisation)
-        return sorted({source.area_of(s) for s in stations(spec)})
+        version = lake.register(catalog, spec, organisation)
+        resolved = tracking.resolve_base_case(spec.base_case, client)
+        areas = sorted({source.area_of(s) for s in stations(spec)})
+        with tracking.scenario_run(
+            spec, version=version, run_id=run_id, resolved=resolved, dag_run_id=dag_run_id
+        ):
+            pass
+        return areas
     except Exception as exc:
         store.finish(run_id, FAILED, _error(exc, "plan"))
         raise
 
 
 def run_area(
-    run_id: str, area: str, *, store: RunStore, catalog: Catalog, source: BaseCaseSource
+    run_id: str,
+    area: str,
+    *,
+    store: RunStore,
+    catalog: Catalog,
+    source: BaseCaseSource,
+    client: MlflowClient,
 ) -> int:
-    """Run the spec at every station of `area` and write the deltas as one append; return the number of stations (0: none there)."""
+    """Run the spec at every station of `area`, on the base case `plan` resolved, and write the deltas as one append, whose snapshot the
+    MLflow run logs; return the number of stations (0: none there)."""
     spec, _, status = store.load(run_id)
     if status != RUNNING:
         raise RunRefused(f"run {run_id} is {status}, not {RUNNING}: area {area} is not run")
@@ -138,16 +173,30 @@ def run_area(
         here = [s for s in stations(spec) if source.area_of(s) == area]
         if not here:
             return 0
-        deltas = [run(source.base_case(spec.base_case, s), station_spec(spec, s)) for s in here]
-        lake.write_result(catalog, spec_hash(spec), run_id, deltas)
+        logged = tracking.find_run(run_id, client)
+        resolved = ResolvedBaseCase.from_run(logged)
+        with tracking.resume(logged):  # a station that raises ends the MLflow run FAILED as well
+            deltas = [run(source.base_case(resolved, s), station_spec(spec, s)) for s in here]
+            snapshot = lake.write_result(catalog, spec_hash(spec), run_id, deltas)
+            tracking.log_snapshots({HOURLY: snapshot})
         return len(here)
     except Exception as exc:
         store.finish(run_id, FAILED, _error(exc, f"area {area}"))
         raise
 
 
-def succeed(run_id: str, *, store: RunStore) -> None:
-    """Mark the running row succeeded. Raises RunRefused when it is not running."""
+def succeed(run_id: str, *, store: RunStore, catalog: Catalog, client: MlflowClient) -> None:
+    """Log the run's summary metrics over every delta it wrote, then mark the running row succeeded. Raises RunRefused when it is not
+    running."""
+    spec, _, status = store.load(run_id)
+    if status != RUNNING:
+        raise RunRefused(f"run {run_id} is {status}, not {RUNNING}: it is not marked {SUCCEEDED}")
+    try:
+        with tracking.resume(tracking.find_run(run_id, client)):
+            tracking.log_summary(lake.read_result(catalog, spec_hash(spec), run_id))
+    except Exception as exc:
+        store.finish(run_id, FAILED, _error(exc, "succeed"))
+        raise
     if not store.finish(run_id, SUCCEEDED):
         raise RunRefused(f"run {run_id} is not {RUNNING}: it is not marked {SUCCEEDED}")
 
@@ -275,6 +324,18 @@ def _catalog() -> Catalog:
     return load_catalog()
 
 
+def _client(env: dict[str, str] | None = None) -> MlflowClient:
+    """The MLflow client of `MLFLOW_TRACKING_URI`; unset, RuntimeError: MLflow would log to a local store in the checkout instead."""
+    from mlflow import MlflowClient
+
+    env = dict(os.environ) if env is None else env
+    if not env.get(TRACKING_VAR):
+        raise RuntimeError(
+            f'{TRACKING_VAR} is not set: the platform\'s MLflow (RUNBOOK, "MLflow on ESI"), which a scenario run logs to'
+        )
+    return MlflowClient()
+
+
 def _run_id(value: str) -> str:
     try:
         return str(uuid.UUID(value))
@@ -300,7 +361,7 @@ def plan_main(argv: Sequence[str] | None = None) -> int:
     args = _args(argv)
     store = PgRunStore.from_env()
     try:
-        catalog, source = _catalog(), installed_source()
+        catalog, source, client = _catalog(), installed_source(), _client()
     except Exception as exc:  # nothing can run this row: it is claimed and failed, so that it says why rather than stay queued
         try:
             store.claim(args.run_id)
@@ -309,7 +370,14 @@ def plan_main(argv: Sequence[str] | None = None) -> int:
         store.finish(args.run_id, FAILED, _error(exc, "plan"))
         raise
     try:
-        areas = plan(args.run_id, store=store, catalog=catalog, source=source)
+        areas = plan(
+            args.run_id,
+            store=store,
+            catalog=catalog,
+            source=source,
+            client=client,
+            dag_run_id=store.dag_run_id,
+        )
     except RunRefused as exc:
         return _refused(exc)
     print(json.dumps(areas))
@@ -326,6 +394,7 @@ def run_area_main(argv: Sequence[str] | None = None) -> int:
             store=PgRunStore.from_env(),
             catalog=_catalog(),
             source=installed_source(),
+            client=_client(),
         )
     except RunRefused as exc:
         return _refused(exc)
@@ -336,7 +405,7 @@ def run_area_main(argv: Sequence[str] | None = None) -> int:
 def succeed_main(argv: Sequence[str] | None = None) -> int:
     args = _args(argv)
     try:
-        succeed(args.run_id, store=PgRunStore.from_env())
+        succeed(args.run_id, store=PgRunStore.from_env(), catalog=_catalog(), client=_client())
     except RunRefused as exc:
         return _refused(exc)
     return 0

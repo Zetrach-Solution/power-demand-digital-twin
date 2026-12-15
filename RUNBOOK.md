@@ -4031,7 +4031,9 @@ Its two policies cover every organisation, since it runs every member's runs. `p
 The Lead's host steps, after the migration: set the role's password with `ALTER ROLE pub_scenario_runner PASSWORD ...` over stdin, as for the other
 login roles. Then write its DSN as the first line of a file outside every repository, mode 600, on the Airflow account (`pgdt-svc`), and name
 that file in the host setting `PGDT_PUB_DSN_RUNNER_FILE` (`conf/deploy/host.env.template`). The DAG passes the path into its tasks' environment.
-Until a base case source is installed (the next slice of decision 0081 point 4), a triggered run fails at `plan`, and its row's `error` says so.
+Each run is also an MLflow run in the experiment `scenario-engine` (`pddt_scenarios.tracking`), so the host setting `MLFLOW_TRACKING_URI` must
+be set for Airflow ("MLflow on ESI"): a step refuses to start without it. Until a base case source is installed (the next slice of decision 0081
+point 4), a triggered run fails at `plan`, and its row's `error` says so.
 
 ## Things that cost someone an afternoon
 

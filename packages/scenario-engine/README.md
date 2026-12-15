@@ -88,16 +88,22 @@ The steps of the Airflow DAG `scenario_run` (`orchestration/dags/scenario_run.py
 catalogue and base case source, and each with a `main()`-style function that `pgdt_pins.task` runs:
 
 - `plan(run_id)` claims a `queued` row of `scenario.scenario_run` (it becomes `running`; any other status is refused, a second claim
-  included), registers its spec with `lake.register` and returns the sorted areas of the spec's stations;
-- `run_area(run_id, area)` runs `engine.run` at each station of the area, on that station's own modifications in the spec's order, and
-  writes the area's deltas with one `lake.write_result` under the row's `run_id`; `run_area_main` exits 99 (skipped) for an area with no
+  included), registers its spec with `lake.register`, resolves its base case once with `tracking.resolve_base_case`, starts the run's
+  MLflow run with `tracking.scenario_run` (above), and returns the sorted areas of the spec's stations;
+- `run_area(run_id, area)` finds that MLflow run (`tracking.find_run`) and reads the resolution back (`ResolvedBaseCase.from_run`), so
+  every area reads the same model version however the alias moves. It runs `engine.run` at each station of the area, on that station's
+  own modifications in the spec's order, writes the area's deltas with one `lake.write_result` under the row's `run_id`, and logs the
+  hourly table's snapshot to the MLflow run (`tracking.resume`, `log_snapshots`); `run_area_main` exits 99 (skipped) for an area with no
   station;
-- `succeed(run_id)` and `fail(run_id)` finish a `running` row. A step that raises after the claim marks the row `failed` with its error.
+- `succeed(run_id)` logs the summary metrics of every delta the run wrote (`log_summary` over `lake.read_result`), then finishes the row;
+  `fail(run_id)` finishes a `running` row as `failed`. A step that raises after the claim marks the row `failed` with its error, and a
+  step that raises inside the MLflow run ends that run `FAILED`.
 
-The `RunStore` protocol is the run rows (`claim`, `load`, `finish`); the `BaseCaseSource` protocol is a station's area and base case. The
-catalogue is PyIceberg's own configuration (`load_catalog()`: `.pyiceberg.yaml` or `PYICEBERG_CATALOG__...`). The base case source is the
-one object installed in the entry-point group `pddt.base_cases`; none is installed yet (the production source, which resolves
-`models:/<name>@champion`, is the next slice), so on a host a run fails at `plan` and its row says why.
+The `RunStore` protocol is the run rows (`claim`, `load`, `finish`); the `BaseCaseSource` protocol is a station's area and its base case
+of a resolved model version (a source never resolves an alias itself). The catalogue is PyIceberg's own configuration (`load_catalog()`:
+`.pyiceberg.yaml` or `PYICEBERG_CATALOG__...`); MLflow is `MLFLOW_TRACKING_URI`, and a step refuses to start without it. The base case
+source is the one object installed in the entry-point group `pddt.base_cases`; none is installed yet (the production source is the next
+slice), so on a host a run fails at `plan` and its row says why.
 
 `PgRunStore` is the PostgreSQL `RunStore`, behind the extra `jobs` (psycopg, already in the lock): it logs in as `pub_scenario_runner`
 (`db/pub/migrate_pub_202612152230_scenario_runner.sql`), refuses any other `current_user`, binds every value, and claims with one
@@ -106,4 +112,5 @@ which the DAG passes into the task's environment. It does not go through `dt/db`
 another database whose services each log in with their own role's DSN, as `dt/api/store.py` does. The DAG maps `run_area` one area at a
 time and runs one scenario run at a time, because `lake`'s read-before-write checks let two writers at once both pass (above).
 
-The tests (`tests/test_job.py`) run the steps on a `SqlCatalog` over SQLite, an in-memory store and a synthetic source.
+The tests (`tests/test_job.py`) run the steps on a `SqlCatalog` and an MLflow store and registry, each over SQLite, an in-memory store
+and a synthetic source.

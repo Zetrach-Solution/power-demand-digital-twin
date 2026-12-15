@@ -5,15 +5,17 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
 `pddt_scenarios.job` (packages/scenario-engine), each a task of the checkout's code built with `pgdt_pins.task`:
 
 1. **plan**: claims the row (`queued` becomes `running`; any other status is refused, and the task fails), registers its spec as a
-   scenario version in Iceberg, and prints the sorted areas of its stations as a JSON list, its last line of output, which Airflow keeps.
+   scenario version in Iceberg, resolves its base case's alias once and starts the run's MLflow run with that resolution
+   (`pddt_scenarios.tracking`), and prints the sorted areas of its stations as a JSON list, its last line of output, which Airflow keeps.
 2. **areas**: a TaskFlow task that only parses that JSON into one environment per area (the pinned environment, the run id and the area).
    It imports nothing of the repository.
-3. **run_area**, mapped over those environments (Airflow's dynamic task mapping): runs the engine at each station of its area and writes
-   the area's deltas to Iceberg under the row's run id. An area with no station exits 99 and is skipped. One area at a time
+3. **run_area**, mapped over those environments (Airflow's dynamic task mapping): runs the engine at each station of its area, on the
+   model version plan resolved, writes the area's deltas to Iceberg under the row's run id and logs the snapshot to the MLflow run. An area
+   with no station exits 99 and is skipped. One area at a time
    (`max_active_tis_per_dagrun=1`), and one run of this DAG at a time (`max_active_runs=1`): `lake`'s read-before-write checks let two
    writers at once both pass, and concurrent appends to one Iceberg table are not tested yet.
-4. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): the row becomes `succeeded`. Its outlets are the two
-   result tables, so an asset event means a whole run's results are written.
+4. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
+   then the row becomes `succeeded`. Its outlets are the two result tables, so an asset event means a whole run's results are written.
 5. **fail** (trigger rule one_failed): a row still `running` becomes `failed`. A step that raised has already marked the row with its
    error; this covers a task stopped at its time limit, which records nothing itself.
 
@@ -22,9 +24,10 @@ the trigger is part of the shell source. The run id param must be a UUID (its JS
 
 **Where things come from.** The run rows: the login role `pub_scenario_runner` (migrate_pub_202612152230), over the DSN in the file the
 host setting `PGDT_PUB_DSN_RUNNER_FILE` names; the DAG passes the path, never the DSN, into each task's environment. The Iceberg catalogue:
-PyIceberg's own configuration (`.pyiceberg.yaml`, or `PYICEBERG_CATALOG__...` in the scheduler's environment, which reaches the tasks). The
-base cases: the `BaseCaseSource` installed in the entry-point group `pddt.base_cases`; none is installed yet, so a run fails at plan and
-its row says so until the production source (models:/<name>@champion) arrives.
+PyIceberg's own configuration (`.pyiceberg.yaml`, or `PYICEBERG_CATALOG__...` in the scheduler's environment, which reaches the tasks).
+MLflow: `MLFLOW_TRACKING_URI`, the host setting that orchestration/wsl/airflow_env.sh exports to Airflow and its tasks; a step refuses to
+start without it. The base cases: the `BaseCaseSource` installed in the entry-point group `pddt.base_cases`, given the model version plan
+resolved; none is installed yet, so a run fails at plan and its row says so until the production source arrives.
 
 **The asset URIs.** `iceberg://scenario/<table>`: the Iceberg namespace and table, in whichever catalogue PyIceberg's configuration names.
 
