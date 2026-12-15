@@ -65,6 +65,9 @@ def test_the_script_stops_on_a_failed_migration_or_a_second_run_that_changes_any
     (["035", "--name", "frozen_baseline"], {"PGDT_STATE_DIR": "x"}, "throwaway name"),
     (["035"], {"PGDT_STATE_DIR": ""}, "PGDT_STATE_DIR"),
     (["999"], {"PGDT_STATE_DIR": "x"}, "exactly one"),
+    (["209912312359"], {"PGDT_STATE_DIR": "x"}, "exactly one"),                # a timestamp version is accepted, then looked for
+    (["2099123123590"], {"PGDT_STATE_DIR": "x"}, "three digits"),
+    (["20991231T2359"], {"PGDT_STATE_DIR": "x"}, "three digits"),
     (["013"], {"PGDT_STATE_DIR": "x"}, "at or below Flyway's baseline"),          # the incident migration: Flyway never applies it
     (["072"], {"PGDT_STATE_DIR": "x"}, "at or below Flyway's baseline 072"),
 ])

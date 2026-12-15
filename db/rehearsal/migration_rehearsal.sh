@@ -9,7 +9,7 @@
 #   needs the repository's own image with h3, e.g. pgdt-rehearsal-h3:w1), REH_MIGRATION_ROOT (the checkout holding the migration file
 #   when it is on a branch not yet merged), REH_PYTHON (default python).
 #
-# VERSION is the three-digit migration number (db/migrate_VERSION_*.sql). What it does, in order:
+# VERSION is the migration's version (db/migrate_VERSION_*.sql): three digits for the files numbered before the switch, a twelve-digit UTC timestamp (YYYYMMDDHHMM) for every new one. What it does, in order:
 #   1. Throwaway (labelled, no network) with the live roles and the live schema (pg_dump --section=pre-data).
 #   2. Which relations the migration touches: the schema.name tokens in the file (migration_touches.py), plus the base tables
 #      of any view among them and the partitions of any partitioned table, read from the throwaway's catalog. Big tables (flow_measured, estimated_demand) need --include-big: a copy of them is slow and large.
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
     *) reh_die "unknown argument '$1'" ;;
   esac; shift
 done
-[[ "$V" =~ ^[0-9]{3}$ ]] || reh_die "usage: migration_rehearsal.sh VERSION (three digits) [--include-big] [--keep] [--name NAME]"
+[[ "$V" =~ ^([0-9]{3}|[0-9]{12})$ ]] || reh_die "usage: migration_rehearsal.sh VERSION (three digits or a twelve-digit UTC timestamp) [--include-big] [--keep] [--name NAME]"
 N=${N:-pgdt_mig_$V}
 reh_name_ok "$N"
 [ -n "${PGDT_STATE_DIR:-}" ] || reh_die "PGDT_STATE_DIR is not set: the snapshot and the report go there, not into the repository"

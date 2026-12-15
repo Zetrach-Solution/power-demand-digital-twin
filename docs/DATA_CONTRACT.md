@@ -14,6 +14,8 @@ During rapid version iteration, the database, the map explorer and the presentat
 
 Estimation tables other than `estimated_demand_fy2024` (the historical versions such as `estimated_demand_<area>_fy<year>`, and the other-version runs `unified_residual_v1`, `v5r` and `_ub`) are **not the source**. They are used for viewing and comparison only and are never put into an artefact. In P1 they were to be set aside in the `archive` schema.
 
+**A schema change is a new migration, applied by Flyway** (`db/migrate_<version>_*.sql`, `db/pub/migrate_pub_<version>_*.sql`). Its version is the UTC time it was written, to the minute, as `YYYYMMDDHHMM`; the files numbered in three digits before that rule keep their names (RUNBOOK.md, "Migrations through Flyway").
+
 **A run or a season added to a shared table constrains every consumer.** A new run id in `estimated_demand` pollutes anything that groups without filtering by run, the map's weekly series among them. Constrain every consumer in the same change, and confirm afterwards that known stable values have not moved. The web repository's emitter does not filter by run id today, so a trial run would silently double its figures.
 
 ## 2. The station-count ladder (the number differs with what is counted)

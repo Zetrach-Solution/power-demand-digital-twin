@@ -46,9 +46,10 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_no_other_file_claims_the_number_and_it_follows_every_earlier_one():
-    # 086 to 088 are taken by open pull requests (#1026, #1004), so 089 is the next free number; none above it may exist yet
+    # 086 to 088 were taken by open pull requests (#1026, #1004), so 089 was the next free number. A later migration takes a timestamp version
+    # (twelve digits, RUNBOOK.md "Migrations through Flyway"), which sorts after it; no three-digit version above it may exist
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(89) == 1 and 85 in numbers and max(numbers) == 89
+    assert numbers.count(89) == 1 and 85 in numbers and max(n for n in numbers if n < 1000) == 89
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
