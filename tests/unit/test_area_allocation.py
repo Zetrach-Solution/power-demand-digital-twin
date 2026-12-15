@@ -39,7 +39,7 @@ def test_pending_ends_by_a_machine_check():
 
 def test_c42_states_how_pending_ends_and_reads_release_tags():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c42 = src[src.index("# C42 "):src.index("# C27 ")]
+    c42 = src[src.index("# C42 "):src.index("# end of contracts")]
     assert "pending_problems" in c42 and "PENDING_ENDS" in c42 and "estimate-*" in c42 and "correction_log" in c42
 
 
@@ -151,10 +151,10 @@ def test_the_identities_use_the_census_not_the_allocation():
     assert any("differ from the census" in p for p in aa.check(alloc, un, meshes, stations, served, census=short))
 
 
-def test_c42_sits_before_c27_and_has_a_pending_path():
+def test_c42_is_a_section_of_the_runner_and_has_a_pending_path():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    assert src.index("# C42 ") < src.index("# C27 ")
-    assert "PENDING" in src[src.index("# C42 "):src.index("# C27 ")]
+    assert src.index("# C42 ") < src.index("# end of contracts")
+    assert "PENDING" in src[src.index("# C42 "):src.index("# end of contracts")]
 
 
 # build_mesh_allocation_v2.py: HOKURIKU's repair step is carried into the builder and bound to the reach rule.

@@ -271,7 +271,7 @@ def test_a_baseline_line_of_a_withheld_schema_is_set_aside_on_the_copy_alone():
 
 def test_the_runner_reads_the_copy_s_mark_before_it_sets_anything_aside():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c43 = src[src.index("# C43 "):src.index("# C27 ")]
+    c43 = src[src.index("# C43 "):src.index("# end of contracts")]
     assert "_c43_copy = _dtb.on_copy(q(_dtb.COPY_SQL, (_c43_setting,)), _c43_value)" in c43
     assert c43.index("_c43_copy = ") < c43.index("if _c43_copy:") < c43.index("_dtb.PRESENT_SQL") < c43.index("_dtb.unheld(_c43_base, _c43_absent, _c43_copy)")
     # a server without the mark (the warehouse of record) is named in the verdict line with the setting it lacks, never an error (#853)
@@ -387,12 +387,12 @@ def test_a_missing_dbt_environment_is_an_error_not_an_empty_declaration(tmp_path
     assert "uv sync --frozen" in str(err.value)
 
 
-def test_the_runner_section_is_a_database_contract_that_sits_before_c27_and_runs_no_self_test():
+def test_the_runner_section_is_a_database_contract_that_runs_no_self_test():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     import contract_scope as cs
-    sec = src[src.index("# C43 "):src.index("# C27 ")]
+    sec = src[src.index("# C43 "):src.index("# end of contracts")]
     assert "C43" in cs.DB_CONTRACTS and "C43" not in cs.STATE_CONTRACTS
-    assert src.index("# C43 ") < src.index("# C27 ")
+    assert src.index("# C43 ") < src.index("# end of contracts")
     assert "q(_dtb.CATALOGUE_SQL, _dtb.CATALOGUE_PARAMS)" in sec and "_dtb.judge(" in sec
     assert "_dtb.first_version(" in sec and "_dtb.roles()" in sec and "a set is empty" in sec
     assert "self_test(" not in sec

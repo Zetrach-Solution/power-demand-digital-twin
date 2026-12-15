@@ -3,6 +3,7 @@ it reads changed. The split is derived from governance/contract_scope.py, never 
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -30,7 +31,7 @@ def test_the_two_tiers_partition_every_contract_section_and_the_split_is_derived
     no_db = cs.no_db_ids(SRC)
     assert len(ids) == len(set(ids)) and set(no_db) | cs.DB_CONTRACTS == set(ids)
     assert not set(no_db) & cs.DB_CONTRACTS and cs.DB_CONTRACTS <= set(ids)                  # a database contract is a section; no section is in both
-    assert no_db == ["C27"]      # the one file-only check left in the runner; the others are unit tests (#492)
+    assert no_db == []           # every file-only contract is a unit test (#492); C27, the last to leave, is below
     assert "no_db_ids" in (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8") and "NO_DB_CONTRACTS" not in SRC     # no second list
 
 
@@ -47,14 +48,14 @@ def test_each_tier_cuts_exactly_the_other_half_and_the_cut_source_is_valid():
         out = cs.cut(SRC, skip, state_ids=skip, state_label="not run in this job")
         compile(out, "check_contracts.py", "exec")
         assert out.count("\n") == SRC.count("\n")                                                  # line numbers and the contract count (C27) do not move
-        assert out.split("\n")[cs.end_line(SRC):] == SRC.split("\n")[cs.end_line(SRC):]           # the summary and the exit status survive the cut (the database tier cuts C27, the last section)
+        assert out.split("\n")[cs.end_line(SRC):] == SRC.split("\n")[cs.end_line(SRC):]           # the summary and the exit status survive the cut (the no-database tier cuts the last section)
 
 
 def _undefined_names(source):
     """ruff's F821 over `source`, with the conditional code before the first contract heading blanked: a name stored there (`_root`) is not defined for a run that does not take that branch."""
     import ast
     import subprocess as sp
-    first = min(a for _, a, _b in cs.sections(source))
+    first = min((a for _, a, _b in cs.sections(source)), default=cs.end_line(source))     # a tier that cuts every section leaves no heading
     lines = source.split(chr(10))
     for node in ast.parse(source).body:
         if node.lineno < first and isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
@@ -109,7 +110,19 @@ def test_a_clean_no_database_run_passes_every_contract_of_its_half_and_cuts_the_
     r = subprocess.run([sys.executable, str(REPO / "governance" / "check_contracts.py"), "--no-db"], cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                        env={**os.environ, "PYTHONUTF8": "1", "DT_DB_CONTAINER": "none-no-db", "DT_DSN": ""})
     assert r.returncode == 0, r.stdout[-600:] + r.stderr[-400:]
-    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and f"all 3 mentions say {len(cs.sections(SRC))}" in r.stdout
+    assert "not run in this job" in r.stdout and "  FAIL  " not in r.stdout and f"passed {len(cs.sections(SRC))} / failed 0" in r.stdout
+
+
+def test_c27_the_repositorys_own_contract_count_matches_the_runner():
+    # Contract C27 (2026-08-05): README and CLAUDE.md once said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but nothing
+    # guarded the numbers the repository states about itself. The count is the runner's sections, one contract each (contract_scope.sections), so no cut moves it.
+    n = len(cs.sections(SRC))
+    found = []
+    for name, pattern in (("README.md", r"\|\s*contracts\s*\|\s*(\d+)\s*\|"),
+                          ("CLAUDE.md", r"(\d+)\s+contracts|contracts[^\d]{0,20}(\d+)\s+of them|`,\s*(\d+)\s+of them")):
+        found += [(name, int(next(g for g in m.groups() if g))) for m in re.finditer(pattern, (REPO / name).read_text(encoding="utf-8"))]
+    assert {name for name, _ in found} == {"README.md", "CLAUDE.md"}, f"no contract count found in a document: {found}"    # a pattern that stops matching fails
+    assert [(name, v) for name, v in found if v != n] == [], f"the runner has {n} contracts: fix the document, not the contract"
 
 
 def test_the_database_job_condition_and_the_push_trigger():

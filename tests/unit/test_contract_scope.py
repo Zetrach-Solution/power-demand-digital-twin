@@ -286,9 +286,9 @@ def test_every_cut_the_runner_makes_leaves_its_closing_code_whole():
     assert SRC.count(chr(10) + "# end of contracts") == 1 and max(b for _, _, b in cs.sections(SRC)) == end - 1
     tail = _closing_code()
     assert 'print(f"\\npassed {len(PASSES)} / failed {len(FAILS)}"' in tail and "sys.exit(1)" in tail and "_total = sum(s for _, s in TIMES)" in tail
-    db_only, _ = cs.plan(SRC, None, fast=False, tier="db-only")
-    assert "C27" in db_only                                                                  # the database tier cuts the last section
-    cuts = [db_only, cs.plan(SRC, None, fast=False, tier="no-db")[0], sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0],
+    no_db, _ = cs.plan(SRC, None, fast=False, tier="no-db")
+    assert cs.sections(SRC)[-1][0] in no_db                                                  # the no-database tier cuts the last section
+    cuts = [cs.plan(SRC, None, fast=False, tier="db-only")[0], no_db,sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0],
             [cid for cid, _, _ in cs.sections(SRC)]]
     for skip in cuts:
         assert cs.cut(SRC, skip, state_ids=skip, state_label="x").endswith(chr(10) + tail), skip

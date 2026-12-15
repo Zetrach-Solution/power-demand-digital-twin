@@ -58,6 +58,6 @@ def test_the_migration_stops_on_a_hold_that_matches_nothing_before_it_switches_a
 
 def test_c34_asserts_that_every_hold_matches_a_measured_row():
     src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c34 = src[src.index("# C34 "):src.index("# C27 ")]
+    c34 = src[src.index("# C34 "):src.index("# end of contracts")]
     assert "_h_dangling" in c34 and "NOT EXISTS (SELECT 1 FROM public_data.flow_measured f" in c34
     assert '_h_dangling == "0"' in c34

@@ -58,7 +58,7 @@ _DB_ONLY = "--db-only" in sys.argv
 if _NO_DB:
     def _no_db_hook(event, args):
         if event == "subprocess.Popen":
-            _argv = args[1] if isinstance(args[1], (list, tuple)) else [args[1]]
+            _argv = args[1] if isinstance(args[1], (list, tuple)) else str(args[1]).replace('"', "").split()   # Windows audits the command line as one string
             _names = {str(x).replace(chr(92), "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") for x in ([args[0]] + list(_argv[:1]))}
             if _names & {"psql", "docker", "pg_dump", "pg_restore"}:
                 raise RuntimeError("no-database tier: a contract in the no-database set started " + " ".join(map(str, _argv))[:80] + "; it reads the database, so it is not in this tier")
@@ -119,7 +119,7 @@ except _cl.Held as _e:
 # carries today).
 _DB_CONTAINER = _dbc.container()
 _sp = subprocess
-_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C21, C42 and C27
+_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C21 and C42
 
 
 def _pyrun(argv, **kw):
@@ -596,24 +596,7 @@ else:
              f"withholds; judged on the warehouse" if _c43_unheld else "")
           + ("" if _c43_copy else f"; the copy's mark {_c43_setting} is not set on this server: every line judged, as on the warehouse"))
 
-# C27 ★What the repository says about itself matches the real count (2026-08-05)
-#   Why: README and CLAUDE.md still said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but
-#   nobody guarded the numbers the repository states about itself. Only the running checker knows the count, so it compares here.
-#   This must be **the last check()** (it compares the total, itself included).
-_n_now = len(PASSES) + len(FAILS) + 1   # +1 = this check itself
-_doc_counts = []
-for _f, _pat in ((_root/"README.md", r"\|\s*contracts\s*\|\s*(\d+)\s*\|"),
-                 (_root/"CLAUDE.md", r"(\d+)\s+contracts|contracts[^\d]{0,20}(\d+)\s+of them|`,\s*(\d+)\s+of them")):
-    _txt = _f.read_text(encoding="utf-8", errors="replace")
-    for _m in re.finditer(_pat, _txt):
-        _v = next(g for g in _m.groups() if g)
-        _doc_counts.append((_f.name, int(_v)))
-_stale = [(f, v) for f, v in _doc_counts if v != _n_now]
-check("C27 the repository's own contract count matches the runner (README, CLAUDE.md)",
-      bool(_doc_counts) and not _stale,
-      f"★mismatch {_stale}; the runner has {_n_now}" if _stale
-      else ("★no contract count found in the documents" if not _doc_counts
-            else f"all {len(_doc_counts)} mentions say {_n_now}"))
+# The count of the sections above is what README.md and CLAUDE.md state: contract C27, tests/unit/test_contracts_tiers.py (#492).
 # end of contracts: the closing code below (timings, summary, exit status) is in no section, so no cut can blank it (contract_scope.END_MARKER)
 _total = sum(s for _, s in TIMES)
 print(f"\ntimings: {_total:.0f} s in {len(TIMES)} contracts; slowest: " + "; ".join(f"{n.split()[0]} {s:.0f} s" for n, s in sorted(TIMES, key=lambda x: -x[1])[:6]))
