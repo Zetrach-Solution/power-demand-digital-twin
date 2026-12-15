@@ -12,6 +12,10 @@
 -- membership of pgdt_ingest; the loader's own reads (grid.cell_500m, public_data.census_mesh_1km, public_data.climate_mesh_1km and the five tables) are
 -- pgdt_ingest's already (migrate_018, 026, 032, moved by 078). dt/grid/features.py refuses DT_DB_SUPERUSER=1 from this change on.
 --
+-- Approval. This grant widens what an agent login may do: pgdt_platform gains standing INSERT and TRUNCATE on five warehouse tables, and TRUNCATE is
+-- destructive. Decision 0065 sets up the layer roles and grants no write, so this grant needs the project lead's own recorded approval, asked for on
+-- #1020. None is recorded yet: this file is not applied, and its pull request does not merge, until that approval is linked here.
+--
 -- Lock. GRANT takes a lock on each of the five tables until the end of the transaction; lock_timeout makes the migration fail, not queue, while a load
 -- holds them. Apply it when no loader run is in progress.
 --
