@@ -4,7 +4,7 @@ Loader: dt/ingest/fit_area_tables.py --load, with ALLOW_DB_WRITE=1 on its comman
 already has a successful batch is skipped.
 
 The family, its loader and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
-15:00 Tokyo time, sync_clone, then `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
+15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
 loader, in the pool pgdt_warehouse_write and only while the database lock is FREE. The loader task declares its table as an asset outlet.
 """
 

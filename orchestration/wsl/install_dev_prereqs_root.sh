@@ -60,8 +60,8 @@
 #               folder, and the personal account must be able to read each, each run through `systemd-run` as a transient unit
 #               (User=pgdt, Group=pgdt, UMask=0027, as the backup services run), so that it sees what the services see; a failure
 #               stops the mount units the run started, puts /etc/fstab back and reloads systemd.
-#   the clone   as pgdt, with PGDT_HOME=/var/lib/pgdt: install_linux_env.sh clones this checkout into ~pgdt/repo (once; sync_clone.sh
-#               keeps it at main from then on) and brings its .venv and dbt/.venv to their locks; then install_airflow.sh into
+#   the clone   as pgdt, with PGDT_HOME=/var/lib/pgdt: install_linux_env.sh clones this checkout into ~pgdt/repo (once; a person
+#               pulls main from then on) and brings its .venv and dbt/.venv to their locks; then install_airflow.sh into
 #               ~pgdt/airflow-pgdt, once.
 # It installs no systemd unit file and enables nothing; it starts only the .mount units systemd generates from its fstab lines. The
 # service units are rendered from conf/deploy/host_tasks.yaml (governance/host_tasks.py render --system-units) and installed as RUNBOOK

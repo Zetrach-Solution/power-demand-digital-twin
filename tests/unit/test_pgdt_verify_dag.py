@@ -85,17 +85,15 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a project script; sync_clone runs the clone's own sync script, and dbt_contracts dbt's own environment."""
-    return {k: t for k, t in tasks.items() if k not in ("sync_clone", "dbt_contracts")}
+    """The tasks that run a project script; dbt_contracts runs dbt's own environment."""
+    return {k: t for k, t in tasks.items() if k != "dbt_contracts"}
 
 
-def test_six_tasks_the_clone_synced_first_and_dbt_s_contract_tests_beside_the_runner(dag):
+def test_five_tasks_and_dbt_s_contract_tests_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["sync_clone", "check_contracts", "golden_check", "verify", "ping_alive", "dbt_contracts"]
-    assert _Task.edges == [("sync_clone", "check_contracts"), ("check_contracts", "golden_check"),
-                           ("golden_check", "verify"), ("verify", "ping_alive"),
-                           ("sync_clone", "dbt_contracts"), ("dbt_contracts", "ping_alive")]     # beside the runner; the ping waits for both
-    assert "orchestration/wsl/sync_clone.sh" in tasks["sync_clone"].kw["bash_command"]
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "ping_alive", "dbt_contracts"]
+    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify"), ("verify", "ping_alive"),
+                           ("dbt_contracts", "ping_alive")]     # beside the runner; the ping waits for both; no task moves the clone (#1057)
     assert "orchestration/liveness_ping.py verify" in tasks["ping_alive"].kw["bash_command"]      # the nightly ping names the check "verify", not "t0"
 
 
@@ -162,7 +160,7 @@ def test_an_override_into_windows_is_refused(monkeypatch, var, value):
     for t in tasks.values():
         cmd = t.kw["bash_command"]
         assert "refusing to run" in cmd and cmd.rstrip().endswith("exit 1"), t.task_id
-        assert "governance/" not in cmd and "sync_clone.sh" not in cmd, t.task_id    # nothing is started
+        assert "governance/" not in cmd, t.task_id    # nothing is started
         assert t.kw["skip_on_exit_code"] is None, t.task_id
 
 
@@ -188,7 +186,6 @@ def test_tasks_run_the_linux_environment_only(dag):
         cmd = t.kw["bash_command"]
         assert "python.exe" not in cmd and "Scripts" not in cmd, t.task_id
         assert f'"{module.PYTHON}"' in cmd, t.task_id
-    assert "python" not in tasks["sync_clone"].kw["bash_command"]      # git only: needs no environment
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="needs a Linux bash")
@@ -244,216 +241,7 @@ def test_dbt_contracts_reads_the_dbt_runner_password_from_its_file_and_refuses_w
     assert "refusing to run" in cmd and "PGDT_DBT_PASSWORD_FILE" in cmd and cmd.rstrip().endswith("exit 1") and "dbt\" test" not in cmd
 
 
-# ---- orchestration/wsl/sync_clone.sh, against throwaway repositories ---------------------------
-SYNC = REPO / "orchestration" / "wsl" / "sync_clone.sh"
-needs_linux = pytest.mark.skipif(os.name == "nt" or not shutil.which("bash") or not shutil.which("git"),
-                                 reason="needs a Linux bash and git")
-
-
-def _git(cwd, *args):
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@t"}
-    return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
-
-
-def _pair(tmp_path):
-    """origin (a repo on main with one commit, holding both lock files) and a clone of it."""
-    origin, clone = tmp_path / "origin", tmp_path / "clone"
-    (origin / "dbt").mkdir(parents=True)
-    _git(origin, "init", "-q", "-b", "main")
-    (origin / "requirements_lock.txt").write_text("a==1\n")
-    (origin / "dbt" / "uv.lock").write_text("dbt-core 1\n")
-    (origin / "f.txt").write_text("1\n")
-    # sync_clone.sh ends with the clone's own `governance/data_manifest.py --restore-private` (Zetrach-Solution/power-grid-dt-history#2061): a stand-in that passes,
-    # or fails while a file named RESTORE_FAILS sits in the clone.
-    (origin / "governance").mkdir()
-    (origin / "governance" / "data_manifest.py").write_text(
-        "import pathlib, sys\n"
-        "assert sys.argv[1:] == ['--restore-private'], sys.argv\n"
-        "if pathlib.Path('RESTORE_FAILS').exists():\n    print('[private] FAIL'); sys.exit(1)\n"
-        "print('[private] stand-in restore')\n")
-    _git(origin, "add", "-A")
-    _git(origin, "commit", "-q", "-m", "one")
-    _git(tmp_path, "clone", "-q", str(origin), str(clone))
-    return origin, clone
-
-
-def _build_env(clone):
-    """What install_linux_env.sh leaves behind: in each environment, the record of the lock it was built from."""
-    import hashlib
-    for lock, venv in ENVS:
-        (clone / venv).mkdir(parents=True, exist_ok=True)
-        (clone / venv / ".lock_sha256").write_text(hashlib.sha256((clone / lock).read_bytes()).hexdigest() + "\n")
-    _venv_python(clone)
-
-
-def _venv_python(clone):
-    """The `.venv/bin/python` the restore step calls: this test's own interpreter."""
-    (clone / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
-    link = clone / ".venv" / "bin" / "python"
-    if not link.exists():
-        link.symlink_to(sys.executable)
-
-
-ENVS = (("requirements_lock.txt", ".venv"), ("dbt/uv.lock", "dbt/.venv"))      # each lock file and the environment built from it
-
-
-def _push(origin, name, text, msg):
-    (origin / name).write_text(text)
-    _git(origin, "add", "-A")
-    _git(origin, "commit", "-q", "-m", msg)
-
-
-def _sync(clone):
-    return subprocess.run(["bash", str(SYNC)], cwd=clone, env={**os.environ, "PGDT_REPO": str(clone)},
-                          capture_output=True, text=True)
-
-
-# Stand-ins for `install_linux_env.sh --env`, committed to the throwaway origin: sync_clone.sh runs the clone's own copy.
-INSTALLERS = {
-    "builds": ('rm -f .venv/.lock_sha256 dbt/.venv/.lock_sha256; mkdir -p .venv/bin dbt/.venv; echo "fake download"; '
-               f'ln -sf "{sys.executable}" .venv/bin/python; '
-               "sha256sum dbt/uv.lock | cut -d' ' -f1 > dbt/.venv/.lock_sha256; "
-               "sha256sum requirements_lock.txt | cut -d' ' -f1 > .venv/.lock_sha256"),
-    "fails": 'rm -f .venv/.lock_sha256 dbt/.venv/.lock_sha256; echo "fake download failed" >&2; exit 1',
-    "vouches for nothing": "rm -f .venv/.lock_sha256 dbt/.venv/.lock_sha256; exit 0",
-    "forgets dbt": ('rm -f .venv/.lock_sha256 dbt/.venv/.lock_sha256; mkdir -p .venv/bin; '
-                    f'ln -sf "{sys.executable}" .venv/bin/python; '
-                    "sha256sum requirements_lock.txt | cut -d' ' -f1 > .venv/.lock_sha256"),
-}
-
-
-def _push_installer(origin, kind):
-    (origin / "orchestration" / "wsl").mkdir(parents=True, exist_ok=True)
-    _push(origin, "orchestration/wsl/install_linux_env.sh",
-          '#!/usr/bin/env bash\n[ "${1:-}" = --env ] || { echo "not --env" >&2; exit 9; }\n'
-          f'cd "$(dirname "$0")/../.."\n{INSTALLERS[kind]}\n', f"installer that {kind}")
-
-
-def _record(clone, venv=".venv"):
-    path = clone / venv / ".lock_sha256"
-    return path.read_text().strip() if path.exists() else None
-
-
-@needs_linux
-def test_sync_is_a_no_op_when_already_current(tmp_path):
-    _, clone = _pair(tmp_path)
-    _build_env(clone)
-    r = _sync(clone)
-    assert r.returncode == 0 and "already at origin/main" in r.stdout
-
-
-@needs_linux
-def test_sync_fast_forwards_and_says_how_many_commits(tmp_path):
-    origin, clone = _pair(tmp_path)
-    _push(origin, "f.txt", "2\n", "two")
-    _push(origin, "f.txt", "3\n", "three")
-    _build_env(clone)
-    r = _sync(clone)
-    assert r.returncode == 0 and "(2 commits)" in r.stdout
-    assert (clone / "f.txt").read_text() == "3\n"
-
-
-@needs_linux
-def test_sync_restores_the_private_data_root_after_a_fast_forward_and_fails_when_it_cannot(tmp_path):
-    """Zetrach-Solution/power-grid-dt-history#2061: a pull deletes the files a merge untracked, so every fast-forward ends with the restore; a restore that fails is exit 7."""
-    origin, clone = _pair(tmp_path)
-    _push(origin, "f.txt", "2\n", "two")
-    _build_env(clone)
-    r = _sync(clone)
-    assert r.returncode == 0 and "stand-in restore" in r.stdout, r.stdout + r.stderr
-    _push(origin, "f.txt", "3\n", "three")
-    (clone / "RESTORE_FAILS").write_text("")
-    r = _sync(clone)
-    assert r.returncode == 7 and "the private data root is not whole" in r.stdout, r.stdout + r.stderr
-
-
-@needs_linux
-def test_sync_rebuilds_the_environment_when_the_lock_file_changed_and_says_so(tmp_path):
-    """Lead backlog row 59: after a dependency bump every DAG stayed red until a person ran install_linux_env.sh.
-    The sync now rebuilds from the lock itself, through the clone's own installer, and the next run finds it current."""
-    import hashlib
-    origin, clone = _pair(tmp_path)
-    _build_env(clone)
-    _push_installer(origin, "builds")
-    _push(origin, "requirements_lock.txt", "a==2\n", "bump")
-    r = _sync(clone)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert ".venv is not built from this requirements_lock.txt" in r.stdout and "dbt/.venv is not" not in r.stdout
-    assert "rebuilding the environments from their locks" in r.stdout and "fake download" in r.stdout and "rebuilt .venv" in r.stdout
-    assert _record(clone) == hashlib.sha256((clone / "requirements_lock.txt").read_bytes()).hexdigest()
-    again = _sync(clone)
-    assert again.returncode == 0 and "rebuilding" not in again.stdout
-
-
-@needs_linux
-def test_sync_rebuilds_when_dbt_s_lock_changed_or_its_environment_is_missing(tmp_path):
-    """Contract C43 parses the dbt project with dbt/.venv: the jobs' clone keeps it at dbt/uv.lock as it keeps .venv at
-    requirements_lock.txt, through the same installer, and leaves it alone while the lock is unchanged."""
-    import hashlib
-    import shutil as sh
-    origin, clone = _pair(tmp_path)
-    _build_env(clone)
-    _push_installer(origin, "builds")
-    _push(origin, "dbt/uv.lock", "dbt-core 2\n", "bump dbt")
-    r = _sync(clone)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "dbt/.venv is not built from this dbt/uv.lock" in r.stdout and ".venv is not built from this requirements_lock.txt" not in r.stdout
-    assert "fake download" in r.stdout and "rebuilt .venv and dbt/.venv" in r.stdout
-    assert _record(clone, "dbt/.venv") == hashlib.sha256((clone / "dbt" / "uv.lock").read_bytes()).hexdigest()
-    again = _sync(clone)
-    assert again.returncode == 0 and "rebuilding" not in again.stdout and "fake download" not in again.stdout
-    sh.rmtree(clone / "dbt" / ".venv")                                       # the clone of 2026-12-01 had none
-    r = _sync(clone)
-    assert r.returncode == 0 and "dbt/.venv is not built from this dbt/uv.lock" in r.stdout and "environment none" in r.stdout
-    assert _record(clone, "dbt/.venv") == hashlib.sha256((clone / "dbt" / "uv.lock").read_bytes()).hexdigest()
-
-
-@needs_linux
-def test_a_rebuild_that_leaves_dbt_unvouched_does_not_pass(tmp_path):
-    origin, clone = _pair(tmp_path)
-    _build_env(clone)
-    _push_installer(origin, "forgets dbt")
-    _push(origin, "dbt/uv.lock", "dbt-core 2\n", "bump dbt")
-    r = _sync(clone)
-    assert r.returncode == 6 and "the rebuild failed (exit 0)" in r.stdout and "dbt/.venv is not built" in r.stdout
-
-
-@needs_linux
-def test_sync_stays_red_on_every_run_while_the_rebuild_fails(tmp_path):
-    """Review of Zetrach-Solution/power-grid-dt-history#150: the stale environment must keep the task red on every run, not only the run that crossed the
-    lock change. A failed rebuild leaves no record, exits 6 with the command to run, and the next run tries again."""
-    origin, clone = _pair(tmp_path)
-    _build_env(clone)
-    _push_installer(origin, "fails")
-    _push(origin, "requirements_lock.txt", "a==2\n", "bump")
-    r = _sync(clone)
-    assert r.returncode == 6 and "the rebuild failed" in r.stdout and "install_linux_env.sh --env" in r.stdout
-    assert (clone / "requirements_lock.txt").read_text() == "a==2\n"        # it did fast-forward
-    assert _record(clone) is None                                             # the old record no longer vouches
-    again = _sync(clone)
-    assert again.returncode == 6 and "stale" in again.stdout                  # already current, still red
-    _push_installer(origin, "builds")                                         # the download works again
-    assert _sync(clone).returncode == 0
-
-
-@needs_linux
-def test_a_rebuild_that_writes_no_record_does_not_pass(tmp_path):
-    origin, clone = _pair(tmp_path)
-    _build_env(clone)
-    _push_installer(origin, "vouches for nothing")
-    _push(origin, "requirements_lock.txt", "a==2\n", "bump")
-    r = _sync(clone)
-    assert r.returncode == 6 and "environment none" in r.stdout
-
-
-@needs_linux
-def test_sync_treats_an_environment_with_no_record_as_stale(tmp_path):
-    _, clone = _pair(tmp_path)                   # no .venv/.lock_sha256 and no installer: nobody can vouch for it
-    r = _sync(clone)
-    assert r.returncode == 6 and "environment none" in r.stdout
-
-
+# ---- orchestration/wsl/install_linux_env.sh, the one build of the environments ---------------------------
 INSTALL = REPO / "orchestration" / "wsl" / "install_linux_env.sh"
 
 
@@ -486,14 +274,12 @@ def _code(path):
     return "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
 
 
-def test_sync_and_full_install_share_one_build_of_the_environment():
-    """One mechanism: both modes call build_env, and sync_clone.sh calls the installer's --env mode, never uv itself."""
+def test_the_clone_move_and_full_install_share_one_build_of_the_environment():
+    """One mechanism: both modes call build_env, and the deploy's move of the clone calls the installer's --env mode, never uv itself."""
     code = _code(INSTALL)
     assert code.count("build_env() {") == 1 and code.count("pip sync") == 1 and code.count("sync --frozen --project dbt") == 1
     assert 'build_env "$target"' in code and 'build_env "$PGDT_HOME/repo"' in code
-    sync = _code(SYNC)
-    assert "bash orchestration/wsl/install_linux_env.sh --env" in sync
-    assert "uv " not in sync and "pip " not in sync and "a person runs it" not in SYNC.read_text(encoding="utf-8")
+    assert '["bash", "orchestration/wsl/install_linux_env.sh", "--env"]' in (REPO / "governance" / "host_tasks.py").read_text(encoding="utf-8")
 
 
 def _without_dev_block(code):
@@ -504,48 +290,8 @@ def _without_dev_block(code):
 
 
 def test_the_rebuild_fetches_nothing_from_github_and_needs_no_sudo():
-    for path in (INSTALL, SYNC):
-        code = _code(path)
-        if path == INSTALL:
-            code = _without_dev_block(code)
-        assert "github.com" not in code and "sudo" not in code.replace("needs sudo", ""), path.name
-
-
-@needs_linux
-def test_sync_refuses_tracked_changes_and_loses_nothing(tmp_path):
-    origin, clone = _pair(tmp_path)
-    _push(origin, "f.txt", "2\n", "two")
-    (clone / "f.txt").write_text("mine\n")
-    r = _sync(clone)
-    assert r.returncode == 3 and (clone / "f.txt").read_text() == "mine\n"
-
-
-@needs_linux
-def test_sync_refuses_a_clone_that_is_not_on_main(tmp_path):
-    origin, clone = _pair(tmp_path)
-    _git(clone, "checkout", "-q", "-b", "side")
-    _push(origin, "f.txt", "2\n", "two")
-    r = _sync(clone)
-    assert r.returncode == 3 and "not main" in r.stdout
-
-
-@needs_linux
-def test_sync_refuses_a_clone_with_its_own_commits(tmp_path):
-    origin, clone = _pair(tmp_path)
-    (clone / "own.txt").write_text("x\n")
-    _git(clone, "add", "-A")
-    _git(clone, "commit", "-q", "-m", "own")
-    _push(origin, "f.txt", "2\n", "two")
-    r = _sync(clone)
-    assert r.returncode == 5 and (clone / "own.txt").exists()
-
-
-@needs_linux
-def test_sync_refuses_when_the_fetch_fails(tmp_path):
-    origin, clone = _pair(tmp_path)
-    shutil.rmtree(origin)
-    r = _sync(clone)
-    assert r.returncode == 4
+    code = _without_dev_block(_code(INSTALL))
+    assert "github.com" not in code and "sudo" not in code.replace("needs sudo", "")
 
 
 def test_every_task_has_the_state_dir_the_superuser_log_needs_and_cannot_unlock_the_superuser(monkeypatch, tmp_path):
@@ -614,4 +360,4 @@ def test_an_unset_state_dir_makes_every_task_refuse_naming_the_setting(monkeypat
     for t in tasks.values():
         cmd = t.kw["bash_command"]
         assert "refusing to run" in cmd and "PGDT_DAG_STATE_DIR" in cmd and cmd.rstrip().endswith("exit 1"), t.task_id
-        assert "governance/" not in cmd and "sync_clone.sh" not in cmd, t.task_id    # nothing is started
+        assert "governance/" not in cmd, t.task_id    # nothing is started

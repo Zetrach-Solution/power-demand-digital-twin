@@ -3,20 +3,19 @@
 Not a DAG file (orchestration/, not dags/) and it imports no Airflow, like pgdt_pins.py: each family's DAG file, orchestration/dags/pgdt_load_<family>.py,
 builds its tasks from FAMILIES, and pgdt_dbt builds its asset schedule from DBT_FEEDS, so a table, a loader or a feed of dbt is written in one place.
 
-**A family's DAG**, every day at CLOCK (15:00 Tokyo time) and by hand:
-1. **sync_clone**: the Linux clone fast-forwarded, as in every DAG here (pgdt_pins.sync_command), so a loader never runs stale code.
-2. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family writes
+**A family's DAG**, every day at CLOCK (15:00 Tokyo time) and by hand, from the clone at the release tag the deploy put it at (no task moves it):
+1. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family writes
    (`metadata.table_catalog.update_freq`, read by dt/ingest/cadence.py; migrate_076 wrote the words). A manual run always loads; a scheduled run
    loads on the days its cadence names and is skipped (exit 99) on the others; it is red when the cadence cannot be judged. No cadence is typed in a
    DAG file or here: the DAG looks every day, and the catalogue says which days load.
-3. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
+2. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
 
 **The database lock and the pool.** Every loader command first asks `dt.db.lock --status` for FREE, as pgdt_pipeline's writers do: a gate, a
 migration or another writer that holds it makes the task red. The loaders that take the lock themselves still do; the older loaders that do not
 (ingest's census, climate, economic-census, METI, MSM and register loaders) are covered by the check alone, so they run only while nothing else
-writes. Every sync, loader and pgdt_dbt's dbt_build runs in the Airflow pool POOL, one slot: two families due on one day queue instead of meeting
+writes. Every loader and pgdt_dbt's dbt_build runs in the Airflow pool POOL, one slot: two families due on one day queue instead of meeting
 at the lock, and a build never starts while a loader writes. orchestration/wsl/start_airflow.sh sets the pool on every start.
 
 **Which writes are unlocked.** The environment is pgdt_pins.ENV (ALLOW_DB_WRITE pinned empty). ALLOW_DB_WRITE=1 is set on the command line of the
@@ -39,7 +38,7 @@ import re
 from dataclasses import dataclass
 
 from lineage_datasets import FORBIDDEN
-from pgdt_pins import ENV, OWNER, POOL, PYTHON, REFUSED, SYNC_MINUTES, call, in_repo, sync_command
+from pgdt_pins import ENV, OWNER, POOL, PYTHON, call, in_repo
 
 # POOL, from the pins: the one Airflow pool every writer of the warehouse here runs in (the docstring's "The database lock and the pool"), and every dbt task.
 POOL_SLOTS = 1
@@ -275,16 +274,6 @@ def _bash(task_id, body, minutes, skip=None, pool=None):
     return kw
 
 
-def sync_task():
-    """The keyword arguments of sync_clone, in the pool so the clone never moves under a running loader."""
-    kw = _bash("sync_clone", "", SYNC_MINUTES, pool=POOL)
-    if not REFUSED:
-        kw["bash_command"] = (
-            sync_command()
-        )  # the lock wait and a possible environment rebuild (pgdt_pins)
-    return kw
-
-
 def due_task(family):
     """The keyword arguments of `due`: dt/ingest/cadence.py for the family's tables and this run's id; exit 99 skips the loaders."""
     tables = " ".join(family.tables)
@@ -325,11 +314,11 @@ def dag_kwargs(family, doc):
 
 def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
-    no Airflow): sync_clone >> due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets.
+    no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets.
     Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
-    tasks = [operator(**sync_task()), operator(**due_task(family))]
+    tasks = [operator(**due_task(family))]
     for loader in family.loaders:
         outlets = [asset(name=asset_name(t), uri=asset_uri(t)) for t in loader.writes]
         tasks.append(operator(**loader_task(loader), inlets=[source], outlets=outlets))

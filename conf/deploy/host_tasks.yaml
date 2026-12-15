@@ -173,7 +173,7 @@ pending_checks:
 
 # systemd user units of the Ubuntu (WSL) account: each timer with the units it needs, their text declared whole. Both run from the WSL clone
 # (~/pgdt/repo, made by orchestration/wsl/install_linux_env.sh) and its .venv, built from requirements_lock.txt; that clone follows main
-# (sync_clone.sh), it is not pinned as the jobs checkout is. A `${NAME}` in a unit's text is a host setting of the WSL account (its host env
+# (a person pulls it), it is not pinned as the jobs checkout is. A `${NAME}` in a unit's text is a host setting of the WSL account (its host env
 # file), never one of Windows; `$NAME` without braces is left to systemd. `enabled` says whether the timer is enabled (linked in
 # timers.target.wants). render prints a unit's text, or with --units the bash that installs them all; compare reads the installed files
 # through ${PGDT_WSL_HOME} (the Linux home as Windows sees it), read only, and never calls wsl. `systemctl --user list-timers` in that
@@ -1080,7 +1080,7 @@ svc_host_services:
     command: orchestration/wsl/start_airflow.sh, its four components on loopback, from the clone ~/pgdt/repo; AIRFLOW_HOME is ~/airflow-pgdt of the account; the UI on 127.0.0.1 at the host setting PGDT_AIRFLOW_API_PORT (18080 on this host)
     # Airflow as a user unit, after the metadata database's unit. start_airflow.sh stops its components on SIGTERM
     # (KillMode=mixed) and exits non-zero when one dies or a listener is beyond loopback, so Restart=on-failure starts it again. Its
-    # tasks run sync_clone.sh, which holds its lock in /tmp: PrivateTmp keeps that lock this service's own on a shared server.
+    # tasks' /tmp is this service's own on a shared server (PrivateTmp). It reads its DAGs from the clone the deploy moves (a LocalDagBundle).
     # The retention of its task logs, ~/airflow-pgdt/logs, is by age in ~/.config/user-tmpfiles.d/pgdt.conf (install_user_env.sh, role svc).
     units:
       pgdt-airflow.service: |

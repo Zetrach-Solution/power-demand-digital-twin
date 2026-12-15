@@ -5,7 +5,7 @@ downloads a file it does not hold, and the climate loader rebuilds its table. No
 them from meeting another writer. The catalogue's cadence is `once` (one edition each, migrate_076): only a manual run of this DAG loads.
 
 The family, its loaders and their tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
-15:00 Tokyo time, sync_clone, then `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
+15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
 loaders in order, each in the pool pgdt_warehouse_write and only while the database lock is FREE. Each loader task declares its table as an asset
 outlet; the census and climate tables start pgdt_dbt.
 """
