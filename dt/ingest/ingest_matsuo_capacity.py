@@ -22,6 +22,8 @@ while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 from dt import db as _db
 
+DELETE_UTILITY_SQL = "DELETE FROM public_data.haihen_capacity WHERE utility=%s;"
+
 
 def num(s):
     return float(s.replace(",", "")) if s else None
@@ -83,7 +85,7 @@ def main():
     db("""CREATE TABLE IF NOT EXISTS public_data.haihen_capacity(
       id bigserial PRIMARY KEY, utility text, station_no text, station_name text, voltage_sec text,
       n_banks int, equip_cap_mw numeric, op_cap_mw numeric, source text);""")
-    db(f"DELETE FROM public_data.haihen_capacity WHERE utility='{util}';")
+    db(_db.bind(DELETE_UTILITY_SQL, [util]))
     tsv = "\n".join(
         "\t".join(
             [

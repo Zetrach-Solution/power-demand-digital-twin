@@ -208,6 +208,13 @@ def validate(ym: str, sites: pd.DataFrame):
         )
 
 
+def insert_sql(rows):
+    """One INSERT of up to 2,000 rows, each already bound by dt.db.bind; a str join, so no value is parsed again."""
+    return _db.sql.SQL(
+        "INSERT INTO public_data.msm_weather(cite,datetime,tmp_k,dswrf) VALUES {rows} ON CONFLICT DO NOTHING;"
+    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+
+
 def load_db(df):
     def pexec(sql):
         r = _db.psql(
@@ -224,16 +231,12 @@ def load_db(df):
     COMMENT ON TABLE public_data.msm_weather IS
      'MSM-GPV weather (TMP[K], DSWRF[W/m2]) at the distribution substations; a faithful replication of the laboratory R script, checked value by value. etl_msm_gpv.py';""")
     vals = [
-        f"({int(r.cite)},'{r.datetime}',{r.TMP},{r.DSWRF})"
+        _db.bind("(%s,%s,%s,%s)", [int(r.cite), str(r.datetime), r.TMP, r.DSWRF])
         for r in df.itertuples()
         if not pd.isna(r.TMP)
     ]
     for i in range(0, len(vals), 2000):
-        pexec(
-            "INSERT INTO public_data.msm_weather(cite,datetime,tmp_k,dswrf) VALUES "
-            + ",".join(vals[i : i + 2000])
-            + " ON CONFLICT DO NOTHING;"
-        )
+        pexec(insert_sql(vals[i : i + 2000]))
     print(f"[DB] {len(vals):,} rows inserted")
 
 

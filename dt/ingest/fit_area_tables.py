@@ -273,6 +273,46 @@ COLUMNS_SQL = (
 )
 
 
+RAW_INGESTION_SQL = (
+    "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
+    "status, loaded_by, notes) VALUES (%s, 'public_data', 'fit_area_pv', "
+    "%s::jsonb, 'dt/ingest/fit_area_tables.py', %s, 'partial', "
+    "'fit_area_tables', %s) RETURNING ingestion_id;\n"
+)
+BATCHES_SQL = (
+    "SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
+    "(SELECT count(*) FROM public_data.fit_area_pv f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
+    "WHERE r.loader_script = 'dt/ingest/fit_area_tables.py' ORDER BY r.ingestion_id"
+)
+COUNT_SQL = "SELECT count(*) FROM public_data.fit_area_pv"  # TABLE, written out (the proof test holds the two equal)
+
+
+def catalogue_sql(periods, n_workbooks):
+    """The catalogue row; every value from outside the statement is bound (dt.db.bind), none quoted by hand."""
+    from dt.db import bind
+
+    return bind(
+        """
+INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, license, data_period,
+  original_format, file_name, local_path, encoding, registered_by, notes)
+VALUES(%s, 'FIT/FIP area tables A and B, solar PV columns', 'Agency for Natural Resources and Energy', 'public',
+  'pv_installation', %s, %s, %s,
+  'xlsx', %s, %s, 'n/a', 'fit_area_tables',
+  'observation (installed equipment, not output; Validator 2026-10-25, items 3-4): kept apart from every barred family; never fitted or scaled against a supply-demand PV actual on the estimating side. The C table is not loaded.')
+ON CONFLICT (source_id) DO UPDATE SET license = EXCLUDED.license, data_period = EXCLUDED.data_period,
+  file_name = EXCLUDED.file_name, notes = EXCLUDED.notes, registered_at = now();
+""",
+        [
+            SOURCE_ID,
+            OFFICIAL_URL,
+            LICENSE,
+            f"quarter-ends {min(periods)} to {max(periods)}",
+            f"{n_workbooks} workbooks",
+            "data/" + "/".join(RAW),
+        ],
+    )
+
+
 def _csv_field(v):
     s = "t" if v is True else "f" if v is False else repr(v) if isinstance(v, float) else str(v)
     return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',"\n\r') else s
@@ -321,20 +361,33 @@ def load_script(
         )
         for r in rows
     )
-    return f"""BEGIN;
-DELETE FROM {target} WHERE snapshot_end = '{snapshot_end.isoformat()}' AND table_code = '{table}';
-COPY {target} ({", ".join(COLUMNS_SQL)}) FROM STDIN WITH (FORMAT csv);
-{lines}
-\\.
+    from dt.db import bind, sql
+    from dt.ingest.flow_reload import plain_name
+
+    n = len(rows)
+    names = {"target": plain_name(target), "batches": plain_name(f"{meta_schema}.raw_ingestion")}
+    # The COPY data between the two halves is psql's, never parsed for placeholders.
+    head = sql.SQL("""BEGIN;
+DELETE FROM {target} WHERE snapshot_end = %(snapshot_end)s AND table_code = %(table)s;
+COPY {target} ({columns}) FROM STDIN WITH (FORMAT csv);
+""").format(columns=sql.SQL(", ".join(COLUMNS_SQL)), **names)
+    tail = sql.SQL("""\\.
 DO $count$ BEGIN
-  IF (SELECT count(*) FROM {target} WHERE load_batch_id = {b}) <> {len(rows)} THEN
-    RAISE EXCEPTION 'fit area tables: % rows landed, {len(rows)} expected; rolled back',
-      (SELECT count(*) FROM {target} WHERE load_batch_id = {b});
+  IF (SELECT count(*) FROM {target} WHERE load_batch_id = %(b)s) <> %(n)s THEN
+    RAISE EXCEPTION %(message)s,
+      (SELECT count(*) FROM {target} WHERE load_batch_id = %(b)s);
   END IF;
 END $count$;
-UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {len(rows)}, status = 'success' WHERE ingestion_id = {b};
+UPDATE {batches} SET rows_loaded = %(n)s, status = 'success' WHERE ingestion_id = %(b)s;
 COMMIT;
-"""
+""").format(**names)
+    message = f"fit area tables: % rows landed, {n} expected; rolled back"
+    return (
+        bind(head, {"snapshot_end": snapshot_end.isoformat(), "table": table})
+        + lines
+        + "\n"
+        + bind(tail, {"b": b, "n": n, "message": message})
+    )
 
 
 BATCH_NOTE = re.compile(r"([AB]_\d{4}-\d{2}\.xlsx) sha256=([0-9a-f]{64})")
@@ -469,36 +522,23 @@ def main(argv=None):
     from dt.ingest import flow_reload
 
     lock.acquire_for_process("fit_area_tables")
-    if db.text(f"SELECT to_regclass('{TABLE}') IS NOT NULL").strip() != "t":
+    if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[TABLE]).strip() != "t":
         raise SystemExit(
             f"[fit-area] {TABLE} does not exist; it arrives with Platform's migration, never from this loader"
         )
     db.psql(
         ["-v", "ON_ERROR_STOP=1", "-q"],
         strict=True,
-        input=f"""
-INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, license, data_period,
-  original_format, file_name, local_path, encoding, registered_by, notes)
-VALUES({_q(SOURCE_ID)}, 'FIT/FIP area tables A and B, solar PV columns', 'Agency for Natural Resources and Energy', 'public',
-  'pv_installation', {_q(OFFICIAL_URL)}, {_q(LICENSE)}, {_q(f"quarter-ends {min(p for _, p in parsed)} to {max(p for _, p in parsed)}")},
-  'xlsx', {_q(f"{len(parsed)} workbooks")}, {_q("data/" + "/".join(RAW))}, 'n/a', 'fit_area_tables',
-  'observation (installed equipment, not output; Validator 2026-10-25, items 3-4): kept apart from every barred family; never fitted or scaled against a supply-demand PV actual on the estimating side. The C table is not loaded.')
-ON CONFLICT (source_id) DO UPDATE SET license = EXCLUDED.license, data_period = EXCLUDED.data_period,
-  file_name = EXCLUDED.file_name, notes = EXCLUDED.notes, registered_at = now();
-""".encode(),
+        input=catalogue_sql([p for _, p in parsed], len(parsed)).encode(),
         capture_output=True,
     )
     batches = [
         tuple(r.split("|"))
-        for r in db.text(
-            f"SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
-            f"(SELECT count(*) FROM {TABLE} f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
-            f"WHERE r.loader_script = 'dt/ingest/fit_area_tables.py' ORDER BY r.ingestion_id"
-        ).splitlines()
+        for r in db.text(BATCHES_SQL).splitlines()
         if r.strip()
     ]
     try:
-        done, left = resume_plan(parsed, batches, db.text(f"SELECT count(*) FROM {TABLE}").strip())
+        done, left = resume_plan(parsed, batches, db.text(COUNT_SQL).strip())
     except Refused as e:
         raise SystemExit(f"[fit-area] nothing loaded: {e}") from e
     for (t, period), bid in sorted(done.items(), key=lambda kv: (kv[0][1], kv[0][0])):
@@ -525,11 +565,9 @@ ON CONFLICT (source_id) DO UPDATE SET license = EXCLUDED.license, data_period = 
             ["-v", "ON_ERROR_STOP=1", "-qtA"],
             strict=True,
             capture_output=True,
-            input=(
-                f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
-                f"status, loaded_by, notes) VALUES ({_q(SOURCE_ID)}, 'public_data', 'fit_area_pv', "
-                f"{_q(json.dumps(spec, ensure_ascii=False))}::jsonb, 'dt/ingest/fit_area_tables.py', {_q(git)}, 'partial', "
-                f"'fit_area_tables', {_q(path.name + ' sha256=' + sha)}) RETURNING ingestion_id;\n"
+            input=db.bind(
+                RAW_INGESTION_SQL,
+                [SOURCE_ID, json.dumps(spec, ensure_ascii=False), git, path.name + " sha256=" + sha],
             ).encode(),
         ).stdout
         m = re.fullmatch(r"\s*(\d+)\s*", out.decode("utf-8", "replace"))
@@ -556,10 +594,6 @@ ON CONFLICT (source_id) DO UPDATE SET license = EXCLUDED.license, data_period = 
         flow_reload.batch_succeeded(bid)
         print(f"[fit-area] batch {bid}: {path.name}, {len(rows)} rows")
     return 0
-
-
-def _q(s):
-    return "'" + str(s).replace("'", "''") + "'"
 
 
 if __name__ == "__main__":

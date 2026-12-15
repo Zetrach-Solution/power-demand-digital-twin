@@ -83,13 +83,19 @@ def _judge(line):
     return FRESH, None
 
 
-_LIVE = (
+# The stored rows against a fresh aggregate of the input, both ways; each side is written out twice, no text spliced in.
+DRIFT_SQL = (
+    "SELECT count(*) FROM (("
+    "SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at FROM public_data.input_coverage"
+    " EXCEPT "
     "SELECT utility, fiscal_year, count(*), count(DISTINCT equipment_id), min(ts), max(ts), max(ingested_at) "
     "FROM public_data.flow_estimation_input GROUP BY utility, fiscal_year"
-)
-_STORED = "SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at FROM public_data.input_coverage"
-DRIFT_SQL = (
-    f"SELECT count(*) FROM (({_STORED} EXCEPT {_LIVE}) UNION ALL ({_LIVE} EXCEPT {_STORED})) d"
+    ") UNION ALL ("
+    "SELECT utility, fiscal_year, count(*), count(DISTINCT equipment_id), min(ts), max(ts), max(ingested_at) "
+    "FROM public_data.flow_estimation_input GROUP BY utility, fiscal_year"
+    " EXCEPT "
+    "SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at FROM public_data.input_coverage"
+    ")) d"
 )
 
 

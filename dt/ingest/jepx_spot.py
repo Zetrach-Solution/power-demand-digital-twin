@@ -169,10 +169,6 @@ COLUMNS_SQL = (
 )
 
 
-def _q(s):
-    return "'" + str(s).replace("'", "''") + "'"
-
-
 NOTES = (
     "Market observation, not a measurement of any grid quantity. The system row is not any area's price; the two can "
     "differ whether or not the nine area prices are equal; a consumer reads the area's own row. Served pages that use "
@@ -182,7 +178,7 @@ NOTES = (
 
 
 def catalogue_sql(years, n_files, retrieved):
-    """The catalogue row, every value quoted by _q: a literal written into the SQL by hand once carried an apostrophe
+    """The catalogue row, every value bound (dt.db.bind), none quoted by hand: a literal written into the SQL by hand once carried an apostrophe
     that would have ended its string at --load (Validator, Zetrach-Solution/power-grid-dt-history#932)."""
     years = sorted(years)
     values = (
@@ -203,13 +199,32 @@ def catalogue_sql(years, n_files, retrieved):
         "jepx_spot",
         NOTES,
     )
-    return f"""
+    from dt.db import bind
+
+    return bind(
+        """
 INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
   data_period, original_format, file_name, local_path, encoding, download_date, registered_by, notes)
-VALUES({", ".join(_q(v) for v in values)})
+VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
   file_name = EXCLUDED.file_name, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now();
-"""
+""",
+        [str(v) for v in values],
+    )
+
+
+RAW_INGESTION_SQL = (
+    "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
+    "status, loaded_by, notes) VALUES (%s, 'public_data', 'jepx_spot', %s::jsonb, "
+    "'dt/ingest/jepx_spot.py', %s, 'partial', 'jepx_spot', %s) "
+    "RETURNING ingestion_id;\n"
+)
+BATCHES_SQL = (
+    "SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
+    "(SELECT count(*) FROM public_data.jepx_spot f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
+    "WHERE r.loader_script = 'dt/ingest/jepx_spot.py' ORDER BY r.ingestion_id"
+)
+COUNT_SQL = "SELECT count(*) FROM public_data.jepx_spot"  # TABLE, written out (the proof test holds the two equal)
 
 
 def long_rows(rows):
@@ -236,23 +251,36 @@ def load_script(fy, rows, source_file, sha, batch_id, target=TABLE, meta_schema=
         or not isinstance(fy, int)
     ):
         raise Refused("no rows, or the file name or the fiscal year is not plain")
+    from dt.db import bind, sql
+    from dt.ingest.flow_reload import plain_name
+
     b = int(batch_id)
     lines = "\n".join(",".join((*r, source_file, sha, str(b))) for r in long_rows(rows))
     n = len(rows) * len(AREAS)
-    return f"""BEGIN;
-DELETE FROM {target} WHERE delivery_date BETWEEN '{fy}-04-01' AND '{fy + 1}-03-31';
-COPY {target} ({", ".join(COLUMNS_SQL)}) FROM STDIN WITH (FORMAT csv);
-{lines}
-\\.
+    names = {"target": plain_name(target), "batches": plain_name(f"{meta_schema}.raw_ingestion")}
+    # The COPY data between the two halves is psql's, never parsed for placeholders.
+    head = sql.SQL("""BEGIN;
+DELETE FROM {target} WHERE delivery_date BETWEEN %(first)s AND %(last)s;
+COPY {target} ({columns}) FROM STDIN WITH (FORMAT csv);
+""").format(columns=sql.SQL(", ".join(COLUMNS_SQL)), **names)
+    tail = sql.SQL("""\\.
 DO $count$ BEGIN
-  IF (SELECT count(*) FROM {target} WHERE load_batch_id = {b}) <> {n} THEN
-    RAISE EXCEPTION 'jepx spot: % rows landed, {n} expected; rolled back',
-      (SELECT count(*) FROM {target} WHERE load_batch_id = {b});
+  IF (SELECT count(*) FROM {target} WHERE load_batch_id = %(b)s) <> %(n)s THEN
+    RAISE EXCEPTION %(message)s,
+      (SELECT count(*) FROM {target} WHERE load_batch_id = %(b)s);
   END IF;
 END $count$;
-UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {n}, status = 'success' WHERE ingestion_id = {b};
+UPDATE {batches} SET rows_loaded = %(n)s, status = 'success' WHERE ingestion_id = %(b)s;
 COMMIT;
-"""
+""").format(**names)
+    first, last = f"{fy}-04-01", f"{fy + 1}-03-31"
+    message = f"jepx spot: % rows landed, {n} expected; rolled back"
+    return (
+        bind(head, {"first": first, "last": last})
+        + lines
+        + "\n"
+        + bind(tail, {"b": b, "n": n, "message": message})
+    )
 
 
 def resume_plan(files, batches, table_rows):
@@ -369,7 +397,7 @@ def main(argv=None):
     from dt.ingest import flow_reload
 
     lock.acquire_for_process("jepx_spot")
-    if db.text(f"SELECT to_regclass('{TABLE}') IS NOT NULL").strip() != "t":
+    if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[TABLE]).strip() != "t":
         raise SystemExit(
             f"[jepx] {TABLE} does not exist; it arrives with Platform's migration, never from this loader"
         )
@@ -382,18 +410,14 @@ def main(argv=None):
     )
     batches = [
         tuple(r.split("|"))
-        for r in db.text(
-            f"SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
-            f"(SELECT count(*) FROM {TABLE} f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
-            f"WHERE r.loader_script = 'dt/ingest/jepx_spot.py' ORDER BY r.ingestion_id"
-        ).splitlines()
+        for r in db.text(BATCHES_SQL).splitlines()
         if r.strip()
     ]
     try:
         done, left = resume_plan(
             {k: (v[1], len(v[2]) * len(AREAS)) for k, v in parsed.items()},
             batches,
-            db.text(f"SELECT count(*) FROM {TABLE}").strip(),
+            db.text(COUNT_SQL).strip(),
         )
     except Refused as e:
         raise SystemExit(f"[jepx] nothing loaded: {e}") from e
@@ -411,11 +435,8 @@ def main(argv=None):
             ["-v", "ON_ERROR_STOP=1", "-qtA"],
             strict=True,
             capture_output=True,
-            input=(
-                f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
-                f"status, loaded_by, notes) VALUES ({_q(SOURCE_ID)}, 'public_data', 'jepx_spot', {_q(json.dumps(spec))}::jsonb, "
-                f"'dt/ingest/jepx_spot.py', {_q(git)}, 'partial', 'jepx_spot', {_q(name + ' sha256=' + sha)}) "
-                f"RETURNING ingestion_id;\n"
+            input=db.bind(
+                RAW_INGESTION_SQL, [SOURCE_ID, json.dumps(spec), git, name + " sha256=" + sha]
             ).encode(),
         ).stdout
         m = re.fullmatch(r"\s*(\d+)\s*", out.decode("utf-8", "replace"))

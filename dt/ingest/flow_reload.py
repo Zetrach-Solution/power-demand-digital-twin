@@ -50,7 +50,7 @@ before the per-year declaration existed.
 Values are bound, never formatted into the SQL (#345): the utility, the source id, the batch id, the source files and
 their sha256 and the messages go in as psycopg binds them (`dt.db.bind`), which is the text the old f-strings wrote for
 every value the loaders pass. A name (schema, table, leaf) is composed with psycopg.sql (`dt.db.sql`) from parts checked
-as plain lower-case names (`_name`), so it stays unquoted, as before. The script still runs through psql on stdin
+as plain lower-case names (`plain_name`, which the other loaders use too), so it stays unquoted, as before. The script still runs through psql on stdin
 (`run_reload`): the COPY's inline data is psql's, and it is never bound.
 """
 
@@ -97,7 +97,7 @@ TRUTH_YEAR = "validation.flow_truth_year"  # the Validator's per-year declaratio
 _NAME = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
 
 
-def _name(name):
+def plain_name(name):
     """A table or schema name, `name` or `schema.name`, as a psycopg.sql composition. Only plain lower-case parts pass,
     so the name needs no quoting and is written as the statements always wrote it."""
     if not isinstance(name, str) or not _NAME.fullmatch(name):
@@ -137,7 +137,7 @@ BEGIN
     RAISE EXCEPTION %(undeclared)s, missing;
   END IF;
 END $declared$;
-""").format(years=_ints(sorted(set(years))), declaration=_name(declaration))
+""").format(years=_ints(sorted(set(years))), declaration=plain_name(declaration))
     return bind(
         query,
         {
@@ -238,7 +238,7 @@ def flagged_query(util, years, schema=SCHEMA):
     query = sql.SQL(
         "SELECT DISTINCT fiscal_year, equipment_id FROM {table} "
         "WHERE utility = %s AND fiscal_year IN ({years}) AND is_lt_truth ORDER BY 1, 2"
-    ).format(table=_name(f"{schema}.flow_measured"), years=_ints(ys))
+    ).format(table=plain_name(f"{schema}.flow_measured"), years=_ints(ys))
     return bind(query, [util])
 
 
@@ -264,7 +264,7 @@ def superseded_batches_sql(source_id, new_batch_id, util, schema=SCHEMA, meta_sc
         "AND r.ingestion_id <> %(batch)s "
         "AND NOT EXISTS (SELECT 1 FROM {flows} m WHERE m.utility = %(util)s "
         "AND m.load_batch_id = r.ingestion_id);"
-    ).format(batches=_name(f"{meta_schema}.raw_ingestion"), flows=_name(f"{schema}.flow_measured"))
+    ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"), flows=plain_name(f"{schema}.flow_measured"))
     return bind(query, {"source_id": source_id, "batch": int(new_batch_id), "util": util})
 
 
@@ -276,7 +276,7 @@ def batch_finish_sql(batch_id, util, schema=SCHEMA, meta_schema="metadata"):
         "UPDATE {batches} SET rows_loaded = (SELECT count(*) FROM {flows} m "
         "WHERE m.utility = %(util)s AND m.load_batch_id = %(batch)s), status = 'success' "
         "WHERE ingestion_id = %(batch)s;"
-    ).format(batches=_name(f"{meta_schema}.raw_ingestion"), flows=_name(f"{schema}.flow_measured"))
+    ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"), flows=plain_name(f"{schema}.flow_measured"))
     return bind(query, {"util": util, "batch": int(batch_id)})
 
 
@@ -300,11 +300,11 @@ def own_year_sql(util, fiscal_year, schema=SCHEMA, meta_schema="metadata"):
     if not re.fullmatch(r"[a-z_]+", meta_schema):
         raise ValueError(f"flow_reload: {meta_schema!r} is not a plain schema name")
     _plain_util(util)
-    lf, own = _name(leaf(util, fiscal_year, schema)), f"tso_flow_{util.lower()}_fy{fiscal_year}"
+    lf, own = plain_name(leaf(util, fiscal_year, schema)), f"tso_flow_{util.lower()}_fy{fiscal_year}"
     mine = sql.SQL(
         "EXISTS (SELECT 1 FROM {batches} r "
         "WHERE r.ingestion_id = m.load_batch_id AND r.source_id = %(own)s)"
-    ).format(batches=_name(f"{meta_schema}.raw_ingestion"))
+    ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"))
     digest = sql.SQL(
         "SELECT count(*) AS n, md5(coalesce(string_agg(m::text, chr(10) ORDER BY m.equipment_id, m.ts), '')) AS h "
         "FROM {leaf} m WHERE m.utility = %(util)s AND NOT {mine}"
@@ -356,7 +356,7 @@ def build_script(
                 f"flow_reload: spill files {files} are empty or not plain (name, sha256) pairs"
             )
     ys = _check(util, [fiscal_year] + [int(y) for y in spill], schema)
-    flows, years = _name(f"{schema}.flow_measured"), _ints(ys)
+    flows, years = plain_name(f"{schema}.flow_measured"), _ints(ys)
     guard = (
         declared_year_sql(util, [y for y in ys if y != LEGACY_YEAR], declaration)
         if fiscal_year != LEGACY_YEAR
@@ -367,7 +367,7 @@ def build_script(
             sql.SQL(
                 "\nDELETE FROM {leaf} WHERE utility = %s AND (source_file, source_sha256) IN ({pairs});"
             ).format(
-                leaf=_name(leaf(util, int(y), schema)),
+                leaf=plain_name(leaf(util, int(y), schema)),
                 pairs=sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in files),
             ),
             [util, *(v for n, h in files for v in (n, h))],
@@ -376,7 +376,7 @@ def build_script(
     )
     if fiscal_year == LEGACY_YEAR:
         replace_sql = bind(
-            sql.SQL("TRUNCATE {leaf};").format(leaf=_name(leaf(util, fiscal_year, schema)))
+            sql.SQL("TRUNCATE {leaf};").format(leaf=plain_name(leaf(util, fiscal_year, schema)))
         )
         others_check = ""
     else:
