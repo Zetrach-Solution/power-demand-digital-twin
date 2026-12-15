@@ -1,6 +1,6 @@
 """The one metrics store of decision 0058 (E28 slices 1 to 3, #482): conf/observability/ and the units of conf/deploy/host_tasks.yaml
-svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc, and the agent collector of prd_host_services
-that the production API sends to. Read as files: no listener beyond the loopback, a Unix socket or the agent's port on its own Docker
+svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc, and the agent collectors of prd_host_services
+and user_host_services that the production and staging APIs send to, both with the one otelcol-agent.yaml. Read as files: no listener beyond the loopback, a Unix socket or the agent's port on its own Docker
 network, the socket's folder opened by an ACL to the named accounts alone, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
 memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
@@ -30,6 +30,8 @@ import host_tasks as ht  # noqa: E402
 DECLARED = ht.load(ht.DECLARED)
 SVC_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}
 PRD_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}
+USER_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "user").items()}
+ALL_UNITS = {**SVC_UNITS, **PRD_UNITS, **USER_UNITS}
 UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")
 PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8"))
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
@@ -42,7 +44,7 @@ LOOPBACK = re.compile(r"^127\.0\.0\.1:\d+$")
 def _service(unit):
     """The unit's [Service] lines as (key, value) pairs, in order."""
     section, out = None, []
-    for line in {**SVC_UNITS, **PRD_UNITS}[unit].splitlines():
+    for line in ALL_UNITS[unit].splitlines():
         if re.fullmatch(r"\[\w+\]", line):
             section = line
         elif section == "[Service]" and "=" in line:
@@ -251,7 +253,7 @@ def test_the_gateway_listens_only_on_a_unix_socket_and_its_own_telemetry_on_the_
 
 @pytest.mark.parametrize("config", [GATEWAY, AGENT], ids=["gateway", "agent"])
 def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_receives_otlp(config):
-    """Decision 0058 point 4: the allowlist is applied in each account, the agent's before anything leaves pgdt-prd, the gateway's again."""
+    """Decision 0058 point 4: the allowlist is applied in each account, the agent's before anything leaves pgdt-prd or pgdt-stg, the gateway's again."""
     processors = config["processors"]
     assert {"memory_limiter", "batch", "transform/allowlist"} == set(processors)
     kept = set()
@@ -389,7 +391,7 @@ def test_the_gateway_opens_its_socket_folder_to_the_named_accounts_alone_and_sto
 
 
 def test_the_agent_listens_only_on_its_docker_network_and_forwards_to_the_gateways_socket():
-    """The agent of pgdt-prd: OTLP over HTTP on the container's port, which the unit publishes nowhere; OTLP over gRPC to the gateway's socket
+    """The agent of pgdt-prd and pgdt-stg: OTLP over HTTP on the container's port, which the unit publishes nowhere; OTLP over gRPC to the gateway's socket
     as the unit mounts its folder; no own telemetry and no extension, so no other listener."""
     assert AGENT["receivers"] == {"otlp": {"protocols": {"http": {"endpoint": "0.0.0.0:4318"}}}}
     assert AGENT["exporters"] == {"otlp/gateway": {"endpoint": "unix:///gateway/otlp.sock", "tls": {"insecure": True}}}
@@ -400,30 +402,47 @@ def test_the_agent_listens_only_on_its_docker_network_and_forwards_to_the_gatewa
     assert gateway_socket.endswith("/pgdt-otel/otlp.sock")                                          # the folder the agent's unit mounts
 
 
-def test_the_production_agent_unit_joins_only_its_network_and_the_api_sends_to_it():
-    services = DECLARED[ht.PRD_HOST_SERVICES]
-    assert list(services["agent collector"]["units"]) == ["pgdt-prd-otelcol.service"]
-    assert "pgdt-prd-otelcol.service" not in ht.enabled_host_timers(DECLARED, "prd")                  # enabled by hand
-    run = _exec_start("pgdt-prd-otelcol.service")
+# environment: (its account's role, the section of its units, the units' prefix, its Docker network)
+AGENTS = {"production": ("prd", ht.PRD_HOST_SERVICES, "pgdt-prd", "pgdt-prd"),
+          "staging": ("user", ht.USER_HOST_SERVICES, "pgdt-stg", "pgdt-stg")}
+
+
+@pytest.mark.parametrize("environment", AGENTS)
+def test_each_environments_agent_unit_joins_only_its_network_and_its_api_sends_to_it(environment):
+    """One agent per account that runs the API, on that account's Docker network, and that API exporting to it with its environment."""
+    role, section, prefix, network = AGENTS[environment]
+    unit = f"{prefix}-otelcol.service"
+    assert list(DECLARED[section]["agent collector"]["units"]) == [unit]
+    assert unit in ht.user_host_units(DECLARED, role) and unit not in ht.enabled_host_timers(DECLARED, role)   # enabled by hand
+    run = _exec_start(unit)
     for name in ("PGDT_OTEL_GATEWAY_DIR", "PGDT_OTELCOL_IMAGE"):
         assert name in ht.host_setting_names() and f'"$$(pgdt_setting {name})"' in run, name
-    assert "exit 1" in run and "--pull never" in run and "--rm" in run
-    assert re.findall(r"--network(?:-alias)? (\S+)", run) == ["pgdt-prd", "otelcol"]
+    assert "exit 1" in run and "--pull never" in run and f"--rm --name {prefix}-otelcol " in run
+    assert re.findall(r"--network(?:-alias)? (\S+)", run) == [network, "otelcol"]
     assert not re.search(r"--publish|-p |--network host|--privileged", run)
     assert "--user 0:0 " in run and "--memory 256m " in run                                          # the account itself, which the ACL names
     assert "--volume %h/pgdt/repo/conf/observability/otelcol-agent.yaml:/etc/otelcol-contrib/config.yaml:ro " in run
     assert '--volume "$$gateway":/gateway ' in run and run.endswith('"$$image" --config=/etc/otelcol-contrib/config.yaml\'')
-    assert ("Restart", "on-failure") in _service("pgdt-prd-otelcol.service")
-    api = _exec_start("pgdt-prd-api.service")
+    assert ("Restart", "on-failure") in _service(unit)
+    api = _exec_start(f"{prefix}-api.service")
+    assert re.findall(r"--network(?:-alias)? (\S+)", api) == [network, "api"]                         # where the name otelcol resolves
     env = dict(re.findall(r"--env (OTEL_\w+)=(\S+)", api))
     port = AGENT["receivers"]["otlp"]["protocols"]["http"]["endpoint"].rsplit(":", 1)[1]
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"http://otelcol:{port}" and env["OTEL_SERVICE_NAME"] == "pgdt-api"
     resource = dict(pair.split("=", 1) for pair in env["OTEL_RESOURCE_ATTRIBUTES"].split(","))
-    assert set(resource) < telemetry.RESOURCE_ATTRIBUTES and resource["deployment.environment.name"] == "production"
-    senders = [unit for unit, text in {**SVC_UNITS, **PRD_UNITS}.items() if "OTEL_EXPORTER_OTLP_ENDPOINT" in text]
-    assert senders == ["pgdt-prd-api.service"]                                                       # one sender so far
-    staging = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "user").items()}
-    assert not any("OTEL_" in text for text in staging.values())                                    # staging sends nothing yet
+    assert set(resource) < telemetry.RESOURCE_ATTRIBUTES
+    assert resource == {"deployment.environment.name": environment, "pgdt.audience": "members"}
+
+
+def test_both_environments_share_one_agent_configuration_and_only_their_apis_send():
+    """Staging differs from production by its unit's network and name and its API's environment attribute, never by a second agent file."""
+    assert sorted(p.name for p in OBS.glob("otelcol-*.yaml")) == ["otelcol-agent.yaml", "otelcol-gateway.yaml"]
+    agents = sorted(unit for unit, text in ALL_UNITS.items() if "otelcol-agent.yaml" in text)
+    assert agents == ["pgdt-prd-otelcol.service", "pgdt-stg-otelcol.service"]
+    prd, stg = (_exec_start(unit) for unit in agents)
+    assert prd.replace("pgdt-prd", "pgdt-stg") == stg                                               # the same command, its own network and name
+    senders = sorted(unit for unit, text in ALL_UNITS.items() if "OTEL_EXPORTER_OTLP_ENDPOINT" in text)
+    assert senders == ["pgdt-prd-api.service", "pgdt-stg-api.service"]
 
 
 OTELCOL = shutil.which("otelcol-contrib")

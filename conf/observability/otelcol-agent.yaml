@@ -1,10 +1,13 @@
-# The agent collector of the production account pgdt-prd (decision 0058 point 4; #482 slice 3): OpenTelemetry Collector Contrib, the container
-# of the unit pgdt-prd-otelcol.service (conf/deploy/host_tasks.yaml prd_host_services), on the Docker network pgdt-prd with the alias otelcol
-# and no published port. The members' API sends its request metrics here (OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318, OTLP over HTTP,
-# dt/api/telemetry.py); the collector applies the attribute allowlist inside the account and forwards what is left to the gateway collector
-# of pgdt-svc (otelcol-gateway.yaml) over that account's Unix socket, mounted at /gateway: the socket's folder is opened to this account by
-# a POSIX ACL, the one cross-account opening of the pattern. There is no other listener: the collector's own telemetry is off, and no health
-# check, zpages or pprof extension is loaded. Checked by tests/unit/test_observability_config.py.
+# The agent collector of each account that runs the API (decision 0058 point 4; #482 slice 3), one file for every environment: OpenTelemetry
+# Collector Contrib, the container of the unit pgdt-prd-otelcol.service of the production account pgdt-prd (conf/deploy/host_tasks.yaml
+# prd_host_services) and of pgdt-stg-otelcol.service of the staging account pgdt-stg (user_host_services), each on its account's Docker
+# network (pgdt-prd, pgdt-stg) with the alias otelcol and no published port. Nothing here differs by environment: the API names its own
+# environment (deployment.environment.name, set by its unit), and that attribute passes the allowlist. The API sends its request metrics
+# here (OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318, OTLP over HTTP, dt/api/telemetry.py); the collector applies the attribute allowlist
+# inside the account and forwards what is left to the gateway collector of pgdt-svc (otelcol-gateway.yaml) over that account's Unix socket,
+# mounted at /gateway: the socket's folder is opened to each named account by a POSIX ACL, the one cross-account opening of the pattern.
+# There is no other listener: the collector's own telemetry is off, and no health check, zpages or pprof extension is loaded. Checked by
+# tests/unit/test_observability_config.py.
 receivers:
   otlp:
     protocols:
