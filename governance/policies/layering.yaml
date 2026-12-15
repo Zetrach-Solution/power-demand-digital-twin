@@ -30,6 +30,11 @@ schemas:
       - who: dt.grid.rebuild_mesh_1km
         writes: public_data.census_dwelling_mesh_1km
         why: *d28_rebuild
+    # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays writes them through dlt's postgres destination, which
+    # C23's scan of SQL text cannot see; listed here because the writes are real. migrate_202612152330 creates them, so no loader creates a table here.
+    tool_tables:
+      - who: dt.ingest.national_holidays
+        writes: [public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
 
   lab_data:
     role: core
@@ -123,6 +128,11 @@ schemas:
     role: scratch
     means: intermediate tables, safe to drop
     writers: ["*"]
+    # dlt's staging dataset (decision 0059, the ingestion pilot #1173): dt.ingest.national_holidays lands its rows here before dlt empties
+    # public_data.national_holiday and fills it from the copy (insert-from-staging). migrate_202612152330 creates both tables.
+    tool_tables:
+      - who: dt.ingest.national_holidays
+        writes: [staging.national_holiday, staging._dlt_version]
 
   metadata:
     role: registry
