@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25
 - Decided by: the project lead (in the Lead session, 2026-11-25: the research lane has open access to every dataset the project holds, the purchased NDA smart-meter data in `proprietary` included; no data is sealed away from it; NDA rows may be read through the AI service provider), and the Lead (the three defaults for the production side in points 3 to 5, which stand until the project lead says otherwise)
-- Status: proposed (accepted when the pull request that carries it merges on the reviewer's verdict and the Validator's READY at its head, decision 0047); amended by 0069 (point 3: the production estimate's discipline 1 and C17 are gone)
+- Status: proposed (accepted when the pull request that carries it merges on the reviewer's verdict and the Validator's READY at its head, decision 0047); amended by 0069 (point 3: the production estimate's discipline 1 and C17 are gone) and by 0080 (point 5, for the intake of the manuscript's engine only: it is promoted on the FY2024 evaluation set, not scored forward)
 - Amends:
   - 0036 point 5, for the research lane: the ban on learning from measured flows and examiner statistics before the hold-out contract merges no longer binds the research lane;
   - 0036 point 7, for the research lane: a research model may learn from `proprietary`; no production engine does;
