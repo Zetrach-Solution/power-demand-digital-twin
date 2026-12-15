@@ -117,6 +117,8 @@ do not change.
 | About, how to use, open | Open a substation by clicking its estimated service area on the map, or by searching for its name, code or municipality. |
 | About, how to use, time | On the net-flow map, move the slider or press Play to step through the year hour by hour. Drag across the year chart to zoom the charts; the map does not change. |
 | About, how to use, register | The register, under Data, lists every substation with an estimate and finds one by name, code or municipality. |
+| Sources, terms, more | More |
+| Sources, terms, less | Less |
 
 <!-- cjk-ok-end -->
 
@@ -183,6 +185,8 @@ JA UI copy (composed with the glossary's terms, not translated):
 | About, how to use, open | 地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索すると、その配変の詳細が開きます。 |
 | About, how to use, time | ネット潮流の地図では、スライダーを動かすか「再生」を押すと、1年間を1時間ずつ順に表示します。年間のグラフ上をドラッグするとグラフが拡大します。地図は変わりません。 |
 | About, how to use, register | 「データ」の台帳には、推計のあるすべての配変が載っており、配変名・コード・市区町村名で探せます。 |
+| Sources, terms, more | 続きを表示 |
+| Sources, terms, less | 閉じる |
 ```
 
 ## Glossary rows added with this file
@@ -286,3 +290,11 @@ Product manager, 2026-10-27. Decision 0038 lets signed-in members see all conten
 member" is the About text on a member build; internal builds keep "About, what this is, text", because the internal
 preview and its banner still exist for them. The member row names no release, no run id and no count. "Sign in" is
 the glossary's term, in both languages.
+
+## grid-0.5.1: long terms cells
+
+Benchmark C7 ([#217](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/217)). The terms column of
+the sources table is long running text. Each terms cell shows at most three lines; a cell whose text runs longer has a
+control under it that opens the full text ("Sources, terms, more") and closes it again ("Sources, terms, less"). A
+cell that fits in three lines has no control. With either row missing, every cell shows its full text. The two rows are
+in the English table and the first Japanese block above, after the earlier rows. No new glossary term.

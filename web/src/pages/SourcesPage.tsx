@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Lang, RegisterSource } from "@/data/types";
 
@@ -49,7 +50,9 @@ export function SourcesPage({ rows, lang }: { rows: RegisterSource[]; lang: Lang
                   </td>
                   <td className="px-3 py-2">{x.publisher}</td>
                   <td className="px-3 py-2">{x.provides}</td>
-                  <td className="px-3 py-2">{x.terms}</td>
+                  <td className="px-3 py-2">
+                    <TermsText text={x.terms} id={`sources-terms-${r.key}`} />
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2">{x.dateRead}</td>
                 </tr>
               );
@@ -67,7 +70,9 @@ export function SourcesPage({ rows, lang }: { rows: RegisterSource[]; lang: Lang
               </div>
               <div className="text-xs text-mute">{x.publisher}</div>
               <div>{x.provides}</div>
-              <div className="text-xs">{x.terms}</div>
+              <div className="text-xs">
+                <TermsText text={x.terms} id={`sources-terms-card-${r.key}`} />
+              </div>
               <div className="text-xs text-mute">
                 {labelled ? `${columns[4]}: ` : ""}
                 {x.dateRead}
@@ -93,6 +98,49 @@ export function SourcesPage({ rows, lang }: { rows: RegisterSource[]; lang: Lang
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A terms cell (docs/product/copy/shell.md, "grid-0.5.1: long terms cells"): at most three lines, and a control under a text that runs longer, which opens the full text and
+ * closes it again. Whether the text runs longer is measured in the page, so a cell that fits has no control; with either control row missing, the full text is shown.
+ */
+function TermsText({ text, id }: { text: string; id: string }) {
+  const { t, i18n } = useTranslation("shell");
+  const rows =
+    i18n.exists("Sources, terms, more", { ns: "shell" }) && i18n.exists("Sources, terms, less", { ns: "shell" });
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // While open the text is not clamped, so it cannot be measured against three lines: the control stays as it was.
+    if (!el || !rows || open) return;
+    const read = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [rows, open, text]);
+  if (!rows) return <>{text}</>;
+  return (
+    <>
+      <div ref={ref} id={id} className={open ? undefined : "line-clamp-3"} data-testid="sources-terms">
+        {text}
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center text-accent-text underline md:min-h-0"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((o) => !o)}
+          data-testid="sources-terms-toggle"
+        >
+          {open ? t("Sources, terms, less") : t("Sources, terms, more")}
+        </button>
+      )}
+    </>
   );
 }
 
