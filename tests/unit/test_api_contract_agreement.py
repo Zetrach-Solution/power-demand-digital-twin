@@ -4,8 +4,9 @@ Three things are checked against `app.openapi()` read live, never against a comm
   1. the routes: the app serves exactly the contract's paths except the ones on the to-come list of test_api_contract;
   2. the parameters: the same names and locations, and the same required flag (a required query parameter that the handler itself refuses with the fixed
      400, so that FastAPI's own 422 never appears, is proved by calling the route without it);
-  3. the response bodies: what each implemented route answers a member and an internal caller, in the unit tests' fixtures, validates against that route's 200 schema.
-A changed parameter or a renamed field makes the mutant tests at the end fail, so the checks are shown to bite.
+  3. the response bodies: what each implemented route answers a member and an internal caller, in the unit tests' fixtures, validates against that route's 200 schema,
+     and holds no field that schema does not declare (#316: an object schema that lists its properties and sets no additionalProperties is closed).
+A changed parameter, a renamed field or an undeclared one makes the mutant tests at the end fail, so the checks are shown to bite.
 """
 import copy
 import json
@@ -14,7 +15,7 @@ import re
 import sys
 
 import yaml
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError, validators
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
@@ -99,6 +100,25 @@ def schema_of(spec, path, status="200"):
     return ((response.get("content") or {}).get("application/json") or {}).get("schema")
 
 
+def closed_properties(validator, properties, instance, schema):
+    """JSON Schema's own `properties`, then an error for each key the object holds that `properties` does not list, unless the schema says what other keys may
+    be (additionalProperties, unevaluatedProperties, patternProperties). An object schema with no `properties` stays a free map (GeoJSON features, key numbers)."""
+    yield from Draft202012Validator.VALIDATORS["properties"](validator, properties, instance, schema)
+    if validator.is_type(instance, "object") and not {"additionalProperties", "unevaluatedProperties", "patternProperties"} & schema.keys():
+        for name in sorted(set(instance) - set(properties)):
+            yield ValidationError("undeclared field (the schema lists its properties and sets no additionalProperties)", validator="undeclared", path=(name,))
+
+
+# The validator the body check uses: Draft 2020-12 with closed objects, through jsonschema's own extension point.
+ClosedValidator = validators.extend(Draft202012Validator, {"properties": closed_properties})
+
+# Fields a route answered on main that its 200 schema does not declare, when the check began (#316). Each is decided later: declared in dt/api/openapi.yaml
+# or removed from the response. The list only shrinks: a field not on it fails the agreement test, and an entry no longer answered must leave it.
+KNOWN_UNDECLARED = {
+    "/v1/lens/{lens}/geometry: simplification: undeclared field (the schema lists its properties and sets no additionalProperties)",
+}
+
+
 def body_problems(spec, path, status, body):
     """Why `body`, answered with `status` by `path`, is not what the contract promises (empty when it is)."""
     responses = spec["paths"][path]["get"]["responses"]
@@ -108,7 +128,7 @@ def body_problems(spec, path, status, body):
     if schema is None:
         return []
     root = {"components": spec["components"], "allOf": [schema]}
-    return [f"{path}: {'/'.join(map(str, e.absolute_path)) or 'body'}: {e.message}" for e in Draft202012Validator(root).iter_errors(body)]
+    return [f"{path}: {'/'.join(map(str, e.absolute_path)) or 'body'}: {e.message}" for e in ClosedValidator(root).iter_errors(body)]
 
 
 def export_app():
@@ -257,8 +277,9 @@ def test_the_required_parameters_the_handlers_check_themselves_are_all_in_the_ba
 def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_what_its_200_schema_says():
     seen = answers()
     assert {path for path, *_ in seen} == set(document()["paths"])                                   # every implemented route has a case
-    problems = [p for path, _, status, body in seen for p in body_problems(SPEC, path, status, body)]
-    assert not problems, problems
+    problems = {p for path, _, status, body in seen for p in body_problems(SPEC, path, status, body)}
+    assert not problems - KNOWN_UNDECLARED, sorted(problems - KNOWN_UNDECLARED)
+    assert KNOWN_UNDECLARED <= problems, sorted(KNOWN_UNDECLARED - problems)                       # a known field no longer answered leaves the list
     assert all(schema_of(SPEC, path) is not None for path in document()["paths"] if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset"))      # no 200 is passed for want of a schema
     assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in document()["paths"] if p not in ("/v1/service-areas",)}
 
@@ -293,6 +314,18 @@ def test_a_renamed_field_a_dropped_field_and_a_wrong_type_are_each_caught_in_a_b
     wrong["limit"] = "ten"
     assert body_problems(SPEC, "/v1/stations", 200, wrong)
     assert body_problems(SPEC, "/v1/stations", 500, body) == ["/v1/stations: status 500 is not in the contract"]
+
+
+def test_an_undeclared_field_is_caught_at_the_top_and_inside_a_referenced_schema_and_a_declared_free_map_is_not():
+    bodies = {path: body for path, aud, status, body in answers() if aud == "partner" and status == 200 and path in ("/v1/version", "/v1/bundle")}
+    assert body_problems(SPEC, "/v1/version", 200, bodies["/v1/version"]) == []
+    planted = dict(bodies["/v1/version"], buildHost="x")
+    assert body_problems(SPEC, "/v1/version", 200, planted) == ["/v1/version: buildHost: undeclared field (the schema lists its properties and sets no additionalProperties)"]
+    bundle = copy.deepcopy(bodies["/v1/bundle"])
+    assert body_problems(SPEC, "/v1/bundle", 200, bundle) == []
+    bundle["units"][0]["tier"] = "T1"                                                                   # Unit, reached through $ref
+    bundle["areaNames"]["XX"] = {"en": "X", "ja": "X"}                                                  # a map its schema opens with additionalProperties
+    assert body_problems(SPEC, "/v1/bundle", 200, bundle) == ["/v1/bundle: units/0/tier: undeclared field (the schema lists its properties and sets no additionalProperties)"]
 
 
 def test_the_contract_file_is_the_one_document_and_there_is_no_second_committed_copy():
