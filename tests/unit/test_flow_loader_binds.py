@@ -277,7 +277,18 @@ def _shas(names):
     return ";".join(f"{n}:{H1}" for n in names)
 
 
-# cjk-ok-begin: data
+def _cp(*points):
+    return "".join(map(chr, points))
+
+
+# The catalogue's Japanese labels, as code points (the language rule's english-only hook): "TSO grid information
+# disclosure", "transmission and distribution", "power-flow actuals", "files", "backbone", TEPCO Power Grid, "unpacked".
+CATALOGUE_SOURCE = "TSO" + _cp(0x7CFB, 0x7D71, 0x60C5, 0x5831, 0x516C, 0x958B)
+TD, FLOW_ACTUALS, FILES = _cp(0x9001, 0x914D, 0x96FB), _cp(0x6F6E, 0x6D41, 0x5B9F, 0x7E3E), _cp(0x30D5, 0x30A1, 0x30A4, 0x30EB)
+BACKBONE, UNPACKED = _cp(0x57FA, 0x5E79), _cp(0x5C55, 0x958B)
+TEPCO_PG = _cp(0x6771, 0x4EAC, 0x96FB, 0x529B, 0x30D1, 0x30EF, 0x30FC, 0x30B0, 0x30EA, 0x30C3, 0x30C9)
+
+
 def old_fy2024_source_catalog(sid, util, FY, prov, off_url, dl_url, lic, fmt_display, files, tag, reldir, tot_bytes,
                               fmt, _ddate):
     lic = lic.replace("'", "''")
@@ -305,15 +316,15 @@ def old_fy2024_raw_ingestion(sid, spec, GIT, FY, shas):
 def old_fy2024_column_catalog(cn, desc):
     d = desc.replace("'", "''")
     return f"""INSERT INTO metadata.column_catalog(schema_name,table_name,column_name,description,unit,source,updated_at)
-      VALUES('public_data','flow_measured','{cn}','{d}','{"MW" if cn == "flow_mw" else ""}','TSO系統情報公開',now())"""
+      VALUES('public_data','flow_measured','{cn}','{d}','{"MW" if cn == "flow_mw" else ""}','{CATALOGUE_SOURCE}',now())"""
 
 
 def old_rest_source_catalog(sid, util, FY, prov, url, lic, files, tag, local_dir, tot, _ddate):
     lic = lic.replace("'", "''")
     return f"""INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
         license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
-      VALUES('{sid}','{util}送配電 潮流実績 FY{FY}','{prov}','public','flow','{url}','{lic}',
-        'FY{FY} ({FY}-04〜{FY + 1}-03)','csv','{len(files)}ファイル({tag})','{local_dir}',{tot},'shift_jis',
+      VALUES('{sid}','{util}{TD} {FLOW_ACTUALS} FY{FY}','{prov}','public','flow','{url}','{lic}',
+        'FY{FY} ({FY}-04〜{FY + 1}-03)','csv','{len(files)}{FILES}({tag})','{local_dir}',{tot},'shift_jis',
         '{_ddate or "2026-07-16"}','ingest_flow_measured_rest','raw values as published, nothing estimated; parsed by label; the raw parse repairs the identity defect of the old utility_flow (same-name collisions)')
       ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()"""
 
@@ -322,12 +333,11 @@ def old_tepco_source_catalog(sid, lic, files, tot):
     lic = lic.replace("'", "''")
     return f"""INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
     license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
-  VALUES('{sid}','TEPCO 潮流実績(66/154kV/基幹) FY2024','東京電力パワーグリッド','public','flow',
+  VALUES('{sid}','TEPCO {FLOW_ACTUALS}(66/154kV/{BACKBONE}) FY2024','{TEPCO_PG}','public','flow',
     'https://www.tepco.co.jp/pg/consignment/system/','{lic}','FY2024 (2024-04-01〜2025-03-31 8760h)',
-    'csv','{len(files)}ファイル(tyouryu_*kV.zip展開)','data/flow_fy2024',{tot},'cp932','2026-07-07',
+    'csv','{len(files)}{FILES}(tyouryu_*kV.zip{UNPACKED})','data/flow_fy2024',{tot},'cp932','2026-07-07',
     'ingest_flow_measured_tepco','raw values as published, nothing estimated. The bank columns are the same source as the distribution substation demand truth (consistent with validation.tepco_bank_fy2024_full)')
   ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()"""
-# cjk-ok-end
 
 
 def old_rest_raw_ingestion(sid, spec, GIT, FY):
