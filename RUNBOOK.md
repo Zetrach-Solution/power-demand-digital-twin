@@ -91,6 +91,17 @@ no builder is run by hand any more. The same manual run refreshes the PV roll-up
 substation crosswalk or the register allocation. The internal grid page and contract C35's dbt tests read the roll-up; no estimate reads the grid
 relations. Trigger it when no estimate is running: a refresh of `dbt_prod.substation_pv` holds it while it runs, and an engine read waits.
 
+**The PV allocation's inputs are reloaded in place, never dropped.** The three models are materialized views, so the database
+records that they depend on `public_data.fit_b_city`, `public_data.admin_boundaries`, the two census mesh tables,
+`staging.fit_city_xwalk` and `canonical.mesh_grid`. A load that drops and recreates one of them (`DROP TABLE`, pandas
+`if_exists="replace"`, `ogr2ogr -overwrite`) fails, or with CASCADE silently drops the models and the views the readers use.
+Load into the existing table: `TRUNCATE` or `DELETE` and `INSERT` in one transaction, an upsert, or ogr2ogr's `-append`. The census
+and grid loaders in this repository upsert; the loaders of `fit_b_city` and `admin_boundaries` are not here, so read one before it
+runs. **A new feed-in-tariff month moves the served PV.**
+`fit_pv_city_solar` takes the latest `data_month` of `public_data.fit_b_city`, so the next manual `pgdt_dbt` run after a load
+of a new month, whatever it was triggered for, moves `public_data.pv_mesh_1km` (the lens and the map) and `canonical.substation_pv`.
+Load a new month only when that change is meant, and record it in the issue of the load.
+
 Step 2 is the one that gets skipped. The decision layer and validation read `canonical`,
 not `lab_data`, so skipping it leaves them showing one thing and the tables another.
 The dbt test `dbt/tests/demand_equals_the_estimate.sql` compares the two row by row: it fails when `canonical.demand` is missing
