@@ -787,9 +787,9 @@ def handover_drill(monkeypatch, tmp_path, docker):
 
 
 def test_the_handover_rehearsal_is_refused_on_a_drill_without_flyway(monkeypatch):
-    # the warehouse's pgBackRest drill and the publication database's drill rehearse a handover (#832); Keycloak and the restic stores have none
+    # the warehouse's pgBackRest drill and the publication database's drill rehearse a handover (#832); Keycloak has none
     monkeypatch.setattr(d.subprocess, "run", lambda *a, **k: pytest.fail("nothing should run"))
-    for argv in (["--keycloak", "prd", "--rehearse-handover"], ["--restic", "airflow", "--rehearse-handover"]):
+    for argv in (["--keycloak", "prd", "--rehearse-handover"], ["--restic", "airflow"]):         # the restic drill is conf/deploy/restic/drill.sh
         with pytest.raises(SystemExit) as e:
             d.main(argv)
         assert e.value.code == 2
@@ -987,141 +987,6 @@ def test_the_flyway_image_is_the_version_the_hosts_install():
     text = (REPO / "orchestration" / "host" / "install_user_env.sh").read_text(encoding="utf-8")
     assert re.search(r"^FLYWAY_VERSION=(\S+)", text, re.M).group(1) == d.FLYWAY_VERSION
     assert d.FLYWAY_IMAGE.startswith(f"flyway/flyway:{d.FLYWAY_VERSION}@sha256:")
-
-
-# ---- a small store's restic drill (--restic KIND, decision 0071) --------------------------------------------------------------------------------
-
-RESTIC_IMAGE = "pgdt-postgis-h3:16-3.4-h3.4.2.2"
-RESTIC_KEY = "the-backups-key-0123"
-
-
-class FakeResticStore:
-    """A db/restic_store.py Store: one recorded snapshot, and dump_into recording the consumer it was given."""
-
-    repository = pathlib.Path("/home/pgdt-svc/pgdt/backups/restic")
-    key = RESTIC_KEY
-
-    def __init__(self, snaps, codes=(0, 0)):
-        self.snaps, self.codes, self.consumers = snaps, codes, []
-
-    def snapshots(self, kind):
-        return self.snaps
-
-    def dump_into(self, kind, consumer):
-        self.consumers.append((kind, consumer))
-        return self.codes[0], self.codes[1], "restic says no" if self.codes[0] else "", "pg_restore: error: bad" if self.codes[1] else ""
-
-
-def _restic_drill(monkeypatch, rstore, restored, live):
-    """restic_drill with Docker faked: the image of the running container, the drill copy started and removed by name, and the table counts given."""
-    calls = []
-    monkeypatch.setattr(d, "docker_answers", lambda: calls.append("docker version"))
-    monkeypatch.setattr(d, "wh_run", lambda argv, timeout, what, env=None: calls.append(argv) or RESTIC_IMAGE + "\n")
-    monkeypatch.setattr(d, "remove_drill", lambda name: calls.append(("remove", name)))
-    monkeypatch.setattr(d, "start_drill", lambda name, image, settings: calls.append(("start", name, image, sorted(settings))))
-    monkeypatch.setattr(d, "restic_tables", lambda container, spec: calls.append(("count", container)) or (restored if container == "pgdt_airflow_drill" else live))
-    a = d.argparse.Namespace(restic="airflow", env_file=None)
-    marks = []
-
-    def step(label, since):
-        marks.append(label)
-        return time.monotonic()
-
-    return d.restic_drill(a, step, store=rstore), calls, marks
-
-
-def _snapshot(hours_ago):
-    import restic_store
-    return restic_store.Snapshot("b2b2b2b2", d.datetime.datetime.now(d.datetime.UTC) - d.datetime.timedelta(hours=hours_ago), 5_300_000)
-
-
-def test_the_restic_drills_argv_restores_from_standard_input_in_its_own_copy_only():
-    assert d.restic_restore_argv("airflow") == ["docker", "exec", "-i", "pgdt_airflow_drill", "pg_restore", "-U", "airflow", "-d", "airflow", "--exit-on-error"]
-    assert "pgdt_airflow_drill" in d.DRILL_CONTAINERS and "pgdt_airflow_db" not in d.DRILL_CONTAINERS
-    assert d.RESTIC_DRILLS["airflow"]["live"] == "pgdt_airflow_db"
-    rstore = d.restic_store.Store(RESTIC_KEY, repository="/r", restic="/bin/restic")
-    # restic runs on the host, so the argv carries the host's own rendering of its paths (`\bin\restic` on Windows, #924)
-    binary, repository = str(pathlib.Path("/bin/restic")), str(pathlib.Path("/r"))
-    assert rstore.dump_argv("airflow") == [binary, "--repo", repository, "dump", "latest", "airflow.dump", "--tag", "airflow"]
-    assert RESTIC_KEY not in " ".join(rstore.dump_argv("airflow"))
-
-
-def test_a_clean_restic_drill_starts_its_copy_from_the_live_image_streams_the_dump_counts_both_sides_and_removes_only_its_copy(monkeypatch, capsys):
-    rstore = FakeResticStore([_snapshot(3)])
-    restored = {"public.dag": 12, "public.task_instance": 900}
-    live = {"public.dag": 12, "public.task_instance": 950}
-    rc, calls, marks = _restic_drill(monkeypatch, rstore, restored, live)
-    out = capsys.readouterr().out
-    assert rc == 0, out
-    assert ["docker", "inspect", "--format", "{{.Config.Image}}", "pgdt_airflow_db"] in calls
-    assert ("start", "pgdt_airflow_drill", RESTIC_IMAGE, ["POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"]) in calls
-    assert rstore.consumers == [("airflow", d.restic_restore_argv("airflow"))]
-    assert calls.count(("remove", "pgdt_airflow_drill")) == 2 and not [c for c in calls if c[0] == "remove" and c[1] != "pgdt_airflow_drill"]
-    assert ("count", "pgdt_airflow_drill") in calls and ("count", "pgdt_airflow_db") in calls
-    assert "note: public.task_instance: 50 more rows in the running database" in out
-    assert re.search(r"RTO: restore \d+ s, checks \d+ s, total \d+ s .*; RPO: 1\d\d\.\d min", out)
-    assert out.rstrip().endswith("restic restore drill of airflow clean: 912 rows in 2 tables") and RESTIC_KEY not in out
-
-
-@pytest.mark.parametrize("snaps, codes, restored, message", [
-    ([], (0, 0), {"public.dag": 1}, "holds no snapshot of airflow"),
-    ([None], (1, 0), {"public.dag": 1}, "restic dump of airflow failed (exit 1): restic says no"),
-    ([None], (0, 1), {"public.dag": 1}, "pg_restore failed: pg_restore: error: bad"),
-    ([None], (-13, 1), {"public.dag": 1}, "pg_restore failed: pg_restore: error: bad"),
-    ([None], (0, 0), {"public.dag": 2}, "public.dag: 2 rows restored but only 1 in the running database"),
-    ([None], (0, 0), {}, "public.dag: not in the restored copy"),
-])
-def test_a_failed_restic_drill_says_why_and_still_removes_its_copy(monkeypatch, capsys, snaps, codes, restored, message):
-    rstore = FakeResticStore([_snapshot(3) for _ in snaps], codes)
-    try:
-        rc, calls, _ = _restic_drill(monkeypatch, rstore, restored, {"public.dag": 1})
-    except SystemExit as e:                                   # main() prints it as a FAIL line
-        assert message in str(e.code)
-        return
-    out = capsys.readouterr().out
-    assert rc == 1 and message in out and calls[-1] == ("remove", "pgdt_airflow_drill")
-
-
-def test_restic_dying_of_sigpipe_after_a_clean_pg_restore_is_not_a_failure(monkeypatch, capsys):
-    """pg_restore stops reading after the archive's last entry, so restic dump can end with SIGPIPE (-13) on a clean restore (the
-    first drill on pgdt-svc, 2026-12-15); the row counts judge the copy."""
-    rstore = FakeResticStore([_snapshot(3)], (-13, 0))
-    rc, calls, _ = _restic_drill(monkeypatch, rstore, {"public.dag": 1}, {"public.dag": 1})
-    out = capsys.readouterr().out
-    assert rc == 0 and "restic restore drill of airflow clean" in out and calls[-1] == ("remove", "pgdt_airflow_drill")
-
-
-@pytest.mark.parametrize("argv", [["--restic", "airflow", "--pgbackrest", "s", "--container", "c"], ["--restic", "airflow", "--keycloak", "prd"],
-                                  ["--restic", "airflow", "--archive", "x.7z"], ["--restic", "airflow", "--rehearse-handover"], ["--restic", "warehouse"]])
-def test_the_restic_drill_goes_with_env_file_only(argv, capsys):
-    with pytest.raises(SystemExit) as e:
-        d.main(argv)
-    assert e.value.code == 2
-
-
-def test_pgdt_prds_restic_drills_reuse_the_archives_drill_copies_and_pubs_gets_its_roles_and_compares_its_four_schemas(monkeypatch, capsys):
-    """Slice 2: keycloak and pub restore into the drill copies of the 7-Zip drills (one at a time in the monthly unit); pub's copy gets grants.yml's
-    roles before pg_restore, as roles.sql does in the archive's drill, and only its four schemas are counted on both sides."""
-    assert {k: (s["live"], s["drill"]) for k, s in d.RESTIC_DRILLS.items()} == {
-        "airflow": ("pgdt_airflow_db", "pgdt_airflow_drill"), "keycloak": ("pgdt-prd-kcdb", d.KC_DRILL), "pub": ("pgdt_pub_prd", d.DRILL)}
-    assert d.restic_restore_argv("keycloak") == ["docker", "exec", "-i", "pgdt_kc_drill", "pg_restore", "-U", "keycloak", "-d", "keycloak", "--exit-on-error"]
-    assert d.RESTIC_DRILLS["pub"]["schemas"] == d.SCHEMAS and d.RESTIC_DRILLS["pub"]["user"] == d.apply_pub.ADMIN
-    out = "pub.station|3\npublic.spatial_ref_sys|8500\ntenancy.member|2\n"
-    monkeypatch.setattr(d, "psql_run", lambda container, data, **session: (0, out, ""))
-    assert d.restic_tables("pgdt_pub_drill", d.RESTIC_DRILLS["pub"]) == {"pub.station": 3, "tenancy.member": 2}
-    assert d.restic_tables("pgdt-prd-kcdb", d.RESTIC_DRILLS["keycloak"]) == {"pub.station": 3, "public.spatial_ref_sys": 8500, "tenancy.member": 2}
-    calls, sql = [], []
-    monkeypatch.setattr(d, "docker_answers", lambda: None)
-    monkeypatch.setattr(d, "wh_run", lambda argv, timeout, what, env=None: RESTIC_IMAGE + "\n")
-    monkeypatch.setattr(d, "remove_drill", lambda name: calls.append(("remove", name)))
-    monkeypatch.setattr(d, "start_drill", lambda name, image, settings: calls.append(("start", name)))
-    monkeypatch.setattr(d, "psql_in", lambda container, text=None, **_: calls.append(("roles", container)) or sql.append(text))
-    monkeypatch.setattr(d, "restic_tables", lambda container, spec: {"pub.station": 3})
-    rstore = FakeResticStore([_snapshot(2)])
-    rc = d.restic_drill(d.argparse.Namespace(restic="pub", env_file=None), lambda label, since: time.monotonic(), store=rstore)
-    assert rc == 0 and calls == [("remove", "pgdt_pub_drill"), ("start", "pgdt_pub_drill"), ("roles", "pgdt_pub_drill"), ("remove", "pgdt_pub_drill")]
-    assert sql == [d.ap.roles_sql()] and "CREATE ROLE pub_api_ro" in sql[0] and rstore.consumers == [("pub", d.restic_restore_argv("pub"))]
-    assert capsys.readouterr().out.rstrip().endswith("restic restore drill of pub clean: 3 rows in 1 tables")
 
 
 def test_the_rehearsals_statements_name_the_migrator_role_of_migrate_py():

@@ -147,8 +147,8 @@ def test_restics_row_is_the_releases_bz2_and_its_pin_is_whole_or_open():
     assert m and "SHA256SUMS" in m.group(2)
     assert (version, m.group(1)) == ("", "") or (re.fullmatch(r"\d+\.\d+\.\d+", version) and re.fullmatch(r"[0-9a-f]{64}", m.group(1)))
     assert 'RESTIC_BIN="$LOCAL_BIN/restic"' in SCRIPT
-    store = (REPO / "db" / "restic_store.py").read_text(encoding="utf-8")
-    assert 'RESTIC = pathlib.Path.home() / ".local" / "bin" / "restic"' in store                 # the binary the wrapper runs is the one put there
+    profiles = (REPO / "conf" / "deploy" / "restic" / "profiles.yaml").read_text(encoding="utf-8")
+    assert 'restic-binary: "{{ .Env.HOME }}/.local/bin/restic"' in profiles                     # the binary resticprofile runs is the one put there
 
 
 def test_flyway_is_pinned_checked_before_it_is_unpacked_and_installed_for_the_role_svc_only():
@@ -880,9 +880,9 @@ def test_the_svc_backups_run_their_wsl_twins_commands_from_the_clone_with_the_lo
     drill = SVC_UNITS["pgdt-restore-drill.service"]
     assert _svc_exec("pgdt-restore-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db"
     assert ht.unit_scripts(drill) == ["orchestration/liveness_ping.py", "db/pub/restore_drill.py"] and "TimeoutStartSec=8h\n" in drill and "Nice=" not in drill   # the time measured is a recovery's
-    restic_drill = SVC_UNITS["pgdt-airflow-restic-drill.service"]                             # restic's own dump, no wrapper of its own
-    assert _svc_exec("pgdt-airflow-restic-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow"
-    assert ht.unit_scripts(restic_drill) == ["db/pub/restore_drill.py"] and "Nice=" not in restic_drill
+    restic_drill = SVC_UNITS["pgdt-airflow-restic-drill.service"]                             # resticprofile's dump into the short drill script
+    assert _svc_exec("pgdt-airflow-restic-drill.service") == "/bin/bash conf/deploy/restic/drill.sh airflow"
+    assert (REPO / "conf" / "deploy" / "restic" / "drill.sh").is_file() and "Nice=" not in restic_drill
 
 
 # Issue #740: every backup unit, the pgBackRest check unit and the drill unit of pgdt-svc ping their own Healthchecks check for the whole run,
@@ -1218,8 +1218,9 @@ def test_the_prd_restic_units_are_written_disabled_ping_nothing_and_never_hold_t
         service, timer = _sections(PRD_UNITS[stem + ".service"])["Service"], _sections(PRD_UNITS[stem + ".timer"])
         assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and stem + ".timer" not in enabled, stem
         assert ("Type", "oneshot") in service and ("TimeoutStartSec", limit) in service and "liveness_ping" not in PRD_UNITS[stem + ".service"], stem
-        assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ht.unit_scripts(PRD_UNITS[stem + ".service"]) == ["db/archive_warehouse.py"]
-    assert _prd_exec("pgdt-prd-restic-check.service") == "%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic check --log %h/pgdt/logs/restic_check.log"
+        assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ht.unit_scripts(PRD_UNITS[stem + ".service"]) == []
+        assert _prd_exec(stem + ".service").startswith("%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_"), stem
+    assert _prd_exec("pgdt-prd-restic-check.service").endswith("--name repository check")
 
 
 def test_the_production_units_are_stagings_under_the_production_profile_and_publish_on_the_site_address_only():

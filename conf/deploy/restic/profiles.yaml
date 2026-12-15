@@ -1,0 +1,58 @@
+# resticprofile's configuration of the small stores' restic backups (decision 0071; RUNBOOK, "restic for the small stores").
+# One profile per kind: airflow on pgdt-svc; keycloak and pub on pgdt-prd. Each account has its own local repository; the units of
+# conf/deploy/host_tasks.yaml run `resticprofile --config <this file> --name <kind> backup` (and `--name repository check`).
+#
+#   - the repository: ~/pgdt/backups/restic, made by the first backup (initialize);
+#   - the key: BACKUP_ENCRYPT_PASSWORD of the .env the host setting PGDT_BACKUP_ENV_FILE names, by reference: restic runs the backups' own
+#     reader (`db/archive_warehouse.py --print-key`, which writes only to a pipe) as its password command, so the key is never in this file,
+#     on a command line or in restic's environment;
+#   - each backup: the kind's uncompressed `pg_dump -Fc` (-Z 0: restic compresses it and deduplicates one night's against the last)
+#     streamed into restic's standard input (stdin-command), stored as <kind>.dump and tagged <kind>; no plain dump is written to disk;
+#   - the retention after each backup: `forget --keep-daily 7 --keep-monthly 12 --prune` over the kind's own tag (the 7-Zip archives'
+#     numbers, db/archive_warehouse.py KEEP_DAILY and KEEP_MONTHS);
+#   - the weekly check: `restic check --read-data-subset=10%`;
+#   - the result of every run in the status file ~/pgdt/logs/restic_status.json, and the run's lines in the log each unit names (--log).
+# Templates: .Env.HOME is the account's home. The restore drill is conf/deploy/restic/drill.sh.
+version: "1"
+
+global:
+  restic-binary: "{{ .Env.HOME }}/.local/bin/restic"        # install_user_env.sh backup_tools puts it there, checked against its pin
+
+repository:
+  repository: "local:{{ .Env.HOME }}/pgdt/backups/restic"
+  password-command: "{{ .Env.HOME }}/pgdt/repo/.venv/bin/python {{ .Env.HOME }}/pgdt/repo/db/archive_warehouse.py --print-key"
+  initialize: true
+  status-file: "{{ .Env.HOME }}/pgdt/logs/restic_status.json"
+  check:
+    read-data-subset: "10%"
+  retention:
+    after-backup: true
+    keep-daily: 7
+    keep-monthly: 12
+    prune: true
+    tag: true          # the backup's own tag: one kind at a time
+    host: false
+    path: false
+
+airflow:
+  inherit: repository
+  backup:
+    stdin-command: "docker exec pgdt_airflow_db pg_dump -Fc -Z 0 -U airflow airflow"
+    stdin-filename: airflow.dump
+    tag: [airflow]
+
+keycloak:
+  inherit: repository
+  backup:
+    stdin-command: "docker exec pgdt-prd-kcdb pg_dump -Fc -Z 0 -U keycloak keycloak"
+    stdin-filename: keycloak.dump
+    tag: [keycloak]
+
+pub:
+  inherit: repository
+  backup:
+    # the four schemas the 7-Zip publication backup holds (db/pub/archive_pub.py SCHEMAS), as its administrative role (db/pub/apply_pub.py ADMIN)
+    # (the template runs on the file's text before YAML reads it, hence the single quotes)
+    stdin-command: 'docker exec pgdt_pub_prd pg_dump -Fc -Z 0 -U {{ or .Env.DT_PUB_ADMIN_USER "postgres" }} -d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy'
+    stdin-filename: pub.dump
+    tag: [pub]
