@@ -24,7 +24,7 @@ def froms():
 
 def test_every_base_image_is_written_literally_with_tag_and_digest():
     images = dict((stage, image) for image, stage in froms())
-    assert set(images) == {"node", "build", ""}
+    assert set(images) == {"node", "build", "caddy", ""}
     assert not re.search(r"^ARG \w*IMAGE=", DOCKERFILE, re.M) and "${" not in "".join(images.values())
     for stage, ref in images.items():
         assert re.fullmatch(r"mirror\.gcr\.io/library/[a-z]+:[\w.-]+@sha256:[0-9a-f]{64}", ref), (stage, ref)
@@ -44,6 +44,21 @@ def test_the_python_layer_is_installed_with_hashes_and_stays_in_the_builder():
     assert "--require-hashes -r requirements_lock.txt" in DOCKERFILE
     final = DOCKERFILE.rsplit("\nFROM mirror.gcr.io/library/caddy:", 1)[1]
     assert "COPY --from=build /src/web/dist /srv/web" in final and "/opt/venv" not in final
+
+
+def test_the_shipped_caddy_is_built_by_xcaddy_with_the_caddyfile_modules_each_pinned():
+    """#1131: the Caddyfile's `rate_limit` and `jwtauth` exist only in a Caddy built with their modules. The builder is the official image of the same Caddy minor as the final
+    stage, the Caddy version is named, and each module carries an exact version (a release tag or a Go pseudo-version, never a branch or `latest`)."""
+    images = dict((stage, image) for image, stage in froms())
+    assert images["caddy"].startswith("mirror.gcr.io/library/caddy:2.11-builder-alpine@") and images[""].startswith("mirror.gcr.io/library/caddy:2.11-alpine@")
+    build = re.search(r"^RUN xcaddy build (v2\.11\.\d+) \\\n(.*?)(?=\n\n)", DOCKERFILE, re.M | re.S)
+    assert build and "--output /usr/bin/caddy" in build.group(2), "the caddy stage does not build a named Caddy version into /usr/bin/caddy"
+    mods = dict(re.findall(r"--with (\S+)@(\S+)", build.group(2)))
+    assert set(mods) == {"github.com/mholt/caddy-ratelimit", "github.com/ggicci/caddy-jwt"}, mods
+    for mod, version in mods.items():
+        assert re.fullmatch(r"v\d+\.\d+\.\d+(-0\.\d{14}-[0-9a-f]{12})?", version), (mod, version)
+    final = DOCKERFILE.rsplit("\nFROM mirror.gcr.io/library/caddy:", 1)[1]
+    assert "COPY --from=caddy /usr/bin/caddy /usr/bin/caddy" in final
 
 
 def test_the_glyphs_come_in_as_a_named_build_context_kept_out_of_the_main_one():
