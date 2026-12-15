@@ -1,8 +1,8 @@
 """What a run's rows contain, recorded when persist writes them (migrate_056, 2026-11-23).
 
-C15 used to count stations, runs and the source mix by scanning lab_data.estimated_demand (about 55 million rows, about 50 s of its 56 s in CI). Those are
+The generator's --check (dt/publish/gen_key_numbers.py) used to count stations, runs and the source mix by scanning lab_data.estimated_demand (about 55 million rows, about 50 s of its 56 s in CI). Those are
 properties of a run's rows and known the moment persist writes them, so persist records them on lab_data.estimation_run.persist_record in the transaction that
-writes the rows, and C15 reads the record (discipline 5: computed and recorded, never configured). The full recomputation from the rows is `compare`, run in the
+writes the rows, and the generator's --check reads the record (discipline 5: computed and recorded, never configured). The full recomputation from the rows is `compare`, run in the
 full tier (the state contracts' rule: not a pull request in CI), where it must equal the record.
 
 Record: {"fiscal_year": 2024, "stations": N, "rows": N, "by_src": {"<src>": [["<utility>", "<station_id>"], ...]}, "recorded_by": "..."}.
@@ -21,14 +21,14 @@ FISCAL_YEAR = 2024
 TABLE = "lab_data.estimated_demand"
 REFRESH_HINT = "re-run pipelines/persist_stage2_fy2024.py for the area (it writes the record with the rows), or apply db/migrate_056 for the first backfill"
 
-# every run in the FY2024 rows, its record: the one query C15 makes
+# every run in the FY2024 rows, its record: the one query the generator's --check makes
 LOAD_SQL = bind(
     "SELECT coalesce(json_object_agg(run_id, persist_record), '{}'::json) FROM lab_data.estimation_run "
     "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = %s",
     [FISCAL_YEAR],
 )
 
-# the recomputation: the grouping the old C15 queries used (one group per run, utility and station; max(src); one count per row)
+# the recomputation: the grouping the generator's old queries used (one group per run, utility and station; max(src); one count per row)
 FRESH_SQL = bind(
     "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "  # noqa: S608 (TABLE, this module's constant)
     f"FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM {TABLE}"
@@ -107,14 +107,14 @@ def load(db: Any) -> dict[str, Any]:
 
 
 def fresh(db: Any) -> dict[str, dict[str, Any]]:
-    """{run_id: canonical record} computed now from the rows themselves. The scan C15 no longer makes in a pull request."""
+    """{run_id: canonical record} computed now from the rows themselves. The scan the generator's --check no longer makes in a pull request."""
     return from_groups(_query_json(db, FRESH_SQL) or [])
 
 
 def summarise(
     records: Mapping[str, Any],
 ) -> tuple[int, dict[str, int], list[str], list[tuple[str, str]]]:
-    """What C15 publishes, from the records: (n_estimated, srcs, run_ids, station_pairs).
+    """What the generator publishes, from the records: (n_estimated, srcs, run_ids, station_pairs).
 
     n_estimated counts distinct (utility, station); srcs the stations by source layer, one layer per station (the largest value, as max(src) was);
     run_ids the runs; station_pairs the distinct (utility, station_id) for the register bridge."""
@@ -133,7 +133,7 @@ def summarise(
 def register_bridge(
     rows: Iterable[list[str]],
 ) -> tuple[int, list[tuple[str, ...]]]:
-    """(n_covered, published_pairs) from the rows of C15's register bridge (dt/publish/gen_key_numbers.py), each
+    """(n_covered, published_pairs) from the rows of the generator's register bridge (dt/publish/gen_key_numbers.py), each
     [published 't' or 'f', utility, engine id, register id, name, capacity]: the records' stations joined to the register, one row per distinct
     (published, utility, engine id) and register station.
 

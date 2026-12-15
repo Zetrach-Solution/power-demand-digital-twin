@@ -87,6 +87,17 @@ def test_the_unit_tests_step_runs_with_and_without_no_contracts():
     assert "check_contracts" not in stage
 
 
+def test_stage_2_runs_the_generators_own_check_in_full_with_and_without_no_contracts():
+    """Contract C15 left the runner (#492): the generator's own --check is the step, and stage 2 is where pgdt_verify's verify task runs it. Pinned here so the move
+    cannot silently drop the check: through run(), which sets PGDT_CONTRACTS_FULL=1 (the full recomputation), failing on a non-zero exit or a missing PASS."""
+    src = pathlib.Path(v.__file__).read_text(encoding="utf-8")
+    stage = src[src.index('head("2. The published figures'):src.index('head("3. The estimation engine')]
+    assert '\n    r = run([str(PY), "dt/publish/gen_key_numbers.py", "--check"])\n' in stage     # at the body's own indent: in no branch, so --no-contracts cannot skip it
+    assert 'r.returncode == 0 and "PASS" in r.stdout' in stage and "--no-contracts" not in stage
+    run = src[src.index("def run(cmd"):src.index("def head(")]
+    assert '"PGDT_CONTRACTS_FULL": "1"' in run
+
+
 def test_the_handover_stage_runs_without_a_database_and_fails_closed_on_it():
     seen = {}
     record = lambda stage, ok, detail="": seen.setdefault(stage, ok)          # noqa: E731

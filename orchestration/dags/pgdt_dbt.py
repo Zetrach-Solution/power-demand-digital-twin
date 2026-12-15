@@ -31,7 +31,7 @@ green load starts a build; events that arrive while a run is queued or running s
 (max_active_runs 1). A run's kind is read from `AIRFLOW_CTX_DAG_RUN_ID`, which Airflow gives every task:
 only `manual__...` is manual and builds the whole project; any other value, an asset-triggered run or an
 unknown one, builds the selection, so a run never builds the whole project by surprise. A load run by hand,
-outside Airflow, records no asset event: `public_data.input_coverage` is then stale (contract C15 and the
+outside Airflow, records no asset event: `public_data.input_coverage` is then stale (the generator's --check and the
 freshness check say so) until a manual run of this DAG. Two dbt runs at once can exceed dbt_runner's
 connection limit; the pool keeps this DAG's builds one at a time.
 

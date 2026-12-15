@@ -20,7 +20,7 @@ def test_every_database_contract_is_a_section_of_the_runner():
 
 def test_only_a_change_confined_to_the_safe_places_skips_the_database_contracts():
     assert not cs.db_contracts_needed(["web/src/App.tsx", "docs/product/x.md", "tests/unit/test_x.py", "orchestration/a.py", ".github/workflows/gates.yml"])
-    for path in ("dt/api/app.py", "db/migrate_042.sql", "data/MANIFEST.yaml", "docs/key_numbers.json", "governance/check_contracts.py", "governance/policies/roles.yaml",
+    for path in ("dt/api/app.py", "db/migrate_042.sql", "data/MANIFEST.yaml", "governance/check_contracts.py", "governance/policies/roles.yaml",
                  "pipelines/sync_canonical.py", "README.md", "CLAUDE.md", "dbt/models/x.sql"):
         assert cs.db_contracts_needed(["web/src/App.tsx", path]), path
     assert cs.db_contracts_needed([]) and cs.db_contracts_needed(None)                       # nothing listed: run everything
@@ -66,7 +66,7 @@ def test_on_a_pull_request_the_state_contracts_and_nothing_else_are_cut_whatever
     skip, why = cs.plan(SRC, ["dt/api/app.py"], state=True, fast=False)
     assert set(skip) == STATE and "pull request" in why
     assert set(cs.plan(SRC, ["dt/engine/estimate/v6_5.py", "db/migrate_043.sql"], state=True, fast=False)[0]) == STATE
-    assert not {"C15", "C16"} & set(skip)                                                      # the key numbers and self-containment still run
+    assert not {"C14", "C16"} & set(skip)                                                      # the empty name keys and self-containment still run
 
 
 def test_without_a_pull_request_nothing_is_cut_for_state():
@@ -261,12 +261,12 @@ def _closing_code():
 
 
 def _mini_runner(header_fail=False):
-    """A runner with the real closing code: a header like the runner's, C15 (records a failure), C27 (last), the end marker."""
+    """A runner with the real closing code: a header like the runner's, C14 (records a failure), C27 (last), the end marker."""
     nl = chr(10)
     return nl.join(["import pathlib as _pl", "import sys", "PASSES, FAILS, TIMES = [], [], []",
                     "def check(name, ok, detail=''):", "    (PASSES.append(name) if ok else FAILS.append((name, detail)))",
                     "FAILS.append(('C0 planted', 'recorded before any section'))" if header_fail else "",
-                    "# C15 the published figures", "check('C15 published figures', False, 'a note differs')",
+                    "# C14 the empty name keys", "check('C14 empty name keys', False, 'a key off the ledger')",
                     "# C27 the count, last", "check('C27 count', True)",
                     "# end of contracts: closing code", _closing_code()])
 
@@ -283,7 +283,7 @@ def test_a_cut_of_the_last_section_keeps_the_summary_and_a_failure_exits_1(capsy
     monkeypatch.delenv("PGDT_CONTRACT_TIMINGS", raising=False)
     src = _mini_runner()
     rc, out = _exit_status(cs.cut(src, ["C27"], state_ids=["C27"], state_label="not run in this job"), capsys)
-    assert rc == 1 and "passed 1 / failed 1" in out and "C15 published figures: a note differs" in out, out
+    assert rc == 1 and "passed 1 / failed 1" in out and "C14 empty name keys: a key off the ledger" in out, out
 
 
 def test_a_cut_of_every_section_still_runs_the_summary_and_exits_1_on_a_recorded_failure(capsys, monkeypatch):
