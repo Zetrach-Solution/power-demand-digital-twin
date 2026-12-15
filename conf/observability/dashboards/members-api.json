@@ -1,7 +1,7 @@
 {
   "uid": "pgdt-members-api",
   "title": "Members' API: golden signals and SLO",
-  "description": "The members' API's request rate, errors and latency (dt/api/telemetry.py), without /healthz and /v1/export/*, against RUNBOOK \"Service levels\" objectives 1 (99.0 %) and 2 (p95 at most 250 ms); the alerts of the group pgdt-slo-members read the same series.",
+  "description": "The production members' API's request rate, errors and latency (dt/api/telemetry.py), without /healthz and /v1/export/*, against RUNBOOK \"Service levels\" objectives 1 (99.0 %) and 2 (p95 at most 250 ms); the alerts of the group pgdt-slo-members read the same series.",
   "tags": [
     "pgdt",
     "decision-0058"
@@ -37,7 +37,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "pgdt:http_server_requests:rate5m",
+          "expr": "pgdt:http_server_requests:rate5m{deployment_environment_name=\"production\"}",
           "legendFormat": "{{job}} {{deployment_environment_name}}"
         }
       ],
@@ -69,7 +69,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "pgdt:http_server_errors:ratio_rate5m",
+          "expr": "pgdt:http_server_errors:ratio_rate5m{deployment_environment_name=\"production\"}",
           "legendFormat": "5m {{job}} {{deployment_environment_name}}"
         },
         {
@@ -78,7 +78,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "pgdt:http_server_errors:ratio_rate1h",
+          "expr": "pgdt:http_server_errors:ratio_rate1h{deployment_environment_name=\"production\"}",
           "legendFormat": "1h {{job}} {{deployment_environment_name}}"
         }
       ],
@@ -133,7 +133,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "pgdt:http_server_request_duration_seconds:p95_rate5m",
+          "expr": "pgdt:http_server_request_duration_seconds:p95_rate5m{deployment_environment_name=\"production\"}",
           "legendFormat": "{{job}} {{deployment_environment_name}}"
         }
       ],
@@ -184,7 +184,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{http_route!=\"/healthz\", http_route!~\"/v1/export/.*\"}[5m]))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=\"production\", http_route!=\"/healthz\", http_route!~\"/v1/export/.*\"}[5m]))",
           "legendFormat": "{{http_route}}"
         }
       ],
@@ -216,7 +216,7 @@
             "type": "prometheus",
             "uid": "pgdt-metrics"
           },
-          "expr": "histogram_quantile(0.95, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{http_route!=\"/healthz\", http_route!~\"/v1/export/.*\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=\"production\", http_route!=\"/healthz\", http_route!~\"/v1/export/.*\"}[5m])))",
           "legendFormat": "{{http_route}}"
         }
       ],

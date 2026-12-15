@@ -33,32 +33,34 @@ groups:
   # exports, whose duration is the file's size, not the service's. The availability objective is RUNBOOK "Service levels" objective 1
   # (99.0 %, an error budget of 0.01); its latency objective, p95 at most 250 ms, is objective 2. The fast burn is the SRE Workbook's
   # multi-window rule: 14.4 times the budget over both 1 hour and 5 minutes, with at least 20 requests in the hour.
+  # The objectives are production's: every selector of the group names deployment_environment_name="production", so staging's telemetry
+  # is never recorded or judged here and never pages (tests/unit/test_observability_config.py refuses a selector without it).
   - name: pgdt-slo-members
     rules:
       - record: pgdt:http_server_requests:rate5m
-        expr: sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*"}[5m]))
+        expr: sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m]))
       - record: pgdt:http_server_requests:increase1h
-        expr: sum by (job, deployment_environment_name) (increase(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
+        expr: sum by (job, deployment_environment_name) (increase(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
       - record: pgdt:http_server_errors:ratio_rate5m
         expr: |
-          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[5m]))
-          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*"}[5m]))
+          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[5m]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m]))
       - record: pgdt:http_server_errors:ratio_rate1h
         expr: |
-          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[1h]))
-          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
+          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[1h]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
       - record: pgdt:http_server_request_duration_seconds:p95_rate5m
-        expr: histogram_quantile(0.95, sum by (job, deployment_environment_name, le) (rate(http_server_request_duration_seconds_bucket{http_route!="/healthz", http_route!~"/v1/export/.*"}[5m])))
+        expr: histogram_quantile(0.95, sum by (job, deployment_environment_name, le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m])))
       - alert: PgdtMembersApiErrorBudgetFastBurn
         expr: |
-          pgdt:http_server_errors:ratio_rate1h > (14.4 * 0.01)
-          and pgdt:http_server_errors:ratio_rate5m > (14.4 * 0.01)
-          and pgdt:http_server_requests:increase1h >= 20
+          pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"} > (14.4 * 0.01)
+          and pgdt:http_server_errors:ratio_rate5m{deployment_environment_name="production"} > (14.4 * 0.01)
+          and pgdt:http_server_requests:increase1h{deployment_environment_name="production"} >= 20
         labels: {severity: page, team: grid, service: "{{ $labels.job }}"}
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) spends its 30-day error budget at 14.4 times the sustainable rate"
       - alert: PgdtMembersApiSlow
-        expr: pgdt:http_server_request_duration_seconds:p95_rate5m > 0.25
+        expr: pgdt:http_server_request_duration_seconds:p95_rate5m{deployment_environment_name="production"} > 0.25
         for: 15m
         labels: {severity: ticket, team: grid, service: "{{ $labels.job }}"}
         annotations:
