@@ -795,6 +795,15 @@ def test_pg_major_is_for_restore_alone(capsys):
         w.main(["devdb", "restore", "--pg-major", "17"])
 
 
+def test_the_record_restores_on_16_alone_until_the_cut(capsys):
+    """The warehouse of record changes major only in the lead's window: its restore defaults to 16 and refuses 18, which has no PITR
+    while SERVERS["18"].pitr is None (RUNBOOK, "Upgrading the warehouse of record to PostgreSQL 18")."""
+    assert d.RECORD.majors == ("16",) and d.DEVDB.majors[0] == d.DEFAULT_MAJOR == "18"
+    with pytest.raises(SystemExit) as e:
+        w.main(["record", "restore", "--pg-major", "18"])
+    assert e.value.code == 2 and "record restore takes PostgreSQL 16 alone" in capsys.readouterr().err
+
+
 def test_restore_sh_analyses_the_restored_database_before_the_checks_in_both_profiles():
     lines = [ln for ln in (d.INIT / "restore.sh").read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
     vacuum = next(i for i, ln in enumerate(lines) if ln.startswith("vacuumdb "))
@@ -911,7 +920,9 @@ def test_a_record_restores_into_the_empty_slot_publishes_loopback_alone_and_is_n
     create = fake.verbs("create")[0]
     assert create[create.index("--name") + 1] == "pgdt-db" and create[create.index("--network") + 1] == "pgdt-svc"
     assert [create[i + 1] for i, a in enumerate(create) if a == "--publish"] == ["127.0.0.1:15432:5432"] and "-p" not in create
-    assert create[create.index(d.SERVERS[d.DEFAULT_MAJOR].image) + 1:] == ["postgres", *d.SERVER, *[a for s in d.RECORD_SETTINGS for a in ("-c", s)]]
+    assert create[create.index(d.IMAGE) + 1:] == ["postgres", *d.SERVER, *[a for s in d.RECORD_SETTINGS for a in ("-c", s)]], "16, the record's"
+    assert create[create.index("--volume") + 1] == f"pgdt-db-data:{d.SERVERS['16'].mount}" and f"PGDATA={d.SERVERS['16'].pgdata}" in create
+    assert not [c for c in fake.calls if d.SERVERS["18"].image in c], "no command of the record's restore names the 18 image"
     for setting in ("timezone=Asia/Tokyo", "datestyle=ISO,YMD", "shared_buffers=16GB", "work_mem=64MB", "effective_cache_size=40GB"):
         assert create[create.index(setting) - 1] == "-c", setting
     named = [create[i + 1] for i, a in enumerate(create) if a == "--env"]

@@ -92,7 +92,8 @@ gives it until the cut-over), and another is refused. What differs:
     runs no restore: the record is restored by hand, as that account (RUNBOOK);
   - `restore` restores only into an empty slot: the container pgdt-db or the volume pgdt-db-data existing refuses the run before
     anything is made. There is no second volume, no rename and no swap: no run of this program ever replaces a system of record. A
-    failure before the checks passed saves the log, removes the container and the volume this run made, and the slot is empty again;
+    failure before the checks passed saves the log, removes the container and the volume this run made, and the slot is empty again.
+    It is made on PostgreSQL 16 alone (`--pg-major 18` is refused) until the cut moves the record (RUNBOOK);
   - the container pgdt-db, on the volume pgdt-db-data and the docker network pgdt-svc, publishes 127.0.0.1:15432 alone and keeps the
     warehouse's lasting server settings on its command line (RECORD_SETTINGS: docker-compose.yml's command for the warehouse, held
     equal by a test);
@@ -175,9 +176,10 @@ class Server:
     pitr: str | None      # db/pgbackrest/Dockerfile's tag on the image; None while the major's pgBackRest is not pinned there
 
 
-# The majors (#1124). A new environment, either profile's restore, is made on DEFAULT_MAJOR: 18 on Debian 13 (trixie), since the 16 image's
-# Debian 11 (bullseye) base receives no patches. 16 stays selectable (`restore --pg-major 16`) until the warehouse of record has moved (RUNBOOK,
-# "Upgrading the warehouse of record to PostgreSQL 18"). `record upgrade` takes the major of the image the record runs, never this default.
+# The majors (#1124). devdb's restore makes a new environment on DEFAULT_MAJOR: 18 on Debian 13 (trixie), since the 16 image's Debian 11
+# (bullseye) base receives no patches; 16 stays selectable (`restore --pg-major 16`). The record's restore takes 16 alone (Profile.majors) until
+# the cut (RUNBOOK, "Upgrading the warehouse of record to PostgreSQL 18"): a record on 18 would have no PITR while SERVERS["18"].pitr is None,
+# and its major changes only in the lead's window. `record upgrade` takes the major of the image the record runs, never this default.
 SERVERS = {
     "16": Server("16", "pgdt-postgis-h3:16-3.4-h3.4.2.2", "/var/lib/postgresql/data", "/var/lib/postgresql/data",
                  "pgdt-postgis-h3:16-3.4-h3.4.2.2-pgbackrest2.59.3"),
@@ -276,6 +278,7 @@ class Profile:
     init: tuple           # (file of INIT, its name in INITDB), run by the image's entrypoint in the order of the names
     passwords: tuple      # (file of the secrets folder, the container's environment variable), each made once and kept
     checks: tuple         # the lines the log must hold before the copy is trusted; the first carries the number of tables
+    majors: tuple         # the PostgreSQL majors (SERVERS) `restore --pg-major` may take; the first is the default
     login: tuple = ()     # roles the roles file gives LOGIN whatever the source had (roles_sql): the record's dbt_runner
 
     @property
@@ -287,14 +290,15 @@ DEVDB = Profile(verb="devdb", tag="dev", container="pgdt-dev-db", network="pgdt-
                 unit="pgdt-dev-db.service", dir_env="PGDT_DEV_DB_DIR", dir_default=(".config", "pgdt", "dev-db"), dumps="pgdt/setup/devdb",
                 label="pgdt.dev-db=true", swap=True, publish=(), settings=(),
                 init=(("restore.sh", "30_restore.sh"), ("check.sql", "40_check.sql")),
-                passwords=(("superuser", "POSTGRES_PASSWORD"), (CI_ROLE, "PGDT_CI_RO_PASSWORD")), checks=(CHECK_PASSED,))
+                passwords=(("superuser", "POSTGRES_PASSWORD"), (CI_ROLE, "PGDT_CI_RO_PASSWORD")), checks=(CHECK_PASSED,),
+                majors=(DEFAULT_MAJOR, "16"))
 RECORD = Profile(verb="record", tag="record", container="pgdt-db", network="pgdt-svc", volumes=("pgdt-db-data",),
                  unit="pgdt-db.service", dir_env="PGDT_DB_DIR", dir_default=(".config", "pgdt", "db"), dumps="pgdt/setup/record",
                  label="pgdt.db=true", swap=False, publish=("127.0.0.1:15432:5432",), settings=RECORD_SETTINGS,
                  init=(("record_hba.sh", "10_record_hba.sh"), ("restore.sh", "30_restore.sh"), ("check.sql", "40_check.sql"),
                        ("record_check.sql", "50_record_check.sql")),
                  passwords=(("superuser", "POSTGRES_PASSWORD"), (DBT_ROLE, "PGDT_DBT_RUNNER_PASSWORD")),
-                 checks=(CHECK_PASSED, RECORD_PASSED), login=(DBT_ROLE,))
+                 checks=(CHECK_PASSED, RECORD_PASSED), majors=("16",), login=(DBT_ROLE,))
 PROFILES = {p.verb: p for p in (DEVDB, RECORD)}
 
 
@@ -598,10 +602,11 @@ def systemctl(*args):
         return False
 
 
-def prepare(docker, log, profile=DEVDB, server=SERVERS[DEFAULT_MAJOR]):
-    """Docker answers; the server's image, built from db/Dockerfile for its major when it is absent (db/build_image.py: the base and digest of
-    db/base_images.json, no cache); the profile's network, made when it is absent."""
+def prepare(docker, log, profile=DEVDB, server=None):
+    """Docker answers; the server's image (default: the profile's first major), built from db/Dockerfile for its major when it is absent
+    (db/build_image.py: the base and digest of db/base_images.json, no cache); the profile's network, made when it is absent."""
     import build_image
+    server = server or SERVERS[profile.majors[0]]
     docker("version", "--format", "{{.Server.Version}}", what="docker version (the Docker daemon does not answer)")
     if not docker.ok("image", "inspect", server.image):
         log(f"building {server.image} from db/Dockerfile (PostgreSQL {server.major})")
@@ -671,10 +676,12 @@ def save_log(docker, hide, log, target=NEXT, profile=DEVDB):
     return next((ln.strip() for ln in reversed(text.splitlines()) if CHECK_LINE.search(ln)), "")
 
 
-def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB, server=SERVERS[DEFAULT_MAJOR]):
+def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB, server=None):
     """Steps 2 and 3 of the ESI account. devdb: into NEXT on the volume that is not live. record: into the profile's container on its
-    one volume, which must not exist yet. Either on `server`'s image, the volume at its mount and its PGDATA. Returns (the container, its volume, the live volume or None, the number of tables). A failure
-    saves the container's log, removes the container and the volume this run made, and raises Failure."""
+    one volume, which must not exist yet. Either on `server`'s image (default: the profile's first major), the volume at its mount and its
+    PGDATA. Returns (the container, its volume, the live volume or None, the number of tables). A failure saves the container's log, removes
+    the container and the volume this run made, and raises Failure."""
+    server = server or SERVERS[profile.majors[0]]
     if profile.swap:
         live = live_volume(docker, keys / "live")
         target, volume = NEXT, other_volume(live, profile.volumes)
@@ -1132,7 +1139,7 @@ def run_restore(args, log, profile=DEVDB):
         w.stop(f"{dump_file.name} is a dump of {db}; the warehouse of record is the database {DEFAULT_DB}")
     keys = private_dir(secrets_dir(profile))
     docker = Docker(args.docker or shutil.which("docker") or str(pathlib.Path.home() / "bin" / "docker"))
-    server = SERVERS[args.pg_major]
+    server = SERVERS[args.pg_major or profile.majors[0]]
     prepare(docker, log, profile, server)
     target, volume, live, tables = restore(docker, dump_file, roles, db, keys, log, args.jobs, profile=profile, server=server)
     if profile.swap:
@@ -1168,11 +1175,15 @@ def main(argv=None, verb="devdb"):
                                   f"restore: the folder of the dump (default: ~/{profile.dumps})")
     ap.add_argument("--docker", help="restore: the docker CLI (default: docker on PATH, else ~/bin/docker)")
     ap.add_argument("--jobs", type=int, default=JOBS, help="restore: pg_restore's parallel jobs")
-    ap.add_argument("--pg-major", choices=sorted(SERVERS), default=DEFAULT_MAJOR,
-                    help=f"restore: the PostgreSQL major of the new environment (default {DEFAULT_MAJOR}; 16 until the warehouse of record has moved)")
+    ap.add_argument("--pg-major", choices=sorted(SERVERS),
+                    help=f"restore: the PostgreSQL major of the new environment (default {profile.majors[0]}; this profile takes "
+                         f"{', '.join(profile.majors)})")
     args = ap.parse_args(argv)
-    if args.pg_major != DEFAULT_MAJOR and args.command != "restore":
+    if args.pg_major and args.command != "restore":
         ap.error("--pg-major is for restore: record upgrade takes the major of the image the record runs")
+    if args.pg_major and args.pg_major not in profile.majors:
+        ap.error(f"{verb} restore takes PostgreSQL {', '.join(profile.majors)} alone: the warehouse of record changes major only in the "
+                 f"lead's window (RUNBOOK, \"Upgrading the warehouse of record to PostgreSQL 18\")")
     if args.undo and args.command != "upgrade":
         ap.error("--undo is for record upgrade")
     if args.undo and args.check:
