@@ -149,7 +149,7 @@ paths:
         cannot reach the aim it is tiled by the gateway, not by the API. Geometry is the same for both audiences.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
-        - {name: buildHash, in: path, required: true, schema: {type: string}, description: The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address.}
+        - {name: buildHash, in: path, required: true, schema: {type: string}, description: "The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address."}
       responses:
         "200":
           description: ok
@@ -166,7 +166,7 @@ paths:
       description: JSON, compressed by the gateway. Immutable per run, so the response carries an ETag and may be cached.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
-        - {name: hour, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: A single hour. Give hour, or from and to.}
+        - {name: hour, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: "A single hour. Give hour, or from and to."}
         - {name: from, in: query, schema: {type: integer, minimum: 0, maximum: 8759}}
         - {name: to, in: query, schema: {type: integer, minimum: 0, maximum: 8759}}
         - {$ref: "#/components/parameters/FrameVariable"}
@@ -396,7 +396,7 @@ paths:
         - {name: variable, in: query, required: true, schema: {$ref: "#/components/schemas/Variable"}}
         - {name: areas, in: query, style: form, explode: false, schema: {type: array, items: {type: string}}, description: "Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two."}
         - {name: eligibleOnly, in: query, schema: {type: boolean, default: false}}
-        - {name: from, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year.}
+        - {name: from, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: "First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year."}
         - {name: to, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: Last hour of the window (inclusive).}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Series"}}}}
@@ -718,7 +718,7 @@ components:
       additionalProperties: false
       required: [query, limit, truncated, results]
       properties:
-        query: {type: string, description: The text searched, as normalised.}
+        query: {type: string, description: "The text searched, as normalised."}
         limit: {type: integer}
         truncated: {type: boolean, description: True when more stations match than `limit`.}
         results:
@@ -784,12 +784,12 @@ components:
         Why a station has no value on the reverse headroom map, in the two words a member may be told. Present only where the value is absent. The text
         shown comes from the copy rows headroom.memberReason.noOwnSeries and headroom.memberReason.negativeDemand, never from the data. Served to
         members and internal alike, beside the full reason (decision 0038). The page does not cross it with the engine layer, which a member never receives.
-    Audience: {type: string, enum: [member, internal], description: The view a response is built for (the token's audience claim has the values internal, authenticated and partner; the last two are the member view).}
+    Audience: {type: string, enum: [member, internal], description: "The view a response is built for (the token's audience claim has the values internal, authenticated and partner; the last two are the member view)."}
     RegisterSourceText:
       type: object
       required: [source, links, publisher, provides, terms, dateRead]
       properties:
-        source: {type: string, description: The first link's text, or the whole Source cell when it has no link.}
+        source: {type: string, description: "The first link's text, or the whole Source cell when it has no link."}
         links:
           type: array
           description: Every link of the Source cell, in order. The dataset or disclosure page comes first and the terms page last; a row may carry a link between them (Chubu's grid map).
@@ -797,7 +797,7 @@ components:
         publisher: {type: string}
         provides: {type: string}
         terms: {type: string, description: The publisher's terms as the product manager summarises them. It interprets nothing and grants nothing.}
-        dateRead: {type: string, description: The date the product manager read the terms page, as written.}
+        dateRead: {type: string, description: "The date the product manager read the terms page, as written."}
     RegisterSource:
       type: object
       required: [key, group, pageUrl, termsUrl, en, ja]
@@ -829,7 +829,7 @@ components:
       type: object
       required: [builtAt, files]
       properties:
-        runId: {type: string, description: INTERNAL ONLY. Absent from a member response, which holds no run id.}
+        runId: {type: string, description: "INTERNAL ONLY. Absent from a member response, which holds no run id."}
         builtAt: {type: string, format: date-time}
         files:
           type: array
@@ -862,7 +862,7 @@ components:
               id: {type: string, examples: [estimated_net_flow]}
               group: {type: string, enum: [estimate, measured, register_grid, mesh]}
               copy: {type: string, description: "The copy key prefix, `stem.row prefix`: the title is `<copy>, title` and the one line `<copy>, summary`."}
-              description: {type: string, description: The dbt description, in English.}
+              description: {type: string, description: "The dbt description, in English."}
               unit: {type: [string, "null"], examples: [MW]}
               grain: {type: string, enum: [station_hour, station_year, station]}
               period:
@@ -873,8 +873,8 @@ components:
                   end: {type: string, format: date}
                   fiscalYear: {type: [integer, "null"]}
                   asOf: {type: string, format: date}
-              areas: {type: integer, description: The utility areas the file's substations belong to, counted from the file.}
-              stations: {type: integer, description: The distinct substations in the file, counted from it.}
+              areas: {type: integer, description: "The utility areas the file's substations belong to, counted from the file."}
+              stations: {type: integer, description: "The distinct substations in the file, counted from it."}
               columns:
                 type: array
                 items:
@@ -920,19 +920,19 @@ components:
         municipality: {type: [string, "null"]}
         municipalityCode: {type: [string, "null"], pattern: "^[0-9]{5}$", description: "The five-digit municipality code of the register (so two towns of one name in different prefectures stay apart). Null when the unit has no municipality, and null for every unit of a run whose roster was loaded before migrate_pub_010 (no sealed run is given codes). The statement reads it as `to_jsonb(s) ->> 'municipality_code'`, so the API works whether or not the column exists yet."}
         centre: {type: [array, "null"], prefixItems: [{type: number}, {type: number}], minItems: 2, maxItems: 2, description: "[longitude, latitude] of the point where the map labels the unit (pub.service_area label point; for a unit with no polygon, its register point). Null for a unit with neither."}
-        hasSeries: {type: boolean, description: False when the unit has no series of its own; it is drawn blank, which is not zero.}
+        hasSeries: {type: boolean, description: "False when the unit has no series of its own; it is drawn blank, which is not zero."}
         rankingEligible:
           type: boolean
           description: |
             The one counted set, for both audiences (decision 0038): the unit has its own series and no FY2024 hour of total demand below zero; validated (T1)
             stations stay in. The strict rule (T1 out) is kept internally for the opening finding and is not served here.
-        loadHeadroomEligible: {type: boolean, description: Layer z1 only, with a capacity. The same for both audiences.}
-        reverseHeadroomEligible: {type: boolean, description: Layers z1, z1s and z2, with a capacity.}
+        loadHeadroomEligible: {type: boolean, description: "Layer z1 only, with a capacity. The same for both audiences."}
+        reverseHeadroomEligible: {type: boolean, description: "Layers z1, z1s and z2, with a capacity."}
         flagReason: {type: string, description: Why the unit is flagged. Served to both audiences (decision 0038).}
         capacity: {type: [number, "null"], description: Capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station.}
-        capacitySource: {type: [string, "null"], description: The register field C was read from. A parameter of the record, not part of the shape.}
+        capacitySource: {type: [string, "null"], description: "The register field C was read from. A parameter of the record, not part of the shape."}
         layer: {allOf: [{$ref: "#/components/schemas/Layer"}], description: "INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28)."}
-        basis: {type: string, description: The basis marker (published flow, or model estimate). Served to both audiences (decision 0038).}
+        basis: {type: string, description: "The basis marker (published flow, or model estimate). Served to both audiences (decision 0038)."}
     Bundle:
       type: object
       required: [audience, headroomKinds, units, areas, areaNames, serviceAreasHref, opening, legendScale, asOf]
@@ -943,7 +943,7 @@ components:
           items: {$ref: "#/components/schemas/HeadroomKind"}
           description: Both kinds for both audiences (decision 0038 point 2 was dropped on 2026-11-02).
         units: {type: array, items: {$ref: "#/components/schemas/Unit"}}
-        areas: {type: array, items: {type: string}, description: Area codes in the register's fixed order, north to south.}
+        areas: {type: array, items: {type: string}, description: "Area codes in the register's fixed order, north to south."}
         areaNames:
           type: object
           additionalProperties:
@@ -952,7 +952,7 @@ components:
             properties: {en: {type: string}, ja: {type: string}}
         serviceAreasHref: {type: string, description: "The address of the service areas, with the content hash in it (for example /v1/service-areas/3f9c2a1b4d5e), so a cached copy is valid for exactly the geometry it names.", examples: ["/v1/service-areas/3f9c2a1b4d5e"]}
         opening: {$ref: "#/components/schemas/OpeningFinding"}
-        legendScale: {type: number, description: The fixed colour scale, a build value. One colour means one number across the whole view.}
+        legendScale: {type: number, description: "The fixed colour scale, a build value. One colour means one number across the whole view."}
         runId: {type: string, description: "Internal only: absent from a member response, at every depth."}
         asOf: {type: string, format: date}
         seriesExportableByArea:
@@ -1014,7 +1014,7 @@ components:
       required: [columns, hours, bytesPerHour, bytes]
       properties:
         runId: {type: string, description: INTERNAL ONLY. Absent from a member response.}
-        columns: {type: array, items: {type: string}, description: The register key of each column, in file order.}
+        columns: {type: array, items: {type: string}, description: "The register key of each column, in file order."}
         hours: {type: integer, description: 8760.}
         bytesPerHour: {type: integer, description: columns x 2.}
         bytes: {type: integer, description: hours x bytesPerHour.}
@@ -1022,8 +1022,8 @@ components:
       type: object
       required: [values, cap]
       properties:
-        values: {type: array, items: {type: [number, "null"]}, description: One value per unit in unit order, MW.}
-        cap: {type: number, description: The colour cap, the build's recorded legend scale (the same number as `legendScale` in the bundle). One number per build, whatever the hour or window.}
+        values: {type: array, items: {type: [number, "null"]}, description: "One value per unit in unit order, MW."}
+        cap: {type: number, description: "The colour cap, the build's recorded legend scale (the same number as `legendScale` in the bundle). One number per build, whatever the hour or window."}
     AreaFrame:
       type: object
       required: [hour, variable, areas]
@@ -1047,7 +1047,7 @@ components:
       required: [values]
       properties:
         values: {type: array, items: {type: number}, minItems: 1, maxItems: 8760, description: "Hourly values in MW: 8,760 for the whole year, or the window's hours (to - from + 1) when from and to are given."}
-        from: {type: integer, description: The first hour, present when a window was asked for.}
+        from: {type: integer, description: "The first hour, present when a window was asked for."}
         runId: {type: string, description: "Internal only: absent from a member response, at every depth."}
     StationStatistics:
       type: object
@@ -1070,14 +1070,14 @@ components:
       type: object
       required: [values]
       properties:
-        values: {type: array, items: {type: number}, minItems: 576, maxItems: 576, description: 12 months from April x weekday/weekend x 24 hours, flattened, MW.}
+        values: {type: array, items: {type: number}, minItems: 576, maxItems: 576, description: "12 months from April x weekday/weekend x 24 hours, flattened, MW."}
         runId: {type: string, description: "Internal only: absent from a member response, at every depth."}
     HeadroomMap:
       type: object
       required: [kind, values, scale, asOf]
       properties:
         kind: {$ref: "#/components/schemas/HeadroomKind"}
-        values: {type: array, items: {type: [number, "null"]}, description: reached90 per unit in unit order, MW floored at zero; null means no value.}
+        values: {type: array, items: {type: [number, "null"]}, description: "reached90 per unit in unit order, MW floored at zero; null means no value."}
         reasons:
           type: array
           items: {type: [string, "null"], enum: [no-published-flow, no-capacity, series-shared, no-covariates, negative-demand, null]}
@@ -1100,7 +1100,7 @@ components:
               type: object
               description: The units without a value, by the full reason (the values of `reasons`); "unexplained" where a unit has none recorded.
               additionalProperties: {type: integer}
-        scale: {type: number, description: The fixed top of the colour scale, a build value.}
+        scale: {type: number, description: "The fixed top of the colour scale, a build value."}
         longFeederLikely:
           type: array
           items: {type: [boolean, "null"]}
@@ -1119,7 +1119,7 @@ components:
         layer: {allOf: [{$ref: "#/components/schemas/Layer"}], description: "INTERNAL ONLY. Absent from a member response."}
         capacity: {type: number, description: C in MW.}
         capacitySource: {type: string, description: The register field C was read from.}
-        reached90: {type: number, description: The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour.}
+        reached90: {type: number, description: "The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour."}
         aboveCapacity: {type: [boolean, "null"], description: 'True when reached90 is above the capacity (existing flow runs the other way and offsets the new one); null when the station has no capacity.'}
         exceedsCapacity: {type: [boolean, "null"], description: 'True when the unfloored value was below zero ("estimated flow exceeds registered capacity"); null when unknown.'}
         longFeederLikely:
@@ -1135,8 +1135,8 @@ components:
           required: [hour, value]
           properties: {hour: {type: integer, minimum: 0, maximum: 8759}, value: {type: number}}
           description: The lowest headroom hour and its value; shown only with the label "lowest hour in the estimate; hourly values are not validated".
-        duration: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: The headroom's own duration curve, highest to lowest, floored at zero.}
-        gridlines: {type: array, items: {type: number}, description: Gridlines to draw, MW; a build choice. No project-size line is ever drawn.}
+        duration: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The headroom's own duration curve, highest to lowest, floored at zero."}
+        gridlines: {type: array, items: {type: number}, description: "Gridlines to draw, MW; a build choice. No project-size line is ever drawn."}
         runId: {type: string, description: "Internal only: absent from a member response, at every depth."}
         asOf: {type: string, format: date}
         claimId: {type: string}
@@ -1153,7 +1153,7 @@ components:
             required: [area, shareBelowZero]
             properties: {area: {type: string}, shareBelowZero: {type: number}}
         agreed: {type: boolean, description: Whether the rule that chose this view is agreed (a build value). The screens switch their placeholder line on it. The one opening shape is served in the bundle and at GET /v1/findings/opening.}
-        marginPp: {type: number, description: The named margin in percentage points (2 for now), recorded in the build. A definition, not a result.}
+        marginPp: {type: number, description: "The named margin in percentage points (2 for now), recorded in the build. A definition, not a result."}
         station:
           type: object
           required: [unitKey, net, hour]
