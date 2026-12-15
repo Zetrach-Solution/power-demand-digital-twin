@@ -39,7 +39,7 @@ decisions:
   "0070": {status: accepted}
   "0073": {status: accepted}
   "0080": {status: accepted}
-  "0081": {status: proposed}
+  "0081": {status: accepted}
   "SO-10": {status: in force, standing_order: true}
 
 people:

@@ -201,30 +201,30 @@
 <text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, the components of the model and scenario platform under decisions 0080 and 0081, and the stores each result is written to and read from · as of 2026-12-15</text>
 <rect x="348" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="365.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
-<rect x="390" y="81" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="434.6" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="390" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="407.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <rect x="48" y="191" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="65.1" y="202.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
 <rect x="1088" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="1105.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
-<rect x="1130" y="81" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1174.6" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="1308" y="81" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1352.6" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1130" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1147.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1308" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1325.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <text x="50.0" y="294.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Airflow</text>
 <text x="50.0" y="307.5" font-size="10" fill="#4A6380" text-anchor="start">[Container: Airflow 3.4]</text>
 <rect x="68" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="85.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
-<rect x="110" y="321" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="154.6" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="110" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="127.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <rect x="308" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="325.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
 <rect x="558" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="575.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
 <rect x="778" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="795.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
-<rect x="1038" y="321" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1082.6" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1038" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1055.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <text x="780.0" y="474.7" font-size="11" fill="#16304F" text-anchor="end" font-weight="bold">Model packages</text>
 <text x="780.0" y="487.5" font-size="10" fill="#4A6380" text-anchor="end">[Container: an image per model, @task.docker]</text>
 <rect x="108" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
@@ -235,30 +235,30 @@
 <text x="625.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
 <text x="810.0" y="474.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Scenario engine</text>
 <text x="810.0" y="487.5" font-size="10" fill="#4A6380" text-anchor="start">[Container: an image, @task.docker]</text>
-<rect x="848" y="501" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="892.6" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="1098" y="501" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1142.6" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="848" y="651" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="892.6" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="1098" y="651" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1142.6" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="848" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="865.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1098" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1115.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="848" y="651" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="865.1" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1098" y="651" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1115.1" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <rect x="692" y="681" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="709.1" y="692.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
 <rect x="734" y="681" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="751.1" y="692.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
 <rect x="1268" y="211" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="1285.1" y="222.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
-<rect x="1310" y="211" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1354.6" y="222.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1310" y="211" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1327.1" y="222.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <rect x="1268" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
 <text x="1285.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
-<rect x="1310" y="361" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1354.6" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="1428" y="361" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1472.6" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
-<rect x="1268" y="521" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
-<text x="1312.6" y="532.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1310" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1327.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1428" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1445.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1268" y="521" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1285.1" y="532.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
 <rect x="81.75" y="165.5" width="156.5" height="29.0" fill="#FFFFFF"/>
 <text x="160.0" y="177.2" font-size="10" fill="#2B3640" text-anchor="middle">Moves @champion</text>
 <text x="160.0" y="189.7" font-size="10" fill="#4A6380" text-anchor="middle">[promote.yml, promotion account]</text>
@@ -377,5 +377,5 @@
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: Platform</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
-<text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0080, 0081 (proposed)</text>
+<text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0080, 0081</text>
 </svg>
