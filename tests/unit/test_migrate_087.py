@@ -61,9 +61,9 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_no_other_file_claims_the_number_and_it_follows_085():
+def test_no_other_file_claims_the_number_and_it_follows_086():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(86) == 1 and 85 in numbers
+    assert numbers.count(87) == 1 and 86 in numbers                                         # 086 is #1026's role migration: this PR merges after it
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
