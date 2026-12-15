@@ -1,7 +1,7 @@
 # 0080. Models run on an MLflow-centred MLOps platform; the manuscript's engine is the first
 
 - Date: 2026-12-15
-- Decided by: the project lead, in the Lead session (the approval of 2026-12-15); drafted by an agent job for the Lead, revised the same
+- Decided by: the project lead: the approving review of this record's pull request, 2026-12-15 (https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1102#pullrequestreview-6350815628); drafted by an agent job for the Lead, revised the same
   day on five primary-source research reports and a red-team review
 - Status: accepted when the pull request that carries it merges
 - Amends:
@@ -45,8 +45,8 @@ The planned forecasting, machine-learning and what-if engines answer it; the foo
 **The evidence for the first model.** The manuscript's evaluator, now the evaluation harness (`dt/validate/evaluation_harness.py`,
 issue #1100), computes eight load-weighted median metrics over the calibration area's metered substations, reverse-flow episodes removed.
 On the same substations and FY2024, the clean-room implementation of the manuscript's estimator scores better than production
-estimate-0.6.5 on every one of the eight KPIs. TEPCO is the calibration area of both engines, where truth may be read to score (CLAUDE.md
-discipline 1), so both scores are in-sample. estimate-0.6.5 also has no PV hosting bound: a share of TEPCO substations carry more
+estimate-0.6.5 on every one of the eight KPIs. TEPCO is the calibration area of both engines, where truth may be read to score (decision 0069:
+the validation firewall is a research rule), so both scores are in-sample. estimate-0.6.5 also has no PV hosting bound: a share of TEPCO substations carry more
 certified PV than their transformer capacity. The manuscript's estimator bounds PV by transformer capacity and passes the excess to the
 nearest substations with room.
 
@@ -102,7 +102,7 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
      parameters, thresholds, stopping) uses grouped, time-blocked development folds only. The sealed hold-out is scored once per frozen
      candidate, and every scoring is recorded in its ledger (split, engine, version, time, metrics); a candidate changed after a hold-out
      score has made that set a development set for its lineage. The Validator registers the split before any candidate is scored with it.
-   - TEPCO is the calibration area, where truth may be read to score (CLAUDE.md discipline 1); a TEPCO score of an engine calibrated
+   - TEPCO is the calibration area, where truth may be read to score (decision 0069); a TEPCO score of an engine calibrated
      there is in-sample and is reported as such.
    - The scoring is the evaluation harness, `dt/validate/evaluation_harness.py` (#1100), the same code for every engine; its figures are
      logged with `mlflow.log_metrics`. The gate is `mlflow.validate_evaluation_results` with a `MetricThreshold` per metric.
@@ -149,7 +149,7 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
 9. **Each model package is owned by the estimation role.** A model's package lives under `packages/<model>/`, and its owner is the
    estimation role. Once this decision merges, `governance/policies/roles.yaml` gains the line
    `packages/substation-load/: {owner: estimation, tier: full}` for the first package, so the project lead approves that grant through this
-   record; the pull request that adds the line cites this point.
+   record (the approving review linked under Decided by); the pull request that adds the line cites this point.
 
 ### Phases
 
@@ -230,7 +230,7 @@ Ruled out:
 
 ## Evidence
 
-- The project lead's approval of 2026-12-15 in the Lead session; issue #1100 (the KPIs).
+- The project lead's approving review of 2026-12-15 (https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1102#pullrequestreview-6350815628); issue #1100 (the KPIs).
 - Five research reports and a red-team review of 2026-12-15 (registry and tracking, orchestration, grid digital twins, evaluation and
   monitoring, red team), summarised with their primary sources in the Lead's state folder (`model_platform_research_2026-12-15.md`).
 - The evaluation figures and the PV hosting bound's counts: the Lead's evaluation record (private), and the MLflow evaluation run that
