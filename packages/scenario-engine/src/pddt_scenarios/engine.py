@@ -14,6 +14,11 @@ holds what was added before it and nothing added after it, as a connection's cur
 A load listed before a PV absorbs part of the PV's output, so that PV is curtailed less; the same load listed after it finds the PV's
 curtailment already set and changes nothing of it. Two PVs: the later one is curtailed first. Load is never curtailed, so a spec of loads
 alone gives the same scenario in any order.
+
+Storage (D3) leaves PV unchanged, and D1 shapes an added PV by the frame's PV, so the store discharges only in hours where a later added
+PV produces nothing. A store listed before a PV charges from the export it finds and discharges after, which lifts that PV's reverse flow
+and lowers its curtailment. A store listed after a PV finds the PV's curtailment already set (last in, first out) and absorbs only the
+export left after it.
 """
 
 from __future__ import annotations

@@ -1,11 +1,11 @@
-"""The scenario engine's composition: the empty-delta identity, a single modification, D2's property with D1 held fixed in the same spec
-(decision 0081 point 1), and a composed example computed by hand."""
+"""The scenario engine's composition: the empty-delta identity, a single modification, D2's and D3's properties with D1 held fixed in the
+same spec (decision 0081 point 1), and composed examples computed by hand."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 from pydantic import BaseModel
 from strategies import DAYS, base_cases, tile_day
@@ -15,11 +15,17 @@ from pddt_scenarios.base_case import BaseCase, apply_delta
 from pddt_scenarios.contract import apply_modification
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
+from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.engine import run
 from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
 _profile = st.sampled_from(["flat", "demand"])
+_duration = st.floats(min_value=0.25, max_value=24, allow_nan=False, allow_infinity=False)
+_efficiency = st.floats(min_value=0.05, max_value=1, allow_nan=False, allow_infinity=False)
+# D3's dispatch walks a year of hours over as many bands as the frame has depths below the power: an example with storage can take longer
+# than Hypothesis's default deadline of 200 ms, which would fail a correct example.
+_no_deadline = settings(deadline=None)
 
 
 def _spec(*modifications: BaseModel) -> ScenarioSpec:
@@ -50,11 +56,19 @@ def test_a_spec_of_every_types_empty_modification_gives_the_empty_delta(base: Ba
     assert apply_delta(base, delta).equals(base)
 
 
+@_no_deadline
 @given(
     base_cases(),
     st.one_of(
         st.builds(AddPV, station_id=st.just("S1"), size_kw=_size),
         st.builds(AddLoad, station_id=st.just("S1"), size_kw=_size, profile=_profile),
+        st.builds(
+            AddStorage,
+            station_id=st.just("S1"),
+            power_kw=_size,
+            duration_h=_duration,
+            round_trip_efficiency=_efficiency,
+        ),
     ),
 )
 def test_a_single_modification_through_run_is_that_modifications_delta(
@@ -86,6 +100,62 @@ def test_a_larger_added_load_never_raises_curtailed_energy_with_the_added_pv_hel
         return run(base, spec).kpis["curtailed_energy_kwh"]
 
     assert curtailed(large) <= curtailed(small)
+
+
+@_no_deadline
+@given(base_cases(), _size, _size, _size, _duration, _efficiency, st.booleans())
+def test_a_larger_storage_power_never_raises_curtailed_energy_with_the_added_pv_held_fixed(
+    base: BaseCase,
+    pv: float,
+    a: float,
+    b: float,
+    duration: float,
+    efficiency: float,
+    storage_first: bool,
+):
+    small, large = sorted((a, b))
+
+    def curtailed(power_kw: float) -> float:
+        storage = AddStorage(
+            station_id="S1",
+            power_kw=power_kw,
+            duration_h=duration,
+            round_trip_efficiency=efficiency,
+        )
+        added_pv = AddPV(station_id="S1", size_kw=pv)
+        spec = _spec(storage, added_pv) if storage_first else _spec(added_pv, storage)
+        return run(base, spec).kpis["curtailed_energy_kwh"]
+
+    assert curtailed(large) <= curtailed(small)
+
+
+def test_a_larger_store_that_a_greedy_dispatch_leaves_full_does_not_raise_curtailment_by_hand():
+    # The review's counterexample to a greedy store (one store charging by min(power, -net, room / efficiency)). Capacity 10 kVA, so the
+    # margin is 9 kW. Ten cycles of an export hour (PV 3, demand 1, net -2 kW) and an hour without PV importing 1 kW; five more export
+    # hours; then hour 25, the PV peak (PV 12, demand 11, net -1 kW). Every other hour is 0. Storage of 1 kW and of 2 kW for 10 hours,
+    # efficiency 1, then 12 kW of PV: 3 kW in the export hours, never past the margin, and 12 kW in hour 25, where the net flow before
+    # the PV is -1 kW plus the store's charge, so the curtailment is 12 - (-1 + charge) - 9 = 4 kW less the charge.
+    # Greedy, the 1 kW store ends each cycle empty and holds 5 kWh before hour 25, so it charges 1 kW there and 3 kWh are curtailed; the
+    # 2 kW store gains 1 kWh a cycle, is full before hour 25, charges nothing there, and 4 kWh are curtailed: more for the larger store.
+    # In layers, the 2 kW store's first band, 0 to 1 kW, is the 1 kW store and charges 1 kW in hour 25 as it does. Its second band, 1 to
+    # 2 kW, charges 1 kW in each of the ten cycles' export hours, is full after them, and is never reached by an import of 1 kW nor by
+    # hour 25's export of 1 kW. Both stores curtail 3 kWh, and the larger one charges 10 kWh more in the year.
+    net, pv = np.zeros(DAYS * 24), np.zeros(DAYS * 24)
+    net[0:20:2], pv[0:20:2] = -2.0, 3.0
+    net[1:20:2] = 1.0
+    net[20:25], pv[20:25] = -2.0, 3.0
+    net[25], pv[25] = -1.0, 12.0
+    base = BaseCase("S1", net, net + pv, pv, 10)
+
+    def run_with(power_kw: float):
+        storage = AddStorage(station_id="S1", power_kw=power_kw, duration_h=10)
+        return run(base, _spec(storage, AddPV(station_id="S1", size_kw=12)))
+
+    small, large = run_with(1), run_with(2)
+    assert small.kpis["curtailed_energy_kwh"] == pytest.approx(3)
+    assert large.kpis["curtailed_energy_kwh"] == pytest.approx(3)
+    assert small.kpis["0.add_storage.charged_energy_kwh"] == pytest.approx(16)
+    assert large.kpis["0.add_storage.charged_energy_kwh"] == pytest.approx(26)
 
 
 def _station() -> BaseCase:
@@ -123,6 +193,35 @@ def test_the_order_of_a_load_and_a_pv_matters_by_hand():
     pv_first = run(base, _spec(added_pv, load))
     assert pv_first.kpis["curtailed_energy_kwh"] == pytest.approx(43_800)
     assert apply_delta(base, pv_first).net_flow_kw[10:15] == pytest.approx([50, -25, -30, -25, 50])
+
+
+def test_the_order_of_a_storage_and_a_pv_matters_by_hand():
+    # The margin is 90 kW. The base net flow in hours 10 to 14 is 20, -10, -60, -10, 20 kW and 40 kW in the other 19 hours; PV is zero
+    # outside hours 10 to 14. Storage of 30 kW for 2 hours, 60 kWh, efficiency 1; 150 kW of PV adds 30, 75, 150, 75, 30 kW.
+    # Storage first: its bands are 0 to 10 kW (20 kWh) and 10 to 30 kW (40 kWh). It charges 10 kW in hour 11 (the first band), 30 kW in
+    # hour 12 (both; the first is then full) and nothing in hour 13, whose 10 kW export reaches only the full first band: 40 kWh. It
+    # discharges 30 kW in hour 15 and the first band's last 10 kWh in hour 16, so the frame is 20, 0, -30, -10, 20 kW in hours 10 to 14.
+    # The PV makes that -10, -75, -180, -85, -10 kW: hour 12 passes -90 kW by 90 kW, so 90 * 365 = 32,850 kWh curtailed.
+    # PV first: D1's own example, 120 kW curtailed in hour 12, 43,800 kWh, and net flow -10, -85, -90, -85, -10 kW. The storage then
+    # absorbs only the export left: 10, 30, 20 kW in hours 10 to 12, full at 60 kWh, nothing in hours 13 and 14; 30 and 30 kW out in
+    # hours 15 and 16. The curtailment stays as the PV set it.
+    base = _station()
+    storage = AddStorage(station_id="S1", power_kw=30, duration_h=2)
+    added_pv = AddPV(station_id="S1", size_kw=150)
+
+    storage_first = run(base, _spec(storage, added_pv))
+    assert storage_first.kpis["curtailed_energy_kwh"] == pytest.approx(32_850)
+    assert storage_first.kpis["0.add_storage.charged_energy_kwh"] == pytest.approx(40 * 365)
+    assert apply_delta(base, storage_first).net_flow_kw[10:17] == pytest.approx(
+        [-10, -75, -90, -85, -10, 10, 30]
+    )
+
+    pv_first = run(base, _spec(added_pv, storage))
+    assert pv_first.kpis["curtailed_energy_kwh"] == pytest.approx(43_800)
+    assert pv_first.kpis["1.add_storage.charged_energy_kwh"] == pytest.approx(60 * 365)
+    assert apply_delta(base, pv_first).net_flow_kw[10:17] == pytest.approx(
+        [0, -55, -70, -85, -10, 10, 10]
+    )
 
 
 def test_a_modification_for_another_station_is_refused():

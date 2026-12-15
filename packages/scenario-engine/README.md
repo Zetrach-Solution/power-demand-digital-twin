@@ -16,6 +16,10 @@ Iceberg only behind the optional `lake` extra.
 - D1, added PV (`pddt_scenarios.d1_added_pv`, entry point `add_pv`).
 - D2, added load (`pddt_scenarios.d2_added_load`, entry point `add_load`): a flat load or one shaped by the base case's demand, with
   forward overload hours and energy above the operating margin (`OPERATING_MARGIN` in `pddt_scenarios.base_case`, shared with D1).
+- D3, added storage (`pddt_scenarios.d3_added_storage`, entry point `add_storage`): a power in kW at a stated duration and round-trip
+  efficiency, dispatched by a stated rule (charge from reverse flow, discharge into forward flow in hours without PV, in layers of power
+  so that a larger store charges at least as much in every hour); `dispatch` gives its hourly flow and state of charge. It changes the
+  net flow only.
 
 A new modification type is a module with its model and `apply`, an entry point in `pyproject.toml`, a row in the tests' `EMPTY` table
 (the empty-delta identity), property-based tests of its own metamorphic property, and its glossary row.
