@@ -424,7 +424,6 @@ repos:
             dt/foundation/build_canonical_roster\.py$|
             dt/foundation/build_capacity_crosswalk\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
-            dt/foundation/build_substation_voronoi\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
             dt/foundation/compute_pv_regional_fy2024\.py$|
             dt/foundation/hc_engine\.py$|
