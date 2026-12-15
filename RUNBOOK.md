@@ -854,6 +854,36 @@ Record the run in the table of "Restore drills on ESI" as the drill `off-site`. 
 on "off-site restore drill" and adds `pgdt-prd-offsite-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run
 enables it.
 
+**The off-site copy check of pgdt-svc** (#486). The kinds `pgdt-svc` copies, `warehouse` and `airflow`, have no restore drill for
+their 7-Zip archives yet (the warehouse's is "The lab_database restore drill", by hand). The unit `pgdt-offsite-check` of `pgdt-svc`
+(`conf/deploy/host_tasks.yaml`, svc_host_timers "off-site copy check"; the second Saturday of each month at 06:00, a week after the
+restic drill of the first) proves what the tools prove without new code:
+
+1. `rclone sync` of `<PGDT_OFFSITE_REMOTE>:<PGDT_OFFSITE_FOLDER>/warehouse` and `.../airflow`, the archives of the last 3 days
+   (`--max-age 3d`), into `~/.cache/pgdt-offsite-check/<kind>`, exactly as the production drill above: each download checked against
+   the remote's own hash, the remote only read (so it holds in the append-only mode), an unset setting stops the unit before rclone runs;
+2. `7zz t` of the newest archive of each kind (by the stamp in its name), the key `BACKUP_ENCRYPT_PASSWORD` of the `.env` that
+   `PGDT_BACKUP_ENV_FILE` names on 7-Zip's standard input, never on a command line: every member is decrypted and its CRC checked, the
+   test the backup itself runs before it keeps an archive. A kind with no copy of the last 3 days fails the unit with the line
+   `<kind>: no copy of the last 3 days came back from the remote`; a key 7-Zip refuses fails it too.
+
+It is not a restore: it proves the copy came back whole and opens with the key, not that `pg_restore` accepts the dump. The cache
+folder keeps the last run's download (about one warehouse archive) until the next run replaces it.
+
+**The Lead's first run, as `pgdt-svc`** (`sudo -iu pgdt-svc`, then `export XDG_RUNTIME_DIR=/run/user/$(id -u)`), after one clean night
+of `pgdt-offsite-backup`:
+
+```bash
+cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role svc   # writes the unit, disabled
+systemctl --user start pgdt-offsite-check.service                          # download, then 7zz t of each kind's newest copy
+journalctl --user -u pgdt-offsite-check.service -n 60 --no-pager           # each kind's 7-Zip test ends `Everything is Ok`
+```
+
+Then the restore test of one downloaded copy, by hand, as "The lab_database restore drill" does it, from the archive in
+`~/.cache/pgdt-offsite-check/airflow` (the small one) into a labelled throwaway, never over the running database; record both runs in
+the table of "Restore drills on ESI" as the drill `off-site svc`. After a clean run, one pull request sets `enabled: true` on "off-site
+copy check" and adds `pgdt-offsite-check.timer` to `ROLE_TIMERS[svc]` of `install_user_env.sh`, whose next run enables it.
+
 ## Contracts that check database state are not run for a pull request (2026-11-04)
 
 In CI, for a pull request (`GITHUB_EVENT_NAME=pull_request`), `check_contracts.py` cuts C1, C33 and C34 (`contract_scope.STATE_CONTRACTS`); `--skip-state` does the same by hand.

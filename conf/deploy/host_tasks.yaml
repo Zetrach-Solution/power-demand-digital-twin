@@ -975,6 +975,49 @@ svc_host_timers:
 
         [Install]
         WantedBy=timers.target
+  off-site copy check:
+    schedule: monthly, the second Saturday 06:00 Tokyo time, Persistent=true
+    command: rclone sync of the off-site copy's warehouse and airflow folders (the host settings PGDT_RCLONE_CONFIG_FILE, PGDT_OFFSITE_REMOTE, PGDT_OFFSITE_FOLDER), the archives of the last 3 days, into the unit's cache folder; then 7zz t of the newest downloaded archive of each kind with the backups' key (the host setting PGDT_BACKUP_ENV_FILE) on 7-Zip's standard input; written, disabled until the Lead has run it once by hand (RUNBOOK, "Off-site copy (OneDrive)", "The off-site copy check of pgdt-svc")
+    healthchecks: []
+    enabled: false
+    # #486: the kinds this account copies off site, warehouse and airflow, come back from the remote and open with the key. pgdt-prd's
+    # off-site restore drill restores its two kinds; no drill restores a warehouse or Airflow 7-Zip archive yet, so this check proves what
+    # the tools prove without new code: rclone checks each download against the remote's own hash and only reads the remote (it holds in
+    # the append-only mode), and `7zz t` decrypts every member with the key from the .env and checks its CRC, as the backup's own test does
+    # before an archive is kept. The key goes to 7-Zip on its standard input (no terminal in a unit), never on a command line. A kind with no
+    # copy of the last 3 days fails the unit by name, which `systemctl --user --failed` shows. The second Saturday keeps it off the restic
+    # drill of the first Saturday and the restic check of Sunday; 06:00 follows the night's off-site copy (04:00). No Healthchecks check, as
+    # the restic units above.
+    units:
+      pgdt-offsite-check.service: |
+        [Unit]
+        Description=PGDT monthly check of the off-site copy: the newest warehouse and Airflow archives downloaded from the remote and opened with the key (reads the remote; writes only its cache folder)
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        CacheDirectory=pgdt-offsite-check
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/warehouse" %C/pgdt-offsite-check/warehouse --max-age 3d --delete-excluded'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/airflow" %C/pgdt-offsite-check/airflow --max-age 3d --delete-excluded'
+        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/warehouse/*.7z; [ -f "$$1" ] || { echo "warehouse: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
+        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/airflow/*.7z; [ -f "$$1" ] || { echo "airflow: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
+        Nice=10
+        IOSchedulingClass=idle
+        TimeoutStartSec=2h
+      pgdt-offsite-check.timer: |
+        [Unit]
+        Description=PGDT monthly check of the off-site copy, the second Saturday 06:00 Tokyo time
+
+        [Timer]
+        OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=1min
+
+        [Install]
+        WantedBy=timers.target
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
