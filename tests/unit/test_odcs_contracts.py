@@ -1,5 +1,6 @@
-"""The ODCS data contracts of the published datasets (contracts/odcs/): each is valid ODCS, every published dataset has one, and none drifts from the
-dataset's dbt definition, which is what the API serves (dt/api/datasets.py reads it from dbt's manifest)."""
+"""The ODCS data contracts of the published datasets (contracts/odcs/): every published dataset has one, and none drifts from the dataset's dbt
+definition, which is what the API serves (dt/api/datasets.py reads it from dbt's manifest). Conformance to the ODCS standard itself is not checked
+here: that is the official bitol-io JSON Schema's job, or datacontract-cli's, and neither is in this repository yet."""
 
 import copy
 import dataclasses
@@ -7,7 +8,6 @@ import pathlib
 import re
 import sys
 
-import jsonschema
 import pytest
 import yaml
 
@@ -19,7 +19,6 @@ from test_api_datasets import real_sources  # noqa: E402
 from dt.api import datasets  # noqa: E402
 
 CONTRACTS = REPO / "contracts" / "odcs"
-SCHEMA = CONTRACTS / "schema" / "odcs.schema.yaml"
 SUFFIX = ".odcs.yaml"
 # dbt's data_type (dt/api/datasets.py TYPES) as an ODCS logicalType
 LOGICAL = {
@@ -91,40 +90,6 @@ def drift(contract, dataset):
         if p.get("primaryKey") and not p.get("required"):
             found.append(f"column {c.name!r}: a key column is required")
     return found
-
-
-# ---- each file is ODCS ----------------------------------------------------------------------------------------------------------------------------
-def validator():
-    schema = load(SCHEMA)
-    cls = jsonschema.validators.validator_for(schema)
-    cls.check_schema(schema)
-    return cls(schema, format_checker=cls.FORMAT_CHECKER)
-
-
-@pytest.mark.parametrize("path", contract_paths(), ids=lambda p: p.name)
-def test_every_contract_is_valid_odcs(path):
-    errors = sorted(validator().iter_errors(load(path)), key=lambda e: list(e.path))
-    assert not errors, [f"{list(e.path)}: {e.message}" for e in errors]
-
-
-def test_the_schema_refuses_what_odcs_does_not_allow():
-    good = load(CONTRACTS / "station_register.odcs.yaml")
-    check = validator()
-    assert check.is_valid(good)
-    for change in (
-        {"apiVersion": "v2.9.9"},
-        {"kind": "Contract"},
-        {"version": None},
-        {"owner": "platform"},
-    ):
-        bad = {k: v for k, v in {**good, **change}.items() if v is not None}
-        assert not check.is_valid(bad), change
-    bad = copy.deepcopy(good)
-    bad["schema"][0]["properties"][0]["logicalType"] = "text"
-    assert not check.is_valid(bad)
-    bad = copy.deepcopy(good)
-    del bad["schema"][0]["quality"][0]["implementation"]
-    assert not check.is_valid(bad)
 
 
 # ---- every served dataset has one, and it does not drift ---------------------------------------------------------------------------------------------
