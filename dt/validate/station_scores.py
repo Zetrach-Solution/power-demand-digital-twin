@@ -40,9 +40,8 @@ while not (_R / "pyproject.toml").exists():
 sys.path.insert(0, str(_R))
 
 from dt.engine.estimate.v6_5 import IDX, norm2, qdf  # noqa: E402
-
-MIN_HOURS = 3000
-MIN_TRUTH_MEAN_MW = 0.5
+from dt.validate.evaluation_harness import MIN_HOURS  # noqa: E402  (the inclusion thresholds have one definition: the evaluation harness's)
+from dt.validate.evaluation_harness import MIN_MEAN_MW as MIN_TRUTH_MEAN_MW  # noqa: E402
 
 
 def mask_outliers(t, counter=None):
