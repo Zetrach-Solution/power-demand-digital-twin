@@ -38,7 +38,7 @@ echo "newest snapshot of $kind (its time is the recovery point):"
 "${rp[@]}" snapshots --tag "$kind" --latest 1
 image="$(docker inspect --format '{{.Config.Image}}' "$live")"
 POSTGRES_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
-  docker run -d --name "$drill" --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD -e POSTGRES_USER="$user" -e POSTGRES_DB="$db" "$image" > /dev/null
+  docker run -d --rm --name "$drill" --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD -e POSTGRES_USER="$user" -e POSTGRES_DB="$db" "$image" > /dev/null
 for _ in $(seq 120); do   # the image restarts its server once while it initialises
   [ "$(docker logs "$drill" 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && break
   sleep 2
