@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT production Keycloak's database into the restic repository, daily 02:05 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 02:05:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

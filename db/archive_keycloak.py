@@ -9,7 +9,7 @@
     python db/archive_keycloak.py <stack> --log <file>      # also append every line it prints to <file> (for a run with no console)
     python db/archive_keycloak.py <stack> --healthcheck <name>   # also ping that Healthchecks check: start, then success or fail by the exit code
 
-The scheduled runs: on ESI, the production account's timer pgdt-prd-keycloak-backup of conf/deploy/host_tasks.yaml (prd_host_timers) runs
+The scheduled runs: on ESI, the production account's timer pgdt-prd-keycloak-backup of conf/deploy/systemd/prd runs
 `prd --log ~/pgdt/logs/archive_keycloak.log` nightly at 01:45 into its own folder, and its unit pings the check keycloak-backup-prd (start,
 then success or fail by the unit's result). A backup by
 hand before a gateway change is the same command without --log and --healthcheck, into the same folder, encrypted the same way and counted by the same retention

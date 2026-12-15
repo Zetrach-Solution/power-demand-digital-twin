@@ -1,6 +1,7 @@
 """The user-space host's setup (RUNBOOK, "A user-space host (no sudo)"): orchestration/host/install_user_env.sh and the user units it installs,
 conf/deploy/host_tasks.yaml user_host_timers and user_host_services (the runner pool's scaler, the staging units), and, for --role svc, the
-data platform account pgdt-svc's svc_host_services and its timers' unit files, conf/deploy/systemd/svc (to-do E13, decision 0079). Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
+data platform account pgdt-svc's svc_host_services and its timers' unit files, conf/deploy/systemd/svc (to-do E13, decision 0079), and for
+--role prd the same of the production account pgdt-prd. Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
 docker, systemctl and curl, and the host's files under PGDT_HOST_ROOT; the PATH step runs, sourced, in a temporary HOME; --disk-budget measures
 temporary folders. As the WSL installer's tests do, the rest read the script's bytes.
 """
@@ -32,6 +33,8 @@ SVC_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf
 SVC_UNITS = {**{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
 SVC_SERVICES = {unit for entry in DECLARED[ht.SVC_HOST_SERVICES].values() for unit in entry["units"]}
 SVC_TIMERS = {unit for unit in SVC_FILES if unit.endswith(".timer")}
+PRD_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "prd").iterdir())}
+PRD_UNITS = {**{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}, **PRD_FILES}
 needs_bash = pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 
 
@@ -1190,26 +1193,32 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 
 
 @needs_bash
-def test_step_5_writes_the_svc_unit_files_byte_for_byte_enables_those_with_install_and_a_second_run_changes_nothing(tmp_path):
-    """Decision 0079, slice 1: install_units, sourced with the role svc, in a temporary HOME; systemctl, a function, remembers what it enabled.
-    Each file of conf/deploy/systemd/svc lands in ~/.config/systemd/user as it is; the timers enabled are the housekeeping two and the three
-    whose file has [Install]; a second run prints `ok:` for every file and changes nothing (the --check of the host steps)."""
+@pytest.mark.parametrize("role, files, units, timers", [
+    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
+    ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
+                                   "pgdt-prd-pub-backup.timer"]),
+])
+def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_install_and_a_second_run_changes_nothing(tmp_path, role, files, units,
+                                                                                                                      timers):
+    """Decision 0079, slices 1 and 2: install_units, sourced with the role, in a temporary HOME; systemctl, a function, remembers what it
+    enabled. Each file of conf/deploy/systemd/<role> lands in ~/.config/systemd/user as it is; the timers enabled are the housekeeping two and
+    those whose file has [Install]; a second run prints `ok:` for every file and changes nothing (the --check of the host steps)."""
     home = tmp_path / "home"
-    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole=svc\nstamp=T\n'
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole={role}\nstamp=T\n'
               'systemctl() { case "$2" in is-enabled|is-active) [ -e "$HOME/enabled-$4" ] ;; enable) : > "$HOME/enabled-$4" ;; esac; }\n'
               "install_units\n")
     env = dict(os.environ, HOME=home.as_posix(), PGDT_PYTHON=pathlib.Path(sys.executable).as_posix())
     first = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
     assert first.returncode == 0, first.stdout + first.stderr
-    units = home / ".config" / "systemd" / "user"
-    for unit, text in SVC_FILES.items():
-        assert (units / unit).read_bytes() == text.encode("ascii"), unit
-    assert sorted(re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)) == [
-        "pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]
+    folder = home / ".config" / "systemd" / "user"
+    for unit, text in files.items():
+        assert (folder / unit).read_bytes() == text.encode("ascii"), unit
+    assert sorted(re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)) == sorted(
+        ["pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", *timers])
     assert "+ systemctl --user daemon-reload" in first.stdout
     second = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
     assert second.returncode == 0 and "+ " not in second.stdout, second.stdout + second.stderr
-    for unit in SVC_UNITS:
+    for unit in units:
         assert re.search(rf"^ok: \S+/home/\.config/systemd/user/{re.escape(unit)}$", second.stdout, re.M), unit   # the home as bash names it
 
 
@@ -1308,9 +1317,8 @@ def test_restic_is_installed_only_with_a_whole_pin_and_its_pinned_checksum(tmp_p
     assert re.search(r"^\+ install -D -m 755 \S+/restic \S+/home/\.local/bin/restic$", r.stdout, re.M)
 
 
-# ---- the production account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI"): prd_host_timers and prd_host_services, installed by --role prd
+# ---- the production account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI"): conf/deploy/systemd/prd and prd_host_services, installed by --role prd
 
-PRD_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}
 PRODUCTION = ("pgdt-prd-pubdb.service", "pgdt-prd-api.service", "pgdt-prd-web.service")
 KEYCLOAK_UNITS = ("pgdt-prd-kcdb.service", "pgdt-prd-keycloak.service")
 GATEWAY_COMPOSE = yaml.safe_load((REPO / "conf" / "gateway" / "compose.yaml").read_text(encoding="utf-8"))["services"]
@@ -1330,10 +1338,9 @@ def test_the_prd_restic_units_are_written_disabled_ping_nothing_and_never_hold_t
     """Decision 0071, slice 2: pgdt-prd's two stores and its repository's check, as pgdt-svc's pilot: written disabled for the Lead's first run by
     hand, no Healthchecks check (the free plan's 20 are in use), the account's own Docker. Keycloak's run (02:05, 15 min) ends before pub's starts
     (02:30, 2 h), which ends before Sunday's check (05:00, 50 min), which ends before the monthly drill (06:00) that reads the repository."""
-    enabled = ht.enabled_host_timers(DECLARED, "prd")
     for stem, (when, limit) in PRD_RESTIC.items():
         service, timer = _sections(PRD_UNITS[stem + ".service"])["Service"], _sections(PRD_UNITS[stem + ".timer"])
-        assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and stem + ".timer" not in enabled, stem
+        assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and "Install" not in timer, stem
         assert ("Type", "oneshot") in service and ("TimeoutStartSec", limit) in service and "liveness_ping" not in PRD_UNITS[stem + ".service"], stem
         assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ht.unit_scripts(PRD_UNITS[stem + ".service"]) == []
         assert _prd_exec(stem + ".service").startswith("%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_"), stem

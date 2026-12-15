@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT production publication database into the restic repository, daily 02:30 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

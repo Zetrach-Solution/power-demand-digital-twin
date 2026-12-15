@@ -35,11 +35,11 @@ render      Prints, for one declared task or all of them, the PowerShell that sa
             settings compare does not read are fixed: a new run is ignored while one runs, a missed run starts when the host is next
             available, and the battery is ignored. A task that names the jobs checkout is not registered while that checkout has no venv,
             and one that names the ops checkout is not registered while there is no clone there.
-            For a unit's file name of user_host_timers, user_host_services, svc_host_services, prd_host_timers or prd_host_services (the
-            user-space host: a Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; svc_host_services holds services of the account
-            pgdt-svc there, to-do E13, the prd_ sections the units of the production account pgdt-prd) it prints that unit's text as declared;
-            such a unit holds no placeholder. orchestration/host/install_user_env.sh installs those of its role (HOST_ROLES), then the role's
-            unit files of conf/deploy/systemd/<role>/ as they are (decision 0079: pgdt-svc's timers), and enables each timer declared enabled
+            For a unit's file name of user_host_timers, user_host_services, svc_host_services or prd_host_services (the user-space host: a
+            Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; the last two hold the services of the accounts pgdt-svc, to-do
+            E13, and pgdt-prd there) it prints that unit's text as declared; such a unit holds no placeholder.
+            orchestration/host/install_user_env.sh installs those of its role (HOST_ROLES), then the role's unit files of
+            conf/deploy/systemd/<role>/ as they are (decision 0079: the timers of pgdt-svc and pgdt-prd), and enables each timer declared enabled
             or whose file has [Install]; a long-running service is enabled by hand (RUNBOOK names the step); compare does not read that host.
 checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the code every task of the file runs, apart from the main checkout,
             which the Lead moves after each merge and api_lan serves from; the pattern of the release checkouts of decision 0051, slice 1.
@@ -129,17 +129,13 @@ UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      
 # No placeholder. A service of user_host_services runs long, has no timer, and is enabled by hand (RUNBOOK names the step for each).
 USER_HOST_SECTION = "user_host_timers"
 USER_HOST_SERVICES = "user_host_services"
-# The services of the data platform account pgdt-svc of that host (to-do E13), by the same rules; its timers are unit files of
-# conf/deploy/systemd/svc (decision 0079). A unit's file name is one text on that host whichever account installs it.
-SVC_HOST_SERVICES = "svc_host_services"
-# And for the production account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI"): the members' site, by the same rules.
-PRD_HOST_SECTION = "prd_host_timers"
-PRD_HOST_SERVICES = "prd_host_services"
+# The services of the data platform account pgdt-svc (to-do E13) and of the production account pgdt-prd (to-do E21b) of that host, by the same
+# rules; their timers are unit files of conf/deploy/systemd/<role> (decision 0079). A unit's file name is one text on that host.
+SVC_HOST_SERVICES, PRD_HOST_SERVICES = "svc_host_services", "prd_host_services"
 # install_user_env.sh --role <role>: the sections whose units the account of that role installs, in order. user_host_timers is the
 # housekeeping of every such account (Docker hygiene, the disk budget), so every role has it.
-HOST_ROLES = {"user": (USER_HOST_SECTION, USER_HOST_SERVICES), "svc": (USER_HOST_SECTION, SVC_HOST_SERVICES),
-              "prd": (USER_HOST_SECTION, PRD_HOST_SECTION, PRD_HOST_SERVICES)}
-HOST_TIMER_SECTIONS = (USER_HOST_SECTION, PRD_HOST_SECTION)
+HOST_ROLES = {"user": (USER_HOST_SECTION, USER_HOST_SERVICES), "svc": (USER_HOST_SECTION, SVC_HOST_SERVICES), "prd": (USER_HOST_SECTION, PRD_HOST_SERVICES)}
+HOST_TIMER_SECTIONS = (USER_HOST_SECTION,)
 UNIT_FILES = ("conf", "deploy", "systemd")                                        # <role>/: the role's unit files, installed as they are
 # The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
 # Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
@@ -251,7 +247,7 @@ def check_names():
 
 def load(path=DECLARED):
     """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, wsl_timers, user_host_timers,
-    user_host_services, svc_host_services, prd_host_timers, prd_host_services}. Raises ValueError naming the first fault."""
+    user_host_services, svc_host_services, prd_host_services}. Raises ValueError naming the first fault."""
     doc = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
     accounts = doc.get("accounts") or {}
     scope = doc.get("scope") or []
@@ -309,7 +305,7 @@ def load(path=DECLARED):
         if host != WSL_SECTION and PLACEHOLDER.search(text):
             raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
 
-    for section, what in ((WSL_SECTION, "WSL timer"), (USER_HOST_SECTION, "user-space host timer"), (PRD_HOST_SECTION, "production account timer")):
+    for section, what in ((WSL_SECTION, "WSL timer"), (USER_HOST_SECTION, "user-space host timer")):
         for name, timer in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
             if not isinstance(timer, dict) or not timer.get("schedule") or not timer.get("command") or not isinstance(timer.get("healthchecks", []), list):

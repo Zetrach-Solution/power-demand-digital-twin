@@ -15,7 +15,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 DRILL = REPO / "conf" / "deploy" / "restic" / "drill.sh"
 PROFILES = REPO / "conf" / "deploy" / "restic" / "profiles.yaml"
 BASH = shutil.which("bash")
-HOST_TASKS = REPO / "conf" / "deploy" / "host_tasks.yaml"
+PRD_UNITS = REPO / "conf" / "deploy" / "systemd" / "prd"                     # pgdt-prd's unit files (decision 0079)
 
 
 def _apply_pub_admin():
@@ -182,8 +182,7 @@ def test_the_pub_drill_runs_as_the_role_the_setting_names_when_it_is_set(tmp_pat
 def test_the_restic_pub_units_see_the_admin_setting_as_the_7zip_pub_units_do():
     """Neither the restic pub backup nor the drill unit sets the role on its own: each reads it from the account's environment, as the 7-Zip
     publication backup (archive_pub.py, apply_pub.ADMIN) does, and the restic drill runs in the same unit as the 7-Zip one."""
-    units = {name: text for task in yaml.safe_load(HOST_TASKS.read_text(encoding="utf-8"))["prd_host_timers"].values()
-             if isinstance(task, dict) for name, text in (task.get("units") or {}).items()}
+    units = {f.name: f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("pgdt-prd-*.service")}
     pub = ("pgdt-prd-pub-backup.service", "pgdt-prd-pub-restic.service", "pgdt-prd-restore-drill.service")
     settings = {n: [line.strip() for line in units[n].splitlines() if ADMIN_SETTING in line] for n in pub}
     assert len({tuple(s) for s in settings.values()}) == 1, settings

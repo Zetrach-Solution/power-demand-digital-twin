@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT production check results, daily 04:30 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

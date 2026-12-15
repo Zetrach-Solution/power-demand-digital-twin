@@ -1,0 +1,14 @@
+[Unit]
+Description=PGDT production restore drill of the newest Keycloak and publication database archives and restic snapshots (writes only its throwaway containers pgdt_kc_drill and pgdt_pub_drill)
+After=docker.service pgdt-prd-kcdb.service pgdt-prd-pubdb.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+Environment=DT_PUB_CONTAINER=pgdt_pub_prd
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py
+ExecStart=/bin/bash conf/deploy/restic/drill.sh keycloak
+ExecStart=/bin/bash conf/deploy/restic/drill.sh pub
+TimeoutStartSec=4h

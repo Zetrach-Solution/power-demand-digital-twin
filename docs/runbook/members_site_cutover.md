@@ -7,7 +7,7 @@ the Operator's; no agent runs one, and nothing in the repository switches traffi
 lead's go and for the decisions at the end of this sheet.
 
 Product: the existing mechanism, with no new tool. `conf/deploy/staging_deploy.py` under the production deploy profile serves and rolls back a release,
-the systemd user units of `conf/deploy/host_tasks.yaml` (`prd_host_services`, `prd_host_timers`) run it, the Caddy gateway of the
+the systemd user units of `conf/deploy/host_tasks.yaml` (`prd_host_services`) and `conf/deploy/systemd/prd` run it, the Caddy gateway of the
 release image terminates TLS, Keycloak's own export and import move the accounts, and Healthchecks.io watches the backups.
 
 `tests/unit/test_members_site_cutover.py` holds this sheet to the repository: every `pgdt-prd-` unit it names is declared, every

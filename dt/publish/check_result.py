@@ -464,7 +464,7 @@ def every(trigger: str) -> str | None:
     return None
 
 
-# The user-space host's timers of conf/deploy/host_tasks.yaml (the ESI accounts). Their schedules are prose, so their interval is read from the
+# The user-space host's housekeeping timers of conf/deploy/host_tasks.yaml (the ESI accounts). Their schedules are prose, so their interval is read from the
 # calendar expressions of their .timer units. governance/host_tasks.py, the scheduling concern's canonical mechanism, reads those units
 # (HOST_TIMER_SECTIONS, timer_calendars()); calendar_gap() here only turns the expressions into a period.
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -639,7 +639,7 @@ def ping_schedule(
 ) -> tuple[str | None, str | None]:
     """(expected interval, the task, timer or DAG that sets it) for one Healthchecks check of infra/terraform/healthchecks (its file key): the shortest interval
     among the enabled tasks and the user-space host's timers of the declared file whose `healthchecks` lists the check, and the DAGs and the
-    timer files of `units` (read_units(): the ESI account pgdt-svc's timers) whose code runs liveness_ping.py with it;
+    timer files of `units` (read_units(): the timers of the ESI accounts pgdt-svc and pgdt-prd) whose code runs liveness_ping.py with it;
     (None, None) when none does. The checks' periods come from here, as the producers' intervals do, so neither is typed twice."""
     pinged = re.compile(re.escape(PING_SCRIPT) + r"\s+" + re.escape(check) + r"(?![\w-])")
 

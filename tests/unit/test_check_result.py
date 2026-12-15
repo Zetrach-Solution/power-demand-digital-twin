@@ -245,15 +245,16 @@ def test_the_expected_checks_are_what_each_producer_writes_on_a_whole_run_ordere
     path = tmp_path / "host_tasks.yaml"
     path.write_text("tasks: {}\n", encoding="utf-8")
     (tmp_path / "dags").mkdir()
-    got = cr.expected(path, tmp_path / "dags")
+    (tmp_path / "units").mkdir()                                                                   # no timer file either (decision 0079)
+    got = cr.expected(path, tmp_path / "dags", tmp_path / "units")
     assert [(e["subject"], e["check_id"]) for e in got] == sorted((e["subject"], e["check_id"]) for e in got)
     assert {e["check_id"] for e in got} == {cr.FRESHNESS_CHECK, cr.HAND_BACK_CHECK} | {"restore." + s for s in cr.RESTORE_STEPS}
     assert "restore." + cr.RESTORE_STOPPED not in {e["check_id"] for e in got}                    # written only when a step stops the run
     assert all(e["expected_every"] is None and e["scheduled_by"] is None for e in got)
     with pytest.raises(OSError):
-        cr.expected(tmp_path / "missing.yaml", tmp_path / "dags")
+        cr.expected(tmp_path / "missing.yaml", tmp_path / "dags", tmp_path / "units")
     with pytest.raises(OSError):
-        cr.expected(path, tmp_path / "no_dag_folder")                                              # an image without the DAG files serves no guess
+        cr.expected(path, tmp_path / "no_dag_folder", tmp_path / "units")                         # an image without the DAG files serves no guess
 
 
 def test_the_restore_steps_are_the_ones_restore_check_writes_and_no_other_is_accepted():
@@ -320,15 +321,16 @@ def test_the_interval_comes_from_the_dag_whose_code_runs_the_producer_with_the_r
 
 def test_the_repository_runs_every_producer_daily_in_one_place():
     """Backlog row 30: the freshness producer is scheduled in Airflow (orchestration/dags/pgdt_check_results.py), the hand-back's row in the production
-    pipeline (orchestration/dags/pgdt_pipeline.py, backlog row 60), and the restore check by the production account's own timer (prd_host_timers,
-    "check results", #494: the account that owns the publication database checks it), so every expected check has an interval, and no producer is
+    pipeline (orchestration/dags/pgdt_pipeline.py, backlog row 60), and the restore check by the production account's own timer (conf/deploy/systemd/prd,
+    pgdt-prd-check-results, #494: the account that owns the publication database checks it), so every expected check has an interval, and no producer is
     run by a second DAG."""
     got = cr.expected()
     by = {e["check_id"]: (e["expected_every"], e["scheduled_by"]) for e in got}
     assert by.pop(cr.HAND_BACK_CHECK) == ("P1D", "pgdt_pipeline")
     assert by.pop(cr.FRESHNESS_CHECK) == ("P1D", "pgdt_check_results")
-    assert set(by) == {f"restore.{s}" for s in cr.RESTORE_STEPS} and set(by.values()) == {("P1D", "check results")}
-    assert cr.schedule_of("db/pub/restore_check.py", yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8")), cr.read_dags()) == ("P1D", "check results")
+    assert set(by) == {f"restore.{s}" for s in cr.RESTORE_STEPS} and set(by.values()) == {("P1D", "pgdt-prd-check-results")}
+    declared = yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8"))
+    assert cr.schedule_of("db/pub/restore_check.py", declared, cr.read_dags(), cr.read_units()) == ("P1D", "pgdt-prd-check-results")
     dags = cr.read_dags()
     assert {s: [n for n, d in dags.items() if cr._runs(d["code"], s)] for s in cr.producers()} == {
         "db/pub/restore_check.py": [],
@@ -405,7 +407,7 @@ def test_an_oncalendar_line_the_reader_does_not_take_raises_and_is_never_guessed
 def test_a_host_timer_that_lists_a_check_sets_its_period_by_its_timer_unit():
     unit = "[Timer]\nOnCalendar=*-*-* *:20:00 Asia/Tokyo\n"
     declared = {
-        "prd_host_timers": {
+        "user_host_timers": {
             "a": {"healthchecks": ["c"], "units": {"pgdt-a.service": "[Service]\n", "pgdt-a.timer": unit}},
             "b": {"healthchecks": ["c"], "units": {"pgdt-b.timer": "[Timer]\nOnCalendar=Sat *-*-* 20:00:00\n"}},
             "x": {"healthchecks": [], "units": {"pgdt-x.timer": "[Timer]\nOnCalendar=not read\n"}},  # read only when it pings the check

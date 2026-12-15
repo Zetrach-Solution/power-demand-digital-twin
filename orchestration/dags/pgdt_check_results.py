@@ -11,7 +11,7 @@ Two tasks, run from the clone at the release tag the deploy put it at (no task m
 **Where the rows go.** No task of this account writes the publication database: the account that owns a database is its only writer. The producer writes
 its rows to a temporary name in the landing folder (the host setting `PGDT_CHECK_LANDING_DIR`, pgdt_pins.landing_names), then renames the file to
 `freshness_<UTC stamp>_<run id>.jsonl`, so the intake never reads half a file. The production account pgdt-prd loads every file of the folder daily
-(its unit pgdt-prd-check-results, conf/deploy/host_tasks.yaml prd_host_timers, "check results"), which also runs the restore check of its own
+(its unit pgdt-prd-check-results, conf/deploy/systemd/prd), which also runs the restore check of its own
 database, and pings `pgdt-check-results-prd`. Loading a file twice adds nothing, and the folder keeps 35 days (install_user_env.sh's age-based
 retention), so a fresh production release refills its table on the next intake. The task's exit code is the producer's; a producer that wrote no rows
 fails the task. An unset or unwritable landing folder makes the task refuse, naming the setting.

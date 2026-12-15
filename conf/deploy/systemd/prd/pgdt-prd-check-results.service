@@ -1,0 +1,17 @@
+[Unit]
+Description=PGDT production check results: the restore check of pgdt_pub_prd and the landing folder's rows, loaded into its metadata.check_result (writes only its throwaway pgdt_pub_restore_check and that table)
+After=docker.service pgdt-prd-pubdb.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+Environment=DT_PUB_CONTAINER=pgdt_pub_prd
+RuntimeDirectory=pgdt-prd-check-results
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py check-results-prd start
+ExecStart=/bin/sh -c '%h/pgdt/repo/.venv/bin/python db/pub/restore_check.py --key-numbers source --results-jsonl %t/pgdt-prd-check-results/restore.jsonl; echo $$? > %t/pgdt-prd-check-results/restore.rc'
+ExecStart=/bin/sh -c 'if [ -s %t/pgdt-prd-check-results/restore.jsonl ]; then ALLOW_DB_WRITE=1 %h/pgdt/repo/.venv/bin/python db/pub/load_check_results.py %t/pgdt-prd-check-results/restore.jsonl --apply; fi'
+ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; d="$$(pgdt_setting PGDT_CHECK_LANDING_DIR)"; if [ -z "$$d" ] || [ ! -r "$$d" ] || [ ! -x "$$d" ]; then echo "the landing folder, the host setting PGDT_CHECK_LANDING_DIR, is not set or not readable" >&2; exit 1; fi; set -- "$$d"/*.jsonl; if [ ! -e "$$1" ]; then echo "the landing folder holds no rows"; exit 0; fi; ALLOW_DB_WRITE=1 %h/pgdt/repo/.venv/bin/python db/pub/load_check_results.py "$$@" --apply'
+ExecStart=/bin/sh -c 'rc="$$(cat %t/pgdt-prd-check-results/restore.rc 2>/dev/null || echo none)"; if [ "$$rc" != 0 ]; then echo "the restore check failed (exit $$rc); its rows are loaded" >&2; exit 1; fi'
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py check-results-prd; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py check-results-prd fail; fi; exit 0'
+TimeoutStartSec=1h

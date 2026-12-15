@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT production restore drill, monthly, the first Sunday 06:00 Tokyo time
+
+[Timer]
+OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

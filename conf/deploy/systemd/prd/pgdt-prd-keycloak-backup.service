@@ -1,0 +1,14 @@
+[Unit]
+Description=PGDT production Keycloak backup of pgdt-prd-keycloak and pgdt-prd-kcdb (writes only the host setting DT_KEYCLOAK_BACKUP_DIR's folder)
+After=docker.service pgdt-prd-keycloak.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py keycloak-backup-prd start
+ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_keycloak.py prd --log %h/pgdt/logs/archive_keycloak.log
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py keycloak-backup-prd; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py keycloak-backup-prd fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min
