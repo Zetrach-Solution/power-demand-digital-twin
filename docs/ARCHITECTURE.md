@@ -114,7 +114,7 @@ PGDT against the six pillars of the AWS Well-Architected Framework, with the ord
 
 Everything reaches a database through **`dt/db`**. It connects with a driver when `DT_DSN` (a libpq connection string) is set, and otherwise falls back to `docker exec -i <container> psql`. The container comes from `DT_DB_CONTAINER`; the resolver fails closed, so a frozen bundle cannot write to the development database. Both routes were checked against each other on the full national table. Importing a `dt/ingest` module that is not guarded can take the writer lock, so read `RUNBOOK.md` before running one.
 
-No file under `dt/` or `pipelines/` (outside `dt/db`) names the container `pgdt-db` without reading `DT_DB_CONTAINER`; `tests/unit/test_no_hardcoded_db_target.py` fails on one. How many scripts still build a `docker exec` command by hand has not been counted; `dt/db` is the route new code uses. Writing needs `ALLOW_DB_WRITE=1` and the database lock (`dt/db/lock.py`, `orchestration/with_db_lock.py`).
+No file under `dt/` or `pipelines/` (outside `dt/db`) names the container `pgdt-db` without reading `DT_DB_CONTAINER`; `tests/unit/test_no_hardcoded_db_target.py` fails on one. How many scripts still build a `docker exec` command by hand has not been counted; `dt/db` is the route new code uses. Writing needs `ALLOW_DB_WRITE=1` and the database lock (`dt/db/lock.py`).
 
 The two databases are reached with different roles. `lab_database` is today reached as the superuser by the development scripts, with row-level roles for agents (`migrate_018`, `migrate_021`). `pgdt_pub` has five roles whose privileges are generated from `db/pub/grants.yml`:
 

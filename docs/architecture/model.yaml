@@ -1087,9 +1087,9 @@ concerns:
     target:
       tool: "Postgres advisory locks, Actions concurrency groups, py-filelock (machine-local locks)"
       ring: trial
-      replaces: [dt/db/lock.py, orchestration/with_db_lock.py, governance/contracts_lock.py]
+      replaces: [dt/db/lock.py, governance/contracts_lock.py]
       row: "none yet"
-    canonical: [dt/db/lock.py, orchestration/with_db_lock.py, governance/contracts_lock.py]
+    canonical: [dt/db/lock.py, governance/contracts_lock.py]
     owns: "the database write lock and the contracts' lock"
     check: manual
     allow:
