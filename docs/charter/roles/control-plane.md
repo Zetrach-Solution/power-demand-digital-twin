@@ -21,7 +21,7 @@ Exactly the paths `governance/policies/roles.yaml` assigns to `control_plane`:
   `governance/review_decision.py`, `governance/as_app.py`, `governance/policy.py`;
 - the workflow files, `.github/workflows/` (SO-10);
 - the orchestration layer: `orchestration/`, which holds the Airflow DAGs, the WSL
-  scripts, the scoring service and the weekly comparison;
+  scripts and the scoring service;
 - the tests of those modules;
 - the dbt project, `dbt/` (IWA-123). Its models write only the `dbt_dev` schema while they
   replace hand-built canonical tables one at a time. A model's tests live under `dbt/`. Promoting a

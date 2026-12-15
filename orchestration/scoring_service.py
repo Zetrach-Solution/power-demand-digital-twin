@@ -162,7 +162,7 @@ def national_summary(df, basis=STATION_BASIS):
 
 def find_existing_run(tracking_uri, estimate_sha256, scorer_commit, service_commit):
     """The run already recorded for this exact (file content, scorer, service) triple,
-    if any — weekly_compare.py's idempotency key (decision 0019 phase 0, the lead's
+    if any — the idempotency key of a rescore (decision 0019 phase 0, the lead's
     must-fix 1; extended to include `service_commit` by IWA-155). A rerun of the same
     week must not create a second run for an unchanged candidate — but "unchanged" has
     to mean the scoring service too, not only dt/validate, or a run scored under a
