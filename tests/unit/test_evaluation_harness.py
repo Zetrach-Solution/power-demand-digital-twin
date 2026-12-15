@@ -217,6 +217,135 @@ def test_a_calendar_with_a_gap_is_refused():
         H.score(est.drop(index=HOURS[5]), tru.drop(index=HOURS[5]), cap)
 
 
+# ---------------------------------------------------------------- intervals and strata (decision 0080 point 4, #1146)
+
+
+def stations(n, seed=3):
+    """A scored frame of n synthetic stations: random KPI values and metered means."""
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame(
+        dict(
+            substation=[f"s{i:03d}" for i in range(n)],
+            metered_mw=rng.uniform(0.5, 30.0, n),
+            capacity_mw=rng.uniform(5.0, 80.0, n),
+            **{name: rng.gamma(2.0, 5.0, n) for name in H.NAMES},
+        )
+    )
+
+
+def test_the_batched_weighted_median_is_the_weighted_median():
+    rng = np.random.default_rng(11)
+    v, w = rng.normal(size=(50, 17)), rng.uniform(0.5, 5.0, (50, 17))
+    w[:, 3] = 40.0  # a heavy station
+    batched = H._weighted_median_along(v, w)
+    assert batched.tolist() == [H.weighted_median(v[i], w[i]) for i in range(50)]
+    assert H._weighted_median_along(v.T, w.T, axis=0).tolist() == batched.tolist()
+
+
+def test_the_bootstrap_interval_contains_the_point_value_and_a_seed_reproduces_it():
+    rows = stations(40)
+    point = H.summarise(rows)
+    ci = H.bootstrap(rows)
+    assert set(ci) == set(H.NAMES)
+    for name in H.NAMES:
+        low, high = ci[name]
+        assert low <= point[name] <= high and low < high, name
+    assert H.bootstrap(rows) == ci
+    assert H.bootstrap(rows, "correlation") == {"correlation": ci["correlation"]}
+    assert H.bootstrap(rows, seed=H.SEED + 1) != ci
+    narrow = H.bootstrap(rows, "correlation", confidence=0.5)["correlation"]
+    assert ci["correlation"][0] <= narrow[0] <= narrow[1] <= ci["correlation"][1]
+
+
+def test_one_station_gives_a_zero_width_interval_and_none_gives_nan():
+    rows = stations(1)
+    for name, (low, high) in H.bootstrap(rows).items():
+        assert low == high == rows[name].iloc[0]
+    assert all(np.isnan(lo) and np.isnan(hi) for lo, hi in H.bootstrap(stations(0)).values())
+
+
+def test_a_station_with_a_nan_kpi_is_left_out_of_that_kpis_resampling():
+    rows = stations(30)
+    with_nan = pd.concat(
+        [rows, rows.iloc[:1].assign(substation="nan", metered_mw=500.0, correlation=np.nan)]
+    )
+    assert H.bootstrap(with_nan, "correlation") == H.bootstrap(rows, "correlation")
+
+
+def test_the_capacity_terciles_split_evenly_smallest_first():
+    rows = stations(9)
+    t = H.capacity_terciles(rows)
+    assert list(t.index) == sorted(rows.substation)
+    assert t.value_counts().to_dict() == {label: 3 for label in H.TERCILES}
+    cap = rows.set_index("substation").capacity_mw
+    assert cap[t == "capacity_t1"].max() < cap[t == "capacity_t2"].min()
+    assert cap[t == "capacity_t2"].max() < cap[t == "capacity_t3"].min()
+    sizes = H.capacity_terciles(stations(10)).value_counts()
+    assert sorted(sizes) == [3, 3, 4]
+    rows.loc[0, "capacity_mw"] = np.nan
+    assert rows.substation[0] not in H.capacity_terciles(rows).index
+
+
+def test_the_seasons_are_the_meteorological_seasons():
+    labels = H.season(HOURS)
+    assert set(labels) == set(H.SEASONS)
+    assert labels[0] == "spring"  # 1 April 2024
+    assert labels[HOURS.get_loc(pd.Timestamp("2024-12-01"))] == "winter"
+    assert labels[HOURS.get_loc(pd.Timestamp("2025-03-01"))] == "spring"
+
+
+def seasonal():
+    """One substation 10 % over in spring, 20 % in summer, 30 % in autumn and 40 % in winter."""
+    y = daily()
+    factor = {"spring": 1.1, "summer": 1.2, "autumn": 1.3, "winter": 1.4}
+    x = y * np.array([factor[s] for s in H.season(HOURS)])
+    return frames({"a": (x, y)}, {"a": 100})
+
+
+def test_a_seasons_kpis_are_recomputed_over_its_hours_on_the_full_years_population():
+    est, tru, cap = seasonal()
+    whole, _ = H.per_substation(est, tru, cap)
+    for name, rate in (("spring", 10.0), ("summer", 20.0), ("autumn", 30.0), ("winter", 40.0)):
+        within = H.season(HOURS) == name
+        rows, _ = H.per_substation(est, tru, cap, within=within)
+        assert rows.metered_mw.tolist() == whole.metered_mw.tolist()
+        assert rows.evaluation_hours.iloc[0] == within.sum()
+        for kpi in ("hourly_error_rate_pct", "annual_error_rate_pct", "peak_error_rate_pct"):
+            assert rows[kpi].iloc[0] == pytest.approx(rate, rel=1e-9), (name, kpi)
+        assert rows.correlation.iloc[0] == pytest.approx(1.0, rel=1e-12)
+    with pytest.raises(ValueError, match="one flag per hour"):
+        H.per_substation(est, tru, cap, within=np.ones(10, bool))
+
+
+def test_the_report_carries_intervals_per_stratum_and_leaves_the_point_values():
+    est, tru, cap = synthetic()
+    plain = H.score(est, tru, cap)
+    rep = H.report(est, tru, cap, strata={"s0": "layer_a", "s1": "layer_b", "s2": "layer_b"})
+    assert rep["substations"] == 3 and rep["series_dropped_over_capacity"] == 1
+    assert set(rep["figures"]) == {
+        "all",
+        "layer_a",
+        "layer_b",
+        *H.TERCILES,
+        *(f"season_{s}" for s in H.SEASONS),
+    }
+    alls = rep["figures"]["all"]
+    for name in H.NAMES:
+        assert alls[name] == plain["all"][name]
+        assert alls[f"{name}_ci_low"] <= alls[name] <= alls[f"{name}_ci_high"]
+    assert rep["figures"]["layer_b"]["substations"] == 2
+    assert sum(rep["figures"][t]["substations"] for t in H.TERCILES) == 3
+    assert all(rep["figures"][f"season_{s}"]["substations"] == 3 for s in H.SEASONS)
+    with pytest.raises(ValueError, match="capacity tercile"):
+        H.report(est, tru, cap, strata={"s0": "capacity_t1"})
+
+
+def test_the_strata_of_score_may_be_a_function_of_the_scored_rows():
+    est, tru, cap = synthetic()
+    r = H.score(est, tru, cap, strata=H.capacity_terciles)
+    assert sum(r[t]["substations"] for t in H.TERCILES) == r["substations"]
+
+
 # ---------------------------------------------------------------- MLflow
 
 
@@ -287,6 +416,25 @@ def test_the_result_is_logged_as_run_metrics(experiment):
         assert logged[name] == pytest.approx(result["all"][name], rel=1e-12)
 
 
+def test_the_report_is_logged_with_intervals_and_stratum_prefixes(experiment):
+    mlflow, exp = experiment
+    est, tru, cap = synthetic()
+    result, rep = H.score(est, tru, cap), H.report(est, tru, cap)
+    with mlflow.start_run(experiment_id=exp) as run:
+        M.log_kpis(result, report=rep)
+    logged = mlflow.get_run(run.info.run_id).data.metrics
+    for name in H.NAMES:
+        assert logged[name] == pytest.approx(result["all"][name], rel=1e-12)
+        for end in ("ci_low", "ci_high"):
+            assert logged[f"{name}_{end}"] == pytest.approx(rep["figures"]["all"][f"{name}_{end}"])
+            assert logged[f"season_winter_{name}_{end}"] == pytest.approx(
+                rep["figures"]["season_winter"][f"{name}_{end}"]
+            )
+        assert logged[f"capacity_t1_{name}"] == pytest.approx(rep["figures"]["capacity_t1"][name])
+    assert logged["capacity_t2_substations"] == 1
+    assert "all_substations" not in logged and "all_hourly_error_rate_pct" not in logged
+
+
 def test_mlflow_models_evaluate_logs_the_eight_kpis(experiment):
     mlflow, exp = experiment
     est, tru, cap = synthetic()
@@ -352,6 +500,13 @@ def test_evaluate_is_an_mlflow_evaluation_run_of_the_eight_kpis(local_store):
         assert harness[name] == pytest.approx(by_hand_values[name], rel=1e-9)
         assert result.metrics[name] == harness[name]
         assert run.data.metrics[name] == pytest.approx(harness[name], rel=1e-12)
+    for name in H.NAMES:  # two stations: the intervals run from one station's value to the other's
+        assert (
+            run.data.metrics[f"{name}_ci_low"]
+            <= harness[name]
+            <= run.data.metrics[f"{name}_ci_high"]
+        )
+        assert f"season_summer_{name}" in run.data.metrics
     assert run.data.tags["kpi_set"] == M.kpi_set()
     assert run.data.tags["evaluation_protocol"] == "synthetic-protocol"
     assert run.data.tags["model_uri"] == "models:/synthetic@challenger"

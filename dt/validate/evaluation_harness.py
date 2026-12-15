@@ -34,20 +34,47 @@ The entry point, which returns the eight values and n (`substations`, the scored
     from dt.validate import evaluation_harness as H
     result = H.score(estimate, truth, capacity)            # result["all"]["hourly_error_rate_pct"], result["substations"], result["per_substation"]
 
+Intervals and strata (decision 0080 point 4, #1146). Each figure carries a percentile bootstrap confidence interval over stations
+(`bootstrap`: stations resampled with replacement, the load-weighted median recomputed), and is reported per stratum as well as pooled:
+
+    report = H.report(estimate, truth, capacity, strata=layer)   # report["figures"]["all"]["hourly_error_rate_pct_ci_low"], ...
+
+`report["figures"]` holds `all`, each label of `strata` (the caller's map, for example the measurement layer), the capacity terciles
+`capacity_t1` (smallest) to `capacity_t3`, and the seasons `season_spring` to `season_winter`. The area is a call of its own, one per area.
+A season's figures are the eight KPIs recomputed over that season's evaluation hours, on the full year's population and weights; the
+peak and correlation then need the share of MIN_HOURS that the season's share of the calendar gives (`per_substation`'s `within`).
+
 This module does not import MLflow and runs without it. Logging the result to an MLflow run, and the optional custom metrics of MLflow's
 classic evaluation API, are in `dt/validate/evaluation_mlflow.py`.
 
 Truth is read here to score only; nothing in this module feeds an estimate.
 """
 
+import math
+
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 # hours with both series finite; also the evaluation hours the peak and correlation need
 MIN_HOURS = 3000
 MIN_MEAN_MW = 0.5  # metered mean below which a series is not scored
 EPISODE_HOURS = 5  # hours removed on either side of a reverse-flow hour
 PEAK_QUANTILE = 99  # the peak is this percentile of the hourly series
+
+# the station bootstrap of decision 0080 point 4: resamples, two-sided confidence level, and the seed that makes an interval reproducible
+N_RESAMPLES = 2000
+CONFIDENCE = 0.95
+SEED = 1146
+
+# the seasons of decision 0080 point 4: meteorological seasons, whose middle months are the glossary's seasonal sample days
+SEASONS = {
+    "spring": (3, 4, 5),
+    "summer": (6, 7, 8),
+    "autumn": (9, 10, 11),
+    "winter": (12, 1, 2),
+}
+TERCILES = ("capacity_t1", "capacity_t2", "capacity_t3")  # smallest capacity first
 
 # (name, label, greater is better), in the reference evaluator's order
 KPIS = (
@@ -103,8 +130,9 @@ def _errors(xm, ym):
     )
 
 
-def substation_kpis(x, y, keep, month):
-    """The eight KPIs of one substation: x and y its hourly estimate and truth, keep its evaluation hours, month a label per hour."""
+def substation_kpis(x, y, keep, month, min_hours=MIN_HOURS):
+    """The eight KPIs of one substation: x and y its hourly estimate and truth, keep its evaluation hours, month a label per hour. The peak
+    and correlation need min_hours evaluation hours."""
     xs, ys = np.asarray(x, float)[keep], np.asarray(y, float)[keep]
     out = {}
     out["hourly_error_rate_pct"], out["hourly_absolute_error_mw"] = _errors(xs, ys)
@@ -112,7 +140,7 @@ def substation_kpis(x, y, keep, month):
     out["annual_error_rate_pct"], out["annual_absolute_error_mw"] = _period_errors(
         xs, ys, np.zeros(len(xs), int)
     )
-    if len(ys) >= MIN_HOURS and ys.max() > 0:
+    if len(ys) and len(ys) >= min_hours and ys.max() > 0:
         qy, qx = np.percentile(ys, PEAK_QUANTILE), np.percentile(xs, PEAK_QUANTILE)
         out["peak_error_rate_pct"] = 100.0 * abs(qx - qy) / max(qy, 1e-9)
         out["peak_absolute_error_mw"] = abs(qx - qy)
@@ -138,10 +166,20 @@ def calendar(truth):
     return hours
 
 
-def per_substation(estimate, truth, capacity):
+def per_substation(estimate, truth, capacity, within=None):
     """(scored, dropped): one row per scored substation with its metered mean, capacity, evaluation hours and eight KPIs; and the candidates
-    dropped because their metered mean exceeds their capacity. Substations are in sorted key order."""
+    dropped because their metered mean exceeds their capacity. Substations are in sorted key order.
+
+    `within`, optional, is a boolean per hour of the calendar (a season): the KPIs are computed over the evaluation hours inside it, after
+    the reverse-flow window has run over the whole calendar. The population and the metered mean stay the whole calendar's, and the peak
+    and correlation need MIN_HOURS scaled by the share of the calendar inside `within`, rounded up."""
     hours = calendar(truth)
+    min_hours = MIN_HOURS
+    if within is not None:
+        within = np.asarray(within, bool)
+        if within.shape != (len(hours),):
+            raise ValueError("within needs one flag per hour of the truth's calendar")
+        min_hours = math.ceil(MIN_HOURS * int(within.sum()) / len(hours))
     if capacity.index.has_duplicates:
         raise ValueError("capacity holds a substation more than once")
     keys = sorted(capacity.index)
@@ -161,6 +199,8 @@ def per_substation(estimate, truth, capacity):
     month = (hours.year * 100 + hours.month).to_numpy()
     cols = [j for j, _, _, _ in rows]
     keep = evaluation_hours(Y[:, cols])
+    if within is not None:
+        keep &= within[:, None]
     scored = pd.DataFrame(
         [
             dict(
@@ -168,7 +208,7 @@ def per_substation(estimate, truth, capacity):
                 metered_mw=mt,
                 capacity_mw=c,
                 evaluation_hours=int(keep[:, i].sum()),
-                **substation_kpis(X[:, j], Y[:, j], keep[:, i], month),
+                **substation_kpis(X[:, j], Y[:, j], keep[:, i], month, min_hours),
             )
             for i, (j, k, mt, c) in enumerate(rows)
         ],
@@ -189,7 +229,8 @@ def summarise(scored):
 
 def score(estimate, truth, capacity, strata=None):
     """The harness's result: {substations, series_dropped_over_capacity, all: {KPI: value}, <stratum>: {substations, KPI: value}, ...,
-    per_substation, dropped}. `strata`, optional, maps a substation to a label (for example its class); each label gets its own summary."""
+    per_substation, dropped}. `strata`, optional, maps a substation to a label (for example its class); each label gets its own summary.
+    It may also be a function of the scored rows that returns that map, such as `capacity_terciles`."""
     scored, dropped = per_substation(estimate, truth, capacity)
     out = {
         "substations": int(len(scored)),
@@ -197,6 +238,8 @@ def score(estimate, truth, capacity, strata=None):
         "all": summarise(scored),
     }
     if strata is not None:
+        if callable(strata):
+            strata = strata(scored)
         labels = scored["substation"].map(strata)
         scored = scored.assign(stratum=labels)
         for label in sorted(labels.dropna().unique()):
@@ -205,6 +248,121 @@ def score(estimate, truth, capacity, strata=None):
     out["per_substation"] = scored
     out["dropped"] = dropped
     return out
+
+
+# ---------------------------------------------------------------- intervals and strata (decision 0080 point 4)
+
+
+def _weighted_median_along(values, weights, axis=-1):
+    """`weighted_median` along an axis, for finite values: the batched statistic `bootstrap` hands to SciPy."""
+    v, w = np.moveaxis(values, axis, -1), np.moveaxis(weights, axis, -1)
+    o = np.argsort(v, axis=-1, kind="mergesort")
+    v = np.take_along_axis(v, o, axis=-1)
+    cw = np.cumsum(np.take_along_axis(w, o, axis=-1), axis=-1)
+    i = np.sum(
+        cw < 0.5 * cw[..., -1:], axis=-1
+    )  # the first position where the cumulative weight reaches half
+    return np.take_along_axis(v, i[..., None], axis=-1)[..., 0]
+
+
+def bootstrap(per_substation, kpi=NAMES, n_resamples=N_RESAMPLES, confidence=CONFIDENCE, seed=SEED):
+    """{KPI name: (low, high)}: the percentile bootstrap confidence interval of each KPI's load-weighted median over the rows of
+    `per_substation`, by `scipy.stats.bootstrap` with paired resampling of (value, metered mean), stations drawn with replacement.
+
+    `kpi` is one name or several. A station whose KPI is NaN is left out of that KPI's resampling, as it is of its median. One station
+    gives the zero-width interval (its value, its value), which is what every resample of it is; none gives (NaN, NaN). Each KPI draws
+    from its own generator seeded with `seed`, so an interval does not depend on which other KPIs are asked for."""
+    names = (kpi,) if isinstance(kpi, str) else tuple(kpi)
+    weights = per_substation["metered_mw"].to_numpy(float)
+    out = {}
+    for name in names:
+        v = per_substation[name].to_numpy(float)
+        ok = np.isfinite(v)
+        v, w = v[ok], weights[ok]
+        if len(v) < 2:
+            point = float(v[0]) if len(v) else float("nan")
+            out[name] = (point, point)
+            continue
+        ci = stats.bootstrap(
+            (v, w),
+            _weighted_median_along,
+            n_resamples=n_resamples,
+            vectorized=True,
+            paired=True,
+            confidence_level=confidence,
+            method="percentile",
+            rng=np.random.default_rng(seed),
+        ).confidence_interval
+        out[name] = (float(ci.low), float(ci.high))
+    return out
+
+
+def capacity_terciles(scored):
+    """{substation: `capacity_t1` | `capacity_t2` | `capacity_t3`} over the rows of `scored`, by transformer capacity, smallest first. The
+    stations are ranked by capacity, ties in key order, and cut into three groups whose sizes differ by at most one. A station without a
+    capacity is in no tercile."""
+    cap = scored.set_index("substation")["capacity_mw"].astype(float).dropna()
+    order = cap.sort_values(kind="mergesort").index
+    tercile = np.arange(len(order)) * 3 // max(len(order), 1)
+    return pd.Series(np.asarray(TERCILES)[tercile], index=order).sort_index()
+
+
+def season(hours):
+    """The season of each hour of a DatetimeIndex: a label of SEASONS."""
+    of_month = {m: label for label, months in SEASONS.items() for m in months}
+    return np.array([of_month[m] for m in hours.month], dtype=object)
+
+
+def figures(scored, n_resamples=N_RESAMPLES, confidence=CONFIDENCE, seed=SEED):
+    """{substations, KPI: value, KPI_ci_low, KPI_ci_high} over the rows of `scored`: the summary with its bootstrap intervals."""
+    point = summarise(scored)
+    ci = bootstrap(scored, NAMES, n_resamples, confidence, seed)
+    out: dict[str, float] = {"substations": int(len(scored))}
+    for name in NAMES:
+        out[name] = point[name]
+        out[f"{name}_ci_low"], out[f"{name}_ci_high"] = ci[name]
+    return out
+
+
+def report(
+    estimate,
+    truth,
+    capacity,
+    strata=None,
+    n_resamples=N_RESAMPLES,
+    confidence=CONFIDENCE,
+    seed=SEED,
+):
+    """Decision 0080 point 4's report for one area: {substations, series_dropped_over_capacity, figures: {group: `figures`}}. The groups
+    are `all`; each label of `strata` (optional, a map as in `score`, for example the measurement layer); the capacity terciles; and each
+    season with hours in the calendar, `season_<name>`. The point values of `all` and of the caller's strata are `score`'s."""
+    result = score(estimate, truth, capacity, strata)
+    scored = result["per_substation"]
+    groups = {"all": scored}
+    if strata is not None:
+        groups.update(
+            (label, scored[scored.stratum == label])
+            for label in sorted(scored.stratum.dropna().unique())
+        )
+    terciles = scored["substation"].map(capacity_terciles(scored))
+    for label in TERCILES:
+        if label in groups:
+            raise ValueError(f"the stratum label {label!r} is a capacity tercile's")
+        groups[label] = scored[terciles == label]
+    of_hour = season(calendar(truth))
+    for name in SEASONS:
+        if (of_hour == name).any():
+            label = f"season_{name}"
+            if label in groups:
+                raise ValueError(f"the stratum label {label!r} is a season's")
+            groups[label], _ = per_substation(estimate, truth, capacity, within=of_hour == name)
+    return {
+        "substations": result["substations"],
+        "series_dropped_over_capacity": result["series_dropped_over_capacity"],
+        "figures": {
+            label: figures(rows, n_resamples, confidence, seed) for label, rows in groups.items()
+        },
+    }
 
 
 def _kpi(name):
