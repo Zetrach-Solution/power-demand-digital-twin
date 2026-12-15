@@ -477,14 +477,32 @@ def _q(sql):
     ]  # psql on Windows ends lines \r\n
 
 
+def table_rows_sql(area):
+    """Every row of the area's table as text, NULL as NULL; the columns from COLS, the table checked as a plain name."""
+    from dt.db import bind, sql
+    from dt.ingest.flow_reload import plain_name
+
+    sel = sql.SQL(" || E'\\t' || ").join(
+        sql.SQL("coalesce({}::text, %(null)s)").format(sql.SQL(c)) for c in COLS
+    )
+    query = sql.SQL("SELECT {sel} FROM {table}").format(
+        sel=sel, table=plain_name(f"public_data.{area}_syscapa")
+    )
+    return bind(query, {"null": NULL})
+
+
+TABLE_COLUMNS_SQL = """SELECT column_name FROM information_schema.columns
+                  WHERE table_schema = 'public_data' AND table_name = %s ORDER BY ordinal_position"""
+
+
 def table_rows(area):
-    sel = " || E'\\t' || ".join(f"coalesce({c}::text, '{NULL}')" for c in COLS)
-    return _q(f"SELECT {sel} FROM public_data.{area}_syscapa")
+    return _q(table_rows_sql(area))
 
 
 def table_columns(area):
-    return _q(f"""SELECT column_name FROM information_schema.columns
-                  WHERE table_schema = 'public_data' AND table_name = '{area}_syscapa' ORDER BY ordinal_position""")
+    from dt.db import bind
+
+    return _q(bind(TABLE_COLUMNS_SQL, [f"{area}_syscapa"]))
 
 
 def sha(lines):
