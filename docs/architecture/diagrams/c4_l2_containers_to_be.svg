@@ -40,7 +40,7 @@
 <text x="635.0" y="284.2" font-size="11" fill="#FFFFFF" text-anchor="middle">backups, pings, keep-alives</text>
 <rect x="1060" y="230" width="150" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <text x="1135.0" y="249.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Web app</text>
-<text x="1135.0" y="262.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 18 SPA,</text>
+<text x="1135.0" y="262.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 19 SPA,</text>
 <text x="1135.0" y="275.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Vite]</text>
 <text x="1135.0" y="290.4" font-size="11" fill="#FFFFFF" text-anchor="middle">maps, series, data</text>
 <path d="M60,390 A75.0,10 0 0 1 210,390 L210,470 A75.0,10 0 0 1 60,470 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>

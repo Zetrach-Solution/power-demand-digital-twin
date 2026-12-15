@@ -94,7 +94,7 @@ containers:
     to_be: {technology: "Python 3.12 \u00b7 Airflow task", slices: "7"}
   web:
     name: Web app
-    technology: React 18 SPA, Vite
+    technology: React 19 SPA, Vite
     description: maps, series, data
     in_view: {c4_l3_api_components: "sends the member's bearer token"}
   warehouse_db:
@@ -521,11 +521,11 @@ deployment:
     web_lan:
       node: lan_browser
       containers: [web]
-      technology: React 18
+      technology: React 19
     web_host:
       node: host_browser
       containers: [web]
-      technology: React 18
+      technology: React 19
   # Compose files and identities in this repository that define no instance drawn above, each with the reason.
   not_drawn:
     - compose: conf/gateway/compose.yaml

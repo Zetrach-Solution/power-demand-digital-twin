@@ -1340,7 +1340,7 @@ def well_architected_scorecard():
             "Decision " + dec("0049") + ": one source for each kind of fact (Operational excellence)",
             "On-call rules and SLOs on the one alerting path (Operational excellence)",
             "Secrets in a secret store, and a scheduled Keycloak backup (Security)",
-            "Front-end upgrades: React 18, no Storybook (Operational excellence)"]
+            "Front-end upgrades: no Storybook (Operational excellence)"]
     for i, t_ in enumerate(work):
         c_, r_ = divmod(i, 3)
         bx, by = 42 + c_ * 770, 706 + r_ * 23

@@ -115,7 +115,7 @@
 <text x="842.0" y="719.8" font-size="11" fill="#16304F" text-anchor="start">Secrets in a secret store, and a scheduled Keycloak backup (Security)</text>
 <circle cx="822.0" cy="738.0" r="10.0" fill="#16304F" stroke="#16304F"/>
 <text x="822.0" y="741.8" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="bold">5</text>
-<text x="842.0" y="742.8" font-size="11" fill="#16304F" text-anchor="start">Front-end upgrades: React 18, no Storybook (Operational excellence)</text>
+<text x="842.0" y="742.8" font-size="11" fill="#16304F" text-anchor="start">Front-end upgrades: no Storybook (Operational excellence)</text>
 <text x="42.0" y="808.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">Key</text>
 <text x="86.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Green: meets the pillar&#x27;s practice for this scale</text>
 <text x="86.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Amber: partly; a known gap</text>

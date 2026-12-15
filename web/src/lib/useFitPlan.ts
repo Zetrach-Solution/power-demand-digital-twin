@@ -19,7 +19,7 @@ export function useFitPlan(
   layout: ReturnType<typeof useMapLayout>,
   framedByArea: boolean,
   pointsFor: (fit: [number, number, number, number]) => WorldPoint[] | undefined,
-  handle: React.MutableRefObject<MapHandle | null>,
+  handle: React.RefObject<MapHandle | null>,
 ) {
   const pane = useRef<HTMLDivElement | null>(null);
   const keyReserve = useRef<{ top: number; bottom: number } | null>(null);
