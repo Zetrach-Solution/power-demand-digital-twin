@@ -2,8 +2,9 @@
 
 `score` is the image's entry point: one area and fiscal year per call (the national estimate is
 about 52 million rows, so a caller runs the areas one at a time), through the MLflow model when a
-model URI is given, or in process with the manuscript's frozen model version and the ground truth
-otherwise (the calibration-area load factor is recomputed from the inputs on every run); it writes
+model URI is given, or in process with the manuscript's frozen model version otherwise; either way
+the ground truth is read, because the calibration-area load factor is recomputed from the inputs on
+every run and checked against the version's; it writes
 hourly_<AREA>.parquet with the run id and model version on every row. `run` reproduces the
 clean-room repository's output folder (every area, substations.csv and the other records) for the
 evaluation and the parity check. `fit` estimates the calibration-area coefficients and writes them.
@@ -57,6 +58,7 @@ def score(
     """Estimate one area and write it; return the file written."""
     request = pd.DataFrame({"area": [area], "fiscal_year": [fiscal_year]})
     params = {"run_id": run_id, "model_version": model_version}
+    _require_truth(location)
     if model_uri:
         import mlflow
 
@@ -77,13 +79,17 @@ def score(
     return out / f"hourly_{area}.parquet"
 
 
-def _target(location: inputs.InputLocation):
-    """The calibration area's metered annual means, from the ground-truth folder."""
+def _require_truth(location: inputs.InputLocation) -> None:
     if location.truth is None:
         raise ValueError(
             "the calibration-area load factor is computed from the inputs on every run: "
-            "give the ground-truth folder (--truth), or a model URI"
+            "give the ground-truth folder (--truth)"
         )
+
+
+def _target(location: inputs.InputLocation):
+    """The calibration area's metered annual means, from the ground-truth folder."""
+    _require_truth(location)
     return features.calibration_target(inputs.load_truth(location))
 
 

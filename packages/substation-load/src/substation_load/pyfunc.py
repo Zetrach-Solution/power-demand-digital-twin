@@ -4,7 +4,15 @@ The serving contract is model-agnostic: the input is a selection, one row per ar
 year to estimate; the output is the hourly frame of those areas (schemas.HOURLY_ESTIMATE) with the
 run id and the model version on every row, so lineage can be queried from the rows themselves.
 The input files are not part of the request: they are read from the input location the model is
-configured with (`model_config`, given when the model is logged or loaded).
+configured with (`model_config`, given when the model is logged or loaded). That location names the
+ground-truth folder of the calibration area as well, because scoring recomputes a derived quantity.
+
+The model version's parameters are frozen, but the calibration-area load factor Lambda_T is a
+quantity derived from the data: every `predict` recomputes it from the scoring inputs (the public
+inputs and the calibration area's metered flows), exactly as the in-process path does
+(`SubstationLoadEstimator.check_load_factor`), and refuses to score when the recomputed value does
+not round to the one the version stores. A stored factor that was edited, or inputs that moved, fail
+the request loudly instead of producing an estimate.
 
 The model is logged as "models from code" (model_code.py): no pickle. Its artefacts are the
 parameter file (constants.toml) and the fitted coefficients (calibration.json, the estimator's
@@ -78,7 +86,8 @@ class SubstationLoadModel(PythonModel):
             pathlib.Path(context.artifacts["calibration"]).read_text(encoding="utf-8")
         )
         self.constants = constants
-        self.estimator = SubstationLoadEstimator.from_calibration(calibration, constants)
+        self.calibration = calibration
+        self.fit_report_: dict = {}  # the last predict's record: Lambda_T recomputed and used
         model_config = dict(context.model_config or {})
         self.location = (
             inputs.InputLocation(**model_config["input_location"])
@@ -92,11 +101,22 @@ class SubstationLoadModel(PythonModel):
                 "no input location: load the model with model_config={'input_location'"
                 ": {'inputs': <folder>}}"
             )
+        if self.location.truth is None:
+            raise ValueError(
+                "the calibration-area load factor is recomputed from the inputs on every predict: "
+                "the input location must name the ground-truth folder ('truth')"
+            )
         params = {**{p.name: p.default for p in PARAMS_SCHEMA.params}, **(params or {})}
         areas = selection(model_input)
         raw = inputs.load_inputs(self.location, areas)
         X = features.build_features(raw, self.constants, areas)
-        out = self.estimator.predict(X)
+        y = features.calibration_target(inputs.load_truth(self.location))
+        # A fresh estimator per request: the stored coefficients, Lambda_T checked on these inputs.
+        estimator = SubstationLoadEstimator.from_calibration(
+            self.calibration, self.constants
+        ).check_load_factor(X, y)
+        self.fit_report_ = estimator.fit_report_
+        out = estimator.predict(X)
         return out.assign(run_id=str(params["run_id"]), model_version=str(params["model_version"]))
 
 

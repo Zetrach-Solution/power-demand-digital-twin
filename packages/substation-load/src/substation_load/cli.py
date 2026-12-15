@@ -1,7 +1,7 @@
 """The command line (batch.py does the work): `python -m substation_load` or `substation-load`.
 
 python -m substation_load score     --inputs DIR --area AREA --out DIR [--fiscal-year 2024]
-                                     (--model-uri URI | --truth DIR) [--run-id ID]
+                                     --truth DIR [--model-uri URI] [--run-id ID]
                                      [--model-version V]
 python -m substation_load run       --inputs DIR --truth DIR --out DIR
                                      [--calibration calibration.json]
@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--fiscal-year", type=int, default=2024)
     p.add_argument("--out", required=True)
     p.add_argument("--model-uri", default=None)
-    p.add_argument("--truth", default=None, help="without a model URI: Lambda_T is recomputed")
+    p.add_argument("--truth", required=True, help="Lambda_T is recomputed on every run")
     p.add_argument("--run-id", default="")
     p.add_argument("--model-version", default="")
     p = sub.add_parser("run", help="every area, with the per-substation records")

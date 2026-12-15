@@ -1,7 +1,8 @@
 # The substation load engine's image: the model's runtime, built from this package's uv.lock and nothing else.
 #
 #   docker build -f packages/substation-load/Dockerfile -t substation-load:<tag> packages/substation-load
-#   docker run --rm -v <inputs>:/data/inputs:ro -v <out>:/out substation-load:<tag> --area TEPCO --out /out \
+#   docker run --rm -v <inputs>:/data/inputs:ro -v <truth>:/data/truth:ro -v <out>:/out substation-load:<tag> \
+#       --area TEPCO --truth /data/truth --out /out \
 #       [--model-uri models:/substation-load@champion --run-id <id> --model-version <version>]
 #
 # The build context is this folder; Dockerfile.dockerignore beside this file lets in pyproject.toml, uv.lock and src/ only, so no data and
@@ -13,9 +14,9 @@
 # and writes hourly_<AREA>.parquet to the folder given, with the run id and the model version on every row. The national estimate is about
 # 52 million rows, so a caller runs it one area at a time. With --model-uri it loads that MLflow model (MLFLOW_TRACKING_URI from the
 # environment), named by its alias and never by a version number (decision 0080 point 1), in this image's own environment: the image
-# is the runtime, and MLflow is never asked to rebuild one. Without it, the
-# manuscript's frozen model version packaged with the code is used, and --truth (the calibration area's ground truth, mounted read-only)
-# is required: the calibration-area load factor is recomputed from the inputs on every run.
+# is the runtime, and MLflow is never asked to rebuild one. Without it, the manuscript's frozen model version packaged with the code is
+# used. Either way --truth (the calibration area's ground truth, mounted read-only) is required: the calibration-area load factor is
+# recomputed from the inputs on every run and checked against the one the model version stores.
 #
 # Every base image is pinned by tag and digest, the form Dependabot's docker ecosystem raises (.github/dependabot.yml). Python is the same
 # digest as conf/deploy/api.Dockerfile (python:3.12-slim, Debian 13, Python 3.12.16), read through mirror.gcr.io (Docker Hub rate-limits

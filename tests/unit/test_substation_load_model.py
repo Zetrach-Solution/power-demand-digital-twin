@@ -120,6 +120,35 @@ def metered(X, factor):
     return pd.Series(factor * tepco.capacity_mw.to_numpy(), index=tepco.substation.to_numpy(), name="metered_mw")
 
 
+@pytest.fixture(scope="module")
+def scoring(world, X, tmp_path_factory):
+    """The input location with a ground-truth folder: each calibration-area substation metered flat at 0.35012 of its capacity,
+    so Lambda_T recomputed from it rounds to the published 0.3501."""
+    root = tmp_path_factory.mktemp("substation_load_truth")
+    y = metered(X, 0.35012)
+    names = [f"bank {k}" for k in y.index]
+    pd.DataFrame({"station_name": _strings(np.repeat(names, 24)), "hour": np.tile(HOURS_MS[:24], len(y)),
+                  "flow_mw": np.repeat(y.to_numpy(), 24)}).to_parquet(root / "tokyo_transformer_flows.parquet")
+    pd.DataFrame({"station_name": _strings(names), "substation": _strings(list(y.index))}).to_parquet(root / "tokyo_truth_name_map.parquet")
+    return inputs.InputLocation(inputs=world.inputs, truth=root)
+
+
+def pyfunc_model(location, calibration, tmp_path):
+    from mlflow.pyfunc import PythonModelContext
+
+    from substation_load.pyfunc import SubstationLoadModel
+
+    cal = tmp_path / "calibration.json"
+    cal.write_text(calibration.model_dump_json(), encoding="utf-8")
+    model = SubstationLoadModel()
+    model.load_context(PythonModelContext(artifacts={"constants": str(config.default_path()), "calibration": str(cal)},
+                                          model_config={"input_location": location.model_dump(mode="json")}))
+    return model
+
+
+REQUEST = pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2024]})
+
+
 def test_the_loader_reads_and_checks_every_input(world):
     raw = inputs.load_inputs(world, ("KANSAI",))
     assert len(raw.capacity_tables) == 15 and list(raw.line_flows) == ["KANSAI"]
@@ -186,24 +215,35 @@ def test_the_selection_is_checked():
         selection(pd.DataFrame({"area": ["KANTO"], "fiscal_year": [2024]}))
 
 
-def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(world, cfg, published, tmp_path):
+def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(scoring, published, tmp_path):
     pytest.importorskip("mlflow")
-    from mlflow.pyfunc import PythonModelContext
+    from substation_load.pyfunc import SIGNATURE
 
-    from substation_load.pyfunc import SIGNATURE, SubstationLoadModel
-
-    cal = tmp_path / "calibration.json"
-    cal.write_text(published.model_dump_json(), encoding="utf-8")
-    model = SubstationLoadModel()
-    model.load_context(PythonModelContext(artifacts={"constants": str(config.default_path()), "calibration": str(cal)},
-                                          model_config={"input_location": world.model_dump(mode="json")}))
-    out = model.predict(None, pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2024]}), {"run_id": "r1", "model_version": "7"})
+    model = pyfunc_model(scoring, published, tmp_path)
+    out = model.predict(None, REQUEST, {"run_id": "r1", "model_version": "7"})
     assert list(out.columns) == SIGNATURE.outputs.input_names()
     assert out.run_id.eq("r1").all() and out.model_version.eq("7").all()
     assert SIGNATURE.inputs.input_names() == ["area", "fiscal_year"]
+    r = model.fit_report_["calibration_area_load_factor"]        # Lambda_T recomputed from the scoring inputs
+    assert r["recomputed"] == pytest.approx(0.35012) and r["used"] == published.calibration_area_load_factor
 
 
-def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requirements(world, X, cfg, published, tmp_path, monkeypatch):
+def test_the_pyfunc_refuses_a_tampered_stored_load_factor(scoring, published, tmp_path):
+    pytest.importorskip("mlflow")
+    tampered = published.model_copy(update={"calibration_area_load_factor": 0.36})
+    model = pyfunc_model(scoring, tampered, tmp_path)
+    with pytest.raises(ValueError, match="rounds to 0.3501, not to the model version's 0.36"):
+        model.predict(None, REQUEST, {"run_id": "r1", "model_version": "7"})
+
+
+def test_the_pyfunc_refuses_to_score_without_the_ground_truth(world, published, tmp_path):
+    pytest.importorskip("mlflow")
+    model = pyfunc_model(world, published, tmp_path)
+    with pytest.raises(ValueError, match="ground-truth folder"):
+        model.predict(None, REQUEST)
+
+
+def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requirements(scoring, X, cfg, published, tmp_path, monkeypatch):
     mlflow = pytest.importorskip("mlflow")
     if shutil.which("uv") is None:
         pytest.skip("log_model exports the requirements from uv.lock with uv")
@@ -214,7 +254,7 @@ def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requiremen
     exp = mlflow.create_experiment("substation-load-test", artifact_location=(tmp_path / "artifacts").as_uri())
     with mlflow.start_run(experiment_id=exp):
         run = mlflow.active_run().info.run_id
-        info = log_model(SubstationLoadEstimator.from_published(X, metered(X, 0.35012), cfg), input_location=world, git_sha="a" * 40,
+        info = log_model(SubstationLoadEstimator.from_published(X, metered(X, 0.35012), cfg), input_location=scoring, git_sha="a" * 40,
                          image_digest="sha256:" + "b" * 64, registered_model_name="substation-load")
     client = mlflow.MlflowClient()
     logged = client.get_run(run).data.metrics
