@@ -2,9 +2,9 @@ version: 2
 
 seeds:
   - name: tepco_edges_raw
-    description: "TEPCO Power Grid's line edge table: one row per line column of its published flow files of fiscal year 2024 (the hourly flow records of its 66 kV, 154 kV and backbone systems), with the column's label decoded into the station where the line is metered and the line's name, and the far-end station the name gives. The CSV beside this file is a copy of artifacts/out/tepco_edges_raw.csv, the file dt/foundation/tepco_amatrix_build.py writes and the production engine reads; tests/unit/test_dbt_project.py holds the two equal byte for byte, so a change of one fails until the other follows. Read by the model substation_load_tokyo_line_endpoints."
+    description: "TEPCO Power Grid's line edge table: one row per line column of its published flow files of fiscal year 2024 (the hourly flow records of its 66 kV, 154 kV and backbone systems), with the column's label decoded into the station where the line is metered and the line's name, and the far-end station the name gives. The seed is the file artifacts/out/tepco_edges_raw.csv itself, which dt/foundation/tepco_amatrix_build.py writes and the production engine reads: dbt loads it from there (the second of seed-paths in dbt_project.yml, with .dbtignore keeping the folder's other files out), so there is no copy to keep in step. Read by the model substation_load_tokyo_line_endpoints."
     # Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by `dbt seed --select tepco_edges_raw`. Every column is
-    # read as text, as the file writes it; the model casts and renames. The file's own header is kept, so the copy stays byte-equal to its original.
+    # read as text, as the file writes it; the model casts and renames. The file's own header names the columns.
     config:
       column_types: {dirn: text, stem: text, colidx: text, raw: text, meas: text, meas_typ: text, dev: text, is_bank: text, is_line: text, far: text,
                      far_hit: text, meas_key: text, edge: text}

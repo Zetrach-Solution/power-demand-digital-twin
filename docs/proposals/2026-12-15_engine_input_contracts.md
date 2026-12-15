@@ -92,9 +92,10 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
 
 ## What slice 3 adds (#1147)
 
-- `dbt/seeds/tepco_edges_raw.csv`, a byte-equal copy of the tracked `artifacts/out/tepco_edges_raw.csv`, and its properties file: every
-  column loaded as text, with the source and terms of TEPCO Power Grid's flow records in `meta.inputs`. The engine still reads the artifact;
-  `tests/unit/test_dbt_project.py` holds the two copies equal, so a rebuild of the artifact fails the test until the seed follows.
+- The seed `tepco_edges_raw`: the tracked `artifacts/out/tepco_edges_raw.csv` itself, loaded by dbt from where it is (a second entry of
+  `seed-paths`, `../artifacts/out`, with `dbt/.dbtignore` keeping every other file of that folder out), and its properties file
+  `dbt/seeds/tepco_edges_raw.yml`: every column loaded as text, with the source and terms of TEPCO Power Grid's flow records in `meta.inputs`.
+  The engine and dbt read the same file, so there is no copy to keep in step.
 - `substation_load_tokyo_line_endpoints`, by the folder's rules: line rows only, `equipment_id` built as the production engine builds it
   (`dt/engine/estimate/v6_5/engine.py:321`, folder, file and column position), key `equipment_id`. Its columns are the ones the production
   engine reads from the file (the label, the metering station, the far end and whether it matched); `engine:INPUTS.md` is not in this
