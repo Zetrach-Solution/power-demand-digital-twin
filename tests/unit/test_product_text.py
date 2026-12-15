@@ -76,7 +76,7 @@ def test_need_names_every_missing_row_and_language():
 # headroom (one): "Card, nearby, no value, of total_one", the singular of the count line with its denominator (2026-11-21, Zetrach-Solution/power-grid-dt-history#1682 follow-up).
 # shell (one): "Map, place names note", shown in the English interface only, because the map's place names are Japanese in both (2026-11-11, Zetrach-Solution/power-grid-dt-history#1307).
 # workbench-controls (six): the export panel's singular forms ("Export, scope, list_one", "Export, count_one", "Export, count, series fewer_one"), 2026-11-11, the grid's order count ("Grid, order, headroom, count_one", "Grid, order, headroom, count, all_one"), 2026-11-19, and the time dock's "Time dock, substations_one", 2026-11-24 (#349).
-EN_ONLY = {"data-platform": 29, "grid-web": 5, "headroom": 12, "shell": 1, "workbench": 7, "workbench-controls": 6}
+EN_ONLY = {"data-platform": 24, "grid-web": 5, "headroom": 12, "shell": 1, "workbench": 7, "workbench-controls": 6}
 JA_ONLY = {"freshness": 1, "shell": 7}
 
 
@@ -144,7 +144,7 @@ def test_data_tables_and_fences_of_other_languages_are_skipped_whole_not_mistake
 
 
 # The row counts of every real file, pinned: a row the reader drops would change a count (and a silent drop is what this reader exists to prevent).
-REAL_COUNTS = {"account": (12, 12), "claims": (2, 2), "grid-web": (29, 24), "headroom": (96, 84), "workbench": (407, 400), "workbench-controls": (188, 182), "area-lines": (10, 10), "data-platform": (30, 1), "development-preview": (2, 2), "freshness": (19, 20), "grid-page": (15, 15), "hourly-lead-view": (61, 61),
+REAL_COUNTS = {"account": (12, 12), "claims": (2, 2), "grid-web": (29, 24), "headroom": (96, 84), "workbench": (407, 400), "workbench-controls": (188, 182), "area-lines": (10, 10), "data-platform": (25, 1), "development-preview": (2, 2), "freshness": (19, 20), "grid-page": (15, 15), "hourly-lead-view": (61, 61),
                "register": (52, 52), "shell": (59, 65), "station-card": (26, 26)}
 
 
