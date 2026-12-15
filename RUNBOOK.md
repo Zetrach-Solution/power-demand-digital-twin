@@ -3785,6 +3785,13 @@ login". The superuser is break-glass access for the estimate as for everything e
 
 `db/flyway/migrate.py` is the one entry point to Flyway, for the warehouse and for pgdt_pub (decision 0064).
 
+**A new migration's version is the UTC time it was written, to the minute, as one twelve-digit integer `YYYYMMDDHHMM`**:
+`db/migrate_202612151630_<description>.sql`, `db/pub/migrate_pub_202612151630_<description>.sql`. Two branches never need to agree on
+a number. No `T` and no inner `_`: the separator is a single `_`, and Flyway reads every version as integers. Flyway compares versions
+numerically, so every timestamp sorts after the three-digit files written before the switch, which keep their names and checksums.
+`outOfOrder` stays `false`, so if a release has already applied a later version by the time a branch merges, give that branch's
+unapplied file the current time before merging. Otherwise Flyway reports it as `Ignored` and the release's `validate` stops.
+
 **The normal route is the release step.** Each account migrates only the database it owns, as a step of its release, over
 127.0.0.1; no CI runner reaches a database to migrate it. For the warehouse, as `pgdt-svc`, after the merge and the release tag:
 

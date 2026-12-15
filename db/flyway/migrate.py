@@ -50,17 +50,21 @@ PUB_DATABASE = "pgdt_pub"
 # operator's `validate` still reports pending migrations. db/pub/restore_drill.py's handover rehearsal runs the release's sequence with these flags.
 RELEASE_FLAGS = {"validate": ("-ignoreMigrationPatterns=*:pending",)}
 
+# A version is three digits (the files numbered before the switch, never renamed) or, for every new file, the UTC minute it was written as one integer, YYYYMMDDHHMM
+# (RUNBOOK.md, "Migrations through Flyway"). Flyway orders versions numerically, so a timestamp sorts after every three-digit version; so does
+# files_above_baseline, by int().
+VERSION = r"(\d{3}|\d{12})"
 # folder, file-name pattern (group 1 is the version), configuration file, the host setting of the DSN file
 TARGETS = {
     "warehouse": {
         "folder": REPO / "db",
-        "pattern": re.compile(r"^migrate_(\d+)_.+\.sql$"),
+        "pattern": re.compile(rf"^migrate_{VERSION}_.+\.sql$"),
         "config": HERE / "warehouse.toml",
         "setting": "PGDT_MIGRATOR_DSN_FILE",
     },
     "pub": {
         "folder": REPO / "db" / "pub",
-        "pattern": re.compile(r"^migrate_pub_(\d+)_.+\.sql$"),
+        "pattern": re.compile(rf"^migrate_pub_{VERSION}_.+\.sql$"),
         "config": HERE / "pub.toml",
         "setting": "PGDT_PUB_MIGRATOR_DSN_FILE",
     },
