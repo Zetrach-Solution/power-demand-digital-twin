@@ -7,9 +7,10 @@
 # Two stages. The builder has both interpreters the web build needs: Python 3.12 with the full requirements_lock.txt (every file checked against its hash:
 # the web build reads the product copy through web/scripts/bundle_rows.py, which imports dt/ and so psycopg, numpy and shapely), and node copied in from the
 # official node image. Both base images are the official ones, pinned by digest like every other third-party image here: a tag can move, a digest cannot.
-# The final stage is Caddy holding only web/dist and the Caddyfile, so the builder's weight never reaches the shipped image.
+# A third stage compiles Caddy with the rate-limit module (below). The final stage is Caddy, that binary, web/dist and the Caddyfile, so the builders' weight never
+# reaches the shipped image.
 #
-# Nothing is fetched but from the pinned package registries. The glyph files (256 files of Noto Sans JP, SIL OFL 1.1, from GSI's optimal_bvmap at one pinned
+# Nothing is fetched but from the pinned package registries (for the Caddy stage, the Go module proxy). The glyph files (256 files of Noto Sans JP, SIL OFL 1.1, from GSI's optimal_bvmap at one pinned
 # commit) are a build input: web/scripts/fetch-glyphs.mjs checks each against the git blob hash in the committed web/scripts/glyphs.manifest.json and fails the
 # build on any mismatch or, with PGDT_GLYPHS=offline, on any file it would have to download. The folder is made once, on a host with network, by
 # `node web/scripts/fetch-glyphs.mjs`, and handed in as the named build context `glyphs`.
@@ -46,8 +47,21 @@ ENV PGDT_PYTHON=/opt/venv/bin/python \
     VITE_PLACE_NAMES_URL=https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles
 RUN cd web && npm run build
 
+# Caddy with the rate-limit module caddy-ratelimit (github.com/mholt/caddy-ratelimit; the Caddyfile's rate_limit zones), compiled by xcaddy in Caddy's official
+# builder image, which carries Go and xcaddy. Both versions are pinned on the xcaddy line: Caddy v2.11.9, the version of the final stage's image, and the module.
+# Go fetches the module through its module proxy and checks it against the Go checksum database (GOSUMDB, on by default), so a pinned version is the same code on
+# every build.
+FROM mirror.gcr.io/library/caddy:2.11-builder-alpine@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS caddy
+RUN xcaddy build v2.11.9 --output /usr/bin/caddy --with github.com/mholt/caddy-ratelimit@UNPINNED
+
 # Caddy 2.11.9
 FROM mirror.gcr.io/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY conf/gateway/Caddyfile /etc/caddy/Caddyfile
+# The build fails unless the binary holds the module and the Caddyfile adapts with it (the values are stand-ins: the stack's env file gives the real ones).
+RUN caddy list-modules | grep -qx 'http.handlers.rate_limit' \
+ && env GATEWAY_HOST=localhost GATEWAY_TLS=internal GATEWAY_API_UPSTREAM=api:8000 GATEWAY_RATELIMIT_WINDOW=1m GATEWAY_RATELIMIT_SUBJECT_EVENTS=1 \
+        GATEWAY_RATELIMIT_CLIENT_EVENTS=1 GATEWAY_RATELIMIT_WRITE_WINDOW=1m GATEWAY_RATELIMIT_WRITE_EVENTS=1 \
+        caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > /dev/null
 COPY --from=build /src/web/dist /srv/web
 EXPOSE 8443

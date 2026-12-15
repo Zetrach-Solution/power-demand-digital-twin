@@ -1138,6 +1138,13 @@ sops exec-env --same-process ~/.config/pgdt/staging.sops.env 'PYTHONPATH=conf/ga
 
 It reads the admin pair from the decrypted environment, passes it to the container by name, prints no secret, refuses any identity but `staging`, and skips a client that exists, so a second run changes nothing. Then sign in from the dev server and check that the staging API accepts the token.
 
+### Rate limits (2026-12-15, #1131)
+
+The proxy limits the API's request rate (OWASP API Security Top 10, API4) with the module caddy-ratelimit, which `Dockerfile.web` compiles into Caddy with xcaddy. The Caddyfile's `rate_limit` block has three zones, each a sliding window: `api_subject` (every `/api/v1` call with a bearer token, keyed by the token), `api_client` (every `/api/v1` call, keyed by the client address) and `scenario_write` (the write methods under `/api/v1/scenarios`, keyed by the token and stricter; it applies when those routes arrive). A request over any zone's limit is answered `429` with `Retry-After` and never reaches the API. The limits are the `GATEWAY_RATELIMIT_*` settings of the stack's secrets file; `env.template` gives each default and what it is based on. To change one, set it there and recreate the proxy (`release_up.sh <env> up`).
+
+- **Members report 429.** Read the response's `Retry-After`; if real use hits a limit, raise that setting rather than turning the zone off. Under rootless Docker's default port driver every client reaches the container from one address, so `api_client` is then one ceiling for the whole site.
+- **What is not there yet.** The module exports no counters to Prometheus, and the proxy's own metrics are not scraped (its admin endpoint is off), so no alert watches 429s; that is a follow-up. The token key is the credential, not a verified `sub`: a subject with several tokens gets several buckets, and only `api_client` bounds made-up tokens. Keying on the verified subject needs the token checked at the proxy (a JWT module), also a follow-up.
+
 ## Service levels (2026-11-24)
 
 Three objectives for the members' site and the APIs behind it. Each says what is measured, by what, and how much failure the month may hold (the error budget). They are

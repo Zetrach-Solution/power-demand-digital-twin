@@ -10,6 +10,9 @@
 	servers {
 		protocols h1 h2
 	}
+	# rate_limit is the module caddy-ratelimit (built in by Dockerfile.web), which has no place in Caddy's standard directive order: it runs before basic_auth,
+	# so before the `uri strip_prefix` and the 401 refusal inside the /api handles, and its matchers see the path as the client sent it.
+	order rate_limit before basic_auth
 }
 
 https://{$GATEWAY_HOST}:8443 {
@@ -22,6 +25,41 @@ https://{$GATEWAY_HOST}:8443 {
 		Referrer-Policy "same-origin"
 		X-Frame-Options "DENY"
 		-Server
+	}
+
+	# Rate limiting (OWASP API Security Top 10, API4): a sliding window per zone. A request over any zone's limit is answered 429 with Retry-After and never reaches the API.
+	# Every zone counts each request it matches; the values are the GATEWAY_RATELIMIT_* settings of the env file (env.template states their defaults and why).
+	#   api_subject   every /api/v1 call that carries a bearer token, keyed by that token: one signed-in session, so one subject (an access token lives five minutes).
+	#   api_client    every /api/v1 call, keyed by the client address: the two public documents, and a ceiling for a client that sends many or made-up tokens.
+	#   scenario_write  the write methods under /api/v1/scenarios, keyed by the token and stricter; those routes do not exist yet, and the zone applies when they arrive.
+	rate_limit {
+		zone api_subject {
+			match {
+				path /api/v1/*
+				header Authorization "Bearer *"
+			}
+			key {http.request.header.Authorization}
+			window {$GATEWAY_RATELIMIT_WINDOW}
+			events {$GATEWAY_RATELIMIT_SUBJECT_EVENTS}
+		}
+		zone api_client {
+			match {
+				path /api/v1/*
+			}
+			key {client_ip}
+			window {$GATEWAY_RATELIMIT_WINDOW}
+			events {$GATEWAY_RATELIMIT_CLIENT_EVENTS}
+		}
+		zone scenario_write {
+			match {
+				method POST PUT PATCH DELETE
+				path /api/v1/scenarios /api/v1/scenarios/*
+				header Authorization "Bearer *"
+			}
+			key {http.request.header.Authorization}
+			window {$GATEWAY_RATELIMIT_WRITE_WINDOW}
+			events {$GATEWAY_RATELIMIT_WRITE_EVENTS}
+		}
 	}
 
 	# The two public documents, by design (the UI copy and the published key numbers): exactly these two GETs pass without a bearer token, so the page can

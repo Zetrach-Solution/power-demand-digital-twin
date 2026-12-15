@@ -190,6 +190,53 @@ def problems_caddy(t):
         out.append("the rest of /auth is not answered with 404")
     if re.search(r"^\s*http://", t, re.M) or ":80 " in t:
         out.append("a plain-http site is declared")
+    return out + problems_rate_limit(t)
+
+
+# The rate-limit zones (#1131): name -> (matcher lines, key, window setting, events setting). The matcher lines are compared as written.
+TOKEN, CLIENT = "{http.request.header.Authorization}", "{client_ip}"
+ZONES = {
+    "api_subject": (["path /api/v1/*", 'header Authorization "Bearer *"'], TOKEN, "GATEWAY_RATELIMIT_WINDOW", "GATEWAY_RATELIMIT_SUBJECT_EVENTS"),
+    "api_client": (["path /api/v1/*"], CLIENT, "GATEWAY_RATELIMIT_WINDOW", "GATEWAY_RATELIMIT_CLIENT_EVENTS"),
+    "scenario_write": (["method POST PUT PATCH DELETE", "path /api/v1/scenarios /api/v1/scenarios/*", 'header Authorization "Bearer *"'], TOKEN,
+                       "GATEWAY_RATELIMIT_WRITE_WINDOW", "GATEWAY_RATELIMIT_WRITE_EVENTS"),
+}
+
+
+def rate_limit_zones(t):
+    """The site's rate_limit zones as {name: (matcher lines, key, window, events)}, or None when there is no site-level rate_limit block."""
+    block = re.search(r"^\trate_limit \{\n(.*?)\n\t\}$", t, re.S | re.M)
+    if not block:
+        return None
+    zones = {}
+    for name, body in re.findall(r"^\t\tzone (\w+) \{\n(.*?)\n\t\t\}$", block.group(1), re.S | re.M):
+        match = re.search(r"^\t\t\tmatch \{\n(.*?)\n\t\t\t\}$", body, re.S | re.M)
+        field = lambda k, body=body: (re.search(rf"^\t\t\t{k} (\S+)$", body, re.M) or [None, None])[1]       # noqa: E731
+        zones[name] = ([ln.strip() for ln in match.group(1).splitlines()] if match else [], field("key"), field("window"), field("events"))
+    return zones
+
+
+def problems_rate_limit(t):
+    out = []
+    options = re.search(r"^\{\n(.*?)^\}$", t, re.S | re.M)                     # the global options: the first block, before any site
+    if not options or not re.search(r"^\torder rate_limit before basic_auth$", options.group(1), re.M):
+        out.append("rate_limit is not ordered before basic_auth in the global options: the module's directive has no standard place, and Caddy refuses the file without one")
+    zones = rate_limit_zones(t)
+    if zones is None:
+        return out + ["no site-level rate_limit block: the API has no rate limit (OWASP API4)"]
+    if t.find("\trate_limit {") > t.find("\thandle "):
+        out.append("the rate_limit block comes after a handle block, so the path it sees may already be stripped of /api")
+    for name, (matcher, key, window, events) in ZONES.items():
+        got = zones.get(name)
+        if got is None:
+            out.append(f"the rate-limit zone {name} is missing")
+            continue
+        if got[0] != matcher:
+            out.append(f"the rate-limit zone {name} matches {got[0]}, not {matcher}")
+        if got[1] != key:
+            out.append(f"the rate-limit zone {name} is keyed by {got[1]}, not {key}")
+        if (got[2], got[3]) != ("{$" + window + "}", "{$" + events + "}"):
+            out.append(f"the rate-limit zone {name}'s window and events are not the settings {window} and {events}")
     return out
 
 
@@ -236,7 +283,85 @@ def test_every_environment_variable_the_compose_file_reads_is_named_in_the_templ
         named |= set(re.findall(r"^([A-Z_]+)=", identity.read_text(encoding="utf-8"), re.M))
     assert used and used <= named, used - named
     assert not (GW / "env.example").exists(), "one template, no second list of the same names"
-    assert not re.search(r"^[A-Z_]+=[^\s#]", template, re.M) or all(m in ("127.0.0.1", "8443", "internal", "./certs.empty", "api:8000", "./snapshot", "/audit/series_export.jsonl") for m in re.findall(r"^[A-Z_]+=([^\s#]+)", template, re.M)), "the template holds names and rules; the only values are the defaults the compose file has too"
+    assert not re.search(r"^[A-Z_]+=[^\s#]", template, re.M) or all(m in ("127.0.0.1", "8443", "internal", "./certs.empty", "api:8000", "./snapshot", "/audit/series_export.jsonl", *RATE_LIMIT_DEFAULTS.values()) for m in re.findall(r"^[A-Z_]+=([^\s#]+)", template, re.M)), "the template holds names and rules; the only values are the defaults the compose file has too"
+
+
+RATE_LIMIT_DEFAULTS = {"GATEWAY_RATELIMIT_WINDOW": "1m", "GATEWAY_RATELIMIT_SUBJECT_EVENTS": "600", "GATEWAY_RATELIMIT_CLIENT_EVENTS": "1200",
+                       "GATEWAY_RATELIMIT_WRITE_WINDOW": "1m", "GATEWAY_RATELIMIT_WRITE_EVENTS": "30"}
+
+
+def test_every_rate_limit_setting_is_declared_with_one_default_and_reaches_the_proxy():
+    """#1131: each setting the Caddyfile's zones read is in the env template with its default, and both compose files hand it to the proxy with the same default."""
+    read = set(re.findall(r"\{\$(GATEWAY_RATELIMIT_\w+)\}", load_caddy()))
+    assert read == set(RATE_LIMIT_DEFAULTS), read ^ set(RATE_LIMIT_DEFAULTS)
+    template = dict(re.findall(r"^(GATEWAY_RATELIMIT_\w+)=(\S*)", (GW / "env.template").read_text(encoding="utf-8"), re.M))
+    assert template == RATE_LIMIT_DEFAULTS, template
+    for f in ("compose.yaml", "compose.lan.yaml"):
+        env = yaml.safe_load((GW / f).read_text(encoding="utf-8"))["services"]["caddy"]["environment"]
+        assert {k: v for k, v in env.items() if k.startswith("GATEWAY_RATELIMIT_")} == {k: f"${{{k}:-{v}}}" for k, v in RATE_LIMIT_DEFAULTS.items()}, f
+    for k, v in RATE_LIMIT_DEFAULTS.items():
+        assert re.fullmatch(r"\d+[smh]", v) if k.endswith("_WINDOW") else int(v) > 0, (k, v)
+    assert int(RATE_LIMIT_DEFAULTS["GATEWAY_RATELIMIT_WRITE_EVENTS"]) < int(RATE_LIMIT_DEFAULTS["GATEWAY_RATELIMIT_SUBJECT_EVENTS"])      # the write zone is the stricter
+
+
+def zones_for(caddy, method, path, bearer):
+    """Which rate-limit zones count a request: a model of the zones' matchers (path as in caddy_path_matches, method, and the bearer header), each zone tried."""
+    hit = []
+    for name, (matcher, _, _, _) in rate_limit_zones(caddy).items():
+        ok = True
+        for line in matcher:
+            kind, _, args = line.partition(" ")
+            if kind == "path":
+                ok &= any(caddy_path_matches(p, path) for p in args.split())
+            elif kind == "method":
+                ok &= method in args.split()
+            elif kind == "header":
+                ok &= args == 'Authorization "Bearer *"' and bearer
+            else:
+                raise AssertionError(f"the model knows no matcher {kind!r}")
+        if ok:
+            hit.append(name)
+    return hit
+
+
+def test_the_zones_cover_the_routes():
+    caddy = load_caddy()
+    assert zones_for(caddy, "GET", "/api/v1/copy", bearer=False) == ["api_client"]                                    # the public documents: per client address
+    assert zones_for(caddy, "GET", "/api/v1/stations", bearer=True) == ["api_subject", "api_client"]                  # a signed-in read: per token, under the address ceiling
+    assert zones_for(caddy, "GET", "/api/v1/stations", bearer=False) == ["api_client"]                                # refused 401 after it is counted
+    for method in ("POST", "PUT"):
+        assert zones_for(caddy, method, "/api/v1/scenarios", bearer=True) == ["api_subject", "api_client", "scenario_write"]
+        assert zones_for(caddy, method, "/api/v1/scenarios/42/runs", bearer=True) == ["api_subject", "api_client", "scenario_write"]
+    assert "scenario_write" not in zones_for(caddy, "GET", "/api/v1/scenarios", bearer=True)                           # a read of a scenario is a read
+    assert "scenario_write" not in zones_for(caddy, "POST", "/api/v1/scenariosx", bearer=True)
+    for path in ("/", "/assets/index-abc.js", "/basemap/basemap.pmtiles", "/auth/realms/pgdt/protocol/openid-connect/token"):
+        assert zones_for(caddy, "GET", path, bearer=False) == [], path                                                  # the static files and the login are not the API's
+
+
+def _caddy_with_rate_limit():
+    """The path of a caddy binary that holds caddy-ratelimit, or None (the stock binary has no rate_limit directive and could not adapt the file)."""
+    import shutil
+    import subprocess
+    exe = shutil.which("caddy")
+    if not exe:
+        return None
+    mods = subprocess.run([exe, "list-modules"], capture_output=True, text=True, timeout=60)
+    return exe if mods.returncode == 0 and "http.handlers.rate_limit" in mods.stdout.split() else None
+
+
+def test_the_caddyfile_adapts_with_the_rate_limit_module(tmp_path):
+    """`caddy adapt` on the committed file, with the settings at their defaults. Skipped where no caddy with the module is on PATH; the image build runs the same
+    command (Dockerfile.web), so the release cannot be built from a file that does not adapt."""
+    import json as _json
+    import os
+    import subprocess
+    exe = _caddy_with_rate_limit()
+    if exe is None:
+        pytest.skip("no caddy binary with caddy-ratelimit on PATH")
+    env = dict(os.environ, GATEWAY_HOST="localhost", GATEWAY_TLS="internal", GATEWAY_API_UPSTREAM="api:8000", **RATE_LIMIT_DEFAULTS)
+    done = subprocess.run([exe, "adapt", "--config", str(GW / "Caddyfile"), "--adapter", "caddyfile"], capture_output=True, text=True, env=env, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert '"handler":"rate_limit"' in _json.dumps(_json.loads(done.stdout), separators=(",", ":"))
 
 
 def test_the_realm_placeholder_is_the_one_compose_passes_to_keycloak():
@@ -359,12 +484,24 @@ def test_caddy_checks_bite():
         "public_two_methods": base.replace("\t\tmethod GET\n", "\t\tmethod GET POST\n"),
         "public_removed": base.replace("handle @public_api {", "handle @nobody {"),
         "public_after_refusal": base.replace("\t@public_api {", "\thandle @api {\n\t\trespond \"authentication required\" 401\n\t}\n\t@public_api {", 1),
+        "rl_order": base.replace("\torder rate_limit before basic_auth\n", ""),
+        "rl_removed": base.replace("\trate_limit {", "\trate_limit_off {"),
+        "rl_zone_missing": base.replace("zone scenario_write {", "zone scenario_writes {"),
+        "rl_subject_by_ip": base.replace("\t\t\tkey {http.request.header.Authorization}\n\t\t\twindow {$GATEWAY_RATELIMIT_WINDOW}",
+                                         "\t\t\tkey {client_ip}\n\t\t\twindow {$GATEWAY_RATELIMIT_WINDOW}", 1),
+        "rl_client_narrowed": base.replace("\t\t\t\tpath /api/v1/*\n\t\t\t}\n\t\t\tkey {client_ip}", "\t\t\t\tpath /api/v1/copy\n\t\t\t}\n\t\t\tkey {client_ip}"),
+        "rl_write_get": base.replace("method POST PUT PATCH DELETE", "method GET"),
+        "rl_literal_limit": base.replace("events {$GATEWAY_RATELIMIT_WRITE_EVENTS}", "events 30"),
+        "rl_after_handle": base.replace("\trate_limit {", "\thandle /x {\n\t\trespond 204\n\t}\n\trate_limit {", 1),
     }
     wants = {"auto_https": "auto_https off", "admin": "admin endpoint", "compression": "compressed", "api_matcher": "matcher", "api_refusal": "401",
              "api_order": "proxies before", "strip": "strip its prefix", "admin_console": "pgdt realm and its assets", "master": "pgdt realm and its assets",
              "second_proxy": "outside the @login", "plain_http": "plain-http",
              "public_third_path": "not exactly /api/v1/copy", "public_wildcard": "not exactly /api/v1/copy", "public_any_method": "limited to GET",
-             "public_two_methods": "limited to GET", "public_removed": "no public_api", "public_after_refusal": "comes after"}
+             "public_two_methods": "limited to GET", "public_removed": "no public_api", "public_after_refusal": "comes after",
+             "rl_order": "ordered before basic_auth", "rl_removed": "no site-level rate_limit", "rl_zone_missing": "scenario_write is missing",
+             "rl_subject_by_ip": "api_subject is keyed by {client_ip}", "rl_client_narrowed": "api_client matches", "rl_write_get": "scenario_write matches",
+             "rl_literal_limit": "scenario_write's window and events", "rl_after_handle": "after a handle block"}
     for k, text in bad.items():
         assert text != base, f"the mutation {k} changed nothing"
         assert any(wants[k] in p for p in problems_caddy(text)), (k, problems_caddy(text))

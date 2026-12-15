@@ -132,6 +132,12 @@ services:
       GATEWAY_HOST: ${GATEWAY_HOST:?set GATEWAY_HOST (the name the origin is served under) in the env file}
       GATEWAY_TLS: ${GATEWAY_TLS:?set GATEWAY_TLS ("internal", or "/certs/<name>.crt /certs/<name>.key") in the env file}
       GATEWAY_API_UPSTREAM: ${GATEWAY_API_UPSTREAM:-api:8000}
+      # The rate limits of the Caddyfile's zones (env.template says what each default is based on).
+      GATEWAY_RATELIMIT_WINDOW: ${GATEWAY_RATELIMIT_WINDOW:-1m}
+      GATEWAY_RATELIMIT_SUBJECT_EVENTS: ${GATEWAY_RATELIMIT_SUBJECT_EVENTS:-600}
+      GATEWAY_RATELIMIT_CLIENT_EVENTS: ${GATEWAY_RATELIMIT_CLIENT_EVENTS:-1200}
+      GATEWAY_RATELIMIT_WRITE_WINDOW: ${GATEWAY_RATELIMIT_WRITE_WINDOW:-1m}
+      GATEWAY_RATELIMIT_WRITE_EVENTS: ${GATEWAY_RATELIMIT_WRITE_EVENTS:-30}
     ports:
       # The bind address defaults to the loopback: a listener on any other address is a decision the env file makes, never a fallback.
       - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8443}:8443"

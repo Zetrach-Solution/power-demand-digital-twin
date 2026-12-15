@@ -24,11 +24,37 @@ def froms():
 
 def test_every_base_image_is_written_literally_with_tag_and_digest():
     images = dict((stage, image) for image, stage in froms())
-    assert set(images) == {"node", "build", ""}
+    assert set(images) == {"node", "build", "caddy", ""}
     assert not re.search(r"^ARG \w*IMAGE=", DOCKERFILE, re.M) and "${" not in "".join(images.values())
     for stage, ref in images.items():
         assert re.fullmatch(r"mirror\.gcr\.io/library/[a-z]+:[\w.-]+@sha256:[0-9a-f]{64}", ref), (stage, ref)
         assert TAG_AND_DIGEST.fullmatch(ref), (stage, ref)
+
+
+XCADDY = re.compile(r"^RUN xcaddy build (?P<caddy>v\S+) --output /usr/bin/caddy --with github\.com/mholt/caddy-ratelimit@(?P<module>\S+)$", re.M)
+SEMVER = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")          # a release tag, or a Go pseudo-version (v0.0.0-<UTC time>-<12 hex>)
+
+
+def test_the_proxy_is_caddy_built_with_the_rate_limit_module_at_pinned_versions():
+    """#1131: the Caddyfile's rate_limit zones need caddy-ratelimit in the binary. xcaddy builds both at pinned versions, in Caddy's builder image pinned like every
+    other, and the final stage takes that binary and refuses to build unless the module is in it and the Caddyfile adapts."""
+    images = dict((stage, image) for image, stage in froms())
+    assert images["caddy"].startswith("mirror.gcr.io/library/caddy:") and "-builder-" in images["caddy"]
+    xc = XCADDY.search(DOCKERFILE)
+    assert xc, "no pinned xcaddy build of Caddy with github.com/mholt/caddy-ratelimit"
+    final = DOCKERFILE.rsplit("\nFROM mirror.gcr.io/library/caddy:", 1)[1]
+    shipped = re.search(r"^# Caddy (\d+\.\d+\.\d+)\nFROM mirror\.gcr\.io/library/caddy:\S+$", DOCKERFILE, re.M)       # the final stage's image, by the comment above it
+    assert shipped and xc["caddy"] == "v" + shipped.group(1), (xc["caddy"], shipped and shipped.group(1))             # the binary is the version the image says it is
+    assert "COPY --from=caddy /usr/bin/caddy /usr/bin/caddy" in final
+    assert "grep -qx 'http.handlers.rate_limit'" in final and "caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile" in final
+
+
+def test_no_pin_of_the_web_image_is_a_placeholder():
+    """A digest of zeros or a version that is not one stops the build (fail closed); this names it before the build does."""
+    images = dict((stage, image) for image, stage in froms())
+    assert [s for s, ref in images.items() if ref.endswith("@sha256:" + "0" * 64)] == [], "a base image carries the placeholder digest: write the image's real digest"
+    xc = XCADDY.search(DOCKERFILE)
+    assert xc and SEMVER.fullmatch(xc["module"]), f"caddy-ratelimit is not pinned to a version: {xc and xc['module']!r}"
 
 
 def test_the_build_names_no_origin_and_never_downloads_the_glyphs():
