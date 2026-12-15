@@ -112,9 +112,10 @@ Rules:
 - **Base unit 4 px.** Steps: 4, 8, 12, 16, 24, 32, 48. Panel padding 12 (dense) or 16. Card gap 12. Page gutter 16 on a phone, 24 on a desktop.
 - **Breakpoints:** phone up to 639 (bottom bar and a bottom-sheet inspector); tablet 640 to 1099; desktop from 1100 (full layout). Tested widths: 375, 1024, 1440.
   **Tablet split (measured on grid-0.6.0 walks):** the height is divided between map, Time region and Display once, not re-keyed on every
-  height change (a keyboard or toolbar would rebuild the map). The map keeps at least 300 px where the screen allows; the Time region
-  fits its content (about 190 px); Display takes the rest and scrolls inside its own panel (about 150 px at 1024x768, 360 at
-  768x1024). A short tablet (about 1024x600) is outside the 300 px promise by design and degrades without overlap.
+  height change (a keyboard or toolbar would rebuild the map). The map keeps at least 340 px at 1024x768 and 768x1024; the Time region
+  is compact there (the Product Designer, #302): one line of the cursor bar (the grain, the time, play and the slider) over the thin
+  month strip, with no year chart. A short tablet (about 1024x600) is outside the 340 px promise by design: its time panel is the
+  one-row form, and it degrades without overlap.
 - **Frame sizes (desktop defaults):** top bar 46, scope bar 50, rail 56 (48 on a tablet), inspector 392 (resizable 360 to 480), time panel 112, status bar 26. The map takes the rest.
   The splitter snaps the inspector to collapsed. Sizes are remembered in the browser, not in the URL. The frame and its eight places are in `spec-shell-control.md` section 1.
 - **Tablet (640 to 1099):** the inspector becomes a drawer over the map (360 px), the rail shows icons only, the time panel stays.

@@ -63,16 +63,17 @@ export function CursorBar({ modes = false }: { modes?: boolean }) {
       data-testid="cursor-bar"
     >
       {modes && (
-        <div className="flex basis-full flex-wrap items-center gap-x-3 desk:basis-auto" data-testid="time-mode-row">
+        // From the tablet's width up the title row shares one line with play and the slider (#302: on a tablet the time region is compact, so the map keeps its 340 px); a phone gives it its own line.
+        <div className="flex basis-full flex-wrap items-center gap-x-3 sm:basis-auto" data-testid="time-mode-row">
           {/* The grain, as a caption: one segment is not a choice, so the radiogroup arrives with the second grain (Designer, Zetrach-Solution/power-grid-dt-history#1538, ruling 2). */}
           <span className="shrink-0 text-xs font-medium text-mute" data-testid="time-grain">
             {t("Time mode, hour")}
           </span>
           {/* The label and the button stay together, so the button follows the label at every width. */}
-          <span className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 desk:flex-none">
+          <span className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 sm:flex-none">
             {!inSheet && (
               <span
-                className="min-w-0 text-sm font-semibold tabular-nums desk:whitespace-nowrap"
+                className="min-w-0 text-sm font-semibold tabular-nums sm:whitespace-nowrap"
                 data-testid="cursor-text"
               >
                 {value}
@@ -274,8 +275,9 @@ export function TimeRegion({ showCursor = true }: { showCursor?: boolean }) {
   const litValues = lit ? pick(lit.year, variable) : undefined;
   const spark = useMemo(() => (litValues ? dailyBand(litValues).median : undefined), [litValues]);
   return (
+    // On a tablet as on a desktop the panel keeps the thin padding, so the tablet's time region is its one-line cursor bar over the thin month strip (#302).
     <div
-      className="flex h-full flex-col gap-1 overflow-auto bg-surface p-3 desk:gap-0 desk:px-3 desk:py-0.5 [&>*]:shrink-0"
+      className="flex h-full flex-col gap-1 overflow-auto bg-surface p-3 sm:gap-0 sm:px-3 sm:py-0.5 [&>*]:shrink-0"
       data-testid="time-region"
       data-window={whole ? "" : `${from},${to}`}
       data-dock={open ? "open" : "closed"}

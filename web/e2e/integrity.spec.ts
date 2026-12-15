@@ -87,6 +87,28 @@ test("the tablet split follows the height: the time region fits its content and 
   expect(display!.height).toBeGreaterThanOrEqual(200);
 });
 
+// The Product Designer's call on the tablet (#302): the time region is compact (the cursor bar and the slider on one line, over the thin month strip, with no year chart), so the main view's map
+// keeps 340 px at both tablet sizes.
+for (const [width, height] of [
+  [1024, 768],
+  [768, 1024],
+] as const)
+  test(`at ${width}x${height} the time region is compact and the map keeps 340 px`, async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "the size is set here");
+    await page.setViewportSize({ width, height });
+    await page.goto("/map?lang=en");
+    await expect(page.getByTestId("map-region")).toBeVisible();
+    await expect(page.getByTestId("time-region")).toBeVisible();
+    await expect(page.getByTestId("year-chart")).toHaveCount(0);
+    // The grain row, play and the slider share one line.
+    const grain = (await page.getByTestId("time-grain").boundingBox())!;
+    const slider = (await page.getByTestId("cursor-slider").boundingBox())!;
+    expect(Math.abs(grain.y + grain.height / 2 - (slider.y + slider.height / 2))).toBeLessThanOrEqual(4);
+    await expect
+      .poll(async () => (await page.getByTestId("map-canvas-area").boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(340);
+  });
+
 test("a change in the viewport height on a tablet keeps the map: the same canvas, not a new one", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page, "/map");
