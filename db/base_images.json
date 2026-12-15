@@ -1,4 +1,4 @@
 {
-  "16": {"image": "postgis/postgis:16-3.4", "digest": "sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5"},
-  "18": {"image": "postgis/postgis:18-3.7", "digest": "sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269"}
+  "16": {"image": "postgis/postgis:16-3.4", "digest": "sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5", "debian": "bullseye"},
+  "18": {"image": "postgis/postgis:18-3.7", "digest": "sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269", "debian": "trixie"}
 }

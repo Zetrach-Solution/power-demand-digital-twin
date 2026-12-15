@@ -2424,7 +2424,7 @@ dump's comment and grants on `public` apply to it, as pg_dump wrote them, as cha
 |---|---|---|
 | guard | `db/dev_database_init/guard.sql`, read through `dt/db` on the warehouse's server, before the dump | refuses the dump, naming the object, while a view, materialized view, rule or foreign key outside the withheld schemas depends on a relation in one of them, or a schema or extension is in neither allowlist |
 | dump | `db/dev_database.py` (`archive_warehouse.py devdb dump` or `send`), on the Windows host | `pg_dump -Fc` with `--schema` for each allowed schema, `--extension` for each extension the copy needs, and `--no-large-objects`, and the roles (`pg_dumpall --globals-only --no-role-passwords`) in the warehouse's container, by `db/archive_warehouse.py`'s commands; refused when `pg_restore -l` of the dump names a table outside the allowlist, or the roles carry a password; staged in the backups' private working copy and removed whatever happens |
-| restore | `db/dev_database.py` (`archive_warehouse.py devdb restore`), on the ESI account's `python3` | the dump folder refused unless only the account may enter it; the image `pgdt-postgis-h3:16-3.4-h3.4.2.2` built from `db/Dockerfile` when absent; the table of contents read again; a new container on the volume that is not live (`pgdt-dev-db-a` and `pgdt-dev-db-b` in turn), which must be gone first; then the swap, only on the check's line |
+| restore | `db/dev_database.py` (`archive_warehouse.py devdb restore`), on the ESI account's `python3` | the dump folder refused unless only the account may enter it; the server image of `--pg-major` (18 by default, `pgdt-postgis-h3:18-3.7-h3.4.2.3`; 16 selectable until the warehouse of record has moved, "Upgrading the warehouse of record to PostgreSQL 18") built from `db/Dockerfile` when absent; the table of contents read again; a new container on the volume that is not live (`pgdt-dev-db-a` and `pgdt-dev-db-b` in turn), which must be gone first; then the swap, only on the check's line |
 | init files | `db/dev_database_init/` | run by the postgres image's own entrypoint at the new container's first start, after the roles: `restore.sh` (`createdb` of the database from `template0`, as the warehouse's: owner `postgres`, `UTF8`, locale `C`; then `pg_restore --jobs 16` into it, without `--create`, with the dump's table of contents less its `CREATE SCHEMA public` entry; owners kept; then `vacuumdb --analyze-only --jobs 8`: a restore writes no planner statistics, and the first CI run found 112 of 270 tables never analysed) and `check.sql` (the CI role's password and its `work_mem`, then the checks, and on a pass the copy's mark `pgdt.copy = development`) |
 | server settings | the container's command line, for as long as it lives | the Windows warehouse's tuning, as the comment on `docker-compose.yml`'s command lists it: `shared_buffers=16GB`, `effective_cache_size=40GB`, `work_mem=64MB`, `maintenance_work_mem=2GB`, `max_parallel_workers_per_gather=4` (`TUNING`; a test holds them equal; with the defaults the first CI run took minutes per query), and for the restore `max_wal_size=16GB`, `max_connections=200`. `shared_buffers` takes effect only at a start, so it is a command-line setting, not `ALTER SYSTEM`. One role setting rides on every restore: `pgdt_ci_ro` takes `work_mem=512MB` (`ALTER ROLE` in `check.sql`), since at 64MB contract C2's `count(DISTINCT)` spilled 118 GB of temporary files to a rotational disk on ESI; other roles keep 64MB. During a rebuild two servers run, so the account needs memory for two |
 | user unit `pgdt-dev-db.service` | `conf/deploy/host_tasks.yaml`, `user_host_services` | `docker start -a pgdt-dev-db`, `docker stop` on stop; written by `install_user_env.sh`, enabled by hand (below) |
@@ -2967,21 +2967,158 @@ A clean run's last lines are `downtime: stop ... s, move ... s, pg_upgrade ... s
 ANALYZE and pgBackRest times apart, `columns with an explicit collation other than C or POSIX: none`, and `warehouse restore drill and
 16 to 18 upgrade rehearsal of <stanza> clean`. Paste the last 30 lines into the pull request. Anything but `clean` is a stop.
 
-### Production cut (not yet run)
+### Upgrading the warehouse of record to PostgreSQL 18 (#1124; not yet run)
 
-**A one-way door: it needs the project lead's OK**, after a clean rehearsal, and its own pull request for the container's image,
-volume mount and settings (`db/dev_database.py`, `docker-compose.yml`). The steps the rehearsal proves, in order:
+The warehouse of record runs PostgreSQL 16 on `postgis/postgis:16-3.4`, a Debian 11 (bullseye) base whose support, LTS included, ended
+on 2026-08-31: nothing under the only store that cannot be rebuilt receives patches. pgBackRest 2.59.3 built from source (#1118) is the
+stop-gap, not the fix. In code, 18 on Debian 13 (trixie) is already the default for a new development database: `db/dev_database.py`
+`SERVERS` and `DEFAULT_MAJOR`, `devdb restore --pg-major 16` while 16 is still needed. `record restore` takes 16 alone (`Profile.majors`)
+until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. Three production
+images still stand on bullseye: the record, `pgdt-pubdb` and `pgdt_airflow_db` all run the 16 image of `db/Dockerfile`. Grype, the image
+scanner of decision 0059, reports the findings of that image on each build of `pgdt-pubdb` (`build_images.yml`). The date by which they
+move is the project lead's, set with the window.
 
-1. A window outside 01:45-07:00 Tokyo time, the DAGs that write the warehouse paused.
-2. A pgBackRest full backup (`pgdt-warehouse-pitr-full.service`): with the pre-cut fulls, the rollback after the new server starts.
-3. Stop `pgdt-db.service`; set the 16 container aside as `record upgrade` does (a rename, never a removal).
-4. Move the 16 cluster into `16/data` on its data volume (the drill's `move_argv`).
-5. In `pgdt-pg-upgrade:16-to-18`, with no network and the volume at `/var/lib/postgresql`: `initdb` as the rehearsal does, `pg_upgrade
-   --link --check`, `pg_upgrade --link`, the old `pg_hba.conf` carried over. Until the 18 server starts, the 16 cluster is still usable.
-6. The 18 container on the volume at `/var/lib/postgresql`, PGDATA `18/data`, `PITR_SETTINGS`; `pgbackrest stanza-upgrade`; start it.
-7. `postgis_extensions_upgrade()`, `ALTER EXTENSION h3 UPDATE`, `ALTER EXTENSION h3_postgis UPDATE`; resume the DAGs.
-8. `vacuumdb --all --analyze-in-stages --missing-stats-only`, with the server answering.
-9. A full backup at once, `check_backup_fresh.py --pgbackrest`, and one restore drill.
+**A one-way door: the project lead runs it**, with a rollback plan, after every proof below is green. Out of the window, nothing here
+changes `pgdt-db`, its volumes, its stanza or its timers.
+
+**Method.** `pg_upgrade --link`, in place on `pgdt-db-data`: hard links, so no second copy of the data and a window of catalog work
+alone. The rehearsal above runs exactly that on a restore of the record. Dump and restore is not taken. It holds the writers for a whole
+`pg_restore` of the warehouse and its index builds, needs a second volume the size of the database, and gives a new
+`system_identifier` all the same.
+
+**Downtime.** No rehearsal on the record's own stanza has been logged yet, and no figure is written here until one is. The estimate is
+the `downtime: stop ... s, move ... s, pg_upgrade ... s, start ... s, extension updates ... s; total ... s` line of the clean rehearsal
+on `pgdt-warehouse` (proof P2). Book a window of at least that total, plus the pre-cut full backup's duration from `pgbackrest info`
+(its start and stop) and the time to read the checks of steps 8 to 12. Without that line, no window is booked.
+
+**Versions.** The rehearsal's judge holds every extension at the 18 image's default after the updates (step 9):
+
+| | 16, today | 18, after the cut |
+|---|---|---|
+| base (`db/base_images.json`, with its Debian release) | `postgis/postgis:16-3.4`, bullseye | `postgis/postgis:18-3.7`, trixie |
+| PostGIS, `postgis_raster` | 3.4, the base's | 3.7, the base's; the catalog is moved with `postgis_extensions_upgrade()` |
+| `h3`, `h3_postgis` | `postgresql-16-h3=4.2.2-1.pgdg110+1` | PGDG trixie `postgresql-18-h3`, unpinned until the first build prints it (the tag says 4.2.3); `ALTER EXTENSION ... UPDATE` |
+| pgBackRest | 2.59.3 from source (`db/pgbackrest/Dockerfile`) | the PGDG trixie package, unpinned; 2.59.3 or later (the security notice of 2026-10-04) |
+
+**Collation.** The cluster and the database use the locale C (`POSTGRES_INITDB_ARGS --locale=C`; `restore.sh`'s `createdb --locale C`).
+C and POSIX order by byte under every glibc, so the move from bullseye's glibc to trixie's reorders nothing in them. Only an object with
+an explicit libc collation can need a REINDEX. Read both lists on 16 before the window and on 18 at step 10. Each must be empty, or name
+what gets reindexed:
+
+```sql
+SELECT datname, datlocprovider, datcollate, datctype FROM pg_database;                  -- every row c, C, C
+SELECT DISTINCT i.indexrelid::regclass AS index, c.collname                             -- indexes on a libc collation other than C or POSIX
+  FROM pg_index i CROSS JOIN LATERAL unnest(i.indcollation::oid[]) AS k(coll) JOIN pg_collation c ON c.oid = k.coll
+ WHERE c.collprovider = 'c' AND c.collname NOT IN ('C', 'POSIX');
+```
+
+The rehearsal prints the same rule for columns: `columns with an explicit collation other than C or POSIX: none`. A database that is not
+C is a stop: it would need `REINDEX DATABASE`, and the rehearsal's `initdb` carries the libc provider alone. Every index of the second
+list is rebuilt on 18 with `REINDEX INDEX CONCURRENTLY <index>;` before the writers resume.
+
+#### What is still missing, in the repository
+
+Each item is its own pull request, merged before proof P1:
+
+1. **The trixie pins.** Once the first `--build` has printed them (`dpkg-query -W`), pin the 18 packages: `db/Dockerfile` (the `18` arm and
+   the `upgrade` target) and `db/pgbackrest/Dockerfile` (the `trixie` arm and the 18 tag). Then set `SERVERS["18"].pitr` in
+   `db/dev_database.py` to that tag. Until then `record upgrade` refuses an 18 container.
+2. **The 18 container of the record.** No verb makes it today: `record upgrade` changes the image within one major. Its definition is
+   `pgdt-db` from the 18 pgBackRest image, `pgdt-db-data` at `/var/lib/postgresql`, `PGDATA` and `PGBACKREST_PG1_PATH` at
+   `/var/lib/postgresql/18/data` (`db/pgbackrest/pgbackrest.conf` names the 16 path), the cipher key by name, `PITR_SETTINGS`,
+   `RECORD_SETTINGS`, `TUNING`, `127.0.0.1:15432` and the network `pgdt-svc`. The 16 container renamed aside is kept, never removed.
+3. **The system identifier.** `initdb` gives the 18 cluster a new `system_identifier`, and `pg_upgrade` does not carry the old one. dbt
+   (`dbt/dbt_project.yml` `pinned_system_identifier`), Flyway (`db/flyway/migrate.py` `WAREHOUSE_SYSTEM_IDENTIFIER`),
+   `db/dev_database.py` (`SYSTEM_IDENTIFIER`) and every new migration's guard refuse the upgraded record until they name the new value.
+   Prepare that pull request before the window and fill in the value at step 12. Migrations already applied keep their text (Flyway's
+   checksums).
+4. **The monthly restore drill on an 18 record.** `db/pub/restore_drill.py --pgbackrest` mounts its copy at the 16 `PGDATA`. It needs
+   the 18 layout before `pgdt-restore-drill.timer` runs against the upgraded record.
+5. **After the cut,** in one pull request: remove the `16` entry of `db/base_images.json`, the `bullseye` arm of
+   `db/pgbackrest/Dockerfile`, and `SERVERS["16"]` with `--pg-major 16`; `RECORD.majors` becomes 18. Before that, move
+   `pgdt-pubdb` and `pgdt_airflow_db`, which run the same 16 image, each with its own dump and restore (they are not stores of record).
+
+#### Proofs before the window
+
+Each one is a stop if it fails:
+
+- **P1, the images.** Built from the merged pins: `docker run --rm <18 pgBackRest image> postgres --version` prints 18, and
+  `pgbackrest version` prints 2.59.3 or later.
+- **P2, the rehearsal.** `restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --upgrade-to 18 --build ...` ("Major upgrade
+  rehearsal") ends `clean` within the last 7 days. Its last 30 lines, the `downtime:` line among them, go into the cut's pull request.
+- **P3, backup and PITR.** `check_backup_fresh.py --pgbackrest` is green. `pgbackrest --stanza=pgdt-warehouse info` shows `status: ok`
+  and a full of the last 8 days. The latest monthly restore drill (`pgdt-restore-drill.timer`'s journal) is clean; when it is older
+  than 35 days, run it once by hand. Free space on Docker's data root holds one restore of the database (the rollback R1).
+- **P4, the collation lists** above, read on 16, are empty or name every index to reindex.
+- **P5, the window.** Outside 01:45-07:00 Tokyo time, and announced to the roles whose DAGs write the warehouse.
+
+#### The steps
+
+Run as `pgdt-svc`, with `DOCKER_HOST` set to its socket. `<stamp>` is the window's own `%Y%m%d_%H%M%S`.
+
+1. **Writers stopped.** Pause every DAG that writes the warehouse, and stop the PITR and drill timers
+   (`systemctl --user stop pgdt-warehouse-pitr-{full,diff,incr,check}.timer pgdt-restore-drill.timer`). Check: `select usename,
+   application_name from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()` returns no writer's
+   session. Stop: a writer is still connected.
+2. **The pre-cut full backup, the rollback point R1.** `systemctl --user start pgdt-warehouse-pitr-full.service`, then
+   `docker exec -u postgres pgdt-db pgbackrest --stanza=pgdt-warehouse check`. Check: `info` lists a new full and `check` passes; write
+   the full's label into the pull request. Stop: either fails.
+3. **The 16 server stopped and set aside.** `systemctl --user stop pgdt-db.service`; `docker rename pgdt-db pgdt-db-pg16-<stamp>` (kept,
+   never removed). Check: `docker ps --filter volume=pgdt-db-data` lists nothing. Stop: anything runs on the volume. **R0 begins**: the
+   16 cluster is whole.
+4. **The move.** In a throwaway container of the 16 image with the volume at `/var/lib/postgresql/data` and `--network none`, run the
+   drill's `move_argv` script: every entry of the volume's root into `16/data`, renames on one filesystem. Check:
+   `16/data/PG_VERSION` reads 16 and the root holds `16` alone. Stop: anything else.
+5. **pg_upgrade.** `docker run -d --name pgdt_pg_upgrade --network none -v pgdt-db-data:/var/lib/postgresql --entrypoint sleep
+   pgdt-pg-upgrade:16-to-18 infinity`. Run `initdb` of `18/data` as the drill's `initdb_argv` builds it: template1's encoding and
+   locale, and from `pg_controldata` the WAL segment size and `--no-data-checksums`. Then, as postgres in `/var/lib/postgresql`, run
+   `pg_upgrade --link --check` and then `pg_upgrade --link --jobs=4` (the drill's `pg_upgrade_argv`). Copy `16/data/pg_hba.conf` over
+   `18/data/pg_hba.conf`. Check: `Clusters are compatible`, then `Upgrade Complete`. Stop: anything else, and go to R0.
+6. **The 18 container.** Remove `pgdt_pg_upgrade` and create `pgdt-db` from the definition of missing item 2. Do not start it yet.
+7. **The stanza.** In a throwaway container of the 18 pgBackRest image (`--network none`, `--entrypoint sleep`, the data volume at
+   `/var/lib/postgresql`, the repository volume at `/var/lib/pgbackrest`, the cipher key by name, `PGBACKREST_PG1_PATH` at
+   `18/data`), run `pgbackrest --stanza=pgdt-warehouse --no-online stanza-upgrade` as postgres, then remove that container. Check: `info` lists the 16 and the 18 database histories. Stop: it fails, and go to R0. A rollback
+   after this step also needs the stanza handled (R0, below).
+8. **The 18 server starts.** `systemctl --user start pgdt-db.service`. **R0 ends here**: once 18 has written to the linked files, the
+   16 cluster must never start again. Check: `select version()` names 18, `select pg_is_in_recovery()` is false, and
+   `pgbackrest ... check` passes. Stop: go to R1.
+9. **Extensions.** In the warehouse database, run `SELECT postgis_extensions_upgrade();`, `ALTER EXTENSION h3 UPDATE;` and `ALTER
+   EXTENSION h3_postgis UPDATE;` (the drill's `EXTENSION_UPDATES`). Check: `select name from pg_available_extensions where
+   installed_version is distinct from default_version and installed_version is not null` returns nothing. Stop: a row, and go to R1.
+10. **Collation.** Read the two lists again. Run `REINDEX INDEX CONCURRENTLY` on every index of the second. Check: as P4. Stop: a
+    database that is not C, and go to R1.
+11. **Statistics.** `vacuumdb --all --analyze-in-stages --missing-stats-only` (18's `pg_upgrade` carries the planner statistics; this
+    fills what it could not). Check: it exits 0.
+12. **Identity.** `select system_identifier from pg_control_system()`. Put that value into the pull request of missing item 3 and
+    merge it. Check: `dbt debug` and dbt's guard (`dbt/macros/guards.sql`) accept the server, and `db/flyway/migrate.py --target warehouse info` names it
+    the warehouse of record. Stop: either refuses, with the DAGs still paused.
+13. **Backups again.** `systemctl --user start pgdt-warehouse-pitr-full.service`, `check_backup_fresh.py --pgbackrest`, then start the
+    timers of step 1 again (the drill timer only after missing item 4). Check: a full of the 18 history in `info`, and the judge green.
+14. **Writers resume.** This is the last point at which R1 loses nothing: decide it before unpausing the DAGs. Check: the first run of
+    each DAG ends green.
+
+#### Rollback
+
+- **R0, from step 3 until step 8 starts the 18 server.** The 16 cluster is whole. Stop and remove `pgdt_pg_upgrade` and any 18 `pgdt-db`
+  container, never the volume. In a throwaway 16 container on the volume:
+  1. Rename `16/data/global/pg_control.old` back to `pg_control` (`pg_upgrade --link` adds the suffix once linking starts).
+  2. Remove `18/`.
+  3. Move the entries of `16/data` back to the root, and remove `16`.
+
+  Then `docker rename pgdt-db-pg16-<stamp> pgdt-db`, start the unit, and resume the timers and DAGs. If step 7 ran, the stanza names the
+  18 cluster and the 16 server's `archive-push` is refused. Start it with `-c archive_mode=off`. Whether to delete and recreate the
+  stanza (that loses its history) or to retry the cut is the lead's decision.
+- **R1, after the 18 server started.** Restore R1's label from the repository into a new volume, on the 16 pgBackRest image, with
+  `--set <label> --type=immediate` ("A point-in-time restore by hand", which names what replaces what and who decides). Before step 14,
+  nothing is lost. After it, every write since the cut is lost, and that is the lead's call. **The window is short.** With
+  `repo1-retention-full=2` (`db/pgbackrest/pgbackrest.conf`), step 13's full is the first of the 18 history and R1 the second newest:
+  the next full, the first run of `pgdt-warehouse-pitr-full.timer` (Saturday 20:00 Tokyo time) after step 13, expires R1. The rollback
+  window closes then, at most one week after the cut and less when the window is late in the week. To keep R1 longer, the lead decides
+  before step 13, and a pull request merged before the window adds `--repo1-retention-full=<2 + extra weeks>` (3 keeps R1 one more
+  week) to the full unit's command (`conf/deploy/host_tasks.yaml`, `pgdt-warehouse-pitr-full.service`; an option on the command line
+  wins over the file), and a later one removes it. Every extra full kept costs one more full's space on the repository volume. `pgdt-db-pg16-<stamp>`
+  shares its files with 18 through the links. It is kept for reference, never started, and removed by the after-cut pull request
+  (missing item 5).
 
 ## The data platform on ESI (2026-12-03)
 

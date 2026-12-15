@@ -4,6 +4,7 @@ withheld schema, a dump refused at the dump and again at the restore; the comman
 check line (db/dev_database_init/check.sql) is in its log, on the other of two volumes; and a record restored only into an empty slot,
 never swapped, trusted only on both check lines, streamed to its account through sudo with its sha256 checked there."""
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -17,6 +18,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "db"))
 import archive_warehouse as w  # noqa: E402
+import build_image  # noqa: E402  (the builds of db/Dockerfile per major, from db/base_images.json)
 import dev_database as d  # noqa: E402
 import e13_freeze  # noqa: E402  (the freeze, whose NOLOGIN on dbt_runner the record's roles file undoes)
 
@@ -729,8 +731,77 @@ def test_both_profiles_run_with_the_warehouses_tuning_and_the_record_with_its_la
     fake = FakeDocker()
     assert restore(setup, fake, monkeypatch) == 0
     create = fake.verbs("create")[0]
-    assert create[create.index(d.IMAGE) + 1:] == ["postgres", *d.SERVER]
+    assert create[create.index(d.SERVERS[d.DEFAULT_MAJOR].image) + 1:] == ["postgres", *d.SERVER]
     assert [create[i + 1] for i, a in enumerate(create) if a == "-c"][:len(d.TUNING)] == list(d.TUNING)
+
+
+# ---- the PostgreSQL major of a new environment (#1124)
+
+
+def test_a_new_environment_is_made_on_18_on_trixie_and_16_stays_selectable():
+    assert d.DEFAULT_MAJOR == "18" and set(d.SERVERS) == {"16", "18"}
+    table = json.loads((REPO / "db" / "base_images.json").read_text(encoding="utf-8"))
+    assert table["18"]["debian"] == "trixie" and table["16"]["debian"] == "bullseye"
+    for major, server in d.SERVERS.items():
+        assert server.major == major and server.image.split(":", 1)[1].startswith(f"{major}-")
+        assert server.pgdata == server.mount or server.pgdata.startswith(server.mount + "/")
+    assert d.SERVERS["18"].mount == "/var/lib/postgresql" and d.SERVERS["18"].pgdata == "/var/lib/postgresql/18/data", "the production cut's layout"
+    assert d.SERVERS["16"].mount == d.SERVERS["16"].pgdata == "/var/lib/postgresql/data"
+    assert d.IMAGE == d.SERVERS["16"].image and d.PITR_IMAGE == d.SERVERS["16"].pitr, "the record runs 16 until the cut"
+    compose = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert compose["services"]["db"]["image"] == d.IMAGE
+    # the 18 tags are the ones the upgrade rehearsal builds (db/build_image.py, RUNBOOK "Major upgrade rehearsal")
+    assert build_image.server_tag("18", d.SERVERS["18"].image + "-pgbackrest2.60.0") == d.SERVERS["18"].image
+
+
+@pytest.mark.parametrize("args, major", [((), "18"), (("--pg-major", "16"), "16"), (("--pg-major", "18"), "18")])
+def test_the_restore_runs_on_the_chosen_major_with_the_volume_at_its_mount_and_its_pgdata(esi, monkeypatch, args, major):
+    setup, _keys, _logs, _units = esi
+    fake = FakeDocker()
+    monkeypatch.setattr(w.subprocess, "run", fake)
+    assert w.main(["devdb", "restore", "--dir", str(setup), "--docker", "docker", *args]) == 0
+    server = d.SERVERS[major]
+    (run,) = fake.verbs("run")
+    assert server.image in run, "the table of contents is read with the same major's pg_restore"
+    create = fake.verbs("create")[0]
+    assert create[create.index(server.image) + 1] == "postgres"
+    assert create[create.index("--volume") + 1] == f"pgdt-dev-db-a:{server.mount}" and f"PGDATA={server.pgdata}" in create
+    assert not [a for a in create if a.startswith("pgdt-postgis-h3:") and a != server.image]
+
+
+def test_prepare_builds_an_absent_image_for_its_major_from_the_table_without_the_cache():
+    calls = []
+
+    class Absent(d.Docker):
+        """Neither the image nor the network exists; every command is recorded."""
+        def __call__(self, *args, **kw):
+            calls.append(list(args))
+            return ""
+
+        def ok(self, *args):
+            return args[0] not in ("image", "network")
+
+    d.prepare(Absent("docker"), lambda *a, **k: None, d.DEVDB, d.SERVERS["18"])
+    (build,) = [c for c in calls if c[0] == "build"]
+    assert build == build_image.command("18", d.SERVERS["18"].image)[1:]
+    assert "--no-cache" in build and "PG_MAJOR=18" in build and any(a.startswith("BASE_IMAGE=postgis/postgis:18-") for a in build)
+
+
+def test_pg_major_is_for_restore_alone(capsys):
+    with pytest.raises(SystemExit) as e:
+        w.main(["record", "upgrade", "--pg-major", "16"])
+    assert e.value.code == 2 and "--pg-major is for restore" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        w.main(["devdb", "restore", "--pg-major", "17"])
+
+
+def test_the_record_restores_on_16_alone_until_the_cut(capsys):
+    """The warehouse of record changes major only in the lead's window: its restore defaults to 16 and refuses 18, which has no PITR
+    while SERVERS["18"].pitr is None (RUNBOOK, "Upgrading the warehouse of record to PostgreSQL 18")."""
+    assert d.RECORD.majors == ("16",) and d.DEVDB.majors[0] == d.DEFAULT_MAJOR == "18"
+    with pytest.raises(SystemExit) as e:
+        w.main(["record", "restore", "--pg-major", "18"])
+    assert e.value.code == 2 and "record restore takes PostgreSQL 16 alone" in capsys.readouterr().err
 
 
 def test_restore_sh_analyses_the_restored_database_before_the_checks_in_both_profiles():
@@ -849,7 +920,9 @@ def test_a_record_restores_into_the_empty_slot_publishes_loopback_alone_and_is_n
     create = fake.verbs("create")[0]
     assert create[create.index("--name") + 1] == "pgdt-db" and create[create.index("--network") + 1] == "pgdt-svc"
     assert [create[i + 1] for i, a in enumerate(create) if a == "--publish"] == ["127.0.0.1:15432:5432"] and "-p" not in create
-    assert create[create.index(d.IMAGE) + 1:] == ["postgres", *d.SERVER, *[a for s in d.RECORD_SETTINGS for a in ("-c", s)]]
+    assert create[create.index(d.IMAGE) + 1:] == ["postgres", *d.SERVER, *[a for s in d.RECORD_SETTINGS for a in ("-c", s)]], "16, the record's"
+    assert create[create.index("--volume") + 1] == f"pgdt-db-data:{d.SERVERS['16'].mount}" and f"PGDATA={d.SERVERS['16'].pgdata}" in create
+    assert not [c for c in fake.calls if d.SERVERS["18"].image in c], "no command of the record's restore names the 18 image"
     for setting in ("timezone=Asia/Tokyo", "datestyle=ISO,YMD", "shared_buffers=16GB", "work_mem=64MB", "effective_cache_size=40GB"):
         assert create[create.index(setting) - 1] == "-c", setting
     named = [create[i + 1] for i, a in enumerate(create) if a == "--env"]
@@ -1194,8 +1267,8 @@ def test_admit_tcp_roles_is_the_records_alone_and_has_no_check(capsys):
 class UpgradeDocker:
     """The ESI account's docker CLI for `record upgrade`: containers (name -> volumes, running), volumes, and the commands' argv."""
 
-    def __init__(self, containers=None, volumes=("pgdt-db-data",), images=(d.PITR_IMAGE,), settings=None, ident=d.SYSTEM_IDENTIFIER):
-        self.containers = {k: {"volumes": list(v), "running": r} for k, (v, r) in (containers or {}).items()}
+    def __init__(self, containers=None, volumes=("pgdt-db-data",), images=(d.PITR_IMAGE,), settings=None, ident=d.SYSTEM_IDENTIFIER, runs=d.IMAGE):
+        self.containers = {k: {"volumes": list(v), "running": r, "image": runs} for k, (v, r) in (containers or {}).items()}
         self.volumes, self.images, self.calls, self.envs = set(volumes), set(images), [], {}
         self.settings = {s.split("=", 1)[0]: s.split("=", 1)[1] for s in d.PITR_SETTINGS} if settings is None else settings
         self.settings = {**{"archive_timeout": "300"}, **self.settings}
@@ -1232,6 +1305,8 @@ class UpgradeDocker:
                 return done(cmd, " ".join(c["volumes"]).encode())
             if "{{.State.Running}}" in rest:
                 return done(cmd, b"true" if c["running"] else b"false")
+            if "{{.Config.Image}}" in rest:
+                return done(cmd, f"{c['image']}\n".encode())
             if "{{.State.Status}} {{.State.ExitCode}}" in rest:
                 return done(cmd, b"running 0" if c["running"] else b"exited 1")
             return done(cmd)
@@ -1243,7 +1318,8 @@ class UpgradeDocker:
             return done(cmd)
         if verb == "create":
             name = rest[rest.index("--name") + 1]
-            self.containers[name] = {"volumes": [rest[i + 1].split(":")[0] for i, a in enumerate(rest) if a == "--volume"], "running": False}
+            self.containers[name] = {"volumes": [rest[i + 1].split(":")[0] for i, a in enumerate(rest) if a == "--volume"], "running": False,
+                                     "image": next(a for a in rest if a.startswith("pgdt-postgis-h3:"))}
             self.envs[name] = kw["env"]
             return done(cmd, b"c0ffee\n")
         if verb == "exec":
@@ -1344,6 +1420,8 @@ def test_upgrade_check_reports_only_and_writes_nothing(pitr, monkeypatch, capsys
     (UpgradeDocker(), "does not exist on the volume pgdt-db-data"),
     (UpgradeDocker(LIVE, images=()), "does not exist: docker build"),
     (UpgradeDocker({**LIVE, "pgdt-db-before-20261201_100000": (["pgdt-db-data"], False)}), "still there from an earlier upgrade"),
+    (UpgradeDocker(LIVE, runs=d.PITR_IMAGE), "runs no server image"),                                    # upgraded already
+    (UpgradeDocker(LIVE, runs=d.SERVERS["18"].image), "PostgreSQL 18, whose pgBackRest image is not pinned yet"),
 ])
 def test_upgrade_check_blocks_on_what_is_missing(pitr, monkeypatch, capsys, fake, message):
     state, _env = pitr
