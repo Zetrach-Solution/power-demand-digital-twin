@@ -5,7 +5,6 @@
     python db/pub/restore_drill.py --keycloak STACK [--archive FILE] [--stage DIR] [--env-file FILE]       # Keycloak's PostgreSQL of a stack (prd)
     python db/pub/restore_drill.py --pgbackrest STANZA --container NAME [--env-file FILE] [--rehearse-handover]   # the warehouse of record's pgBackRest repository (pgdt-db)
     python db/pub/restore_drill.py --pgbackrest STANZA --container NAME --upgrade-to 18 [--build] --upgrade-image TAG --new-image TAG   # and the major upgrade on its copy
-    python db/pub/restore_drill.py --restic KIND [--env-file FILE]                                             # a small store's restic repository (airflow, keycloak, pub)
 
 A backup nobody has restored is a hope. This does RUNBOOK.md's "Restore" end to end and says how long it took, so the recovery time is measured, not guessed, and how
 old the archive was, so the recovery point is too. It runs on any host that takes the backups (the WSL account, the production account pgdt-prd of ESI): the archive
@@ -75,12 +74,8 @@ server image (the --new-image tag without its -pgbackrest<v> suffix), --upgrade-
   U6. a full backup of the 18 copy into the throwaway stanza, whose `info` must show the database histories 16 then 18;
   U7. print the downtime as the operator sees it (stop, move, pg_upgrade, start, extension updates, and their total), ANALYZE and pgBackRest apart, and the
       columns with an explicit collation other than C or POSIX (expected: none).
-A small store's restic repository (--restic KIND, decision 0071; RESTIC_DRILLS: airflow of pgdt-svc, keycloak and pub of pgdt-prd): the newest snapshot (db/restic_store.py, the
-key as RESTIC_PASSWORD in restic's environment only; its age at the start is the recovery point) is streamed by `restic dump latest <kind>.dump --tag <kind>` into
-`pg_restore --exit-on-error` in the kind's drill copy, started from the running container's own image as the other copies are (pub's gets grants.yml's roles first, as roles.sql does above),
-with no file on disk; then the rows of every table (pub's: of its four schemas) are counted on both sides, the running side read-only: a missing table or more rows in the copy
-fails, fewer is information (the stores are written all the time). It prints the recovery time and the recovery point.
-Only a drill container is ever written, started or removed (DRILL_CONTAINERS: pgdt_pub_drill, pgdt_kc_drill, pgdt_wh_drill, pgdt_wh_upgrade, pgdt_airflow_drill), by its own
+The small stores' restic snapshots are drilled by conf/deploy/restic/drill.sh (decision 0071), not here.
+Only a drill container is ever written, started or removed (DRILL_CONTAINERS: pgdt_pub_drill, pgdt_kc_drill, pgdt_wh_drill, pgdt_wh_upgrade), by its own
 name, and only when it carries the label pgdt.throwaway=true that db/rehearsal/lib.sh gives every throwaway: an unlabelled container of that name is left alone and the
 drill stops. `docker rm -v` removes its anonymous data volume with it; the two named volumes of --upgrade-to (WH_VOLUMES) are removed after the containers, by the
 same rule. The staging folder is deleted at the end; an archive is never moved or deleted. The running databases are only read, in read-only
@@ -109,7 +104,6 @@ import archive_pub as ap  # noqa: E402
 import build_image  # noqa: E402  (db/build_image.py: the images of --upgrade-to, built with --build)
 import dev_database as dd  # noqa: E402  (the warehouse's server settings and database name, for the pgBackRest drill)
 import migrate as flyway_migrate  # noqa: E402  (db/flyway/migrate.py: the warehouse's Flyway configuration and the files above its baseline)
-import restic_store  # noqa: E402  (db/restic_store.py: the small stores' restic repository, for the --restic drill)
 import yaml  # noqa: E402
 from archive_warehouse import Failure  # noqa: E402
 
@@ -119,11 +113,7 @@ DRILL = "pgdt_pub_drill"
 KC_DRILL = "pgdt_kc_drill"
 WH_DRILL = "pgdt_wh_drill"                      # the warehouse of record's restore drill from its pgBackRest repository (--pgbackrest)
 WH_UPGRADE = "pgdt_wh_upgrade"                  # the pg_upgrade throwaway of the major upgrade rehearsal (--upgrade-to)
-# The small stores' restic drills (--restic KIND, decision 0071): {kind: the running container, the drill copy, the role, the database[, the schemas compared]}.
-RESTIC_DRILLS = {"airflow": {"live": "pgdt_airflow_db", "drill": "pgdt_airflow_drill", "user": "airflow", "db": "airflow"},
-                 "keycloak": {"live": "pgdt-prd-kcdb", "drill": KC_DRILL, "user": "keycloak", "db": "keycloak"},
-                 "pub": {"live": "pgdt_pub_prd", "drill": DRILL, "user": apply_pub.ADMIN, "db": apply_pub.DATABASE, "schemas": ap.SCHEMAS}}
-DRILL_CONTAINERS = (DRILL, KC_DRILL, WH_DRILL, WH_UPGRADE, *(d["drill"] for d in RESTIC_DRILLS.values()))   # the only containers this script starts or removes
+DRILL_CONTAINERS = (DRILL, KC_DRILL, WH_DRILL, WH_UPGRADE)   # the only containers this script starts or removes
 WH_VOLUME = "pgdt_wh_drill_data"                # --upgrade-to: the copy's named data volume, the 16 PGDATA at its root as on the record's data volume
 WH_UPGRADE_REPO = "pgdt_wh_drill_repo"          # --upgrade-to: a throwaway pgBackRest repository, never the live one
 WH_VOLUMES = (WH_VOLUME, WH_UPGRADE_REPO)       # the only volumes this script creates or removes
@@ -1028,76 +1018,6 @@ def rehearse_handover(step, target="warehouse"):
     return [version(v) for v in expected]
 
 
-# ---- a small store's restic drill (--restic KIND; decision 0071) ------------------------------------------------------------------------------
-
-def restic_restore_argv(kind):
-    """`pg_restore` in the kind's drill copy, reading the dump from its standard input (restic dump streams it there)."""
-    d = RESTIC_DRILLS[kind]
-    return ["docker", "exec", "-i", d["drill"], "pg_restore", "-U", d["user"], "-d", d["db"], "--exit-on-error"]
-
-
-def restic_tables(container, d):
-    """{table: rows} of every table (WH_TABLES_SQL) in `container`, as the kind's role in a read-only session (psql_run's guard)."""
-    code, out, err = psql_run(container, WH_TABLES_SQL.encode("utf-8"), user=d["user"], database=d["db"])
-    if code != 0:
-        sys.exit(f"psql failed in {container}: " + err[-400:])
-    return {k: int(v) for k, v in wh_pairs(out).items() if "schemas" not in d or k.split(".", 1)[0] in d["schemas"]}
-
-
-def restic_drill(a, step, store=None):
-    kind = a.restic
-    d = RESTIC_DRILLS[kind]
-    docker_answers()
-    store = store or restic_store.Store(restic_store.read_key(a.env_file))
-    start = datetime.datetime.now(datetime.UTC)
-    snaps = store.snapshots(kind)
-    if not snaps:
-        sys.exit(f"the restic repository {store.repository} holds no snapshot of {kind}: nothing to restore")
-    newest = snaps[-1]
-    rpo = max(0.0, (start - newest.time).total_seconds())
-    image = wh_run(["docker", "inspect", "--format", "{{.Config.Image}}", d["live"]], WH_TIMEOUT["docker"], f"docker inspect of {d['live']}").strip()
-    leftover = remove_drill(d["drill"])
-    if leftover:
-        sys.exit(leftover)
-    t0 = time.monotonic()
-    size = "?" if newest.size is None else f"{newest.size:,}"
-    print(f"restic snapshot {newest.id} of {kind} in {store.repository} ({size} bytes, taken {newest.time:%Y-%m-%d %H:%M} {newest.time:%z}, "
-          f"{rpo / 3600:.1f} h before the drill's start); image {image}", flush=True)
-    try:
-        t = time.monotonic()
-        start_drill(d["drill"], image, {"POSTGRES_PASSWORD": secrets.token_hex(16), "POSTGRES_USER": d["user"], "POSTGRES_DB": d["db"]})
-        if "schemas" in d:                                # pub: grants.yml's roles first, no password, as roles.sql in the archive's drill
-            psql_in(d["drill"], ap.roles_sql())
-        t = step(f"container {d['drill']} up from {image}, no network", t)
-        source, sink, source_err, sink_err = store.dump_into(kind, restic_restore_argv(kind))
-        if sink != 0:
-            sys.exit("pg_restore failed: " + sink_err[-800:])
-        if source not in (0, -13):  # -13 is SIGPIPE: pg_restore stops reading after the last entry; the row counts judge the copy
-            sys.exit(f"restic dump of {kind} failed (exit {source}): {source_err}")
-        restore_s = time.monotonic() - t
-        t = step(f"restic dump of {newest.id} streamed into pg_restore", t)
-        restored, live = restic_tables(d["drill"], d), restic_tables(d["live"], d)
-        checks_s = time.monotonic() - t
-        step(f"counted {len(restored)} restored tables against {len(live)} in {d['live']}, read-only on the running side", t)
-        failures, notes = compare(restored, live)
-        if not restored:
-            failures.append("the restored copy holds no table")
-        for n in notes:
-            print("   note: " + n)
-        for f in failures:
-            print("   FAIL: " + f)
-        total = time.monotonic() - t0
-        print(f"RTO: restore {restore_s:.0f} s, checks {checks_s:.0f} s, total {total:.0f} s ({total / 60:.1f} min); "
-              f"RPO: {rpo / 60:.1f} min (the drill's start minus the snapshot's time)")
-        print(f"restic restore drill of {kind} {'FAILED' if failures else 'clean'}: {sum(restored.values()):,} rows in {len(restored)} tables")
-        result = 1 if failures else 0
-    finally:
-        leftover = remove_drill(d["drill"])               # only our own container, by name and label, with its anonymous volume
-        if leftover:
-            print("FAIL: " + leftover, flush=True)
-    return 1 if leftover else result
-
-
 # ---- the publication database drill ---------------------------------------------------------------------------------------------------------
 
 def docker(cmd, timeout, what):
@@ -1186,8 +1106,6 @@ def main(argv=None):
     p.add_argument("--keycloak", metavar="STACK", choices=akc.stacks(), help="drill the newest Keycloak archive of this stack (prd on ESI) instead of the publication database")
     p.add_argument("--pgbackrest", metavar="STANZA", help="drill the warehouse of record's pgBackRest repository: restore to the end of the archive into a throwaway "
                                                           "(pgdt_wh_drill) and check it against the running container named by --container")
-    p.add_argument("--restic", metavar="KIND", choices=sorted(RESTIC_DRILLS), help="drill the newest restic snapshot of a small store (airflow, keycloak, pub) into its "
-                                                                                   "throwaway and check it against the running container")
     p.add_argument("--container", default=None, help="--pgbackrest: the running warehouse's container (pgdt-db on ESI)")
     p.add_argument("--archive", default=None)
     p.add_argument("--stage", default=None)
@@ -1208,7 +1126,7 @@ def main(argv=None):
                 "only, as --build does")
     if a.upgrade_to and a.rehearse_handover:
         p.error("--upgrade-to and --rehearse-handover are rehearsed in separate runs")
-    if a.rehearse_handover and (a.keycloak or a.restic):
+    if a.rehearse_handover and a.keycloak:
         p.error("--rehearse-handover rehearses a Flyway handover: on the warehouse's pgBackRest restore (--pgbackrest) or the publication database's drill")
     if a.pgbackrest and not a.container:
         p.error("--pgbackrest needs --container, the running warehouse the copy is checked against")
@@ -1216,8 +1134,6 @@ def main(argv=None):
         p.error("--container is for --pgbackrest")
     if a.pgbackrest and (a.keycloak or a.archive or a.stage):
         p.error("--pgbackrest restores from the repository: it does not go with --keycloak, --archive or --stage")
-    if a.restic and (a.pgbackrest or a.keycloak or a.container or a.rehearse_handover or a.archive or a.stage):
-        p.error("--restic restores from the restic repository: it goes with --env-file only")
     marks = []
 
     def step(label, since):
@@ -1226,7 +1142,7 @@ def main(argv=None):
         return time.monotonic()
 
     try:
-        return (restic_drill if a.restic else warehouse_drill if a.pgbackrest else keycloak_drill if a.keycloak else pub_drill)(a, step)
+        return (warehouse_drill if a.pgbackrest else keycloak_drill if a.keycloak else pub_drill)(a, step)
     except Failure as e:                                  # archive_keycloak's and archive_warehouse's steps
         print(f"FAIL: {e}", flush=True)
         return 1

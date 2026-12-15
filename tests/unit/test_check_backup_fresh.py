@@ -7,6 +7,7 @@ dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Wi
 import datetime as dt
 import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -276,41 +277,44 @@ RESTIC_SNAPSHOTS = [
 TOKYO = dt.timezone(dt.timedelta(hours=9))
 
 
-class RecordedStore:
-    """A db/restic_store.py Store whose `restic snapshots --json` is the recorded text, or that cannot read its repository."""
+class RecordedProfile:
+    """subprocess.run of `resticprofile ... snapshots --json`: the recorded output and exit code, and the argv it was given."""
 
-    repository = pathlib.Path("/home/pgdt-svc/pgdt/backups/restic")
+    def __init__(self, stdout="", code=0, stderr=""):
+        self.stdout, self.code, self.stderr, self.asked = stdout, code, stderr, []
 
-    def __init__(self, text=None, error=None):
-        self.text, self.error, self.asked = text, error, []
-
-    def snapshots(self, kind):
-        import restic_store
-        self.asked.append(kind)
-        if self.error:
-            raise self.error
-        return restic_store.parse_snapshots(self.text)
+    def __call__(self, argv, **kw):
+        self.asked.append(argv)
+        return subprocess.CompletedProcess(argv, self.code, self.stdout, self.stderr)
 
 
 @pytest.mark.parametrize("now, passes", [(dt.datetime(2026, 12, 11, 12, 0, tzinfo=TOKYO), True),
                                          (dt.datetime(2026, 12, 12, 5, 45, tzinfo=TOKYO), True),       # just under 26 h
                                          (dt.datetime(2026, 12, 12, 6, 0, tzinfo=TOKYO), False)])
 def test_restic_freshness_is_the_newest_snapshots_age_against_max_age(now, passes, capsys):
-    s = RecordedStore(json.dumps(RESTIC_SNAPSHOTS))
-    assert c.main_restic("airflow", now=now, store=s) == (0 if passes else 1) and s.asked == ["airflow"]
+    run = RecordedProfile(json.dumps(list(reversed(RESTIC_SNAPSHOTS))) + "\n")                       # newest by its time, whatever the order
+    assert c.main_restic("airflow", now=now, run=run) == (0 if passes else 1)
+    argv = run.asked[0]
+    assert argv[0] == str(pathlib.Path.home() / ".local" / "bin" / "resticprofile")                # by path: a systemd user unit's PATH holds no ~/.local/bin
+    assert argv[argv.index("--config") + 1].endswith("profiles.yaml") and pathlib.Path(argv[argv.index("--config") + 1]).is_file()
+    assert argv[argv.index("--name"):] == ["--name", "airflow", "snapshots", "--tag", "airflow", "--json"]
     out = capsys.readouterr().out
-    assert "2 snapshot(s) of airflow; newest b2b2b2b2" in out and "5,300,000 bytes read" in out
+    assert "2 snapshot(s) of airflow; newest b2b2b2b2" in out
     assert ("PASS" in out) is passes and ("the newest snapshot of airflow, b2b2b2b2" in out) is not passes
 
 
 def test_restic_freshness_fails_on_no_snapshot_or_a_repository_it_cannot_read(capsys):
     now = dt.datetime(2026, 12, 11, 12, 0, tzinfo=TOKYO)
-    assert c.main_restic("airflow", now=now, store=RecordedStore("[]")) == 1
+    assert c.main_restic("airflow", now=now, run=RecordedProfile("[]\n")) == 1
     assert "FAIL  the restic repository holds no snapshot of airflow" in capsys.readouterr().out
-    refused = archive_warehouse.Failure("restic snapshots of airflow failed (exit 1): Fatal: unable to open repository")
-    assert c.main_restic("airflow", now=now, store=RecordedStore(error=refused)) == 1
-    assert "FAIL  the restic repository cannot be read: restic snapshots of airflow failed" in capsys.readouterr().out
-    assert c.main_restic("airflow", now=now, store=RecordedStore("not json")) == 1
+    refused = RecordedProfile(code=1, stderr="Fatal: unable to open repository")
+    assert c.main_restic("airflow", now=now, run=refused) == 1
+    assert "FAIL  the restic repository cannot be read: RuntimeError: resticprofile exit 1: Fatal: unable to open repository" in capsys.readouterr().out
+    assert c.main_restic("airflow", now=now, run=RecordedProfile("not json")) == 1
+
+    def missing(argv, **kw):
+        raise FileNotFoundError("resticprofile")
+    assert c.main_restic("airflow", now=now, run=missing) == 1
 
 
 def test_the_restic_option_takes_over_and_without_it_nothing_changes(monkeypatch, capsys):

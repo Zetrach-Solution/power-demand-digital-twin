@@ -27,10 +27,10 @@ pg_stat_archiver through dt.db (both reads) and fails when: the stanza is missin
 older than MAX_AGE; the newest full is older than FULL_MAX_AGE (8 days); the repository cipher is none; last_failed_time is later than
 last_archived_time; or archive_mode is not on. It prints the newest full, differential and incremental, the WAL range and the archive's lag.
 
-A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow, keycloak, pub): db/restic_store.py reads `restic snapshots --tag
-<kind> --json` in the account's repository with the backups' key, and the check fails when the repository cannot be read, the kind has no
-snapshot, or its newest snapshot is older than MAX_AGE. It prints the newest snapshot's age and the bytes its backup read. Without the
-option nothing of the above changes.
+A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow, keycloak, pub): resticprofile's profile of the kind
+(conf/deploy/restic/profiles.yaml) reads `restic snapshots --tag <kind> --json` in the account's repository with the backups' key, and the check
+fails when the repository cannot be read, the kind has no snapshot, or its newest snapshot is older than MAX_AGE. It prints the newest
+snapshot's age. Without the option nothing of the above changes.
 
 Exit codes: 0 passed, 1 failed, 2 not applicable (a host with neither --pgbackrest, PGDT_PITR_CONTAINER nor --restic, such as the
 Windows host, whose folders are not judged since the Windows exit (#744), gets this, not a FAIL; verify.py's summary counts the two apart).
@@ -355,34 +355,35 @@ def main_pgbackrest(container, now=None, run=None, query=None):
 
 
 def assess_restic(kind, snaps, now):
-    """(problems, lines to print) for the snapshots of `kind` (db/restic_store.py Snapshot tuples, oldest first) at `now` (aware)."""
+    """(problems, lines to print) for `kind`'s rows of `restic snapshots --json` (a list of objects with `time` and `short_id`) at `now` (aware)."""
     if not snaps:
         return [f"the restic repository holds no snapshot of {kind}"], []
-    newest = snaps[-1]
-    age = (now - newest.time).total_seconds()
-    size = "an unknown number of" if newest.size is None else f"{newest.size:,}"
-    lines = [f"        {len(snaps)} snapshot(s) of {kind}; newest {newest.id}, {_age(max(0.0, age))} old, {size} bytes read"]
+    newest = max(snaps, key=lambda s: dt.datetime.fromisoformat(s["time"]))
+    age = (now - dt.datetime.fromisoformat(newest["time"])).total_seconds()
+    lines = [f"        {len(snaps)} snapshot(s) of {kind}; newest {newest.get('short_id')}, {_age(max(0.0, age))} old"]
     if age > MAX_AGE.total_seconds():
-        return [f"the newest snapshot of {kind}, {newest.id}, is {_age(age)} old (limit {MAX_AGE.total_seconds() / 3600:.0f} h)"], lines
+        return [f"the newest snapshot of {kind}, {newest.get('short_id')}, is {_age(age)} old (limit {MAX_AGE.total_seconds() / 3600:.0f} h)"], lines
     return [], lines
 
 
-def main_restic(kind, now=None, store=None):
-    """The restic judge of one kind: prints what it saw and returns 0 or 1. `store` is a db/restic_store.py Store (the tests' to give)."""
-    problems, lines, where = [], [], "the restic repository"
+def main_restic(kind, now=None, run=None):
+    """The restic judge of one kind: `resticprofile --name <kind> snapshots --tag <kind> --json` (conf/deploy/restic/profiles.yaml, which holds
+    the repository and the key's reference); prints what it saw and returns 0 or 1. `run` is subprocess.run's signature (the tests' to give)."""
+    import json
+    import subprocess
+    run, problems, lines = run or subprocess.run, [], []
+    profiles = pathlib.Path(__file__).resolve().parents[1] / "conf" / "deploy" / "restic" / "profiles.yaml"
     try:
-        db = str(pathlib.Path(__file__).resolve().parents[1] / "db")
-        if db not in sys.path:
-            sys.path.insert(0, db)
-        import restic_store
-        store = store or restic_store.Store(restic_store.read_key())
-        where = str(store.repository)
-        snaps = store.snapshots(kind)
-    except Exception as e:                                       # a missing key, binary or repository, a refusal or a timeout: a failure, never a pass
-        problems.append(f"the restic repository cannot be read: {e}")
+        r = run([str(pathlib.Path.home() / ".local" / "bin" / "resticprofile"), "--quiet", "--config", str(profiles), "--name", kind, "snapshots", "--tag", kind, "--json"],
+                capture_output=True, text=True, timeout=300)     # resticprofile by path: a unit's PATH holds no ~/.local/bin
+        if r.returncode != 0:
+            raise RuntimeError(f"resticprofile exit {r.returncode}: {' '.join(r.stderr.split())[-300:]}")
+        snaps = json.loads(next(line for line in reversed(r.stdout.splitlines()) if line.startswith("[")))
+    except Exception as e:                                       # a missing binary, key or repository, a refusal or a timeout: a failure, never a pass
+        problems.append(f"the restic repository cannot be read: {type(e).__name__}: {e}")
     else:
         problems, lines = assess_restic(kind, snaps, now or dt.datetime.now(dt.UTC))
-    print(f"=== restic snapshots of {kind} in {where}")
+    print(f"=== restic snapshots of {kind} (resticprofile profile {kind})")
     for line in lines:
         print(line)
     if not problems:

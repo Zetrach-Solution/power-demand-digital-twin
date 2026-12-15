@@ -807,7 +807,7 @@ svc_host_timers:
         WantedBy=timers.target
   Airflow database restic backup:
     schedule: daily 03:45 Tokyo time, Persistent=true
-    command: db/archive_warehouse.py restic airflow (db/restic_store.py, decision 0071), the clone ~/pgdt/repo's copy; pg_dump of pgdt_airflow_db streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
+    command: resticprofile --name airflow backup (conf/deploy/restic/profiles.yaml, decision 0071), the clone ~/pgdt/repo's copy; pg_dump of pgdt_airflow_db streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
     healthchecks: []
     enabled: false
     # The pilot of restic for the small stores, beside the 7-Zip run of 03:15 (whose 30-minute limit ends it before 03:45), which stays the
@@ -824,7 +824,7 @@ svc_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic airflow --log %h/pgdt/logs/restic_airflow.log
+        ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_airflow.log --name airflow backup
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=30min
@@ -841,7 +841,7 @@ svc_host_timers:
         WantedBy=timers.target
   restic check:
     schedule: weekly, Sunday 05:00 Tokyo time, Persistent=true
-    command: db/archive_warehouse.py restic check (db/restic_store.py, decision 0071), the clone ~/pgdt/repo's copy; restic check --read-data-subset=10% of the account's restic repository
+    command: resticprofile --name repository check (conf/deploy/restic/profiles.yaml, decision 0071), the clone ~/pgdt/repo's copy; restic check --read-data-subset=10% of the account's restic repository
     healthchecks: []
     enabled: false
     # The repository's own integrity check: its structure, and a tenth of its data read back and verified each week. Written disabled with
@@ -855,7 +855,7 @@ svc_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic check --log %h/pgdt/logs/restic_check.log
+        ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_check.log --name repository check
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=6h
@@ -872,7 +872,7 @@ svc_host_timers:
         WantedBy=timers.target
   restic restore drill:
     schedule: monthly, the first Saturday 06:00 Tokyo time, Persistent=true
-    command: db/pub/restore_drill.py --restic airflow (decision 0071), the clone ~/pgdt/repo's copy; the newest restic snapshot of Airflow's metadata database restored by restic dump into its throwaway pgdt_airflow_drill and counted against the running pgdt_airflow_db read-only; written, disabled until the Lead has run it once by hand (RUNBOOK, "restic for the small stores")
+    command: conf/deploy/restic/drill.sh airflow (decision 0071), the clone ~/pgdt/repo's copy; the newest restic snapshot of Airflow's metadata database restored by restic dump into its throwaway pgdt_airflow_drill and counted against the running pgdt_airflow_db read-only; written, disabled until the Lead has run it once by hand (RUNBOOK, "restic for the small stores")
     healthchecks: []
     enabled: false
     # The pilot's restore test, which until now was a run by hand each month: a backup nobody has restored is not a backup, and decision
@@ -891,7 +891,7 @@ svc_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow
+        ExecStart=/bin/bash conf/deploy/restic/drill.sh airflow
         TimeoutStartSec=1h
       pgdt-airflow-restic-drill.timer: |
         [Unit]
@@ -1456,7 +1456,7 @@ prd_host_timers:
         WantedBy=timers.target
   restore drill:
     schedule: monthly, the first Sunday 06:00 Tokyo time, Persistent=true
-    command: db/pub/restore_drill.py --keycloak prd, then db/pub/restore_drill.py on pgdt_pub_prd, then db/pub/restore_drill.py --restic keycloak and --restic pub, the clone ~/pgdt/repo's copy; the newest archive and the newest restic snapshot of each store restored into its throwaway (pgdt_kc_drill, pgdt_pub_drill) and counted against the running database read-only; written, disabled until the Lead has run the four by hand once (RUNBOOK, "Restore drills on ESI", "restic for the small stores")
+    command: db/pub/restore_drill.py --keycloak prd, then db/pub/restore_drill.py on pgdt_pub_prd, then conf/deploy/restic/drill.sh keycloak and pub, the clone ~/pgdt/repo's copy; the newest archive and the newest restic snapshot of each store restored into its throwaway (pgdt_kc_drill, pgdt_pub_drill) and counted against the running database read-only; written, disabled until the Lead has run the four by hand once (RUNBOOK, "Restore drills on ESI", "restic for the small stores")
     healthchecks: []
     enabled: false
     # A backup nobody has restored is not a backup (to-do E24). Each run measures the recovery time and the archive's age, and its journal is
@@ -1479,8 +1479,8 @@ prd_host_timers:
         Environment=DT_PUB_CONTAINER=pgdt_pub_prd
         ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd
         ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic keycloak
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic pub
+        ExecStart=/bin/bash conf/deploy/restic/drill.sh keycloak
+        ExecStart=/bin/bash conf/deploy/restic/drill.sh pub
         TimeoutStartSec=4h
       pgdt-prd-restore-drill.timer: |
         [Unit]
@@ -1568,7 +1568,7 @@ prd_host_timers:
         WantedBy=timers.target
   Keycloak restic backup:
     schedule: daily 02:05 Tokyo time, Persistent=true
-    command: db/archive_warehouse.py restic keycloak (db/restic_store.py, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of pgdt-prd-kcdb streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
+    command: resticprofile --name keycloak backup (conf/deploy/restic/profiles.yaml, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of pgdt-prd-kcdb streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
     healthchecks: []
     enabled: false
     # Slice 2 of restic for the small stores, beside the 7-Zip Keycloak backup of 01:45 (its 15-minute limit ends it by 02:00), which stays the
@@ -1586,7 +1586,7 @@ prd_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic keycloak --log %h/pgdt/logs/restic_keycloak.log
+        ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_keycloak.log --name keycloak backup
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=15min
@@ -1603,7 +1603,7 @@ prd_host_timers:
         WantedBy=timers.target
   publication restic backup:
     schedule: daily 02:30 Tokyo time, Persistent=true
-    command: db/archive_warehouse.py restic pub (db/restic_store.py, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of the four schemas of pgdt_pub_prd that the 7-Zip backup holds, streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
+    command: resticprofile --name pub backup (conf/deploy/restic/profiles.yaml, decision 0071, slice 2), the clone ~/pgdt/repo's copy; pg_dump of the four schemas of pgdt_pub_prd that the 7-Zip backup holds, streamed into the account's restic repository ~/pgdt/backups/restic, then forget --keep-daily 7 --keep-monthly 12 --prune; the key's .env (PGDT_BACKUP_ENV_FILE) from the account's host env file
     healthchecks: []
     enabled: false
     # As the Keycloak restic backup above, beside the 7-Zip publication backup of 02:50, which stays the backup of record and the off-site feed.
@@ -1619,7 +1619,7 @@ prd_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic pub --log %h/pgdt/logs/restic_pub.log
+        ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_pub.log --name pub backup
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=2h
@@ -1636,7 +1636,7 @@ prd_host_timers:
         WantedBy=timers.target
   restic check:
     schedule: weekly, Sunday 05:00 Tokyo time, Persistent=true
-    command: db/archive_warehouse.py restic check (db/restic_store.py, decision 0071), the clone ~/pgdt/repo's copy; restic check --read-data-subset=10% of the account's restic repository
+    command: resticprofile --name repository check (conf/deploy/restic/profiles.yaml, decision 0071), the clone ~/pgdt/repo's copy; restic check --read-data-subset=10% of the account's restic repository
     healthchecks: []
     enabled: false
     # pgdt-svc's restic check, on this account's repository: its structure, and a tenth of its data read back each week. Written disabled
@@ -1650,7 +1650,7 @@ prd_host_timers:
         Type=oneshot
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py restic check --log %h/pgdt/logs/restic_check.log
+        ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_check.log --name repository check
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=50min
