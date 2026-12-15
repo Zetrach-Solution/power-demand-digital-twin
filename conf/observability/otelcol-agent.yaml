@@ -1,0 +1,46 @@
+# The agent collector of the production account pgdt-prd (decision 0058 point 4; #482 slice 3): OpenTelemetry Collector Contrib, the container
+# of the unit pgdt-prd-otelcol.service (conf/deploy/host_tasks.yaml prd_host_services), on the Docker network pgdt-prd with the alias otelcol
+# and no published port. The members' API sends its request metrics here (OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318, OTLP over HTTP,
+# dt/api/telemetry.py); the collector applies the attribute allowlist inside the account and forwards what is left to the gateway collector
+# of pgdt-svc (otelcol-gateway.yaml) over that account's Unix socket, mounted at /gateway: the socket's folder is opened to this account by
+# a POSIX ACL, the one cross-account opening of the pattern. There is no other listener: the collector's own telemetry is off, and no health
+# check, zpages or pprof extension is loaded. Checked by tests/unit/test_observability_config.py.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318             # inside the container: reached only on the network pgdt-prd, which publishes no port of it
+
+processors:
+  memory_limiter:                          # under the container's --memory 256m
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+  # The attribute allowlist of decision 0058 point 4, the gateway's own: exactly six attributes leave the account, the same six
+  # dt/api/telemetry.py keeps in the SDK. The client address, the user, the query string and the headers never leave it.
+  transform/allowlist:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name", "deployment.environment.name", "pgdt.audience"])
+      - context: datapoint
+        statements:
+          - keep_keys(attributes, ["http.route", "http.request.method", "http.response.status_code"])
+  batch: {}
+
+exporters:
+  otlp/gateway:                            # OTLP over gRPC to the gateway's Unix socket (gRPC's own unix:// naming); no network leaves the host
+    endpoint: unix:///gateway/otlp.sock
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/allowlist, batch]
+      exporters: [otlp/gateway]
+  telemetry:
+    metrics:
+      level: none

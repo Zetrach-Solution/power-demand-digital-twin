@@ -3275,8 +3275,9 @@ dashboards, the ESI host and the members' API's golden signals and SLO, provisio
 | `pgdt-prometheus.service` | `127.0.0.1:19090`, behind a login | `~/.local/lib/pgdt/prometheus/prometheus`, `conf/observability/prometheus.yml`, data in `~/pgdt/prometheus` | `MemoryMax=1G` |
 | `pgdt-otelcol.service` | the socket `$XDG_RUNTIME_DIR/pgdt-otel/otlp.sock` (folder mode 0700); its own telemetry on `127.0.0.1:18888` | `~/.local/lib/pgdt/otelcol-contrib/otelcol-contrib`, `conf/observability/otelcol-gateway.yaml` | `MemoryMax=256M` |
 | `pgdt-grafana.service` | `127.0.0.1:19030`, behind its own login; no anonymous access, no sign-up, no Grafana alerting | `~/.local/lib/pgdt/grafana/bin/grafana`, `conf/observability/grafana.ini` and the provisioning of `conf/observability/grafana/`, data in `~/pgdt/grafana` | `MemoryMax=512M` |
+| `pgdt-prd-otelcol.service` (of `pgdt-prd`) | port 4318 of its container on the Docker network `pgdt-prd`, published nowhere | the image `PGDT_OTELCOL_IMAGE` pins, `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
 
-All three are written by `install_user_env.sh --role svc` and never enabled by it. The installer unpacks the binaries only from pinned
+The first three are written by `install_user_env.sh --role svc`, the agent by `--role prd`, and none is enabled by it. The installer unpacks the binaries only from pinned
 releases whose sha256 it checks, and a release with no pinned version and checksum in its table is a `not done` line: nothing is installed.
 
 **The login.** The loopback is shared by every account of the server, so the store asks every caller for one login: a person, the
@@ -3324,13 +3325,41 @@ and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the m
 Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues". After a
 change to the rules, `systemctl --user reload pgdt-prometheus.service` once the clone is at the change.
 
-**Not yet**: the agent collectors of `pgdt-prd`, `pgdt-stg` and the personal account, the ACL that opens the socket's folder to them, and
-the API's `OTEL_EXPORTER_OTLP_ENDPOINT` (slice 3), after which the API's two SLO alerts can fire, the members' API dashboard shows
-data, and the hand-run latency sample of "Service levels" leaves this file. An inhibition of the API's SLO alerts by the API's liveness comes with slice 3,
-when the API's metrics and a liveness series exist.
+**The production API's metrics** (slice 3a). The production API sends `http.server.request.duration` every minute to the agent collector
+of `pgdt-prd` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318`, set in `pgdt-prd-api.service`, with `deployment.environment.name=production`
+and `pgdt.audience=members`). The agent, a container on the network `pgdt-prd` with no published port, keeps the six attributes of
+decision 0058 point 4 and forwards over the gateway's Unix socket: `pgdt-otelcol.service` opens the socket's folder by a POSIX ACL to the
+accounts the host setting `PGDT_OTEL_AGENT_ACCOUNTS` names (search on `pgdt-svc`'s runtime folder, read and write on the socket's folder
+and, as its default ACL, on the socket), and to no other. The export is off the request path: while the agent is down the API logs a
+failed export each minute and no request waits. Set it up in this order, with both clones at a release that holds this paragraph:
 
-**Retire** with decision 0058: the three units and `conf/observability/` leave in one pull request, then `systemctl --user disable --now`
-all three and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
+```bash
+# as pgdt-svc
+command -v setfacl                                                     # the acl package; the gateway's start stops without it
+echo "PGDT_OTEL_AGENT_ACCOUNTS=pgdt-prd" >> ~/.config/pgdt/host.env
+systemctl --user restart pgdt-otelcol.service
+getfacl "$XDG_RUNTIME_DIR/pgdt-otel"                                   # user:pgdt-prd:rwx and default:user:pgdt-prd:rwx; nothing for other accounts
+# as pgdt-prd
+docker pull otel/opentelemetry-collector-contrib:<OTELCOL_VERSION of install_user_env.sh>@sha256:<the index digest>
+echo "PGDT_OTELCOL_IMAGE=otel/opentelemetry-collector-contrib:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
+echo "PGDT_OTEL_GATEWAY_DIR=/run/user/$(id -u pgdt-svc)/pgdt-otel" >> ~/.config/pgdt/host.env
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd     # writes pgdt-prd-otelcol.service and the API unit with its endpoint
+systemctl --user enable --now pgdt-prd-otelcol.service
+systemctl --user restart pgdt-prd-api.service                          # or the next deploy, which restarts it
+```
+
+**Accept it** when `ss -ltn` shows no new listener on the host, `journalctl --user -u pgdt-prd-otelcol` shows no export error, and
+within a few minutes of a request to the members' site the store answers
+`http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production"}` and the members' API dashboard
+shows data. A start of `pgdt-svc`'s gateway after its runtime folder was made again (a restart of the server, or its user manager)
+needs a restart of `pgdt-prd-otelcol.service` too: the container holds the old folder's mount. Record the result in the pull request's
+thread. Then the hand-run latency sample of "Service levels" can leave this file.
+
+**Not yet**: the agents of staging and the personal account (staging's metrics need the SLO rules to select production first), each
+account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
+
+**Retire** with decision 0058: the four units, the API's `OTEL_` settings and `conf/observability/` leave in one pull request, then
+`systemctl --user disable --now` all four and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
 
 ## The service account pgdt (2026-12-01)
 

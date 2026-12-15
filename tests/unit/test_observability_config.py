@@ -1,9 +1,11 @@
-"""The one metrics store of decision 0058 (E28 slices 1 and 2, #482): conf/observability/ and the units of conf/deploy/host_tasks.yaml
-svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc. Read as files: no listener beyond the loopback
-or a Unix socket, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
+"""The one metrics store of decision 0058 (E28 slices 1 to 3, #482): conf/observability/ and the units of conf/deploy/host_tasks.yaml
+svc_host_services that run it and its diagnosis surface on the data platform account pgdt-svc, and the agent collector of prd_host_services
+that the production API sends to. Read as files: no listener beyond the loopback, a Unix socket or the agent's port on its own Docker
+network, the socket's folder opened by an ACL to the named accounts alone, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
 memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
-config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, and are skipped elsewhere.
+config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `otelcol-contrib validate` where otelcol-contrib is,
+and each is skipped elsewhere.
 """
 import configparser
 import json
@@ -27,9 +29,11 @@ import host_tasks as ht  # noqa: E402
 
 DECLARED = ht.load(ht.DECLARED)
 SVC_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}
+PRD_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}
 UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")
 PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8"))
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
+AGENT = yaml.safe_load((OBS / "otelcol-agent.yaml").read_text(encoding="utf-8"))
 RULES = yaml.safe_load((OBS / "rules.yaml").read_text(encoding="utf-8"))
 SIX = {"service.name", "deployment.environment.name", "pgdt.audience", "http.route", "http.request.method", "http.response.status_code"}
 LOOPBACK = re.compile(r"^127\.0\.0\.1:\d+$")
@@ -38,7 +42,7 @@ LOOPBACK = re.compile(r"^127\.0\.0\.1:\d+$")
 def _service(unit):
     """The unit's [Service] lines as (key, value) pairs, in order."""
     section, out = None, []
-    for line in SVC_UNITS[unit].splitlines():
+    for line in {**SVC_UNITS, **PRD_UNITS}[unit].splitlines():
         if re.fullmatch(r"\[\w+\]", line):
             section = line
         elif section == "[Service]" and "=" in line:
@@ -56,8 +60,8 @@ FILES = sorted((p for p in OBS.rglob("*") if p.is_file()), key=lambda p: p.relat
 def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and_no_secret():
     assert [p.relative_to(OBS).as_posix() for p in FILES] == [
         "alertmanager.yml", "dashboards/esi-host.json", "dashboards/members-api.json", "github-issue-title.tmpl", "grafana.ini",
-        "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-gateway.yaml",
-        "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
+        "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-agent.yaml",
+        "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -65,7 +69,9 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
         text = path.read_text(encoding="utf-8")
         assert text.isascii() and "\r" not in text, path.name
         assert not re.search(r"(?im)^\s*password:\s*[^$\s{]", text), path.name                   # a password only by reference
-        assert "0.0.0.0" not in text and "[::]" not in text, path.name
+        own_network = ["        endpoint: 0.0.0.0:4318"] if path.name == "otelcol-agent.yaml" else []         # the agent, inside its container
+        assert [line.split("#")[0].rstrip() for line in text.splitlines() if "0.0.0.0" in line] == own_network, path.name
+        assert "[::]" not in text, path.name
 
 
 def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
@@ -230,8 +236,10 @@ def test_the_gateway_listens_only_on_a_unix_socket_and_its_own_telemetry_on_the_
     assert all(e.startswith(("127.0.0.1", "http://127.0.0.1:", "${env:XDG_RUNTIME_DIR}/")) for e in endpoints), endpoints
 
 
-def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_receives_otlp():
-    processors = GATEWAY["processors"]
+@pytest.mark.parametrize("config", [GATEWAY, AGENT], ids=["gateway", "agent"])
+def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_receives_otlp(config):
+    """Decision 0058 point 4: the allowlist is applied in each account, the agent's before anything leaves pgdt-prd, the gateway's again."""
+    processors = config["processors"]
     assert {"memory_limiter", "batch", "transform/allowlist"} == set(processors)
     kept = set()
     for block in processors["transform/allowlist"]["metric_statements"]:
@@ -240,6 +248,11 @@ def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_rec
             assert m, statement
             kept |= set(re.findall(r'"([^"]+)"', m.group(1)))
     assert kept == SIX == telemetry.RESOURCE_ATTRIBUTES | telemetry.METRIC_ATTRIBUTES                 # the SDK's own allowlist, the same six
+    assert processors["transform/allowlist"] == GATEWAY["processors"]["transform/allowlist"]          # one allowlist, written twice
+    if config is AGENT:
+        assert AGENT["service"]["pipelines"] == {"metrics": {"receivers": ["otlp"], "processors": ["memory_limiter", "transform/allowlist", "batch"],
+                                                             "exporters": ["otlp/gateway"]}}
+        return
     pipelines = GATEWAY["service"]["pipelines"]
     otlp = [p for p in pipelines.values() if "otlp" in p["receivers"]]
     assert len(otlp) == 1 and otlp[0]["processors"] == ["memory_limiter", "transform/allowlist", "batch"]
@@ -272,8 +285,11 @@ def test_the_units_are_written_disabled_with_a_memory_limit_and_no_docker():
         assert "docker" not in text.lower() and not ht.PLACEHOLDER.search(text) and "0.0.0.0" not in text, unit
         assert ("Restart", "on-failure") in _service(unit) and "WantedBy=default.target" in text, unit
     collector = _service("pgdt-otelcol.service")
-    assert [v for k, v in collector if k == "ExecStartPre"] == ["/bin/mkdir -p %t/pgdt-otel", "/bin/chmod 0700 %t/pgdt-otel",
-                                                               "/bin/rm -f %t/pgdt-otel/otlp.sock"]
+    pre = [v for k, v in collector if k == "ExecStartPre"]
+    assert pre[:4] == ["/bin/mkdir -p %t/pgdt-otel", "/usr/bin/setfacl --remove-all --remove-default %t/pgdt-otel",
+                       "/bin/chmod 0700 %t/pgdt-otel", "/bin/rm -f %t/pgdt-otel/otlp.sock"]       # private again, whatever an earlier start opened
+    assert len(pre) == 5 and '$$(pgdt_setting PGDT_OTEL_AGENT_ACCOUNTS)' in pre[4] and "PGDT_OTEL_AGENT_ACCOUNTS" in ht.host_setting_names()
+    assert ("UMask", "0007") in collector                                                            # the socket's mask keeps the ACL's write
     run = _exec_start("pgdt-otelcol.service")
     assert run.split("exec ", 1)[1] == ("%h/.local/lib/pgdt/otelcol-contrib/otelcol-contrib "
                                         "--config=%h/pgdt/repo/conf/observability/otelcol-gateway.yaml'")
@@ -331,6 +347,81 @@ def test_the_collector_shell_reads_the_password_into_its_environment_and_refuses
     assert "not-in-argv" not in (home / "argv").read_text(encoding="utf-8")
     seen = (home / "env").read_text(encoding="utf-8").splitlines()
     assert "PGDT_PROMETHEUS_PASSWORD=not-in-argv" in seen and f"XDG_RUNTIME_DIR={run.as_posix()}" in seen
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")
+def test_the_gateway_opens_its_socket_folder_to_the_named_accounts_alone_and_stops_when_an_acl_fails(tmp_path):
+    """The ACL step of pgdt-otelcol.service, with setfacl replaced by a stub that records its arguments: search on the runtime folder and
+    read, write and search (also as the default ACL) on the socket's folder, for each account of PGDT_OTEL_AGENT_ACCOUNTS; none when it is
+    empty; and a failed setfacl stops the start."""
+    stub = tmp_path / "setfacl"
+    stub.write_text('#!/bin/sh\necho "$@" >> "$CALLS"; [ "$2" != "u:refused:x" ]\n', encoding="utf-8")
+    stub.chmod(0o755)
+    step = [v for k, v in _service("pgdt-otelcol.service") if k == "ExecStartPre"][-1]
+    command = shlex.split(step)[-1].replace("$$", "$").replace("%t", "/run/user/1001").replace("/usr/bin/setfacl", stub.as_posix())
+
+    def run(accounts):
+        calls = tmp_path / "calls"
+        calls.unlink(missing_ok=True)
+        env = dict(os.environ, CALLS=calls.as_posix(), PGDT_OTEL_AGENT_ACCOUNTS=accounts, PGDT_HOST_ENV=(tmp_path / "none.env").as_posix())
+        r = subprocess.run(["bash", "-c", command], capture_output=True, text=True, env=env, cwd=REPO, timeout=30)
+        return r.returncode, calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+    assert run("") == (0, [])
+    assert run("pgdt-prd other") == (0, ["--modify u:pgdt-prd:x /run/user/1001",
+                                         "--modify u:pgdt-prd:rwx,d:u:pgdt-prd:rwx /run/user/1001/pgdt-otel",
+                                         "--modify u:other:x /run/user/1001",
+                                         "--modify u:other:rwx,d:u:other:rwx /run/user/1001/pgdt-otel"])
+    assert run("refused pgdt-prd") == (1, ["--modify u:refused:x /run/user/1001"])
+
+
+def test_the_agent_listens_only_on_its_docker_network_and_forwards_to_the_gateways_socket():
+    """The agent of pgdt-prd: OTLP over HTTP on the container's port, which the unit publishes nowhere; OTLP over gRPC to the gateway's socket
+    as the unit mounts its folder; no own telemetry and no extension, so no other listener."""
+    assert AGENT["receivers"] == {"otlp": {"protocols": {"http": {"endpoint": "0.0.0.0:4318"}}}}
+    assert AGENT["exporters"] == {"otlp/gateway": {"endpoint": "unix:///gateway/otlp.sock", "tls": {"insecure": True}}}
+    assert "extensions" not in AGENT and "extensions" not in AGENT["service"]
+    assert AGENT["service"]["telemetry"] == {"metrics": {"level": "none"}}
+    assert AGENT["processors"]["memory_limiter"]["limit_mib"] < 256                                   # under the container's --memory
+    gateway_socket = GATEWAY["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"]
+    assert gateway_socket.endswith("/pgdt-otel/otlp.sock")                                          # the folder the agent's unit mounts
+
+
+def test_the_production_agent_unit_joins_only_its_network_and_the_api_sends_to_it():
+    services = DECLARED[ht.PRD_HOST_SERVICES]
+    assert list(services["agent collector"]["units"]) == ["pgdt-prd-otelcol.service"]
+    assert "pgdt-prd-otelcol.service" not in ht.enabled_host_timers(DECLARED, "prd")                  # enabled by hand
+    run = _exec_start("pgdt-prd-otelcol.service")
+    for name in ("PGDT_OTEL_GATEWAY_DIR", "PGDT_OTELCOL_IMAGE"):
+        assert name in ht.host_setting_names() and f'"$$(pgdt_setting {name})"' in run, name
+    assert "exit 1" in run and "--pull never" in run and "--rm" in run
+    assert re.findall(r"--network(?:-alias)? (\S+)", run) == ["pgdt-prd", "otelcol"]
+    assert not re.search(r"--publish|-p |--network host|--privileged", run)
+    assert "--user 0:0 " in run and "--memory 256m " in run                                          # the account itself, which the ACL names
+    assert "--volume %h/pgdt/repo/conf/observability/otelcol-agent.yaml:/etc/otelcol-contrib/config.yaml:ro " in run
+    assert '--volume "$$gateway":/gateway ' in run and run.endswith('"$$image" --config=/etc/otelcol-contrib/config.yaml\'')
+    assert ("Restart", "on-failure") in _service("pgdt-prd-otelcol.service")
+    api = _exec_start("pgdt-prd-api.service")
+    env = dict(re.findall(r"--env (OTEL_\w+)=(\S+)", api))
+    port = AGENT["receivers"]["otlp"]["protocols"]["http"]["endpoint"].rsplit(":", 1)[1]
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"http://otelcol:{port}" and env["OTEL_SERVICE_NAME"] == "pgdt-api"
+    resource = dict(pair.split("=", 1) for pair in env["OTEL_RESOURCE_ATTRIBUTES"].split(","))
+    assert set(resource) < telemetry.RESOURCE_ATTRIBUTES and resource["deployment.environment.name"] == "production"
+    senders = [unit for unit, text in {**SVC_UNITS, **PRD_UNITS}.items() if "OTEL_EXPORTER_OTLP_ENDPOINT" in text]
+    assert senders == ["pgdt-prd-api.service"]                                                       # one sender so far
+    staging = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "user").items()}
+    assert not any("OTEL_" in text for text in staging.values())                                    # staging sends nothing yet
+
+
+OTELCOL = shutil.which("otelcol-contrib")
+
+
+@pytest.mark.skipif(OTELCOL is None, reason="otelcol-contrib is not on PATH")
+@pytest.mark.parametrize("name", ["otelcol-gateway.yaml", "otelcol-agent.yaml"])
+def test_otelcol_validates_both_collector_configurations(name, tmp_path):
+    env = dict(os.environ, XDG_RUNTIME_DIR=tmp_path.as_posix(), PGDT_PROMETHEUS_PASSWORD="not-a-password")
+    r = subprocess.run([OTELCOL, "validate", f"--config={OBS / name}"], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 PROMTOOL = shutil.which("promtool")

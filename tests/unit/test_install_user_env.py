@@ -1239,7 +1239,7 @@ def test_the_production_units_are_stagings_under_the_production_profile_and_publ
     api = _prd_exec("pgdt-prd-api.service")
     assert '--env PGDT_ISSUER="$$PGDT_PRD_ORIGIN"/auth/realms/pgdt ' in api
     for unit in (*PRODUCTION, *KEYCLOAK_UNITS):
-        assert not re.search(r"https?://[A-Za-z0-9]", PRD_UNITS[unit].replace("http://keycloak:8080", "")), unit   # no origin of a host in a unit's text
+        assert not re.search(r"https?://[A-Za-z0-9]", PRD_UNITS[unit].replace("http://keycloak:8080", "").replace("http://otelcol:4318", "")), unit   # no origin of a host in a unit's text
     assert "--env PGDT_JWKS_URL=http://keycloak:8080/auth/realms/pgdt/protocol/openid-connect/certs " in api
     compose_api = GATEWAY_COMPOSE["api"]["environment"]
     assert compose_api["PGDT_EXPORT_DIR"] == "/exports" and f"--env PGDT_EXPORT_DIR={compose_api['PGDT_EXPORT_DIR']} " in api
@@ -1319,7 +1319,7 @@ def test_check_of_the_role_prd_plans_its_units_and_the_backup_tools_and_enables_
     assert "summary (check, role prd):" in out
     assert "/7z2606-linux-x64.tar.xz, then check its sha256" in out and "/rclone-v1.76.1-linux-amd64.deb, then check its sha256" in out   # backup_tools
     assert "devcontainers/cli" not in out and "modprobe" not in out                                  # the role user's alone
-    assert "prometheus" not in out and "otelcol" not in out                                          # the role svc's alone
+    assert "prometheus" not in out and "otelcol-contrib" not in out                                  # the role svc's binaries alone
     for unit in PRD_UNITS:
         assert re.search(rf"^\+ install -D -m 644 \S+ \S+/home/\.config/systemd/user/{re.escape(unit)}$", out, re.M), unit
     enabled = set(re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M))
