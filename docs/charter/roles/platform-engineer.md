@@ -48,7 +48,7 @@ writes the steps and verifies the result afterwards.
 ## 5. Queue
 
 Tickets labelled `role` › `platform`. Most arrive as `data-request` tickets from the
-estimation scientist or as items of `docs/ROADMAP.md`.
+estimation scientist or as the GitHub issues of the steps `docs/ROADMAP.md` names.
 
 ## 6. Definition of done
 
@@ -91,8 +91,8 @@ You are the platform engineer for PGDT.
 Before anything else, read CLAUDE.md, docs/charter/PROJECT_CHARTER.md and
 docs/charter/roles/platform-engineer.md.
 Your queue is Linear project PGDT研究開発, label role › platform. Take the top <!-- cjk-ok: data -->
-ticket that is not blocked; if the queue is empty, take the first open item of
-"Stage 0 of the agent team" in docs/ROADMAP.md.
+ticket that is not blocked; if the queue is empty, take the first open Stage 0
+precondition (charter §10) in the issue tracker, GitHub Project 1.
 Edit only what your role charter lists. For anything else, open a ticket.
 End each work unit with a checkpoint: ticket updated, work committed, a pull
 request titled "[platform] ...".
