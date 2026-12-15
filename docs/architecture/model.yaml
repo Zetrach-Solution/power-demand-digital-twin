@@ -547,8 +547,10 @@ host_jobs:
   # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, so they are listed in `tasks` and add nothing to the
   # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
-  # publication backups and its off-site copy ping their own -prd checks. The WSL timers, the seal task and their checks retired with the
-  # Windows exit (#744): no backup runs on the Windows host.
+  # publication backups and its off-site copy ping their own -prd checks. Not drawn: the three WSL timers of the transition backups (conf/deploy/host_tasks.yaml
+  # wsl_timers), which back up the Windows host's pgdt_pub and lan Keycloak, the stores the members' site serves, until the #468 cut-over plus
+  # its rollback window; their checks are outside local.checks (liveness_ping.WSL_UNTIL_EXIT). The other WSL timers, the seal task and their
+  # checks retired with the Windows exit (#744).
   backups:
     line: "backups: systemd timers on ESI"
     scheduler: systemd
@@ -660,7 +662,7 @@ concerns:
       replaces: [conf/deploy/host_tasks.yaml]      # only the timers that are data jobs; the file stays for the host's own timers (decisions 0063 and 0070)
       row: "E17"
     canonical: [conf/deploy/host_tasks.yaml, governance/host_tasks.py]
-    owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the user-space host's timers and services (rendered for its installer, orchestration/host/install_user_env.sh), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
+    owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the WSL timers of the transition backups (declared and shape-checked only, until the #468 cut-over plus its rollback window), the user-space host's timers and services (rendered for its installer, orchestration/host/install_user_env.sh), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
     check: auto
     allow: []
     elsewhere:

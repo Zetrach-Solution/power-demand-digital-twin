@@ -89,7 +89,7 @@ def test_every_task_that_runs_this_repositorys_code_runs_it_from_the_jobs_checko
 def test_the_smoke_import_covers_every_script_the_jobs_run():
     scripts = ht.job_scripts(ROOT)
     assert {"orchestration/availability_ping.py", "governance/watchdog.py"} <= set(scripts), scripts
-    # No Windows task runs liveness_ping.py itself; the scripts above import it, so their import loads it. No backup runs on the Windows host.
+    # No Windows task runs liveness_ping.py itself; the scripts above import it, so their import loads it. No Windows task runs a backup.
     assert "orchestration/liveness_ping.py" not in scripts and "db/archive_warehouse.py" not in scripts
     assert all("import liveness_ping" in (ROOT / s).read_text(encoding="utf-8")
                for s in ("orchestration/availability_ping.py", "governance/watchdog.py"))
@@ -102,7 +102,9 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     d = ht.load(DECLARED)
     checks = ht.check_names()
     assert {"warehouse-backup-svc", "pub-backup-prd", "members-site"} <= checks and "warehouse-backup" not in checks
-    assert not {"warehouse-backup-wsl", "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0"} & checks  # retired with the WSL timers (#744)
+    assert not {"warehouse-backup-wsl", "t0", "seal-backups"} & checks                     # retired with the Windows exit (#744)
+    # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
+    assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]})
     assert pinged <= checks, sorted(pinged - checks)
@@ -576,7 +578,7 @@ def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
     `render <unit>`, with no host setting at hand."""
     d = ht.load(DECLARED)
     host_units = ht.user_host_units(d)
-    assert host_units and "wsl_timers" not in d
+    assert host_units and not set(host_units) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}
     for unit, (_, text) in host_units.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
@@ -603,6 +605,35 @@ def test_a_malformed_user_host_timer_is_refused(tmp_path, change, message):
     p = tmp_path / "bad.yaml"
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape(message)):
+        ht.load(p)
+
+
+def test_the_transition_backups_are_exactly_the_backups_of_the_serving_stores_and_their_off_site_copy():
+    """The review of #1031: until the #468 cut-over plus its rollback window, the WSL timers that back up the Windows host's pgdt_pub and
+    `lan` Keycloak and copy them off-site stay declared and enabled, and nothing else of the WSL runtime does (its warehouse backup and
+    liveness ping retired with #744). The retire condition is written where the section and the checks are."""
+    d = ht.load(DECLARED)
+    kept = d[ht.WSL_SECTION]
+    assert list(kept) == ["publication backup", "Keycloak backup", "off-site copy"]
+    assert all(timer["enabled"] and timer["healthchecks"] == [] for timer in kept.values())
+    assert sorted(u for timer in kept.values() for u in timer["units"]) == sorted(
+        f"pgdt-{n}-wsl.{kind}" for n in ("pub-backup", "keycloak-backup", "offsite-backup") for kind in ("service", "timer"))
+    assert "db/archive_keycloak.py lan " in kept["Keycloak backup"]["units"]["pgdt-keycloak-backup-wsl.service"]
+    text = DECLARED.read_text(encoding="utf-8")
+    assert "Retire condition: after the #468 cut-over plus its rollback window" in text
+
+
+def test_a_wsl_unit_may_name_only_host_settings(tmp_path):
+    doc = yaml.safe_load(SAMPLE_DECLARED)
+    doc[ht.WSL_SECTION] = {"sample": {"schedule": "daily", "command": "a sample", "healthchecks": [], "enabled": True, "units": {
+        "pgdt-sample-wsl.service": "[Service]\nEnvironment=DT_PUB_BACKUP_DIR=${DT_PUB_BACKUP_DIR}\n",
+        "pgdt-sample-wsl.timer": "[Timer]\nOnCalendar=daily\n"}}}
+    p = tmp_path / "good.yaml"
+    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    assert list(ht.load(p)[ht.WSL_SECTION]) == ["sample"]
+    doc[ht.WSL_SECTION]["sample"]["units"]["pgdt-sample-wsl.service"] = "[Service]\nWorkingDirectory=${NOT_A_SETTING}\n"
+    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    with pytest.raises(ValueError, match="which are not host settings"):
         ht.load(p)
 
 

@@ -141,6 +141,9 @@ PRD_HOST_SERVICES = "prd_host_services"
 HOST_ROLES = {"user": (USER_HOST_SECTION, USER_HOST_SERVICES), "svc": (USER_HOST_SECTION, SVC_HOST_SECTION, SVC_HOST_SERVICES),
               "prd": (USER_HOST_SECTION, PRD_HOST_SECTION, PRD_HOST_SERVICES)}
 HOST_TIMER_SECTIONS = (USER_HOST_SECTION, SVC_HOST_SECTION, PRD_HOST_SECTION)
+# The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
+# Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
+WSL_SECTION = "wsl_timers"
 HOST_SERVICE_SECTIONS = (USER_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES)
 
 # The jobs checkout (`checkout`).
@@ -247,7 +250,7 @@ def check_names():
 
 
 def load(path=DECLARED):
-    """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, user_host_timers,
+    """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, wsl_timers, user_host_timers,
     user_host_services, svc_host_timers, svc_host_services, prd_host_timers, prd_host_services}. Raises ValueError naming the first fault."""
     doc = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
     accounts = doc.get("accounts") or {}
@@ -289,21 +292,24 @@ def load(path=DECLARED):
     for name in doc.get("not_pgdt") or {}:
         if name in tasks:
             raise ValueError(f"{path}: {name} is both a task and not PGDT's")
-    # The user-space host's unit names, across its six sections: on that host a name is one text whichever account installs it.
-    seen_units = set()
+    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its six sections, where a name is one
+    # text whichever account installs it).
+    seen_units = {WSL_SECTION: set(), "user-space": set()}
 
-    def check_unit(where, unit, text):
+    def check_unit(where, unit, text, host="user-space"):
         if not UNIT_NAME.match(str(unit)):
             raise ValueError(f"{where}: unit {unit!r} is not named pgdt-<name>.service or pgdt-<name>.timer")
-        if unit in seen_units:
+        if unit in seen_units[host]:
             raise ValueError(f"{where}: unit {unit} is declared twice")
-        seen_units.add(unit)
+        seen_units[host].add(unit)
         if not isinstance(text, str) or not text.endswith("\n") or "\r" in text or not text.isascii():
             raise ValueError(f"{where}: the text of {unit} must be ASCII with LF line ends, ending in a line end")
-        if PLACEHOLDER.search(text):
+        if host == WSL_SECTION and set(PLACEHOLDER.findall(text)) - host_setting_names():
+            raise ValueError(f"{where}: {unit} names {sorted(set(PLACEHOLDER.findall(text)) - host_setting_names())}, which are not host settings")
+        if host != WSL_SECTION and PLACEHOLDER.search(text):
             raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
 
-    for section, what in ((USER_HOST_SECTION, "user-space host timer"), (SVC_HOST_SECTION, "data platform account timer"),
+    for section, what in ((WSL_SECTION, "WSL timer"), (USER_HOST_SECTION, "user-space host timer"), (SVC_HOST_SECTION, "data platform account timer"),
                           (PRD_HOST_SECTION, "production account timer")):
         for name, timer in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
@@ -317,7 +323,7 @@ def load(path=DECLARED):
             if not isinstance(units, dict) or not any(str(u).endswith(".timer") for u in units):
                 raise ValueError(f"{where}: `units` must map each unit file name to its text, a .timer among them")
             for unit, text in units.items():
-                check_unit(where, unit, text)
+                check_unit(where, unit, text, WSL_SECTION if section == WSL_SECTION else "user-space")
     for section, what in ((USER_HOST_SERVICES, "user-space host service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
         for name, service in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
@@ -329,7 +335,7 @@ def load(path=DECLARED):
             for unit, text in units.items():
                 check_unit(where, unit, text)
     return {"accounts": accounts, "scope": [str(p) for p in scope], "not_pgdt": dict(doc.get("not_pgdt") or {}), "tasks": tasks,
-            "pending_checks": dict(doc.get("pending_checks") or {}),
+            "pending_checks": dict(doc.get("pending_checks") or {}), WSL_SECTION: dict(doc.get(WSL_SECTION) or {}),
             **{section: dict(doc.get(section) or {}) for section in (*HOST_TIMER_SECTIONS, *HOST_SERVICE_SECTIONS)}}
 
 

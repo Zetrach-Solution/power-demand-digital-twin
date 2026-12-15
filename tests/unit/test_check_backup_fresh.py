@@ -1,8 +1,8 @@
 """The backup freshness check (governance/check_backup_fresh.py, IWA-88), on fixed archives.
 
 The archives are shaped like those in the backup folder on 2026-09-11: plain
-dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no backup writes on the Windows host,
-and without an option the check is not applicable there as on any host.
+dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no folder of the Windows host is judged
+(the transition backups have their Healthchecks checks), and without an option the check is not applicable there as on any host.
 """
 import datetime as dt
 import os
@@ -87,7 +87,7 @@ def test_only_archive_names_are_counted(tmp_path):
 def test_main_reports_not_applicable_without_an_option_not_a_fail(capsys):
     """decision 0009: a host-dependent check reports "not applicable" explicitly, not a
     silent skip and not a FAIL either — verify.py's summary must be able to tell the two
-    apart, which needs a distinct exit code. The Windows host, which takes no backup since #744, gets this too."""
+    apart, which needs a distinct exit code. The Windows host, whose folders are not judged since #744, gets this too."""
     assert c.main() == 2
     assert capsys.readouterr().out.strip().splitlines()[-1].startswith("N/A")
 

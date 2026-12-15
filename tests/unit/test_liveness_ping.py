@@ -5,6 +5,7 @@ import sys
 import types
 
 import pytest
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "orchestration"))
@@ -156,7 +157,30 @@ def test_without_a_body_the_ping_is_a_get_that_carries_no_data(tmp_path):
 def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
     """The other way round is the night's dead-man ping: `verify` was once a name here with no check declared, so no URL file was ever
     written and every run of pgdt_verify's last task said `no url file`."""
-    assert DECLARED == set(lp.NAMES), sorted(DECLARED ^ set(lp.NAMES))
+    assert DECLARED | set(lp.WSL_UNTIL_EXIT) == set(lp.NAMES), sorted((DECLARED | set(lp.WSL_UNTIL_EXIT)) ^ set(lp.NAMES))
+
+
+def test_the_transition_backups_keep_pinging_their_checks_until_468s_rollback_window_ends(tmp_path):
+    """The review of #1031: the WSL timers of the publication backup, the Keycloak backup and the off-site copy back up the stores the
+    members' site serves until the #468 cut-over plus its rollback window, so their checks are still pinged (a failed backup of the
+    serving stores must alarm), outside the declared checks, and each is pinged by exactly one declared WSL unit."""
+    assert set(lp.WSL_UNTIL_EXIT) == {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"}
+    assert not set(lp.WSL_UNTIL_EXIT) & DECLARED
+    declared = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))
+    texts = [text for timer in declared["wsl_timers"].values() for unit, text in timer["units"].items() if unit.endswith(".service")]
+    for name in lp.WSL_UNTIL_EXIT:
+        assert sum(f" {name}" in text for text in texts) == 1, name
+        o = opener_with()
+        assert lp.ping(name, state_with(tmp_path, name, URL), opener=o, signal="start") == "ok" and len(o.reqs) == 1
+
+
+def test_a_name_no_check_has_is_answered_failed_without_a_call(tmp_path):
+    """The retired WSL checks (the warehouse backup's and the host check t0, #744): a unit that still passed one would never reach the
+    network, even with a URL file."""
+    for name in ("warehouse-backup-wsl", "t0", "seal-backups"):
+        assert name not in lp.NAMES
+        o = opener_with()
+        assert lp.ping(name, state_with(tmp_path, name, URL), opener=o, signal="start") == "failed" and o.reqs == []
 
 
 def mutant(old, new):

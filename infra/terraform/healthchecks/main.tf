@@ -7,8 +7,10 @@
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
-# The account is on the free plan, 20 checks, and this list uses 18 (t0 and seal-backups retired with the Windows exit, #744). Where an alert
-# goes (mail, Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
+# The account is on the free plan, 20 checks, and this list uses 18 (t0 and seal-backups retired with the Windows exit, #744). Until the
+# #468 cut-over plus its rollback window the account also holds, by hand, the three checks of the WSL timers of the transition backups
+# (liveness_ping.WSL_UNTIL_EXIT), so 17 of these fit and offsite-backup-prd is created when they go (RUNBOOK, The free plan's limit). Where
+# an alert goes (mail, Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
 # would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
 
 locals {

@@ -23,7 +23,9 @@ own words (a status code, an exit code); it never carries a URL or a command's o
 The checks `members-site`, `members-api`, `docker-engine` and `pub-database` are pinged by `orchestration/availability_ping.py`, which probes the service
 first, and the two `watchdog-*` checks by `governance/watchdog.py`, which runs its checks first. `db/archive_warehouse.py --healthcheck <name>` calls
 `ping` itself: start, then success or fail by its exit code, and so do `db/archive_keycloak.py --healthcheck <name>` and
-`db/archive_warehouse.py offsite --healthcheck <name>`. A name not in NAMES is answered `failed` without a call.
+`db/archive_warehouse.py offsite --healthcheck <name>`. The WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers) back up
+the stores the members' site serves today and ping the checks of WSL_UNTIL_EXIT, which the account holds by hand outside
+infra/terraform/healthchecks local.checks. A name not in NAMES is answered `failed` without a call.
 """
 import importlib.util
 import os
@@ -37,6 +39,12 @@ NAMES = ("verify", "pub-backup-prd",
          "check-results", "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
          "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
+# The checks of the WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers), which back up the Windows host's pgdt_pub and `lan`
+# Keycloak, the stores the members' site serves today, and copy them off-site: a failed or missed run of theirs must alarm. Retire
+# condition: after the #468 cut-over plus its rollback window; the same pull request deletes this tuple and wsl_timers, and the Lead
+# deletes the three checks (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", The free plan's limit).
+WSL_UNTIL_EXIT = ("pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl")
+NAMES += WSL_UNTIL_EXIT
 SIGNALS = ("start", "fail")
 ACCOUNT_SETTING = "PGDT_HEALTHCHECKS_DIR"     # the host setting naming the URL folder of an account with no state folder
 BODY_MAX = 200

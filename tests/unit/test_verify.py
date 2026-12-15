@@ -36,7 +36,7 @@ def test_verify_names_a_missing_pinned_private_file(monkeypatch):
 
 
 def test_a_real_na_is_na_on_every_host():
-    # The Windows host takes no backup since the Windows exit (#744): check_backup_fresh.py says N/A there as on any host without one.
+    # No folder of the Windows host is judged since the Windows exit (#744): check_backup_fresh.py says N/A there as on any host without one.
     assert v.is_na(2, NA_OUTPUT)
 
 

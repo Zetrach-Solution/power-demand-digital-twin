@@ -47,8 +47,8 @@ def is_na(returncode, tail_lines):
 
     Python itself exits 2 when it cannot open the script it was given, so a renamed, deleted or misspelled check_backup_fresh.py or
     check_exposure.py would otherwise read like the two scripts' own, deliberate "not applicable on this host" exit. Only a script whose own
-    last line says N/A is not applicable (decision 0009); every other exit 2 is a FAIL. The Windows host takes no backup since the Windows exit
-    (#744), so check_backup_fresh.py says N/A there too. tail_lines is the process's stdout and stderr together, split into lines, with
+    last line says N/A is not applicable (decision 0009); every other exit 2 is a FAIL. No backup folder of the Windows host is judged since the
+    Windows exit (#744), so check_backup_fresh.py says N/A there too. tail_lines is the process's stdout and stderr together, split into lines, with
     trailing blank lines stripped by the caller."""
     return returncode == 2 and bool(tail_lines) and tail_lines[-1].strip().startswith("N/A")
 
