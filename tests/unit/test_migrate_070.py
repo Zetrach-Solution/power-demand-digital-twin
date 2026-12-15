@@ -22,7 +22,7 @@ FILE = REPO / "db" / "migrate_070_substation_pv_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "070_substation_pv_from_dbt_prod_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
 # the migrations that drop the view and its model for a rebuild by the DAG pgdt_dbt (dbt/README.md), and create the view again
-REBUILD = ("migrate_087_fit_month_drop_pv_models.sql",)
+REBUILD = ("migrate_202612160100_fit_month_drop_pv_models.sql",)
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
 NAME = "canonical.substation_pv"
 MODEL = "dbt_prod.substation_pv"

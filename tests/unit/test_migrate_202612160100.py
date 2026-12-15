@@ -1,5 +1,5 @@
-"""migrate_087 (the residential PV models in dbt_prod and the eight views in front of them are dropped, so that a manual run of the DAG pgdt_dbt builds
-the models again with the pinned feed-in-tariff month; migrate_088 creates the views again from the record this file writes): what needs no database.
+"""migrate_202612160100 (the residential PV models in dbt_prod and the eight views in front of them are dropped, so that a manual run of the DAG pgdt_dbt builds
+the models again with the pinned feed-in-tariff month; migrate_202612160110 creates the views again from the record this file writes): what needs no database.
 
 The database side is not run here: the Lead's rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the refusal, the lock timeout and every precondition before the first DROP; keep the set of models exactly fit_pv_city_solar and every model that reads
@@ -18,7 +18,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
 
-FILE = REPO / "db" / "migrate_087_fit_month_drop_pv_models.sql"
+FILE = REPO / "db" / "migrate_202612160100_fit_month_drop_pv_models.sql"
 SQL = FILE.read_text(encoding="utf-8")
 DBT = REPO / "dbt"
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
@@ -61,9 +61,11 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_no_other_file_claims_the_number_and_it_follows_086():
+def test_no_other_file_claims_the_version_and_it_sorts_after_every_applied_one():
+    # outOfOrder is false (db/flyway/warehouse.toml): the version sorts after 202612152200, the latest on main when it was written (#1026), and no
+    # file may take a version between the two, which Flyway would refuse once this one is applied
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(87) == 1 and 86 in numbers                                         # 086 is #1026's role migration: this PR merges after it
+    assert numbers.count(202612160100) == 1 and max(n for n in numbers if n < 202612160100) == 202612152200
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
@@ -74,10 +76,10 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 
 def test_the_header_names_why_the_gap_the_host_sequence_and_the_reversal():
     header = SQL[: SQL.index("-- 0. the refusal")]
-    assert "#376" in header and "#1004" in header and "migrate_088" in header and "dbt/README.md" in header
+    assert "#376" in header and "#1004" in header and "migrate_202612160110" in header and "dbt/README.md" in header
     assert "-- Reversal: forward only." in header
     for step in ("deploy the release that carries this file; Flyway applies it as pgdt_migrator", "trigger the DAG pgdt_dbt by hand",
-                 "verify read only", "deploy the release that carries migrate_088", "governance/verify.py"):
+                 "verify read only", "deploy the release that carries migrate_202612160110", "governance/verify.py"):
         assert step in header, step
     assert header.index("1. deploy") < header.index("2. trigger") < header.index("3. verify") < header.index("4. deploy") < header.index("5. governance")
     assert "start no\n-- estimate in it" in header or "start no estimate" in re.sub(r"\n-- ", " ", header)
@@ -130,14 +132,14 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     drop = code.index("DROP VIEW")
     assert code.index("SET LOCAL lock_timeout = '10s';") < drop
     for precondition in ("is not the session''s login", "cannot SET ROLE dbt_runner", "dbt_prod does not exist or is not owned by dbt_runner",
-                         "already holds a line of migrate_087", "is not a view (relkind", "not by the running role", "is not a materialized view (relkind",
+                         "already holds a line of migrate_202612160100", "is not a view (relkind", "not by the running role", "is not a materialized view (relkind",
                          "not by dbt_runner', model[i]", "is not populated", "does not read % alone", "has the columns (%), expected (%)', stored[i]",
-                         "has the columns (%), expected (%)', model[i]", "other than the view''s owner", "other than dbt_runner, which migrate_088",
+                         "has the columns (%), expected (%)', model[i]", "other than the view''s owner", "other than dbt_runner, which migrate_202612160110",
                          "depend on a relation this file drops", "holds no row"):
         assert code.index(precondition) < drop, precondition
 
 
-def test_the_record_is_written_before_the_drop_with_every_key_migrate_088_reads():
+def test_the_record_is_written_before_the_drop_with_every_key_migrate_202612160110_reads():
     code = _code(SQL)
     drop = code.index("DROP VIEW")
     record = code.index("INSERT INTO canonical.correction_log")
@@ -151,7 +153,7 @@ def test_the_record_is_written_before_the_drop_with_every_key_migrate_088_reads(
     # the fingerprint is governance/migration_engine_reads.py's, over the view as its readers read it
     assert "coalesce(sum((''x'' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) FROM (SELECT %s FROM %s) q', exact[i], stored[i]" in code
     assert "sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0)" in mer.fingerprint_sql(0, "x", "SELECT 1")
-    # and the assertions read it back the way migrate_088 does
+    # and the assertions read it back the way migrate_202612160110 does
     assert "substr(l.action, strpos(l.action, '; record ') + length('; record '))::jsonb" in code
     assert "rec ?& ARRAY[" + ", ".join(f"'{k}'" for k in RECORD_KEYS) + "]" in code
 
@@ -171,8 +173,8 @@ def test_the_drop_runs_in_the_reverse_order_views_as_their_owner_then_models_as_
 def test_the_assertions_hold_the_drop_the_record_and_the_city_map():
     code = _code(SQL.split("-- 3. the assertions")[1])
     for message in ("after RESET ROLE, not the session''s login", "these relations still exist", "dbt_prod is no longer owned by dbt_runner",
-                    "canonical.mesh_city_map is gone", "lines of migrate_087 for % (expected one)", "the record of % is incomplete",
-                    "lines of migrate_087 (expected eight)"):
+                    "canonical.mesh_city_map is gone", "lines of migrate_202612160100 for % (expected one)", "the record of % is incomplete",
+                    "lines of migrate_202612160100 (expected eight)"):
         assert message in code, message
     assert "SELECT r FROM unnest(stored) r WHERE to_regclass(r) IS NOT NULL" in code
     assert "c.relname IN (SELECT split_part(x, '.', 2) FROM unnest(model) x)" in code
