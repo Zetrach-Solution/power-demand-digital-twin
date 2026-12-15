@@ -154,7 +154,7 @@ def test_pub_restores_into_the_publication_drill_copy_with_the_running_roles_and
     assert r.returncode == 0, r.stdout + r.stderr
     assert "docker exec pgdt_pub_prd pg_dumpall -U postgres -l pgdt_pub --roles-only --no-role-passwords" in calls
     assert "docker exec -i pgdt_pub_drill pg_restore -U postgres -d pub_drill --exit-on-error" in calls
-    only = "--data-only -n pub -n pub_internal -n metadata -n tenancy"
+    only = "--data-only -n pub -n pub_internal -n metadata -n tenancy -n scenario"
     assert f"docker exec pgdt_pub_drill pg_dump -U postgres -d pub_drill {only}" in calls
     assert f"docker exec -e PGOPTIONS=-c default_transaction_read_only=on pgdt_pub_prd pg_dump -U postgres -d pgdt_pub {only}" in calls
     assert "CREATE ROLE postgres;" not in _init_sql(tmp_path) and "CREATE ROLE airflow;" in _init_sql(tmp_path)
@@ -213,7 +213,7 @@ def test_the_profiles_back_up_each_kind_from_its_container_into_one_repository_w
         backup = p[kind]["backup"]
         assert p[kind]["inherit"] == "repository" and backup["stdin-filename"] == f"{kind}.dump" and backup["tag"] == [kind], kind
         assert backup["stdin-command"].startswith(f"docker exec {container} pg_dump -Fc -Z 0 -U "), kind   # uncompressed: restic deduplicates it
-    assert backup["stdin-command"].endswith("-d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy")
+    assert backup["stdin-command"].endswith("-d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy -n scenario")
 
 
 def test_the_password_command_prints_the_backups_key_on_its_standard_output_only(tmp_path):

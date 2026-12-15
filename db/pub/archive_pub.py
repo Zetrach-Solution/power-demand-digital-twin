@@ -4,7 +4,7 @@
     python db/pub/archive_pub.py            # take a backup into <DT_PUB_BACKUP_DIR>/pgdt_pub_YYYYMMDD_HHMMSS.7z
     python db/pub/archive_pub.py --check    # preflight only: Docker, the container, 7-Zip, the key and the folder; writes nothing
 
-What the archive holds (opened with the key, `7z e`): `pgdt_pub_<stamp>.dump` (pg_dump -Fc of the schemas pub, pub_internal, metadata and tenancy: the set
+What the archive holds (opened with the key, `7z e`): `pgdt_pub_<stamp>.dump` (pg_dump -Fc of the schemas pub, pub_internal, metadata, tenancy and scenario: the set
 db/pub/restore_check.py uses; the image's PostGIS schemas are not content), `roles.sql` (CREATE ROLE for each role named in db/pub/grants.yml, no passwords: a role lives
 outside a database dump and the passwords are set out of band) and `manifest.json` (the stamp, the source container and image, the dump's size and sha256, the schemas, the
 roles and the migrations applied, `version|sha256`, apply_pub.applied: Flyway's above its baseline as `version|`). How to restore it: RUNBOOK.md ("The publication database backup").
@@ -48,7 +48,7 @@ from archive_warehouse import find_seven_zip as warehouse_seven_zip  # noqa: E40
 DIR_SETTING = "DT_PUB_BACKUP_DIR"        # the host setting of the backup folder
 KEY_FILE_SETTING = "PGDT_BACKUP_ENV_FILE"  # the host setting of the lab_database .env that holds the key
 KEY_NAME = "BACKUP_ENCRYPT_PASSWORD"
-SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy")
+SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy", "scenario")
 KEEP = 14
 ARCHIVE = re.compile(r"^pgdt_pub_\d{8}_\d{6}\.7z$")
 STAMP = "%Y%m%d_%H%M%S"
@@ -154,9 +154,9 @@ def dump_to(container, target):
         run(args, 1800, "pg_dump", stdout=f)
     if target.stat().st_size == 0:
         stop("pg_dump wrote an empty file")
-    with open(target, "rb") as f:                                           # the table of contents must read back, with all four schemas in it
+    with open(target, "rb") as f:                                           # the table of contents must read back, with every schema of SCHEMAS the source holds in it
         toc = run(["docker", "exec", "-i", container, "pg_restore", "-l"], 300, "pg_restore -l", stdin=f).decode("utf-8", "replace")
-    missing = [s for s in SCHEMAS if not re.search(rf"\bSCHEMA - {s}\b", toc)]
+    missing = [s for s in SCHEMAS if s in apply_pub.psql(container, "SELECT nspname FROM pg_namespace", read_only=True).split() and not re.search(rf"\bSCHEMA - {s}\b", toc)]  # scenario: not there before its migration
     if missing:
         stop(f"the dump's table of contents has no schema {', '.join(missing)}")
 

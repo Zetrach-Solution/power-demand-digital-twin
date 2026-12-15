@@ -40,7 +40,7 @@ cleanup() {
   code=$?
   if [ "$code" -ne 0 ] && [ -n "$STARTED" ]; then
     log "removing the schemas this restore created, so the database is empty again"
-    psql_q -c "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy CASCADE" >/dev/null 2>&1 || true
+    psql_q -c "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy, scenario CASCADE" >/dev/null 2>&1 || true
   fi
   exit "$code"
 }
@@ -87,10 +87,10 @@ verify() {
 }
 
 # "empty" is decided on the four schemas, not on one table: a database that holds anything in them, but not a whole restore, is never touched
-SCHEMAS_HELD="$(psql_q -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ('pub', 'pub_internal', 'metadata', 'tenancy')")"
+SCHEMAS_HELD="$(psql_q -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ('pub', 'pub_internal', 'metadata', 'tenancy', 'scenario')")"
 PRESENT="$(psql_q -c "SELECT to_regclass('pub.station') IS NOT NULL")"
 if [ "$SCHEMAS_HELD" != "0" ] && [ "$PRESENT" != "t" ]; then
-  fail "the database already has some of the schemas pub, pub_internal, metadata, tenancy but not a restore of this snapshot; nothing was changed. Use an empty database"
+  fail "the database already has some of the schemas pub, pub_internal, metadata, tenancy, scenario but not a restore of this snapshot; nothing was changed. Use an empty database"
 fi
 if [ "$PRESENT" = "t" ]; then
   log "3. the database already holds a restore: verifying it against the snapshot (run $RUN)"

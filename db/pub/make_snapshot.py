@@ -49,6 +49,7 @@ EXCLUDED_DATA = {
     "metadata.access_log": "the request log of the member API: operational data, not content",
     "metadata.check_result": "the check-result table: operational data, not content (a restored copy starts it empty)",
     "tenancy.tenant": "who the tenants are: not content",
+    "scenario.scenario_run": "the scenario runs members submitted through the API: operational data, not content",
 }
 REFERENCE_TABLES = ("metadata.schema_migrations", "metadata.table_catalog", "metadata.metric_catalogue")          # no run_id column; small; copied whole
 RESTORE_SCRIPT = HERE / "pub-restore.sh"
@@ -137,8 +138,7 @@ def preflight(name, run):
             stop(f"run id {run!r}: letters, digits, dot, underscore and hyphen only, 1 to 64 characters")
         if read(name, seal_sql(run)).split("\t")[1] != "1":
             stop(f"run {run} is not sealed in {name}: a snapshot is made from a sealed run only")
-    classes = discover(name)
-    return classes
+    return discover(name)
 
 
 def dump_schema(name, target):

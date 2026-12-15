@@ -4,7 +4,7 @@
     DT_PUB_CONTAINER=pgdt_pub python db/pub/restore_check.py [--run-id RUN] [--require-key-numbers] [--key-numbers {file,source}] [--results-jsonl PATH]
 
 Steps (each prints one line):
-  1. pg_dump -Fc of the schemas pub, metadata and tenancy of database pgdt_pub from the source container (read-only; the image adds PostGIS schemas of its own, which are not content).
+  1. pg_dump -Fc of the schemas pub, pub_internal, metadata, tenancy and scenario of database pgdt_pub from the source container (read-only; the image adds PostGIS schemas of its own, which are not content).
   2. a throwaway container (pgdt_pub_restore_check, --network none, no published port, no volume, removed at the end) is started from the source container's
      image; every command reaches it through docker exec and docker cp.
   3. the four roles are created from db/pub/grants.yml (roles live outside a database dump), then the dump is restored.
@@ -149,7 +149,7 @@ def _run(args, steps):
     spec = yaml.safe_load((HERE / "grants.yml").read_text(encoding="utf-8"))["roles"]
     with tempfile.TemporaryDirectory() as tmp:
         dump = pathlib.Path(tmp) / "pub.dump"
-        data = run(["docker", "exec", source, "pg_dump", "-U", apply_pub.ADMIN, "-d", DATABASE, "-Fc", "-Z", "6", "-n", "pub", "-n", "pub_internal", "-n", "metadata", "-n", "tenancy"])
+        data = run(["docker", "exec", source, "pg_dump", "-U", apply_pub.ADMIN, "-d", DATABASE, "-Fc", "-Z", "6", "-n", "pub", "-n", "pub_internal", "-n", "metadata", "-n", "tenancy", "-n", "scenario"])
         dump.write_bytes(data)
         print(f"1. dumped {DATABASE} from {source}: {len(data):,} bytes")
         steps.append(("dump", "pass", f"dumped {len(data):,} bytes", None))
@@ -178,7 +178,7 @@ def _run(args, steps):
             if apply_pub.applied(THROWAWAY) != apply_pub.applied(source):
                 sys.exit("the restored copy records other migrations than the source")
             grants = ("SELECT grantee || '|' || table_schema || '.' || table_name || '|' || privilege_type FROM information_schema.role_table_grants "
-                      "WHERE grantee LIKE 'pub%' AND table_schema IN ('pub', 'pub_internal', 'metadata', 'tenancy') ORDER BY 1")  # the dumped schemas
+                      "WHERE grantee LIKE 'pub%' ORDER BY 1")
             if sorted(psql_in(THROWAWAY, grants).splitlines()) != sorted(psql_in(source, grants).splitlines()):
                 sys.exit("the restored copy grants the pub roles other table privileges than the source")
             print("4. the restored copy records the source's migrations and gives every pub role the source's table privileges")

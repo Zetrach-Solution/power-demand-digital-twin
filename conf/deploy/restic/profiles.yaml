@@ -51,10 +51,10 @@ keycloak:
 pub:
   inherit: repository
   backup:
-    # the four schemas the 7-Zip publication backup holds (db/pub/archive_pub.py SCHEMAS), as its administrative role: the named setting
+    # the five schemas the 7-Zip publication backup holds (db/pub/archive_pub.py SCHEMAS), as its administrative role: the named setting
     # db/pub/apply_pub.py ADMIN reads, DT_PUB_ADMIN_USER with its default postgres, read the same way from the unit's environment (a test
     # holds the name and the default equal to apply_pub's)
     # (the template runs on the file's text before YAML reads it, hence the single quotes)
-    stdin-command: 'docker exec pgdt_pub_prd pg_dump -Fc -Z 0 -U {{ or .Env.DT_PUB_ADMIN_USER "postgres" }} -d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy'
+    stdin-command: 'docker exec pgdt_pub_prd pg_dump -Fc -Z 0 -U {{ or .Env.DT_PUB_ADMIN_USER "postgres" }} -d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy -n scenario'
     stdin-filename: pub.dump
     tag: [pub]

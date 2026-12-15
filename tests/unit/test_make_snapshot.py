@@ -48,8 +48,10 @@ def test_a_table_with_no_rule_stops_the_snapshot_and_names_it():
 
 
 def test_the_request_log_and_the_tenants_are_left_out_and_say_why():
-    assert set(ms.EXCLUDED_DATA) == {"metadata.access_log", "metadata.check_result", "tenancy.tenant"}
+    assert set(ms.EXCLUDED_DATA) == {"metadata.access_log", "metadata.check_result", "tenancy.tenant", "scenario.scenario_run"}
     assert all(reason for reason in ms.EXCLUDED_DATA.values())
+    # scenario.scenario_run has a run_id column (its own uuid, not a release run): the exclusion comes first, so its rows are never copied
+    assert ms.classify({"scenario.scenario_run", "pub.station"}, {"scenario.scenario_run", "pub.station"}) == [("pub.station", "run"), ("scenario.scenario_run", "none")]
     classes = [("metadata.access_log", "none"), ("metadata.check_result", "none"), ("pub.station", "run")]
     assert "access_log" not in ms.checks_sql(classes, "R1") and "access_log" not in ms.extra_sql(classes, "R1")
     assert "check_result" not in ms.checks_sql(classes, "R1") and "check_result" not in ms.extra_sql(classes, "R1")
