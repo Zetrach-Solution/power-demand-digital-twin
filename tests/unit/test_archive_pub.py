@@ -61,6 +61,15 @@ def test_the_dump_holds_every_backed_up_schema_the_source_holds(tmp_path, monkey
     assert [a for i, a in enumerate(calls[0]) if i and calls[0][i - 1] == "-n"] == list(b.SCHEMAS)
 
 
+def test_the_restore_check_dumps_the_backed_up_schemas_and_compares_every_table_grant():
+    """db/pub/restore_check.py dumps what the backup holds, and its grants comparison is not narrowed to a list of schemas: a restore that lost a schema
+    the source grants on (scenario.scenario_run to pub_scenario_w) fails step 4."""
+    code = (REPO / "db" / "pub" / "restore_check.py").read_text(encoding="utf-8")
+    assert '"pg_dump", "-U", apply_pub.ADMIN, "-d", DATABASE, "-Fc", "-Z", "6", ' + ", ".join(f'"-n", "{s}"' for s in b.SCHEMAS) + "]" in code
+    grants = code[code.index("FROM information_schema.role_table_grants"):]
+    assert grants[:grants.index("ORDER BY 1")].count("table_schema") == 0
+
+
 def test_the_key_is_read_like_backup_ps1_and_a_missing_one_stops(tmp_path):
     env = tmp_path / ".env"
     env.write_text("# c\nPOSTGRES_USER=x\n  BACKUP_ENCRYPT_PASSWORD = s3cret value \nBACKUP_KEEP_DAILY=7\n", encoding="utf-8")
