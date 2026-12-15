@@ -45,6 +45,7 @@ decisions:
   "0063": {status: proposed}
   "0064": {status: proposed}
   "0065": {status: proposed}
+  "0070": {status: accepted}
   "SO-10": {status: in force, standing_order: true}
 
 people:
@@ -155,8 +156,11 @@ containers:
     description: schedules jobs
     to_be: {description: the only scheduler; assets, slices: "7 \u00b7 8"}
   mlflow:
+    # Runs nowhere: its WSL2 service retired with the Windows exit (#744) and pgdt-svc's unit pgdt-mlflow.service is written, never enabled
+    # (conf/deploy/host_tasks.yaml svc_host_services). orchestration/scoring_service.py and weekly_compare.py are run by hand; no DAG calls them.
     name: MLflow
     technology: tracking server
+    status: parked
     description: research experiments
     to_be: {description: experiments only, slices: rule}
   host_jobs:
@@ -276,9 +280,10 @@ infrastructure:
   task_scheduler: {name: Task Scheduler, technology: Windows}
   ci_runners: {name: Self-hosted CI runners, technology: Actions runner,
                description: "services: ai, deploy"}
+  # The Windows host's backup folders: no job writes them since the Windows exit (#744); their archives are kept (RUNBOOK, the host settings).
   backup_warehouse: {name: warehouse database, technology: file archive, shape: cylinder,
-                     description: "$DT_BACKUP_DIR \u00b7 encrypted", caption: "(today: lab_database)"}
-  backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 newest 14"}
+                     description: "$DT_BACKUP_DIR \u00b7 kept, no writer", caption: "(today: lab_database)"}
+  backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 kept, no writer"}
   release_bundles: {name: release bundles, technology: file archive, shape: cylinder, description: "$PGDT_RELEASE_DIR/TAG"}
 
 # The environments and promotion view (decision 0051). slice: the slice that builds or built the element.
@@ -336,12 +341,13 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage}
+  # parked: the Airflow of pgdt-svc on ESI runs with PGDT_LINEAGE=off (RUNBOOK, "The data platform on ESI"), and Marquez runs on the Windows host.
+  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
+                    to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
   airflow_dbt: {from: airflow, to: dbt, verb: Runs dbt build, protocol: CLI, to_be: {protocol: "CLI, dbt-ol"}}
   airflow_checks: {from: airflow, to: checks, verb: Runs verify daily, protocol: process,
                    to_be: {verb: Runs the contracts daily}}
-  airflow_mlflow: {from: airflow, to: mlflow, verb: Logs weekly research scores, protocol: HTTP}
   host_jobs_ping: {from: host_jobs, to: healthchecks, verb: Pings, protocol: HTTPS}
   host_jobs_probe: {from: host_jobs, to: gateway, verb: "Probes /healthz on 8443 every 5 minutes", protocol: HTTPS}
   watchdog_pings: {from: watchdog, to: healthchecks, verb: Pings a check per finding, protocol: HTTPS}
@@ -388,7 +394,6 @@ relations:
   lan_browser_site: {from: lan_browser, to: gateway_lan, verb: "Opens the members' site", protocol: "HTTPS :8443"}
   lan_rollback_api: {from: gateway_lan, to: api_lan, verb: "On rollback only: forwards /api",
                      protocol: "HTTP, host.docker.internal:8001", status: parked}
-  airflow_marquez_deploy: {from: airflow_wsl, to: lineage, verb: Lineage, protocol: HTTP}
   scheduler_pings: {from: task_scheduler, to: healthchecks, verb: Pings, protocol: HTTPS}
   runners_poll: {from: ci_runners, to: github, verb: Polls, protocol: HTTPS}
   # environments and promotion
@@ -422,7 +427,9 @@ deployment:
     host_processes: {name: Host processes, technology: "host .venv, services", badge: PY}
     wsl_vm: {name: WSL2 VM, technology: "48 GB, 16 CPUs"}
     docker: {name: Docker Desktop, technology: Docker Engine, badge: DK}
-    ubuntu: {name: Ubuntu-24.04, technology: WSL2 distro, badge: UB}
+    # The ESI server (to-do E13, decision 0070): the view draws its data platform account alone; its other accounts are under not_drawn.
+    esi: {name: ESI server, technology: Linux}
+    esi_svc: {name: pgdt-svc, technology: systemd user units}
     d_drive: {name: "D: drive", technology: "local disk, same machine"}
     lan_browser: {name: LAN browser}
     host_browser: {name: Host browser}
@@ -468,8 +475,14 @@ deployment:
       node: docker
       containers: [warehouse_db]
       binds: ["127.0.0.1:5432"]
-      note: "size: RUNBOOK"
+      note: frozen at E13's T0
       defined_by: {compose: docker-compose.yml, services: [db]}
+    warehouse_record:
+      node: esi_svc
+      containers: [warehouse_db]
+      binds: ["127.0.0.1:15432"]
+      note: of record
+      defined_by: {outside: "the unit pgdt-db of conf/deploy/host_tasks.yaml svc_host_services, the container db/dev_database.py's profile record makes"}
     pub_db:
       node: docker
       containers: [pub_db]
@@ -477,11 +490,12 @@ deployment:
       defined_by: {compose: docker-compose.yml, services: [pgdt_pub]}
     airflow_db:
       name: pgdt_airflow_db
-      node: docker
+      node: esi_svc
       technology: PostgreSQL 16
       shape: cylinder
       binds: ["127.0.0.1:55434"]
       note: Airflow metadata
+      # run by the unit pgdt-airflow-db of conf/deploy/host_tasks.yaml svc_host_services, as docker-compose.yml's service airflow_db defines it
       defined_by: {compose: docker-compose.yml, services: [airflow_db]}
     lineage:
       name: pgdt_lineage
@@ -490,32 +504,19 @@ deployment:
       technology: Marquez
       binds: ["127.0.0.1:13000", "127.0.0.1:15000", "127.0.0.1:15001"]
       defined_by: {compose: orchestration/lineage/docker-compose.yml, services: [db, api, web]}
-    lake:
-      name: pgdt-lake
-      node: docker
-      technology: "SeaweedFS, Apache Polaris"
-      binds: ["127.0.0.1:8333", "127.0.0.1:8181", "127.0.0.1:8182"]
-      note: "ESI development, decision 0060"
-      defined_by: {compose: conf/lake/compose.yaml, services: [seaweedfs, polaris, polaris-realm]}
     otel:
       name: OTel collector
       node: docker
       technology: OpenTelemetry
       binds: ["127.0.0.1:4317", "127.0.0.1:4318"]
       defined_by: {outside: "outside this repository (ARCHITECTURE.md section 5)"}
-    airflow_wsl:
+    airflow_svc:
       name: Airflow
-      node: ubuntu
+      node: esi_svc
       containers: [airflow]
-      binds: ["127.0.0.1:8080"]
-      note: metadata in pgdt_airflow_db
-      defined_by: {outside: "orchestration/wsl/airflow_env.sh (a WSL2 service)"}
-    mlflow_wsl:
-      name: MLflow
-      node: ubuntu
-      containers: [mlflow]
-      binds: ["127.0.0.1:5500"]
-      defined_by: {outside: "orchestration/wsl/mlflow_env.sh (a WSL2 service)"}
+      binds: ["127.0.0.1:18080"]
+      note: unit pgdt-airflow
+      defined_by: {outside: "the unit pgdt-airflow of conf/deploy/host_tasks.yaml svc_host_services (orchestration/wsl/start_airflow.sh; the port is the host setting PGDT_AIRFLOW_API_PORT)"}
     web_lan:
       node: lan_browser
       containers: [web]
@@ -534,14 +535,17 @@ deployment:
     - envs: [conf/gateway/env/prd.env]
       reason: production on ESI (RUNBOOK, Production on ESI), the user units of conf/deploy/host_tasks.yaml prd_host_services, not a compose stack;
         drawn once it serves the members
+    - compose: conf/lake/compose.yaml
+      reason: the lake services of decision 0060 (SeaweedFS, Apache Polaris) on loopback of the ESI development account; the view draws ESI's data
+        platform account pgdt-svc alone
 
 # Scheduled host jobs, by class (the deployment view draws the classes, not every task). checks: the Healthchecks checks of
 # infra/terraform/healthchecks (local.checks) that each class pings; the test fails on a check no class names, or the reverse.
-# scheduler: Task Scheduler (the default; the deployment view lists the class in its box), Airflow (a DAG in Ubuntu; listed under
-# the Airflow instance) or systemd (user timers of the ESI accounts; this host's deployment view does not draw them), so a class is drawn where it runs.
+# scheduler: Task Scheduler (the default; the deployment view lists the class in the Windows host's box), Airflow (a DAG of pgdt-svc on ESI)
+# or systemd (user timers of the ESI accounts); the deployment view lists both in the ESI box, so a class is drawn where it runs.
 host_jobs:
-  # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, not on the Windows host, so they are listed in
-  # `tasks` and add nothing to the drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
+  # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, so they are listed in `tasks` and add nothing to the
+  # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
   # publication backups and its off-site copy ping their own -prd checks. The WSL timers, the seal task and their checks retired with the
   # Windows exit (#744): no backup runs on the Windows host.
@@ -584,11 +588,11 @@ host_jobs:
 # The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites.
 views:
   c4_l1_system_context: {version: "1.2", date: "2026-11-26", decisions: ["0033", "0049"]}
-  c4_l2_containers_as_is: {version: "1.3", date: "2026-11-27", decisions: ["0033", "0039"]}
-  c4_l2_containers_to_be: {version: "1.2", date: "2026-11-26", decisions: ["0049", "0033"]}
+  c4_l2_containers_as_is: {version: "1.4", date: "2026-12-15", decisions: ["0033", "0039"]}
+  c4_l2_containers_to_be: {version: "1.3", date: "2026-12-15", decisions: ["0049", "0033"]}
   c4_l3_api_components: {version: "1.1", date: "2026-11-26", decisions: ["0033", "0038", "0049"], owner: PGDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
-  c4_deployment: {version: "1.6", date: "2026-11-27", decisions: ["0033", "0041"]}
+  c4_deployment: {version: "1.7", date: "2026-12-15", decisions: ["0033", "0041", "0070"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}
   well_architected_scorecard: {version: "1.3", date: "2026-11-27", decisions: ["0041", "0049"]}
   c4_environments_and_promotion: {version: "1.4", date: "2026-11-26", decisions: ["0051", "SO-10"]}

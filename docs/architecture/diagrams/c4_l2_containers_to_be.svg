@@ -88,10 +88,10 @@
 <text x="385.0" y="695.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Airflow</text>
 <text x="385.0" y="708.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Airflow 3.3.1]</text>
 <text x="385.0" y="724.2" font-size="11" fill="#FFFFFF" text-anchor="middle">the only scheduler; assets</text>
-<rect x="810" y="670" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="885.0" y="695.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">MLflow</text>
-<text x="885.0" y="708.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: tracking server]</text>
-<text x="885.0" y="724.2" font-size="11" fill="#FFFFFF" text-anchor="middle">experiments only</text>
+<rect x="810" y="670" width="150" height="70" rx="8" fill="#FFFFFF" stroke="#E67E22" stroke-width="3" stroke-dasharray="5 4"/>
+<text x="885.0" y="695.4" font-size="13" fill="#7F8C9A" text-anchor="middle" font-weight="bold">MLflow</text>
+<text x="885.0" y="708.7" font-size="10" fill="#7F8C9A" text-anchor="middle">[Container: tracking server]</text>
+<text x="885.0" y="724.2" font-size="11" fill="#7F8C9A" text-anchor="middle">experiments only</text>
 <path d="M1060,680 A75.0,10 0 0 1 1210,680 L1210,730 A75.0,10 0 0 1 1060,730 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <path d="M1060,680 A75.0,10 0 0 0 1210,680" fill="none" stroke="#3A78B5" stroke-width="1"/>
 <text x="1135.0" y="699.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Keycloak store</text>
@@ -148,8 +148,6 @@
 <path d="M135.0,620.0 L139.0,629.0 L131.0,629.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M420,670 L420,620" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M420.0,620.0 L424.0,629.0 L416.0,629.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M460,700 L810,700" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M810.0,700.0 L801.0,704.0 L801.0,696.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M635,230 L635,170" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M635.0,170.0 L639.0,179.0 L631.0,179.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M690,300 L690,345 L1080,345 L1080,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
@@ -168,7 +166,7 @@
 <path d="M836.0,849.0 L827.0,853.0 L827.0,845.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
 <text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">Decision 0049: Airflow runs the scripts and dbt; dbt declares every table; one check-result table</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 2, containers after decision 0049; orange = new or changed; the panel keys each change to its slice · as of 2026-11-26</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 2, containers after decision 0049; orange = new or changed; the panel keys each change to its slice · as of 2026-12-15</text>
 <text x="52.0" y="760.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PGDT [Software System]</text>
 <rect x="46.625" y="185.5" width="106.75" height="29.0" fill="#FFFFFF"/>
 <text x="100.0" y="197.2" font-size="10" fill="#2B3640" text-anchor="middle">Downloads public files</text>
@@ -231,9 +229,6 @@
 <text x="420.0" y="636.0" font-size="10" fill="#2B3640" text-anchor="middle">Runs the contracts</text>
 <text x="420.0" y="648.5" font-size="10" fill="#2B3640" text-anchor="middle">daily</text>
 <text x="420.0" y="661.0" font-size="10" fill="#4A6380" text-anchor="middle">[process]</text>
-<rect x="566.55" y="685.5" width="136.9" height="29.0" fill="#FFFFFF"/>
-<text x="635.0" y="697.2" font-size="10" fill="#2B3640" text-anchor="middle">Logs weekly research scores</text>
-<text x="635.0" y="709.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
 <rect x="611.85" y="185.5" width="46.3" height="29.0" fill="#FFFFFF"/>
 <text x="635.0" y="197.2" font-size="10" fill="#2B3640" text-anchor="middle">Pings</text>
 <text x="635.0" y="209.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
@@ -306,7 +301,7 @@
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 2: containers (to be)</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
-<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.2 · 2026-11-26</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.3 · 2026-12-15</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: Platform</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
