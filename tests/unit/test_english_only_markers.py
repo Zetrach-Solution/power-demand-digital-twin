@@ -82,7 +82,6 @@ MARKED = {
     "db/init/04_metadata_catalog.sql": 97,
     "db/init/05_tables_public_data.sql": 221,
     "/".join(("db", "init", f"06_tables_{RETIRED_WORD}_data.sql")): 232,        # the retired name built from parts, as the hooks read this file
-    "db/init/07_tables_proprietary.sql": 123,
     "db/init/08_tables_digital_twin.sql": 53,
     "db/migrate_000_schema_migrations.sql": 155,
     "db/migrate_001_tepco_etl.sql": 88,

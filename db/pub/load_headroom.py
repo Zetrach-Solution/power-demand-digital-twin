@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import headroom, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 
@@ -48,6 +49,7 @@ PUB_COLUMNS = ("station_key", "kind", "capacity_mw", "capacity_source", "reached
                "duration_curve", "member_reason", "as_of", "claim_id")
 LOAD_COLUMNS = tuple(c for c in PUB_COLUMNS if c not in ("kind", "member_reason"))
 FLAG_COLUMNS = ("station_key", "kind", "basis", "reason")
+TABLES, MAP_NAMES = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"), [headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME]
 TYPES = {"capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
 MEMBER_REASONS = {headroom.SERIES_SHARED: "noOwnSeries", headroom.NO_COVARIATES: "noOwnSeries", headroom.NEGATIVE_DEMAND: "negativeDemand"}      # no-covariates: the series is not one the station can stand behind
 
@@ -180,19 +182,18 @@ def chunk_script(run_id, rows, commit):
     pub = [stamp(e["pub"]) for e in rows]
     load = [stamp(e["load"]) for e in rows if e["load"] is not None]
     flags = [stamp(f) for e in rows for f in e["flags"]]
-    keys = [e["pub"]["station_key"] for e in rows]
-    quoted = ", ".join("'" + k.replace("'", "''") + "'" for k in keys)
+    keys = {"run": run_id, "keys": [e["pub"]["station_key"] for e in rows]}
     cols = lambda cs: ", ".join(("run_id",) + cs)  # noqa: E731
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE hp_in (LIKE pub.station_headroom) ON COMMIT DROP;\nCREATE TEMP TABLE hl_in (LIKE pub.headroom_load) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE hf_in (LIKE pub.headroom_flags) ON COMMIT DROP;\n"
-        f"COPY hp_in ({cols(PUB_COLUMNS)}) FROM STDIN;\n" + copy_rows(pub, ("run_id",) + PUB_COLUMNS) + "\\.\n"
-        f"COPY hl_in ({cols(LOAD_COLUMNS)}) FROM STDIN;\n" + copy_rows(load, ("run_id",) + LOAD_COLUMNS) + "\\.\n"
-        f"COPY hf_in ({cols(FLAG_COLUMNS)}) FROM STDIN;\n" + copy_rows(flags, ("run_id",) + FLAG_COLUMNS) + "\\.\n"
-        f"DELETE FROM pub.station_headroom WHERE run_id = '{run_id}' AND station_key IN ({quoted});\n"
-        f"DELETE FROM pub.headroom_load WHERE run_id = '{run_id}' AND station_key IN ({quoted});\n"
-        f"DELETE FROM pub.headroom_flags WHERE run_id = '{run_id}' AND station_key IN ({quoted});\n"
+        f"COPY hp_in ({cols(PUB_COLUMNS)}) FROM STDIN;\n", copy_rows(pub, ("run_id",) + PUB_COLUMNS), "\\.\n"
+        f"COPY hl_in ({cols(LOAD_COLUMNS)}) FROM STDIN;\n", copy_rows(load, ("run_id",) + LOAD_COLUMNS), "\\.\n"
+        f"COPY hf_in ({cols(FLAG_COLUMNS)}) FROM STDIN;\n", copy_rows(flags, ("run_id",) + FLAG_COLUMNS), "\\.\n",
+        db.bind("DELETE FROM pub.station_headroom WHERE run_id = %(run)s AND station_key = ANY(%(keys)s);\n"
+                "DELETE FROM pub.headroom_load WHERE run_id = %(run)s AND station_key = ANY(%(keys)s);\n"
+                "DELETE FROM pub.headroom_flags WHERE run_id = %(run)s AND station_key = ANY(%(keys)s);\n", keys),
         "INSERT INTO pub.station_headroom SELECT * FROM hp_in;\nINSERT INTO pub.headroom_load SELECT * FROM hl_in;\nINSERT INTO pub.headroom_flags SELECT * FROM hf_in;\n"
         "DO $check$ DECLARE bad text; BEGIN\n"
         "  SELECT string_agg(i.station_key, ', ') INTO bad FROM hp_in i LEFT JOIN pub.station_headroom t ON t.run_id = i.run_id AND t.station_key = i.station_key AND t.kind = i.kind\n"
@@ -205,20 +206,20 @@ def chunk_script(run_id, rows, commit):
         "   WHERE t.station_key IS NULL OR t IS DISTINCT FROM i;\n"
         "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'pub.headroom_flags differs from the rows sent for: %', left(bad, 400); END IF;\n"
         "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM hp_in) || chr(9) || (SELECT count(*) FROM hl_in) || chr(9) || (SELECT count(*) FROM hf_in);\n"
-        + stored_sql(run_id, quoted) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM hp_in) || chr(9) || (SELECT count(*) FROM hl_in) || chr(9) || (SELECT count(*) FROM hf_in);\n",
+        stored_sql(run_id, keys["keys"]), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
-def stored_sql(run_id, quoted):
+def stored_sql(run_id, keys):
     """`stored` lines: every column as text (the md5 of the duration curve in its place), read after the writes, one line per row of the three tables."""
     def text(c):
         return f"coalesce(md5({c}), '')" if c == "duration_curve" else f"coalesce({c}::text, '')"
     pub = " || chr(9) || ".join(text(c) for c in PUB_COLUMNS)
     load = " || chr(9) || ".join(text(c) for c in LOAD_COLUMNS)
     flags = " || chr(9) || ".join(text(c) for c in FLAG_COLUMNS)
-    return (f"SELECT 'P' || chr(9) || {pub} FROM pub.station_headroom WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\";\n"
-            f"SELECT 'L' || chr(9) || {load} FROM pub.headroom_load WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\";\n"
-            f"SELECT 'F' || chr(9) || {flags} FROM pub.headroom_flags WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\", kind;\n")
+    return db.bind(f"SELECT 'P' || chr(9) || {pub} FROM pub.station_headroom WHERE run_id = %(run)s AND station_key = ANY(%(keys)s) ORDER BY station_key COLLATE \"C\";\n"  # noqa: S608 (PUB_COLUMNS, LOAD_COLUMNS, FLAG_COLUMNS)
+                   f"SELECT 'L' || chr(9) || {load} FROM pub.headroom_load WHERE run_id = %(run)s AND station_key = ANY(%(keys)s) ORDER BY station_key COLLATE \"C\";\n"
+                   f"SELECT 'F' || chr(9) || {flags} FROM pub.headroom_flags WHERE run_id = %(run)s AND station_key = ANY(%(keys)s) ORDER BY station_key COLLATE \"C\", kind;\n", {"run": run_id, "keys": keys})
 
 
 def same(column, text, value):
@@ -265,14 +266,14 @@ def chunks(items, size):
     return [items[i:i + size] for i in range(0, len(items), size)]
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def read_roster(name, run):
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.capacity_mw::text, '') || chr(9) || coalesce(s.capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
                           " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '')\n"
-                          f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'")
+                          " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     out = []
     for line in text.splitlines():
         p = line.split(chr(9))
@@ -283,8 +284,7 @@ def read_roster(name, run):
 
 
 def delete_map_definitions(run):
-    names = ", ".join("'" + n + "'" for n in (headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME))
-    return f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({names});\n"
+    return db.bind("DELETE FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s);\n", [run, MAP_NAMES])
 
 
 def map_values(plan):
@@ -294,9 +294,8 @@ def map_values(plan):
 
 def stored_map_definitions(name, run):
     """{name: (name, value, unit)} of the map's two definitions as the run records them."""
-    names = ", ".join("'" + n + "'" for n in (headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME))
-    out = apply_pub.psql(name, f"SELECT name || chr(9) || value || chr(9) || coalesce(unit, '') FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({names}) "
-                               'ORDER BY name COLLATE "C"')
+    out = apply_pub.psql(name, "SELECT name || chr(9) || value || chr(9) || coalesce(unit, '') FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s) "
+                               'ORDER BY name COLLATE "C"', params=[run, MAP_NAMES])
     return {line.split(chr(9))[0]: tuple(line.split(chr(9))) for line in out.splitlines() if line}
 
 
@@ -305,8 +304,8 @@ def map_definitions_script(run, rows):
     for n, v, u in rows:
         if not re.fullmatch(r"[0-9]+(\.[0-9]+)?(,[0-9]+(\.[0-9]+)?)*", v) or u != "MW":
             sys.exit(f"stop: the build definition {n} would be {v!r} {u}: not a number list in MW")
-    values = ", ".join(f"('{run}', '{n}', '{v}', '{u}')" for n, v, u in rows)
-    return f"BEGIN;\nINSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES {values};\nCOMMIT;\n"
+    values = db.sql.SQL(", ").join(db.sql.SQL("({}, {}, {}, {})").format(run, n, v, u) for n, v, u in rows)
+    return db.bind(db.sql.SQL("BEGIN;\nINSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES {};\nCOMMIT;\n").format(values))
 
 
 def main(argv=None):
@@ -330,8 +329,8 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = '{run}';\nDELETE FROM pub.headroom_load WHERE run_id = '{run}';\n"
-                                   f"DELETE FROM pub.headroom_flags WHERE run_id = '{run}';\n{delete_map_definitions(run)}COMMIT;\n").encode())
+        apply_pub.psql(name, data="".join((db.bind("BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = %(run)s;\nDELETE FROM pub.headroom_load WHERE run_id = %(run)s;\n"
+                                                   "DELETE FROM pub.headroom_flags WHERE run_id = %(run)s;\n", {"run": run}), delete_map_definitions(run), "COMMIT;\n")).encode())
         print(f"run {run}: the headroom removed from the three tables, and the map's scale and gridlines from the build definitions")
         return 0
     if not (args.export and args.tier_notes and args.long_feeder):
@@ -342,18 +341,17 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    built = apply_pub.psql(name, f"SELECT to_char(built_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') FROM metadata.build_info WHERE run_id = '{run}'").strip()
+    built = apply_pub.psql(name, "SELECT to_char(built_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') FROM metadata.build_info WHERE run_id = %s", params=[run]).strip()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", built):
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    d = parse_definitions(apply_pub.psql(name, "SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '" + run + "' AND name IN ("
-                                         + ", ".join("'" + n + "'" for n in DEFINITIONS) + ")"))
+    d = parse_definitions(apply_pub.psql(name, "SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s)", params=[run, list(DEFINITIONS)]))
     roster = read_roster(name, run)
     if {r["key"] for r in roster} != set(notes["stations"]):
         sys.exit(f"the roster holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     long_feeder = parse_long_feeder(pathlib.Path(args.long_feeder).read_text(encoding="utf-8"), [r["key"] for r in roster], d["threshold"], d["flagged"])
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     nets = {r["key"]: r["net"] for r in series}
-    if keys_of(name, f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'") != set(nets):
+    if keys_of(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", [run]) != set(nets):
         sys.exit(f"pub.station_series does not hold exactly the planned stations of run {run}: load the series first, from the same export")
     for r in roster:
         if r["member"] and r["reverse_eligible"] and r["key"] not in nets:
@@ -361,8 +359,8 @@ def main(argv=None):
     plan, counts, none_without_reason = plan_rows(roster, nets, long_feeder, built, d["claim_id"])
     if none_without_reason:
         sys.exit(f"stop: {len(none_without_reason)} stations have no value and no member reason, first {none_without_reason[0]!r}: the Validator's ruling is that there are none")
-    for table in ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"):
-        stray = sorted(keys_of(name, f"SELECT station_key FROM {table} WHERE run_id = '{run}'") - set(plan))
+    for table in TABLES:
+        stray = sorted(keys_of(name, f"SELECT station_key FROM {table} WHERE run_id = %s", [run]) - set(plan))  # noqa: S608 (TABLES)
         if stray:
             sys.exit(f"{table} already holds {len(stray)} stations of this run that are not in the plan, first {stray[0]!r}; remove them with --rollback first")
     try:
@@ -405,7 +403,7 @@ def main(argv=None):
         if bad:
             sys.exit(f"chunk {number} COMMITTED, but what the database holds differs from the rule's rows for {len(bad)} rows, first {bad[0]!r}. Chunks 1 to {number} are committed: run --rollback and look")
         print(f"  chunk {number} of {len(parts)}: {len(part)} stations committed")
-    totals = [apply_pub.psql(name, f"SELECT count(*) FROM {t} WHERE run_id = '{run}'").strip() for t in ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")]
+    totals = [apply_pub.psql(name, f"SELECT count(*) FROM {t} WHERE run_id = %s", params=[run]).strip() for t in TABLES]  # noqa: S608 (TABLES)
     if totals != [str(len(plan)), str(counts["load"]), str(2 * len(plan))]:
         sys.exit(f"COMMITTED, but the tables hold {totals} rows for {[len(plan), counts['load'], 2 * len(plan)]} planned: run --rollback and look")
     print(f"run {run}: committed {totals[0]} station rows, {totals[1]} load rows and {totals[2]} flag rows, each chunk read back against the rule")

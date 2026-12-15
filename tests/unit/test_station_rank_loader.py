@@ -25,6 +25,7 @@ import apply_pub  # noqa: E402
 import load_station_rank as loader  # noqa: E402
 from test_station_series import NOTES, export  # noqa: E402,F401  (the fake export fixture)
 
+from dt.db import bind  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 from dt.publish import station_rank  # noqa: E402
 
@@ -45,7 +46,8 @@ class Db:
         self.series = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] if series is None else list(series)
         self.stray, self.counts, self.scripts = stray or {}, counts or {}, []
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             text = data.decode("utf-8")
             self.scripts.append(text)

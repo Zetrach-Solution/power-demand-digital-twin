@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 from dt.publish import station_series  # noqa: E402
 
@@ -49,30 +50,29 @@ def chunk_script(run_id, rows, commit):
     tab, nl = chr(9), chr(10)
     block = "".join(tab.join((r["key"], hex_field(r["net"]), hex_field(r["gross"]), hex_field(r["pv"]), r["md5"],
                               roster_loader.format_real(r["mean_net"]), roster_loader.format_real(r["mean_pv"]))) + nl for r in rows)
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE ss_in (station_key text PRIMARY KEY, net bytea, gross bytea, pv bytea, md5 text, mean_net real, mean_pv real) ON COMMIT DROP;\n"
-        "COPY ss_in (station_key, net, gross, pv, md5, mean_net, mean_pv) FROM STDIN;\n" + block + "\\.\n"
-        f"INSERT INTO pub.station_series (run_id, station_key, net, gross, pv) SELECT '{run_id}', station_key, net, gross, pv FROM ss_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
-        f"INSERT INTO pub.station_mean (run_id, station_key, mean_net_mw, mean_pv_mw) SELECT '{run_id}', station_key, mean_net, mean_pv FROM ss_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET mean_net_mw = EXCLUDED.mean_net_mw, mean_pv_mw = EXCLUDED.mean_pv_mw;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM ss_in i\n"
-        f"   LEFT JOIN pub.station_series s ON s.run_id = '{run_id}' AND s.station_key = i.station_key\n"
-        f"   LEFT JOIN pub.station_mean m ON m.run_id = '{run_id}' AND m.station_key = i.station_key\n"
+        "COPY ss_in (station_key, net, gross, pv, md5, mean_net, mean_pv) FROM STDIN;\n", block, "\\.\n",
+        db.bind("INSERT INTO pub.station_series (run_id, station_key, net, gross, pv) SELECT %(run)s, station_key, net, gross, pv FROM ss_in\n"
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
+                "INSERT INTO pub.station_mean (run_id, station_key, mean_net_mw, mean_pv_mw) SELECT %(run)s, station_key, mean_net, mean_pv FROM ss_in\n"
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET mean_net_mw = EXCLUDED.mean_net_mw, mean_pv_mw = EXCLUDED.mean_pv_mw;\n"
+                "DO $check$ DECLARE bad text; BEGIN\n"
+                "  SELECT string_agg(i.station_key, ', ') INTO bad FROM ss_in i\n"
+                "   LEFT JOIN pub.station_series s ON s.run_id = %(run)s AND s.station_key = i.station_key\n"
+                "   LEFT JOIN pub.station_mean m ON m.run_id = %(run)s AND m.station_key = i.station_key\n", {"run": run_id}),
         "   WHERE s.station_key IS NULL OR m.station_key IS NULL OR md5(s.net || s.gross || s.pv) <> i.md5;\n"
         "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'read-back differs from the files for: %', left(bad, 400); END IF;\n"
         "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM ss_in;\n"
-        + stored_sql(run_id, [r["key"] for r in rows]) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "SELECT 'loaded' || chr(9) || count(*) FROM ss_in;\n", stored_sql(run_id, [r["key"] for r in rows]), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def stored_sql(run_id, keys):
     """One `stored` line per station: what the two tables hold (the md5 of the three runs, and both means), read after the writes."""
-    quoted = ", ".join("'" + k.replace("'", "''") + "'" for k in keys)
-    return ("SELECT 'stored' || chr(9) || s.station_key || chr(9) || md5(s.net || s.gross || s.pv) || chr(9) || m.mean_net_mw || chr(9) || m.mean_pv_mw FROM pub.station_series s\n"
-            f" JOIN pub.station_mean m ON m.run_id = s.run_id AND m.station_key = s.station_key WHERE s.run_id = '{run_id}' AND s.station_key IN ({quoted}) ORDER BY s.station_key COLLATE \"C\";\n")
+    return db.bind("SELECT 'stored' || chr(9) || s.station_key || chr(9) || md5(s.net || s.gross || s.pv) || chr(9) || m.mean_net_mw || chr(9) || m.mean_pv_mw FROM pub.station_series s\n"
+                   " JOIN pub.station_mean m ON m.run_id = s.run_id AND m.station_key = s.station_key WHERE s.run_id = %s AND s.station_key = ANY(%s) ORDER BY s.station_key COLLATE \"C\";\n",
+                   [run_id, list(keys)])
 
 
 def mismatches(rows, output):
@@ -94,8 +94,8 @@ def chunks(rows, size):
     return [rows[i:i + size] for i in range(0, len(rows), size)]
 
 
-def count(name, sql):
-    return apply_pub.psql(name, sql).strip()
+def count(name, sql, params=None):
+    return apply_pub.psql(name, sql, params=params).strip()
 
 
 def main(argv=None):
@@ -118,10 +118,10 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        busy = [f"{s}.{t}" for s, t in LATER if count(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'") != "0"]
+        busy = [f"{s}.{t}" for s, t in LATER if count(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = %s", [run]) != "0"]  # noqa: S608 (LATER)
         if busy:
             sys.exit("refusing the rollback: later tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.station_mean WHERE run_id = '{run}';\nDELETE FROM pub.station_series WHERE run_id = '{run}';\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_mean WHERE run_id = %(run)s;\nDELETE FROM pub.station_series WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
         print(f"run {run}: the series and the means removed")
         return 0
     if not (args.export and args.tier_notes):
@@ -132,14 +132,14 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if count(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'") != "1":
+    if count(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", [run]) != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    roster = {k for k in apply_pub.psql(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run}'").splitlines() if k}
+    roster = {k for k in apply_pub.psql(name, "SELECT station_key FROM pub.station WHERE run_id = %s", params=[run]).splitlines() if k}
     if roster != set(notes["stations"]):
         sys.exit(f"pub.station holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     rows = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     planned = {r["key"] for r in rows}
-    stray = sorted({k for k in apply_pub.psql(name, f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'").splitlines() if k} - planned)
+    stray = sorted({k for k in apply_pub.psql(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", params=[run]).splitlines() if k} - planned)
     if stray:
         sys.exit(f"pub.station_series already holds {len(stray)} stations of this run that are not in the plan, first {stray[0]!r}; remove them with --rollback first")
     parts = chunks(rows, args.chunk)
@@ -163,8 +163,8 @@ def main(argv=None):
             sys.exit(f"chunk {number} COMMITTED, but what the database holds differs from the files for {len(bad)} stations, first {bad[0]!r}. Chunks 1 to {number} are committed: "
                      "run --rollback to remove them, and look")
         print(f"  chunk {number} of {len(parts)}: {len(part)} stations committed")
-    total = count(name, f"SELECT count(*) FROM pub.station_series WHERE run_id = '{run}'")
-    means = count(name, f"SELECT count(*) FROM pub.station_mean WHERE run_id = '{run}'")
+    total = count(name, "SELECT count(*) FROM pub.station_series WHERE run_id = %s", [run])
+    means = count(name, "SELECT count(*) FROM pub.station_mean WHERE run_id = %s", [run])
     if total != str(len(rows)) or means != str(len(rows)):
         sys.exit(f"COMMITTED, but the run holds {total} series and {means} means for {len(rows)} planned: run --rollback and look")
     print(f"run {run}: committed {total} series and {means} means, each chunk read back against the files")

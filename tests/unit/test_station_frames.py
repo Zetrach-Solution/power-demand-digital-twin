@@ -15,6 +15,7 @@ import apply_pub  # noqa: E402
 import load_frames as loader  # noqa: E402
 from test_station_series import FILES, MANIFEST, NOTES, export  # noqa: E402,F401  (the fake export fixture)
 
+from dt.db import bind  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 from dt.publish import service_areas  # noqa: E402
 from dt.publish import station_frames as sf  # noqa: E402
@@ -104,7 +105,8 @@ class Db:
         self.series = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] if series is None else list(series)
         self.scripts, self.loaded_ok = [], loaded_ok
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             self.scripts.append(data.decode("utf-8"))
             return "loaded\t" + str(self.n_bytes) + "\t" + str(len(self.units)) + "\n" if self.loaded_ok else "nothing\n"
@@ -210,7 +212,7 @@ def test_guards_and_the_rollback(ready, tmp_path, monkeypatch):
     monkeypatch.setattr(apply_pub, "psql", db)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = db.scripts
-    assert "DELETE FROM pub.frames WHERE run_id = 'r1' AND variable = 'net'" in script and "'frames_hourly_units'" in script and "'frames_sha256'" in script and "capacity_floor_mw" not in script and script.rstrip().endswith("COMMIT;")
+    assert "DELETE FROM pub.frames WHERE run_id = 'r1' AND variable = 'net'" in script and ",frames_hourly_units," in script and ",frames_sha256}" in script and "capacity_floor_mw" not in script and script.rstrip().endswith("COMMIT;")
 
 
 def test_a_stored_series_that_differs_from_the_exports_stops_before_any_write(ready, monkeypatch):
@@ -278,8 +280,7 @@ def test_a_pv_or_demand_load_checks_the_stored_series_of_its_own_column_and_prov
     script = db.scripts[1]
     assert f"INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT 'r1', '{variable}'" in script and "ON CONFLICT (run_id, variable)" in script
     assert f"p.variable = '{variable}'" in script and "DO $parity$" in script, "it is read back by variable and compared with the net frame in the same transaction"
-    for c in loader.COUNTS:
-        assert f"'frames_{variable}_{c}'" in script
+    assert "v.name = ANY('{" + ",".join(f"frames_{variable}_{c}" for c in loader.COUNTS) + "}')" in script          # the parity step's names, as one bound array
     block = script.split("COPY fd_in")[1].split("\\.")[0]
     assert "capacity_floor_mw" not in script and "frames_hourly_units" not in block and f"frames_{variable}_hourly_units" in block, "only this variable's definitions are written"
     # the net load has no parity step and writes the shared definitions, as before
@@ -309,7 +310,7 @@ def test_the_rollback_names_the_variable_and_the_net_rollback_refuses_while_anot
     monkeypatch.setattr(apply_pub, "psql", db)
     assert loader.main(["--run-id", "r1", "--variable", "pv", "--rollback"]) == 0
     (script,) = db.scripts
-    assert "DELETE FROM pub.frames WHERE run_id = 'r1' AND variable = 'pv'" in script and "'frames_pv_sha256'" in script and "'frames_sha256'" not in script
+    assert "DELETE FROM pub.frames WHERE run_id = 'r1' AND variable = 'pv'" in script and ",frames_pv_sha256}" in script and "frames_sha256" not in script
     db = Db(other_frames=1)
     monkeypatch.setattr(apply_pub, "psql", db)
     with pytest.raises(SystemExit, match="roll those back first"):
