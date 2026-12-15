@@ -4,18 +4,19 @@ Owner: estimation scientist (`docs/charter/roles/estimation-scientist.md`).
 First written 2026-09-11 for IWA-64. It replaces the accuracy notes that were kept
 in agent memory, which nobody else could read.
 
-This file is the accuracy record and the ranked queue of open hypotheses. Sunk
-ideas live in `docs/REJECTED.md`.
+This file is the accuracy record behind the model card's **Evaluation** and
+**Limitations** sections (`docs/MODEL_CARD.md`), and the ranked improvement backlog.
+Sunk ideas live in `docs/REJECTED.md`.
 
 "The notes" below means the memory files named in IWA-64. Tracked copies live in
 `docs/knowledge/`: `project_stage2_accuracy.md`, `project_dt_backlog.md`,
 `project_methodology.md`, `project_macro_constraint.md` and
 `project_national_unification.md`.
 
-**Updated later on 2026-09-11,** after the validator's re-score of the published runs
-(H0, IWA-67) and the registry correction (IWA-81), under decision 0004. §1.3, §1.4,
-§1.6, §1.7 and §6 now point to the validator's files instead of tabulating older
-ones.
+**Updated later on 2026-09-11,** after the baseline re-score, the validator's re-score
+of the published runs (IWA-67; its files are under `artifacts/validation/h0/`), and
+the registry correction (IWA-81), under decision 0004. §1.3, §1.4, §1.6, §1.7 and §6
+now point to the validator's files instead of tabulating older ones.
 
 ## How to read this
 
@@ -132,13 +133,13 @@ station-level accuracy in another area needs that caveat stated beside it.
 
 `valid_tier` reveals which stations have truth. It is fine in a document, and the
 map already shows it. **It must never become an input on the estimating side**,
-for example as a filter when choosing stations for an experiment (the research rule,
-decision 0069).
+for example as a filter when choosing stations for an experiment (the data-leakage
+control, decision 0069).
 
 ### 1.3 Station-level accuracy
 
-**verified: produced by the validator's code on the ten published runs** (H0,
-IWA-67). The protocol is decision 0004: station metrics are computed over the
+**verified: produced by the validator's code on the ten published runs** (the
+baseline re-score, IWA-67). The protocol is decision 0004: station metrics are computed over the
 full-year window, with the validator's fault mask, and the 168-hour representative
 week is retired as a scoring window. No figure is copied here. Read them where they are:
 
@@ -160,13 +161,13 @@ the runs scored.
   scarce (§1.2), so check `n` by area in `strata.csv` before quoting any row as
   national. Tohoku's per-station entries are too few to be a result.
 
-**Superseded: `artifacts/out/micro_accuracy_v62.csv`.** Until H0, this section
+**Superseded: `artifacts/out/micro_accuracy_v62.csv`.** Until the baseline re-score, this section
 tabulated that file. Do not quote it.
 - It has no generator.
 - Its content (blob `5511227`) has not changed since the pre-migration archive wrote
   it on 2026-07-20, while the Okinawa official-load anchor was in force (IWA-67), so
   it scored an earlier estimate.
-- H0 found its per-station scores disagree with the published runs in TEPCO, Kansai
+- The baseline re-score found its per-station scores disagree with the published runs in TEPCO, Kansai
   and Okinawa (`diff_station.csv`).
 
 ### 1.4 By z-layer
@@ -190,7 +191,8 @@ id basis. `src_layers` in `key_numbers.json` is on this rung too, not on 5,968.
 
 The national 36.0% is `key_numbers.json` `measured_share_pct`.
 
-**Accuracy by layer: verified as produced by the validator's code** (H0). It is in
+**Accuracy by layer: verified as produced by the validator's code** (the baseline
+re-score). It is in
 the rows of `artifacts/validation/h0/strata.csv` that carry a z-layer value. Those
 rows describe TEPCO, for the reason given in §1.3.
 
@@ -242,12 +244,12 @@ There are two calibers. Both are produced by code; one is not yet regenerated.
 
 | caliber | where | status |
 |---|---|---|
-| **Raw:** summed estimate over monthly high- plus low-voltage sales, per area | `artifacts/validation/h0/monthly_blind.csv`, column `month_cv`, sample standard deviation (decision 0004, point 2). **The ten published registry rows now hold the same values** (IWA-81) | **verified.** The registry's `monthly_blind_*` equal the H0 file in all ten areas, with a delta of zero (query A5, as `pgdt_estimation`) |
+| **Raw:** summed estimate over monthly high- plus low-voltage sales, per area | `artifacts/validation/h0/monthly_blind.csv`, column `month_cv`, sample standard deviation (decision 0004, point 2). **The ten published registry rows now hold the same values** (IWA-81) | **verified.** The registry's `monthly_blind_*` equal the baseline re-score's file in all ten areas, with a delta of zero (query A5, as `pgdt_estimation`) |
 | **Harmonized:** the half-month meter-reading lag of monthly sales removed | `examiner_harmonized_fy2024.csv`, column `cv_harm11` | **stale until regenerated.** `dt/validate/examiner_harmonize.py` now uses the sample standard deviation (PR [Zetrach-Solution/power-grid-dt-history#28](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/28)), but both tracked copies, in `artifacts/out/` and `artifacts/validation/h0/`, still hold the population-SD values. Do not quote `cv_harm11` until the validator regenerates them |
 
 **Where the old registry values came from.** They scored an intermediate model
 inside `stage2_monthly_blend.py`, not the stored runs; persist had copied them from
-`stage2_monthly_blind.csv` (H0). They are kept, with the date and the decision, in
+`stage2_monthly_blind.csv` (found by the baseline re-score). They are kept, with the date and the decision, in
 `artifacts/validation/h0/registry_superseded_2026-09-11.csv`.
 
 **Since IWA-79 (PR [Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), persist no longer copies that file into the registry.**
@@ -268,8 +270,8 @@ supply-demand record only (`project_macro_constraint.md`, *month-level anatomy*)
   rather than estimation error. Compare the two calibers once the harmonized file
   is regenerated.
 
-Under decision 0004, the professor hears the new monthly figures before they are
-quoted anywhere.
+Under decision 0004, the methodology authority hears the new monthly figures before
+they are quoted anywhere.
 
 ### 1.7 Daily and hourly
 
@@ -321,7 +323,7 @@ The fix added covariates for them (`engine.py:287-297`) but, it appears, not a
 level. **That the two sets are identical is not yet verified.**
 
 `lf_adj` itself has no generator in the repository
-(`docs/MODEL_CARD.md`, Provenance gaps). This is hypothesis H1.
+(`docs/MODEL_CARD.md`, Provenance gaps). Improvement candidate 1 (§3) addresses it.
 
 **S2. z2 level scatter is not explained by public covariates. verified as a
 decision** (`docs/REJECTED.md`, triple null). The size of the scatter (a station
@@ -340,12 +342,12 @@ scored.** On 2026-07-17 the notes found a time-of-day bias that grew with PV
 density (`project_stage2_accuracy.md`, *decisive experiments*). Under decision 0004
 the hourly figures are not restated here. The adopted correction,
 residential/commercial weighting `w_com`, is in the code (`engine.py:247-255`).
-Nothing after it has been scored. This is hypothesis H2.
+Nothing after it has been scored. Improvement candidate 2 (§3) addresses it.
 
 **S5. Okinawa capture is 126%. verified** (`key_numbers.json`). The cause is known
 and deliberate: the anchor was retired because its load factor came from OCCTO, an
 examiner statistic (`docs/REJECTED.md`). This is what the method reaches without an
-anchor. H3 is the attempt to move it with public observation.
+anchor. Improvement candidate 3 (§3) is the attempt to move it with public observation.
 
 **S6. Measured shape is scarcest where it matters most. verified** (§1.4). TEPCO is
 at 19.5% and Chubu at 14.3%, against 36.0% nationally. TEPCO is the calibration
@@ -361,39 +363,40 @@ conclusion for Kansai should rest on these 16.
 
 **S8. Truth-side sensor faults inflate scores unless masked. verified in code.**
 `mask_outliers` sets a value to NaN when it exceeds 150 MW and is more than 15 times
-the station's median. In H0 the mask removed 349 truth hours across 180 stations
+the station's median. In the baseline re-score the mask removed 349 truth hours across 180 stations
 (`artifacts/validation/h0/run_manifest.json`, `truth_masked`), which confirms the
 notes' count. The raw table `validation.tepco_bank_fy2024_full` still holds
-the faults. **Any new consumer of truth must mask.** H0's scores apply the mask
+the faults. **Any new consumer of truth must mask.** The baseline re-score's scores apply the mask
 (decision 0004); whether the superseded v62 file was masked is unknown.
 
 ---
 
-## 3. Open hypotheses: the queue
+## 3. Improvement backlog
 
-Ranked by expected gain × probability of arriving ÷ cost, each scored 1–3. **The
-scores are judgement as of 2026-09-11.** At most three are active at once (role
-charter §6).
+Improvement candidates, ranked by expected gain × probability of arriving ÷ cost, each
+scored 1–3. Each is tested under the experiment protocol from an experiment brief
+(`docs/charter/templates/experiment-brief.md`). **The scores are judgement as of
+2026-09-11.** At most three are active at once (role charter §6).
 
-**H0 is done** (IWA-67, decision 0004). The published runs are now scored per
-station, by layer and by area (§1.3, §1.4, §1.6). The scores in the table below
-are still the judgement of 2026-09-11, made before H0. The next step, before H1
-opens, is to re-score them against `strata.csv` and `station_scores.csv`.
+**The baseline re-score is done** (IWA-67, decision 0004). The published runs are now
+scored per station, by layer and by area (§1.3, §1.4, §1.6). The scores in the table
+below are still the judgement of 2026-09-11, made before it. The next step, before
+candidate 1 opens, is to re-score them against `strata.csv` and `station_scores.csv`.
 
-| rank | id | claim | error component | gain | prob. | cost | score | data | status |
-|---:|---|---|---|:-:|:-:|:-:|---:|---|---|
-| 1 | H1 | Put the 406 fallback stations on the main level path, cap × LF_REAL × (lf_adj_area / lf_adj_TEPCO) × PLOAD_SCALE × P(load), as `p0_phantom_lf.py:162,194` builds it for everyone else | level, S1 | 2 | 2 | 1 | 4.0 | public capacity and the TEPCO-calibrated classifier only. No new truth. Candidates are chosen by the fallback condition, **never by `valid_tier`** | ready to write up: H0 has landed. TEPCO has 56 of the 406, so it can be scored. **Open design question:** these stations have no coordinates, so the ticket must name which public features the classifier can use without a location. P(load) stays an expected value, never a per-station call (`docs/REJECTED.md`, phantom classifier) |
-| 2 | H2 | Use the utility-published available capacity (`public_data.grid_capacity_norm`, all ten areas) as a per-station observation of where large PV connects, in place of mesh-level PV density, to cut the midday over-subtraction. This is not the project's own hosting capacity (`hc.def`), which is derived from our demand profile | PV split, S4 | 2 | 1 | 2 | 1.0 | utility filings are public observation, not examiner statistics. **Confirm before running** | the notes reject a single-parameter γ damping (corr 0.702 → 0.660, `project_stage2_accuracy.md:82`). What is new is a per-station observation rather than a tuned exponent |
-| 3 | H3 | Anchor the loaded level on utility-published available capacity (Kyushu's 31 zip files, Chugoku's PDFs). This is the second option in the order of level anchors: after calibration on truth, which exists only in TEPCO, and before capacity × structural load factor, which is used everywhere else today | level, S2 and S5 | 2 | 1 | 2 | 1.0 | **the Okinawa anchor died on its load factor, not its capacity.** The peak-to-mean conversion must come from a non-examiner source, or this is dead on arrival | two areas are not a majority. If it helps only those, adoption is the professor's call (role charter §8) |
-| 4 | H4 | Raise the measured share in TEPCO and Chubu from sources not yet ingested (Kyushu snapshot, other utilities' line tables), to cut the z2 shape error and winter-night bias | shape, S3 and S6 | 3 | 1 | 3 | 1.0 | public observation | only a change in the category of data counts: extending the A-matrix far end and the OCR campaign are both in `docs/REJECTED.md`. Route: data scout → `data-request` |
+| candidate | claim | error component | gain | prob. | cost | score | data | status |
+|---:|---|---|:-:|:-:|:-:|---:|---|---|
+| 1 | Put the 406 fallback stations on the main level path, cap × LF_REAL × (lf_adj_area / lf_adj_TEPCO) × PLOAD_SCALE × P(load), as `p0_phantom_lf.py:162,194` builds it for everyone else | level, S1 | 2 | 2 | 1 | 4.0 | public capacity and the TEPCO-calibrated classifier only. No new truth. Candidates are chosen by the fallback condition, **never by `valid_tier`** | ready to write up: the baseline re-score has landed. TEPCO has 56 of the 406, so it can be scored. **Open design question:** these stations have no coordinates, so the ticket must name which public features the classifier can use without a location. P(load) stays an expected value, never a per-station call (`docs/REJECTED.md`, phantom classifier) |
+| 2 | Use the utility-published available capacity (`public_data.grid_capacity_norm`, all ten areas) as a per-station observation of where large PV connects, in place of mesh-level PV density, to cut the midday over-subtraction. This is not the project's own hosting capacity (`hc.def`), which is derived from our demand profile | PV split, S4 | 2 | 1 | 2 | 1.0 | utility filings are public observation, not examiner statistics. **Confirm before running** | the notes reject a single-parameter γ damping (corr 0.702 → 0.660, `project_stage2_accuracy.md:82`). What is new is a per-station observation rather than a tuned exponent |
+| 3 | Anchor the loaded level on utility-published available capacity (Kyushu's 31 zip files, Chugoku's PDFs). This is the second option in the order of level anchors: after calibration on truth, which exists only in TEPCO, and before capacity × structural load factor, which is used everywhere else today | level, S2 and S5 | 2 | 1 | 2 | 1.0 | **the Okinawa anchor died on its load factor, not its capacity.** The peak-to-mean conversion must come from a non-examiner source, or this is dead on arrival | two areas are not a majority. If it helps only those, adoption is the methodology authority's call (role charter §8) |
+| 4 | Raise the measured share in TEPCO and Chubu from sources not yet ingested (Kyushu snapshot, other utilities' line tables), to cut the z2 shape error and winter-night bias | shape, S3 and S6 | 3 | 1 | 3 | 1.0 | public observation | only a change in the category of data counts: extending the A-matrix far end and the OCR campaign are both in `docs/REJECTED.md`. Route: data scout → `data-request` |
 
-Suggested active set, once the scores are re-scored against H0: H1, then H2 and H3
-in parallel.
+Suggested active set, once the scores are updated against the baseline re-score:
+candidate 1, then candidates 2 and 3 in parallel.
 
-**Standing caveat on all of them: forking paths.** Each is judged against the same
-TEPCO truth stations that chose every earlier method. Whether PGDT keeps a sealed
-set is an open ruling for the professor (`docs/ROADMAP.md`, *Waiting on someone
-else*). Until then, the majority-of-areas rule carries part of that weight.
+**Standing caveat on all of them: overfitting to the validation set (the forking-paths
+risk).** Each is judged against the same TEPCO truth stations that chose every earlier
+method. Whether PDDT keeps a sealed set is an open ruling for the methodology authority
+(`docs/ROADMAP.md`, *Waiting on someone else*). Until then, the majority-of-areas rule carries part of that weight.
 
 ---
 
@@ -404,20 +407,20 @@ else*). Until then, the majority-of-areas rule carries part of that weight.
 | Move estimation to the full 8,760-hour year (backlog #1) | **done, verified** | `key_numbers.json` `hours_fy2024`. Persisted rows = stations × 8,760 in every area (`persist_stage2_summary.csv`; for TEPCO, 1,415 × 8,760 = 12,395,400) |
 | Unified gross × PV × net estimate (backlog #5) | **done, verified** | the engine returns net, gross and PV (`engine.py:353-356`); persist writes all three (`persist_stage2_fy2024.py:98-100`) |
 | Apply a blind residual gate nationally (methodology, S4 gate) | **stale, superseded** | the engine applies the z1 gate `[0.6, 1.4]` to every area (`conf/model/v6_5.yaml:22`, `engine.py:396`) |
-| Three classes by the professor's `feeder_of` rule (backlog #8) | **stale, superseded** | v6.5 uses the z1 / z1s / z2 ladder. The C1–C3 classes no longer exist in the engine |
+| Three classes by the `feeder_of` rule (backlog #8) | **stale, superseded** | v6.5 uses the z1 / z1s / z2 ladder. The C1–C3 classes no longer exist in the engine |
 | Validate C2 bundles with Chubu's 77 transformers (methodology) | **stale** | no C2 class in v6.5 |
 | Partial pooling of LF and shape (κ) (methodology) | **not yet verified** | never run; nothing in the code |
 | Transferability index τ (methodology) | **not yet verified** | never run |
-| Separate check of midday PV over-subtraction (accuracy notes) | **open**, now H2 | S4 |
+| Separate check of midday PV over-subtraction (accuracy notes) | **open**, now improvement candidate 2 | S4 |
 | Station-level LF for the top PV quartile at night (+33%) | **closed** | P5 station LF rejected (`docs/REJECTED.md`, population-statistics LF) |
 | De-duplicate lines metered at both ends before crediting a far end (A-matrix v2) | **verified still absent** | `engine.py:184-189` credits the far end with no de-duplication. Believed harmless today, because the notes record zero both-end edges in v1 (`project_stage2_accuracy.md:104`, not re-verified). **A precondition for any future far-end expansion** |
-| Coverage-completeness gate before far-end credit (OCR campaign) | **not yet verified** | a design requirement; nothing to run until H4 brings new data |
+| Coverage-completeness gate before far-end credit (OCR campaign) | **not yet verified** | a design requirement; nothing to run until improvement candidate 4 brings new data |
 | TEPCO's 19 terminal 22 kV stations: downstream check and EGC voltage caliber (backlog #6) | **not yet verified** | |
 | Prefecture-level reconciliation split by voltage (backlog #7) | **not yet verified** | |
 | Meaning and unit of `meti_demand_stats.pv_reverse_mwh` (macro constraint) | **not yet verified** | it matters to validation, not to the estimate. Validator or platform |
 | Transit correction extended beyond Chugoku (national unification) | **stale** | written for `unified_residual_v1`, which the v6.5 engine replaced |
 | Capacity × LF level for areas without operating capacity (national unification) | **stale, superseded** | v6.5 levels are capacity × structural LF × P(load) in every area |
-| Unify the two `norm2` implementations (29 Hokuriku names differ) | **waiting on the professor** | `docs/BACKLOG.md`. It changes a caliber |
+| Unify the two `norm2` implementations (29 Hokuriku names differ) | **waiting on the methodology authority** | `docs/BACKLOG.md`. It changes a caliber |
 | Kyushu January–March year label | **documented, not re-verified here** | `CLAUDE.md` (*Traps in the data*): fixed in the view by `migrate_004` |
 
 ---
@@ -430,11 +433,11 @@ Found while writing this file. Reported to the project lead (charter §8, hard s
 | record | says | the data says |
 |---|---|---|
 | IWA-57, "accuracy reached (2026-07-21)" | annual total within 10% | 9 of 10. Okinawa is at 126% (§1.5). **Confirmed by the project lead on 2026-09-11, relayed by the lead assistant:** 9 of 10 is current, and "all ten within 10%" comes from an older version |
-| IWA-57 | monthly CV within 8% | a claim on the harmonized caliber only, and that caliber is being regenerated under the sample standard deviation (§1.6). The raw caliber is `monthly_blind.csv`, now also in the registry. The professor hears the new monthly figures first (decision 0004) |
+| IWA-57 | monthly CV within 8% | a claim on the harmonized caliber only, and that caliber is being regenerated under the sample standard deviation (§1.6). The raw caliber is `monthly_blind.csv`, now also in the registry. The methodology authority hears the new monthly figures first (decision 0004) |
 | IWA-57 | daily within 12%, hourly within 30% | no source file in the repository. **Withdrawn by decision 0004** (§1.7) |
 | accuracy notes | TEPCO monthly blind CV 0.121 → 0.100 | **not yet verified.** The notes attribute it to the engine's monthly-factor block; no current file reproduces it. The current raw caliber is `monthly_blind.csv` (§1.6) |
 | accuracy notes (v6.3) | 6 of 10 areas in the physical band | 4 of 10 (§1.5) |
-| `engine.py:316` comment vs `persist_stage2_fy2024.py:135` | the KNN shape transfer lifts z2 corr 0.538 → 0.745 (39% ≥ 0.8) | the persist parameters and the notes say 0.538 → 0.702 (37%). Two figures for one experiment in current code. H0 scores the published runs, not that experiment, so neither figure has been re-checked |
+| `engine.py:316` comment vs `persist_stage2_fy2024.py:135` | the KNN shape transfer lifts z2 corr 0.538 → 0.745 (39% ≥ 0.8) | the persist parameters and the notes say 0.538 → 0.702 (37%). Two figures for one experiment in current code. The baseline re-score scores the published runs, not that experiment, so neither figure has been re-checked |
 | `artifacts/out/MANIFEST.md` | `station_levels_v7.csv` is a P5 experiment in progress | P5 station LF was rejected on 2026-07-18 (`docs/REJECTED.md`) |
 | the map (`docs/BACKLOG.md`, decisions) | 「全10地域で誤差10%以内」 ("every one of the ten areas within 10%") | already flagged there. Same fact as the first row <!-- cjk-ok: ja-ui --> |
 
@@ -514,7 +517,7 @@ for U in E.REGIONS:
     fb = [k for k in lev.index if k not in lv.index]   # count and sum(lev[fb])
 ```
 
-**A5: the run registry against H0** (as `pgdt_estimation`, after IWA-81)
+**A5: the run registry against the baseline re-score** (as `pgdt_estimation`, after IWA-81)
 
 ```python
 reg = db.frame("SELECT utility, metrics::text FROM lab_data.estimation_run "

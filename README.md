@@ -1,21 +1,25 @@
 # Power Demand Digital Twin (PDDT)
 
-A national distribution-substation digital twin.
+An outside-in planning digital twin of Japan's distribution substations. It gives
+hourly baselines of net flow, total demand and PV for every distribution substation
+in all ten utility areas, and scenario screening against them: how much added load
+or added generation each substation could take (indicative headroom). It is built
+for buyers who have no access to a utility's network model, from public data only.
 
-Hourly net flow, total demand and PV for **5,968 distribution substations** across
-all ten Japanese utility areas, for FY2024 — 8,760 points each — estimated from
-public data only.
-
-The published estimate is built from public data only: outside the calibration
-area, it reads no ground truth and no examiner statistic. Its model card
-(`docs/MODEL_CARD.md`) names its training inputs, and the measured data is its
-evaluation set.
+The published estimate covers FY2024, hour by hour, for the register's substations;
+the count is `docs/key_numbers.json` `stations.headline`. Outside the calibration
+area it reads no ground truth and no examiner statistic. Its model card
+(`docs/MODEL_CARD.md`) names its training inputs, its intended and out-of-scope
+uses, and its evaluation set, the measured data.
 
 ## What this is, and what it is not
 
 It **is** a reconstruction of what happened in FY2024, checked against evidence it
-never saw. Station-level measured truth exists for 1,279 substations and is used
-to score the published result.
+never saw. Substations with station-level measured truth
+(`docs/key_numbers.json` `valid_tiers.T1_measured`) score the published result.
+
+Its headroom is a screening bound, not a connection decision: it covers the
+substation's own thermal capacity only (`docs/GLOSSARY.md`, indicative headroom).
 
 The published engine is **not** a forecast, and not yet a scenario engine. There is
 no `simulate` here. Forecast and scenario engines are planned (issue
@@ -95,14 +99,17 @@ make reproduce RUN=stage2_pvaware_fy2024_tepco
 
 ## Status
 
-| | |
+Each row names where its value is generated. The one count typed here, the contracts,
+is held to the runner by contract C27, a unit test.
+
+| | value, or where it is generated |
 |---|---|
 | contracts | 8 |
-| tests | 66 |
-| stations (published headline) | 5,968 |
-| station-level measured validation | 1,279 |
-| inside the physical band [102,108] | 5 of 10 on the engine basis, 4 of 10 on the published basis |
-| engine | v6.5 |
+| tests | `make tests` reports the count of the run |
+| substations (published headline) | `docs/key_numbers.json` `stations.headline` |
+| substations with station-level measured validation | `docs/key_numbers.json` `valid_tiers.T1_measured` |
+| areas inside the physical band | `docs/key_numbers.json` `capture_fy2024.in_band_102_108` |
+| estimate release | the newest `estimate-X.Y.Z` tag; the stored estimate is described in `docs/changelog/estimate.md` (decision 0026) |
 
 One debt is tracked in the open, and contract C21 (a dbt test and a unit test) stops it from growing:
 
@@ -114,7 +121,7 @@ One debt is tracked in the open, and contract C21 (a dbt test and a unit test) s
 
 `lab_data.estimated_demand` in PostgreSQL is the single source of truth;
 `canonical.*` is its projection. Everything published outside — slides, documents,
-the paper, the map — takes its figures from `docs/key_numbers.json` and nowhere
+reports, the map — takes its figures from `docs/key_numbers.json` and nowhere
 else. Typing a number by hand is how a project ends up with three versions of it.
 
 ## Licence

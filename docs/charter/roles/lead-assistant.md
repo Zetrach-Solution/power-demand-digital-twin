@@ -88,7 +88,7 @@ wants ruled on, so the meeting produces decisions and not only impressions.
 1. **Minutes**, in English, filed in Linear.
 2. **Tickets.** Each request becomes a `hypothesis` or a `data-request` ticket,
    labelled with its `source`, written from
-   `docs/charter/templates/hypothesis.md` or `data-request.md`. The requester's
+   `docs/charter/templates/experiment-brief.md` or `data-request.md`. The requester's
    words go in verbatim, with the date.
 3. **Triage**, in this order, before anyone spends time on it:
    - **Evaluation data** (the research rule, decision 0069). Does it bring in data, and is that data public observation, or
