@@ -167,6 +167,7 @@ around the metrics.
 | 区域 | area | Qualify: calibration area, service area |
 | 供給区域 | service area | The land a substation supplies. In this repository it is always an estimate (`canonical.substation_voronoi`), never a feeder boundary |
 | ボロノイ分割 | Voronoi tessellation | How the estimated service areas are drawn: each point of land goes to its nearest substation, clipped to Japan's land area. Not "Voronoi division" |
+| データ契約(ODCS) | Open Data Contract Standard (ODCS) | The open standard of Bitol (LF AI & Data) for a machine-readable data contract in YAML: a dataset's schema, owner, service levels and quality rules. Each published dataset has one in `contracts/odcs/`, restating its dbt definition. Named in full where a document first mentions it, then ODCS |
 | 割当方法 | allocation method | How a mesh value is assigned to substations: register allocation (one mesh, one substation) or the area-weighted roll-up (面積按分集計) |
 | 市区町村 | municipality | The unit of the spatial check |
 | (no single Japanese source term) | largest-overlap municipality | The municipality with the largest area of overlap with a substation's estimated service area, ties to the lower municipality code. The register's municipality column; a label, never a basis for a municipal total |

@@ -1,0 +1,112 @@
+# The data contract of the published dataset indicative_headroom, in the Open Data Contract Standard (ODCS) v3.
+# The definition is dbt's (dbt/models/published/indicative_headroom.yml, decision 0049): this file restates it for a buyer, and
+# tests/unit/test_odcs_contracts.py fails when the two differ. Change the dbt definition first, then this file.
+apiVersion: v3.0.2
+kind: DataContract
+id: indicative_headroom
+name: indicative_headroom
+version: 1.0.0
+status: active
+dataProduct: Power Demand Digital Twin (PDDT)
+description:
+  purpose: "Indicative headroom of each substation that shows a value, for added generation (reverse flow) and for added load: a screening bound on thermal capacity from the operating capacity and the estimated hourly net flow. Not a connection study and not the capacity a utility publishes."
+  usage: "Served to signed-in members by GET /v1/datasets and GET /v1/export/dataset (dt/api/openapi.yaml), as one Parquet file and one CSV file holding both sides."
+  limitations: "An indicative screening bound, not a connection study. The availability objective is the members' site's (RUNBOOK.md, Service levels); the age of the figures a member reads is not a service level yet."
+schema:
+  - name: indicative_headroom
+    logicalType: object
+    description: "Indicative headroom of each substation that shows a value, for added generation (reverse flow) and for added load: a screening bound on thermal capacity from the operating capacity and the estimated hourly net flow. Not a connection study and not the capacity a utility publishes."
+    dataGranularityDescription: "One row per substation and side (reverse or load), for the fiscal year."
+    properties:
+      - name: station_key
+        logicalType: string
+        physicalType: text
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: "The substation's register key: its utility area and its identifier in the register, joined by a slash. The join key of every dataset here."
+      - name: station_name
+        logicalType: string
+        physicalType: text
+        description: "The substation's name, as the utility publishes it."
+      - name: area
+        logicalType: string
+        physicalType: text
+        description: "The utility area the substation belongs to, as an upper-case code."
+      - name: kind
+        logicalType: string
+        physicalType: text
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: "Which side the row is: reverse (added generation) or load (added load)."
+      - name: reached90_mw
+        logicalType: number
+        physicalType: real
+        description: "The indicative headroom in MW: the headroom reached or exceeded in at least 90 percent of the year's hours, floored at zero."
+        customProperties:
+          - {property: unit, value: MW}
+      - name: capacity_mw
+        logicalType: number
+        physicalType: real
+        description: "The operating capacity the headroom rests on, in MW."
+        customProperties:
+          - {property: unit, value: MW}
+      - name: capacity_field
+        logicalType: string
+        physicalType: text
+        description: "The register field the capacity was read from."
+      - name: long_feeder_likely
+        logicalType: boolean
+        physicalType: boolean
+        description: "True where the estimated service area is large and sparsely populated, so a long feeder is likely and voltage may limit a connection before this thermal bound does."
+      - name: built
+        logicalType: date
+        physicalType: date
+        description: "The date the estimate the value rests on was built."
+      - name: as_of
+        logicalType: date
+        physicalType: date
+        description: "The date the value is as of."
+      - name: claim_id
+        logicalType: string
+        physicalType: text
+        description: "The identifier of the statement this value is published under."
+      - name: basis
+        logicalType: string
+        physicalType: text
+        description: "The basis marker: built on a published flow, or model estimate. Empty where the build records none."
+      - name: caveat
+        logicalType: string
+        physicalType: text
+        description: "What the value is and is not, on every row, in English: an indicative screening bound, not a connection study. The file's notes give it in Japanese as well."
+    quality:
+      - type: custom
+        name: both_sides_with_dates_and_caveat
+        dimension: completeness
+        description: "The file holds both sides, reverse and load, and every row carries the build date and the caveat, in the member headroom export's columns and order."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_the_headroom_file_holds_both_sides_and_fills_its_note_with_the_dates
+      - type: custom
+        name: columns_are_the_headroom_export_s
+        dimension: conformity
+        description: "The columns are the headroom export's columns, in its order."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_the_real_hourly_datasets_use_the_series_export_s_column_names_and_the_headroom_its_columns
+      - type: custom
+        name: catalogue_matches_a_recount
+        dimension: consistency
+        description: "The rows, substations, areas, columns, sizes and hashes the catalogue states are what a recount of the delivered file finds."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_the_catalogue_states_what_a_recount_of_each_file_finds
+team:
+  - username: platform
+    role: owner
+    description: "The role that owns the API that serves this dataset (governance/policies/roles.yaml, dt/api/)."
+slaProperties:
+  - property: availability
+    value: 99.0
+    unit: percent
+    driver: operational
+customProperties:
+  - {property: dbtSource, value: "source('pgdt_pub', 'indicative_headroom')"}

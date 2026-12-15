@@ -3,6 +3,14 @@
 Every entry is a promise to whoever consumes these artifacts. Rules in
 `COMPATIBILITY.md`.
 
+## ODCS 1.0.0 — 2026-12-15
+
+First machine-readable contract of each published dataset, in the Open Data Contract
+Standard (ODCS) v3: `odcs/<dataset>.odcs.yaml`, one per dataset the members' API serves.
+Each restates the dataset's dbt definition (columns, types, keys, units, descriptions),
+its owner, its availability objective and the tests that hold its quality, and a unit
+test fails when it drifts from that definition.
+
 ## 1.0.0 — 2026-08-01
 
 First stated contract. Until now the shape of a delivered value existed only as
