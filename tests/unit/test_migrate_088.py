@@ -1,10 +1,10 @@
-"""migrate_087 (the eight views migrate_086 dropped are created again over the residential PV models a manual pgdt_dbt run rebuilt with the pinned
-feed-in-tariff month, with the grants and comments migrate_086 recorded and the same rows): what needs no database.
+"""migrate_088 (the eight views migrate_087 dropped are created again over the residential PV models a manual pgdt_dbt run rebuilt with the pinned
+feed-in-tariff month, with the grants and comments migrate_087 recorded and the same rows): what needs no database.
 
 The database side is not run here: the Lead's rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
-keep the refusal, the lock timeout and every precondition before the first CREATE VIEW; tie the relations, columns and exact columns to migrate_086 and the
+keep the refusal, the lock timeout and every precondition before the first CREATE VIEW; tie the relations, columns and exact columns to migrate_087 and the
 view statements to migrate_066, 067, 069 and 070; tie the month the stored definition must read to dbt/dbt_project.yml, deparsed with every schema named
-as migrate_084 does; keep the record read the way migrate_086 writes it; keep the grants made again by the owner of each relation, the running role's USAGE
+as migrate_084 does; keep the record read the way migrate_087 writes it; keep the grants made again by the owner of each relation, the running role's USAGE
 on dbt_prod for this transaction alone; and keep the closing assertions (ACLs grantor by grantor, comments, rows and fingerprint).
 """
 
@@ -19,9 +19,9 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
 
-FILE = REPO / "db" / "migrate_087_fit_month_pv_views.sql"
+FILE = REPO / "db" / "migrate_088_fit_month_pv_views.sql"
 SQL = FILE.read_text(encoding="utf-8")
-DROP_FILE = REPO / "db" / "migrate_086_fit_month_drop_pv_models.sql"
+DROP_FILE = REPO / "db" / "migrate_087_fit_month_drop_pv_models.sql"
 DROP_SQL = DROP_FILE.read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 WINDOWS_ID = "7652183840304943142"         # the retired Windows server: no new migration is pinned to it
@@ -60,7 +60,7 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_no_other_file_claims_the_number_and_it_follows_086():
+def test_no_other_file_claims_the_number_and_it_follows_087():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(87) == 1 and 86 in numbers
 
@@ -72,16 +72,16 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 
 def test_the_header_names_why_the_host_sequence_the_rehearsal_and_the_reversal():
     header = SQL[: SQL.index("-- 0. the refusal")]
-    assert "#376" in header and "#1004" in header and "migrate_086" in header and "dbt/README.md" in header
+    assert "#376" in header and "#1004" in header and "migrate_087" in header and "dbt/README.md" in header
     assert "-- Reversal: DROP VIEW of the eight names in the reverse order (grid.pv_rollup_report first, staging.fit_pv_city_solar last), as pgdt_migrator" in header
-    assert header.index("1. the release that carries migrate_086") < header.index("2. a manual run of the DAG pgdt_dbt") < header.index("3. the Lead verifies")
+    assert header.index("1. the release that carries migrate_087") < header.index("2. a manual run of the DAG pgdt_dbt") < header.index("3. the Lead verifies")
     assert header.index("3. the Lead verifies") < header.index("4. deploy the release that carries this file") < header.index("5. governance/verify.py")
     assert "under Flyway's search_path (metadata), inside BEGIN ... ROLLBACK" in header
     for stored, number in VIEW_MIGRATION.items():
         assert re.search(rf"--     {re.escape(stored)}\s+over dbt_prod\.\w+\s+\(migrate_{number}", header), stored
 
 
-def test_the_relations_columns_and_exact_columns_are_migrate_086s_in_every_block():
+def test_the_relations_columns_and_exact_columns_are_migrate_087s_in_every_block():
     drop_block = _code(DROP_SQL).split("DO $$")[2]
     blocks = _code(SQL).split("DO $$")[2:]
     assert len(blocks) == 4                                                                  # preconditions, models' grants, views' grants, assertions
@@ -112,14 +112,14 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     change = code.index("SET LOCAL ROLE dbt_runner;")
     assert code.index("SET LOCAL lock_timeout = '10s';") < change < code.index("CREATE VIEW")
     for precondition in ("is not the session''s login", "cannot SET ROLE dbt_runner", "dbt_prod does not exist or is not owned by dbt_runner",
-                         "already holds a line of migrate_087", "never replaces a relation", "apply migrate_086 first", "lacks a key",
+                         "already holds a line of migrate_088", "never replaces a relation", "apply migrate_087 first", "lacks a key",
                          "names the model % over (%), expected % over (%)", "the view would change owner",
-                         "does not exist: trigger the DAG pgdt_dbt by hand once after migrate_086 was applied", "is not a materialized view (relkind",
+                         "does not exist: trigger the DAG pgdt_dbt by hand once after migrate_087 was applied", "is not a materialized view (relkind",
                          "not by dbt_runner", "is not populated", "has the columns (%), expected (%)', model[i]", "does not read the pinned month"):
         assert code.index(precondition) < change, precondition
 
 
-def test_the_record_is_read_the_way_migrate_086_writes_it():
+def test_the_record_is_read_the_way_migrate_087_writes_it():
     assert "; record %s'" in DROP_SQL and READ_RECORD in _code(DROP_SQL)
     code = _code(SQL)
     assert code.count(READ_RECORD) == 4                                                       # preconditions, models' grants, views' grants, assertions
@@ -171,7 +171,7 @@ def test_the_models_grants_are_made_again_by_dbt_runner_and_the_running_roles_us
     revoke = _code(SQL).split("DO $$")[4]
     assert "EXECUTE format('REVOKE USAGE ON SCHEMA dbt_prod FROM %I', me);" in revoke
     assert revoke.index("SET LOCAL ROLE dbt_runner;") < revoke.index("REVOKE USAGE ON SCHEMA dbt_prod") < revoke.index("RESET ROLE;")
-    assert "has_schema_privilege(current_user, 'dbt_prod', 'USAGE') IS DISTINCT FROM current_setting('pgdt.migrate_087_had_usage')::boolean" in _code(SQL)
+    assert "has_schema_privilege(current_user, 'dbt_prod', 'USAGE') IS DISTINCT FROM current_setting('pgdt.migrate_088_had_usage')::boolean" in _code(SQL)
     # no static grant: every grant is the record's
     assert not re.search(r"^\s*(GRANT|REVOKE)\b", _code(SQL), re.M)
 
@@ -194,9 +194,9 @@ def test_the_views_grants_and_comments_are_the_records_and_the_city_totals_name_
     comment = re.search(r"COMMENT ON VIEW staging\.fit_pv_city_solar IS\s+'([^;]*)';", SQL).group(1)
     assert NEW_TEXT in comment and "latest" not in comment
     old = re.search(r"COMMENT ON VIEW staging\.fit_pv_city_solar IS\s+'([^;]*)';", _migration("066")).group(1)
-    assert comment.replace(NEW_TEXT, "for the latest data month").replace(" migrate_066, migrate_087.", " migrate_066.") == old
+    assert comment.replace(NEW_TEXT, "for the latest data month").replace(" migrate_066, migrate_088.", " migrate_066.") == old
     assert f"NOT LIKE '%{NEW_TEXT}%'" in _code(SQL)
-    catalogue = re.search(r"UPDATE metadata\.table_catalog\s+SET description = '([^']*)',\s+source = 'migrate_087'\s+WHERE schema_name = 'staging' AND table_name = 'fit_pv_city_solar';", SQL)
+    catalogue = re.search(r"UPDATE metadata\.table_catalog\s+SET description = '([^']*)',\s+source = 'migrate_088'\s+WHERE schema_name = 'staging' AND table_name = 'fit_pv_city_solar';", SQL)
     assert catalogue and NEW_TEXT in catalogue.group(1)
 
 
@@ -209,8 +209,8 @@ def test_the_assertions_hold_acls_grantor_by_grantor_comments_rows_and_reads():
     assert "n_rows <> (rec ->> 'rows')::bigint OR fp::text IS DISTINCT FROM rec ->> 'fingerprint'" in code
     for message in ("after RESET ROLE, not the session''s login", "is not a view'", "the record says", "is a security_invoker view",
                     "dbt_runner''s materialized view, alone", "has the columns (%), expected (%)', stored[i]", "the grants on % are %, the record holds %",
-                    "does not name the pinned month", "is not the one migrate_086 recorded", "the rebuild moved rows", "reads no row of it",
-                    "lines of migrate_087 (expected eight)", "at the end, not the session''s login"):
+                    "does not name the pinned month", "is not the one migrate_087 recorded", "the rebuild moved rows", "reads no row of it",
+                    "lines of migrate_088 (expected eight)", "at the end, not the session''s login"):
         assert message in code, message
     assert code.index("SET LOCAL ROLE dbt_runner;") < code.index("RESET ROLE;")
 

@@ -23,7 +23,7 @@ FILE = REPO / "db" / "migrate_067_pv_grid_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "067_pv_grid_from_dbt_prod_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
 # the migrations that drop the view and its model for a rebuild by the DAG pgdt_dbt (dbt/README.md), and create the view again
-REBUILD = ("migrate_086_fit_month_drop_pv_models.sql", "migrate_087_fit_month_pv_views.sql")
+REBUILD = ("migrate_087_fit_month_drop_pv_models.sql", "migrate_088_fit_month_pv_views.sql")
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
 M031 = (REPO / "db" / "migrate_031_grid_pv_capacity.sql").read_text(encoding="utf-8")
 # the readers' names, their models, migrate_031's columns with their types (format_type()), the key, and the floating-point sums; in dependency order
