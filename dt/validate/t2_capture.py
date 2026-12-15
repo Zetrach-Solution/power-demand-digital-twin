@@ -88,7 +88,11 @@ DENKI = {
 }
 
 
+WINTER_RUNS = "%\\_winter"  # the LIKE pattern of a winter run id: ends in a literal `_winter`
+
+
 def psql(s):
+    """psql -c with the statement `s`, already bound (dt.db.bind)."""
     p = _db.psql(["-tA", "-F", "|", "-c", s], capture_output=True)
     return p.stdout.decode("utf-8", "replace")
 
@@ -103,10 +107,10 @@ def est_mean(utility):
     system). So the sum over all stations is taken, and above 100% is read as full coverage plus a small
     double count."""
     q = (
-        f"SELECT avg(s) FROM (SELECT ts, sum(demand_mw) s FROM lab_data.estimated_demand "
-        f"WHERE utility='{utility}' AND run_id NOT LIKE '%\\_winter' GROUP BY ts) t"
+        "SELECT avg(s) FROM (SELECT ts, sum(demand_mw) s FROM lab_data.estimated_demand "
+        "WHERE utility=%s AND run_id NOT LIKE %s GROUP BY ts) t"
     )
-    v = psql(q).strip()
+    v = psql(_db.bind(q, [utility, WINTER_RUNS])).strip()
     return float(v) if v else None
 
 
@@ -146,23 +150,22 @@ def area_mean_denki(path, week):
 
 def area_mean_occto(area_code, week):
     W0 = pd.Timestamp(week)
-    q = (
-        f"SELECT avg(area_demand_mwh) FROM raw_data.occto_area_demand WHERE area_code={area_code} "
-        f"AND ts>='{W0.date()}' AND ts<'{(W0 + pd.Timedelta(days=7)).date()}'"
-    )
-    v = psql(q).strip()
+    q = "SELECT avg(area_demand_mwh) FROM raw_data.occto_area_demand WHERE area_code=%s AND ts>=%s AND ts<%s"
+    v = psql(
+        _db.bind(q, [area_code, str(W0.date()), str((W0 + pd.Timedelta(days=7)).date())])
+    ).strip()
     return float(v) if v else None
 
 
 def area_mean_meti(prefs, month):
     """meti_demand_stats (table_source 6-1, net area demand) summed over the prefectures -> monthly mean MW."""
     days = pd.Timestamp(month).days_in_month
-    like = " OR ".join(f"municipality_name LIKE '{p}%'" for p in prefs)
-    q = (
-        f"SELECT sum(demand_mwh) FROM public_data.meti_demand_stats "
-        f"WHERE table_source='6-1' AND year_month=DATE '{month}' AND ({like})"
-    )
-    v = psql(q).strip()
+    like = _db.sql.SQL(" OR ").join([_db.sql.SQL("municipality_name LIKE %s")] * len(prefs))
+    q = _db.sql.SQL(
+        "SELECT sum(demand_mwh) FROM public_data.meti_demand_stats "
+        "WHERE table_source='6-1' AND year_month=DATE %s AND ({})"
+    ).format(like)
+    v = psql(_db.bind(q, [month, *(p + "%" for p in prefs)])).strip()
     return float(v) / (days * 24) if v else None
 
 

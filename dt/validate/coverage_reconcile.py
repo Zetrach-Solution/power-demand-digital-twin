@@ -68,8 +68,12 @@ OCC = {
 Y0, Y1, H = "2024-04-01", "2025-04-01", 8760.0
 
 
-def q1(sql, d="0"):
-    return float(_db.text(sql) or d)
+# The run ids the estimate is read from, bound as a whole LIKE pattern.
+PUBLISHED_RUNS = "stage2_pvaware%"
+
+
+def q1(sql, params=None, d="0"):
+    return float(_db.text(sql, params=params) or d)
 
 
 out = {
@@ -77,37 +81,57 @@ out = {
     "areas": {},
 }
 for u, prefs in PREF.items():
-    inl = ",".join("'" + p + "'" for p in prefs)
-    meti = q1(f"""SELECT coalesce(round(sum(demand_mwh)/{H}),0) FROM public_data.meti_demand_stats
-        WHERE table_source='6-1' AND year_month>='{Y0}' AND year_month<'{Y1}'
-          AND split_part(municipality_name,' ',1) IN ({inl})""")
-    pvrev = q1(f"""SELECT coalesce(round(sum(pv_reverse_mwh)/{H}),0) FROM public_data.meti_demand_stats
-        WHERE table_source='6-2' AND year_month>='{Y0}' AND year_month<'{Y1}'
-          AND split_part(municipality_name,' ',1) IN ({inl})""")
+    meti = q1(
+        """SELECT coalesce(round(sum(demand_mwh)/%s),0) FROM public_data.meti_demand_stats
+        WHERE table_source='6-1' AND year_month>=%s AND year_month<%s
+          AND split_part(municipality_name,' ',1) = ANY(%s)""",
+        [H, Y0, Y1, prefs],
+    )
+    pvrev = q1(
+        """SELECT coalesce(round(sum(pv_reverse_mwh)/%s),0) FROM public_data.meti_demand_stats
+        WHERE table_source='6-2' AND year_month>=%s AND year_month<%s
+          AND split_part(municipality_name,' ',1) = ANY(%s)""",
+        [H, Y0, Y1, prefs],
+    )
 
     def egc(cls, u=u):
-        return q1(f"""SELECT coalesce(round(sum(demand_gwh)*1000/{H}),0) FROM public_data.area_demand_by_voltage
-            WHERE utility='{u}' AND voltage_class IN ({cls}) AND year_month>='{Y0}' AND year_month<'{Y1}'""")
+        return q1(
+            """SELECT coalesce(round(sum(demand_gwh)*1000/%s),0) FROM public_data.area_demand_by_voltage
+            WHERE utility=%s AND voltage_class = ANY(%s) AND year_month>=%s AND year_month<%s""",
+            [H, u, cls, Y0, Y1],
+        )
 
-    egc_hl, egc_xh = egc("'high','low'"), egc("'extra_high'")
+    egc_hl, egc_xh = egc(["high", "low"]), egc(["extra_high"])
     occ = q1(
-        f"SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={OCC[u]} AND ts>='{Y0}' AND ts<'{Y1}'"
+        "SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code=%s AND ts>=%s AND ts<%s",
+        [OCC[u], Y0, Y1],
     )
     occp = q1(
-        f"SELECT coalesce(round(avg(pv_actual_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={OCC[u]} AND ts>='{Y0}' AND ts<'{Y1}'"
+        "SELECT coalesce(round(avg(pv_actual_mw)),0) FROM public_data.occto_supply_demand WHERE area_code=%s AND ts>=%s AND ts<%s",
+        [OCC[u], Y0, Y1],
     )
-    ours = q1(f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_net_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
-        GROUP BY station_id) t""")
-    ourg = q1(f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_gross_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
-        GROUP BY station_id) t""")
-    ourp = q1(f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(pv_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
-        GROUP BY station_id) t""")
+    ours = q1(
+        """SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_net_mw) m
+        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility=%s AND run_id LIKE %s
+        GROUP BY station_id) t""",
+        [u, PUBLISHED_RUNS],
+    )
+    ourg = q1(
+        """SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_gross_mw) m
+        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility=%s AND run_id LIKE %s
+        GROUP BY station_id) t""",
+        [u, PUBLISHED_RUNS],
+    )
+    ourp = q1(
+        """SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(pv_mw) m
+        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility=%s AND run_id LIKE %s
+        GROUP BY station_id) t""",
+        [u, PUBLISHED_RUNS],
+    )
     n_est = int(
         q1(
-            f"SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}'"
+            "SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility=%s",
+            [u],
         )
     )
     # PV macro check, an independent consistency check: the zero-fit regional series
@@ -116,10 +140,13 @@ for u, prefs in PREF.items():
     #   protocol's sense (decision 0004 uses "blind" only for the monthly metric), and not
     #   fully independent: the curtailment it subtracts comes from the same area
     #   supply-demand files as the reference (decision 0006). It is not pv1 (decision 0013).
-    zero_fit_pv = q1(f"""SELECT coalesce(round(avg(greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0),0))),0)
+    zero_fit_pv = q1(
+        """SELECT coalesce(round(avg(greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0),0))),0)
         FROM lab_data.pv_regional_gen p
         LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
-        WHERE p.utility='{u}' AND p.ts>='{Y0}' AND p.ts<'{Y1}'""")
+        WHERE p.utility=%s AND p.ts>=%s AND p.ts<%s""",
+        [u, Y0, Y1],
+    )
     cap = round(100 * ours / egc_hl) if egc_hl > 0 else None
     out["areas"][u] = dict(
         our_net_mw=round(ours),

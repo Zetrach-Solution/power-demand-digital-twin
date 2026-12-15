@@ -39,9 +39,15 @@ while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 sys.path.insert(0, str(_R))
 
-from dt.engine.estimate.v6_5 import IDX, norm2, qdf  # noqa: E402
+from dt import db  # noqa: E402  (values are bound by dt.db; the engine's qdf takes no params)
+from dt.engine.estimate.v6_5 import IDX, norm2  # noqa: E402
 from dt.validate.evaluation_harness import MIN_HOURS  # noqa: E402  (the inclusion thresholds have one definition: the evaluation harness's)
 from dt.validate.evaluation_harness import MIN_MEAN_MW as MIN_TRUTH_MEAN_MW  # noqa: E402
+
+# The estimate's rows for a set of keys; {run} is `run_id = %s` (one run) or `run_id LIKE %s` (a run-id prefix, bound as a whole pattern).
+ESTIMATE_SQL = """SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
+                  FROM lab_data.estimated_demand
+                  WHERE fiscal_year = 2024 AND utility=%s AND {run} AND station_id = ANY(%s)"""
 
 
 def mask_outliers(t, counter=None):
@@ -64,19 +70,20 @@ def mask_outliers(t, counter=None):
 def load_truth(U):
     """Truth for one utility area, wide: FY2024 hours x norm2 key. None when there is none."""
     if U == "TEPCO":
-        tru = qdf(
+        tru = db.frame(
             """SELECT station_norm, to_char(ts,'YYYY-MM-DD HH24:00'), flow_mw
                      FROM validation.tepco_bank_fy2024_full""",
             ["nm", "ts", "mw"],
             ["mw"],
         )
     else:
-        tru = qdf(
-            f"""SELECT equipment_name, to_char(ts,'YYYY-MM-DD HH24:00'), sum(flow_mw)
-                      FROM validation.flow_lt_truth WHERE utility='{U}' AND fiscal_year=2024
+        tru = db.frame(
+            """SELECT equipment_name, to_char(ts,'YYYY-MM-DD HH24:00'), sum(flow_mw)
+                      FROM validation.flow_lt_truth WHERE utility=%s AND fiscal_year=2024
                       GROUP BY 1,2""",
             ["nm", "ts", "mw"],
             ["mw"],
+            params=[U],
         )
     if tru.empty:
         return None
@@ -86,15 +93,18 @@ def load_truth(U):
     return tw.reindex(IDX)
 
 
-def load_estimate(U, keys, run_clause):
-    """Estimated net flow for the given keys, wide. `run_clause` selects the run(s)."""
-    ks = "','".join(pd.Index(keys).str.replace("'", "''"))
-    est = qdf(
-        f"""SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
-                  FROM lab_data.estimated_demand
-                  WHERE fiscal_year = 2024 AND utility='{U}' AND {run_clause} AND station_id IN ('{ks}')""",
+def load_estimate(U, keys, *, run_id=None, run_prefix=None):
+    """Estimated net flow for the given keys, wide: of one run (`run_id`), or of every run whose id starts with `run_prefix`."""
+    if (run_id is None) == (run_prefix is None):
+        raise ValueError("load_estimate takes one of run_id and run_prefix")
+    run, value = (
+        ("run_id = %s", run_id) if run_id is not None else ("run_id LIKE %s", run_prefix + "%")
+    )
+    est = db.frame(
+        db.sql.SQL(ESTIMATE_SQL).format(run=db.sql.SQL(run)),
         ["key", "ts", "mw"],
         ["mw"],
+        params=[U, value, list(keys)],
     )
     ew = est.pivot_table(index="ts", columns="key", values="mw", aggfunc="first")
     ew.index = pd.to_datetime(ew.index)
@@ -211,7 +221,7 @@ def _parse_completeness_row(u, k, n_bank, units, complete):
 
 def load_completeness():
     """The completeness labels, read in a fixed order and resolved by completeness_map."""
-    comp = qdf(
+    comp = db.frame(
         """SELECT utility, key, n_bank::text, coalesce(units::text, ''),
                          CASE complete WHEN true THEN 't' WHEN false THEN 'f' ELSE '' END
                   FROM validation.truth_completeness

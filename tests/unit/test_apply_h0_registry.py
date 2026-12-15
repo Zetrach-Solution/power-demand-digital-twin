@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from dt.db import bind  # noqa: E402
 from dt.validate import apply_h0_registry as A  # noqa: E402
 
 AREAS = ["CHUBU", "CHUGOKU", "HOKKAIDO", "HOKURIKU", "KANSAI",
@@ -42,8 +43,8 @@ class FakeDB:
         self.rows, self.after = rows, after
         self.reads, self.writes = [], []
 
-    def frame(self, sql, names, num=(), options=None):
-        self.reads.append(sql)
+    def frame(self, sql, names, num=(), options=None, *, params=None):
+        self.reads.append(bind(sql, params))  # the statement as dt.db sends it
         return pd.DataFrame(self.rows, columns=list(names), dtype=str)
 
     def execute(self, sql):

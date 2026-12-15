@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "governance"))
 
+from dt.db import bind  # noqa: E402
 from dt.validate import publish_capture as pc  # noqa: E402
 
 AREAS = {
@@ -27,9 +28,9 @@ def old_statement(u, a, champ):
 
 def test_the_statements_are_the_ones_sync_canonical_used_to_send():
     got = pc.update_statements(AREAS, CHAMP)
-    assert [u for u, _ in got] == ["TEPCO", "CHUBU"]
-    for u, sql in got:
-        assert sql == old_statement(u, AREAS[u], CHAMP)
+    assert [u for u, _, _ in got] == ["TEPCO", "CHUBU"]
+    for u, sql, params in got:
+        assert bind(sql, params) == old_statement(u, AREAS[u], CHAMP)   # the values are bound; the text sent is the same
 
 
 def test_an_area_without_a_capture_is_skipped():

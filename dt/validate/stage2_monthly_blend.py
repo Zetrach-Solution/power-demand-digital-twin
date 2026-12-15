@@ -49,9 +49,9 @@ ROOT = str(
 from dt.core.naming import norm2_blend as norm2  # noqa: E402
 
 
-def qdf(sql, names, num=()):
-    """dt.db.frame: COPY (sql) TO STDOUT WITH CSV, every column text but the `num` ones; a failed query exits."""
-    return db.frame(sql, names, num)
+def qdf(sql, names, num=(), params=None):
+    """dt.db.frame: COPY (sql) TO STDOUT WITH CSV, every column text but the `num` ones, `params` bound; a failed query exits."""
+    return db.frame(sql, names, num, params=params)
 
 
 # cjk-ok-begin: data
@@ -75,13 +75,14 @@ VIS = (
 def pv_profile(U, idx):
     """The area's PV generation time series (net, the part downstream of distribution substations) [MW]"""
     g = qdf(
-        f"""SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
+        """SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
                        greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0), 0)
                 FROM lab_data.pv_regional_gen p
                 LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
-                WHERE p.utility='{U}' AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
+                WHERE p.utility=%s AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
         ["ts", "mw"],
         ["mw"],
+        params=[U],
     )
     s = g.set_index(pd.to_datetime(g["ts"]))["mw"].reindex(idx).fillna(0.0)
     return s * VIS.get(U, 1.0)
@@ -95,7 +96,7 @@ def covariates(U):
     #   this the rows came back in plan order, which moved the float sum pv_tot in its last
     #   bit; the values kept per key were already the engine's, bit for bit, in all areas.
     c = qdf(
-        f"""SELECT coalesce(m.station_name, m.station_id),
+        """SELECT coalesce(m.station_name, m.station_id),
            sum(a.weight*coalesce(c.households,0)
                ORDER BY a.station_id::text COLLATE "C", a.mesh_code::text COLLATE "C", a.weight) hh,
            sum(a.weight*coalesce(e.emp_manu,0)
@@ -106,18 +107,20 @@ def covariates(U):
       JOIN lab_data.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
       LEFT JOIN public_data.census_mesh_1km c ON c.mesh_1km=a.mesh_code
       LEFT JOIN public_data.econ_census_mesh_1km e ON e.mesh_1km=a.mesh_code
-      WHERE a.utility='{U}' GROUP BY 1
+      WHERE a.utility=%s GROUP BY 1
       ORDER BY coalesce(m.station_name, m.station_id) COLLATE "C" """,
         ["sid", "hh", "manu", "tert"],
         ["hh", "manu", "tert"],
+        params=[U],
     )
     pv = qdf(
-        f"""SELECT coalesce(m.station_name, m.station_id), m.station_id, coalesce(p.pv_total_kw,0)/1000.0
+        """SELECT coalesce(m.station_name, m.station_id), m.station_id, coalesce(p.pv_total_kw,0)/1000.0
       FROM canonical.substation_pv p JOIN lab_data.substation_master m
-        ON m.utility=p.utility AND m.station_id=p.station_id WHERE p.utility='{U}'
+        ON m.utility=p.utility AND m.station_id=p.station_id WHERE p.utility=%s
       ORDER BY coalesce(m.station_name, m.station_id) COLLATE "C", m.station_id COLLATE "C" """,
         ["sid", "pid", "pv_mw"],
         ["pv_mw"],
+        params=[U],
     )
     c = c.merge(pv, on="sid", how="left").fillna({"pv_mw": 0.0})
     c = one_row_per_key(c)
@@ -141,12 +144,13 @@ def roster_levels(U):
     #   rule would move 9 Kansai levels (e.g. Konan, 2 -> 55 MW). Which row should represent a
     #   shared key is a separate question; this change only makes today's choice explicit.
     r = qdf(
-        f"""SELECT name, national_id, coalesce(equip_mw,0) emw, coalesce(opcap_mw,0) omw,
+        """SELECT name, national_id, coalesce(equip_mw,0) emw, coalesce(opcap_mw,0) omw,
                        coalesce(sec_kv,'') sec FROM canonical.haihen_roster
-                WHERE utility='{U}' AND (coalesce(equip_mw,0)>0 OR coalesce(opcap_mw,0)>0)
+                WHERE utility=%s AND (coalesce(equip_mw,0)>0 OR coalesce(opcap_mw,0)>0)
                 ORDER BY national_id, name COLLATE "C" """,
         ["nm", "nid", "emw", "omw", "sec"],
         ["nid", "emw", "omw"],
+        params=[U],
     )
     r = r.sort_values(["nid", "nm"], kind="mergesort", na_position="last").reset_index(drop=True)
     r["cap"] = r["emw"].where(r["emw"] > 0, r["omw"])
@@ -175,12 +179,13 @@ def roster_levels(U):
 def residuals(U):
     """Residual R(n,t) of the observable stations, keyed in the norm2 namespace"""
     ln = qdf(
-        f"""SELECT equipment_id, equipment_name, flow_positive_dir,
+        """SELECT equipment_id, equipment_name, flow_positive_dir,
                         to_char(ts,'YYYY-MM-DD HH24:00'), flow_mw
                  FROM public_data.flow_estimation_input
-                 WHERE utility='{U}' AND fiscal_year=2024 AND equipment_type='line'""",
+                 WHERE utility=%s AND fiscal_year=2024 AND equipment_type='line'""",
         ["eid", "nm", "dir", "ts", "mw"],
         num=["mw"],
+        params=[U],
     )
     if ln.empty:
         return pd.DataFrame()
@@ -310,11 +315,12 @@ def main():
         tot = pd.Series(D.sum(axis=0), index=tindex)
         # monthly blind check
         egc = qdf(
-            f"""SELECT year_month::text, sum(demand_gwh) FROM public_data.area_demand_by_voltage
-                      WHERE utility='{U}' AND voltage_class IN ('high','low')
+            """SELECT year_month::text, sum(demand_gwh) FROM public_data.area_demand_by_voltage
+                      WHERE utility=%s AND voltage_class IN ('high','low')
                         AND year_month>='2024-04-01' AND year_month<'2025-04-01' GROUP BY 1 ORDER BY 1""",
             ["ym", "gwh"],
             ["gwh"],
+            params=[U],
         )
         ratios = {}
         for _, r0 in egc.iterrows():
@@ -355,30 +361,33 @@ def main():
             else:
                 # stations with complete truth only (banks ≥ units; avoids the partial-truth trap)
                 tru = qdf(
-                    f"""WITH b AS (SELECT equipment_name, count(DISTINCT equipment_id) nb
-                                FROM validation.flow_lt_truth WHERE utility='{U}' AND fiscal_year=2024 GROUP BY 1)
+                    """WITH b AS (SELECT equipment_name, count(DISTINCT equipment_id) nb
+                                FROM validation.flow_lt_truth WHERE utility=%s AND fiscal_year=2024 GROUP BY 1)
                               SELECT f.equipment_name, to_char(f.ts,'YYYY-MM-DD HH24:00'), sum(f.flow_mw)
                               FROM validation.flow_lt_truth f JOIN b ON b.equipment_name=f.equipment_name
-                              WHERE f.utility='{U}' AND f.fiscal_year=2024
+                              WHERE f.utility=%s AND f.fiscal_year=2024
                               GROUP BY 1,2 ORDER BY f.equipment_name COLLATE "C", 2""",
                     ["nm", "ts", "mw"],
                     ["mw"],
+                    params=[U, U],
                 )
                 # units are matched in the roster (norm2 key)
                 # Register order (IWA-104): reproduces the units kept in all 22 Kansai duplicate keys.
                 ru = qdf(
-                    f"""SELECT name, coalesce(units,0) FROM canonical.haihen_roster WHERE utility='{U}'
+                    """SELECT name, coalesce(units,0) FROM canonical.haihen_roster WHERE utility=%s
                              ORDER BY national_id, name COLLATE "C" """,
                     ["nm", "units"],
                     ["units"],
+                    params=[U],
                 )
                 ru["key"] = ru["nm"].map(norm2)
                 umap = ru.drop_duplicates("key").set_index("key")["units"]
                 bn = qdf(
-                    f"""SELECT equipment_name, count(DISTINCT equipment_id) FROM validation.flow_lt_truth
-                             WHERE utility='{U}' AND fiscal_year=2024 GROUP BY 1 ORDER BY equipment_name COLLATE "C" """,
+                    """SELECT equipment_name, count(DISTINCT equipment_id) FROM validation.flow_lt_truth
+                             WHERE utility=%s AND fiscal_year=2024 GROUP BY 1 ORDER BY equipment_name COLLATE "C" """,
                     ["nm", "nb"],
                     ["nb"],
+                    params=[U],
                 )
                 bn["key"] = bn["nm"].map(norm2)
                 nbmap = bn.groupby("key")["nb"].sum()

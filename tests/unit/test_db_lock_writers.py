@@ -25,7 +25,7 @@ WRITERS = {
     "ingest_flow_measured_fy2024": ("dt/ingest/ingest_flow_measured_fy2024.py", "_exists = psql("),
     "ingest_flow_measured_rest": ("dt/ingest/ingest_flow_measured_rest.py", "for util,(pat,tag,prov,url) in REGIONS.items():"),
     "ingest_flow_measured_tepco": ("dt/ingest/ingest_flow_measured_tepco.py", "files=sorted(glob.glob("),
-    "apply_h0_registry": ("dt/validate/apply_h0_registry.py", "held = db.execute(apply_sql(entries))"),
+    "apply_h0_registry": ("dt/validate/apply_h0_registry.py", "held = db.execute(bind(*apply_sql(entries)))"),
     "grid_features": ("dt/grid/features.py", "rc, out = writer(script)"),
     "rebuild_mesh_1km": ("dt/grid/rebuild_mesh_1km.py", "rc, out = writer(script)"),
     "build_canonical_roster": ("dt/foundation/build_canonical_roster.py", "return psql(sql)"),
