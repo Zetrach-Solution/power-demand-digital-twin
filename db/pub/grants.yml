@@ -1,6 +1,6 @@
 # What each role of the publication database (pgdt_pub) may touch. Decision 0033, design note sections 2, 13 and 14.
-# db/pub/migrate_pub_003_grants.sql is GENERATED from this file by db/pub/generate_pub_003.py; a unit test fails if the two disagree,
-# and others fail if migrate_pub_002 creates a table this file does not list (or the reverse).
+# db/pub/migrate_pub_003_grants.sql was generated from an earlier state of this file; it is now frozen history below Flyway's baseline, held by a sha256 pin
+# (tests/unit/test_pub_db.py). Unit tests fail if migrate_pub_002 creates a table this file does not list (or the reverse).
 # No role has a password in the repository: they are created LOGIN with none, and the deployment sets one out of band.
 #
 # Two schemas of read models, by who may see them (Lead ruling 2026-10-22, defence in depth enforced by the database):
@@ -10,7 +10,7 @@
 #                 strict ranking and eligibility, the internal opening finding. Readable ONLY by pub_api_internal, which dt/api uses for
 #                 internal-audience requests alone. pub_api_ro has no USAGE on this schema, so a bug in the middleware cannot expose it.
 # The wall is the schema: whatever pub_api_ro reads is in pub, and a table is moved only by a migration that cites the decision that opened it.
-# migrate_pub_003 is generated from the state BEFORE the move (see `moved` below) and stays byte-identical; this file describes the state after the latest migration.
+# migrate_pub_003 was written for the state BEFORE the move (see `moved` below) and is frozen; this file describes the state after the latest migration.
 
 pub_tables:            # the member-safe read models, all in schema pub, all carrying run_id
   - area

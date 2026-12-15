@@ -863,7 +863,8 @@ restic drill of the first) proves what the tools prove without new code:
    (`--max-age 3d`), into `~/.cache/pgdt-offsite-check/<kind>`, exactly as the production drill above: each download checked against
    the remote's own hash, the remote only read (so it holds in the append-only mode), an unset setting stops the unit before rclone runs;
 2. `7zz t` of the newest archive of each kind (by the stamp in its name), the key `BACKUP_ENCRYPT_PASSWORD` of the `.env` that
-   `PGDT_BACKUP_ENV_FILE` names on 7-Zip's standard input, never on a command line: every member is decrypted and its CRC checked, the
+   `PGDT_BACKUP_ENV_FILE` names, read by the backups' own reader (`db/archive_warehouse.py --print-key`), on 7-Zip's standard input,
+   never on a command line: every member is decrypted and its CRC checked, the
    test the backup itself runs before it keeps an archive. A kind with no copy of the last 3 days fails the unit with the line
    `<kind>: no copy of the last 3 days came back from the remote`; a key 7-Zip refuses fails it too.
 

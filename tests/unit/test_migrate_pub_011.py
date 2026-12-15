@@ -1,8 +1,8 @@
 """db/pub/migrate_pub_011_check_result.sql: the append-only check-result table (backend modernisation, slice 1). Read as text; nothing runs against a database.
 
 What is held here: the columns (the OpenLineage and dbt shape plus subject, scope and audience), the constraint that keeps validation figures off the publication side, the
-append-only triggers, the row-level security that separates the two audiences, the grants (SELECT for the two API roles and nothing else), and that grants.yml, the generator and
-migrate_pub_003 agree about a table 003 never knew.
+append-only triggers, the row-level security that separates the two audiences, the grants (SELECT for the two API roles and nothing else), and that grants.yml grants the table while the
+frozen migrate_pub_003 never names it.
 """
 import pathlib
 import re
@@ -14,7 +14,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 PUB = REPO / "db" / "pub"
 sys.path.insert(0, str(PUB))
 import apply_pub  # noqa: E402
-import generate_pub_003 as gen  # noqa: E402
+from test_pub_db import end_state  # noqa: E402  (same folder: one resolution of grants.yml for both files)
 
 SQL = (PUB / "migrate_pub_011_check_result.sql").read_text(encoding="utf-8")
 CODE = "\n".join(re.sub(r"--.*$", "", line) for line in SQL.splitlines())          # the statements, without the comments
@@ -96,15 +96,13 @@ def test_a_probe_counts_as_refused_only_for_the_reason_it_probes():
     assert "RAISE EXCEPTION 'metadata.check_result is append-only: % is refused (a correction is a later row)', TG_OP;" in CODE
 
 
-def test_grants_yml_the_generator_and_migrate_pub_003_agree_about_the_new_table():
+def test_grants_yml_grants_the_new_table_and_the_frozen_migrate_pub_003_never_names_it():
     assert GRANTS["added_metadata"] == {"version": "pub_011", "tables": ["check_result"]}
     for role in ("pub_api_ro", "pub_api_internal"):
         assert "metadata.check_result" in GRANTS["roles"][role]["select"]
     for role in ("pub_log_w", "pub_log_r", "pub_owner"):
         assert "metadata.check_result" not in (GRANTS["roles"][role].get("select") or []) + (GRANTS["roles"][role].get("insert") or [])
-    _, _, _, end = gen.load()
-    _, _, _, early = gen.load("003")
+    _, _, end = end_state()
     for role in ("pub_api_ro", "pub_api_internal"):
-        assert "metadata.check_result" in end[role]["select"] and "metadata.check_result" not in early[role]["select"]
-    assert "check_result" not in (PUB / "migrate_pub_003_grants.sql").read_text(encoding="utf-8")
-    assert gen.main(["--check"]) in (None, 0)                                      # migrate_pub_003 is still byte-identical to what grants.yml gives
+        assert "metadata.check_result" in end[role]["select"]
+    assert "check_result" not in (PUB / "migrate_pub_003_grants.sql").read_text(encoding="utf-8")    # 003 is frozen (its sha256 pin: test_pub_db.py)

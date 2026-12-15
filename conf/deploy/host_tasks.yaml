@@ -984,7 +984,7 @@ svc_host_timers:
     # off-site restore drill restores its two kinds; no drill restores a warehouse or Airflow 7-Zip archive yet, so this check proves what
     # the tools prove without new code: rclone checks each download against the remote's own hash and only reads the remote (it holds in
     # the append-only mode), and `7zz t` decrypts every member with the key from the .env and checks its CRC, as the backup's own test does
-    # before an archive is kept. The key goes to 7-Zip on its standard input (no terminal in a unit), never on a command line. A kind with no
+    # before an archive is kept. The key goes to 7-Zip on its standard input from `archive_warehouse.py --print-key`, the backups' own .env reader. A kind with no
     # copy of the last 3 days fails the unit by name, which `systemctl --user --failed` shows. The second Saturday keeps it off the restic
     # drill of the first Saturday and the restic check of Sunday; 06:00 follows the night's off-site copy (04:00). No Healthchecks check, as
     # the restic units above.
@@ -1002,8 +1002,8 @@ svc_host_timers:
         CacheDirectory=pgdt-offsite-check
         ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/warehouse" %C/pgdt-offsite-check/warehouse --max-age 3d --delete-excluded'
         ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/airflow" %C/pgdt-offsite-check/airflow --max-age 3d --delete-excluded'
-        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/warehouse/*.7z; [ -f "$$1" ] || { echo "warehouse: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
-        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/airflow/*.7z; [ -f "$$1" ] || { echo "airflow: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
+        ExecStart=/bin/bash -c 'set -o pipefail; set -- %C/pgdt-offsite-check/warehouse/*.7z; [ -f "$$1" ] || { echo "warehouse: no copy of the last 3 days came back from the remote"; exit 1; }; %h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --print-key | 7zz t "$${@: -1}"'
+        ExecStart=/bin/bash -c 'set -o pipefail; set -- %C/pgdt-offsite-check/airflow/*.7z; [ -f "$$1" ] || { echo "airflow: no copy of the last 3 days came back from the remote"; exit 1; }; %h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --print-key | 7zz t "$${@: -1}"'
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=2h

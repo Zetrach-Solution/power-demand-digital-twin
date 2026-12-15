@@ -7,6 +7,9 @@
     python db/archive_warehouse.py --container pgdt_airflow_db --database airflow --user airflow --min-bytes <n>
                                                          # Airflow's metadata database, by the same steps (pgdt-airflow-db-backup of pgdt-svc)
     python db/archive_warehouse.py --healthcheck <name>  # also ping that Healthchecks check: start, then success or fail by the exit code
+    python db/archive_warehouse.py --print-key | 7zz t <archive>
+                                                         # the .env's key, read by read_env as the backup reads it, for a 7-Zip test
+                                                         # (the off-site copy check of pgdt-svc); refused on a terminal
     python db/archive_warehouse.py offsite [...]         # the off-site copy of the backups instead (db/archive_offsite.py; its docstring)
     python db/archive_warehouse.py devdb [...]           # the development database on ESI instead (db/dev_database.py; its docstring)
     python db/archive_warehouse.py record [...]          # the warehouse of record on ESI instead (db/dev_database.py, its profile record)
@@ -531,6 +534,21 @@ def pinger(check, log):
     return ping
 
 
+def print_key(env_file, out=None):
+    """--print-key: the key of `env_file`, read by read_env exactly as the backup reads it, on one line for 7-Zip's standard input, so a
+    check that opens an archive (`7zz t`) uses the key the archive was made with. It is refused on a terminal, so it never lands on a
+    screen, and a key the backup would refuse (unset, or not printable ASCII: key_stdin) stops it with a message that never holds it."""
+    out = sys.stdout if out is None else out
+    if out is None or out.isatty():
+        stop("--print-key writes the key to its standard output only when that is a pipe or a file, never to a terminal")
+    key = read_env(env_file).get(KEY_NAME, "")
+    if not key:
+        stop(f"{KEY_NAME} is not set in {env_file}")
+    key_stdin(key)                                                  # the backup's own rule for a key 7-Zip reads from standard input
+    out.write(f"{key}\n")
+    out.flush()
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["offsite"]:                                     # the off-site copy, which extends this entry point (db/archive_offsite.py)
@@ -559,7 +577,15 @@ def main(argv=None):
     ap.add_argument("--min-bytes", type=int, help="the size floor of the dump and the archive (default: backup.min_bytes in conf/deploy)")
     ap.add_argument("--log", help="also append each line to this file")
     ap.add_argument("--healthcheck", help="the Healthchecks check this run pings: start, then success or fail (a file key of infra/terraform/healthchecks local.checks)")
+    ap.add_argument("--print-key", action="store_true", help="print the .env's key for 7-Zip's standard input (to a pipe or a file only) and stop")
     args = ap.parse_args(argv)
+    if args.print_key:
+        try:
+            print_key(args.env_file or paths.setting(ENV_FILE_SETTING))
+        except (Failure, paths.Unset) as e:
+            print(f"FAILED: --print-key: {e}", file=sys.stderr)
+            return 1
+        return 0
     log = Log(args.log)
     for stream in (sys.stdout, sys.stderr):                          # a cp932 console must not turn a path into a crash
         if stream is not None and hasattr(stream, "reconfigure"):

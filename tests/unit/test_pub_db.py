@@ -3,8 +3,10 @@
 The database side is rehearsed in a throwaway container and recorded in the pull request: the three migrations apply in order (a planted failure rolls
 back cleanly and the re-run is clean), each role holds exactly what db/pub/grants.yml declares, the member role is refused every table, column and
 schema that can single out a held-back station, and db/pub/restore_check.py restores a dump onto a second port and re-applies the grants there.
-These tests keep the files equal to the declaration and keep the refusals first.
+These tests keep the files equal to the declaration and keep the refusals first. migrate_pub_003 is applied history below Flyway's baseline: a sha256 pin
+holds it, and grants.yml describes the state after the latest migration.
 """
+import copy
 import pathlib
 import re
 import sys
@@ -16,7 +18,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 PUB = REPO / "db" / "pub"
 sys.path.insert(0, str(PUB))
 import apply_pub  # noqa: E402
-import generate_pub_003 as gen  # noqa: E402
 import restore_check as rc  # noqa: E402
 
 SQL1 = (PUB / "migrate_pub_001_schemas_roles.sql").read_text(encoding="utf-8")
@@ -37,6 +38,38 @@ IN_INTERNAL_BY_002 = GRANTS["pub_internal_tables"] + MOVED
 # Everything that can single out a held-back station. None of it may exist in schema pub; all of it lives in pub_internal.
 T1_DERIVED_COLUMNS = {"validation_tier", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible", "layer"}
 
+# The sha256 of migrate_pub_003_grants.sql as the databases record it (LF line ends). The file is frozen: Flyway never runs it again (baseline 011).
+PUB_003_SHA256 = "1b4edde05d4b9c62e691642c231d4724fd96416f58134e94c3f027205b9d4671"
+SCHEMAS = ("pub", "pub_internal", "metadata", "tenancy")
+NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def end_state(g=GRANTS):
+    """grants.yml resolved to the state after the latest migration: (pub tables, pub_internal tables, {role: {"usage", "select", "insert"}}), with
+    pub.* and pub_internal.* expanded. It refuses what no pub role may hold: a privilege but SELECT or INSERT, a relation outside this database's
+    schemas, the access log for an API role, any member access to pub_internal."""
+    tables, internal = g["pub_tables"], g["pub_internal_tables"]
+    moved = g["moved"]["tables"]
+    assert moved and set(moved) <= set(tables) and not set(moved) & set(internal) and set(g["added"]["tables"]) <= set(tables)
+    for names in (tables, internal):
+        assert names and len(names) == len(set(names)) and all(NAME.match(t) for t in names), names
+    assert set(g["roles"]) == {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r"}, sorted(g["roles"])
+    expand = {"pub.*": [f"pub.{t}" for t in tables], "pub_internal.*": [f"pub_internal.{t}" for t in internal]}
+    out = {}
+    for role, spec in g["roles"].items():
+        assert not set(spec) - {"login", "usage", "select", "insert"}, role
+        sel = [r for rel in spec.get("select", []) for r in expand.get(rel, [rel])]
+        ins = list(spec.get("insert", []))
+        assert all(r.split(".")[0] in SCHEMAS and NAME.match(r.split(".")[1]) for r in sel + ins) and set(spec.get("usage", [])) <= set(SCHEMAS), role
+        out[role] = {"usage": list(spec.get("usage", [])), "select": sel, "insert": ins}
+    assert not out["pub_owner"]["select"] and not out["pub_owner"]["insert"]
+    for api in ("pub_api_ro", "pub_api_internal"):
+        assert not out[api]["insert"] and "metadata.access_log" not in out[api]["select"], api
+    assert "pub_internal" not in out["pub_api_ro"]["usage"] and not [r for r in out["pub_api_ro"]["select"] if r.startswith("pub_internal.")]
+    assert all("pub_internal" not in out[r]["usage"] for r in ("pub_log_w", "pub_log_r"))
+    assert out["pub_log_w"]["insert"] == ["metadata.access_log"] and not out["pub_log_w"]["select"]
+    return tables, internal, out
+
 
 def _code(sql):
     return NL.join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
@@ -56,8 +89,9 @@ def _columns(sql, schema, table):
     return re.findall(r"^  ([a-z_0-9]+) +[a-z]", _body(sql, schema, table), re.M)
 
 
-def test_the_committed_grants_migration_is_what_grants_yml_gives():
-    assert SQL3 == gen.render(), "run python db/pub/generate_pub_003.py --write"
+def test_the_frozen_grants_migration_is_the_one_the_databases_record():
+    # the restore drill's rule (apply_pub.recorded_form): the bytes on disk, or the same content with LF or CRLF line ends
+    assert apply_pub.recorded_form(PUB_003_SHA256, PUB / "migrate_pub_003_grants.sql") is not None, "migrate_pub_003 is applied history: restore it, never edit it"
 
 
 @pytest.mark.parametrize("sql, name", [(SQL1, "001"), (SQL2, "002"), (SQL3, "pub_003"), (SQL4, "004"), (SQL5, "005"), (SQL6, "006"), (SQL10, "010")])
@@ -146,7 +180,7 @@ def test_the_member_role_has_no_usage_and_no_relation_in_pub_internal_and_only_t
     assert "pub_internal" in roles["pub_api_internal"]["usage"] and "pub_internal.*" in roles["pub_api_internal"]["select"]
     for role in ("pub_owner", "pub_log_w", "pub_log_r"):
         assert "pub_internal" not in roles[role].get("usage", [])
-    _, tables, internal, resolved = gen.load()
+    _, internal, resolved = end_state()
     assert set(f"pub_internal.{t}" for t in internal) <= set(resolved["pub_api_internal"]["select"])
     assert not set(f"pub_internal.{t}" for t in internal) & set(resolved["pub_api_ro"]["select"])
 
@@ -199,16 +233,7 @@ def test_only_select_insert_usage_and_connect_are_ever_granted_and_never_to_publ
     assert "REVOKE ALL ON SCHEMA public FROM PUBLIC;" in _code(SQL3)         # a restored copy does not carry this one; re-applying 003 closes it
 
 
-def _write_variant(tmp_path, name, mutate):
-    spec = yaml.safe_load((PUB / "grants.yml").read_text(encoding="utf-8"))
-    mutate(spec)
-    f = tmp_path / name
-    f.write_text(yaml.safe_dump(spec), encoding="utf-8")
-    return f
-
-
-def test_the_generator_refuses_any_privilege_but_select_and_insert_and_any_schema_of_the_development_database_and_any_member_access_to_pub_internal(
-        tmp_path, monkeypatch):
+def test_the_declaration_refuses_any_privilege_but_select_and_insert_and_any_schema_of_the_development_database_and_any_member_access_to_pub_internal():
     cases = {
         "update.yml": lambda s: s["roles"]["pub_api_ro"].__setitem__("update", ["pub.station"]),
         "delete.yml": lambda s: s["roles"]["pub_api_ro"].__setitem__("delete", ["pub.station"]),
@@ -220,9 +245,11 @@ def test_the_generator_refuses_any_privilege_but_select_and_insert_and_any_schem
         "logger_internal_usage.yml": lambda s: s["roles"]["pub_log_w"]["usage"].append("pub_internal"),
     }
     for name, mutate in cases.items():
-        monkeypatch.setattr(gen, "GRANTS", _write_variant(tmp_path, name, mutate))
+        spec = copy.deepcopy(GRANTS)
+        mutate(spec)
         with pytest.raises(AssertionError):
-            gen.load()
+            end_state(spec)
+            pytest.fail(name)
 
 
 def test_the_closing_assertions_read_the_privileges_back_for_each_service_role_and_the_absent_schemas():
@@ -361,17 +388,14 @@ def test_006_moves_exactly_the_two_headroom_tables_to_pub_and_grants_the_member_
     assert not re.search(r"(?im)^ *(DROP|DELETE|TRUNCATE|INSERT)\b", code)      # nothing is dropped, deleted or written but the catalogue row update
 
 
-def test_the_end_state_lists_of_006_are_what_grants_yml_resolves_to_for_both_api_roles_and_003_is_the_state_before_the_move():
-    _, tables, internal, resolved = gen.load()
+def test_the_end_state_lists_of_006_are_what_grants_yml_resolves_to_for_both_api_roles():
+    _, _, resolved = end_state()
     code = " ".join(_code(SQL6).split())
     for role in ("pub_api_ro", "pub_api_internal"):
         listed = re.search(r"has_any_column_privilege[(]'" + role + r"', c.oid, 'SELECT'[)].*?unnest[(]ARRAY\[(.*?)\]::text", code).group(1)
         assert re.findall(r"'([a-z_.]+)'", listed) == [r for r in resolved[role]["select"] if r.split(".")[-1] not in ADDED and r.split(".")[-1] not in ADDED_METADATA], role       # tables added after 006 (the lenses, pub_009; the check-results check-result table, pub_011) are not in its list
     assert set(f"pub.{t}" for t in MOVED) <= set(resolved["pub_api_ro"]["select"])
     assert not [r for r in resolved["pub_api_ro"]["select"] if r.startswith("pub_internal.")]
-    _, tables3, internal3, resolved3 = gen.load("003")
-    assert set(MOVED) <= set(internal3) and not set(MOVED) & set(tables3)               # 003 was written for the state before the move
-    assert not [r for r in resolved3["pub_api_ro"]["select"] if r.split(".")[1] in MOVED]
 
 
 def test_006_reclassifies_the_two_tables_as_public_and_cites_the_decision():
