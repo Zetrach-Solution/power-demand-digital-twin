@@ -1,8 +1,8 @@
 """evaluation_harness (#1100): each KPI, the reverse-flow mask, the population rule and the load-weighted median on synthetic series; the
 MLflow logging and adapter of evaluation_mlflow; and parity with the manuscript's evaluator on its own data, where that data is on the host."""
+
 import contextlib
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from dt import paths
 from dt.validate import evaluation_harness as H
 from dt.validate import evaluation_mlflow as M
 
@@ -35,8 +36,12 @@ def daily(level=10.0, swing=3.0):
 def test_the_weighted_median_is_where_the_cumulative_weight_first_reaches_half():
     assert H.weighted_median([3.0, 1.0, 2.0], [1, 1, 1]) == 2.0
     assert H.weighted_median([1.0, 2.0, 3.0], [1, 1, 10]) == 3.0
-    assert H.weighted_median([1.0, 2.0], [1, 1]) == 1.0  # exactly half reached at the first value: no interpolation
-    assert H.weighted_median([1.0, np.nan, 5.0, 9.0], [1, 100, 1, 1]) == 5.0  # a NaN value and its weight are left out
+    assert (
+        H.weighted_median([1.0, 2.0], [1, 1]) == 1.0
+    )  # exactly half reached at the first value: no interpolation
+    assert (
+        H.weighted_median([1.0, np.nan, 5.0, 9.0], [1, 100, 1, 1]) == 5.0
+    )  # a NaN value and its weight are left out
     assert np.isnan(H.weighted_median([np.nan], [1.0]))
     assert np.isnan(H.weighted_median([], []))
 
@@ -74,7 +79,12 @@ def kpis(x, y):
 def test_a_ten_percent_overestimate_scores_ten_percent_on_every_rate():
     y = daily()
     k = kpis(1.1 * y, y)
-    for name in ("hourly_error_rate_pct", "monthly_error_rate_pct", "annual_error_rate_pct", "peak_error_rate_pct"):
+    for name in (
+        "hourly_error_rate_pct",
+        "monthly_error_rate_pct",
+        "annual_error_rate_pct",
+        "peak_error_rate_pct",
+    ):
         assert k[name] == pytest.approx(10.0, rel=1e-12)
     assert k["correlation"] == pytest.approx(1.0, rel=1e-12)
     assert k["annual_absolute_error_mw"] == pytest.approx(0.1 * y.mean(), rel=1e-12)
@@ -103,8 +113,12 @@ def test_hourly_noise_that_cancels_within_a_month_leaves_the_monthly_and_annual_
 def test_the_monthly_rate_is_the_median_over_the_months():
     y = np.full(len(HOURS), 10.0)
     month = HOURS.month.to_numpy()
-    x = y * np.where(np.isin(month, [4, 5, 6]), 1.5, np.where(np.isin(month, [7, 8, 9]), 1.2, 1.0))  # three months at 50 %, three at 20 %, six at 0 %
-    assert kpis(x, y)["monthly_error_rate_pct"] == pytest.approx(10.0, rel=1e-12)  # the mean of the 6th and 7th of 12 sorted
+    x = y * np.where(
+        np.isin(month, [4, 5, 6]), 1.5, np.where(np.isin(month, [7, 8, 9]), 1.2, 1.0)
+    )  # three months at 50 %, three at 20 %, six at 0 %
+    assert kpis(x, y)["monthly_error_rate_pct"] == pytest.approx(
+        10.0, rel=1e-12
+    )  # the mean of the 6th and 7th of 12 sorted
 
 
 def test_a_flat_series_has_no_correlation_and_short_series_no_peak():
@@ -113,7 +127,11 @@ def test_a_flat_series_has_no_correlation_and_short_series_no_peak():
     keep = np.zeros(len(HOURS), bool)
     keep[: H.MIN_HOURS - 1] = True
     k = H.substation_kpis(1.1 * y, y, keep, np.zeros(len(HOURS), int))
-    assert np.isnan(k["peak_error_rate_pct"]) and np.isnan(k["peak_absolute_error_mw"]) and np.isnan(k["correlation"])
+    assert (
+        np.isnan(k["peak_error_rate_pct"])
+        and np.isnan(k["peak_absolute_error_mw"])
+        and np.isnan(k["correlation"])
+    )
     assert k["hourly_error_rate_pct"] == pytest.approx(10.0, rel=1e-12)
 
 
@@ -168,16 +186,23 @@ def test_the_metered_weight_is_over_the_hours_where_both_series_are_finite():
     x[: len(T) // 2] = np.nan
     est, tru, cap = frames({"a": (x, y)}, {"a": 100})
     r = H.score(est, tru, cap)
-    assert r["per_substation"].metered_mw.iloc[0] == pytest.approx(y[len(T) // 2 :].mean(), rel=1e-12)
+    assert r["per_substation"].metered_mw.iloc[0] == pytest.approx(
+        y[len(T) // 2 :].mean(), rel=1e-12
+    )
 
 
 def test_the_summary_is_load_weighted_and_split_by_stratum():
     rate = {"a": 1.0, "b": 2.0, "c": 3.0}
     level = {"a": 1.0, "b": 1.0, "c": 10.0}
-    series = {k: ((1 + rate[k] / 100) * daily(level[k], 0.1 * level[k]), daily(level[k], 0.1 * level[k])) for k in rate}
+    series = {
+        k: ((1 + rate[k] / 100) * daily(level[k], 0.1 * level[k]), daily(level[k], 0.1 * level[k]))
+        for k in rate
+    }
     est, tru, cap = frames(series, {k: 100 for k in rate})
     r = H.score(est, tru, cap, strata={"a": "class1", "b": "class2", "c": "class2"})
-    assert r["all"]["annual_error_rate_pct"] == pytest.approx(3.0, rel=1e-9)  # c carries 10 of the 12 MW
+    assert r["all"]["annual_error_rate_pct"] == pytest.approx(
+        3.0, rel=1e-9
+    )  # c carries 10 of the 12 MW
     assert r["class1"]["substations"] == 1 and r["class2"]["substations"] == 2
     assert r["class1"]["annual_error_rate_pct"] == pytest.approx(1.0, rel=1e-9)
     assert set(r["all"]) == set(H.NAMES)
@@ -203,7 +228,10 @@ def synthetic():
         y[rng.integers(0, len(T), 20)] = -1.0  # reverse-flow episodes
         x = y * (1 + 0.05 * (i + 1)) + rng.normal(0, 0.3, len(T))
         gap = rng.integers(0, len(T), 50)
-        x[gap], y[gap] = np.nan, np.nan  # hours with neither series (an estimate gap inside the truth would make the hourly median NaN)
+        x[gap], y[gap] = (
+            np.nan,
+            np.nan,
+        )  # hours with neither series (an estimate gap inside the truth would make the hourly median NaN)
         y[rng.integers(0, len(T), 50)] = np.nan
         series[f"s{i}"] = (x, y)
     return frames(series, {"s0": 30, "s1": 30, "s2": 30, "s3": 6})
@@ -213,24 +241,37 @@ def test_the_long_frame_scores_the_same_as_the_wide_frames():
     est, tru, cap = synthetic()
     long = M.to_long(est, tru, cap)
     assert list(long.columns) == ["substation", "hour", "capacity_mw", "estimate_mw", "truth_mw"]
-    back = H.score(*M.from_long(long.estimate_mw, long.truth_mw, long.substation, long.hour, long.capacity_mw))
+    back = H.score(
+        *M.from_long(long.estimate_mw, long.truth_mw, long.substation, long.hour, long.capacity_mw)
+    )
     r = H.score(est, tru, cap)
     assert all(np.isfinite(v) for v in r["all"].values())
     assert back["all"] == r["all"]
-    assert back["substations"] == r["substations"] == 3 and back["series_dropped_over_capacity"] == 1
+    assert (
+        back["substations"] == r["substations"] == 3 and back["series_dropped_over_capacity"] == 1
+    )
 
 
 def test_the_harness_runs_without_mlflow():
     code = "import sys; import dt.validate.evaluation_harness; sys.exit('mlflow' in sys.modules)"
-    assert subprocess.run([sys.executable, "-c", code], cwd=pathlib.Path(__file__).resolve().parents[2]).returncode == 0
+    assert (
+        subprocess.run(
+            [sys.executable, "-c", code], cwd=pathlib.Path(__file__).resolve().parents[2]
+        ).returncode
+        == 0
+    )
 
 
 @pytest.fixture()
 def experiment(tmp_path, monkeypatch):
     mlflow = pytest.importorskip("mlflow")
-    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")  # nothing leaves the host from a unit test
+    monkeypatch.setenv(
+        "MLFLOW_DISABLE_TELEMETRY", "true"
+    )  # nothing leaves the host from a unit test
     mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
-    return mlflow, mlflow.create_experiment("harness", artifact_location=(tmp_path / "artifacts").as_uri())
+    return mlflow, mlflow.create_experiment(
+        "harness", artifact_location=(tmp_path / "artifacts").as_uri()
+    )
 
 
 def test_the_result_is_logged_as_run_metrics(experiment):
@@ -266,15 +307,20 @@ def test_mlflow_models_evaluate_logs_the_eight_kpis(experiment):
 
 # ---------------------------------------------------------------- parity with the manuscript's evaluator
 
-REFERENCE = pathlib.Path(os.environ.get("PGDT_REFERENCE_EVALUATOR", "D:/SubstationLoadEngine"))  # read only
-NEEDED = [
-    REFERENCE / "out" / "hourly_TEPCO.parquet",
-    REFERENCE / "out" / "substations.csv",
-    REFERENCE / "out" / "evaluation.json",
-    REFERENCE / "out" / "evaluation_substations.csv",
-    REFERENCE / "data" / "truth" / "tokyo_transformer_flows.parquet",
-    REFERENCE / "substation_load" / "truth.py",
-]
+_REFERENCE = paths.setting("PGDT_REFERENCE_EVALUATOR_DIR", required=False)  # read only
+REFERENCE = pathlib.Path(_REFERENCE or "unset")
+NEEDED = (
+    []
+    if _REFERENCE is None
+    else [
+        REFERENCE / "out" / "hourly_TEPCO.parquet",
+        REFERENCE / "out" / "substations.csv",
+        REFERENCE / "out" / "evaluation.json",
+        REFERENCE / "out" / "evaluation_substations.csv",
+        REFERENCE / "data" / "truth" / "tokyo_transformer_flows.parquet",
+        REFERENCE / "substation_load" / "truth.py",
+    ]
+)
 
 
 @contextlib.contextmanager
@@ -290,11 +336,16 @@ def reference_package():
         yield Truth, REF_HOURS
     finally:
         sys.dont_write_bytecode, sys.path[:] = saved
-        for mod in [m for m in sys.modules if m == "substation_load" or m.startswith("substation_load.")]:
+        for mod in [
+            m for m in sys.modules if m == "substation_load" or m.startswith("substation_load.")
+        ]:
             del sys.modules[mod]
 
 
-@pytest.mark.skipif(not all(p.exists() for p in NEEDED), reason="the manuscript's evaluator and its data are not on this host")
+@pytest.mark.skipif(
+    not NEEDED or not all(p.exists() for p in NEEDED),
+    reason="PGDT_REFERENCE_EVALUATOR_DIR is unset or lacks the evaluator's data",
+)
 def test_parity_with_the_manuscript_evaluation():
     out = REFERENCE / "out"
     subs = pd.read_csv(out / "substations.csv")
@@ -302,8 +353,12 @@ def test_parity_with_the_manuscript_evaluation():
     capacity = subs.set_index("substation").capacity_mw
     keys = sorted(capacity.index)
     with reference_package() as (Truth, ref_hours):
-        truth = pd.DataFrame(Truth(REFERENCE / "data" / "truth").hourly(keys), index=ref_hours, columns=keys)
-    est = pd.read_parquet(out / "hourly_TEPCO.parquet", columns=["hour", "substation", "net_load_mw"])
+        truth = pd.DataFrame(
+            Truth(REFERENCE / "data" / "truth").hourly(keys), index=ref_hours, columns=keys
+        )
+    est = pd.read_parquet(
+        out / "hourly_TEPCO.parquet", columns=["hour", "substation", "net_load_mw"]
+    )
     estimate = est.pivot(index="hour", columns="substation", values="net_load_mw")
     strata = subs.set_index("substation").klass.map(lambda c: f"class{int(c)}")
 

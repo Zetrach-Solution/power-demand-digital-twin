@@ -43,7 +43,8 @@ Truth is read here to score only; nothing in this module feeds an estimate.
 import numpy as np
 import pandas as pd
 
-MIN_HOURS = 3000  # hours with both series finite; also the evaluation hours the peak and correlation need
+# hours with both series finite; also the evaluation hours the peak and correlation need
+MIN_HOURS = 3000
 MIN_MEAN_MW = 0.5  # metered mean below which a series is not scored
 EPISODE_HOURS = 5  # hours removed on either side of a reverse-flow hour
 PEAK_QUANTILE = 99  # the peak is this percentile of the hourly series
@@ -147,7 +148,8 @@ def per_substation(estimate, truth, capacity):
     X = estimate.reindex(index=hours, columns=keys).to_numpy(float)
     Y = truth.reindex(columns=keys).to_numpy(float)
     cap = capacity.reindex(keys).to_numpy(float)
-    rows, dropped = [], []
+    rows: list[tuple] = []
+    over: list[tuple] = []
     for j, k in enumerate(keys):
         m = np.isfinite(Y[:, j]) & np.isfinite(X[:, j])
         if m.sum() < MIN_HOURS:
@@ -155,7 +157,7 @@ def per_substation(estimate, truth, capacity):
         mt = float(np.mean(Y[m, j]))
         if mt < MIN_MEAN_MW:
             continue
-        (dropped if mt > cap[j] else rows).append((j, k, mt, cap[j]))
+        (over if mt > cap[j] else rows).append((j, k, mt, cap[j]))
     month = (hours.year * 100 + hours.month).to_numpy()
     cols = [j for j, _, _, _ in rows]
     keep = evaluation_hours(Y[:, cols])
@@ -173,7 +175,7 @@ def per_substation(estimate, truth, capacity):
         columns=["substation", "metered_mw", "capacity_mw", "evaluation_hours", *NAMES],
     )
     dropped = pd.DataFrame(
-        [dict(substation=k, metered_mw=mt, capacity_mw=c) for _, k, mt, c in dropped],
+        [dict(substation=k, metered_mw=mt, capacity_mw=c) for _, k, mt, c in over],
         columns=["substation", "metered_mw", "capacity_mw"],
     )
     return scored, dropped

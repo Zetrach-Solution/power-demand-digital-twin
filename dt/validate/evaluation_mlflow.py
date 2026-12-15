@@ -73,14 +73,16 @@ def from_long(predictions, targets, substation, hour, capacity_mw):
     return estimate, truth, f.groupby("substation").c.first()
 
 
-_cache = {}
+_cache: dict[str, dict] = {}
 
 
 def _scored(predictions, targets, substation, hour, capacity_mw):
     """The harness's result for one evaluation frame, computed once for the eight metrics MLflow calls one by one."""
     digest = hashlib.sha256()
     for col in (predictions, targets, substation, hour, capacity_mw):
-        digest.update(pd.util.hash_pandas_object(pd.Series(np.asarray(col)), index=False).to_numpy().tobytes())
+        digest.update(
+            pd.util.hash_pandas_object(pd.Series(np.asarray(col)), index=False).to_numpy().tobytes()
+        )
     key = digest.hexdigest()
     if key not in _cache:
         _cache.clear()
