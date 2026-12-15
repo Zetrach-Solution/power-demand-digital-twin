@@ -3449,6 +3449,13 @@ database migrates itself at start); then `systemctl --user start pgdt-mlflow.ser
 **Undo.** `systemctl --user disable --now pgdt-mlflow-proxy.service pgdt-mlflow.service pgdt-mlflow-db.service`. The volume and the
 artifact folder are kept: removing either is one-way.
 
+**Scoring a model version** (decision 0080 point 4) is an MLflow evaluation run, never a printed table:
+`dt.validate.evaluation_mlflow.evaluate(estimate, truth, capacity, model_uri=..., protocol=..., dataset_name=...)` runs
+`mlflow.models.evaluate` with `model_type=None` and the harness's eight KPIs as custom metrics, logs the evaluation set as the run's
+input dataset with a full-content digest (MLflow's own reads 10,000 rows), and tags the run `kpi_set` (a hash of
+`dt/validate/evaluation_harness.py`), `evaluation_protocol` and `model_uri`. The model is not loaded: the estimate is its output, already
+computed. The metrics' definitions stay the harness's; the promotion gate reads them from the run.
+
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`, and `scoring_service.py`'s fallback to 127.0.0.1:5500): when this server has served the
 research lane for a week. They go in one change.

@@ -3,16 +3,27 @@
 The scoring is `dt/validate/evaluation_harness.py`'s and nowhere else; this module only carries its numbers into MLflow (pinned at 3.18.1 in
 requirements_lock.txt).
 
-The supported path: score, then log the result to the active run.
+The scoring of a model version (decision 0080 point 4, #1139) is an MLflow evaluation run:
+
+    from dt.validate import evaluation_mlflow as M
+
+    result = M.evaluate(estimate, truth, capacity, model_uri="models:/<model>@challenger",
+                        protocol="<registered protocol>", dataset_name="<evaluation set>")
+    result.metrics["hourly_error_rate_pct"], result.run_id
+
+It runs `mlflow.models.evaluate` with `model_type=None` and the eight KPIs as custom metrics, logs the evaluation set as the run's input
+dataset with a full-content digest, and tags the run `kpi_set` (the harness's version), `evaluation_protocol` and `model_uri`.
+
+Logging a result already scored to the active run, with `substations` (n) and `series_dropped_over_capacity` beside the eight:
 
     import mlflow
-    from dt.validate import evaluation_harness as H, evaluation_mlflow as M
+    from dt.validate import evaluation_harness as H
 
     result = H.score(estimate, truth, capacity)
     with mlflow.start_run(run_name="<engine run id>"):
-        M.log_kpis(result)                                 # the eight KPIs, `substations` (n) and `series_dropped_over_capacity`
+        M.log_kpis(result)
 
-The optional adapter: the same eight as custom metrics (`mlflow.models.make_metric`) of `mlflow.models.evaluate`, the classic evaluation API
+The custom metrics on their own: the same eight (`mlflow.models.make_metric`) of `mlflow.models.evaluate`, the classic evaluation API
 (`mlflow.evaluate` is its name deprecated since MLflow 3.0.0). Its evaluation frame is long, one row per substation and hour:
 
     frame = M.to_long(estimate, truth, capacity)          # columns substation, hour, capacity_mw, estimate_mw, truth_mw
@@ -23,12 +34,16 @@ The optional adapter: the same eight as custom metrics (`mlflow.models.make_metr
 Each KPI is logged under its own name. Other column names are mapped with `evaluator_config={"col_mapping": {...}}`.
 """
 
+import contextlib
 import hashlib
+import pathlib
 
 import numpy as np
 import pandas as pd
 
 from dt.validate import evaluation_harness as H
+
+DIGEST_CHARS = 32  # MLflow stores a dataset digest of at most 36 characters
 
 
 def log_kpis(result):
@@ -76,14 +91,19 @@ def from_long(predictions, targets, substation, hour, capacity_mw):
 _cache: dict[str, dict] = {}
 
 
-def _scored(predictions, targets, substation, hour, capacity_mw):
-    """The harness's result for one evaluation frame, computed once for the eight metrics MLflow calls one by one."""
+def _content_hash(*columns):
+    """sha256 over every value of the columns, in order: a full-content hash, unlike MLflow's dataset digest, which reads 10,000 rows."""
     digest = hashlib.sha256()
-    for col in (predictions, targets, substation, hour, capacity_mw):
+    for col in columns:
         digest.update(
             pd.util.hash_pandas_object(pd.Series(np.asarray(col)), index=False).to_numpy().tobytes()
         )
-    key = digest.hexdigest()
+    return digest.hexdigest()
+
+
+def _scored(predictions, targets, substation, hour, capacity_mw):
+    """The harness's result for one evaluation frame, computed once for the eight metrics MLflow calls one by one."""
+    key = _content_hash(predictions, targets, substation, hour, capacity_mw)
     if key not in _cache:
         _cache.clear()
         _cache[key] = H.score(*from_long(predictions, targets, substation, hour, capacity_mw))
@@ -106,3 +126,45 @@ def make_metrics():
         make_metric(eval_fn=_eval_fn(name), greater_is_better=better, name=name, long_name=label)
         for name, label, better in H.KPIS
     ]
+
+
+def kpi_set():
+    """The harness's version, the tag `kpi_set`: the first 12 hex digits of the sha256 of `evaluation_harness.py`, computed, never
+    configured, so any change to the harness gives its scorings a new value."""
+    return hashlib.sha256(pathlib.Path(H.__file__).read_bytes()).hexdigest()[:12]
+
+
+def evaluation_dataset(estimate, truth, capacity, name):
+    """The evaluation set as an MLflow dataset (`mlflow.data.from_pandas`) over the long frame of `to_long`. Its digest is the full-content
+    hash of the frame, cut to the 32 hex digits MLflow's dataset digest holds, not MLflow's own digest of the first 10,000 rows."""
+    from mlflow.data.pandas_dataset import (
+        from_pandas,
+    )  # mlflow.data.from_pandas, by the module mypy can see
+
+    frame = to_long(estimate, truth, capacity)
+    digest = _content_hash(*(frame[c] for c in frame.columns))[:DIGEST_CHARS]
+    return from_pandas(
+        frame, targets="truth_mw", predictions="estimate_mw", name=name, digest=digest
+    )
+
+
+def evaluate(estimate, truth, capacity, *, model_uri, protocol, dataset_name, model_id=None):
+    """Score an hourly estimate as an MLflow evaluation run: `mlflow.models.evaluate` with `model_type=None` and the eight KPIs as custom
+    metrics, on the evaluation set logged as the run's input dataset with its digest, tagged `kpi_set`, `evaluation_protocol` and
+    `model_uri`. It logs to the active run, or starts one. The estimate is already computed, so the model is not loaded: `model_uri` names
+    the version scored (`models:/<name>@challenger`, `runs:/<run id>/<path>`), and `model_id`, optional, links the run to a logged model.
+    Returns MLflow's EvaluationResult; its `metrics` hold the harness's eight values under their own names."""
+    import mlflow
+
+    data = evaluation_dataset(estimate, truth, capacity, dataset_name)
+    with contextlib.nullcontext() if mlflow.active_run() else mlflow.start_run():
+        mlflow.set_tags(
+            {"kpi_set": kpi_set(), "evaluation_protocol": protocol, "model_uri": model_uri}
+        )
+        return mlflow.models.evaluate(
+            data=data,
+            model_type=None,
+            extra_metrics=make_metrics(),
+            evaluators="default",
+            model_id=model_id,
+        )
