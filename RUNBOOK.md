@@ -872,7 +872,7 @@ most an hour, unless the job may run longer (the table's second column).
 
 | Check | Pinged by | Period, grace | A ping means |
 |---|---|---|---|
-| `pgdt-alerting-svc` | the unit of the systemd user timer `pgdt-alerting-deadman` (every 5 minutes) of `pgdt-svc`: start, then success or `fail` by `$SERVICE_RESULT`, as the backup units | 300 s, 600 s | the metrics store (`127.0.0.1:19090`) and the alert router (`127.0.0.1:19093`) both answered `/-/ready` with the store's login. This is the one view of the alerting path from outside it: every other alarm of a service, the members' site's among them, is an alert of the store ("Observability on ESI (decision 0058)"), which cannot report its own host down |
+| `pgdt-alerting-svc` | `pgdt-svc`'s Alertmanager, delivering the always-firing alert `PgdtWatchdog` (`conf/observability/rules.yaml`) through its receiver `healthchecks-deadman` (`conf/observability/alertmanager.yml`): a webhook POST to the ping URL in `alerting-svc.url` of `PGDT_HEALTHCHECKS_DIR`, repeated every 5 minutes and never sent as resolved | 300 s, 600 s (the route's `repeat_interval`) | the store evaluated its rules and sent the alert, and Alertmanager routed it and delivered a webhook out of the host. This is the one view of the alerting path from outside it: every other alarm of a service, the members' site's among them, is an alert of the store ("Observability on ESI (decision 0058)"), which cannot report its own host down. It does not cover the issue receiver `pgdt-alert-github`, which the Watchdog never reaches |
 | `pgdt-retention` | the ping wrapper of `PGDT_Retention` (03:40), until pgdt-ops `retention.py` runs `liveness_ping.py retention` itself | 1 day, 1 h | the job finished |
 | `pgdt-warehouse-backup-svc`, `pgdt-airflow-db-backup-svc`, `pgdt-offsite-backup-svc` | the units of the systemd user timers `pgdt-warehouse-backup` (02:00), `pgdt-airflow-db-backup` (03:15) and `pgdt-offsite-backup` (04:00) of the ESI account `pgdt-svc`: `liveness_ping.py <key> start` (`ExecStartPre`), then success or `fail` by `$SERVICE_RESULT` (`ExecStopPost`) | 1 day, 1 h (the off-site copy 3.5 h) | the backup of record (the warehouse, Airflow's metadata database, the off-site copy of the kinds `warehouse` and `airflow`) began and ended clean; a `/fail` carries no reason, which is in its log in `~/pgdt/logs`. The URL files are a hand copy ("The record upgrade, as `pgdt-svc`") |
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
@@ -977,8 +977,9 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    'healthchecksio_check.this["docker-engine"]' 'healthchecksio_check.this["pub-database"]'`),
    remove their four `healthchecks_*.url` files, and run `plan` and `apply` with
    `TF_VAR_deferred_checks` as in step 1: the plan creates `pgdt-alerting-svc` and destroys nothing.
-   Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s URL files are in, then
-   `systemctl --user enable --now pgdt-alerting-deadman.timer` as `pgdt-svc`.
+   Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s `PGDT_HEALTHCHECKS_DIR`
+   names. Alertmanager reads it at each send, so the next `PgdtWatchdog` delivery (within
+   5 minutes) is the check's first ping; no restart is needed.
 3. **After the #468 cut-over plus its rollback window** (the transition backups' retire
    condition; `docs/runbook/members_site_cutover.md`, phase 3): disable the three WSL
    timers, delete `pgdt-pub-backup-wsl`, `pgdt-keycloak-backup-wsl` and
@@ -992,8 +993,13 @@ stopped before 02:00, and the members' site, staging and both databases were dow
 about 10 hours with no alert: the only ping proved that the host ran. The blackbox
 exporter now sees a down site within 5 minutes and Alertmanager opens an issue; but the
 store, the router and the exporter all run on ESI, so a down ESI host, or a store that has
-stopped, can raise nothing. `pgdt-alerting-svc` is that one outside view: silence for 15
-minutes alarms from Healthchecks, as every check here does.
+stopped, can raise nothing. `pgdt-alerting-svc` is that one outside view, by the
+kube-prometheus Watchdog pattern: an alert that always fires is delivered to it, so a ping
+proves rule evaluation, the store's sending, Alertmanager's routing and a webhook out of the
+host, not only that the two answer `/-/ready`. Silence for 15 minutes alarms from
+Healthchecks, as every check here does. What it does not prove is the issue receiver
+`pgdt-alert-github` and GitHub: a broken receiver shows in Alertmanager's own log and its
+`alertmanager_notifications_failed_total`, not here.
 
 ## When Docker will not start
 
@@ -1213,7 +1219,7 @@ A production check that Healthchecks holds down (a `/fail` ping, or no ping with
 
 1. A fine-grained GitHub token, this repository alone, `Issues: read and write` and nothing else, into a file outside every git repository (`install -m 600 /dev/null ~/.config/pgdt/secrets/alert_github_token`, then the token, one line). Create the label `incident/alert` on the repository.
 2. Healthchecks' read-only API key of the project: `install -m 600 ~/pgdt/repo/conf/observability/healthchecks.scrape.template.yml ~/.config/pgdt/prometheus/healthchecks.scrape.yml`, then the project's id and that key in place of the two placeholders.
-3. Pull both images and pin them by digest in the host env file: `PGDT_ALERTMANAGER_IMAGE=quay.io/prometheus/alertmanager@sha256:...`, `PGDT_ALERT_GITHUB_IMAGE=<the receiver's image>@sha256:...`, and `PGDT_ALERT_GITHUB_TOKEN_FILE=<the token file>`.
+3. Pull both images and pin them by digest in the host env file: `PGDT_ALERTMANAGER_IMAGE=quay.io/prometheus/alertmanager@sha256:...`, `PGDT_ALERT_GITHUB_IMAGE=<the receiver's image>@sha256:...`, and `PGDT_ALERT_GITHUB_TOKEN_FILE=<the token file>`. Alertmanager must be 0.26 or later (the dead-man receiver's `url_file`), and `PGDT_HEALTHCHECKS_DIR` must name the account's URL folder, which the router mounts read-only ("The outside dead-man switch").
 4. `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc` (the units written), then `systemctl --user enable --now pgdt-alert-github.service pgdt-alertmanager.service` and `systemctl --user reload pgdt-prometheus.service`.
 
 **Accept it** on the development host first, as a dry run: `ss -ltn` shows only `127.0.0.1:19093` new; `hc_check_up{job="healthchecks"}` has a series per check; a forced red of `pgdt-verify` (a `/fail` ping by hand) opens one `incident/alert` issue titled `[ticket] PgdtVerifyDown on pgdt-verify` within the hour; a second `/fail` before it is up again opens no second issue; a success ping closes it. Record the result in the pull request's thread.
@@ -3294,10 +3300,11 @@ The one metrics store (decision 0058, to-do E28): Prometheus 3 of `pgdt-svc` kee
 metrics for 35 days or 10 GB, whichever comes first, and evaluates the rules of `conf/observability/rules.yaml`. A gateway collector
 (OpenTelemetry Collector Contrib) in the same account takes OTLP on a Unix socket and the host's own metrics, and writes them to the
 store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHub issue, routed by its severity ("Incident issues",
-"Alert handling"; decisions 0076 and 0077). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
+"Alert handling"; decisions 0076 and 0077), but the always-firing `PgdtWatchdog`, which goes to Healthchecks as the alerting path's
+dead-man ("The outside dead-man switch"). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
 dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
-**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss and every recorded series an expression test.
+**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test.
 
 | unit | listens on | runs | memory |
 |---|---|---|---|
@@ -3418,20 +3425,25 @@ members' API dashboard are as before. A restart of `pgdt-svc`'s gateway after it
 every minute for the store's job `blackbox-members`: 200 within 10 s, the certificate not verified, the connection made to the site's
 bind address with the origin's host name for TLS and `Host` (the target's `hostname` parameter, blackbox exporter 0.25 or later). The
 group `pgdt-availability-members` records objective 1 of "Service levels" and pages `PgdtMembersSiteDown` after 5 minutes of failed
-probes; `PgdtMembersSiteUnseen` opens a ticket when no probe has run for 15 minutes. The timer `pgdt-alerting-deadman` is the outside
-view of the alerting path itself ("The outside dead-man switch"). As `pgdt-svc`, with the clone at a release that holds this paragraph:
+probes; `PgdtMembersSiteUnseen` opens a ticket when no probe has run for 15 minutes. The always-firing `PgdtWatchdog`, which
+Alertmanager delivers to the Healthchecks check `alerting-svc` every 5 minutes, is the outside view of the alerting path itself ("The
+outside dead-man switch"). Its receiver reads the ping URL with `url_file`, so `PGDT_ALERTMANAGER_IMAGE` must be Alertmanager 0.26 or
+later, and the router's unit now mounts the folder `PGDT_HEALTHCHECKS_DIR` names (a missing folder stops its start). As `pgdt-svc`, with
+the clone at a release that holds this paragraph:
 
 ```bash
 docker pull quay.io/prometheus/blackbox-exporter:<version>@sha256:<the index digest>
 echo "PGDT_BLACKBOX_IMAGE=quay.io/prometheus/blackbox-exporter:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
 install -m 600 ~/pgdt/repo/conf/observability/blackbox.targets.template.yml ~/.config/pgdt/prometheus/blackbox.targets.yml   # then the serving site's address and host name
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the dead-man's units
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the router's unit with the URL folder's mount
 systemctl --user enable --now pgdt-blackbox.service
+systemctl --user restart pgdt-alertmanager.service                      # the new mount; a reload reads only the configuration
 systemctl --user reload pgdt-prometheus.service
 ```
 
 **Accept it** when `ss -ltn` shows `127.0.0.1:19115` and no other new listener, the store answers
-`probe_success{job="blackbox-members"}` with 1 for both probes, and a probe of a port nothing answers on fails within 10 s. Then, and only
+`probe_success{job="blackbox-members"}` with 1 for both probes, a probe of a port nothing answers on fails within 10 s, and Alertmanager's
+`/api/v2/alerts` (with the store's login) lists `PgdtWatchdog` and no issue was opened for it. Then, and only
 then, "The outside dead-man switch", The count, step 2 retires the Windows task and its four checks. Record the result in the pull request's
 thread.
 

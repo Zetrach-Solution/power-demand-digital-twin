@@ -208,7 +208,7 @@
 <text x="954.4" y="335.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">PY</text>
 <text x="332.0" y="670.7" font-size="10" fill="#16304F" text-anchor="start" font-weight="bold">Airflow DAGs of pgdt-svc; systemd timers of pgdt-svc and pgdt-prd</text>
 <text x="332.0" y="683.2" font-size="10" fill="#16304F" text-anchor="start">• backups: systemd timers on ESI</text>
-<text x="332.0" y="695.7" font-size="10" fill="#16304F" text-anchor="start">• alerting dead-man, every 5 min</text>
+<text x="332.0" y="695.7" font-size="10" fill="#16304F" text-anchor="start">• alerting dead-man: Watchdog alert, every 5 min</text>
 <text x="332.0" y="708.2" font-size="10" fill="#16304F" text-anchor="start">• pgdt_verify 05:00: contracts, golden, verify; pings when green</text>
 <text x="332.0" y="720.7" font-size="10" fill="#16304F" text-anchor="start">• pgdt_check_results 04:00: check results</text>
 <text x="1150.0" y="105.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Windows host</text>

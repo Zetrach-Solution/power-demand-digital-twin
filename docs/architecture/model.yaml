@@ -601,10 +601,12 @@ host_jobs:
     line: "retention 03:40"
     tasks: [PGDT_Retention]
     checks: [retention]
+  # The dead-man of the alerting path (#1117) is no timer: pgdt-svc's Alertmanager (a systemd user service) delivers the always-firing
+  # PgdtWatchdog to the check every 5 minutes, so it is listed in the ESI box with the timers.
   liveness:
-    line: "alerting dead-man, every 5 min"
+    line: "alerting dead-man: Watchdog alert, every 5 min"
     scheduler: systemd
-    tasks: [pgdt-alerting-deadman (ESI)]
+    tasks: [pgdt-alertmanager (ESI)]
     checks: [alerting-svc]
   keep_alives:
     line: "keep-alives: PGDT_Svc_*, every 5 min"
