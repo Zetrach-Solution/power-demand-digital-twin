@@ -125,6 +125,24 @@ One part of C14 has no test here, so the runner's C14 holds it alone:
   with the ratchet ledger `governance/empty_key_ledger.txt`; the faults the check must catch are planted in `tests/unit/test_empty_keys.py`.
   Neither the normalisation nor the ledger is a source.
 
+## C21: where the provenance lives
+
+The code that made each published run is somewhere the project holds: this repository, the archived history from before the re-root of 2026-12-04
+(decision 0056), or the debt ledger of runs whose code exists nowhere. The check has two halves. This test is the warehouse half: it reads the view
+`canonical.v_published_run_commit` (migrate_089: `run_id` and `git_commit` of the rows of the run register whose `is_published` is true) and holds it
+equal to the committed list `c21_published_run_commits` in `dbt/dbt_project.yml`. The repository half, that each commit of that list resolves in git, is on
+`governance/provenance_archive.txt` under this repository's root, or belongs to a run on `governance/provenance_debt.txt`, is
+`tests/unit/test_provenance_archive.py`, which reads the same list. A commit is a lowercase hexadecimal object name of 7 to 40 characters: the register
+keeps the abbreviated name git printed when the run was made. Inline VALUES rows go through the same predicate first, so a predicate that stops biting
+fails the test. C21 is not in `governance/check_contracts.py`: this test and that unit test are its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| the self-test bites | `c21_published_runs_are_the_committed_list_at_a_commit.sql` | on the inline rows, a NULL commit, a name with a letter beyond `f`, one of 6 characters, one in upper case or one of 41 is not one violation, or an abbreviated or a full name is not none |
+| every published run names a commit | the same file | a row of `source('canonical_provenance', 'v_published_run_commit')` has a `git_commit` that is NULL or does not match `^[0-9a-f]{7,40}$` |
+| the published runs are the committed list | the same file | a published run is not on `var('c21_published_run_commits')` with the same commit, or a run of that list is not published with that commit |
+| the test looks at something | the same file | no run is published |
+
 ## C28: the publication surface is classified
 
 Whatever dump builds the publication copy decides what leaves the machine, so every base table of canonical and release has a row in the table
