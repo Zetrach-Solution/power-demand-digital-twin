@@ -1,12 +1,13 @@
-# Template: hypothesis ticket
+# Template: experiment brief
 
-*Copy into a new Linear ticket. Labels: `type` › `hypothesis`, `role` › `estimation`,
-`source` › `professor`, `sponsor` or `internal`. Everything down to the decision rule
-is filled in before the first run.*
+*The brief for one improvement candidate (`docs/ACCURACY.md` §3). Copy into a new
+Linear ticket. The tracker's labels are `type` › `hypothesis`, `role` › `estimation`,
+and `source` › `professor`, `sponsor` or `internal`. Everything down to the decision
+rule is filled in before the first run.*
 
 ---
 
-**Title:** [hypothesis] one-line claim
+**Title:** [experiment] one-line claim
 
 ## Claim
 What changes, and the effect expected. If someone outside the team suggested it,
@@ -19,7 +20,7 @@ Why it should work. Which error component it acts on (see `docs/ACCURACY.md`).
 How large that component is in the current scores, and therefore the largest gain
 this could deliver. If the expected effect exceeds it, say so here.
 
-## Evaluation data (the research rule, decision 0069)
+## Evaluation data (the data-leakage control, decision 0069)
 Does it use data? Is that data public observation, or validation truth or an
 examiner statistic? If it is unclear, treat it as truth and escalate.
 

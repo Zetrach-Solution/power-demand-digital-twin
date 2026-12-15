@@ -61,7 +61,7 @@ Tickets labelled `role` › `estimation`, almost all of them `type` › `hypothe
 ## 6. The experiment protocol
 
 **Before running, the ticket is complete** (template:
-`docs/charter/templates/hypothesis.md`):
+`docs/charter/templates/experiment-brief.md`):
 
 | Field | Content |
 |---|---|

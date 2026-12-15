@@ -1,7 +1,7 @@
 # The substation load engine's inputs as dbt models with enforced contracts (design note)
 
-Data platform, 2026-12-15. The project lead approved an MLflow-centred model platform on 2026-12-15; its first model is the manuscript's engine
-as its clean-room repository, SubstationLoadEngine, implements it. That engine reads its inputs from Parquet files written once from the
+Data platform, 2026-12-15. The project lead approved an MLflow-centred model platform on 2026-12-15; its first model is the substation load engine,
+the reference method as its clean-room repository, SubstationLoadEngine, implements it. That engine reads its inputs from Parquet files written once from the
 frozen snapshot (its `tools/extract_inputs.py`, `INPUTS.md`, `data/MANIFEST.json`). On the platform an input comes from the warehouse as a dbt
 model with a data contract, never from a side folder. This note maps each of the engine's inputs to the warehouse, says what the first slice
 builds, and lists what the rest need. The note moves to `docs/proposals/archive/` when every input below is a contracted model or is decided

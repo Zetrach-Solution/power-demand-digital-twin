@@ -1,6 +1,4 @@
-# Model card: distribution substation demand estimate, v6.5
-
-Owner: estimation scientist. Updated on every adoption (IWA-76).
+# Model card: distribution substation demand estimate
 
 This is the one-page view. The method record is `docs/method_v65/`, and this card
 replaces none of it. The accuracy record is `docs/ACCURACY.md`.
@@ -9,7 +7,12 @@ replaces none of it. The accuracy record is `docs/ACCURACY.md`.
 `docs/key_numbers.json`, a config key or a line of code. Follow the pointer for the
 value.
 
-## What it estimates
+The sections follow the standard model card: model details, intended use, out-of-scope
+use, data, evaluation, limitations, ethical and governance considerations, and owner.
+
+## Model details
+
+### What it estimates
 
 For each distribution substation in each utility area:
 - net flow, the flow a meter at the substation sees;
@@ -22,85 +25,25 @@ It gives one value per hour of FY2024. The hours are `key_numbers.json`
 station ids, `stations.estimated`. `docs/DATA_CONTRACT.md` §2 explains how the
 rungs of the station-count ladder relate.
 
-**What "public data only" means here.** Outside the calibration area (TEPCO), no
-validation truth and no examiner statistic enters the estimate. Examiner statistics
-are sales statistics, municipal statistics and area supply-demand.
-
-**One exception, by ruling.** The PV curtailment column of the utilities' area
-supply-demand files enters the estimate in every area (decision 0006, the project
-lead's ruling of 2026-09-11). Curtailment is an observed supply-side control action:
-it turns PV potential into the PV actually delivered, holds no demand quantity, and
-nothing is fitted to it. No other column of those files may enter: no demand,
-generation or interchange, and no factor fitted on any of them. Two consequences are
-recorded with the ruling:
-- curtailment happens when supply exceeds demand, so its timing carries a little
-  information about low-demand hours;
-- a score of the engine's PV against the utilities' PV actual would share the
-  curtailment term on both sides.
-
-What does come from truth is coefficients, fitted in TEPCO and transferred to the
-other areas:
-- `LF_REAL`;
-- `PLOAD_SCALE`, which assumes the under-count is the same fraction in every area;
-- the load-probability classifier, trained on which TEPCO stations carry load;
-- the area load-factor adjustment (`artifacts/out/national_verdict_v5.csv`). It is a
-  structural load-factor regression on manufacturing share and households per
-  capacity, fitted on TEPCO stations; the file's own columns reproduce it in every
-  area. Its generator was never saved, and today's tables no longer reproduce its
-  inputs, so it is frozen as a recorded input (IWA-83). A regenerated version would
-  change the estimate, so it can only enter as a challenger under the experiment
-  protocol;
-- the TEPCO-only factors in step 8.
-
-This card is where the model's data-leakage control lives (decision 0069): it names
-what the model learns from, `docs/ACCURACY.md` names the evaluation set it is scored on,
-and lineage (OpenLineage) shows what a run read. Where a producer is not in this
-repository, it is recorded as absent (see **Provenance gaps**).
-
 It estimates what happened in one year. It is not a forecast and not a scenario
 tool.
 
-## Inputs
+### Version and reproducibility
 
-| public source | where the engine reads it | used for |
-|---|---|---|
-| Measured power flow on transmission lines, published by each utility | `public_data.flow_estimation_input` (`residuals()` in `engine.py`). It is a view defined to exclude transformer truth, and contract C1 checks that it does | the residual method (KCL) that gives measured stations; the measured shapes z2 stations borrow |
-| TEPCO's published line headers, which name the far end of each line | `artifacts/out/tepco_edges_raw.csv` | TEPCO residuals over the full line topology |
-| The distribution substation register: nameplate and operating capacity, secondary voltage | `canonical.haihen_roster` | purification, and the capacity term of the level |
-| Population census and economic census, 1 km mesh | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, allocated to substations by `canonical.mesh_substation_allocation` and joined through `lab_data.substation_master` | households, manufacturing and tertiary employment per substation: the shape covariates |
-| FIT-certified PV capacity | `canonical.substation_pv` (residential and commercial); `artifacts/fit/fit_regional_capacity_202409.csv` (by size class) | PV per substation, and the share of PV visible from the distribution side |
-| PV generation from weather, no fitted factor | `lab_data.pv_regional_gen` (`pv_profile()`) | the hourly PV potential per area |
-| PV curtailment, from the utilities' area supply-demand files. **The one exception to the examiner-statistic rule** (decision 0006) | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (`pv_profile()`). The table's other column, `pv_actual_mw`, must never be read by the engine. The exception is recorded (decision 0006) but not yet machine-checked: no contract stops the engine reading `pv_actual_mw` | potential less curtailment gives the PV delivered |
+The release is the git tag `estimate-X.Y.Z` with its entry in
+`docs/changelog/estimate.md` (decision 0026); no file name carries a version. The paths
+below are where each part of a release lives.
 
-**The PV series is the zero-fit one.** It is built from FIT capacity, MSM weather
-and fixed JIS parameters. Its generator,
-`dt/foundation/compute_pv_regional_fy2024.py`, was brought into the repository from
-the pre-migration archive (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37), IWA-83). Its check mode reproduces the table byte
-for byte, and it reads no truth or examiner statistic; the archive's version also printed an
-accuracy report against area supply-demand, which is left out. Do not confuse it
-with the pv1 series, `lab_data.pv1_totalgen_regional`, whose monthly factor is
-fitted on area supply-demand. pv1 is the PV researcher's method, which this platform
-reproduces unchanged (decision 0013). The estimate does not read it; the map does.
+| | where |
+|---|---|
+| Code | `dt/engine/estimate/v6_5/`. Each run's commit is `lab_data.estimation_run.git_commit` |
+| Model parameters | `conf/model/v6_5.yaml`. `python -m dt fingerprint` prints the digest as `model.model_sha256`. The digest covers the whole file, including keys the engine does not read. Rules written directly in `engine.py` are covered only by the git commit |
+| Derived constants | `artifacts/calibration/v6_5.json`, recomputed on every calibration run |
+| Published runs | `docs/key_numbers.json` `_provenance.ssot_run_ids` |
+| Reproduction check | `governance/golden.py --check`, bit-exact against the golden reference |
+| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. `python -m dt trail key_numbers` shows each run's code, model and data, or what is missing |
 
-**Calibration inputs, TEPCO only.**
-
-| module | reads | gives the engine |
-|---|---|---|
-| `dt/calib/p0_phantom_lf.py` | TEPCO transformer truth; sales statistics, for a diagnostic ratio only | `artifacts/out/station_levels_v6.csv`: the level per station. `LF_REAL` and `PLOAD_SCALE`, recorded in `artifacts/calibration/v6_5.json` |
-| `dt/calib/p7_hourshape_tepco.py` | TEPCO truth | `artifacts/out/hourshape_factor_tepco.json`: the time-of-day factor by season, TEPCO z2 only |
-| `dt/calib/dd_monthly_factor.py` | TEPCO truth, and other areas' truth used only to test whether transfer is allowed. It was not | nothing. The transferred factor is intentionally absent |
-| `dt/validate/stage2_monthly_blend.py` | validation sources | nothing to the estimate. Since IWA-79 (PR [Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), persist no longer copies its summary into the run registry |
-
-`artifacts/out/monthly_factor_tepco.json`, the monthly factor for TEPCO z2, was
-also calibrated on TEPCO truth; `compute_region()` reads it. The script that computed it was
-never saved. The file itself first appears at archive commit `89f7a17` (2026-07-18),
-identical to the committed one, and that commit's message describes the method: an
-aggregate-weighted monthly factor, 12 points, adopted after a split-half test. It is
-frozen with that origin note, and its sha256 is pinned in the golden record (IWA-83;
-IWA-119 row 3). A regenerated factor would change the estimate, so it can only enter
-as a challenger under the experiment protocol.
-
-## Steps
+### Method
 
 The code is `dt/engine/estimate/v6_5/engine.py`, `compute_region()`. TEPCO runs
 first, because every other area falls back on its fitted profiles
@@ -165,21 +108,117 @@ Runs are persisted by `pipelines/persist_stage2_fy2024.py` into
 `lab_data.estimated_demand`. Consumers read the view
 `lab_data.estimated_demand_fy2024`.
 
-## Version
+## Intended use
 
-| | where |
-|---|---|
-| Code | `dt/engine/estimate/v6_5/`. Each run's commit is `lab_data.estimation_run.git_commit` |
-| Model parameters | `conf/model/v6_5.yaml`. `python -m dt fingerprint` prints the digest as `model.model_sha256`. The digest covers the whole file, including keys the engine does not read. Rules written directly in `engine.py` are covered only by the git commit |
-| Derived constants | `artifacts/calibration/v6_5.json`, recomputed on every calibration run |
-| Published runs | `docs/key_numbers.json` `_provenance.ssot_run_ids` |
-| Reproduction check | `governance/golden.py --check`, bit-exact against the golden reference |
-| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. `python -m dt trail key_numbers` shows each run's code, model and data, or what is missing |
+- **Hourly baselines.** Net flow, total demand and PV for each distribution
+  substation, for every hour of FY2024, as a planning baseline for teams that have
+  no access to a utility's network model, such as those siting distributed
+  generation or new load.
+- **Screening.** Indicative headroom: how much added load or added generation a
+  substation itself could carry against that baseline, as a screening bound on its
+  thermal capacity (`docs/GLOSSARY.md`, indicative headroom).
+- **Comparison and prioritisation** of substations and areas, each figure stated
+  with its denominator on the station-count ladder (`docs/DATA_CONTRACT.md` §2).
 
-## Accuracy
+## Out-of-scope use
 
-The accuracy of this version is the validator's re-score of the published runs,
-H0 (IWA-67). It is in `artifacts/validation/h0/`, produced by
+- **Forecasting or scenario projection.** The estimate reconstructs one year. Forecast
+  and scenario engines are planned as engines of their own, with their own model card
+  and evaluation set.
+- **A connection decision.** Indicative headroom leaves out line thermal limits,
+  voltage, protection and N-1, and it is not at feeder level. It does not replace a
+  utility's connection study, its published available capacity, or a recommendation
+  of where to connect.
+- **A per-station reading of the load probability.** P(load) is an expected value,
+  never a per-station call (step 3).
+- **Daily or hourly accuracy claims.** None is made (decision 0004, point 3; see
+  **Evaluation**).
+- **Quoting a station-level score as national.** Station-level validation is almost
+  entirely TEPCO (see **Evaluation** and **Limitations**).
+
+## Data
+
+### What the model learns from
+
+**What "public data only" means here.** Outside the calibration area (TEPCO), no
+validation truth and no examiner statistic enters the estimate. Examiner statistics
+are sales statistics, municipal statistics and area supply-demand.
+
+**One exception, by ruling.** The PV curtailment column of the utilities' area
+supply-demand files enters the estimate in every area (decision 0006, the project
+lead's ruling of 2026-09-11). Curtailment is an observed supply-side control action:
+it turns PV potential into the PV actually delivered, holds no demand quantity, and
+nothing is fitted to it. No other column of those files may enter: no demand,
+generation or interchange, and no factor fitted on any of them. Two consequences are
+recorded with the ruling:
+- curtailment happens when supply exceeds demand, so its timing carries a little
+  information about low-demand hours;
+- a score of the engine's PV against the utilities' PV actual would share the
+  curtailment term on both sides.
+
+What does come from truth is coefficients, fitted in TEPCO and transferred to the
+other areas:
+- `LF_REAL`;
+- `PLOAD_SCALE`, which assumes the under-count is the same fraction in every area;
+- the load-probability classifier, trained on which TEPCO stations carry load;
+- the area load-factor adjustment (`artifacts/out/national_verdict_v5.csv`). It is a
+  structural load-factor regression on manufacturing share and households per
+  capacity, fitted on TEPCO stations; the file's own columns reproduce it in every
+  area. Its generator was never saved, and today's tables no longer reproduce its
+  inputs, so it is frozen as a recorded input (IWA-83). A regenerated version would
+  change the estimate, so it can only enter as a challenger under the experiment
+  protocol;
+- the TEPCO-only factors in step 8.
+
+This card is where the model's data-leakage control lives (decision 0069): it names
+what the model learns from, `docs/ACCURACY.md` names the evaluation set it is scored on,
+and lineage (OpenLineage) shows what a run read. Where a producer is not in this
+repository, it is recorded as absent (see **Provenance gaps**).
+
+### Inputs
+
+| public source | where the engine reads it | used for |
+|---|---|---|
+| Measured power flow on transmission lines, published by each utility | `public_data.flow_estimation_input` (`residuals()` in `engine.py`). It is a view defined to exclude transformer truth, and contract C1 checks that it does | the residual method (KCL) that gives measured stations; the measured shapes z2 stations borrow |
+| TEPCO's published line headers, which name the far end of each line | `artifacts/out/tepco_edges_raw.csv` | TEPCO residuals over the full line topology |
+| The distribution substation register: nameplate and operating capacity, secondary voltage | `canonical.haihen_roster` | purification, and the capacity term of the level |
+| Population census and economic census, 1 km mesh | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, allocated to substations by `canonical.mesh_substation_allocation` and joined through `lab_data.substation_master` | households, manufacturing and tertiary employment per substation: the shape covariates |
+| FIT-certified PV capacity | `canonical.substation_pv` (residential and commercial); `artifacts/fit/fit_regional_capacity_202409.csv` (by size class) | PV per substation, and the share of PV visible from the distribution side |
+| PV generation from weather, no fitted factor | `lab_data.pv_regional_gen` (`pv_profile()`) | the hourly PV potential per area |
+| PV curtailment, from the utilities' area supply-demand files. **The one exception to the examiner-statistic rule** (decision 0006) | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (`pv_profile()`). The table's other column, `pv_actual_mw`, must never be read by the engine. The exception is recorded (decision 0006) but not yet machine-checked: no contract stops the engine reading `pv_actual_mw` | potential less curtailment gives the PV delivered |
+
+**The PV series is the zero-fit one.** It is built from FIT capacity, MSM weather
+and fixed JIS parameters. Its generator,
+`dt/foundation/compute_pv_regional_fy2024.py`, was brought into the repository from
+the pre-migration archive (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37), IWA-83). Its check mode reproduces the table byte
+for byte, and it reads no truth or examiner statistic; the archive's version also printed an
+accuracy report against area supply-demand, which is left out. Do not confuse it
+with the pv1 series, `lab_data.pv1_totalgen_regional`, whose monthly factor is
+fitted on area supply-demand. pv1 is the PV researcher's method, which this platform
+reproduces unchanged (decision 0013). The estimate does not read it; the map does.
+
+### Calibration inputs, TEPCO only
+
+| module | reads | gives the engine |
+|---|---|---|
+| `dt/calib/p0_phantom_lf.py` | TEPCO transformer truth; sales statistics, for a diagnostic ratio only | `artifacts/out/station_levels_v6.csv`: the level per station. `LF_REAL` and `PLOAD_SCALE`, recorded in `artifacts/calibration/v6_5.json` |
+| `dt/calib/p7_hourshape_tepco.py` | TEPCO truth | `artifacts/out/hourshape_factor_tepco.json`: the time-of-day factor by season, TEPCO z2 only |
+| `dt/calib/dd_monthly_factor.py` | TEPCO truth, and other areas' truth used only to test whether transfer is allowed. It was not | nothing. The transferred factor is intentionally absent |
+| `dt/validate/stage2_monthly_blend.py` | validation sources | nothing to the estimate. Since IWA-79 (PR [Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), persist no longer copies its summary into the run registry |
+
+`artifacts/out/monthly_factor_tepco.json`, the monthly factor for TEPCO z2, was
+also calibrated on TEPCO truth; `compute_region()` reads it. The script that computed it was
+never saved. The file itself first appears at archive commit `89f7a17` (2026-07-18),
+identical to the committed one, and that commit's message describes the method: an
+aggregate-weighted monthly factor, 12 points, adopted after a split-half test. It is
+frozen with that origin note, and its sha256 is pinned in the golden record (IWA-83;
+IWA-119 row 3). A regenerated factor would change the estimate, so it can only enter
+as a challenger under the experiment protocol.
+
+## Evaluation
+
+The accuracy of the published runs is the baseline re-score, the validator's re-score
+of those runs (IWA-67). It is in `artifacts/validation/h0/`, produced by
 `dt/validate/h0_rescore.py`; `run_manifest.json` there names the command, the code
 commit and the runs scored. The protocol is decision 0004
 (`docs/decisions/0004-scoring-protocol.md`):
@@ -204,8 +243,8 @@ No figure is copied into this card. Read them where they are:
 - **Only rows with measurement quality `station` are accuracy.** Partial-truth rows
   measure how much of the station the meter sees as much as they measure the
   estimate.
-- **The run registry's monthly metrics are the H0 values until the next persist**
-  (IWA-81; decision 0004, point 4). The values they replaced scored an intermediate
+- **The run registry's monthly metrics are the baseline re-score's values until the
+  next persist** (IWA-81; decision 0004, point 4). The values they replaced scored an intermediate
   model and are kept in `artifacts/validation/h0/registry_superseded_2026-09-11.csv`.
   Since IWA-79 (PR [Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), persist no longer copies the old summary file, so a
   re-persist cannot put those values back. It moves the existing metrics under
@@ -215,27 +254,20 @@ No figure is copied into this card. Read them where they are:
 - **No daily or hourly accuracy is claimed.** Decision 0004 (point 3) withdraws
   those claims until the validator proposes a metric for each and the project lead
   approves it.
-- **The professor hears the new monthly figures** before they are quoted anywhere
-  (decision 0004).
+- **The methodology authority hears the new monthly figures** before they are quoted
+  anywhere (decision 0004).
 - `docs/ACCURACY.md` §1.3 and §1.6 point to the same files.
 
-**Decision 0003** (`docs/decisions/0003-truth-for-analysis.md`) lets the estimation
-scientist read truth to analyse errors. It changes none of the inputs above. It
-does change how the boundary is held:
-- The boundary is no longer also a database permission.
-- Anything else computed from truth, such as a list of stations chosen by their
-  error, is kept out by review.
+## Limitations
 
-Every method chosen against the same truth stations also risks selecting noise. A
-sealed set of truth stations waits on the professor's ruling (`docs/ROADMAP.md`).
-
-## Known limits
+### Known limits
 
 From `docs/ACCURACY.md` §2, where each has its evidence, `docs/REJECTED.md` and the
 method record.
 
 1. **Some stations take an older level path.** They are missing from the
-   calibration output, so they get no load probability (S1; hypothesis H1).
+   calibration output, so they get no load probability (S1; improvement candidate 1
+   in `docs/ACCURACY.md` §3).
 2. **TEPCO is not blind.** Its level is calibrated on TEPCO truth. Agreement with
    sales statistics there is independent support, not validation.
 3. **Station-level validation is almost entirely TEPCO.** Other areas are validated
@@ -265,7 +297,7 @@ method record.
     unaffected; its location is assumed to follow the other bands
     (`docs/method_v65/haihen_demand_pipeline_v65.md`, §③, the note on the 10–20 kW band).
 
-## Provenance gaps
+### Provenance gaps
 
 Each of these affects the estimate and has no generator in this repository (IWA-83):
 - `artifacts/out/national_verdict_v5.csv`, the area load-factor adjustment, and
@@ -301,3 +333,35 @@ data with no generator.
   key `pv`) still say pv1. They were persisted on 2026-08-01, before persist's
   parameters named `lab_data.pv_regional_gen` ([Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), and they change only on a
   re-persist, which IWA-125 holds.
+
+## Ethical and governance considerations
+
+- **The answer key stays out of the estimate.** Outside the calibration area no
+  validation truth and no examiner statistic enters it, with the one recorded
+  exception of the curtailment column (decision 0006; **Data**).
+- **Sources whose provenance or terms are incomplete** are stated as they stand.
+  Substation locations, which feed the estimate, come for most TEPCO substations from
+  internal source files whose provenance is being established, and for many others
+  from a third party's web map whose terms were not found
+  (`docs/product/claims/validation-account.md`).
+- **Published figures** come only from `docs/key_numbers.json`, and every station
+  count names its rung of the ladder, so that a figure cannot be read against the
+  wrong denominator.
+
+**Decision 0003** (`docs/decisions/0003-truth-for-analysis.md`) lets the estimation
+scientist read truth to analyse errors. It changes none of the inputs above. It
+does change how the boundary is held:
+- The boundary is no longer also a database permission.
+- Anything else computed from truth, such as a list of stations chosen by their
+  error, is kept out by review.
+
+Every method chosen against the same truth stations also risks selecting noise. A
+sealed set of truth stations waits on the methodology authority's ruling
+(`docs/ROADMAP.md`).
+
+## Owner
+
+The estimation scientist (`docs/charter/roles/estimation-scientist.md`) owns this card
+and updates it on every adoption (IWA-76). The validator owns the scores it points to.
+Promoting a run to champion is the project lead's decision, and methodology rulings are
+the methodology authority's (project charter §3).

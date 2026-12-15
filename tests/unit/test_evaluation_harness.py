@@ -1,5 +1,5 @@
 """evaluation_harness (#1100): each KPI, the reverse-flow mask, the population rule and the load-weighted median on synthetic series; the
-MLflow logging and adapter of evaluation_mlflow; and parity with the manuscript's evaluator on its own data, where that data is on the host."""
+MLflow logging and adapter of evaluation_mlflow; and parity with the reference evaluator on its own data, where that data is on the host."""
 
 import contextlib
 import json
@@ -167,7 +167,7 @@ def test_the_population_rule():
             "short": (1.1 * y, short),  # 2,999 hours with truth: not a candidate
             "small": (np.full(len(T), 0.4), np.full(len(T), 0.4)),  # metered mean below 0.5 MW
             "over": (y, y),  # metered mean 10 MW above its 8 MW capacity: dropped
-            "nocap": (1.2 * y, y),  # missing capacity: kept, as in the manuscript
+            "nocap": (1.2 * y, y),  # missing capacity: kept, as in the reference evaluator
             "notruth": (y, np.full(len(T), np.nan)),
         },
         {"ok": 20, "short": 20, "small": 20, "over": 8, "nocap": np.nan, "notruth": 20},
@@ -305,7 +305,7 @@ def test_mlflow_models_evaluate_logs_the_eight_kpis(experiment):
         assert logged[name] == pytest.approx(expected[name], rel=1e-12)
 
 
-# ---------------------------------------------------------------- parity with the manuscript's evaluator
+# ---------------------------------------------------------------- parity with the reference evaluator
 
 _REFERENCE = paths.setting("PGDT_REFERENCE_EVALUATOR_DIR", required=False)  # read only
 REFERENCE = pathlib.Path(_REFERENCE or "unset")
@@ -346,7 +346,7 @@ def reference_package():
     not NEEDED or not all(p.exists() for p in NEEDED),
     reason="PGDT_REFERENCE_EVALUATOR_DIR is unset or lacks the evaluator's data",
 )
-def test_parity_with_the_manuscript_evaluation():
+def test_parity_with_the_reference_evaluation():
     out = REFERENCE / "out"
     subs = pd.read_csv(out / "substations.csv")
     subs = subs[subs.utility == "TEPCO"]

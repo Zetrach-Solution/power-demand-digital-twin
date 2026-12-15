@@ -35,8 +35,8 @@ listed under "Internal references" at the end.
   estimate uses it, in every area. The devices held back for checking are kept out: they are
   the answer key.
 - **Substation locations.** Each substation's location places it on the 1 km mesh, which feeds the
-  estimate. For most Tokyo substations the location comes from the laboratory's own files, whose
-  origin is still being established. For many substations in other areas it comes from a third
+  estimate. For most Tokyo substations the location comes from internal source files whose
+  provenance is still being established. For many substations in other areas it comes from a third
   party's web map whose terms we could not find. The rest are recorded as coming from the utilities'
   own rosters and maps, and from OpenStreetMap.
 - **One area statistic, by exception.** The curtailment column of each utility's area
@@ -111,7 +111,7 @@ scores here describe the data before the reload.
 > there, scaled by a fixed adjustment for each area's industry and household mix, and a closure
 > factor that makes the summed level match the measured Tokyo total, are carried to every area, so
 > each area's level rests on those two Tokyo constants. Substation locations, which feed the
-> estimate, come for most Tokyo substations from the laboratory's own files, whose origin is still
+> estimate, come for most Tokyo substations from internal source files whose provenance is still
 > being established, and for many others from a third party's web map whose terms we could not find.
 > Everything else comes from public data, published flow included. Some substations are compared
 > with measurements; most are not yet validated. No hourly or daily accuracy is stated.
@@ -119,7 +119,7 @@ scores here describe the data before the reload.
 JA UI copy (the same line, composed in Japanese with the glossary's terms):
 
 ```text
-推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では研究室の所有するファイルによるもので、その出所は確認中です。他の多くの配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。
+推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。他の多くの配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。
 ```
 
 Each term is in `docs/GLOSSARY.md`: calibration, load factor, measured, power flow, validation, not yet validated, area supply-and-demand record, closure factor, published sales to high- and low-voltage customers.
@@ -146,7 +146,7 @@ JA UI copy, the account (Markdown, rendered as the English is):
 ## 推計に入るもの
 
 - **公開されている潮流。** 電力会社が変圧器や送電線の時間別の潮流を公開している場合、どのエリアでも推計に使います。検証のために取り置いた機器は使いません。それが答え合わせの基準になるためです。
-- **配変の位置。** 各配変の位置によって1 kmメッシュ上の配置が決まり、それが推計に入ります。東京エリアの大半の配変の位置は研究室の所有するファイルによるもので、その出所は確認中です。他のエリアの多くの配変の位置は、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は、電力会社自身の一覧・地図とOpenStreetMapによるものとして記録されています。
+- **配変の位置。** 各配変の位置によって1 kmメッシュ上の配置が決まり、それが推計に入ります。東京エリアの大半の配変の位置は非公開の内部ファイルによるもので、その出所は確認中です。他のエリアの多くの配変の位置は、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は、電力会社自身の一覧・地図とOpenStreetMapによるものとして記録されています。
 - **例外として使うエリアの統計は1つ。** 各電力会社のエリア需給実績のうち、出力抑制の列だけを太陽光発電から差し引いています。エリア需給実績のそれ以外の値は推計に入りません。
 - **検証のために取り置いたそれ以外の統計**(エリアの需要、販売電力量、市区町村の統計)は、どのエリアでも推計に入りません。
 

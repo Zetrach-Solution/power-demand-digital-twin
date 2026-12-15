@@ -1,8 +1,8 @@
 """The evaluation harness: an hourly estimate's eight KPIs against measured truth, the same code for every engine (#1100).
 
-The project lead's ruling of #1100: the estimate is judged on the manuscript's eight metrics, and CV-RMSE is retired as a KPI. Every engine, a
+The project lead's ruling of #1100: the estimate is judged on the eight accuracy KPIs, and CV-RMSE is retired as a KPI. Every engine, a
 reconstruction engine, a blackbox model or a forecaster, is scored by this module and nothing else, so a challenger and the champion differ only in
-their estimate. The definitions are those of the manuscript's evaluator (Section "Evaluation design"); `tests/unit/test_evaluation_harness.py`
+their estimate. The definitions are those of the reference evaluator (its section "Evaluation design"); `tests/unit/test_evaluation_harness.py`
 holds them to it to 1e-12 on its own data.
 
 Inputs. `estimate` and `truth` are wide frames, hours x substations in MW, on a contiguous hourly DatetimeIndex (the truth's index is the calendar;
@@ -12,7 +12,7 @@ frames, it reads no database and no file.
 
 Population. A candidate is scored when truth and estimate are both finite on at least MIN_HOURS hours and the truth's mean over those hours, its
 metered mean, is at least MIN_MEAN_MW. A candidate whose metered mean exceeds its capacity is not a distribution substation's load and is
-reported as dropped. A missing capacity (NaN) drops nothing, as in the manuscript, where the comparison is false on NaN.
+reported as dropped. A missing capacity (NaN) drops nothing, as in the reference evaluator, where the comparison is false on NaN.
 
 Evaluation hours. Reverse-flow episodes are removed: every hour with metered flow <= 0, and the EPISODE_HOURS hours on either side of it. Hours
 with no truth do not count.
@@ -49,7 +49,7 @@ MIN_MEAN_MW = 0.5  # metered mean below which a series is not scored
 EPISODE_HOURS = 5  # hours removed on either side of a reverse-flow hour
 PEAK_QUANTILE = 99  # the peak is this percentile of the hourly series
 
-# (name, label, greater is better), in the manuscript's order
+# (name, label, greater is better), in the reference evaluator's order
 KPIS = (
     ("hourly_error_rate_pct", "Hourly error rate (%)", False),
     ("monthly_error_rate_pct", "Monthly error rate (%)", False),
@@ -89,7 +89,7 @@ def evaluation_hours(y):
 
 def _period_errors(x, y, period):
     """(median relative error in percent, median absolute error) over the periods' means. A NaN estimate hour is left out of its period's mean.
-    The means are pandas' grouped means, as in the manuscript: their compensated sum is what holds the results to its own within 1e-12."""
+    The means are pandas' grouped means, as in the reference evaluator: their compensated sum is what holds the results to its own within 1e-12."""
     d = pd.DataFrame(dict(p=period, x=x, y=y)).groupby("p", sort=True).mean()
     return _errors(d.x.to_numpy(float), d.y.to_numpy(float))
 

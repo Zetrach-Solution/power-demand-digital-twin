@@ -104,7 +104,7 @@ change to the wording comes back here first.
 | Sources, heading | Sources |
 | Sources, columns | Source · Publisher · What it provides · Terms of use · Date read |
 | Sources, terms note | Terms are stated as each publisher gives them. A row links its source and its terms and gives the date read; where a row has no link, no terms link or no date, its own cells say why. The source of one input is not recorded, so no row names it: the table that matches FIT facility names to municipalities. The 500 m population mesh, used only to check mesh codes, comes from e-Stat, but its statistics table is not recorded. |
-| Validation line | The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from the laboratory's own files, whose origin is still being established, and for most of the register's substations from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated. |
+| Validation line | The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for most of the register's substations from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated. |
 | Source line | Source: this project's FY2024 estimate (preliminary) |
 
 JA UI copy (the same items, composed in Japanese with the glossary's terms):
@@ -160,7 +160,7 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Sources, heading | 出典 |
 | Sources, columns | 出典・公表元・内容・利用条件・確認日 |
 | Sources, terms note | 利用条件は各公表元の記載のとおりです。各行には出典と利用条件へのリンクと確認日を付けています。リンク、利用条件へのリンク、確認日のいずれかがない行は、その理由を行内に記載しています。次の入力は出典が記録されていないため、どの行にも載せていません:FITの設備名と市区町村の対応表。メッシュコードの確認にだけ使う500mメッシュの人口はe-Statから取得していますが、その統計表は記録されていません。 |
-| Validation line | 推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では研究室の所有するファイルによるもので、その出所は確認中です。台帳の大半の配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。 |
+| Validation line | 推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。台帳の大半の配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。 |
 | Source line | 出典:本プロジェクトによる2024年度の推計(試算) |
 ```
 

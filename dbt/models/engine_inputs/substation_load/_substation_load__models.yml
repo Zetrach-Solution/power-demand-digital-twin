@@ -1,6 +1,6 @@
 version: 2
 
-# The input contracts of the substation load engine, the manuscript's engine as its clean-room repository (SubstationLoadEngine) implements it:
+# The input contracts of the substation load engine, the reference method as its clean-room repository (SubstationLoadEngine) implements it:
 # one model per input file the engine reads, with the columns, names and types of that file (its INPUTS.md and data/MANIFEST.json), so the engine
 # reads contracted warehouse relations instead of files from a side folder. docs/proposals/2026-12-15_engine_input_contracts.md maps all of the
 # engine's inputs to the warehouse and lists the ones not yet here and what each needs.

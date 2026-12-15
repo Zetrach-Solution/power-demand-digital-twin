@@ -1,7 +1,7 @@
 # Template: data-request ticket
 
 *Copy into a new Linear ticket. Labels: `type` › `data-request`, `role` › `platform`,
-and the `source` of the hypothesis it serves.*
+and the `source` of the experiment brief it serves.*
 
 ---
 
@@ -11,7 +11,7 @@ and the `source` of the hypothesis it serves.*
 The dataset, and the fields that matter.
 
 ## Why
-The hypothesis ticket it serves, and what the quick look found. Formal ingestion is
+The experiment brief it serves, and what the quick look found. Formal ingestion is
 requested only after a quick look found a signal.
 
 ## Source dossier
