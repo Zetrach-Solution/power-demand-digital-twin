@@ -21,7 +21,10 @@ Logging a result already scored to the active run, with `substations` (n) and `s
 
     result = H.score(estimate, truth, capacity)
     with mlflow.start_run(run_name="<engine run id>"):
-        M.log_kpis(result)
+        M.log_kpis(result, report=H.report(estimate, truth, capacity))   # the report adds the intervals and strata (decision 0080 point 4)
+
+Beside each figure of `all` its bootstrap interval is logged as `<kpi>_ci_low` and `<kpi>_ci_high`; a stratum's figures carry its prefix,
+`capacity_t1_hourly_error_rate_pct`, `season_winter_correlation_ci_high`, `capacity_t1_substations`.
 
 The custom metrics on their own: the same eight (`mlflow.models.make_metric`) of `mlflow.models.evaluate`, the classic evaluation API
 (`mlflow.evaluate` is its name deprecated since MLflow 3.0.0). Its evaluation frame is long, one row per substation and hour:
@@ -46,15 +49,32 @@ from dt.validate import evaluation_harness as H
 DIGEST_CHARS = 32  # MLflow stores a dataset digest of at most 36 characters
 
 
-def log_kpis(result):
-    """Log a `score` result to the active MLflow run: the eight KPIs of `all`, `substations` and `series_dropped_over_capacity`. A NaN KPI is
-    not logged (MLflow stores no NaN metric reliably); it is visible as a missing metric."""
+def log_kpis(result, report=None):
+    """Log a `score` result to the active MLflow run: the eight KPIs of `all`, `substations` and `series_dropped_over_capacity`; with a
+    `report` (`H.report`), its intervals and strata as well (`report_metrics`). A NaN KPI is not logged (MLflow stores no NaN metric
+    reliably); it is visible as a missing metric."""
     import mlflow
 
     metrics = {name: result["all"][name] for name in H.NAMES if np.isfinite(result["all"][name])}
     metrics["substations"] = result["substations"]
     metrics["series_dropped_over_capacity"] = result["series_dropped_over_capacity"]
+    if report is not None:
+        metrics.update(report_metrics(report))
     mlflow.log_metrics(metrics)
+    return metrics
+
+
+def report_metrics(report):
+    """The metrics of an `H.report` beyond the eight point values of `all`: `<kpi>_ci_low` and `<kpi>_ci_high` beside each figure of
+    `all`, and every figure of a stratum with the stratum's prefix, `<stratum>_<kpi>`, `<stratum>_<kpi>_ci_low`, `<stratum>_substations`.
+    NaN figures are left out, as in `log_kpis`."""
+    metrics = {}
+    for group, figs in report["figures"].items():
+        for key, value in figs.items():
+            if group == "all" and (key in H.NAMES or key == "substations"):
+                continue  # logged under their own names by log_kpis and by mlflow.models.evaluate
+            if np.isfinite(value):
+                metrics[key if group == "all" else f"{group}_{key}"] = value
     return metrics
 
 
@@ -148,12 +168,15 @@ def evaluation_dataset(estimate, truth, capacity, name):
     )
 
 
-def evaluate(estimate, truth, capacity, *, model_uri, protocol, dataset_name, model_id=None):
+def evaluate(
+    estimate, truth, capacity, *, model_uri, protocol, dataset_name, model_id=None, strata=None
+):
     """Score an hourly estimate as an MLflow evaluation run: `mlflow.models.evaluate` with `model_type=None` and the eight KPIs as custom
     metrics, on the evaluation set logged as the run's input dataset with its digest, tagged `kpi_set`, `evaluation_protocol` and
-    `model_uri`. It logs to the active run, or starts one. The estimate is already computed, so the model is not loaded: `model_uri` names
-    the version scored (`models:/<name>@challenger`, `runs:/<run id>/<path>`), and `model_id`, optional, links the run to a logged model.
-    Returns MLflow's EvaluationResult; its `metrics` hold the harness's eight values under their own names."""
+    `model_uri`. Beside them it logs the bootstrap intervals and the strata of `H.report` (`report_metrics`); `strata`, optional, is the
+    caller's own map, as in `H.score`. It logs to the active run, or starts one. The estimate is already computed, so the model is not
+    loaded: `model_uri` names the version scored (`models:/<name>@challenger`, `runs:/<run id>/<path>`), and `model_id`, optional, links
+    the run to a logged model. Returns MLflow's EvaluationResult; its `metrics` hold the harness's eight values under their own names."""
     import mlflow
 
     data = evaluation_dataset(estimate, truth, capacity, dataset_name)
@@ -161,10 +184,12 @@ def evaluate(estimate, truth, capacity, *, model_uri, protocol, dataset_name, mo
         mlflow.set_tags(
             {"kpi_set": kpi_set(), "evaluation_protocol": protocol, "model_uri": model_uri}
         )
-        return mlflow.models.evaluate(
+        result = mlflow.models.evaluate(
             data=data,
             model_type=None,
             extra_metrics=make_metrics(),
             evaluators="default",
             model_id=model_id,
         )
+        mlflow.log_metrics(report_metrics(H.report(estimate, truth, capacity, strata)))
+        return result
