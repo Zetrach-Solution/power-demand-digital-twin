@@ -30,11 +30,9 @@ export function InfoPopover({
   const id = useId();
   // The panel hangs from its button, so near a screen edge it can reach past it: slide it back inside the 12 px gutters, measured once it is drawn. On a phone it is not hung at all: it
   // stands fixed between the gutters just above the bar of the five places, where no sheet or card can clip it.
+  if (!open && shift !== 0) setShift(0);
   useLayoutEffect(() => {
-    if (!open) {
-      setShift(0);
-      return;
-    }
+    if (!open) return;
     const r = panel.current?.getBoundingClientRect();
     if (!r) return;
     const gutter = 12;

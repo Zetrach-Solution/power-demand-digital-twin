@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
 import { YearProfile } from "@/components/YearProfile";
@@ -176,7 +176,12 @@ export function HeadroomDisplayRegion() {
   // The day the chart shows is the panel's own: it starts at the day of the station's lowest hour (the smallest value on the card) and changes with the date control.
   const lowestDay = hr.data ? Math.floor(hr.data.lowest.hour / 24) : undefined;
   const [pickedDay, setPickedDay] = useState<{ key: string | null; day: number } | null>(null);
-  useEffect(() => setPickedDay(null), [focus, direction]);
+  // A new station or direction returns the chart to its lowest day (state adjusted while rendering, when the input changes).
+  const [lastPick, setLastPick] = useState({ focus, direction });
+  if (lastPick.focus !== focus || lastPick.direction !== direction) {
+    setLastPick({ focus, direction });
+    setPickedDay(null);
+  }
   const day = pickedDay && pickedDay.key === focus ? pickedDay.day : (lowestDay ?? 0);
   const outline = useOutline(focus);
   const series = useHeadroomSeries(focus, direction);

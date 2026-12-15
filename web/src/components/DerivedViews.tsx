@@ -29,6 +29,7 @@ export function DerivedViews({ layout = "row" }: { layout?: "row" | "column" }) 
   const units = useBundle().data?.units;
   const selected = useSelectedYears();
   const [from, to] = window;
+  const selectedKey = selected.map((s) => `${s.key}@${s.place}`).join(",");
 
   const rows = useMemo(
     (): AnalysisRow[] =>
@@ -39,7 +40,7 @@ export function DerivedViews({ layout = "row" }: { layout?: "row" | "column" }) 
         strong: key === focus || selected.length === 1,
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected.map((s) => `${s.key}@${s.place}`).join(","), variable, focus],
+    [selectedKey, variable, focus],
   );
   if (rows.length === 0) return null;
   // The highlighted station: the focused one, else the last one added (as the dock's track line takes it).

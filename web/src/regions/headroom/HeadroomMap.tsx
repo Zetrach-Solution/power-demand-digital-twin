@@ -112,7 +112,7 @@ export function HeadroomMapRegion() {
   // The stations the grid sent here: the one-time fit's extent and points, planned like an area's so the key and the credit stay clear of them.
   const shownFit = useRef<{ box: [number, number, number, number]; points: ReturnType<typeof fitPoints> } | null>(null);
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-  const { pane, reserve, plan, padTop } = useFitPlan(
+  const { paneRef, reserve, plan, padTop } = useFitPlan(
     layout,
     areas.length > 0,
     (fit) =>
@@ -276,7 +276,7 @@ export function HeadroomMapRegion() {
     >
       <div
         ref={(e) => {
-          pane.current = e;
+          paneRef.current = e;
           layout.ref(e);
         }}
         className="relative min-h-0 flex-1"

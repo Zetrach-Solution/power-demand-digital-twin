@@ -82,40 +82,42 @@ function HeatMapView({ rows, window, cursor, lang, label }: AnalysisProps) {
   );
 }
 
+function durationChart(rows: AnalysisRow[], from: number, to: number, lang: Lang) {
+  const hours = to - from + 1;
+  const points = Math.min(DURATION_POINTS, hours);
+  let lo = Infinity;
+  let hi = -Infinity;
+  const lines = rows.map((r) => {
+    const curve = sampleCurve(windowDuration(r.values, [from, to]), points);
+    for (const v of curve)
+      if (Number.isFinite(v)) {
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+    return {
+      values: curve,
+      colour: "accent" as const,
+      token: stationToken(r.place),
+      width: r.strong ? 1.6 : 1.2,
+      opacity: r.strong ? 1 : 0.55,
+    };
+  });
+  // The highlighted station is drawn last, over the others.
+  lines.sort((a, b) => a.width - b.width);
+  const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
+  return {
+    lines,
+    range: r,
+    yTicks: labelledTicks(r[0], r[1]),
+    // The first, the middle and the last of the window's hours, counted.
+    xLabels: new Map([0, 0.5, 1].map((f) => [Math.round(f * (points - 1)), nf(Math.round(f * hours), lang, 0)])),
+  };
+}
+
 function DurationCurveView({ rows, window, lang, label }: AnalysisProps) {
   const { t } = useTranslation("workbench-controls");
   const [from, to] = window;
-  const chart = useMemo(() => {
-    const hours = to - from + 1;
-    const points = Math.min(DURATION_POINTS, hours);
-    let lo = Infinity;
-    let hi = -Infinity;
-    const lines = rows.map((r) => {
-      const curve = sampleCurve(windowDuration(r.values, [from, to]), points);
-      for (const v of curve)
-        if (Number.isFinite(v)) {
-          lo = Math.min(lo, v);
-          hi = Math.max(hi, v);
-        }
-      return {
-        values: curve,
-        colour: "accent" as const,
-        token: stationToken(r.place),
-        width: r.strong ? 1.6 : 1.2,
-        opacity: r.strong ? 1 : 0.55,
-      };
-    });
-    // The highlighted station is drawn last, over the others.
-    lines.sort((a, b) => a.width - b.width);
-    const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
-    return {
-      lines,
-      range: r,
-      yTicks: labelledTicks(r[0], r[1]),
-      // The first, the middle and the last of the window's hours, counted.
-      xLabels: new Map([0, 0.5, 1].map((f) => [Math.round(f * (points - 1)), nf(Math.round(f * hours), lang, 0)])),
-    };
-  }, [rows, from, to, lang]);
+  const chart = useMemo(() => durationChart(rows, from, to, lang), [rows, from, to, lang]);
   return (
     <CurveChart
       {...chart}
@@ -129,45 +131,45 @@ function DurationCurveView({ rows, window, lang, label }: AnalysisProps) {
   );
 }
 
+function profileChart(rows: AnalysisRow[], from: number, to: number) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  const take = (v: number) => {
+    if (!Number.isFinite(v)) return;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  };
+  const profiles = rows.map((r) => ({ r, p: dailyProfile(r.values, [from, to]) }));
+  const lines = profiles.map(({ r, p }) => {
+    p.mean.forEach(take);
+    return {
+      values: Array.from(p.mean),
+      colour: "accent" as const,
+      token: stationToken(r.place),
+      width: r.strong ? 1.6 : 1.2,
+      opacity: r.strong ? 1 : 0.55,
+    };
+  });
+  lines.sort((a, b) => a.width - b.width);
+  // The band of the highlighted station only, as the dock's chart draws it.
+  const lit = profiles.find(({ r }) => r.strong) ?? profiles[profiles.length - 1];
+  if (lit) {
+    lit.p.p10.forEach(take);
+    lit.p.p90.forEach(take);
+  }
+  const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
+  return {
+    lines,
+    band: lit ? { lo: Array.from(lit.p.p10), hi: Array.from(lit.p.p90), token: stationToken(lit.r.place) } : undefined,
+    range: r,
+    yTicks: labelledTicks(r[0], r[1]),
+    xLabels: new Map([0, 6, 12, 18].map((h) => [h, `${String(h).padStart(2, "0")}:00`])),
+  };
+}
+
 function DailyProfileView({ rows, window, cursor, lang, label }: AnalysisProps) {
   const [from, to] = window;
-  const chart = useMemo(() => {
-    let lo = Infinity;
-    let hi = -Infinity;
-    const take = (v: number) => {
-      if (!Number.isFinite(v)) return;
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
-    };
-    const profiles = rows.map((r) => ({ r, p: dailyProfile(r.values, [from, to]) }));
-    const lines = profiles.map(({ r, p }) => {
-      p.mean.forEach(take);
-      return {
-        values: Array.from(p.mean),
-        colour: "accent" as const,
-        token: stationToken(r.place),
-        width: r.strong ? 1.6 : 1.2,
-        opacity: r.strong ? 1 : 0.55,
-      };
-    });
-    lines.sort((a, b) => a.width - b.width);
-    // The band of the highlighted station only, as the dock's chart draws it.
-    const lit = profiles.find(({ r }) => r.strong) ?? profiles[profiles.length - 1];
-    if (lit) {
-      lit.p.p10.forEach(take);
-      lit.p.p90.forEach(take);
-    }
-    const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
-    return {
-      lines,
-      band: lit
-        ? { lo: Array.from(lit.p.p10), hi: Array.from(lit.p.p90), token: stationToken(lit.r.place) }
-        : undefined,
-      range: r,
-      yTicks: labelledTicks(r[0], r[1]),
-      xLabels: new Map([0, 6, 12, 18].map((h) => [h, `${String(h).padStart(2, "0")}:00`])),
-    };
-  }, [rows, from, to]);
+  const chart = useMemo(() => profileChart(rows, from, to), [rows, from, to]);
   return (
     <CurveChart
       {...chart}

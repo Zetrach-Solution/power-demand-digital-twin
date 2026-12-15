@@ -174,7 +174,12 @@ function MoreItem({
   // selection) changes while a map plays and does not close it.
   const { pathname, search: here } = useLocation();
   const layer = new URLSearchParams(here).get("layer");
-  useEffect(() => setOpen(false), [pathname, layer]);
+  const page = JSON.stringify([pathname, layer]);
+  const [lastPage, setLastPage] = useState(page);
+  if (lastPage !== page) {
+    setLastPage(page);
+    setOpen(false);
+  }
   return (
     <>
       <button

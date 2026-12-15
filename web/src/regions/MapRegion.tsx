@@ -92,7 +92,7 @@ export function MapRegion() {
     [units, areaKey],
   );
   const points = useMemo(() => fitPoints(units, areas0, fitUnits), [units, areas0, fitUnits]);
-  const { pane, reserve, plan, padTop } = useFitPlan(
+  const { paneRef, reserve, plan, padTop } = useFitPlan(
     layout,
     areas.length > 0,
     (fit) => (target && fit.every((v, i) => v === target[i]) ? points : undefined),
@@ -138,7 +138,7 @@ export function MapRegion() {
     >
       <div
         ref={(e) => {
-          pane.current = e;
+          paneRef.current = e;
           layout.ref(e);
         }}
         className="relative min-h-0 flex-1"
