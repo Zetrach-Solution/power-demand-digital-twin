@@ -1030,9 +1030,6 @@ def rehearse_handover(step, target="warehouse"):
 
 # ---- a small store's restic drill (--restic KIND; decision 0071) ------------------------------------------------------------------------------
 
-SIGPIPE = 13  # POSIX's number; the drill runs on Linux, and Python's signal module has no SIGPIPE on Windows
-
-
 def restic_restore_argv(kind):
     """`pg_restore` in the kind's drill copy, reading the dump from its standard input (restic dump streams it there)."""
     d = RESTIC_DRILLS[kind]
@@ -1075,9 +1072,7 @@ def restic_drill(a, step, store=None):
         source, sink, source_err, sink_err = store.dump_into(kind, restic_restore_argv(kind))
         if sink != 0:
             sys.exit("pg_restore failed: " + sink_err[-800:])
-        # pg_restore stops reading once the archive's last entry is restored, so restic can die of SIGPIPE on the unread tail
-        # after a clean restore; the row counts below judge the copy.
-        if source != 0 and source != -SIGPIPE:
+        if source not in (0, -13):  # -13 is SIGPIPE: pg_restore stops reading after the last entry; the row counts judge the copy
             sys.exit(f"restic dump of {kind} failed (exit {source}): {source_err}")
         restore_s = time.monotonic() - t
         t = step(f"restic dump of {newest.id} streamed into pg_restore", t)
