@@ -1,309 +1,379 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Helvetica, Arial, sans-serif">
 <rect x="0" y="0" width="1600" height="900" fill="#FFFFFF"/>
-<rect x="40" y="200" width="1200" height="570" rx="8" fill="none" stroke="#16304F" stroke-width="1.5" stroke-dasharray="8 5"/>
-<text x="48.0" y="213.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold"></text>
-<rect x="1270" y="480" width="300" height="290" rx="4" fill="#FFFFFF" stroke="#C9D1DA" stroke-width="1"/>
+<rect x="40" y="190" width="1520" height="590" rx="8" fill="none" stroke="#16304F" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="48.0" y="203.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold"></text>
 <rect x="30" y="790" width="1160" height="100" rx="4" fill="#FFFFFF" stroke="#C9D1DA" stroke-width="1"/>
 <rect x="1210" y="790" width="360" height="100" rx="0" fill="#FFFFFF" stroke="#16304F" stroke-width="1.25"/>
-<rect x="40" y="90" width="230" height="80" rx="8" fill="#999999" stroke="#7F7F7F" stroke-width="1"/>
-<text x="155.0" y="120.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Public data sources</text>
-<text x="155.0" y="133.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Software System]</text>
-<text x="155.0" y="149.2" font-size="11" fill="#FFFFFF" text-anchor="middle">utilities, e-Stat, METI, MLIT, FIT, JMA, JEPX</text>
-<rect x="560" y="90" width="190" height="80" rx="8" fill="#999999" stroke="#7F7F7F" stroke-width="1"/>
-<text x="655.0" y="120.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Healthchecks.io</text>
-<text x="655.0" y="133.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Software System]</text>
-<text x="655.0" y="149.2" font-size="11" fill="#FFFFFF" text-anchor="middle">dead-man switch</text>
-<rect x="1330" y="200" width="180" height="100" rx="16" fill="#08427B" stroke="#073763" stroke-width="1"/>
-<text x="1420.0" y="240.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Member</text>
-<text x="1420.0" y="253.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Person]</text>
-<text x="1420.0" y="269.2" font-size="11" fill="#FFFFFF" text-anchor="middle">DER developer, signed in</text>
-<ellipse cx="1420.0" cy="190.0" rx="20.0" ry="20.0" fill="#08427B" stroke="#FFFFFF" stroke-width="2"/>
-<rect x="1330" y="370" width="180" height="100" rx="16" fill="#08427B" stroke="#073763" stroke-width="1"/>
-<text x="1420.0" y="402.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Internal stakeholders</text>
-<text x="1420.0" y="418.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">(manager, analysts)</text>
-<text x="1420.0" y="431.8" font-size="10" fill="#E3ECF5" text-anchor="middle">[Person]</text>
-<text x="1420.0" y="447.3" font-size="11" fill="#FFFFFF" text-anchor="middle">on the LAN</text>
-<ellipse cx="1420.0" cy="360.0" rx="20.0" ry="20.0" fill="#08427B" stroke="#FFFFFF" stroke-width="2"/>
-<rect x="60" y="230" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="135.0" y="249.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Ingest</text>
-<text x="135.0" y="262.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12 ·</text>
-<text x="135.0" y="275.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Airflow task]</text>
-<text x="135.0" y="290.4" font-size="11" fill="#FFFFFF" text-anchor="middle">downloads and loads</text>
-<rect x="310" y="230" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="385.0" y="249.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Estimation engine</text>
-<text x="385.0" y="262.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12 ·</text>
-<text x="385.0" y="275.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Airflow task]</text>
-<text x="385.0" y="290.4" font-size="11" fill="#FFFFFF" text-anchor="middle">hourly, per area</text>
-<rect x="560" y="230" width="150" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
-<text x="635.0" y="255.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Host jobs</text>
-<text x="635.0" y="268.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Task Scheduler]</text>
-<text x="635.0" y="284.2" font-size="11" fill="#FFFFFF" text-anchor="middle">backups, pings, keep-alives</text>
-<rect x="1060" y="230" width="150" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
-<text x="1135.0" y="249.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Web app</text>
-<text x="1135.0" y="262.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 19 SPA,</text>
-<text x="1135.0" y="275.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Vite]</text>
-<text x="1135.0" y="290.4" font-size="11" fill="#FFFFFF" text-anchor="middle">maps, series, data</text>
-<path d="M60,390 A75.0,10 0 0 1 210,390 L210,470 A75.0,10 0 0 1 60,470 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<path d="M60,390 A75.0,10 0 0 0 210,390" fill="none" stroke="#E67E22" stroke-width="3"/>
-<text x="135.0" y="411.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Warehouse database</text>
-<text x="135.0" y="424.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16,</text>
-<text x="135.0" y="437.2" font-size="10" fill="#E3ECF5" text-anchor="middle">PostGIS]</text>
-<text x="135.0" y="452.7" font-size="11" fill="#FFFFFF" text-anchor="middle">catalogue generated</text>
-<text x="135.0" y="466.5" font-size="10" fill="#E3ECF5" text-anchor="middle">(pgdt-db)</text>
-<rect x="310" y="380" width="150" height="90" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="385.0" y="409.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Publish</text>
-<text x="385.0" y="422.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12 ·</text>
-<text x="385.0" y="435.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Airflow task]</text>
-<text x="385.0" y="450.4" font-size="11" fill="#FFFFFF" text-anchor="middle">loads, seals a run</text>
-<path d="M560,390 A75.0,10 0 0 1 710,390 L710,460 A75.0,10 0 0 1 560,460 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<path d="M560,390 A75.0,10 0 0 0 710,390" fill="none" stroke="#E67E22" stroke-width="3"/>
-<text x="635.0" y="419.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">pgdt_pub</text>
-<text x="635.0" y="432.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16]</text>
-<text x="635.0" y="448.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ check-result table</text>
-<rect x="810" y="380" width="150" height="90" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="885.0" y="415.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">API</text>
-<text x="885.0" y="428.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI]</text>
-<text x="885.0" y="444.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ /v1/checks</text>
-<rect x="1060" y="380" width="150" height="90" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
-<text x="1135.0" y="415.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Gateway</text>
-<text x="1135.0" y="428.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Caddy]</text>
-<text x="1135.0" y="444.2" font-size="11" fill="#FFFFFF" text-anchor="middle">one HTTPS origin</text>
-<rect x="60" y="550" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="135.0" y="575.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">dbt project</text>
-<text x="135.0" y="588.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: dbt-postgres]</text>
-<text x="135.0" y="604.2" font-size="11" fill="#FFFFFF" text-anchor="middle">contract = catalogue</text>
-<rect x="310" y="550" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="385.0" y="575.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Governance checks</text>
-<text x="385.0" y="588.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12]</text>
-<text x="385.0" y="604.2" font-size="11" fill="#FFFFFF" text-anchor="middle">contracts; loads run_results</text>
-<rect x="1060" y="550" width="150" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
-<text x="1135.0" y="575.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Keycloak</text>
-<text x="1135.0" y="588.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Keycloak 26.6]</text>
-<text x="1135.0" y="604.2" font-size="11" fill="#FFFFFF" text-anchor="middle">sign-in, realm pgdt</text>
-<rect x="60" y="670" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="135.0" y="695.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Marquez</text>
-<text x="135.0" y="708.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: OpenLineage]</text>
-<text x="135.0" y="724.2" font-size="11" fill="#FFFFFF" text-anchor="middle">DAG and dbt lineage</text>
-<rect x="310" y="670" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="385.0" y="695.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Airflow</text>
-<text x="385.0" y="708.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Airflow 3.3.1]</text>
-<text x="385.0" y="724.2" font-size="11" fill="#FFFFFF" text-anchor="middle">the only scheduler; assets</text>
-<rect x="810" y="670" width="150" height="70" rx="8" fill="#FFFFFF" stroke="#E67E22" stroke-width="3" stroke-dasharray="5 4"/>
-<text x="885.0" y="695.4" font-size="13" fill="#7F8C9A" text-anchor="middle" font-weight="bold">MLflow</text>
-<text x="885.0" y="708.7" font-size="10" fill="#7F8C9A" text-anchor="middle">[Container: tracking server]</text>
-<text x="885.0" y="724.2" font-size="11" fill="#7F8C9A" text-anchor="middle">experiments only</text>
-<path d="M1060,680 A75.0,10 0 0 1 1210,680 L1210,730 A75.0,10 0 0 1 1060,730 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
-<path d="M1060,680 A75.0,10 0 0 0 1210,680" fill="none" stroke="#3A78B5" stroke-width="1"/>
-<text x="1135.0" y="699.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Keycloak store</text>
-<text x="1135.0" y="712.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: dev-file]</text>
-<text x="1135.0" y="728.2" font-size="11" fill="#FFFFFF" text-anchor="middle">volume per stack</text>
-<rect x="810" y="550" width="150" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<text x="885.0" y="575.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Service probes</text>
-<text x="885.0" y="588.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12]</text>
-<text x="885.0" y="604.2" font-size="11" fill="#FFFFFF" text-anchor="middle">service levels</text>
+<rect x="40" y="90" width="240" height="80" rx="8" fill="#999999" stroke="#7F7F7F" stroke-width="1"/>
+<text x="160.0" y="120.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Public data sources</text>
+<text x="160.0" y="133.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Software System]</text>
+<text x="160.0" y="149.2" font-size="11" fill="#FFFFFF" text-anchor="middle">utilities, e-Stat, METI, MLIT, FIT, JMA, JEPX</text>
+<rect x="1370" y="100" width="160" height="70" rx="16" fill="#08427B" stroke="#073763" stroke-width="1"/>
+<text x="1450.0" y="125.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Member</text>
+<text x="1450.0" y="138.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Person]</text>
+<text x="1450.0" y="154.2" font-size="11" fill="#FFFFFF" text-anchor="middle">DER developer, signed in</text>
+<ellipse cx="1450.0" cy="90.0" rx="20.0" ry="20.0" fill="#08427B" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="60" y="210" width="140" height="90" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="130.0" y="239.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Ingest</text>
+<text x="130.0" y="252.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12 ·</text>
+<text x="130.0" y="265.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Airflow task]</text>
+<text x="130.0" y="280.4" font-size="11" fill="#FFFFFF" text-anchor="middle">downloads and loads</text>
+<rect x="280" y="210" width="140" height="90" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="350.0" y="232.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Model packages</text>
+<text x="350.0" y="245.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: an image per</text>
+<text x="350.0" y="258.1" font-size="10" fill="#E3ECF5" text-anchor="middle">model, @task.docker]</text>
+<text x="350.0" y="273.6" font-size="11" fill="#FFFFFF" text-anchor="middle">packages/&lt;model&gt;/,</text>
+<text x="350.0" y="287.3" font-size="11" fill="#FFFFFF" text-anchor="middle">MLflow pyfunc</text>
+<rect x="500" y="210" width="140" height="90" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="570.0" y="238.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">MLflow</text>
+<text x="570.0" y="251.8" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: MLflow 3.18]</text>
+<text x="570.0" y="267.3" font-size="11" fill="#FFFFFF" text-anchor="middle">tracking; registry,</text>
+<text x="570.0" y="281.1" font-size="11" fill="#FFFFFF" text-anchor="middle">@champion, @challenger</text>
+<rect x="720" y="210" width="140" height="90" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="790.0" y="232.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario engine</text>
+<text x="790.0" y="245.6" font-size="10" fill="#4A6380" text-anchor="middle">[Container: an image,</text>
+<text x="790.0" y="258.1" font-size="10" fill="#4A6380" text-anchor="middle">@task.docker]</text>
+<text x="790.0" y="273.6" font-size="11" fill="#16304F" text-anchor="middle">base case + scenario</text>
+<text x="790.0" y="287.3" font-size="11" fill="#16304F" text-anchor="middle">delta</text>
+<path d="M940,220 A70.0,10 0 0 1 1080,220 L1080,290 A70.0,10 0 0 1 940,290 Z" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<path d="M940,220 A70.0,10 0 0 0 1080,220" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1010.0" y="242.5" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario registry</text>
+<text x="1010.0" y="255.8" font-size="10" fill="#4A6380" text-anchor="middle">[Container: append-only]</text>
+<text x="1010.0" y="271.3" font-size="11" fill="#16304F" text-anchor="middle">scenario versions by</text>
+<text x="1010.0" y="285.1" font-size="11" fill="#16304F" text-anchor="middle">content hash</text>
+<rect x="1160" y="210" width="140" height="90" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1230.0" y="232.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario sidecar</text>
+<text x="1230.0" y="245.6" font-size="10" fill="#4A6380" text-anchor="middle">[Container: the champion&#x27;s</text>
+<text x="1230.0" y="258.1" font-size="10" fill="#4A6380" text-anchor="middle">scenario image]</text>
+<text x="1230.0" y="273.6" font-size="11" fill="#16304F" text-anchor="middle">tier 2: one station, on</text>
+<text x="1230.0" y="287.3" font-size="11" fill="#16304F" text-anchor="middle">loopback</text>
+<rect x="1380" y="210" width="140" height="90" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
+<text x="1450.0" y="239.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Web app</text>
+<text x="1450.0" y="252.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 19 SPA,</text>
+<text x="1450.0" y="265.0" font-size="10" fill="#E3ECF5" text-anchor="middle">Vite]</text>
+<text x="1450.0" y="280.4" font-size="11" fill="#FFFFFF" text-anchor="middle">maps, series, data</text>
+<path d="M60,360 A180.0,10 0 0 1 420,360 L420,420 A180.0,10 0 0 1 60,420 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<path d="M60,360 A180.0,10 0 0 0 420,360" fill="none" stroke="#E67E22" stroke-width="3"/>
+<text x="240.0" y="377.6" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Warehouse database</text>
+<text x="240.0" y="391.0" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16, PostGIS]</text>
+<text x="240.0" y="406.4" font-size="11" fill="#FFFFFF" text-anchor="middle">run-keyed outputs; catalogue generated</text>
+<text x="240.0" y="420.2" font-size="10" fill="#E3ECF5" text-anchor="middle">(pgdt-db)</text>
+<rect x="500" y="350" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="570.0" y="367.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Publish</text>
+<text x="570.0" y="380.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12 ·</text>
+<text x="570.0" y="393.1" font-size="10" fill="#E3ECF5" text-anchor="middle">Airflow task]</text>
+<text x="570.0" y="408.6" font-size="11" fill="#FFFFFF" text-anchor="middle">seals a run; no headroom</text>
+<text x="570.0" y="422.3" font-size="11" fill="#FFFFFF" text-anchor="middle">load</text>
+<rect x="1160" y="350" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="1230.0" y="373.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">API</text>
+<text x="1230.0" y="386.8" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI]</text>
+<text x="1230.0" y="402.3" font-size="11" fill="#FFFFFF" text-anchor="middle">+ /v1/checks; scenario</text>
+<text x="1230.0" y="416.1" font-size="11" fill="#FFFFFF" text-anchor="middle">writes</text>
+<rect x="1380" y="350" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="1450.0" y="380.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Gateway</text>
+<text x="1450.0" y="393.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Caddy]</text>
+<text x="1450.0" y="409.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ quotas, rate limits</text>
+<rect x="60" y="500" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="130.0" y="523.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Governance checks</text>
+<text x="130.0" y="536.8" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Python 3.12]</text>
+<text x="130.0" y="552.3" font-size="11" fill="#FFFFFF" text-anchor="middle">contracts; loads</text>
+<text x="130.0" y="566.1" font-size="11" fill="#FFFFFF" text-anchor="middle">run_results</text>
+<rect x="280" y="500" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="350.0" y="524.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">dbt project</text>
+<text x="350.0" y="537.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: dbt-postgres,</text>
+<text x="350.0" y="550.0" font-size="10" fill="#E3ECF5" text-anchor="middle">dbt-duckdb]</text>
+<text x="350.0" y="565.4" font-size="11" fill="#FFFFFF" text-anchor="middle">contracts; scenario KPIs</text>
+<path d="M500,510 A180.0,10 0 0 1 860,510 L860,570 A180.0,10 0 0 1 500,570 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<path d="M500,510 A180.0,10 0 0 0 860,510" fill="none" stroke="#E67E22" stroke-width="3"/>
+<text x="680.0" y="534.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">pgdt_pub</text>
+<text x="680.0" y="547.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16]</text>
+<text x="680.0" y="563.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ check results, scenario KPIs and curves</text>
+<rect x="1150" y="500" width="120" height="80" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1210.0" y="530.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Service probes</text>
+<text x="1210.0" y="543.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: Python 3.12]</text>
+<text x="1210.0" y="559.2" font-size="11" fill="#16304F" text-anchor="middle">service levels</text>
+<rect x="1380" y="500" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="1450.0" y="530.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Keycloak</text>
+<text x="1450.0" y="543.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Keycloak 26.6]</text>
+<text x="1450.0" y="559.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ member organisations</text>
+<rect x="60" y="650" width="140" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="130.0" y="680.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Marquez</text>
+<text x="130.0" y="693.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: OpenLineage]</text>
+<text x="130.0" y="709.2" font-size="11" fill="#FFFFFF" text-anchor="middle">DAG and dbt lineage</text>
+<rect x="280" y="650" width="200" height="80" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="380.0" y="680.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Airflow</text>
+<text x="380.0" y="693.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Airflow 3.4]</text>
+<text x="380.0" y="709.2" font-size="11" fill="#FFFFFF" text-anchor="middle">estimate_run, scenario_run; assets</text>
+<path d="M540,660 A160.0,10 0 0 1 860,660 L860,720 A160.0,10 0 0 1 540,720 Z" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<path d="M540,660 A160.0,10 0 0 0 860,660" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="700.0" y="684.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario results</text>
+<text x="700.0" y="697.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: Apache Iceberg, Polaris REST catalog]</text>
+<text x="700.0" y="713.2" font-size="11" fill="#16304F" text-anchor="middle">by version, run, station, hour</text>
+<rect x="940" y="650" width="140" height="80" rx="8" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
+<text x="1010.0" y="680.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold" text-decoration="line-through">Celery workers</text>
+<text x="1010.0" y="693.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: Celery, Valkey]</text>
+<text x="1010.0" y="709.2" font-size="11" fill="#16304F" text-anchor="middle">async_jobs; never built</text>
 <ellipse cx="59.0" cy="823.0" rx="5.0" ry="5.0" fill="#08427B" stroke="#08427B" stroke-width="1"/>
 <rect x="46.0" y="826" width="26" height="12" rx="5" fill="#08427B" stroke="#08427B" stroke-width="1.25"/>
-<rect x="42.0" y="840" width="34" height="18" rx="4" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
+<rect x="42.0" y="840" width="34" height="18" rx="4" fill="#999999" stroke="#7F7F7F" stroke-width="1.25"/>
 <path d="M42.0,869 A17.0,10 0 0 1 76.0,869 L76.0,873 A17.0,10 0 0 1 42.0,873 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
 <path d="M42.0,869 A17.0,10 0 0 0 76.0,869" fill="none" stroke="#3A78B5" stroke-width="1.25"/>
-<rect x="422.0" y="818" width="34" height="18" rx="4" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
-<rect x="422.0" y="841" width="34" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="439.0" y="852.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">3</text>
-<rect x="422.0" y="862" width="34" height="18" rx="4" fill="#999999" stroke="#7F7F7F" stroke-width="1.25"/>
-<rect x="802.0" y="818" width="34" height="18" rx="4" fill="none" stroke="#16304F" stroke-width="1.25" stroke-dasharray="8 5"/>
-<path d="M100,230 L100,170" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M100.0,170.0 L104.0,179.0 L96.0,179.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M100,300 L100,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M100.0,380.0 L96.0,371.0 L104.0,371.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M385,300 L385,340 L180,340 L180,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M180.0,380.0 L176.0,371.0 L184.0,371.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M385.0,300.0 L389.0,309.0 L381.0,309.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M310,425 L210,425" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M210.0,425.0 L219.0,421.0 L219.0,429.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M460,425 L560,425" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M560.0,425.0 L551.0,429.0 L551.0,421.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M810,425 L710,425" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M710.0,425.0 L719.0,421.0 L719.0,429.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1060,425 L960,425" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M960.0,425.0 L969.0,421.0 L969.0,429.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1135,300 L1135,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1135.0,380.0 L1131.0,371.0 L1139.0,371.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1135,470 L1135,550" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1135.0,550.0 L1131.0,541.0 L1139.0,541.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M960,450 L1000,450 L1000,585 L1060,585" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1060.0,585.0 L1051.0,589.0 L1051.0,581.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1135,620 L1135,670" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1135.0,670.0 L1131.0,661.0 L1139.0,661.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1330,250 L1210,250" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1210.0,250.0 L1219.0,246.0 L1219.0,254.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1330,420 L1270,420 L1270,285 L1210,285" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1210.0,285.0 L1219.0,281.0 L1219.0,289.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M135,550 L135,480" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M135.0,480.0 L139.0,489.0 L131.0,489.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M310,700 L210,700" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M210.0,700.0 L219.0,696.0 L219.0,704.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M385,550 L385,510 L185,510 L185,480" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M185.0,480.0 L189.0,489.0 L181.0,489.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M330,670 L330,645 L135,645 L135,620" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M135.0,620.0 L139.0,629.0 L131.0,629.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M420,670 L420,620" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M420.0,620.0 L424.0,629.0 L416.0,629.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M635,230 L635,170" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M635.0,170.0 L639.0,179.0 L631.0,179.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M690,300 L690,345 L1080,345 L1080,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1080.0,380.0 L1076.0,371.0 L1084.0,371.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M210,585 L310,585" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M310.0,585.0 L301.0,589.0 L301.0,581.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M440,550 L440,500 L600,500 L600,470" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M600.0,470.0 L604.0,479.0 L596.0,479.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M840,550 L840,520 L680,520 L680,470" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M680.0,470.0 L684.0,479.0 L676.0,479.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M900,550 L900,470" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M900.0,470.0 L904.0,479.0 L896.0,479.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M80,620 L80,670" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M80.0,670.0 L76.0,661.0 L84.0,661.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M802.0,849 L836.0,849" fill="none" stroke="#55606B" stroke-width="1.5" stroke-linejoin="miter"/>
-<path d="M836.0,849.0 L827.0,853.0 L827.0,845.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<rect x="327.0" y="818" width="34" height="18" rx="4" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
+<rect x="327.0" y="840" width="34" height="18" rx="4" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<rect x="327.0" y="862" width="34" height="18" rx="4" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<rect x="612.0" y="818" width="34" height="18" rx="4" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
+<rect x="612.0" y="841" width="34" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="629.0" y="852.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="612.0" y="863" width="34" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="629.0" y="874.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="897.0" y="862" width="34" height="18" rx="4" fill="none" stroke="#16304F" stroke-width="1.25" stroke-dasharray="8 5"/>
+<path d="M170,210 L170,170" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M170.0,170.0 L174.0,179.0 L166.0,179.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M130,300 L130,350" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M130.0,350.0 L126.0,341.0 L134.0,341.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M330,300 L330,350" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M330.0,350.0 L326.0,341.0 L334.0,341.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M330.0,300.0 L334.0,309.0 L326.0,309.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M420,240 L500,240" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M500.0,240.0 L491.0,244.0 L491.0,236.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M720,240 L640,240" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M640.0,240.0 L649.0,236.0 L649.0,244.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M740,300 L740,325 L400,325 L400,350" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M400.0,350.0 L396.0,341.0 L404.0,341.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M860,270 L900,270 L900,690 L860,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M860.0,690.0 L869.0,686.0 L869.0,694.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M500,390 L420,390" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M420.0,390.0 L429.0,386.0 L429.0,394.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M600,430 L600,500" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M600.0,500.0 L596.0,491.0 L604.0,491.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M330,500 L330,430" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M330.0,430.0 L334.0,439.0 L326.0,439.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M90,500 L90,430" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M90.0,430.0 L94.0,439.0 L86.0,439.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M185,500 L185,445 L325,445 A5,5 0 0 1 335,445 L520,445 L520,500" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M520.0,500.0 L516.0,491.0 L524.0,491.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M280,530 L200,530" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M200.0,530.0 L209.0,526.0 L209.0,534.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M420,540 L500,540" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M500.0,540.0 L491.0,544.0 L491.0,536.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M410,580 L410,610 L510,610 L510,690 L540,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M540.0,690.0 L531.0,694.0 L531.0,686.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M290,580 L290,610 L130,610 L130,650" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M130.0,650.0 L126.0,641.0 L134.0,641.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M280,700 L200,700" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M200.0,700.0 L209.0,696.0 L209.0,704.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M350,650 L350,580" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M350.0,580.0 L354.0,589.0 L346.0,589.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M280,670 L240,670 L240,615 A5,5 0 0 1 240,605 L240,560 L200,560" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M200.0,560.0 L209.0,556.0 L209.0,564.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1450,170 L1450,210" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1450.0,210.0 L1446.0,201.0 L1454.0,201.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1450,300 L1450,350" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1450.0,350.0 L1446.0,341.0 L1454.0,341.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1380,390 L1300,390" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1300.0,390.0 L1309.0,386.0 L1309.0,394.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1450,430 L1450,500" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1450.0,500.0 L1446.0,491.0 L1454.0,491.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1300,410 L1340,410 L1340,550 L1380,550" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1380.0,550.0 L1371.0,554.0 L1371.0,546.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1230,350 L1230,300" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1230.0,300.0 L1234.0,309.0 L1226.0,309.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1160,370 L1010,370 L1010,300" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1010.0,300.0 L1014.0,309.0 L1006.0,309.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1180,430 L1180,460 L905,460 A5,5 0 0 0 895,460 L800,460 L800,500" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M800.0,500.0 L796.0,491.0 L804.0,491.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1220,500 L1220,430" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1220.0,430.0 L1224.0,439.0 L1216.0,439.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1150,550 L905,550 A5,5 0 0 0 895,550 L860,550" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M860.0,550.0 L869.0,546.0 L869.0,554.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1290,430 L1290,755 L400,755 L400,730" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M400.0,730.0 L404.0,739.0 L396.0,739.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M897.0,827 L931.0,827" fill="none" stroke="#55606B" stroke-width="1.5" stroke-linejoin="miter"/>
+<path d="M931.0,827.0 L922.0,831.0 L922.0,823.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M897.0,849 L931.0,849" fill="none" stroke="#55606B" stroke-width="1.5" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M931.0,849.0 L922.0,853.0 L922.0,845.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
-<text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">Decision 0049: Airflow runs the scripts and dbt; dbt declares every table; one check-result table</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 2, containers after decision 0049; orange = new or changed; the panel keys each change to its slice · as of 2026-12-15</text>
-<text x="52.0" y="760.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT [Software System]</text>
-<rect x="46.625" y="185.5" width="106.75" height="29.0" fill="#FFFFFF"/>
-<text x="100.0" y="197.2" font-size="10" fill="#2B3640" text-anchor="middle">Downloads public files</text>
-<text x="100.0" y="209.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="57.6515625" y="325.5" width="84.696875" height="29.0" fill="#FFFFFF"/>
-<text x="100.0" y="337.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes raw tables</text>
-<text x="100.0" y="349.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="210.2" y="325.5" width="143.6" height="29.0" fill="#FFFFFF"/>
-<text x="282.0" y="337.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads inputs, writes estimates</text>
-<text x="282.0" y="349.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="225.725" y="404.25" width="68.55" height="41.5" fill="#FFFFFF"/>
-<text x="260.0" y="416.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads the</text>
-<text x="260.0" y="428.5" font-size="10" fill="#2B3640" text-anchor="middle">champion run</text>
-<text x="260.0" y="441.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="465.45" y="404.25" width="89.1" height="41.5" fill="#FFFFFF"/>
-<text x="510.0" y="416.0" font-size="10" fill="#2B3640" text-anchor="middle">Loads and seals a</text>
-<text x="510.0" y="428.5" font-size="10" fill="#2B3640" text-anchor="middle">run</text>
-<text x="510.0" y="441.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="717.125" y="404.25" width="85.75" height="41.5" fill="#FFFFFF"/>
-<text x="760.0" y="416.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads the sealed</text>
-<text x="760.0" y="428.5" font-size="10" fill="#2B3640" text-anchor="middle">run</text>
-<text x="760.0" y="441.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
-<rect x="972.375" y="410.5" width="75.25" height="29.0" fill="#FFFFFF"/>
-<text x="1010.0" y="422.2" font-size="10" fill="#2B3640" text-anchor="middle">Forwards /api/*</text>
-<text x="1010.0" y="434.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
-<rect x="1088.225" y="325.5" width="93.55" height="29.0" fill="#FFFFFF"/>
-<text x="1135.0" y="337.2" font-size="10" fill="#2B3640" text-anchor="middle">Calls /api and /auth</text>
-<text x="1135.0" y="349.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS, JSON]</text>
-<rect x="1097.65" y="495.5" width="74.7" height="29.0" fill="#FFFFFF"/>
-<text x="1135.0" y="507.2" font-size="10" fill="#2B3640" text-anchor="middle">Forwards /auth</text>
-<text x="1135.0" y="519.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
-<rect x="956.55" y="494.25" width="86.9" height="41.5" fill="#FFFFFF"/>
-<text x="1000.0" y="506.0" font-size="10" fill="#2B3640" text-anchor="middle">Gets signing keys</text>
-<text x="1000.0" y="518.5" font-size="10" fill="#2B3640" text-anchor="middle">in the stack</text>
-<text x="1000.0" y="531.0" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP, JWKS]</text>
-<rect x="1095.45" y="630.5" width="79.1" height="29.0" fill="#FFFFFF"/>
-<text x="1135.0" y="642.2" font-size="10" fill="#2B3640" text-anchor="middle">Keeps accounts</text>
-<text x="1135.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[file]</text>
-<rect x="1229.3515625" y="229.25" width="81.296875" height="41.5" fill="#FFFFFF"/>
-<text x="1270.0" y="241.0" font-size="10" fill="#2B3640" text-anchor="middle">Views maps and</text>
-<text x="1270.0" y="253.5" font-size="10" fill="#2B3640" text-anchor="middle">series</text>
-<text x="1270.0" y="266.0" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="1235.45" y="335.5" width="69.1" height="29.0" fill="#FFFFFF"/>
-<text x="1270.0" y="347.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads results</text>
-<text x="1270.0" y="359.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="99.925" y="495.5" width="70.15" height="29.0" fill="#FFFFFF"/>
-<text x="135.0" y="507.2" font-size="10" fill="#2B3640" text-anchor="middle">Builds models</text>
-<text x="135.0" y="519.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="217.1" y="685.5" width="85.8" height="29.0" fill="#FFFFFF"/>
-<text x="260.0" y="697.2" font-size="10" fill="#2B3640" text-anchor="middle">Sends run events</text>
-<text x="260.0" y="709.7" font-size="10" fill="#4A6380" text-anchor="middle">[OpenLineage]</text>
-<rect x="241.25" y="489.25" width="87.5" height="41.5" fill="#FFFFFF"/>
-<text x="285.0" y="501.0" font-size="10" fill="#2B3640" text-anchor="middle">Checks contracts,</text>
-<text x="285.0" y="513.5" font-size="10" fill="#2B3640" text-anchor="middle">goldens</text>
-<text x="285.0" y="526.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
-<rect x="196.075" y="630.5" width="71.85" height="29.0" fill="#FFFFFF"/>
-<text x="232.0" y="642.2" font-size="10" fill="#2B3640" text-anchor="middle">Runs dbt build</text>
-<text x="232.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[CLI, dbt-ol]</text>
-<rect x="374.3" y="624.25" width="91.4" height="41.5" fill="#FFFFFF"/>
-<text x="420.0" y="636.0" font-size="10" fill="#2B3640" text-anchor="middle">Runs the contracts</text>
-<text x="420.0" y="648.5" font-size="10" fill="#2B3640" text-anchor="middle">daily</text>
-<text x="420.0" y="661.0" font-size="10" fill="#4A6380" text-anchor="middle">[process]</text>
-<rect x="611.85" y="185.5" width="46.3" height="29.0" fill="#FFFFFF"/>
-<text x="635.0" y="197.2" font-size="10" fill="#2B3640" text-anchor="middle">Pings</text>
-<text x="635.0" y="209.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="774.025" y="324.25" width="151.95" height="41.5" fill="#FFFFFF"/>
-<text x="850.0" y="336.0" font-size="10" fill="#2B3640" text-anchor="middle">Probes /healthz on 8443 every 5</text>
-<text x="850.0" y="348.5" font-size="10" fill="#2B3640" text-anchor="middle">minutes</text>
-<text x="850.0" y="361.0" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="213.775" y="570.5" width="92.45" height="29.0" fill="#FFFFFF"/>
-<text x="260.0" y="582.2" font-size="10" fill="#2B3640" text-anchor="middle">Leaves run_results</text>
-<text x="260.0" y="594.7" font-size="10" fill="#4A6380" text-anchor="middle">[JSON file]</text>
-<rect x="471.2515625" y="485.5" width="97.496875" height="29.0" fill="#FFFFFF"/>
-<text x="520.0" y="497.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes check results</text>
-<text x="520.0" y="509.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="711.5265625" y="505.5" width="96.946875" height="29.0" fill="#FFFFFF"/>
-<text x="760.0" y="517.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes probe results</text>
-<text x="760.0" y="529.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="876.85" y="515.5" width="46.3" height="29.0" fill="#FFFFFF"/>
-<text x="900.0" y="527.2" font-size="10" fill="#2B3640" text-anchor="middle">Probes</text>
-<text x="900.0" y="539.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="43.225" y="630.5" width="73.55" height="29.0" fill="#FFFFFF"/>
-<text x="80.0" y="642.2" font-size="10" fill="#2B3640" text-anchor="middle">Sends lineage</text>
-<text x="80.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[OpenLineage]</text>
-<rect x="68" y="221" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="76.8" y="232.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">7</text>
-<rect x="318" y="221" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="326.8" y="232.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">7</text>
-<rect x="68" y="371" width="32.05" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="84.0" y="382.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0 · 9</text>
-<rect x="318" y="371" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="326.8" y="382.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">7</text>
-<rect x="568" y="371" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="576.8" y="382.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">1</text>
-<rect x="818" y="371" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="826.8" y="382.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">1</text>
-<rect x="68" y="541" width="46.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="91.3" y="552.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0 · 2 · 3</text>
-<rect x="318" y="541" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="326.8" y="552.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">4</text>
-<rect x="68" y="661" width="32.05" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="84.0" y="672.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">6 · 8</text>
-<rect x="318" y="661" width="32.05" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="334.0" y="672.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">7 · 8</text>
-<rect x="818" y="661" width="30.35" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="833.2" y="672.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">rule</text>
-<rect x="818" y="541" width="49.8" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
-<text x="842.9" y="552.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">NEW · 5</text>
-<text x="1282.0" y="498.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">What changes, by slice</text>
-<text x="1282.0" y="518.7" font-size="10" fill="#16304F" text-anchor="start">0 contract: every warehouse and publish table is declared in</text>
-<text x="1282.0" y="531.2" font-size="10" fill="#16304F" text-anchor="start">dbt</text>
-<text x="1282.0" y="553.7" font-size="10" fill="#16304F" text-anchor="start">1 check-result table, /v1/checks and a loader</text>
-<text x="1282.0" y="576.2" font-size="10" fill="#16304F" text-anchor="start">2 dbt contracts enforced; meta carries the dataset id</text>
-<text x="1282.0" y="598.7" font-size="10" fill="#16304F" text-anchor="start">3 dbt run_results loaded into the check-result table</text>
-<text x="1282.0" y="621.2" font-size="10" fill="#16304F" text-anchor="start">4 each contract writes its check result</text>
-<text x="1282.0" y="643.7" font-size="10" fill="#16304F" text-anchor="start">5 the service probes write check results</text>
-<text x="1282.0" y="666.2" font-size="10" fill="#16304F" text-anchor="start">6 dbt lineage into Marquez through openlineage-dbt</text>
-<text x="1282.0" y="688.7" font-size="10" fill="#16304F" text-anchor="start">7 Airflow assets and asset-aware scheduling, per DAG</text>
-<text x="1282.0" y="711.2" font-size="10" fill="#16304F" text-anchor="start">8 DAG files import no data code; the hand lineage list retires</text>
-<text x="1282.0" y="733.7" font-size="10" fill="#16304F" text-anchor="start">9 catalogue generated from the dbt manifest</text>
+<text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">Target: models in the MLflow registry, scenarios as a base case plus a delta, results in Iceberg</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 2, the target containers under decisions 0049, 0080 and 0081; a chip names the record that decides each change. Unchanged and not shown: host jobs, Healthchecks, the Keycloak store (as-is view) · as of 2026-12-15</text>
+<text x="1548.0" y="770.8" font-size="11" fill="#16304F" text-anchor="end" font-weight="bold">PDDT [Software System]</text>
+<rect x="68" y="201" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="85.1" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="288" y="201" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="305.1" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="508" y="201" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="525.1" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="728" y="201" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="772.6" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="948" y="201" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="992.6" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1168" y="201" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="1212.6" y="212.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="68" y="341" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="85.1" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="110" y="341" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="127.1" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="508" y="341" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="525.1" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="550" y="341" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="594.6" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1168" y="341" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1185.1" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="1210" y="341" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="1254.6" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1388" y="341" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="1432.6" y="352.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="68" y="491" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="85.1" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="288" y="491" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="305.1" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="330" y="491" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="374.6" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="508" y="491" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="525.1" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="550" y="491" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="594.6" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="1158" y="491" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1175.1" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="1388" y="491" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="1432.6" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="68" y="641" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="85.1" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="288" y="641" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="305.1" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="330" y="641" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="347.1" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="372" y="641" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="416.6" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="548" y="641" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="592.6" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="948" y="641" width="89.2" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="992.6" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081 (proposed)</text>
+<rect x="116.625" y="175.5" width="106.75" height="29.0" fill="#FFFFFF"/>
+<text x="170.0" y="187.2" font-size="10" fill="#2B3640" text-anchor="middle">Downloads public files</text>
+<text x="170.0" y="199.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
+<rect x="87.6515625" y="310.5" width="84.696875" height="29.0" fill="#FFFFFF"/>
+<text x="130.0" y="322.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes raw tables</text>
+<text x="130.0" y="334.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="269.875" y="304.25" width="120.25" height="41.5" fill="#FFFFFF"/>
+<text x="330.0" y="316.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads dbt models, writes</text>
+<text x="330.0" y="328.5" font-size="10" fill="#2B3640" text-anchor="middle">run-keyed outputs</text>
+<text x="330.0" y="341.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="424.325" y="213.0" width="71.35" height="54.0" fill="#FFFFFF"/>
+<text x="460.0" y="224.7" font-size="10" fill="#2B3640" text-anchor="middle">Logs runs,</text>
+<text x="460.0" y="237.2" font-size="10" fill="#2B3640" text-anchor="middle">resolves</text>
+<text x="460.0" y="249.7" font-size="10" fill="#2B3640" text-anchor="middle">@champion</text>
+<text x="460.0" y="262.2" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="644.325" y="213.0" width="71.35" height="54.0" fill="#FFFFFF"/>
+<text x="680.0" y="224.7" font-size="10" fill="#2B3640" text-anchor="middle">Logs the run,</text>
+<text x="680.0" y="237.2" font-size="10" fill="#2B3640" text-anchor="middle">resolves the</text>
+<text x="680.0" y="249.7" font-size="10" fill="#2B3640" text-anchor="middle">base case</text>
+<text x="680.0" y="262.2" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="540.425" y="310.5" width="119.15" height="29.0" fill="#FFFFFF"/>
+<text x="600.0" y="322.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the base case run</text>
+<text x="600.0" y="334.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="836.525" y="364.25" width="126.95" height="41.5" fill="#FFFFFF"/>
+<text x="900.0" y="376.0" font-size="10" fill="#2B3640" text-anchor="middle">Writes deltas</text>
+<text x="900.0" y="388.5" font-size="10" fill="#2B3640" text-anchor="middle">and KPIs</text>
+<text x="900.0" y="401.0" font-size="10" fill="#4A6380" text-anchor="middle">[PyIceberg, Iceberg REST]</text>
+<rect x="425.725" y="369.25" width="68.55" height="41.5" fill="#FFFFFF"/>
+<text x="460.0" y="381.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads the</text>
+<text x="460.0" y="393.5" font-size="10" fill="#2B3640" text-anchor="middle">champion run</text>
+<text x="460.0" y="406.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="546.825" y="455.5" width="106.35" height="29.0" fill="#FFFFFF"/>
+<text x="600.0" y="467.2" font-size="10" fill="#2B3640" text-anchor="middle">Loads and seals a run</text>
+<text x="600.0" y="479.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="294.925" y="455.5" width="70.15" height="29.0" fill="#FFFFFF"/>
+<text x="330.0" y="467.2" font-size="10" fill="#2B3640" text-anchor="middle">Builds models</text>
+<text x="330.0" y="479.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="47.375" y="455.5" width="125.25" height="29.0" fill="#FFFFFF"/>
+<text x="110.0" y="467.2" font-size="10" fill="#2B3640" text-anchor="middle">Checks contracts, goldens</text>
+<text x="110.0" y="479.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
+<rect x="396.2515625" y="430.5" width="97.496875" height="29.0" fill="#FFFFFF"/>
+<text x="445.0" y="442.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes check results</text>
+<text x="445.0" y="454.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="211.275" y="509.25" width="57.45" height="41.5" fill="#FFFFFF"/>
+<text x="240.0" y="521.0" font-size="10" fill="#2B3640" text-anchor="middle">Leaves</text>
+<text x="240.0" y="533.5" font-size="10" fill="#2B3640" text-anchor="middle">run_results</text>
+<text x="240.0" y="546.0" font-size="10" fill="#4A6380" text-anchor="middle">[JSON file]</text>
+<rect x="429.075" y="513.0" width="61.85" height="54.0" fill="#FFFFFF"/>
+<text x="460.0" y="524.7" font-size="10" fill="#2B3640" text-anchor="middle">Builds KPIs,</text>
+<text x="460.0" y="537.2" font-size="10" fill="#2B3640" text-anchor="middle">curves,</text>
+<text x="460.0" y="549.7" font-size="10" fill="#2B3640" text-anchor="middle">headroom</text>
+<text x="460.0" y="562.2" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="418.775" y="589.25" width="82.45" height="41.5" fill="#FFFFFF"/>
+<text x="460.0" y="601.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads results by</text>
+<text x="460.0" y="613.5" font-size="10" fill="#2B3640" text-anchor="middle">snapshot</text>
+<text x="460.0" y="626.0" font-size="10" fill="#4A6380" text-anchor="middle">[dbt-duckdb]</text>
+<rect x="128.225" y="595.5" width="73.55" height="29.0" fill="#FFFFFF"/>
+<text x="165.0" y="607.2" font-size="10" fill="#2B3640" text-anchor="middle">Sends lineage</text>
+<text x="165.0" y="619.7" font-size="10" fill="#4A6380" text-anchor="middle">[OpenLineage]</text>
+<rect x="203.225" y="679.25" width="73.55" height="41.5" fill="#FFFFFF"/>
+<text x="240.0" y="691.0" font-size="10" fill="#2B3640" text-anchor="middle">Sends run</text>
+<text x="240.0" y="703.5" font-size="10" fill="#2B3640" text-anchor="middle">events</text>
+<text x="240.0" y="716.0" font-size="10" fill="#4A6380" text-anchor="middle">[OpenLineage]</text>
+<rect x="314.075" y="600.5" width="71.85" height="29.0" fill="#FFFFFF"/>
+<text x="350.0" y="612.2" font-size="10" fill="#2B3640" text-anchor="middle">Runs dbt build</text>
+<text x="350.0" y="624.7" font-size="10" fill="#4A6380" text-anchor="middle">[CLI, dbt-ol]</text>
+<rect x="204.05" y="617.25" width="71.9" height="41.5" fill="#FFFFFF"/>
+<text x="240.0" y="629.0" font-size="10" fill="#2B3640" text-anchor="middle">Runs the</text>
+<text x="240.0" y="641.5" font-size="10" fill="#2B3640" text-anchor="middle">contracts daily</text>
+<text x="240.0" y="654.0" font-size="10" fill="#4A6380" text-anchor="middle">[process]</text>
+<rect x="1394.6265625" y="175.5" width="110.746875" height="29.0" fill="#FFFFFF"/>
+<text x="1450.0" y="187.2" font-size="10" fill="#2B3640" text-anchor="middle">Views maps and series</text>
+<text x="1450.0" y="199.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
+<rect x="1403.225" y="310.5" width="93.55" height="29.0" fill="#FFFFFF"/>
+<text x="1450.0" y="322.2" font-size="10" fill="#2B3640" text-anchor="middle">Calls /api and /auth</text>
+<text x="1450.0" y="334.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS, JSON]</text>
+<rect x="1302.375" y="375.5" width="75.25" height="29.0" fill="#FFFFFF"/>
+<text x="1340.0" y="387.2" font-size="10" fill="#2B3640" text-anchor="middle">Forwards /api/*</text>
+<text x="1340.0" y="399.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
+<rect x="1412.65" y="450.5" width="74.7" height="29.0" fill="#FFFFFF"/>
+<text x="1450.0" y="462.2" font-size="10" fill="#2B3640" text-anchor="middle">Forwards /auth</text>
+<text x="1450.0" y="474.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
+<rect x="1303.51015625" y="453.0" width="72.9796875" height="54.0" fill="#FFFFFF"/>
+<text x="1340.0" y="464.7" font-size="10" fill="#2B3640" text-anchor="middle">Gets signing</text>
+<text x="1340.0" y="477.2" font-size="10" fill="#2B3640" text-anchor="middle">keys in the</text>
+<text x="1340.0" y="489.7" font-size="10" fill="#2B3640" text-anchor="middle">stack</text>
+<text x="1340.0" y="502.2" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP, JWKS]</text>
+<rect x="1185.977734375" y="310.5" width="88.04453125" height="29.0" fill="#FFFFFF"/>
+<text x="1230.0" y="322.2" font-size="10" fill="#2B3640" text-anchor="middle">Tier 2: one station</text>
+<text x="1230.0" y="334.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP, loopback]</text>
+<rect x="1019.625" y="355.5" width="130.75" height="29.0" fill="#FFFFFF"/>
+<text x="1085.0" y="367.2" font-size="10" fill="#2B3640" text-anchor="middle">Registers scenario versions</text>
+<text x="1085.0" y="379.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="957.05" y="445.5" width="165.9" height="29.0" fill="#FFFFFF"/>
+<text x="1040.0" y="457.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the sealed run; tier 1: curves</text>
+<text x="1040.0" y="469.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
+<rect x="1196.85" y="452.5" width="46.3" height="29.0" fill="#FFFFFF"/>
+<text x="1220.0" y="464.2" font-size="10" fill="#2B3640" text-anchor="middle">Probes</text>
+<text x="1220.0" y="476.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
+<rect x="961.5265625" y="535.5" width="96.946875" height="29.0" fill="#FFFFFF"/>
+<text x="1010.0" y="547.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes probe results</text>
+<text x="1010.0" y="559.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="733.952734375" y="740.5" width="192.09453125" height="29.0" fill="#FFFFFF"/>
+<text x="830.0" y="752.2" font-size="10" fill="#2B3640" text-anchor="middle">Tier 3: starts scenario_run, reads its state</text>
+<text x="830.0" y="764.7" font-size="10" fill="#4A6380" text-anchor="middle">[Airflow REST API v2]</text>
 <text x="42.0" y="808.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">Key</text>
 <text x="86.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Person</text>
-<text x="86.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Container [Container: technology]</text>
+<text x="86.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">External software system</text>
 <text x="86.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">Database container</text>
-<text x="466.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">New or changed by decision 0049</text>
-<text x="466.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Slice that makes the change</text>
-<text x="466.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">External software system</text>
-<text x="846.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">PDDT system boundary</text>
-<text x="846.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Relationship: verb phrase [protocol]</text>
+<text x="371.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Runs today, unchanged</text>
+<text x="371.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Changes: orange outline</text>
+<text x="371.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">New: dashed orange outline</text>
+<text x="656.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Retires: red outline, name struck through</text>
+<text x="656.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Record that decides the change</text>
+<text x="656.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">Its status, when not accepted (proposed)</text>
+<text x="941.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Relationship: verb phrase [protocol]</text>
+<text x="941.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">New relationship</text>
+<text x="941.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">PDDT system boundary</text>
 <text x="1220.0" y="807.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Name</text>
-<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT containers, after decision 0049</text>
+<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT containers, target</text>
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
-<text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 2: containers (to be)</text>
+<text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 2: containers (target)</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
-<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.3 · 2026-12-15</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">2.0 · 2026-12-15</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: Platform</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
-<text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0049, 0033</text>
+<text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0080, 0081 (proposed), 0049</text>
 </svg>
