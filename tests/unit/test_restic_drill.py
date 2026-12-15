@@ -5,6 +5,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -44,16 +45,17 @@ esac
 
 def _drill(tmp_path, kind="airflow", restored="public.dag|12\npublic.task_instance|900\n", running="public.dag|12\npublic.task_instance|950\n",
            pg_restore=0, dump=0, copy=None):
-    bin_dir, state = tmp_path / "bin", tmp_path / "state"
-    bin_dir.mkdir(exist_ok=True)
-    state.mkdir(exist_ok=True)
-    for name, text in (("docker", FAKE_DOCKER), ("resticprofile", FAKE_RESTICPROFILE)):
-        (bin_dir / name).write_text(text, encoding="utf-8", newline="\n")
-        (bin_dir / name).chmod(0o755)
+    bin_dir, state, home = tmp_path / "bin", tmp_path / "state", tmp_path / "home"
+    local_bin = home / ".local" / "bin"                    # resticprofile is called by its path there, never found on PATH (a unit's PATH lacks it)
+    for d in (bin_dir, state, local_bin):
+        d.mkdir(parents=True, exist_ok=True)
+    for path, text in ((bin_dir / "docker", FAKE_DOCKER), (local_bin / "resticprofile", FAKE_RESTICPROFILE)):
+        path.write_text(text, encoding="utf-8", newline="\n")
+        path.chmod(0o755)
     if copy is not None:
         (state / "copy").write_text(copy + "\n", encoding="utf-8")
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STATE": str(state), "RESTORED": restored, "RUNNING": running,
-           "PG_RESTORE_CODE": str(pg_restore), "DUMP_CODE": str(dump)}
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(home), "STATE": str(state), "RESTORED": restored,
+           "RUNNING": running, "PG_RESTORE_CODE": str(pg_restore), "DUMP_CODE": str(dump)}
     r = subprocess.run([BASH, str(DRILL), kind], capture_output=True, text=True, env=env, timeout=60)
     calls = (state / "calls").read_text(encoding="utf-8").splitlines() if (state / "calls").exists() else []
     return r, calls, (state / "copy").exists()
@@ -141,3 +143,17 @@ def test_the_profiles_back_up_each_kind_from_its_container_into_one_repository_w
         assert p[kind]["inherit"] == "repository" and backup["stdin-filename"] == f"{kind}.dump" and backup["tag"] == [kind], kind
         assert backup["stdin-command"].startswith(f"docker exec {container} pg_dump -Fc -Z 0 -U "), kind   # uncompressed: restic deduplicates it
     assert backup["stdin-command"].endswith("-d pgdt_pub -n pub -n pub_internal -n metadata -n tenancy")
+
+
+def test_the_password_command_prints_the_backups_key_on_its_standard_output_only(tmp_path):
+    """restic runs the profiles' password-command with its standard output on a pipe: `archive_warehouse.py --print-key` prints the key
+    there, on one line, and nothing on standard error, and it writes no file."""
+    argv = yaml.safe_load(PROFILES.read_text(encoding="utf-8"))["repository"]["password-command"].split()
+    assert argv[-2].endswith("/pgdt/repo/db/archive_warehouse.py") and argv[-1] == "--print-key"
+    env_file = tmp_path / "backup.env"
+    env_file.write_text("BACKUP_ENCRYPT_PASSWORD=correct-horse-battery\n", encoding="utf-8")
+    env = {**os.environ, "PGDT_BACKUP_ENV_FILE": str(env_file)}
+    r = subprocess.run([sys.executable, str(REPO / "db" / "archive_warehouse.py"), argv[-1]], capture_output=True, text=True, env=env,
+                       cwd=tmp_path, timeout=60)
+    assert r.returncode == 0 and r.stdout == "correct-horse-battery\n" and r.stderr == "", r.stderr
+    assert [p.name for p in tmp_path.iterdir()] == ["backup.env"]

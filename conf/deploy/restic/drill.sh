@@ -17,7 +17,7 @@ case "$kind" in
   pub) live=pgdt_pub_prd drill=pgdt_pub_drill user="${DT_PUB_ADMIN_USER:-postgres}" db=pgdt_pub schemas="'pub','pub_internal','metadata','tenancy'" ;;
   *) echo "FAIL: unknown kind $kind (airflow, keycloak, pub)"; exit 1 ;;
 esac
-rp=(resticprofile --quiet --config "$(dirname "$0")/profiles.yaml" --name "$kind")
+rp=("$HOME/.local/bin/resticprofile" --quiet --config "$(dirname "$0")/profiles.yaml" --name "$kind")   # by path: a unit's PATH lacks it
 # every table outside the server's schemas and not an extension's own, with its row count (pub: its four schemas only)
 sql="SELECT n.nspname || '.' || c.relname || '|' || (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

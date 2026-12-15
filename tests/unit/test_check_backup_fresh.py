@@ -593,7 +593,8 @@ def test_restic_freshness_is_the_newest_snapshots_age_against_max_age(now, passe
     run = RecordedProfile(json.dumps(list(reversed(RESTIC_SNAPSHOTS))) + "\n")                       # newest by its time, whatever the order
     assert c.main_restic("airflow", now=now, run=run) == (0 if passes else 1)
     argv = run.asked[0]
-    assert argv[0] == "resticprofile" and argv[argv.index("--config") + 1].endswith("profiles.yaml") and pathlib.Path(argv[argv.index("--config") + 1]).is_file()
+    assert argv[0] == str(pathlib.Path.home() / ".local" / "bin" / "resticprofile")                # by path: a systemd user unit's PATH holds no ~/.local/bin
+    assert argv[argv.index("--config") + 1].endswith("profiles.yaml") and pathlib.Path(argv[argv.index("--config") + 1]).is_file()
     assert argv[argv.index("--name"):] == ["--name", "airflow", "snapshots", "--tag", "airflow", "--json"]
     out = capsys.readouterr().out
     assert "2 snapshot(s) of airflow; newest b2b2b2b2" in out

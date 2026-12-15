@@ -526,7 +526,7 @@ def main_restic(kind, now=None, run=None):
     run, problems, lines = run or subprocess.run, [], []
     profiles = pathlib.Path(__file__).resolve().parents[1] / "conf" / "deploy" / "restic" / "profiles.yaml"
     try:
-        r = run(["resticprofile", "--quiet", "--config", str(profiles), "--name", kind, "snapshots", "--tag", kind, "--json"],
+        r = run([str(pathlib.Path.home() / ".local" / "bin" / "resticprofile"), "--quiet",   # by path: a unit's PATH holds no ~/.local/bin "--config", str(profiles), "--name", kind, "snapshots", "--tag", kind, "--json"],
                 capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
             raise RuntimeError(f"resticprofile exit {r.returncode}: {' '.join(r.stderr.split())[-300:]}")
