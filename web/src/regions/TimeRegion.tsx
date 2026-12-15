@@ -20,6 +20,23 @@ import { TimeInSheet } from "@/regions/timeInSheet";
 import { OpeningHourButton } from "./OpeningHourButton";
 import { MonthBar, WindowLabel } from "./TimeWindow";
 
+/** One day of hours: the step of Page Up and Page Down on the slider, and of the phone time row's day buttons (#314). */
+export const DAY_HOURS = 24;
+
+/** Whether the cursor can move a day back (-1) or forward (+1): not while it stands at that end of the window. */
+export function canStepDay(cursor: number, [from, to]: readonly [number, number], direction: -1 | 1): boolean {
+  return direction < 0 ? cursor > from : cursor < to;
+}
+
+/**
+ * Moves the cursor one day back or forward through the time window's own state. The store's setter keeps the cursor inside the window, so a step that would cross an end
+ * stops at it; at the end itself nothing moves.
+ */
+export function stepDay(direction: -1 | 1): void {
+  const { cursor, timeWindow, setCursor } = useGrid.getState();
+  if (canStepDay(cursor, timeWindow, direction)) setCursor(cursor + direction * DAY_HOURS);
+}
+
 /**
  * The global cursor: the time mode where the module has one, play, the time the map shows, and a slider that moves one hour a step inside the time window.
  * Play loops inside the window. On a wide screen the title row also names the window and offers the way back to the whole year. Pinned on a phone, inside the
@@ -106,7 +123,7 @@ export function CursorBar({ modes = false }: { modes?: boolean }) {
           // A day at a time on Page Up and Page Down (the browser's own step is a tenth of the year); the arrow keys step one hour, as the control does itself.
           if (e.key !== "PageUp" && e.key !== "PageDown") return;
           e.preventDefault();
-          setCursor(cursor + (e.key === "PageUp" ? 24 : -24));
+          setCursor(cursor + (e.key === "PageUp" ? DAY_HOURS : -DAY_HOURS));
         }}
         aria-label={t("Cursor, slider")}
         data-testid="cursor-slider"

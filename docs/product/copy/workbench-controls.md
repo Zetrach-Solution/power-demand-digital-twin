@@ -158,10 +158,16 @@ control. A chart that draws means says so ("Chart, daily mean", "Chart, monthly 
 "Cursor, keys hint" is the line beside the time cursor's slider. It names the keys the slider answers to: an arrow key
 steps one hour and Page Up or Page Down steps one day (Product Engineer, 2026-11-12, from the laptop-size walk).
 
+"Cursor, previous day" and "Cursor, next day" are the accessible names of the two buttons beside the hour in the
+phone's time row, which move the time cursor one day back or forward inside the window ([#314](https://github.com/Zetrach-Solution/power-grid-digital-twin/issues/314)). The buttons show an
+arrow and no text, so each row says the whole action.
+
 | Key | EN |
 |---|---|
 | Cursor, slider | Time cursor: one step is one hour |
 | Cursor, keys hint | Arrow keys step one hour, one day or one month, as chosen; Page Up and Page Down step one day. |
+| Cursor, previous day | Move the time cursor back one day |
+| Cursor, next day | Move the time cursor forward one day |
 | Year chart, label | The FY2024 chart |
 | Window, label | Window: {from} – {to} |
 | Window, reset | Show the whole year |
@@ -197,6 +203,8 @@ JA UI copy:
 ```text
 | Cursor, slider | 時刻カーソル(1目盛りが1時間) |
 | Cursor, keys hint | 矢印キーで、選んだ単位(1時間・1日・1か月)ずつ動かせます。Page Up・Page Downキーでは1日ずつ動かせます。 |
+| Cursor, previous day | 時刻カーソルを1日戻す |
+| Cursor, next day | 時刻カーソルを1日進める |
 | Year chart, label | 2024年度のグラフ |
 | Window, label | 表示期間:{from}–{to} |
 | Window, reset | 1年全体を表示 |
