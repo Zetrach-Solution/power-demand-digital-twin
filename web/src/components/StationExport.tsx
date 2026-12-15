@@ -66,17 +66,22 @@ export function StationExport({
   const root = useRef<HTMLDivElement>(null);
   const has = (k: string) => i18n.exists(k, { ns: NS });
 
-  useEffect(() => {
+  // State that follows an input is adjusted while rendering, when that input changes (react.dev, "You Might Not Need an Effect").
+  const [lastStation, setLastStation] = useState(station);
+  if (station !== lastStation) {
+    setLastStation(station);
     if (station) setFound(station);
-  }, [station]);
-  useEffect(() => {
-    if (!area && bundle) setArea(bundle.areas[0] ?? "");
-  }, [bundle, area]);
+  }
+  const firstArea = bundle?.areas[0];
+  if (!area && firstArea) setArea(firstArea);
   // What happened to the last file is the answer to that Download press only: opening the panel, or any change of scope, area, substation, contents or format, clears it
   // (a file being prepared is left alone). Nothing about a failure is drawn at rest.
-  useEffect(() => {
+  const inputs = JSON.stringify([open, kind, area, found, content, format]);
+  const [lastInputs, setLastInputs] = useState(inputs);
+  if (inputs !== lastInputs) {
+    setLastInputs(inputs);
     if (open) setState((s) => (s.phase === "preparing" ? s : { phase: "idle" }));
-  }, [open, kind, area, found, content, format]);
+  }
   // Escape closes the panel and returns focus to its button. Closing does not cancel a file being prepared.
   useEffect(() => {
     if (!open) return;

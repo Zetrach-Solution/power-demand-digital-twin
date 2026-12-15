@@ -1,5 +1,5 @@
 import type { EChartsCoreOption } from "echarts/core";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { chartColours, type ChartColours } from "@/lib/chartTheme";
 
 /**
@@ -23,7 +23,10 @@ export function EChartBox({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const buildRef = useRef(build);
-  buildRef.current = build;
+  // The latest `build`, stored after render and before any effect below draws with it.
+  useLayoutEffect(() => {
+    buildRef.current = build;
+  });
   const draw = useRef<(() => void) | null>(null);
 
   useEffect(() => {

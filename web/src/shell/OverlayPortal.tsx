@@ -35,10 +35,20 @@ export function OverlayPortal({
   // The frame passes a new onClose on every render (it re-renders while the time cursor plays); the listeners below must not be torn down and set up again each time,
   // or a pending close would be cancelled. They read the latest one through a ref.
   const latest = useRef(onClose);
-  latest.current = onClose;
+  // Stored after render, before the effects below can close with it.
+  useLayoutEffect(() => {
+    latest.current = onClose;
+  });
   const close0 = useCallback(() => latest.current(), []);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  const [sheet, setSheet] = useState(() => currentBand() === "phone" && request.kind !== "tooltip");
+  const sheetFor = (r: OverlayRequest) => currentBand() === "phone" && r.kind !== "tooltip";
+  const [sheet, setSheet] = useState(() => sheetFor(request));
+  // A new request takes the sheet state of its own kind (adjusted while rendering, when the request changes).
+  const [lastRequest, setLastRequest] = useState(request);
+  if (lastRequest !== request) {
+    setLastRequest(request);
+    setSheet(sheetFor(request));
+  }
   const { anchor, kind } = request;
 
   const place = () => {
@@ -48,7 +58,6 @@ export function OverlayPortal({
       close0();
       return;
     }
-    setSheet(currentBand() === "phone" && kind !== "tooltip");
     const a = anchor.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     setAt(
@@ -66,7 +75,11 @@ export function OverlayPortal({
   useLayoutEffect(place, [request, sheet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const reposition = () => place();
+    // A resize can cross into or out of the phone's band: the sheet state follows it, and the box is placed again.
+    const reposition = () => {
+      setSheet(sheetFor(request));
+      place();
+    };
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     // The anchor leaving the page closes the overlay.

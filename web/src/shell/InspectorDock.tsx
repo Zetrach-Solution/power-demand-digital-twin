@@ -134,13 +134,12 @@ export function InspectorDock({
   useEffect(() => {
     changedAt.current = performance.now();
   }, [open, selectionKey]);
-  useEffect(() => {
-    if (snap === 0) setTimeOpen(false);
-  }, [snap]);
-  // A change of scope or filter returns the phone's sheet to its peek.
-  useEffect(() => {
+  // A change of scope or filter returns the phone's sheet to its peek (state adjusted while rendering, when the input changes).
+  const [lastPeekKey, setLastPeekKey] = useState(peekKey);
+  if (lastPeekKey !== peekKey) {
+    setLastPeekKey(peekKey);
     setSnap(0);
-  }, [peekKey]);
+  }
   // The sheet never closes: Escape and a tap on the map send it back to the peek; the drawer closes.
   const dismiss = useCallback(() => {
     if (band === "phone") setSnap(0);
@@ -153,6 +152,8 @@ export function InspectorDock({
   const [peekPx, setPeekPx] = useState<number | null>(null);
   const [midPx, setMidPx] = useState<number | null>(null);
   const [timeOpen, setTimeOpen] = useState(false);
+  // The peek has no room for the time row: it is closed whenever the sheet is at its peek.
+  if (snap === 0 && timeOpen) setTimeOpen(false);
   // Closed at every snap, full height included, until a tap on the time row opens it; the peek has no room for it, so the peek is always closed and a tap there lifts the sheet to half height.
   useEffect(() => {
     const el = body.current;

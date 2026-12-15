@@ -15,6 +15,17 @@ import { isWholeYear, useGrid } from "@/state/store";
 
 const pick = (y: Year, v: Variable) => (v === "demand" ? y.gross : y[v]);
 
+// Each station's daily band is read once per year and variable, and kept while the window, the cursor or the highlight changes.
+const bands = new WeakMap<ArrayLike<number>, DailyBand>();
+const bandOf = (values: ArrayLike<number>) => {
+  let band = bands.get(values);
+  if (!band) {
+    band = dailyBand(values);
+    bands.set(values, band);
+  }
+  return band;
+};
+
 /** Each selected station's year, as the queries hold it (the same key as every other reader of a station's year), with its place in the selection. */
 export function useSelectedYears() {
   const stations = useGrid((s) => s.stations);
@@ -47,21 +58,15 @@ export function TimeDockChart({ height = 150 }: { height?: number }) {
   const mode = dockMode(window);
   const [from, to] = window;
 
-  // Each station's daily band is read once per year and variable, and kept while the window, the cursor or the highlight changes.
-  const bands = useRef(new Map<ArrayLike<number>, DailyBand>());
+  const selectedKey = selected.map((s) => `${s.key}@${s.place}:${s.year ? 1 : 0}`).join(",");
   const rows = useMemo(
     () =>
       selected.map(({ key, place, year }) => {
         const values = pick(year, variable);
-        let band = bands.current.get(values);
-        if (!band) {
-          band = dailyBand(values);
-          bands.current.set(values, band);
-        }
-        return { key, place, values, band, strong: key === focus || selected.length === 1 };
+        return { key, place, values, band: bandOf(values), strong: key === focus || selected.length === 1 };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected.map((s) => `${s.key}@${s.place}:${s.year ? 1 : 0}`).join(","), variable, focus],
+    [selectedKey, variable, focus],
   );
 
   // The pointer over the plot: a press and release under 5 px is a click (the cursor), a longer drag is a window (the brush).

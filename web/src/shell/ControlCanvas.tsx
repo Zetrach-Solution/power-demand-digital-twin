@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import { langFromSearch } from "@/i18n";
@@ -74,10 +74,13 @@ export function ControlCanvas({
   const more = useRailMore();
   // The tablet's drawer opens on a selection or by the Details panel button, and closes only by Escape, its close control or a tap on the map: a change of scope or filter, which can clear
   // the selection, leaves it open on the new scope. The phone's sheet returns to its peek on such a change.
-  const [drawer, setDrawer] = useState(false);
-  useEffect(() => {
+  // (State adjusted while rendering, when the selection changes.)
+  const [drawer, setDrawer] = useState(selected);
+  const [lastSelection, setLastSelection] = useState({ selected, selectionKey });
+  if (lastSelection.selected !== selected || lastSelection.selectionKey !== selectionKey) {
+    setLastSelection({ selected, selectionKey });
     if (selected) setDrawer(true);
-  }, [selected, selectionKey]);
+  }
   const [notes, setNotes] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => ({ notes, setNotes }), [notes]);
   const peekKey = useGrid((s) => s.areas.join(","));

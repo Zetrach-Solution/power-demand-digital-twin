@@ -5,7 +5,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { northAnchor } from "@/lib/northAnchor";
 import { basemapStyle, MAP_TOKENS, type BasemapTheme, type MapColours } from "@/lib/basemapStyle";
 import { ensurePmtilesProtocol } from "@/lib/pmtilesProtocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { langFromSearch } from "@/i18n";
@@ -229,17 +229,8 @@ export function MapView({
   handleRef,
 }: Props) {
   const { t, i18n } = useTranslation("shell");
-  const langRef = useRef(i18n.language);
-  langRef.current = i18n.language;
   // The ten area labels' words are served copy rows, "Map, area label, <area code>", in the page language; a code with no row is left out.
   const areaNamesRef = useRef<Record<string, string>>({});
-  areaNamesRef.current = Object.fromEntries(
-    AREA_LABELS.flatMap((a) =>
-      i18n.exists(`Map, area label, ${a.id}`, { ns: "workbench-controls" })
-        ? [[a.id, i18n.t(`Map, area label, ${a.id}`, { ns: "workbench-controls" })]]
-        : [],
-    ),
-  );
   const nationalRef = useRef<NationalLabels | null>(null);
   /** Where the selection marks are, as longitude and latitude: the national names keep clear of them. */
   const selectedAtRef = useRef<[number, number][]>([]);
@@ -263,21 +254,15 @@ export function MapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const fitRef = useRef(fitTo);
   const fillRef = useRef<((i: number) => number[]) | null>(null);
-  fitRef.current = fitTo;
   const padTopRef = useRef(padTop);
-  padTopRef.current = padTop;
   const padLeftRef = useRef(padLeft);
-  padLeftRef.current = padLeft;
   const tightRef = useRef(tightFit);
-  tightRef.current = tightFit;
   // The padding can change after the map has first been fitted (the map's width is not known until it is measured): fit again, unless the person has moved the map.
   useEffect(() => {
     handleRef?.current?.refit();
   }, [padLeft, handleRef]);
   const planRef = useRef(plan);
-  planRef.current = plan;
   const reserveRef = useRef(reserve);
-  reserveRef.current = reserve;
   const padding = () => {
     // The national opening is fitted to the stations' bounding box with a small margin that does not depend on what was measured over the map: the same view on every load.
     if (tightRef.current) return { top: padTopRef.current, right: 16, bottom: 16, left: 16 };
@@ -318,7 +303,23 @@ export function MapView({
   // The point a pick has centred on, until the person moves the map: a re-measure (the phone's sheet grows when a station is selected) puts it back in the middle of the new size.
   const pinned = useRef<[number, number] | null>(null);
   const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
+  // The latest props and copy rows, stored after every render and before any effect below reads them.
+  useLayoutEffect(() => {
+    areaNamesRef.current = Object.fromEntries(
+      AREA_LABELS.flatMap((a) =>
+        i18n.exists(`Map, area label, ${a.id}`, { ns: "workbench-controls" })
+          ? [[a.id, i18n.t(`Map, area label, ${a.id}`, { ns: "workbench-controls" })]]
+          : [],
+      ),
+    );
+    fitRef.current = fitTo;
+    padTopRef.current = padTop;
+    padLeftRef.current = padLeft;
+    tightRef.current = tightFit;
+    planRef.current = plan;
+    reserveRef.current = reserve;
+    onSelectRef.current = onSelect;
+  });
 
   // The outline of the service areas fades in with the zoom (outlineAt): at national zoom about 6,000 areas a pixel or two wide would draw only the line and hide the fill.
   const [outlineShare, setOutlineShare] = useState(0);

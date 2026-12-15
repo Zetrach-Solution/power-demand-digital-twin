@@ -119,5 +119,5 @@ export function useFitPlan(
 
   /** The top margin the padding fit starts from: the planned fit measures the search box itself. */
   const padTop = short ? 8 : layout.stackSearch ? PAD_TOP.stacked : PAD_TOP.beside;
-  return { pane, reserve, plan, padTop };
+  return { paneRef: pane, reserve, plan, padTop };
 }

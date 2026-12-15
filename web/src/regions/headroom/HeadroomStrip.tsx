@@ -52,6 +52,7 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
   const kinds = ORDER.filter((k) => bundle?.headroomKinds.includes(k));
   const index = focus && bundle ? bundle.units.findIndex((u) => u.key === focus) : -1;
   const stationScope = index >= 0;
+  const kindsKey = kinds.join();
   const cells = useMemo(
     () =>
       kinds.map((kind) => {
@@ -69,7 +70,7 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kinds.join(), reverse, load, index, stationScope, lang, i18n.language],
+    [kindsKey, reverse, load, index, stationScope, lang, i18n.language],
   );
   const caveat = CAVEAT_ROWS.every((k) => i18n.exists(k, { ns: "headroom" }));
   const hint = !stationScope && i18n.exists("KPI strip, hint", { ns: "workbench" });
