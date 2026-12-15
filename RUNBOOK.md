@@ -1817,8 +1817,33 @@ systemctl --user enable --now pgdt-runner-scaler.service
 
 ```bash
 systemctl --user status pgdt-runner-scaler.service
-journalctl --user -u pgdt-runner-scaler.service -n 50          # begin, token, poll, start, stop, delete, refuse, transient, error lines
+journalctl --user -u pgdt-runner-scaler.service -n 50          # repository, begin, token, poll, start, stop, delete, refuse, transient, error lines
 docker ps --filter label=pgdt.runner-pool=esi-db               # the pool's containers
+```
+
+**When the scaler exits** (fail fast, #1197). A fault that will not fix itself ends the scaler, so systemd sees it instead of a unit
+that stays `active` while every poll fails. There are two exits:
+
+- **Exit 2, a refused configuration.** Before its first poll (also under `--once` and `--dry-run`), the scaler reads each configured
+  repository with a metadata-only token and logs one `repository full_name=...` line. If GitHub answers with another name (the
+  repository was renamed and this checkout still carries the old one), or answers 404, or refuses that token, the scaler prints a
+  `refused:` line and exits 2. A missing key or a repository outside the organisation also exits 2. `RestartPreventExitStatus=2` keeps
+  systemd from restarting it, so the unit is `failed` at once. A transient failure at the check (a 5xx, 429 or the network) is retried
+  with the poll's backoff and never fails the unit.
+- **Exit 1, token requests refused in a row.** When GitHub refuses the installation token request (a 4xx other than 429) on
+  `--max-token-failures` polls in a row (20, five minutes at 15 s), the scaler logs one `fatal` line and exits 1. A good token resets
+  the count and a transient failure does not count. `Restart=on-failure` starts it again after 30 s. Five starts within an hour
+  (`StartLimitIntervalSec=3600`, `StartLimitBurst=5` in `[Unit]`) leave the unit `failed`.
+
+How it shows: `systemctl --user status pgdt-runner-scaler.service` says `failed` with the exit status, the journal's last lines are
+the `refused:` or `fatal` line, and `systemctl --user show -p NRestarts pgdt-runner-scaler.service` counts the restarts. After the fix
+(for a stale name: bring `~/pgdt/repo` to main through `install_user_env.sh`, or set `PGDT_RUNNER_REPOSITORIES`):
+
+```bash
+systemctl --user daemon-reload                                  # when the unit's text changed
+systemctl --user reset-failed pgdt-runner-scaler.service        # clears `failed` and the start count
+systemctl --user restart pgdt-runner-scaler.service
+journalctl --user -u pgdt-runner-scaler.service -n 5            # one `repository full_name=...` line, then begin and poll
 ```
 
 **Check an agent job on the pool.** Dispatch `claude_db.yml` on a small database issue ("Agent jobs"; trial T0 of decision 0066).

@@ -54,9 +54,10 @@ def _stamp(t):
 class FakeGitHub:
     """as_app._call's signature: (method, url, auth, body). Routes by method and path; records every call."""
 
-    def __init__(self, runs=(), jobs=None, runners=(), clock=lambda: NOW, token_life=3600, busy_ids=(), meta=META):
+    def __init__(self, runs=(), jobs=None, runners=(), clock=lambda: NOW, token_life=3600, busy_ids=(), meta=META, full_name=REPO):
         self.calls, self.runs, self.jobs, self.runners = [], list(runs), dict(jobs or {}), list(runners)
         self.meta = meta                               # GitHub's /meta, or an AppError to raise
+        self.full_name = full_name                     # what GET /repos/{REPO} answers (the start check), or an AppError to raise
         for r in self.runners:                         # GitHub keeps the labels a pool runner was registered with
             if "labels" not in r and str(r["name"]).startswith(sc.PREFIX):
                 r["labels"] = [{"name": x} for x in sc.RUNNER_LABELS]
@@ -77,6 +78,10 @@ class FakeGitHub:
             if isinstance(self.meta, BaseException):
                 raise self.meta
             return json.loads(json.dumps(self.meta))
+        if method == "GET" and bare == f"/repos/{REPO}":
+            if isinstance(self.full_name, BaseException):
+                raise self.full_name
+            return {"id": 1, "full_name": self.full_name}
         if method == "GET" and bare == f"/repos/{REPO}/actions/runs":
             # `hidden`: a run the status filters leave out, as run 47593529476 was (it shows only in the unfiltered list)
             got = [r for r in self.runs if "status" not in query or r.get("_status", "queued") == query["status"]]
@@ -192,6 +197,11 @@ def scale(gh, docker, key, *extra, clock=lambda: NOW, creds=None):
     finally:
         sys.stdout = old
     return rc, out.getvalue()
+
+
+def passes_the_check(method, url, body):
+    """True for the start check's own calls: its token request (no `repositories`) and its read of the repository."""
+    return url == f"{sc.as_app.API}/repos/{REPO}" or (method == "POST" and "repositories" not in (body or {}))
 
 
 def api(gh, key):
@@ -518,6 +528,8 @@ def test_a_runner_whose_container_does_not_start_is_deleted_again(key):
 
 def test_a_failed_poll_is_logged_and_once_exits_1_without_the_message_carrying_a_secret(key):
     def broken(method, url, auth, body=None):
+        if passes_the_check(method, url, body):
+            return FakeGitHub()(method, url, auth, body)
         raise sc.as_app.AppError(f"[as_app] {method} {url.replace(sc.as_app.API, '')}: HTTP 401 Unauthorized")
     rc, out = scale(broken, FakeDocker(), key)
     assert rc == 1 and " error " in out and "HTTP 401" in out
@@ -615,6 +627,159 @@ def test_once_still_exits_1_after_a_transient_failure(key, monkeypatch):
     assert rc == 1 and " transient " in out and "IncompleteRead" in out
 
 
+# ---- fail fast: refused token mints in a row exit 1, and a repository that is not its configured name is refused at start (#1197)
+
+
+def until_exit(call, docker, key, *extra, polls=100):
+    """The scaler's loop (no --once) until main returns or `polls` pauses passed; (exit code or None, the pauses, stdout, stderr)."""
+    pauses, out, err, old = [], io.StringIO(), io.StringIO(), (sys.stdout, sys.stderr)
+
+    def sleep(s):
+        pauses.append(s)
+        if len(pauses) >= polls:
+            raise _Stop
+    sys.stdout, sys.stderr = out, err
+    env = {sc.KEY_ENV: str(key), sc.STATE_ENV: str(key.parent / "runner-pool"), sc.DATABASE_DIR_ENV: str(make_creds(key.parent))}
+    try:
+        rc = sc.main(["--docker", "docker", *extra], environ=env, run=docker, sleep=sleep, clock=lambda: NOW, call=call, sign=fake_sign)
+    except _Stop:
+        rc = None
+    finally:
+        sys.stdout, sys.stderr = old
+    return rc, pauses, out.getvalue(), err.getvalue()
+
+
+def through_the_request(monkeypatch, fail, method, url, auth, body):
+    """as_app's own request (_call) over a urlopen that raises fail(): the AppError the scaler would get."""
+    def urlopen(req, timeout=None):
+        raise fail()
+    monkeypatch.setattr(sc.as_app.urllib.request, "urlopen", urlopen)
+    return sc.as_app._call(method, url, auth, body, sleep=lambda s: None)
+
+
+def http_error(code, reason):
+    return lambda: urllib.error.HTTPError("u", code, reason, {}, None)
+
+
+def scoped_mints(fake, monkeypatch, outcomes):
+    """FakeGitHub, but each scoped token request (the one with `repositories`) takes the next of `outcomes` while any are left: None is a
+    good mint, anything else a failure raised through as_app's request."""
+    def call(method, url, auth, body=None):
+        if method == "POST" and "repositories" in (body or {}) and outcomes:
+            fail = outcomes.pop(0)
+            if fail is not None:
+                return through_the_request(monkeypatch, fail, method, url, auth, body)
+        return fake(method, url, auth, body)
+    return call
+
+
+def no_secret(text, key):
+    assert TOKEN not in text and "Bearer" not in text and "eyJ" not in text and str(key) not in text
+    assert not any(i in text for i in fake_sign.inputs)                                              # nor the JWT
+
+
+def test_refused_mints_in_a_row_are_one_fatal_line_and_exit_1_after_the_limit_with_no_runner_started(key, monkeypatch):
+    fake_sign.inputs.clear()
+    docker = FakeDocker()
+    call = scoped_mints(FakeGitHub([run_job(1)], {1: [job(11)]}), monkeypatch, [http_error(422, "Unprocessable Entity")] * 25)
+    rc, pauses, out, err = until_exit(call, docker, key)
+    assert rc == 1 and sc.MAX_TOKEN_FAILURES == 20
+    assert pauses == [sc.INTERVAL_S] * 19, "the 20th refused mint ends the process, with no pause after it"
+    assert out.count(" error ") == 19 and out.count(" fatal ") == 1 and " transient " not in out
+    fatal = next(ln for ln in out.splitlines() if " fatal " in ln)
+    assert "HTTP 422" in fatal and " failures=20 " in fatal and fatal.endswith(f" repositories={REPO}")
+    assert not docker.verbs("run")
+    no_secret(out + err, key)
+
+
+def test_the_limit_is_a_flag_of_at_least_1(key, monkeypatch, capsys):
+    call = scoped_mints(FakeGitHub(), monkeypatch, [http_error(401, "Unauthorized")] * 5)
+    rc, pauses, out, _ = until_exit(call, FakeDocker(), key, "--max-token-failures", "3")
+    assert rc == 1 and len(pauses) == 2 and " failures=3 " in out
+    with pytest.raises(SystemExit):
+        sc.parse(["--max-token-failures", "0"], {})
+    assert "at least 1" in capsys.readouterr().err
+
+
+def test_a_good_mint_resets_the_count(key, monkeypatch):
+    """token_life 0: every request mints again, so the poll after the good mint fails at its next mint (the count's first)."""
+    refused = http_error(422, "Unprocessable Entity")
+    call = scoped_mints(FakeGitHub(token_life=0), monkeypatch, [refused] * 19 + [None] + [refused] * 19)
+    rc, pauses, out, _ = until_exit(call, FakeDocker(), key, polls=45)
+    assert rc is None and " fatal " not in out and out.count(" error ") == 38
+    assert len(pauses) == 45 and " poll " in out
+
+
+@pytest.mark.parametrize("fail", [
+    http_error(502, "Bad Gateway"), http_error(429, "Too Many Requests"), lambda: http.client.IncompleteRead(b"", 10),
+], ids=["HTTP 502", "HTTP 429", "IncompleteRead"])
+def test_transient_mint_failures_never_count_and_keep_the_backoff(key, monkeypatch, fail):
+    call = scoped_mints(FakeGitHub([run_job(1)], {1: [job(11)]}), monkeypatch, [fail] * 25)
+    docker = FakeDocker()
+    rc, pauses, out, _ = until_exit(call, docker, key, polls=26)
+    assert rc is None and " fatal " not in out and " error " not in out and out.count(" transient ") == 25
+    assert pauses == [30, 60, 120] + [sc.BACKOFF_MAX_S] * 22 + [sc.INTERVAL_S]
+    assert len(docker.verbs("run")) == 1                                                            # the good poll started the runner
+
+
+def scoped_token_requests(gh):
+    return [c for c in gh.made("POST", "/access_tokens") if "repositories" in (c[3] or {})]
+
+
+@pytest.mark.parametrize("extra", [("--once",), ("--once", "--dry-run"), ("--dry-run",), ()], ids=["once", "once dry run", "dry run", "loop"])
+def test_a_renamed_repository_is_refused_at_start_with_2_before_any_poll(key, extra):
+    fake_sign.inputs.clear()
+    gh, docker = FakeGitHub([run_job(1)], {1: [job(11)]}, full_name=f"{ORG}/a-new-name"), FakeDocker()
+    rc, pauses, out, err = until_exit(gh, docker, key, *extra)
+    assert rc == 2 and not pauses
+    assert err.startswith(f"refused: {REPO} resolves to {ORG}/a-new-name on GitHub (renamed?)") and "PGDT_RUNNER_REPOSITORIES" in err
+    assert not docker.calls and not gh.made("GET", "/actions/") and not scoped_token_requests(gh)
+    assert " poll " not in out and " repository " not in out
+    no_secret(out + err, key)
+
+
+def test_the_check_s_token_has_no_repositories_and_only_metadata_read_and_a_match_lets_the_loop_run(key):
+    gh, docker = FakeGitHub([run_job(1)], {1: [job(11)]}), FakeDocker()
+    rc, out = scale(gh, docker, key)
+    assert rc == 0 and len(docker.verbs("run")) == 1
+    check = gh.calls[0]
+    assert check[:2] == ("POST", "/app/installations/188247194/access_tokens") and check[3] == {"permissions": {"metadata": "read"}}
+    assert gh.calls[1][:2] == ("GET", f"/repos/{REPO}") and gh.calls[1][2] == f"Bearer {TOKEN}1"   # read with the check's own token
+    lines = out.splitlines()
+    assert sum(f" repository full_name={REPO}" in ln for ln in lines) == 1
+    assert [i for i, ln in enumerate(lines) if " repository " in ln][0] < [i for i, ln in enumerate(lines) if " poll " in ln][0]
+
+
+@pytest.mark.parametrize("where, code, reason", [("repo", 404, "Not Found"), ("token", 422, "Unprocessable Entity"),
+                                                  ("token", 401, "Unauthorized")])
+def test_a_repository_github_will_not_show_or_a_refused_check_token_is_refused_with_2(key, monkeypatch, where, code, reason):
+    fake, docker = FakeGitHub(), FakeDocker()
+
+    def call(method, url, auth, body=None):
+        if (where == "repo" and url == f"{sc.as_app.API}/repos/{REPO}") or (where == "token" and passes_the_check(method, url, body)
+                                                                             and method == "POST"):
+            return through_the_request(monkeypatch, http_error(code, reason), method, url, auth, body)
+        return fake(method, url, auth, body)
+    rc, pauses, out, err = until_exit(call, docker, key, "--dry-run")
+    assert rc == 2 and not pauses and not docker.calls
+    assert err.startswith(f"refused: {REPO} could not be checked on GitHub: ") and f"HTTP {code}" in err
+    assert not scoped_token_requests(fake)
+    no_secret(out + err, key)
+
+
+def test_a_transient_failure_at_the_check_is_retried_with_the_backoff_then_passes(key, monkeypatch):
+    fake, left = FakeGitHub([run_job(1)], {1: [job(11)]}), [http_error(502, "Bad Gateway"), lambda: http.client.IncompleteRead(b"", 1)]
+
+    def call(method, url, auth, body=None):
+        if url == f"{sc.as_app.API}/repos/{REPO}" and left:
+            return through_the_request(monkeypatch, left.pop(0), method, url, auth, body)
+        return fake(method, url, auth, body)
+    docker = FakeDocker()
+    rc, pauses, out, _ = until_exit(call, docker, key, polls=3)
+    assert rc is None and pauses == [30, 60, sc.INTERVAL_S]
+    assert out.count(" transient ") == 2 and out.count(f" repository full_name={REPO}") == 1 and len(docker.verbs("run")) == 1
+
+
 def test_the_request_marks_a_5xx_429_and_the_network_transient_and_any_other_4xx_not(monkeypatch):
     def outcome(err):
         def urlopen(req, timeout=None):
@@ -659,8 +824,10 @@ def test_the_unit_renders_as_a_long_running_user_service_that_runs_the_package(c
     lines = text.splitlines()
     for want in ("Type=simple", "Restart=on-failure", "Environment=DOCKER_HOST=unix://%t/docker.sock",
                  "Environment=PGDT_RUNNER_APP_KEY=%h/.config/pgdt/runner-app.pem", "WorkingDirectory=%h/pgdt/repo", "WantedBy=default.target",
-                 f"Environment={sc.DATABASE_DIR_ENV}=%h/{'/'.join(sc.DATABASE_DIR_DEFAULT)}"):
+                 f"Environment={sc.DATABASE_DIR_ENV}=%h/{'/'.join(sc.DATABASE_DIR_DEFAULT)}", "RestartPreventExitStatus=2"):
         assert want in lines, want
+    unit = lines[lines.index("[Unit]"):lines.index("[Service]")]                 # systemd reads the start limit in [Unit] only
+    assert "StartLimitIntervalSec=3600" in unit and "StartLimitBurst=5" in unit
     run = next(ln for ln in lines if ln.startswith("ExecStart="))
     assert run.startswith("ExecStart=/usr/bin/python3 ") and " -m orchestration.runners" in run and "--dry-run" not in run
     assert sc.parse(run.split(" -m orchestration.runners", 1)[1].split(), {}).label == "esi-db"    # the unit's flags are the scaler's
