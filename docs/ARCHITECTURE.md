@@ -31,7 +31,7 @@ What runs today: the data and serving path, and the scheduling around it. The ru
 | **Publication database** | `pgdt_pub` (loopback port 55433), a separate container and volume; schemas `pub`, `pub_internal`, `metadata` and `tenancy` (the tenancy seam, `db/pub/migrate_pub_001_schemas_roles.sql`) | Holds what the API may serve and nothing else; rebuilt from `pgdt-db` by `dt/publish` and `db/pub/` |
 | **Serving** | `dt/api` behind the gateway (Caddy for TLS and routing, Keycloak for identity) | Reads `pgdt_pub` through read-only roles |
 | **Front end** | `web/` (TypeScript, React, Vite, deck.gl) | Builds to static files the gateway serves |
-| **Orchestration** | Airflow in WSL2 (`orchestration/`), its metadata database `pgdt_airflow_db` (PostgreSQL, loopback port 55434), dbt (`dbt/`), a lineage view (Marquez), the research lane's MLflow tracking server | Verification and the dbt builds; not the estimate itself. Airflow's run history is in its metadata database, backed up nightly |
+| **Orchestration** | Airflow on ESI, the data platform account `pgdt-svc` (`orchestration/`), its metadata database `pgdt_airflow_db` (PostgreSQL, loopback port 55434), dbt (`dbt/`), a lineage view (Marquez), the research lane's MLflow tracking server (its unit written, not enabled) | Verification and the dbt builds; not the estimate itself. Airflow's run history is in its metadata database, backed up nightly |
 
 Where each box of the container and deployment views is drawn from:
 
@@ -160,7 +160,7 @@ Airflow runs on ESI as the user service `pgdt-airflow` of the data platform acco
 
 ### Deployment
 
-One Windows host: Docker Desktop and Ubuntu share one WSL2 virtual machine, capped at 48 GB and 16 CPUs. The deployment view, drawn from the host as it ran on the evening of 2026-11-24 and updated for the tailnet's retirement on 2026-11-25, beside the files that define it, is [docs/architecture/deployment.md](architecture/deployment.md): the two gateway instances with their binds and TLS, the API processes behind them, the databases and their ports, the backups to `D:`, and the CI runners with the accounts they run as.
+Two hosts: the Windows host, where Docker Desktop runs in a WSL2 virtual machine capped at 48 GB and 16 CPUs, and the ESI server, where the data platform account `pgdt-svc` runs Airflow, its metadata database and the warehouse of record. The deployment view, drawn from the host as it ran on the evening of 2026-11-24 and updated since (last for the Windows exit, #744), beside the files that define it, is [docs/architecture/deployment.md](architecture/deployment.md): the two gateway instances with their binds and TLS, the API processes behind them, the databases and their ports, Airflow and its jobs on ESI, and the CI runners with the accounts they run as.
 
 ## 6. Serving: API, identity, front end
 
