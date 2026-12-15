@@ -20,7 +20,7 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DAG_FILE = REPO / "orchestration" / "dags" / "pgdt_pipeline.py"
-ORDER = ["sync_clone", "station_levels", "estimate", "sync_canonical", "publish_capture", "pgdt_dbt", "monthly_blend", "key_numbers", "claims_accounts",
+ORDER = ["station_levels", "estimate", "sync_canonical", "publish_capture", "pgdt_dbt", "monthly_blend", "key_numbers", "claims_accounts",
          "check_contracts", "hand_back"]
 LEVELS = "-m dt.calib.p0_phantom_lf"         # station_levels runs a module, as a new task must (test_dag_files.py)
 SCRIPTS = {                                   # RUNBOOK.md, "The pipeline": each step's command
@@ -137,8 +137,8 @@ def dag(monkeypatch):
 def test_the_tasks_run_in_the_runbooks_order_one_after_another(dag):
     _, tasks = dag
     assert list(tasks) == ORDER
-    assert _Task.edges == [("sync_clone", "hand_back"), *itertools.pairwise(ORDER)]        # the teardown's setup edge, then the chain
-    assert "orchestration/wsl/sync_clone.sh" in tasks["sync_clone"].kw["bash_command"] and "flock" in tasks["sync_clone"].kw["bash_command"]
+    assert _Task.edges == list(itertools.pairwise(ORDER))                                 # the chain alone: no task moves the clone (#1057)
+    assert not any("sync_clone" in str(t.kw.get("bash_command", "")) for t in tasks.values())
 
 
 def test_each_task_runs_the_runbooks_command_and_the_runbook_lists_them_in_the_same_order(dag):
@@ -191,7 +191,7 @@ def _clock(minutes):
     return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
 
 
-def test_it_runs_daily_after_pgdt_verify_can_have_ended_and_ends_before_the_next_nights_sync(monkeypatch):
+def test_it_runs_daily_after_pgdt_verify_can_have_ended_and_ends_before_the_next_nights_dags(monkeypatch):
     check_results, _, _, _ = _night(monkeypatch, "pgdt_check_results")
     verify, verify_longest, _, _ = _night(monkeypatch, "pgdt_verify")
     start, longest, module, seen = _night(monkeypatch, "pgdt_pipeline")
@@ -200,7 +200,7 @@ def test_it_runs_daily_after_pgdt_verify_can_have_ended_and_ends_before_the_next
     assert seen["catchup"] is False and seen["max_active_runs"] == 1
     assert check_results < verify
     assert verify + verify_longest <= start                                             # pgdt_verify's latest end, at or before this start
-    assert start + longest + 15 <= 24 * 60 + check_results                              # ends 15 minutes before the next 04:00 sync at the latest
+    assert start + longest + 15 <= 24 * 60 + check_results                              # ends 15 minutes before the next 04:00 run at the latest
     for said in (f"{verify_longest} minutes", _clock(verify + verify_longest), f"{longest} minutes", _clock(start + longest)):
         assert said in module.__doc__, said                                             # the docstring's "Why 07:00" says what the code does
 
@@ -218,7 +218,7 @@ def test_the_estimate_is_a_param_that_defaults_to_skipped(dag):
 def test_the_level_file_is_built_before_the_estimate_and_skipped_with_it(dag):
     """#846: the estimate's level file is not tracked, so the run builds it on its own host, before the estimate reads it."""
     module, tasks = dag
-    assert ("sync_clone", "station_levels") in _Task.edges and ("station_levels", "estimate") in _Task.edges
+    assert ORDER[0] == "station_levels" and ("station_levels", "estimate") in _Task.edges
     assert [b for a, b in _Task.edges if a == "station_levels"] == ["estimate"]      # nothing bypasses it on the way to the estimate
     assert [a for a, b in _Task.edges if b == "estimate"] == ["station_levels"]
     t = tasks["station_levels"]
@@ -233,7 +233,7 @@ def test_the_hand_back_is_the_runs_teardown_and_no_task_runs_after_a_failure_as_
     _, tasks = dag
     hand_back = tasks["hand_back"]
     assert hand_back.is_teardown and hand_back.trigger_rule == "all_done_setup_success" and hand_back.on_failure_fail_dagrun is False
-    assert [t.task_id for t in tasks.values() if t.is_setup] == ["sync_clone"]
+    assert [t.task_id for t in tasks.values() if t.is_setup] == []                # a teardown with no setup: it runs once every task has ended
     assert [t.task_id for t in tasks.values() if t.is_teardown] == ["hand_back"]
     for t in tasks.values():                      # a task that runs after a failure and is a leaf decides the run's state: the masking of the first run
         assert t.trigger_rule != "all_done" and t.kw.get("trigger_rule") != "all_done", t.task_id
@@ -253,7 +253,7 @@ def _effective_leaves(tasks):
 def test_the_run_is_judged_by_check_contracts_so_a_red_task_makes_it_red(dag):
     _, tasks = dag
     assert _effective_leaves(tasks) == {"check_contracts"}
-    # Airflow fails the run when any judged leaf is failed or upstream_failed. Every task 2 to 9 is upstream of check_contracts with all_success
+    # Airflow fails the run when any judged leaf is failed or upstream_failed. Every task 1 to 8 is upstream of check_contracts with all_success
     # (sync_canonical none_failed), so one red task leaves it red or upstream_failed; the hand-back, which still runs, is not judged.
     tasks["hand_back"].on_failure_fail_dagrun = True
     assert _effective_leaves(tasks) == {"hand_back"}             # why the default stays: a judged teardown would be the only leaf again
@@ -663,7 +663,7 @@ def test_the_hand_back_saves_the_clones_tracked_changes_and_restores_them(monkey
     assert len(patches) == 1 and _recorded(calls) == ("kept", "2", f"pgdt_pipeline/{patches[0].name}")   # the patch named in the row
     saved = patches[0].read_text(encoding="utf-8") if len(patches) == 1 else ""
     assert '+{"stations": 2}' in saved and "+2 stations" in saved                  # the figures and the account they render, in one patch
-    assert figures.read_text(encoding="utf-8") == '{"stations": 1}\n'             # back at the commit, so the next sync_clone can fast-forward
+    assert figures.read_text(encoding="utf-8") == '{"stations": 1}\n'             # back at the commit, so the next deploy can move the clone
     assert account.read_text(encoding="utf-8") == "1 station\n"
     assert (clone / "untracked.log").exists()                                     # only tracked files are restored
 

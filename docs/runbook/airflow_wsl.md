@@ -48,34 +48,24 @@ they are always run from the clone, as below.
 ## The clone
 
 The clone is pinned at a release tag: `governance/host_tasks.py checkout --target clone --role svc --to <tag>`
-moves it and records the move (RUNBOOK, "The clone of an ESI account"). The `sync_clone` task of every DAG
-(`orchestration/wsl/sync_clone.sh`) runs first, under the clone's lock. On the pinned clone it fetches and
-moves nothing and says `[sync] pinned at <tag> (<commit>)`; a clone detached anywhere else, or with tracked
-changes, is refused (exit 3).
+moves it and records the move (RUNBOOK, "The clone of an ESI account").
 
-**The lock files to the clone's environments: `sync_clone` again, by itself.** On every
-run it compares `.venv/.lock_sha256` with the sha256 of the clone's
-`requirements_lock.txt`, and `dbt/.venv/.lock_sha256` (dbt's own environment, which
-contract C43 parses with) with that of `dbt/uv.lock`: the records `install_linux_env.sh`
-writes after a full, successful build. When one differs, or a record or an environment
-is missing, it rebuilds them with `install_linux_env.sh --env` (`uv pip sync` of the
-pinned, hashed versions from PyPI, then the repository itself with `--no-deps`, then
-`uv sync --frozen --project dbt`; nothing from GitHub, no sudo) and says so
-in the task's log. It does this inside the clone's lock, so two DAGs never rebuild at
-once; a rebuild took 1 to 2 minutes on 2026-12-01, and the sync task's limit,
-`SYNC_MINUTES` of `orchestration/pgdt_pins.py`, is 12 minutes for it. A failed rebuild
-leaves no record, so the task fails with exit 6, nothing runs against a half-built
-environment, and the next sync of any DAG tries again. The lock is in the unit's own
-`/tmp` (`PrivateTmp`), which a shell does not share, so rebuild by hand only with Airflow stopped:
+**Where Airflow reads its DAGs: a DAG bundle.** `airflow_env.sh` sets
+`[dag_processor] dag_bundle_config_list` (`AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST`) to one
+Airflow `LocalDagBundle` named `dags-folder`, Airflow's default name, over the clone's
+`orchestration/dags`. No DAG has a task that moves the clone: the deploy alone moves
+it, to the release tag `promote.yml` approved, rebuilds its environments from their locks
+(`install_linux_env.sh --env`: `uv pip sync` of the pinned, hashed versions from PyPI, then the repository itself
+with `--no-deps`, then `uv sync --frozen --project dbt`; nothing from GitHub, no sudo), restores the private data
+root, then restarts Airflow (RUNBOOK, "The clone of an ESI account" and "Deploying to an ESI account"). A
+`GitDagBundle` is not used: it would have Airflow pull a ref on the host by itself, past the release approval.
+To rebuild the environments by hand, stop Airflow first:
 
 ```bash
 systemctl --user stop pgdt-airflow.service
 bash ~/pgdt/repo/orchestration/wsl/install_linux_env.sh --env
 systemctl --user start pgdt-airflow.service
 ```
-
-A hand edit in `~/pgdt/repo` makes `sync_clone` refuse, and the heartbeat goes red. That
-is intended: nothing runs against code that is not the release.
 
 ## Start, status and stop
 
@@ -127,28 +117,25 @@ into `~/airflow-pgdt/logs/components/api-server.log`. It is never pasted into a 
 
 `pgdt_verify` is the verification half of decision 0022 section 4's daily heartbeat. It
 runs every day at 05:00 Tokyo time, clear of the 02:00 backup, and by hand when
-triggered. It is read-only, in six tasks:
+triggered. It is read-only, in five tasks, on the clone the deploy put at a release tag (see "The clone"):
 
-1. `sync_clone`: `orchestration/wsl/sync_clone.sh`, see "The clone";
-2. `check_contracts`: `governance/check_contracts.py`, every contract the runner holds; beside it, after the sync,
+1. `check_contracts`: `governance/check_contracts.py`, every contract the runner holds; beside it,
    `dbt_contracts`: `dbt test --target prod --select path:tests/contracts`, the contracts dbt's tests hold, on a read-only
    session, in the pool `pgdt_warehouse_write` (`dbt/README.md`, "On production, every night"). It needs what `pgdt_dbt`'s
    tasks need: `PGDT_DBT_PASSWORD_FILE` and the clone's dbt environment;
-3. `golden_check`: `governance/golden.py --check`;
-4. `verify`: `governance/verify.py`, the handover check;
-5. `ping_alive`: `orchestration/liveness_ping.py verify`, the ping of the Healthchecks check
+2. `golden_check`: `governance/golden.py --check`;
+3. `verify`: `governance/verify.py`, the handover check;
+4. `ping_alive`: `orchestration/liveness_ping.py verify`, the ping of the Healthchecks check
    `pgdt-verify` (RUNBOOK, "The outside dead-man switch"). It runs only when every task before it
    passed, so a red night or a night that did not run sends nothing, and the silence alerts. Its
    URL file is `secrets/healthchecks_verify.url` in the state folder that `PGDT_DAG_STATE_DIR` names in
    `~/.config/pgdt/host.env` (every task gets it as `PGDT_STATE_DIR`); the Lead writes that file
    from OpenTofu's output (RUNBOOK, "The outside dead-man switch"), and the task prints only `ping verify: ok`, `failed` or `no url file`.
 
-A red `sync_clone` skips everything after it, on purpose: the checks would otherwise
-describe code that is not `main`. The digest of the queue, the sessions and their
-contexts is the lead assistant's, not this DAG's.
+The digest of the queue, the sessions and their contexts is the lead assistant's, not this DAG's.
 
 **Timing, from the run of 2026-10-06:** about 11 minutes
-(`sync_clone` 2 s, `check_contracts` 4 min 10 s, `golden_check` 33 s, `verify` 6 min 5 s). It
+(a clone sync, since retired, 2 s, `check_contracts` 4 min 10 s, `golden_check` 33 s, `verify` 6 min 5 s). It
 writes nothing. Each task passes or fails on its script's exit code alone. `verify.py` runs the
 contracts again; the separate first task keeps them visible on their own.
 
@@ -166,7 +153,7 @@ included; `ALLOW_DB_WRITE=1` would unlock the scripts that write; and a file nam
 IWA-107). The project lead approved that for this DAG on 2026-09-13. `docker` is the
 account's rootless Docker, which the unit names (`DOCKER_HOST`).
 
-Each task's log begins with the branch and commit it checked. That should be `main`.
+Each task's log begins with the branch and commit it checked: the release tag's commit.
 
 To run it, in the UI: **Dags → pgdt_verify → Trigger**. Or:
 
@@ -182,18 +169,17 @@ shows the script's own output. The fix is in the script or the data, never in th
 `pgdt_check_results` runs the freshness check-result producer every day at 04:00 Tokyo time and leaves its rows in the
 landing folder (the host setting `PGDT_CHECK_LANDING_DIR`). Nothing in this account writes the publication database: the production
 account `pgdt-prd`, which owns it, loads the folder into `metadata.check_result` (decision 0049), which `GET /v1/checks` serves
-(RUNBOOK, "Production on ESI", "Check results"). Three tasks:
+(RUNBOOK, "Production on ESI", "Check results"). Two tasks:
 
-1. `sync_clone`, as in `pgdt_verify` and under the same lock;
-2. `freshness`: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility, reading `pgdt-db` as the default read-only role;
-3. `ping_alive`: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results`, sent only when the two before it passed.
+1. `freshness`: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility, reading `pgdt-db` as the default read-only role;
+2. `ping_alive`: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results`, sent only when `freshness` passed.
 
 The producer writes its rows to a temporary name in the landing folder and renames the file to `freshness_<UTC stamp>_<run id>.jsonl`,
 so the intake never reads half a file; the task's exit code is the producer's, and an unset landing folder makes it refuse, naming
 the setting. The restore check runs in `pgdt-prd`, against its own database (`pgdt-prd-check-results`, 04:30). `GET /v1/checks`
 derives `expectedEvery` (P1D) from this DAG's `schedule` for freshness, and from that timer for the restore steps.
 
-A new DAG starts paused. Once the clone holds it (the next `sync_clone`), unpause it in the UI, or:
+A new DAG starts paused. Once the clone holds it (the next deploy), unpause it in the UI, or:
 
 ```bash
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags unpause pgdt_check_results'
@@ -227,7 +213,7 @@ reads. A change is proved in `dbt_dev` first; it reaches `dbt_prod` when it is m
 
 **Switching production to the prod target, once** (the pull request that adds it). In this order, in one sitting, with no
 flow load in between: (1) merge; (2) the Lead applies `db/migrate_061_dbt_prod_schema.sql`, which creates `dbt_prod` (dbt's
-role cannot create a schema, so the first prod run needs it); (3) the clone takes the merged DAG (`sync_clone`); (4) trigger
+role cannot create a schema, so the first prod run needs it); (3) the clone takes the merged DAG (a deploy); (4) trigger
 `pgdt_dbt` by hand once, which builds the whole project into `dbt_prod`; (5) the Lead applies
 `db/migrate_062_input_coverage_from_dbt_prod.sql`, which refuses until `dbt_prod.input_coverage` exists, is fresh and is the
 same model as `dbt_dev`'s (migrate_062 reads only the build of `input_coverage`, which `dbt_build` made). Between (3) and (5) the readers still read `dbt_dev`, which the DAG no longer refreshes: a flow load
@@ -300,19 +286,18 @@ loaders and the tables each writes are declared once, in `orchestration/pgdt_loa
 Every one looks daily at 15:00 Tokyo time, with catch-up, so a day Airflow missed is looked at later, and runs by hand when
 triggered:
 
-1. `sync_clone`: the clone fast-forwarded, as in the other DAGs;
-2. `due`: whether this run loads. `dt/ingest/cadence.py` reads `metadata.table_catalog.update_freq` of the family's tables and
+1. `due`: whether this run loads. `dt/ingest/cadence.py` reads `metadata.table_catalog.update_freq` of the family's tables and
    the run's day in Tokyo time from its run id. A manual run always loads. A scheduled run loads on the days the cadence names
    (`daily`; `monthly`, the 1st; `quarterly`, 1 January, April, July and October; `yearly in <Month>`, the 1st of that month) and
    is skipped (exit 99) on the others; `irregular` and `once` never load by the clock. It is red when a table has no catalogue row,
    a word outside those, or the family's tables disagree. The cadence is written in the catalogue alone (`db/migrate_076_loader_cadence.sql`):
    to change when a family loads, change the catalogue row, not a DAG;
-3. the loaders, in order. Each first asks `dt.db.lock --status` for FREE and is red otherwise, then runs the loader module as it
+2. the loaders, in order. Each first asks `dt.db.lock --status` for FREE and is red otherwise, then runs the loader module as it
    runs by hand (`ALLOW_DB_WRITE=1` on the command of the three whose write needs it). Each declares the tables it writes as
    asset outlets and its family's published files as its inlet, so **Assets** in the UI shows source, loader DAG, table and
    `pgdt_dbt`.
 
-The sync, the loaders and `pgdt_dbt`'s build share the pool `pgdt_warehouse_write`, one slot: two families due on one day queue
+The loaders and `pgdt_dbt`'s build share the pool `pgdt_warehouse_write`, one slot: two families due on one day queue
 instead of meeting at the lock. `start_airflow.sh` sets the pool on every start; a task whose pool does not exist is never
 scheduled. A new DAG starts paused: apply migrate_076, restart Airflow (or `airflow pools set pgdt_warehouse_write 1 "..."`),
 then unpause the loader DAGs.
@@ -352,7 +337,7 @@ bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger 
 the estimate skipped (the param's default), and the Operator triggers it by hand for a run that replaces the estimate, instead of
 typing the commands. It runs one run at a time. Ten tasks, in order; a red task skips the ones after it:
 
-1. `sync_clone`, as in `pgdt_verify` and under the same lock;
+1. `station_levels`: `python -m dt.calib.p0_phantom_lf`, the estimate's level file, built on this host; skipped with the estimate;
 2. `estimate`: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py`, which replaces the published estimate. It runs only when
    the run's param `estimate` is true. The default is false: the task shows as skipped and the run re-projects the stored estimate;
 3. `sync_canonical`: `pipelines/sync_canonical.py`; it runs after a skipped `estimate` too, never after a red one;
@@ -364,13 +349,11 @@ typing the commands. It runs one run at a time. Ten tasks, in order; a red task 
 8. `claims_accounts`: `dt/publish/claims_check.py --render`, which rewrites the claims accounts (`docs/product/claims/*.md`) from
    their templates and the `docs/key_numbers.json` of step 7, so that contract C19 compares them with the figures of this run;
 9. `check_contracts`: `governance/check_contracts.py`;
-10. `hand_back`: the run's teardown, with `sync_clone` as its setup. It runs whatever the tasks before it did, once they have all
-   ended, unless `sync_clone` was red. It saves the clone's tracked changes as one patch,
-   `pgdt_pipeline/<time>_<commit>.patch` in the state folder that `PGDT_DAG_STATE_DIR` names, then restores those files, so the
-   next `sync_clone` of any DAG can fast-forward the clone. Steps 2, 6, 7 and 8 rewrite tracked files (`docs/key_numbers.json`, the
-   claims accounts, the records in `artifacts/out/`); they reach main in a pull request that someone opens by hand: `git apply`
-   the patch in a worktree of main (RUNBOOK, "The pipeline"). Nothing opens it; the newest patch holds every change main has not
-   taken yet, so it supersedes the ones before it. A run whose only change is the generation stamp (`_provenance.generated` in
+10. `hand_back`: the run's teardown, with no setup. It runs whatever the tasks before it did, once they have all ended. It saves
+   the clone's tracked changes as one patch, `pgdt_pipeline/<time>_<commit>.patch` in the state folder that `PGDT_DAG_STATE_DIR`
+   names, then restores those files, so the next deploy can move the clone. Steps 1, 2, 6, 7 and 8 rewrite tracked files
+   (`docs/key_numbers.json`, the claims accounts, the records in `artifacts/out/`); they reach main in a pull request that someone
+   opens by hand: `git apply` the patch in a worktree of main (RUNBOOK, "The pipeline"). Nothing opens it. A run whose only change is the generation stamp (`_provenance.generated` in
    `docs/key_numbers.json`, which the claims accounts repeat) writes no patch: the task lists those files in its log as the stamp
    alone and restores them, since main already holds the run's figures. The task is red only when the patch cannot be written,
    and then it leaves the clone as it is, when the clone cannot be restored, or when its check result cannot be recorded.
@@ -387,8 +370,8 @@ typing the commands. It runs one run at a time. Ten tasks, in order; a red task 
 
 **The run is red when any task 1 to 9 is red**, although `hand_back` ran after it and was green: Airflow leaves a teardown out
 of the run's state, so `check_contracts` (red, or upstream_failed after an earlier red task) decides it. A red `hand_back` on
-its own does not make the run red; it leaves tracked changes in the clone, and the next `sync_clone` of every DAG refuses, saying
-so. To retry a task, clear it: Airflow clears its setup and teardown with it, so `sync_clone` runs first again.
+its own does not make the run red; it leaves tracked changes in the clone, and the next deploy's move of the clone refuses, saying
+so. To retry a task, clear it: Airflow clears its teardown with it.
 
 Tasks 2, 3 and 4 write the development database, and each reads its lock first (`dt.db.lock --status`): one held by a gate, a
 loader or a migration makes the task red, and the run does not wait. Every task's environment is the one `pgdt_verify` pins;
@@ -401,14 +384,14 @@ never in the task's logged command, which holds only the path. Without the setti
 `key_numbers` refuses and says why; the other tasks run without it. `PGDT_PUB_DSN_RO` is pinned empty in every task's environment,
 so a value in the scheduler's environment is not used, and no other task reads the file.
 
-**When it runs.** 07:00 is after both nightly runs that sync the clone, `pgdt_check_results` at 04:00 and `pgdt_verify` at
-05:00: their `sync_clone` would otherwise move the clone under the run, or refuse while the run has changed files in it.
-`pgdt_verify`'s task limits add up to 109 minutes, so it ends by 06:49 at the latest and never meets a 07:00 start. The sum of
-this DAG's task limits is 387 minutes, so a scheduled run ends by 13:27 at the latest, long before the next 04:00; a manual run
+**When it runs.** 07:00 is after both nightly runs, `pgdt_check_results` at 04:00 and `pgdt_verify` at 05:00: `pgdt_verify`
+reads the database this run writes, and would check the files this run changes in the clone before its hand-back.
+`pgdt_verify`'s task limits add up to 97 minutes, so it ends by 06:37 at the latest and never meets a 07:00 start. The sum of
+this DAG's task limits is 405 minutes, so a scheduled run ends by 13:45 at the latest, long before the next 04:00; a manual run
 on 2026-12-01 took about 65 minutes. Trigger a manual run so that it ends before 04:00,
 or after the scheduled run has ended; a scheduled run waits for a manual one in progress (one run at a time). No Healthchecks
 check watches it: the account is at its check limit, so a red or missed run shows in the Airflow UI only. A new DAG starts
-paused: once the clone holds it (the next `sync_clone`), unpause it once in the UI, or with `airflow dags unpause pgdt_pipeline`.
+paused: once the clone holds it (the next deploy), unpause it once in the UI, or with `airflow dags unpause pgdt_pipeline`.
 
 To re-project the stored estimate outside the schedule, in the UI: **Dags → pgdt_pipeline → Trigger**. Or:
 

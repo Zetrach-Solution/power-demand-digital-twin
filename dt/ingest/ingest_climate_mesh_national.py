@@ -12,6 +12,7 @@ Check: row 0 (Tokyo, 5339) gives monthly irradiation 9.4 -> 17.2 -> 8.4 MJ/m2, w
 Output: public_data.climate_mesh_1km, for the map modes annual irradiation, August mean temperature and others.
 """
 
+import decimal
 import os
 import pathlib
 import re
@@ -55,12 +56,45 @@ def q(sql):
 
 
 def val(x, div=10.0):
+    """The value to bind: two decimals as a Decimal (written as before), or None (NULL)."""
     try:
         if x in (None, "", "0") or (isinstance(x, float) and x != x):
-            return "NULL"
-        return f"{float(x) / div:.2f}"
+            return None
+        return decimal.Decimal(f"{float(x) / div:.2f}")
     except Exception:
-        return "NULL"
+        return None
+
+
+def row_sql(mid, r):
+    """One cell's VALUES tuple, bound."""
+    return _db.bind(
+        "(%s,%s,%s,%s,%s,%s)",
+        [
+            mid,
+            val(r.get("G02_084")),
+            val(r.get("G02_053")),
+            val(r.get("G02_038")),
+            val(r.get("G02_017")),
+            val(r.get("G02_058"), 1.0),
+        ],
+    )
+
+
+def insert_sql(rows):
+    """One INSERT of up to 2,000 cells, each already bound by row_sql."""
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.climate_mesh_1km(mesh_1km,solar_annual_mj,temp_annual_c,temp_aug_c,temp_jan_c,snow_max_cm) VALUES "
+            "{rows} ON CONFLICT DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_climate_mesh_national.py','public_data.climate_mesh_1km',%s,
+ 'National Land Numerical Information G02: irradiation (PV) and temperature (heating and cooling). Column definitions checked against the official page (2026-07-10)');"""
 
 
 def main():
@@ -111,28 +145,9 @@ COMMENT ON TABLE public_data.climate_mesh_1km IS
                 mid = str(r.get("G02_001", "")).strip()
                 if len(mid) != 8:
                     continue
-                vals.append(
-                    "('"
-                    + mid
-                    + "',"
-                    + val(r.get("G02_084"))
-                    + ","
-                    + val(r.get("G02_053"))
-                    + ","
-                    + val(r.get("G02_038"))
-                    + ","
-                    + val(r.get("G02_017"))
-                    + ","
-                    + val(r.get("G02_058"), 1.0)
-                    + ")"
-                )
+                vals.append(row_sql(mid, r))
             for i in range(0, len(vals), 2000):
-                pexec(
-                    "INSERT INTO public_data.climate_mesh_1km(mesh_1km,solar_annual_mj,temp_annual_c,temp_aug_c,temp_jan_c,snow_max_cm) VALUES "
-                    + ",".join(vals[i : i + 2000])
-                    + " ON CONFLICT DO NOTHING;",
-                    "ins",
-                )
+                pexec(insert_sql(vals[i : i + 2000]), "ins")
             tot += len(vals)
         finally:
             import shutil
@@ -145,9 +160,7 @@ COMMENT ON TABLE public_data.climate_mesh_1km IS
     print(
         f"[done] {int(r[0]):,} cells / mean irradiation {r[1]} MJ / mean August temperature {r[2]} deg C / lowest January {r[3]} deg C / deepest snow {r[4]} cm"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_climate_mesh_national.py','public_data.climate_mesh_1km','climate normals mesh loaded, {r[0]} cells',
- 'National Land Numerical Information G02: irradiation (PV) and temperature (heating and cooling). Column definitions checked against the official page (2026-07-10)');""")
+    pexec(_db.bind(CORRECTION_SQL, [f"climate normals mesh loaded, {r[0]} cells"]))
     print("OK")
 
 

@@ -60,7 +60,7 @@ fi
 logs="$AIRFLOW_HOME/logs/components"
 mkdir -p "$logs"
 echo "AIRFLOW_HOME=$AIRFLOW_HOME"
-echo "DAGs from $AIRFLOW__CORE__DAGS_FOLDER"
+echo "DAG bundles: $AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST"
 echo "tasks run $PGDT_PYTHON in $PGDT_REPO ($(git -C "$PGDT_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?'))"
 echo "component logs in $logs"
 

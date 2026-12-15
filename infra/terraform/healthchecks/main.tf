@@ -70,14 +70,14 @@ locals {
     "verify" = {
       name    = "pgdt-verify"
       timeout = 86400
-      grace   = 7200 # more than pgdt_verify's five task limits together (107 minutes)
-      desc    = "Airflow DAG pgdt_verify (Ubuntu), 05:00 JST daily, about 35 minutes: its last task ping_alive pings only when sync_clone, check_contracts, golden_check and verify.py all passed. Silence means a red night, or a night the DAG did not run (Airflow or WSL down); the task logs in the Airflow UI say which"
+      grace   = 7200 # more than pgdt_verify's longest path of task limits (97 minutes)
+      desc    = "Airflow DAG pgdt_verify (Ubuntu), 05:00 JST daily, about 35 minutes: its last task ping_alive pings only when check_contracts, dbt_contracts, golden_check and verify.py all passed. Silence means a red night, or a night the DAG did not run (Airflow or WSL down); the task logs in the Airflow UI say which"
     }
     "check-results" = {
       name    = "pgdt-check-results"
       timeout = 86400
       grace   = 3600
-      desc    = "Airflow DAG pgdt_check_results of the ESI account pgdt-svc, 04:00 JST daily, task limits 24 minutes at most: its last task ping_alive pings only when sync_clone and freshness passed, so the freshness rows are in the landing folder, where pgdt-prd's check results unit loads them. Silence means a red night, or a night the DAG did not run; the task logs in the Airflow UI say which"
+      desc    = "Airflow DAG pgdt_check_results of the ESI account pgdt-svc, 04:00 JST daily, task limits 12 minutes at most: its last task ping_alive pings only when freshness passed, so the freshness rows are in the landing folder, where pgdt-prd's check results unit loads them. Silence means a red night, or a night the DAG did not run; the task logs in the Airflow UI say which"
     }
     "check-results-prd" = {
       name    = "pgdt-check-results-prd"

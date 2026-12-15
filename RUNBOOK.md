@@ -156,7 +156,7 @@ is not set, from this repository's history: each file byte for byte as it was in
 the commit that untracked it. It never overwrites: a present file equal to its pin (or, unpinned,
 to its source) is kept, and one that differs is refused, with both hashes. It ends by requiring
 every pinned file to be present and equal to its pin, and prints counts and hashes, never content.
-`orchestration/wsl/sync_clone.sh` runs it after each fast-forward of the WSL clone, `host_tasks.py
+A person runs it after each pull of the WSL clone (`docs/runbook/airflow_wsl.md`, "First install"), `host_tasks.py
 checkout --target clone` after each move of an ESI account's clone (so every deploy restores, and a
 restore that does not end in `PASS` fails the move before Flyway and Airflow's restart), and
 `verify.py` names it when a pinned file is missing. Once the public repository starts from a
@@ -772,7 +772,8 @@ restic drill of the first) proves what the tools prove without new code:
    (`--max-age 3d`), into `~/.cache/pgdt-offsite-check/<kind>`, exactly as the production drill above: each download checked against
    the remote's own hash, the remote only read (so it holds in the append-only mode), an unset setting stops the unit before rclone runs;
 2. `7zz t` of the newest archive of each kind (by the stamp in its name), the key `BACKUP_ENCRYPT_PASSWORD` of the `.env` that
-   `PGDT_BACKUP_ENV_FILE` names on 7-Zip's standard input, never on a command line: every member is decrypted and its CRC checked, the
+   `PGDT_BACKUP_ENV_FILE` names, read by the backups' own reader (`db/archive_warehouse.py --print-key`), on 7-Zip's standard input,
+   never on a command line: every member is decrypted and its CRC checked, the
    test the backup itself runs before it keeps an archive. A kind with no copy of the last 3 days fails the unit with the line
    `<kind>: no copy of the last 3 days came back from the remote`; a key 7-Zip refuses fails it too.
 
@@ -799,7 +800,7 @@ In CI, for a pull request (`GITHUB_EVENT_NAME=pull_request`), `check_contracts.p
 They check what the database holds and read nothing from the repository's code except the judgement modules `flow_year.py` and `hold_rows.py`, which have their own unit tests
 (`test_flow_year.py`, `test_hold_rows.py`, run by the unit job on every pull request). A code pull request does not write the database, so it cannot change their answer.
 They run in full wherever the database can have changed: `verify.py` (after a write, and in the slots) and the nightly check.
-**The nightly check of the warehouse of record is the Airflow DAG `pgdt_verify`** on `pgdt-svc`, 05:00 JST (`orchestration/dags/pgdt_verify.py`): `sync_clone`, every contract in full, `golden.py --check`, `verify.py --no-contracts`, and last a ping of the Healthchecks check `pgdt-verify`, sent only when every task before it passed, so a red or a missed night is a missing ping. The database job of `gates.yml` is not a nightly check: it runs on request only (`workflow_dispatch`; #656), and gives `--skip-state` on a push run by the same rule, applied to what the push brought (`contract_scope.change_base`, the push's previous head); a push with no previous head lists nothing and runs them. `verify.py` sets `PGDT_CONTRACTS_FULL=1`, which wins over a `GITHUB_EVENT_NAME` inherited from a shell.
+**The nightly check of the warehouse of record is the Airflow DAG `pgdt_verify`** on `pgdt-svc`, 05:00 JST (`orchestration/dags/pgdt_verify.py`), on the clone at the deployed release tag: every contract in full, `golden.py --check`, `verify.py --no-contracts`, and last a ping of the Healthchecks check `pgdt-verify`, sent only when every task before it passed, so a red or a missed night is a missing ping. The database job of `gates.yml` is not a nightly check: it runs on request only (`workflow_dispatch`; #656), and gives `--skip-state` on a push run by the same rule, applied to what the push brought (`contract_scope.change_base`, the push's previous head); a push with no previous head lists nothing and runs them. `verify.py` sets `PGDT_CONTRACTS_FULL=1`, which wins over a `GITHUB_EVENT_NAME` inherited from a shell.
 A pull request that changes a state contract itself (the runner, the cut, `dt/db/`, or a module a state section imports, found in its source: `state_inputs()`) runs them, and so does one whose change cannot be listed. C15 runs on every pull request, and the unit job runs the unit tests. A cut contract is still counted, so C27 holds, and its line says "database state, not run on a pull request".
 Measured on 2026-11-04 on this host: the contracts step of a pull request took 293 s in one process (it was 1,132 s in CI, 1,579 s here under load).
 Their own reads, measured on 2026-12-03 on this host against the development warehouse: C1 203 s, C33 87 s, C34 6 s, with results equal to the reads they made before. What is left is two scans of every row: the estimation input read once for C1, C33 and C34 (`docs/DATA_CONTRACT.md` §5.2), and C33's flagged rows. C2 and C30, which read the measured flows too, are dbt tests (`dbt/tests/contracts/c02_*.sql`, `c30_*.sql`), run beside the contracts by `pgdt_verify`'s `dbt_contracts` and by the database job of `gates.yml`; C30 reads the rows with a secondary voltage through the view `canonical.v_flow_secondary_voltage` (migrate_085).
@@ -1420,7 +1421,7 @@ smoke import in the new venv.
 
 The accounts of the ESI server (`pgdt-svc`, `pgdt-stg`, `pgdt-prd` and the personal account) run their code from `~/pgdt/repo`. Each
 clone is pinned to one release tag from one source, GitHub, moved by one command with a record and a rollback, as the jobs checkout is
-(`host_tasks.py checkout --target clone`, Linux only). The WSL clone is not covered: it follows `main` under `sync_clone.sh`.
+(`host_tasks.py checkout --target clone`, Linux only). The WSL clone is not covered: a person pulls `main` into it (`docs/runbook/airflow_wsl.md`, "First install").
 
 1. **Re-point the origin** (once per account; a clone made from another clone on the server has that clone as its origin):
    `git -C ~/pgdt/repo remote set-url origin git@github.com:Zetrach-Solution/power-grid-digital-twin.git`.
@@ -1437,9 +1438,9 @@ clone is pinned to one release tag from one source, GitHub, moved by one command
    run. Any failure puts the previous commit back and exits 1. There is no `--back`: a rollback is `promote.yml rollback`, whose deploy job moves the clone.
 4. **Show**: `checkout --target clone --show` says where the clone is and lists the recorded moves. Every run appends one JSON line (UTC
    time, role, from, to, tag, outcome) to `~/pgdt/logs/clone_checkout.jsonl`.
-5. **A pinned clone under `sync_clone.sh`.** The DAGs of `pgdt-svc` run `orchestration/wsl/sync_clone.sh`. On a clone detached at the
-   commit of the newest successful record line it moves nothing, checks and rebuilds the environments as usual, and prints
-   `[sync] pinned at <tag> (<commit>)`. Detached anywhere else it refuses (exit 3); on `main` (the WSL host) it is unchanged.
+5. **Airflow reads its DAGs from the pinned clone.** `airflow_env.sh` configures one Airflow DAG bundle, a `LocalDagBundle` named
+   `dags-folder` over the clone's `orchestration/dags` (`[dag_processor] dag_bundle_config_list`). No DAG task moves the clone or
+   its environments: the move above does, and the deploy then restarts Airflow, so the DAGs Airflow runs are the approved tag's.
 
 ### Deploying to an ESI account
 

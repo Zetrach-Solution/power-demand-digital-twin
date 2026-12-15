@@ -16,7 +16,7 @@ for (const audience of ["member", "internal"] as Audience[]) {
     const server = setupServer(...mockHandlers(audience, BASE));
     let api: GridData;
     beforeAll(() => {
-      server.listen({ onUnhandledRequest: "error" });
+      server.listen({ onUnhandledFrame: "error" });
       // The client takes fetch when it is made, so it is made after the mock is listening.
       api = createApiData(BASE);
     });

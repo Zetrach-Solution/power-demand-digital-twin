@@ -59,6 +59,34 @@ def pexec(sql):
         sys.exit(1)
 
 
+def iv(x):
+    """A count to bind: the published value as an int, or None (NULL) where it is blank or suppressed."""
+    x = x.strip()
+    return None if x in ("", "*", "-") else int(float(x))
+
+
+def row_sql(mesh, population, households):
+    """One cell's VALUES tuple, bound."""
+    return _db.bind("(%s,%s,%s)", [mesh, iv(population), iv(households)])
+
+
+def insert_sql(rows):
+    """One INSERT of up to 1,000 cells, each already bound by row_sql."""
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.census_mesh_1km(mesh_1km,population,households) VALUES {rows} "
+            "ON CONFLICT (mesh_1km) DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_census_mesh_national.py','public_data.census_mesh_1km',%s,
+ %s);"""
+
+
 def clean(s):
     return unicodedata.normalize("NFKC", s).replace(" ", "").strip()
 
@@ -134,17 +162,9 @@ COMMENT ON TABLE public_data.census_mesh_1km IS
             if len(row) <= max(i_pop, i_hh) or len(row[0]) != 8:
                 continue
 
-            def iv(x):
-                x = x.strip()
-                return "NULL" if x in ("", "*", "-") else str(int(float(x)))
-
-            vals.append(f"('{row[0]}',{iv(row[i_pop])},{iv(row[i_hh])})")
+            vals.append(row_sql(row[0], row[i_pop], row[i_hh]))
         for i in range(0, len(vals), 1000):
-            pexec(
-                "INSERT INTO public_data.census_mesh_1km(mesh_1km,population,households) VALUES "
-                + ",".join(vals[i : i + 1000])
-                + " ON CONFLICT (mesh_1km) DO NOTHING;"
-            )
+            pexec(insert_sql(vals[i : i + 1000]))
         total_rows += len(vals)
         if (k + 1) % 20 == 0:
             print(
@@ -157,9 +177,16 @@ COMMENT ON TABLE public_data.census_mesh_1km IS
     print(
         f"[done] cells {int(tot[0]):,} / population sum {int(tot[1]):,} (final 2020 figure 126,146,099; falling short by the suppressed cells is correct) / household sum {int(tot[2]):,}"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_census_mesh_national.py','public_data.census_mesh_1km','national 2020 Population Census 1 km mesh load, {tot[0]} cells',
- 'e-Stat statistical GIS T001140 (header confirmed by probing). Population sum={tot[1]} compared with the final 2020 figure. Input for the national map modes (2026-07-09)');""")
+    pexec(
+        _db.bind(
+            CORRECTION_SQL,
+            [
+                f"national 2020 Population Census 1 km mesh load, {tot[0]} cells",
+                f"e-Stat statistical GIS T001140 (header confirmed by probing). Population sum={tot[1]} compared with "
+                "the final 2020 figure. Input for the national map modes (2026-07-09)",
+            ],
+        )
+    )
 
 
 if __name__ == "__main__":

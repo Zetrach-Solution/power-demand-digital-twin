@@ -1,0 +1,480 @@
+"""Slice 3b of the parameterized-SQL plan (#345, docs/proposals/2026-12-15_db_client_psycopg.md): the remaining loaders
+of dt/ingest bind their values. Level 1 of the plan's proof, no database: for every converted statement, the bound text
+is the text the old f-string wrote, for the values the loaders pass (utilities, fiscal years, batch ids, sha256 values,
+file names, mesh codes, counts, station ids and names). The server then receives the same bytes and returns the same rows.
+
+The old builders are kept below verbatim, as the reference. Where the new text differs it is named in the test: a value
+holding an apostrophe or a backslash (the old text broke, or was injectable), and a negative number, which psycopg writes
+with a space before its sign (the same value). The catalogue's Japanese labels are written as code points (the language
+rule's english-only hook).
+"""
+
+import datetime
+import decimal
+import json
+import re
+
+import pytest
+
+from dt import db
+from dt.db.client import ESTIMATES_SCHEMA as E  # named once: the naming registry retires it
+from dt.ingest import coverage_refresh as cov
+from dt.ingest import etl_msm_gpv as msm
+from dt.ingest import fit_area_tables as fat
+from dt.ingest import ingest_area_jukyu as jukyu
+from dt.ingest import ingest_census_mesh_national as census
+from dt.ingest import ingest_chugoku_capacity as chugoku
+from dt.ingest import ingest_climate_mesh_national as climate
+from dt.ingest import ingest_dwelling_mesh as dwelling
+from dt.ingest import ingest_econ_mesh_national as econ
+from dt.ingest import ingest_egc_voltage as egc
+from dt.ingest import ingest_fit_setsubi_national as setsubi
+from dt.ingest import ingest_kansai_official_roster as kansai
+from dt.ingest import ingest_matsuo_capacity as matsuo
+from dt.ingest import ingest_official_syscapa as syscapa
+from dt.ingest import jepx_spot as jepx
+from dt.ingest import national_holidays as nh
+
+UTILITIES = ("HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUGOKU", "SHIKOKU", "KYUSHU", "OKINAWA")
+SHA = "0123456789abcdef" * 4
+GIT = "0f2be5c"
+BATCHES = (1, 4182, 1234567)
+
+
+def _cp(*points):
+    return "".join(map(chr, points))
+
+
+def _q(s):
+    """The old loaders' quoting helper (fit_area_tables, jepx_spot, national_holidays), verbatim."""
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+# ---- jepx_spot -------------------------------------------------------------------------------------------------
+def old_jepx_load_script(fy, rows, source_file, sha, batch_id, target=jepx.TABLE, meta_schema="metadata"):
+    b = int(batch_id)
+    lines = "\n".join(",".join((*r, source_file, sha, str(b))) for r in jepx.long_rows(rows))
+    n = len(rows) * len(jepx.AREAS)
+    return f"""BEGIN;
+DELETE FROM {target} WHERE delivery_date BETWEEN '{fy}-04-01' AND '{fy + 1}-03-31';
+COPY {target} ({", ".join(jepx.COLUMNS_SQL)}) FROM STDIN WITH (FORMAT csv);
+{lines}
+\\.
+DO $count$ BEGIN
+  IF (SELECT count(*) FROM {target} WHERE load_batch_id = {b}) <> {n} THEN
+    RAISE EXCEPTION 'jepx spot: % rows landed, {n} expected; rolled back',
+      (SELECT count(*) FROM {target} WHERE load_batch_id = {b});
+  END IF;
+END $count$;
+UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {n}, status = 'success' WHERE ingestion_id = {b};
+COMMIT;
+"""
+
+
+def old_jepx_catalogue(years, n_files, retrieved):
+    years = sorted(years)
+    values = (jepx.SOURCE_ID, "JEPX day-ahead spot market summary (system and area prices, 30-minute)",
+              "Japan Electric Power Exchange (JEPX)", "public", "market_price", jepx.OFFICIAL_URL, jepx.DOWNLOAD_URL,
+              jepx.LICENSE, f"FY{years[0]}-FY{years[-1]} ({years[0]}-04-01 to {years[-1] + 1}-03-31)", "csv",
+              f"{n_files} files", "data/" + "/".join(jepx.RAW), jepx.ENCODING, retrieved, "jepx_spot", jepx.NOTES)
+    return f"""
+INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
+  data_period, original_format, file_name, local_path, encoding, download_date, registered_by, notes)
+VALUES({", ".join(_q(v) for v in values)})
+ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
+  file_name = EXCLUDED.file_name, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now();
+"""
+
+
+def _jepx_rows(fy, n):
+    day = datetime.date(fy, 4, 1)
+    prices = tuple(decimal.Decimal(p) for p in ("10.53", "8.01", "9.99", "12.5", "12.5", "12.5", "11", "11", "7.2", "11"))
+    volumes = tuple(decimal.Decimal(v) for v in ("1000", "2000.5", "1500", "0", "0", "10", "0"))
+    return [(day, s, prices, volumes) for s in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("fy", (2023, 2024))
+def test_the_jepx_load_script_binds_to_the_old_text(fy):
+    rows = _jepx_rows(fy, 3)
+    name = f"spot_summary_{fy}.csv"
+    for b in BATCHES:
+        assert jepx.load_script(fy, rows, name, SHA, b) == old_jepx_load_script(fy, rows, name, SHA, b)
+        assert jepx.load_script(fy, rows, name, SHA, str(b), target="jx_test.jepx_spot", meta_schema="jx_test") == \
+            old_jepx_load_script(fy, rows, name, SHA, str(b), target="jx_test.jepx_spot", meta_schema="jx_test")
+
+
+def test_the_jepx_statements_bind_to_the_old_text():
+    assert jepx.catalogue_sql([2024, 2023], 2, "2026-10-27") == old_jepx_catalogue([2024, 2023], 2, "2026-10-27")
+    assert db.bind("SELECT to_regclass(%s) IS NOT NULL", [jepx.TABLE]) == f"SELECT to_regclass('{jepx.TABLE}') IS NOT NULL"
+    assert jepx.BATCHES_SQL == (
+        f"SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
+        f"(SELECT count(*) FROM {jepx.TABLE} f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
+        f"WHERE r.loader_script = 'dt/ingest/jepx_spot.py' ORDER BY r.ingestion_id"
+    )
+    assert jepx.COUNT_SQL == f"SELECT count(*) FROM {jepx.TABLE}"
+    for name in ("spot_summary_2023.csv", "spot_summary_2024.csv"):
+        spec = {"fiscal_year": 2024, "slots": 17520, "rows": 175200, "retrieved": "2026-10-27"}
+        old = (
+            f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
+            f"status, loaded_by, notes) VALUES ({_q(jepx.SOURCE_ID)}, 'public_data', 'jepx_spot', {_q(json.dumps(spec))}::jsonb, "
+            f"'dt/ingest/jepx_spot.py', {_q(GIT)}, 'partial', 'jepx_spot', {_q(name + ' sha256=' + SHA)}) "
+            f"RETURNING ingestion_id;\n"
+        )
+        assert db.bind(jepx.RAW_INGESTION_SQL, [jepx.SOURCE_ID, json.dumps(spec), GIT, name + " sha256=" + SHA]) == old
+
+
+# ---- fit_area_tables ---------------------------------------------------------------------------------------------
+def old_fit_load_script(snapshot_end, table, rows, prefs, source_file, sha, batch_id, target=fat.TABLE,
+                        meta_schema="metadata"):
+    b = int(batch_id)
+    lines = "\n".join(",".join(fat._csv_field(v) for v in (snapshot_end.isoformat(), table, r[0],
+                                                           fat.prefecture_of(r[0], r[1], prefs), *r[1:],
+                                                           source_file, sha, b)) for r in rows)
+    return f"""BEGIN;
+DELETE FROM {target} WHERE snapshot_end = '{snapshot_end.isoformat()}' AND table_code = '{table}';
+COPY {target} ({", ".join(fat.COLUMNS_SQL)}) FROM STDIN WITH (FORMAT csv);
+{lines}
+\\.
+DO $count$ BEGIN
+  IF (SELECT count(*) FROM {target} WHERE load_batch_id = {b}) <> {len(rows)} THEN
+    RAISE EXCEPTION 'fit area tables: % rows landed, {len(rows)} expected; rolled back',
+      (SELECT count(*) FROM {target} WHERE load_batch_id = {b});
+  END IF;
+END $count$;
+UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {len(rows)}, status = 'success' WHERE ingestion_id = {b};
+COMMIT;
+"""
+
+
+def old_fit_catalogue(periods, n):
+    return f"""
+INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, license, data_period,
+  original_format, file_name, local_path, encoding, registered_by, notes)
+VALUES({_q(fat.SOURCE_ID)}, 'FIT/FIP area tables A and B, solar PV columns', 'Agency for Natural Resources and Energy', 'public',
+  'pv_installation', {_q(fat.OFFICIAL_URL)}, {_q(fat.LICENSE)}, {_q(f"quarter-ends {min(periods)} to {max(periods)}")},
+  'xlsx', {_q(f"{n} workbooks")}, {_q("data/" + "/".join(fat.RAW))}, 'n/a', 'fit_area_tables',
+  'observation (installed equipment, not output; Validator 2026-10-25, items 3-4): kept apart from every barred family; never fitted or scaled against a supply-demand PV actual on the estimating side. The C table is not loaded.')
+ON CONFLICT (source_id) DO UPDATE SET license = EXCLUDED.license, data_period = EXCLUDED.data_period,
+  file_name = EXCLUDED.file_name, notes = EXCLUDED.notes, registered_at = now();
+"""
+
+
+FIT_ROWS = [('X, "Y"', False, "certified_new", "count", "lt10kw", False, 1.0),
+            ("X", False, "installed_new", "capacity_kw", "ge10kw", False, 1234.5)]
+
+
+@pytest.mark.parametrize("table", fat.TABLES)
+def test_the_fit_area_load_script_binds_to_the_old_text(table):
+    for q in (datetime.date(2017, 6, 30), datetime.date(2026, 3, 31)):
+        for b in BATCHES:
+            name = f"{table}_{q:%Y-%m}.xlsx"
+            assert fat.load_script(q, table, FIT_ROWS, ["X"], name, SHA, b) == \
+                old_fit_load_script(q, table, FIT_ROWS, ["X"], name, SHA, b)
+            kw = {"target": "fa_test.fit_area_pv", "meta_schema": "fa_test"}
+            assert fat.load_script(q, table, FIT_ROWS, ["X"], name, SHA, str(b), **kw) == \
+                old_fit_load_script(q, table, FIT_ROWS, ["X"], name, SHA, str(b), **kw)
+
+
+def test_the_fit_area_statements_bind_to_the_old_text():
+    periods = ["2017-06", "2021-12", "2026-03"]
+    assert fat.catalogue_sql(periods, 6) == old_fit_catalogue(periods, 6)
+    assert fat.BATCHES_SQL == (
+        f"SELECT r.ingestion_id, r.status, r.notes, coalesce(r.rows_loaded, 0), "
+        f"(SELECT count(*) FROM {fat.TABLE} f WHERE f.load_batch_id = r.ingestion_id) FROM metadata.raw_ingestion r "
+        f"WHERE r.loader_script = 'dt/ingest/fit_area_tables.py' ORDER BY r.ingestion_id"
+    )
+    assert fat.COUNT_SQL == f"SELECT count(*) FROM {fat.TABLE}"
+    spec = {"table": "A", "quarter": "2026-03", "rows": 47, "discrepancies": [["Hokkaido", "count", 3, 4]]}
+    old = (
+        f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, load_spec, loader_script, git_commit, "
+        f"status, loaded_by, notes) VALUES ({_q(fat.SOURCE_ID)}, 'public_data', 'fit_area_pv', "
+        f"{_q(json.dumps(spec, ensure_ascii=False))}::jsonb, 'dt/ingest/fit_area_tables.py', {_q(GIT)}, 'partial', "
+        f"'fit_area_tables', {_q('A_2026-03.xlsx' + ' sha256=' + SHA)}) RETURNING ingestion_id;\n"
+    )
+    assert db.bind(fat.RAW_INGESTION_SQL,
+                   [fat.SOURCE_ID, json.dumps(spec, ensure_ascii=False), GIT, "A_2026-03.xlsx sha256=" + SHA]) == old
+
+
+# ---- national_holidays -------------------------------------------------------------------------------------------
+def old_nh_load_script(rows, sha, batch_id, table=nh.TABLE, meta_schema="metadata"):
+    values = ",\n".join(
+        f"  ({_q(d.isoformat())}, {_q(n)}, {_q(k)}, {_q(nh.SOURCE_ID)}, {_q(sha)}, {int(batch_id)})" for d, n, k in rows
+    )
+    return f"""BEGIN;
+DELETE FROM {table};
+INSERT INTO {table} (holiday_date, name_ja, kind, source_id, source_sha256, load_batch_id) VALUES
+{values};
+DO $count$ BEGIN
+  IF (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)}) <> {len(rows)} THEN
+    RAISE EXCEPTION 'national holidays: % rows landed, {len(rows)} expected; rolled back',
+      (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)});
+  END IF;
+END $count$;
+UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {len(rows)}, status = 'success' WHERE ingestion_id = {int(batch_id)};
+COMMIT;
+"""
+
+
+# "New Year's Day" and "substitute holiday" as the Cabinet Office writes them, and a name with an apostrophe
+HOLIDAYS = [(datetime.date(2024, 1, 1), _cp(0x5143, 0x65E5), "national_holiday"),
+            (datetime.date(2024, 2, 12), _cp(0x4F11, 0x65E5), "substitute_holiday"),
+            (datetime.date(2008, 5, 5), "Children's Day", "national_holiday")]
+
+
+def test_the_holiday_load_script_binds_to_the_old_text():
+    for b in BATCHES:
+        assert nh.load_script(HOLIDAYS, SHA, b) == old_nh_load_script(HOLIDAYS, SHA, b)
+        assert nh.load_script(HOLIDAYS, SHA, str(b), table="nh_test.national_holiday", meta_schema="nh_test") == \
+            old_nh_load_script(HOLIDAYS, SHA, str(b), table="nh_test.national_holiday", meta_schema="nh_test")
+
+
+def test_the_holiday_statements_bind_to_the_old_text():
+    period, size, retrieved = "1955-01-01 to 2026-11-23", 20530, "2026-10-25"
+    old = f"""
+INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
+  data_period, original_format, file_name, local_path, file_size_bytes, encoding, download_date, registered_by, notes)
+VALUES({_q(nh.SOURCE_ID)}, 'National holidays', 'Cabinet Office', 'public', 'calendar', {_q(nh.OFFICIAL_URL)}, {_q(nh.FILE_URL)}, {_q(nh.LICENSE)},
+  {_q(period)}, 'csv', {_q(nh.RAW[-1])}, {_q("data/" + "/".join(nh.RAW))}, {size}, {_q(nh.ENCODING)},
+  {_q(retrieved)}, 'national_holidays', 'observation (calendar fact; Validator 2026-10-25); kind derived, not published')
+ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
+  file_size_bytes = EXCLUDED.file_size_bytes, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now();
+"""
+    assert nh.catalogue_sql(period, size, retrieved) == old
+    old = (
+        f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
+        f"loaded_by, notes) VALUES ({_q(nh.SOURCE_ID)}, 'public_data', 'national_holiday', 'dt/ingest/national_holidays.py', "
+        f"{_q(GIT)}, 'partial', 'national_holidays', {_q('sha256=' + SHA)}) RETURNING ingestion_id"
+    )
+    assert db.bind(nh.RAW_INGESTION_SQL, [nh.SOURCE_ID, GIT, "sha256=" + SHA]) == old
+
+
+# ---- the small loaders -------------------------------------------------------------------------------------------
+def test_the_drift_query_is_the_old_text():
+    live = ("SELECT utility, fiscal_year, count(*), count(DISTINCT equipment_id), min(ts), max(ts), max(ingested_at) "
+            "FROM public_data.flow_estimation_input GROUP BY utility, fiscal_year")
+    stored = "SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at FROM public_data.input_coverage"
+    assert cov.DRIFT_SQL == f"SELECT count(*) FROM (({stored} EXCEPT {live}) UNION ALL ({live} EXCEPT {stored})) d"
+
+
+def test_the_capacity_and_area_statements_bind_to_the_old_text():
+    for ac in range(1, 11):
+        assert db.bind(jukyu.DELETE_AREA_SQL, [ac]) == f"DELETE FROM public_data.occto_supply_demand WHERE area_code={ac};"
+    for util in UTILITIES:
+        assert db.bind(matsuo.DELETE_UTILITY_SQL, [util]) == f"DELETE FROM public_data.haihen_capacity WHERE utility='{util}';"
+    for n in (0, 512, 1043):
+        assert db.bind(chugoku.CORRECTION_SQL, [f"reload {n} rows"]) == f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+        ('ingest_chugoku_capacity.py','haihen_capacity(CHUGOKU)','reload {n} rows','Chugoku-layout KML reloaded (matched by name)')"""
+
+
+@pytest.mark.parametrize("ym", ("2023-08-01", "2024-04-01"))
+def test_the_egc_statements_bind_to_the_old_text(ym):
+    assert db.bind(egc.DELETE_MONTH_SQL, [ym]) == f"DELETE FROM public_data.area_demand_by_voltage WHERE year_month='{ym}';"
+    H = 24 * 31 if ym == "2023-08-01" else 24 * 30
+    for area_code, u in enumerate(UTILITIES, start=1):
+        assert db.bind(egc.SALES_MW_SQL, [H, u, ym]) == (
+            f"SELECT coalesce(sum(demand_gwh),0)*1000/{H} FROM public_data.area_demand_by_voltage WHERE utility='{u}' AND year_month='{ym}'")
+        assert db.bind(egc.OCCTO_MW_SQL, [area_code, ym, ym[:8] + "01"]) == (
+            f"SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={area_code} AND ts>='{ym}' AND ts<'{ym[:8]}01'::date+interval '1 month'")
+
+
+def test_the_msm_rows_bind_to_the_old_text():
+    import numpy as np
+    import pandas as pd
+
+    df = pd.DataFrame({"cite": np.array([101, 2045], dtype="int64"),
+                       "datetime": pd.to_datetime(["2024-04-01 00:00:00", "2024-04-01 03:00:00"]),
+                       "TMP": np.array([283.15, 279.9]), "DSWRF": np.array([0.0, 512.25])})
+    old = [f"({int(r.cite)},'{r.datetime}',{r.TMP},{r.DSWRF})" for r in df.itertuples()]
+    new = [db.bind("(%s,%s,%s,%s)", [int(r.cite), str(r.datetime), r.TMP, r.DSWRF]) for r in df.itertuples()]
+    assert new == old
+    assert msm.insert_sql(new) == ("INSERT INTO public_data.msm_weather(cite,datetime,tmp_k,dswrf) VALUES "
+                                   + ",".join(old) + " ON CONFLICT DO NOTHING;")
+
+
+# ---- the mesh loaders ----------------------------------------------------------------------------------------------
+MESHES = ("53394611", "36225731", "64414277")
+
+
+def test_the_census_rows_bind_to_the_old_text():
+    def old_iv(x):
+        x = x.strip()
+        return "NULL" if x in ("", "*", "-") else str(int(float(x)))
+
+    cells = [(MESHES[0], "1234", "567"), (MESHES[1], "*", "-"), (MESHES[2], " 89.0", "")]
+    old = [f"('{m}',{old_iv(p)},{old_iv(h)})" for m, p, h in cells]
+    new = [census.row_sql(m, p, h) for m, p, h in cells]
+    assert new == old
+    assert census.insert_sql(new) == ("INSERT INTO public_data.census_mesh_1km(mesh_1km,population,households) VALUES "
+                                      + ",".join(old) + " ON CONFLICT (mesh_1km) DO NOTHING;")
+    tot = ["387462", "126146099", "55704949"]
+    assert db.bind(census.CORRECTION_SQL, [
+        f"national 2020 Population Census 1 km mesh load, {tot[0]} cells",
+        f"e-Stat statistical GIS T001140 (header confirmed by probing). Population sum={tot[1]} compared with the final "
+        "2020 figure. Input for the national map modes (2026-07-09)"]) == f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_census_mesh_national.py','public_data.census_mesh_1km','national 2020 Population Census 1 km mesh load, {tot[0]} cells',
+ 'e-Stat statistical GIS T001140 (header confirmed by probing). Population sum={tot[1]} compared with the final 2020 figure. Input for the national map modes (2026-07-09)');"""
+
+
+def test_the_dwelling_rows_bind_to_the_old_text():
+    agg = {MESHES[0]: [120, 300], MESHES[1]: [0, 0]}
+    for i_tot in (3, None):
+        old = [f"('{m}',{d},{t if i_tot is not None else 'NULL'})" for m, (d, t) in agg.items()]
+        new = [db.bind("(%s,%s,%s)", [m, d, t if i_tot is not None else None]) for m, (d, t) in agg.items()]
+        assert new == old
+        assert dwelling.insert_sql(new) == (
+            "INSERT INTO public_data.census_dwelling_mesh_1km(mesh_1km,detached_hh,total_hh) VALUES " + ",".join(old)
+            + " ON CONFLICT (mesh_1km) DO UPDATE SET detached_hh=EXCLUDED.detached_hh, total_hh=EXCLUDED.total_hh;")
+    assert db.bind(dwelling.CORRECTION_SQL, ["dwelling type (detached) 1 km mesh loaded, 214530 cells"]) == \
+        """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_dwelling_mesh.py','public_data.census_dwelling_mesh_1km','dwelling type (detached) 1 km mesh loaded, 214530 cells',
+ 'e-Stat statistical GIS T001198 (250 m to 1 km, columns confirmed by probing). Proxy for apportioning residential PV by detached houses. Feedback from the professor, 2026-07-13');"""
+
+
+def test_the_econ_rows_bind_to_the_old_text():
+    agg = {MESHES[0]: [12, 3, 4], MESHES[1]: [None, None, 7], MESHES[2]: [None, None, None]}
+    old = [f"('{m1}',{a[0] if a[0] is not None else 'NULL'},{a[1] if a[1] is not None else 'NULL'},{a[2] if a[2] is not None else 'NULL'})"
+           for m1, a in agg.items()]
+    new = [db.bind("(%s,%s,%s,%s)", [m1, *a]) for m1, a in agg.items()]
+    assert new == old
+    assert econ.insert_sql(new) == ("INSERT INTO public_data.econ_census_mesh_1km(mesh_1km,emp_total,emp_manu,estab_total) VALUES "
+                                    + ",".join(old) + " ON CONFLICT (mesh_1km) DO NOTHING;")
+    tot = ["189003", "57790211"]
+    assert db.bind(econ.CORRECTION_SQL, [
+        f"national Economic Census 1 km mesh loaded, {tot[0]} cells",
+        f"e-Stat statistical GIS T000918 (header confirmed). Employees {tot[1]} checked against the final figure. Map "
+        "modes extended nationally (2026-07-10)"]) == f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_econ_mesh_national.py','public_data.econ_census_mesh_1km','national Economic Census 1 km mesh loaded, {tot[0]} cells',
+ 'e-Stat statistical GIS T000918 (header confirmed). Employees {tot[1]} checked against the final figure. Map modes extended nationally (2026-07-10)');"""
+
+
+def _old_climate_val(x, div=10.0):
+    try:
+        if x in (None, "", "0") or (isinstance(x, float) and x != x):
+            return "NULL"
+        return f"{float(x) / div:.2f}"
+    except Exception:
+        return "NULL"
+
+
+def test_the_climate_rows_bind_to_the_old_text_but_for_the_space_before_a_minus_sign():
+    cells = [{"G02_001": MESHES[0], "G02_084": 13456, "G02_053": 155, "G02_038": 262, "G02_017": 42, "G02_058": 0},
+             {"G02_001": MESHES[1], "G02_084": "0", "G02_053": float("nan"), "G02_038": None, "G02_017": -61,
+              "G02_058": 187}]
+    for r in cells:
+        old = ("('" + r["G02_001"] + "'," + _old_climate_val(r.get("G02_084")) + "," + _old_climate_val(r.get("G02_053"))
+               + "," + _old_climate_val(r.get("G02_038")) + "," + _old_climate_val(r.get("G02_017")) + ","
+               + _old_climate_val(r.get("G02_058"), 1.0) + ")")
+        new = climate.row_sql(r["G02_001"], r)
+        # psycopg writes a negative number as " -6.10": the same value, a space before the sign (no "--" comment)
+        assert new.replace(", -", ",-") == old, (new, old)
+    old_rows = ["('53394611',1345.60,15.50,26.20,4.20,NULL)"]
+    assert climate.insert_sql(old_rows) == (
+        "INSERT INTO public_data.climate_mesh_1km(mesh_1km,solar_annual_mj,temp_annual_c,temp_aug_c,temp_jan_c,snow_max_cm) VALUES "
+        + ",".join(old_rows) + " ON CONFLICT DO NOTHING;")
+    assert db.bind(climate.CORRECTION_SQL, ["climate normals mesh loaded, 372718 cells"]) == """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_climate_mesh_national.py','public_data.climate_mesh_1km','climate normals mesh loaded, 372718 cells',
+ 'National Land Numerical Information G02: irradiation (PV) and temperature (heating and cooling). Column definitions checked against the official page (2026-07-10)');"""
+
+
+def test_the_fit_facility_rows_bind_to_the_old_text():
+    facilities = [("F123456A01", 0, 49.5, 52.0, "Hokkaido Sapporo 1-2-3", "2013-04-01"),
+                  ("F123456A02", 46, None, None, "Okinawa Naha 4-5", "")]
+    old = [f"('{sid}',{seq},{okw if okw is not None else 'NULL'},{pkw if pkw is not None else 'NULL'},'{a}','{nds}')"
+           for sid, seq, okw, pkw, a, nds in facilities]
+    new = [db.bind("(%s,%s,%s,%s,%s,%s)", list(f)) for f in facilities]
+    assert new == old
+    assert setsubi.insert_sql(new) == (
+        "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES "
+        + ",".join(old) + " ON CONFLICT (setsubi_id) DO NOTHING;")
+    # an address with an apostrophe was doubled by hand; psycopg doubles it the same way
+    a = "O'Hara Building 2F"
+    assert db.bind("%s", [a]) == "'" + a.replace("'", "''") + "'"
+
+
+def test_the_landuse_rows_bind_to_the_old_text():
+    from dt.ingest import ingest_landuse_mesh_national as landuse
+
+    agg = {MESHES[0]: {"paddy": 40, "building": 55, "road": 5}, MESHES[1]: {"sea": 100}}
+    old = ["('" + m + "'," + str(sum(d.values())) + "," + ",".join(str(d.get(c, 0)) for c in landuse.COLS) + ")"
+           for m, d in agg.items()]
+    new = [landuse.row_sql(m, d) for m, d in agg.items()]
+    assert new == old
+    colnames = "mesh_1km,n100," + ",".join(landuse.COLS)
+    assert landuse.insert_sql(new) == (f"INSERT INTO public_data.landuse_mesh_1km({colnames}) VALUES "
+                                       + ",".join(old) + " ON CONFLICT DO NOTHING;")
+    assert db.bind(landuse.CORRECTION_SQL, ["land-use mesh loaded, cells: 377288"]) == """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_landuse_mesh_national.py','public_data.landuse_mesh_1km','land-use mesh loaded, cells: 377288',
+ 'National Land Numerical Information L03-b-16. The building-land share is the demand-density proxy (2026-07-10)');"""
+
+
+# ---- ingest_kansai_official_roster ----------------------------------------------------------------------------------
+SUBSTATION, OUTSIDE = _cp(0x5909, 0x96FB, 0x6240), _cp(0x5916)   # "substation", "outside"
+NAME = _cp(0x5927, 0x962A)                                          # a station name, "Osaka"
+
+
+def _at(code, layer, secs):
+    return json.dumps({"official_code": code, "official_layer": layer, "official_secs": "/".join(secs)},
+                      ensure_ascii=False)
+
+
+def old_matched_update(sid, at, opcap):
+    return f"""UPDATE {E}.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{at}'::jsonb,
+      opcap_mva={opcap if opcap > 0 else "opcap_mva"}, source=coalesce(source,'')||'+kansai_official'
+      WHERE utility='KANSAI' AND station_id='{sid}';"""
+
+
+def old_official_only_insert(sid, name, opcap, k, at):
+    lonlat = f"{k[0]},{k[1]}" if k else "NULL,NULL"
+    geom = f"ST_SetSRID(ST_MakePoint({k[0]},{k[1]}),4326)" if k else "NULL"
+    return f"""INSERT INTO {E}.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,source,attrs)
+      VALUES('KANSAI','{sid}','{name}{SUBSTATION}','haihen',6.6,{opcap or "NULL"},{lonlat},{geom},'kansai_official_roster','{at}'::jsonb)
+      ON CONFLICT DO NOTHING;"""
+
+
+def old_outside_flag(sids):
+    ids = "','".join(sids)
+    return f"""UPDATE {E}.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{{"official_layer":"official{OUTSIDE}"}}'::jsonb
+      WHERE utility='KANSAI' AND station_id IN ('{ids}');"""
+
+
+def test_the_kansai_apply_statements_bind_to_the_old_text():
+    at = _at("1234", "haihen", ["6.6", "22"])
+    for sid in ("KANSAI_0001", "kansai_" + NAME):
+        for opcap in (45.0, 0.0, 12.5):
+            assert kansai.matched_update_sql(sid, at, opcap) == old_matched_update(sid, at, opcap)
+    for k in ((135.502165, 34.693738, NAME), None):
+        for opcap in (30.0, 0.0):
+            assert kansai.official_only_insert_sql("KO_1234", NAME, opcap, k, at) == \
+                old_official_only_insert("KO_1234", NAME, opcap, k, at)
+    for sids in (["KANSAI_0001"], ["KANSAI_0001", "KANSAI_0002", "kansai_" + NAME]):
+        assert kansai.outside_flag_sql(sids) == old_outside_flag(sids)
+    assert kansai.correction_sql(1043, 12, 7) == """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_kansai_official_roster.py','substation_master(KANSAI)','official roster reconcile: matched 1043, added 12, flagged 7 outside the official list, middle→intermediate',
+'TrackB1: Kansai now follows the roster of the available-capacity list PDF (a hard source); the matsuo_live KML is demoted to a secondary source of coordinates.');"""
+
+
+def test_a_station_id_with_an_apostrophe_is_bound_and_was_injectable():
+    sids = ["KANSAI_0001", "x'); DELETE FROM canonical.node; --"]
+    old, new = old_outside_flag(sids), kansai.outside_flag_sql(sids)
+    assert new != old and "'); DELETE FROM canonical.node; --'" in old
+    assert "'x''); DELETE FROM canonical.node; --'" in new
+
+
+# ---- ingest_official_syscapa ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("area", ("tohoku", "chubu", "kyushu"))
+def test_the_syscapa_reads_bind_to_the_old_text(area):
+    sel = " || E'\\t' || ".join(f"coalesce({c}::text, '{syscapa.NULL}')" for c in syscapa.COLS)
+    assert syscapa.table_rows_sql(area) == f"SELECT {sel} FROM public_data.{area}_syscapa"
+    assert db.bind(syscapa.TABLE_COLUMNS_SQL, [f"{area}_syscapa"]) == f"""SELECT column_name FROM information_schema.columns
+                  WHERE table_schema = 'public_data' AND table_name = '{area}_syscapa' ORDER BY ordinal_position"""
+
+
+def test_a_syscapa_area_that_is_not_a_plain_name_is_refused():
+    with pytest.raises(ValueError):
+        syscapa.table_rows_sql("tohoku; DROP TABLE x")
+
+
+def test_no_converted_loader_keeps_a_hand_quoting_helper():
+    for mod in (fat, jepx, nh):
+        assert not hasattr(mod, "_q"), mod.__name__
+    assert not re.search(r"\.replace\(\"'\", \"''\"\)", open(setsubi.__file__, encoding="utf-8").read())

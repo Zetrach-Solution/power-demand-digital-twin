@@ -363,9 +363,9 @@ def hand_back_result(
         "clean": "the run changed no tracked file: no patch",
         "stamp": "every change is the generation stamp alone, which main holds: no patch",
         "kept": f"{patch} in the state folder holds changes main lacks: apply it in a worktree of main and open a pull request",
-        "unsaved": "no patch could be written: the clone keeps its changes, and every sync_clone refuses until it is clean",
+        "unsaved": "no patch could be written: the clone keeps its changes, and the next deploy refuses to move it until it is clean",
         "unrestored": (f"{patch} is saved, but " if patch else "")
-        + "the clone could not be restored: every sync_clone refuses until it is clean",
+        + "the clone could not be restored: the next deploy refuses to move it until it is clean",
     }[outcome]
     return result(
         HAND_BACK_CHECK,

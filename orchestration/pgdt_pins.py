@@ -121,22 +121,6 @@ def landing_names(prefix):
     )
 
 
-# Every DAG fast-forwards the same Linux clone as its first task. flock makes a second sync wait (up to 5 minutes, inside SYNC_MINUTES) for
-# the first, so two syncs, and the environment rebuild a sync makes after a lock change, never run on one clone at once; no Airflow pool
-# needs to exist for this.
-SYNC_LOCK = "/tmp/pgdt_sync_clone.lock"
-
-# The sync task's time limit, the same in every DAG: up to 5 minutes waiting for the lock, then the sync itself, seconds, or after a
-# lock change the rebuild of .venv from requirements_lock.txt, which took 1 to 2 minutes on 2026-12-01; 12 leaves room for a slow
-# download. pgdt_check_results caps it: its longest path (12 + 10 + 2 = 24 minutes from 04:00) must end at least 15 minutes before
-# pgdt_verify's 05:00 sync. A rebuild cut off by the limit leaves no record, so the next sync rebuilds again.
-SYNC_MINUTES = 12
-
-
-def sync_command(repo=None):
-    return f'flock -w 300 {SYNC_LOCK} bash "{repo or REPO}/orchestration/wsl/sync_clone.sh"'
-
-
 # Who answers for a task: the platform engineer owns orchestration/ (decision 0007, point 5). Every DAG sets it in default_args.
 OWNER = "platform"
 

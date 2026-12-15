@@ -8,7 +8,7 @@ Airflow: `docs/runbook/airflow_wsl.md`. How to register a research-lane candidat
 `docs/runbook/research_lane.md`.
 
 ```
-dags/                  the DAGs Airflow loads (AIRFLOW__CORE__DAGS_FOLDER points here)
+dags/                  the DAGs Airflow loads, its DAG bundle (a LocalDagBundle, airflow_env.sh; the deploy moves the clone)
   pgdt_verify.py         contracts (the runner's and dbt's tests of them), golden --check, verify.py; read-only, daily at 05:00 Tokyo time
   pgdt_dbt.py            PGDT's dbt project, the prod target: build into dbt_prod with the models' tests; the whole project by hand, and what reads
                          the loaded sources whenever a loader DAG updates a table a dbt source reads (its schedule is those assets, no clock)
@@ -36,7 +36,7 @@ wsl/                   running Airflow, and the MLflow tracking server, in WSL2
   airflow_env.sh         the environment every Airflow command uses (source it)
   install_airflow.sh     install Airflow into ~/airflow-pgdt, pinned by the official constraints
   install_linux_env.sh   the Linux clone (~/pgdt/repo) and its .venv, from requirements_lock.txt;
-                         --env, the .venv alone: sync_clone.sh runs it when the lock changed
+                         --env, the environments alone: the deploy's move of the clone runs it
   start_airflow.sh       start in the foreground; checks every listener is on loopback
   status_airflow.sh      is it running, and is every listener local
   stop_airflow.sh        stop it from any window

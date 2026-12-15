@@ -36,7 +36,7 @@ PGDT_PRIVATE_STORE names (the private store, a copy of the private data root kep
 repository's history: the file as it was in the parent of the last commit that deleted it, written byte for byte. It never overwrites: a
 present file whose hash under the "lf" rule equals its pin (or, unpinned, the source's) is kept; one that differs is refused, and both
 hashes are named. Afterwards every pinned file must be present and hash-equal to its pin. It prints counts and hashes, never content.
-`python governance/data_manifest.py --restore-private` runs it: host_tasks.py checkout --target clone after each move (a deploy), sync_clone.sh after a fast-forward.
+`python governance/data_manifest.py --restore-private` runs it: host_tasks.py checkout --target clone after each move (a deploy).
 
 test_the_real_tree_passes_c16b runs judge() as C16b. The faults it must catch are planted in tests/unit/test_data_files.py, which also restores a planted root.
 """
@@ -168,7 +168,7 @@ THIRD_PARTY = (
 )
 # The host setting that names the private store, the copy of the private data root that a checkout is filled from (conf/deploy/host.env.template).
 STORE_SETTING = "PGDT_PRIVATE_STORE"
-# The one command that runs restore() (governance/verify.py, CLAUDE.md, governance/host_tasks.py prepare_clone and orchestration/wsl/sync_clone.sh run or name it).
+# The one command that runs restore() (governance/verify.py, CLAUDE.md, governance/host_tasks.py prepare_clone run or name it).
 RESTORE_COMMAND = "python governance/data_manifest.py --restore-private"
 
 # The station key columns, compared lower-cased after stripping quotes and spaces. The two Japanese names (the haihen list's and the

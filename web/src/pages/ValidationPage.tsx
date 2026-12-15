@@ -109,7 +109,7 @@ export function AreaCardBody({ a, lang, sheet = false }: { a: AreaRow; lang: Lan
       <dl key={id} className="space-y-0.5 text-sm" data-testid={id}>
         {shown.map((r) => (
           <div key={r.key} className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <dt className="text-mute">{t(r.label, r.vars)}</dt>
+            <dt className="text-mute">{t(r.label, r.vars ?? {})}</dt>
             <dd className={cn("tabular-nums", r.strong && "font-bold")} data-testid={r.id}>
               {r.value}
             </dd>

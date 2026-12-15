@@ -50,23 +50,16 @@ def test_the_shared_pins_module_is_not_a_dag_file_and_does_not_import_airflow():
     assert not _dag_calls(_tree(pins))
 
 
-def test_verify_and_heartbeat_sync_the_clone_under_one_lock():
-    for name in [n for n in ("pgdt_verify", "pgdt_heartbeat") if (ORCH / "dags" / f"{n}.py").exists()]:
-        text = (ORCH / "dags" / f"{name}.py").read_text(encoding="utf-8")
-        assert "from pgdt_pins import" in text and "sync_command" in text, name
-    pins = (ORCH / "pgdt_pins.py").read_text(encoding="utf-8")
-    assert "flock -w 300" in pins and "sync_clone.sh" in pins
-
-
-def test_every_sync_task_takes_its_time_limit_from_the_pins():
-    """The sync may rebuild .venv after a lock change (backlog row 59), so its limit is one number, SYNC_MINUTES, in every DAG that syncs."""
-    pins = (ORCH / "pgdt_pins.py").read_text(encoding="utf-8")
-    assert re.search(r"^SYNC_MINUTES = \d+$", pins, re.M)
-    syncing = [p for p in sorted((ORCH / "dags").glob("*.py")) if "sync_command()" in p.read_text(encoding="utf-8")]
-    assert syncing
-    for p in syncing:
+def test_airflow_reads_the_dags_through_a_local_dag_bundle_and_no_task_moves_the_clone():
+    """#1057: Airflow's own DAG bundle over the clone's orchestration/dags, which the deploy alone moves to a release tag; no DAG pulls a ref."""
+    env = (ORCH / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
+    assert "export AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST=" in env and "DAGS_FOLDER" not in env
+    assert '"classpath": "airflow.dag_processing.bundles.local.LocalDagBundle"' in env and "GitDagBundle" not in env
+    assert '"name": "dags-folder"' in env and '"path": "\'"$PGDT_REPO"\'/orchestration/dags"' in env
+    assert not (ORCH / "wsl" / "sync_clone.sh").exists()
+    for p in [ORCH / "pgdt_pins.py", ORCH / "pgdt_loaders.py", *sorted((ORCH / "dags").glob("*.py"))]:
         text = p.read_text(encoding="utf-8")
-        assert text.count("SYNC_MINUTES") >= 2 and not re.search(r'"sync_clone", \d', text), p.name   # imported and used; no number of its own
+        assert "sync_clone" not in text and "SYNC_MINUTES" not in text and "sync_command" not in text, p.name
 
 
 def test_the_night_runs_the_contracts_once_and_gives_them_the_time_they_take():

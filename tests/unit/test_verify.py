@@ -19,14 +19,14 @@ def test_the_venv_rebuild_message_gives_claude_md_commands_linux_first():
     assert ".venv/Scripts/python.exe" in v.VENV_REBUILD_WINDOWS_NOTE and "`-p` takes `.venv/Scripts/python.exe`" in claude
 
 
-def test_the_restore_verify_names_is_the_one_claude_md_and_sync_clone_run():
+def test_the_restore_verify_names_is_the_one_claude_md_and_the_clone_move_run():
     root = pathlib.Path(__file__).resolve().parents[2]
     import data_files
     assert v.RESTORE_PRIVATE == data_files.RESTORE_COMMAND
     command = v.RESTORE_PRIVATE.removeprefix("python ")
     assert command == "governance/data_manifest.py --restore-private"
     assert command in (root / "CLAUDE.md").read_text(encoding="utf-8")
-    assert f".venv/bin/python {command} ||" in (root / "orchestration" / "wsl" / "sync_clone.sh").read_text(encoding="utf-8")
+    assert '"governance/data_manifest.py", "--restore-private"' in (root / "governance" / "host_tasks.py").read_text(encoding="utf-8")
 
 
 def test_verify_names_a_missing_pinned_private_file(monkeypatch):

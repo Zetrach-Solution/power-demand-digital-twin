@@ -14,8 +14,11 @@
 #                  fallback to the Windows .venv: tasks run in Ubuntu, never through WSL
 #                  interop (decision 0009). Without it, Airflow refuses to start and each
 #                  task fails.
-#   AIRFLOW__CORE__DAGS_FOLDER   where Airflow looks for DAGs: orchestration/dags in
-#                  PGDT_REPO.
+#   AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST   where Airflow reads DAGs: one Airflow DAG bundle, a
+#                  LocalDagBundle over orchestration/dags in PGDT_REPO. The deploy alone moves that
+#                  clone, to an approved release tag (RUNBOOK, "Deploying to an ESI account"), and
+#                  restarts Airflow; nothing pulls a ref on the host. The bundle keeps Airflow's
+#                  default name, dags-folder, so every DAG stays in the bundle it was registered in.
 #
 # Three host settings (conf/deploy/host.env.template), read through conf/deploy/host_env.sh from the environment or the host env file:
 #   PGDT_AIRFLOW_API_PORT  the UI's and API's port on 127.0.0.1 (AIRFLOW__API__PORT, when set, wins); 8080 when unset. The data
@@ -32,7 +35,9 @@ export AIRFLOW_HOME="${AIRFLOW_HOME:-$HOME/airflow-pgdt}"
 export PGDT_REPO="${PGDT_REPO:-$(cd "$_pgdt_here/../.." && pwd)}"
 unset _pgdt_here
 export PGDT_PYTHON="${PGDT_PYTHON:-$PGDT_REPO/.venv/bin/python}"
-export AIRFLOW__CORE__DAGS_FOLDER="${AIRFLOW__CORE__DAGS_FOLDER:-$PGDT_REPO/orchestration/dags}"
+_pgdt_bundles='[{"name": "dags-folder", "classpath": "airflow.dag_processing.bundles.local.LocalDagBundle", "kwargs": {"path": "'"$PGDT_REPO"'/orchestration/dags"}}]'
+export AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST="${AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST:-$_pgdt_bundles}"
+unset _pgdt_bundles
 
 # Local only: every Airflow listener is on 127.0.0.1. Windows reaches the UI at
 # http://localhost:8080 through WSL's localhost forwarding; on the ESI server it is reached with

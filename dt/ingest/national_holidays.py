@@ -142,8 +142,40 @@ LICENSE = (
 )
 
 
-def _q(s):
-    return "'" + str(s).replace("'", "''") + "'"
+RAW_INGESTION_SQL = (
+    "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
+    "loaded_by, notes) VALUES (%s, 'public_data', 'national_holiday', 'dt/ingest/national_holidays.py', "
+    "%s, 'partial', 'national_holidays', %s) RETURNING ingestion_id"
+)
+
+
+def catalogue_sql(period, n_bytes, retrieved):
+    """The catalogue row; every value from outside the statement is bound (dt.db.bind), none quoted by hand."""
+    from dt.db import bind
+
+    return bind(
+        """
+INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
+  data_period, original_format, file_name, local_path, file_size_bytes, encoding, download_date, registered_by, notes)
+VALUES(%s, 'National holidays', 'Cabinet Office', 'public', 'calendar', %s, %s, %s,
+  %s, 'csv', %s, %s, %s, %s,
+  %s, 'national_holidays', 'observation (calendar fact; Validator 2026-10-25); kind derived, not published')
+ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
+  file_size_bytes = EXCLUDED.file_size_bytes, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now();
+""",
+        [
+            SOURCE_ID,
+            OFFICIAL_URL,
+            FILE_URL,
+            LICENSE,
+            period,
+            RAW[-1],
+            "data/" + "/".join(RAW),
+            int(n_bytes),
+            ENCODING,
+            str(retrieved),
+        ],
+    )
 
 
 def load_script(rows, sha, batch_id, table=TABLE, meta_schema="metadata"):
@@ -154,23 +186,31 @@ def load_script(rows, sha, batch_id, table=TABLE, meta_schema="metadata"):
     bad = [k for _, _, k in rows if k not in KINDS]
     if bad or not rows:
         raise Refused(f"no rows, or kinds outside {KINDS}: {sorted(set(bad))}")
+    from dt.db import bind, sql
+    from dt.ingest.flow_reload import plain_name
+
+    b, n = int(batch_id), len(rows)
     values = ",\n".join(
-        f"  ({_q(d.isoformat())}, {_q(n)}, {_q(k)}, {_q(SOURCE_ID)}, {_q(sha)}, {int(batch_id)})"
-        for d, n, k in rows
+        bind("  (%s, %s, %s, %s, %s, %s)", [d.isoformat(), name, k, SOURCE_ID, sha, b])
+        for d, name, k in rows
     )
-    return f"""BEGIN;
+    names = {"table": plain_name(table), "batches": plain_name(f"{meta_schema}.raw_ingestion")}
+    head = sql.SQL("""BEGIN;
 DELETE FROM {table};
 INSERT INTO {table} (holiday_date, name_ja, kind, source_id, source_sha256, load_batch_id) VALUES
-{values};
+""").format(**names)
+    tail = sql.SQL(""";
 DO $count$ BEGIN
-  IF (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)}) <> {len(rows)} THEN
-    RAISE EXCEPTION 'national holidays: % rows landed, {len(rows)} expected; rolled back',
-      (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)});
+  IF (SELECT count(*) FROM {table} WHERE load_batch_id = %(b)s) <> %(n)s THEN
+    RAISE EXCEPTION %(message)s,
+      (SELECT count(*) FROM {table} WHERE load_batch_id = %(b)s);
   END IF;
 END $count$;
-UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {len(rows)}, status = 'success' WHERE ingestion_id = {int(batch_id)};
+UPDATE {batches} SET rows_loaded = %(n)s, status = 'success' WHERE ingestion_id = %(b)s;
 COMMIT;
-"""
+""").format(**names)
+    message = f"national holidays: % rows landed, {n} expected; rolled back"
+    return bind(head) + values + bind(tail, {"b": b, "n": n, "message": message})
 
 
 def main(argv=None):
@@ -209,7 +249,7 @@ def main(argv=None):
     from dt.db import lock
 
     lock.acquire_for_process("national_holidays")
-    if db.text(f"SELECT to_regclass('{TABLE}') IS NOT NULL").strip() != "t":
+    if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[TABLE]).strip() != "t":
         raise SystemExit(
             f"[holidays] {TABLE} does not exist; it arrives with Platform's migration, never from this loader"
         )
@@ -217,24 +257,12 @@ def main(argv=None):
     db.psql(
         ["-v", "ON_ERROR_STOP=1", "-q"],
         strict=True,
-        input=f"""
-INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
-  data_period, original_format, file_name, local_path, file_size_bytes, encoding, download_date, registered_by, notes)
-VALUES({_q(SOURCE_ID)}, 'National holidays', 'Cabinet Office', 'public', 'calendar', {_q(OFFICIAL_URL)}, {_q(FILE_URL)}, {_q(LICENSE)},
-  {_q(f"{rows[0][0]} to {rows[-1][0]}")}, 'csv', {_q(RAW[-1])}, {_q("data/" + "/".join(RAW))}, {len(raw)}, {_q(ENCODING)},
-  {_q(retrieved)}, 'national_holidays', 'observation (calendar fact; Validator 2026-10-25); kind derived, not published')
-ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
-  file_size_bytes = EXCLUDED.file_size_bytes, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now();
-""".encode(),
+        input=catalogue_sql(f"{rows[0][0]} to {rows[-1][0]}", len(raw), retrieved).encode(),
         capture_output=True,
     )
     bid = re.search(
         r"\d+",
-        db.text(
-            f"INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
-            f"loaded_by, notes) VALUES ({_q(SOURCE_ID)}, 'public_data', 'national_holiday', 'dt/ingest/national_holidays.py', "
-            f"{_q(git)}, 'partial', 'national_holidays', {_q('sha256=' + sha)}) RETURNING ingestion_id"
-        ),
+        db.text(RAW_INGESTION_SQL, params=[SOURCE_ID, git, "sha256=" + sha]),
     ).group(0)
     from dt.ingest import flow_reload
 

@@ -57,6 +57,66 @@ def psql_exec(sql):
         sys.exit(1)
 
 
+ROSTER_RELOAD = (
+    "DELETE FROM public_data.official_haihen_roster WHERE utility='KANSAI';\n"
+    "\\copy public_data.official_haihen_roster(utility,code,name,layer,sec_kv,pri_kv,units,equip_mw,opcap_mw,lon,lat,master_sid,source_doc,fetched) FROM STDIN WITH (FORMAT csv, DELIMITER E'\\t', NULL '')\n"
+)
+
+
+# ── the apply step's statements: every value bound (dt.db.bind), the SQL text composed with psycopg.sql ──
+def matched_update_sql(sid, at, opcap):
+    """A matched station takes the official code, layer and secondary voltages, and the official opcap when it has one."""
+    sql = _db.sql
+    query = sql.SQL("""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||%(at)s::jsonb,
+      opcap_mva={opcap}, source=coalesce(source,'')||'+kansai_official'
+      WHERE utility='KANSAI' AND station_id=%(sid)s;""").format(
+        opcap=sql.SQL("%(opcap)s") if opcap > 0 else sql.SQL("opcap_mva")
+    )
+    return _db.bind(query, {"at": at, "sid": sid, "opcap": opcap})
+
+
+def official_only_insert_sql(sid, name, opcap, k, at):
+    """A station only the official list holds: a new row, its point from the KML code join when there is one."""
+    sql = _db.sql
+    # cjk-ok-begin: data
+    query = sql.SQL("""INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,source,attrs)
+      VALUES('KANSAI',%(sid)s,%(name)s,'haihen',6.6,%(opcap)s,%(lon)s,%(lat)s,{geom},'kansai_official_roster',%(at)s::jsonb)
+      ON CONFLICT DO NOTHING;""").format(
+        geom=sql.SQL("ST_SetSRID(ST_MakePoint(%(lon)s,%(lat)s),4326)") if k else sql.SQL("NULL")
+    )
+    params = {"sid": sid, "name": name + "変電所", "opcap": opcap or None, "at": at}
+    # cjk-ok-end
+    params.update(lon=k[0] if k else None, lat=k[1] if k else None)
+    return _db.bind(query, params)
+
+
+def outside_flag_sql(sids):
+    """Stations of the master outside the official list are flagged, never deleted; the ids bound one by one."""
+    sql = _db.sql
+    # cjk-ok-begin: data
+    query = sql.SQL("""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{{"official_layer":"official外"}}'::jsonb
+      WHERE utility='KANSAI' AND station_id IN ({ids});""").format(
+        ids=sql.SQL(",").join(sql.Literal(s) for s in sids)
+    )
+    # cjk-ok-end
+    return _db.bind(query)
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_kansai_official_roster.py','substation_master(KANSAI)',%s,
+'TrackB1: Kansai now follows the roster of the available-capacity list PDF (a hard source); the matsuo_live KML is demoted to a secondary source of coordinates.');"""
+
+
+def correction_sql(n_matched, n_added, n_outside):
+    return _db.bind(
+        CORRECTION_SQL,
+        [
+            f"official roster reconcile: matched {n_matched}, added {n_added}, flagged {n_outside} outside the "
+            "official list, middle→intermediate"
+        ],
+    )
+
+
 def norm(s):
     return (
         unicodedata.normalize("NFKC", s)
@@ -293,11 +353,8 @@ def main():
                 "2026-07-07",
             ]
         )
-    payload = (
-        "DELETE FROM public_data.official_haihen_roster WHERE utility='KANSAI';\n"
-        "\\copy public_data.official_haihen_roster(utility,code,name,layer,sec_kv,pri_kv,units,equip_mw,opcap_mw,lon,lat,master_sid,source_doc,fetched) FROM STDIN WITH (FORMAT csv, DELIMITER E'\\t', NULL '')\n"
-        + buf.getvalue()
-    ).encode("utf-8")
+    # the rows are \copy data, never parsed as SQL
+    payload = (ROSTER_RELOAD + buf.getvalue()).encode("utf-8")
     r = _db.psql([], input=payload, strict=True, capture_output=True)
     if "ERROR" in r.stderr.decode("utf-8", "replace"):
         print("[DB ERROR]", r.stderr.decode("utf-8", "replace")[:300])
@@ -320,9 +377,7 @@ def main():
             },
             ensure_ascii=False,
         )
-        psql_exec(f"""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{at}'::jsonb,
-      opcap_mva={o["opcap"] if o["opcap"] > 0 else "opcap_mva"}, source=coalesce(source,'')||'+kansai_official'
-      WHERE utility='KANSAI' AND station_id='{sid}';""")
+        psql_exec(matched_update_sql(sid, at, o["opcap"]))
     # official_only: insert a new row (coordinates from the KML code join; the sid is 'KO_' + code)
     ins = 0
     for o in off_only:
@@ -336,27 +391,15 @@ def main():
             },
             ensure_ascii=False,
         )
-        lonlat = f"{k[0]},{k[1]}" if k else "NULL,NULL"
-        geom = f"ST_SetSRID(ST_MakePoint({k[0]},{k[1]}),4326)" if k else "NULL"
-        # cjk-ok-begin: data
-        psql_exec(f"""INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,source,attrs)
-      VALUES('KANSAI','{sid}','{o["name"]}変電所','haihen',6.6,{o["opcap"] or "NULL"},{lonlat},{geom},'kansai_official_roster','{at}'::jsonb)
-      ON CONFLICT DO NOTHING;""")
-        # cjk-ok-end
+        psql_exec(official_only_insert_sql(sid, o["name"], o["opcap"], k, at))
         ins += 1
     # master_only: flagged as outside the official list, never deleted (Track B2 decides each one)
-    ids = "','".join(m["sid"] for m in mas_only)
-    if ids:
-        # cjk-ok-begin: data
-        psql_exec(f"""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{{"official_layer":"official外"}}'::jsonb
-      WHERE utility='KANSAI' AND station_id IN ('{ids}');""")
-        # cjk-ok-end
+    if mas_only:
+        psql_exec(outside_flag_sql([m["sid"] for m in mas_only]))
     # the intermediate layer (22 or 33 kV secondary only) leaves haihen
     psql_exec("""UPDATE lab_data.substation_master SET node_type='intermediate'
   WHERE utility='KANSAI' AND node_type='haihen' AND attrs->>'official_layer'='middle_22_33';""")
-    psql_exec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_kansai_official_roster.py','substation_master(KANSAI)','official roster reconcile: matched {len(matched)}, added {ins}, flagged {len(mas_only)} outside the official list, middle→intermediate',
-'TrackB1: Kansai now follows the roster of the available-capacity list PDF (a hard source); the matsuo_live KML is demoted to a secondary source of coordinates.');""")
+    psql_exec(correction_sql(len(matched), ins, len(mas_only)))
     print(
         f"[apply] matched updated={len(matched)} / added={ins} / flagged outside the official list={len(mas_only)} / intermediate layer split off"
     )

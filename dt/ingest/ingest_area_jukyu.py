@@ -186,6 +186,9 @@ def _parse_text(raw):
     return [(ts.strftime("%Y-%m-%d %H:%M:%S"), dm, pvv) for ts, dm, pvv in out]
 
 
+DELETE_AREA_SQL = "DELETE FROM public_data.occto_supply_demand WHERE area_code=%s;"
+
+
 def db(sql, stdin=None):
     a = ["-v", "ON_ERROR_STOP=1", "-c", sql]
     if stdin is None:
@@ -221,7 +224,7 @@ if __name__ == "__main__":
     for ts, dm, pv in allrows:
         seen[ts] = (ts, dm, pv)
     rows = list(seen.values())
-    db(f"DELETE FROM public_data.occto_supply_demand WHERE area_code={ac};")
+    db(_db.bind(DELETE_AREA_SQL, [ac]))
     tsv = "\n".join("\t".join([str(ac), ts, dm, (pv if pv else r"\N")]) for ts, dm, pv in rows)
     out = _db.psql(
         [

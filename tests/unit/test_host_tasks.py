@@ -778,23 +778,25 @@ def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_
         assert run.endswith(f'/{kind}" %C/pgdt-offsite-check/{kind} --max-age 3d --delete-excluded\''), kind
     for kind, run in zip(("warehouse", "airflow"), runs[2:], strict=True):
         assert f"%C/pgdt-offsite-check/{kind}/*.7z" in run and run.count("7zz ") == 1 and "7zz t " in run, kind
-        assert " -p" not in run and "BACKUP_ENCRYPT_PASSWORD=" in run, kind                     # the key on 7-Zip's standard input only
-    assert ht.unit_scripts(service) == [] and ht.unit_environment(service) == ["DOCKER_HOST"]     # every svc unit's; the settings from host.env
+        assert " -p" not in run and "db/archive_warehouse.py --print-key | 7zz t " in run, kind     # the key on 7-Zip's standard input only
+        assert "sed " not in run and "BACKUP_ENCRYPT_PASSWORD" not in run, kind                    # read by the backups' own parser (#486)
+        assert run.count(" %h/pgdt/repo/.venv/bin/python ") == 1, kind                             # the interpreter of the other units
+    assert ht.unit_scripts(service) == ["db/archive_warehouse.py"] and ht.unit_environment(service) == ["DOCKER_HOST"]
+    assert "WorkingDirectory=%h/pgdt/repo\n" in service                                             # where db/archive_warehouse.py resolves
     assert "CacheDirectory=pgdt-offsite-check\n" in service and "Type=oneshot\n" in service and "Wants=network-online.target\n" in service
     assert "OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
     assert "pgdt-offsite-check.service pgdt-offsite-check.timer" in (ROOT / "orchestration" / "host" / "install_user_env.sh").read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the unit's shell runs on the Linux host")
-@pytest.mark.parametrize("case", ["newest", "none", "bad key", "no key file"])
-def test_the_svc_off_site_copy_check_opens_the_newest_copy_with_the_key_on_standard_input_and_fails_by_name(tmp_path, case):
-    """The open test's shell as systemd hands it to bash ($$ is $, %C the cache folder), run against a stand-in 7zz that records its
-    arguments and standard input: the newest archive by its stamp, the key trimmed as the backups' .env reader trims it, and a failure
-    for an empty folder (7zz never called), a key 7-Zip refuses, or no key file."""
+def _run_svc_open_test(tmp_path, env_bytes, archives=True, key_file=True):
+    """The warehouse open test's shell as systemd hands it to bash ($$ is $, %C the cache folder, the unit's interpreter this test's), run
+    against a stand-in 7zz that records its arguments and standard input and accepts only the key `s3cret key`. Returns the completed
+    process and the folder the stand-in recorded into."""
     run = [ln.split("=", 1)[1] for ln in _svc_offsite_check()[0].splitlines() if ln.startswith("ExecStart=")][2]
     assert run.startswith("/bin/bash -c '") and run.endswith("'")
     cache, fake, seen = tmp_path / "cache", tmp_path / "bin", tmp_path / "seen"
-    script = run[len("/bin/bash -c '"):-1].replace("$$", "$").replace("%C", str(cache))
+    script = (run[len("/bin/bash -c '"):-1].replace("$$", "$").replace("%C", str(cache))
+              .replace("%h/pgdt/repo/.venv/bin/python", sys.executable))
     (cache / "pgdt-offsite-check" / "warehouse").mkdir(parents=True)
     fake.mkdir()
     seen.mkdir()
@@ -802,27 +804,56 @@ def test_the_svc_off_site_copy_check_opens_the_newest_copy_with_the_key_on_stand
                               encoding="utf-8")
     (fake / "7zz").chmod(0o755)
     env_file = tmp_path / "lab.env"
-    env_file.write_bytes(b"POSTGRES_DB=lab_database\r\n" + (b"BACKUP_ENCRYPT_PASSWORD=  wrong  \r\n" if case == "bad key" else
-                                                             b"BACKUP_ENCRYPT_PASSWORD=  s3cret key \r\n"))
-    if case != "none":
+    env_file.write_bytes(env_bytes)
+    if archives:
         for stamp in ("20261212_020000", "20261213_020000"):
             (cache / "pgdt-offsite-check" / "warehouse" / f"lab_database_{stamp}.7z").write_bytes(b"7z")
     env = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path), "PGDT_HOST_ENV": str(tmp_path / "absent.env")}
-    if case != "no key file":
+    if key_file:
         env["PGDT_BACKUP_ENV_FILE"] = str(env_file)
-    r = subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    return subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60), seen
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the unit's shell runs on the Linux host")
+@pytest.mark.parametrize("case", ["newest", "none", "bad key", "no key file"])
+def test_the_svc_off_site_copy_check_opens_the_newest_copy_with_the_key_on_standard_input_and_fails_by_name(tmp_path, case):
+    """The newest archive by its stamp, the key trimmed as the backups' .env reader trims it, and a failure for an empty folder (7zz never
+    called), a key 7-Zip refuses, or no key file (the reader fails, so 7zz gets no key and the pipeline fails)."""
+    r, seen = _run_svc_open_test(tmp_path, b"POSTGRES_DB=lab_database\r\n" + (b"BACKUP_ENCRYPT_PASSWORD=  wrong  \r\n" if case == "bad key" else
+                                                                             b"BACKUP_ENCRYPT_PASSWORD=  s3cret key \r\n"),
+                                 archives=case != "none", key_file=case != "no key file")
     if case == "newest":
         assert r.returncode == 0, r.stderr
-        assert (seen / "args").read_text().splitlines() == ["t", str(cache / "pgdt-offsite-check" / "warehouse" / "lab_database_20261213_020000.7z")]
+        assert (seen / "args").read_text().splitlines() == ["t", str(seen.parent / "cache" / "pgdt-offsite-check" / "warehouse" / "lab_database_20261213_020000.7z")]
         assert (seen / "stdin").read_text() == "s3cret key\n"
         return
     assert r.returncode != 0
     if case == "bad key":
         assert (seen / "stdin").read_text() == "wrong\n"
-    else:
+    elif case == "none":
         assert not (seen / "args").exists()
-        assert ("warehouse: no copy of the last 3 days came back from the remote" in r.stdout if case == "none"
-                else "PGDT_BACKUP_ENV_FILE is not set" in r.stderr)
+        assert "warehouse: no copy of the last 3 days came back from the remote" in r.stdout
+    else:
+        assert (seen / "stdin").read_text() == "" and "PGDT_BACKUP_ENV_FILE is not set" in r.stderr
+
+
+# The three .env forms where the sed pipeline the unit used before #486 and read_env disagreed: spaces around `=` (sed gave nothing), a
+# UTF-8 byte order mark before the key on the first line (sed's ^ did not match), and two key lines (sed gave both; 7-Zip read the first).
+DISAGREED = {"spaces around =": b"POSTGRES_DB=lab_database\nBACKUP_ENCRYPT_PASSWORD = s3cret key\n",
+             "byte order mark": b"\xef\xbb\xbfBACKUP_ENCRYPT_PASSWORD=s3cret key\nPOSTGRES_DB=lab_database\n",
+             "two key lines": b"BACKUP_ENCRYPT_PASSWORD=an old key\nPOSTGRES_DB=lab_database\nBACKUP_ENCRYPT_PASSWORD=s3cret key\n"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the unit's shell runs on the Linux host")
+@pytest.mark.parametrize("case", sorted(DISAGREED))
+def test_the_svc_off_site_copy_check_hands_7zip_the_key_read_env_reads(tmp_path, monkeypatch, case):
+    """#486: the open test takes the key through the backups' own parser, so 7-Zip gets the key the archive was encrypted with."""
+    monkeypatch.syspath_prepend(str(ROOT / "db"))
+    import archive_warehouse
+
+    r, seen = _run_svc_open_test(tmp_path, DISAGREED[case])
+    assert r.returncode == 0, r.stderr
+    assert (seen / "stdin").read_text() == archive_warehouse.read_env(tmp_path / "lab.env")[archive_warehouse.KEY_NAME] + "\n" == "s3cret key\n"
 
 
 def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows_and_the_landing_folder_in_order():

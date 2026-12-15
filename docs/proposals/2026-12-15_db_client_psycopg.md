@@ -39,7 +39,7 @@ pgpass entry per role as `pgdt_ci_ro` and `pgdt_engine` already have, is a crede
 ## Measured today
 
 Base: `origin/main` at `3d114cf32`. Scope: tracked `*.py` outside `tests/` and any `archive/` folder (290 files). The generators that emit DDL
-text (`db/generate_migrate_*.py`, `db/pub/generate_pub_003.py`) are out of scope.
+text (`db/generate_migrate_*.py`) are out of scope.
 
 ### How it was measured
 
