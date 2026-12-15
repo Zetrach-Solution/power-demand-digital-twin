@@ -108,7 +108,7 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db"]
 exclude = [
     "conf/**", "db/**", "dbt/**", "docs/**", "governance/**", "pipelines/**", "web/**",
     "orchestration/airflow_conf/**", "orchestration/lake/**", "orchestration/runners/**",
-    "orchestration/availability_ping.py", "orchestration/freshness.py",
+    "orchestration/freshness.py",
     "orchestration/lineage_datasets.py", "orchestration/liveness_ping.py", "orchestration/pgdt_pins.py",
     "orchestration/scoring_service.py",
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",

@@ -44,7 +44,9 @@ def connecting_opener(connect, ctx):
             super().__init__(host, *args, **kwargs)
             address = connect.get(self.host)
             if address:
-                self._create_connection = lambda host_port, *rest: socket.create_connection((address, host_port[1]), *rest)
+                self._create_connection = lambda host_port, *rest: socket.create_connection(
+                    (address, host_port[1]), *rest
+                )
 
     class Handler(urllib.request.HTTPSHandler):
         def https_open(self, req):

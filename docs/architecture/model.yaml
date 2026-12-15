@@ -602,9 +602,10 @@ host_jobs:
     tasks: [PGDT_Retention]
     checks: [retention]
   liveness:
-    line: availability, every 5 min
-    tasks: [PGDT_LivenessPing (the availability probe)]
-    checks: [members-site, members-api, docker-engine, pub-database]
+    line: "alerting dead-man, every 5 min"
+    scheduler: systemd
+    tasks: [pgdt-alerting-deadman (ESI)]
+    checks: [alerting-svc]
   keep_alives:
     line: "keep-alives: PGDT_Svc_*, every 5 min"
     tasks: [PGDT_Svc_ApiLan]
@@ -776,12 +777,16 @@ concerns:
     target:
       tool: "Prometheus blackbox and postgres exporters"
       ring: trial
-      replaces: [orchestration/availability_ping.py]
+      replaces: none
       row: "E28"
-    canonical: [orchestration/availability_ping.py]
-    owns: "the five-minute probe of the members' site, its API (at promote.py's API path), the Docker engine and pgdt_pub (pg_isready), sent to Healthchecks; decision 0049 slice 5 makes the probes write check results (the service levels of Zetrach-Solution/power-grid-dt-history#1782)"
+    canonical:
+      - {path: conf/observability/blackbox.yml, decision: "0058"}
+    owns: "the probe of the members' site and its API (at promote.py's API path) every minute by the blackbox exporter of pgdt-svc, judged by the store's rules and routed by Alertmanager (#1117); a postgres exporter for pgdt_pub is not built yet"
     check: manual
     allow:
+      - path: orchestration/http_probe.py
+        extends: orchestration/availability_ping.py
+        why: "the deploy-time HTTP probe of promote.py and staging_deploy.py, which must answer before a deploy records its outcome"
       - path: conf/deploy/promote.py
         second: untracked
         why: "probe_members, a probe of the members' site of its own after a promotion"
