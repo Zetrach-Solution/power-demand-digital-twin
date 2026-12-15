@@ -101,20 +101,48 @@ groups:
         annotations:
           summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
 
-  # A red production check (decision 0076): its state as Healthchecks judges it (hc_check_up, scraped by the job healthchecks of
-  # healthchecks.scrape.yml), so the check keeps its one pinger. Down is a /fail ping or a ping later than the check's grace; unseen is a
-  # store that has read no state of the check for 30 minutes, so a broken scrape opens an issue too.
+  # Every red production check (decisions 0076 and 0077, #1204): its state as Healthchecks judges it (hc_check_up, scraped by the job
+  # healthchecks of healthchecks.scrape.yml), so each check keeps its one pinger. The rules are generic over the label `name`, so every
+  # check of infra/terraform/healthchecks/main.tf, and every check held on the account by hand, opens an issue the day it exists:
+  #   down    a /fail ping or a ping later than the check's grace; one issue per check (service is the check's name);
+  #   gone    a check the store read and has not read for 30 minutes (deleted, renamed, or its own scrape broken);
+  #   unseen  no check at all for 30 minutes (the scrape file missing or its key refused); gone stays quiet then, so one issue says it.
+  # Severity: page for pgdt-warehouse-pitr-check-svc alone (WAL archiving and the backup of the only irreplaceable store: the recovery
+  # point grows every hour it is red), ticket for every other check. Team: grid for a check of the production account (its name ends
+  # -prd), data-platform for the rest. Excluded: pgdt-alerting-svc alone, the dead-man of this same path (PgdtWatchdog): its silence is
+  # what the store cannot report, so Healthchecks' own e-mail stays its channel (decision 0076 point 5).
   - name: pgdt-incidents
     rules:
-      - alert: PgdtVerifyDown
-        expr: hc_check_up{job="healthchecks", name="pgdt-verify"} == 0
+      - alert: PgdtCheckDown
+        expr: hc_check_up{job="healthchecks", name!~"pgdt-alerting-svc|pgdt-warehouse-pitr-check-svc"} == 0
         keep_firing_for: 15m           # a missed scrape or a short blip does not resolve it, so auto-close never opens a second issue
-        labels: {severity: ticket, team: data-platform, service: pgdt-verify}
+        labels:
+          severity: ticket
+          team: '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
+          service: "{{ $labels.name }}"
         annotations:
-          summary: "Healthchecks holds pgdt-verify down: the nightly data check failed or did not report in time"
-      - alert: PgdtVerifyUnseen
-        expr: absent(hc_check_up{job="healthchecks", name="pgdt-verify"})
+          summary: "Healthchecks holds {{ $labels.name }} down: it failed or did not report in time; the check's description names the log with the reason"
+      - alert: PgdtPitrCheckDown
+        expr: hc_check_up{job="healthchecks", name="pgdt-warehouse-pitr-check-svc"} == 0
+        keep_firing_for: 15m
+        labels: {severity: page, team: data-platform, service: "{{ $labels.name }}"}
+        annotations:
+          summary: "Healthchecks holds {{ $labels.name }} down: WAL archiving or the warehouse's backup is late or failed, and the recovery point grows"
+      - alert: PgdtCheckGone
+        expr: |
+          group by (job, name) (last_over_time(hc_check_up{job="healthchecks", name!="pgdt-alerting-svc"}[1d]))
+          unless group by (job, name) (hc_check_up{job="healthchecks"})
+          unless on () absent(hc_check_up{job="healthchecks"})
+        for: 30m                       # resolves a day after the last reading, or when the check is read again
+        labels:
+          severity: ticket
+          team: '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
+          service: "{{ $labels.name }}"
+        annotations:
+          summary: "the metrics store has read no state of {{ $labels.name }} from Healthchecks for 30 minutes, though it reads other checks: deleted, renamed or not scraped"
+      - alert: PgdtChecksUnseen
+        expr: absent(hc_check_up{job="healthchecks"})
         for: 30m
-        labels: {severity: ticket, team: data-platform, service: pgdt-verify}
+        labels: {severity: ticket, team: data-platform, service: healthchecks}
         annotations:
-          summary: "the metrics store has read no state of pgdt-verify from Healthchecks for 30 minutes"
+          summary: "the metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused"
