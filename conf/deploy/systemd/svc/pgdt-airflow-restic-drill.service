@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT monthly restore drill of the newest restic snapshot of Airflow's metadata database (reads ~/pgdt/backups/restic; writes only its throwaway pgdt_airflow_drill)
+After=docker.service pgdt-airflow-db.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/bin/bash conf/deploy/restic/drill.sh airflow
+TimeoutStartSec=1h

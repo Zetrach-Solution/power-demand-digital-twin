@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT warehouse pgBackRest check and freshness, hourly at :20
+
+[Timer]
+OnCalendar=*-*-* *:20:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

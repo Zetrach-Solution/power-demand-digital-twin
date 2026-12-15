@@ -1,0 +1,11 @@
+[Unit]
+Description=PGDT warehouse of record: an incremental pgBackRest backup (writes only the repository volume pgdt-db-pgbackrest)
+After=docker.service pgdt-db.service
+
+[Service]
+Type=oneshot
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=%h/bin/docker exec -u postgres pgdt-db pgbackrest --stanza=pgdt-warehouse --type=incr backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=60min

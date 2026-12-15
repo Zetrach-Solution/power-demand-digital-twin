@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT monthly check of the off-site copy, the second Saturday 06:00 Tokyo time
+
+[Timer]
+OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

@@ -27,6 +27,11 @@ sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
 
 DECLARED = ROOT / "conf" / "deploy" / "host_tasks.yaml"
+SVC_UNITS = ROOT / "conf" / "deploy" / "systemd" / "svc"   # pgdt-svc's timers as unit files (decision 0079); tests/unit/test_host_unit_files.py
+
+
+def svc_unit(name):
+    return (SVC_UNITS / name).read_text(encoding="utf-8")
 DRIVE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")
 USER_SID = re.compile(r"S-1-5-21-\d")
 # A path of one host, as the gate reads it: the pattern of the pre-commit hook no-host-path (.pre-commit-config.yaml).
@@ -106,7 +111,8 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
     assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
-              | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]})
+              | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]}
+              | {k for f in SVC_UNITS.glob("*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
     assert pinged <= checks, sorted(pinged - checks)
     assert not pinged & set(d["pending_checks"]), "a check is both pinged and pending"
     assert pinged | set(d["pending_checks"]) == checks, sorted(checks - pinged - set(d["pending_checks"]))
@@ -169,14 +175,13 @@ def test_retention_runs_pgdt_ops_from_the_ops_checkout_in_the_jobs_checkouts_ven
 
 
 def test_the_airflow_database_backup_runs_on_esi_alone():
-    """The one Airflow metadata backup is pgdt-airflow-db-backup of pgdt-svc (svc_host_timers; its WSL timer retired at #744): the database,
+    """The one Airflow metadata backup is pgdt-airflow-db-backup of pgdt-svc (its unit files; its WSL timer retired at #744): the database,
     container, role and floor of pgdt_airflow_db, its own log, at 03:15 after the warehouse backup's 02:00 and 30-minute limit."""
     d = ht.load(DECLARED)
-    entry = d[ht.SVC_HOST_SECTION]["Airflow database backup"]
-    service, timer = entry["units"]["pgdt-airflow-db-backup.service"], entry["units"]["pgdt-airflow-db-backup.timer"]
+    service, timer = svc_unit("pgdt-airflow-db-backup.service"), svc_unit("pgdt-airflow-db-backup.timer")
     exec_line = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
     assert "--container pgdt_airflow_db --database airflow --user airflow --min-bytes 4096" in exec_line
-    assert "--log %h/pgdt/logs/archive_airflow.log" in exec_line and entry["healthchecks"] == ["airflow-db-backup-svc"]
+    assert "--log %h/pgdt/logs/archive_airflow.log" in exec_line and "liveness_ping.py airflow-db-backup-svc start" in service
     assert "PGDT_AirflowDbBackup" not in d["tasks"]
     assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in timer and "TimeoutStartSec=30min" in service
 
@@ -665,8 +670,8 @@ def test_render_prints_the_docker_hygiene_units_dockers_own_prune_with_no_volume
 
 def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enables_the_housekeeping_timers_and_the_backups(monkeypatch, capsys):
     """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are. Its role has the
-    housekeeping timers of user_host_timers, then svc_host_timers, the three backups enabled and the restore drill written disabled, then
-    svc_host_services. Airflow and MLflow run there alone (decision 0070)."""
+    housekeeping timers of user_host_timers, then svc_host_services; its timers are unit files (decision 0079), the three backups enabled by
+    their [Install] and the others written disabled. Airflow and MLflow run there alone: the WSL host declares no unit of theirs (decision 0070)."""
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
     assert list(svc)[:4] == list(ht.user_host_units(d, "user"))[:4]
@@ -675,12 +680,9 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
     assert ht.enabled_host_timers(d, "user") == ["pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer"]
-    assert ht.enabled_host_timers(d, "svc") == ht.enabled_host_timers(d, "user") + ["pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer",
-                                                                                   "pgdt-offsite-backup.timer"]
-    assert {name: t["enabled"] for name, t in d[ht.SVC_HOST_SECTION].items()} == {
-        "warehouse backup": True, "Airflow database backup": True, "off-site copy": True, "warehouse PITR full": False,
-        "warehouse PITR differential": False, "warehouse PITR incremental": False, "warehouse PITR check": False, "restore drill": False,
-        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False}
+    assert ht.enabled_host_timers(d, "svc") == ht.enabled_host_timers(d, "user")
+    assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
+        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
@@ -779,8 +781,7 @@ def test_the_prd_off_site_restore_drill_downloads_the_recent_copies_with_rclone_
 
 
 def _svc_offsite_check():
-    units = ht.user_host_units(ht.load(DECLARED), "svc")
-    return units["pgdt-offsite-check.service"][1], units["pgdt-offsite-check.timer"][1]
+    return svc_unit("pgdt-offsite-check.service"), svc_unit("pgdt-offsite-check.timer")
 
 
 def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_copies_and_opens_each_newest_with_the_key():
@@ -788,10 +789,9 @@ def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_
     only the unit's cache folder (so it holds in the append-only mode); 7zz t then opens the newest copy of each kind. Written disabled
     until the Lead has run it once by hand; the second Saturday keeps it off the restic drill (first Saturday) and the Sunday units."""
     d = ht.load(DECLARED)
-    entry = d[ht.SVC_HOST_SECTION]["off-site copy check"]
-    assert entry["enabled"] is False and entry["healthchecks"] == []
-    assert "pgdt-offsite-check.timer" not in ht.enabled_host_timers(d, "svc")
     service, timer = _svc_offsite_check()
+    assert "[Install]" not in timer and "liveness_ping" not in service                          # written disabled, no Healthchecks check (decision 0079)
+    assert "pgdt-offsite-check.timer" not in ht.enabled_host_timers(d, "svc")
     runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
     assert len(runs) == 4
     for kind, run in zip(("warehouse", "airflow"), runs[:2], strict=True):
@@ -809,7 +809,6 @@ def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_
     assert "WorkingDirectory=%h/pgdt/repo\n" in service                                             # where db/archive_warehouse.py resolves
     assert "CacheDirectory=pgdt-offsite-check\n" in service and "Type=oneshot\n" in service and "Wants=network-online.target\n" in service
     assert "OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
-    assert "pgdt-offsite-check.service pgdt-offsite-check.timer" in (ROOT / "orchestration" / "host" / "install_user_env.sh").read_text(encoding="utf-8")
 
 
 def _run_svc_open_test(tmp_path, env_bytes, archives=True, key_file=True):
@@ -925,26 +924,19 @@ def test_the_prd_quarantine_expiry_timer_renders_and_is_declared_disabled(monkey
     assert (ROOT / "conf" / "deploy" / "staging_deploy.py").is_file()
 
 
-def test_the_svc_pitr_timers_and_the_monthly_drill_are_rendered_and_declared_disabled(monkeypatch, capsys):
-    """Decision 0062: the four pgBackRest timers and the restore drill of pgdt-svc are written disabled; the Lead enables them. The check unit
-    and the drill ping their own Healthchecks check; the full, diff and incr backups ping none, their outcome judged by the check unit's
-    freshness judge. Each unit renders as declared."""
-    d = ht.load(DECLARED)
-    section = d[ht.SVC_HOST_SECTION]
-    names = {"warehouse PITR full": [], "warehouse PITR differential": [], "warehouse PITR incremental": [],
-             "warehouse PITR check": ["warehouse-pitr-check-svc"], "restore drill": ["restore-drill-svc"]}
-    units = ht.user_host_units(d, "svc")
-    for name, checks in names.items():
-        assert section[name]["enabled"] is False and section[name]["healthchecks"] == checks, name
-        for unit in section[name]["units"]:
-            assert unit in units
-            rc, out = _run(monkeypatch, capsys, ["render", unit])
-            assert rc == 0 and out == section[name]["units"][unit], unit
-    assert not [t for t in ht.enabled_host_timers(d, "svc") if "pitr" in t or "restore-drill" in t]
-    drill = section["restore drill"]["units"]
-    assert "OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo\n" in drill["pgdt-restore-drill.timer"] and "Nice=" not in drill["pgdt-restore-drill.service"]
-    assert "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db\n" in drill["pgdt-restore-drill.service"]
-    assert "TimeoutStartSec=8h\n" in drill["pgdt-restore-drill.service"]
+def test_the_svc_pitr_timers_and_the_monthly_drill_are_written_disabled():
+    """Decision 0062: the four pgBackRest timers and the restore drill of pgdt-svc are written disabled (no [Install], decision 0079); the Lead
+    enables them by a pull request. The check unit and the drill ping their own Healthchecks check; the full, diff and incr backups ping none,
+    their outcome judged by the check unit's freshness judge."""
+    pings = {"pgdt-warehouse-pitr-full": [], "pgdt-warehouse-pitr-diff": [], "pgdt-warehouse-pitr-incr": [],
+             "pgdt-warehouse-pitr-check": ["warehouse-pitr-check-svc"], "pgdt-restore-drill": ["restore-drill-svc"]}
+    for stem, checks in pings.items():
+        assert "[Install]" not in svc_unit(stem + ".timer"), stem
+        assert sorted(set(re.findall(r"liveness_ping\.py ([\w-]+)", svc_unit(stem + ".service")))) == checks, stem
+    drill, timer = svc_unit("pgdt-restore-drill.service"), svc_unit("pgdt-restore-drill.timer")
+    assert "OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo\n" in timer and "Nice=" not in drill
+    assert "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db\n" in drill
+    assert "TimeoutStartSec=8h\n" in drill
 
 
 def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_last_services_and_render_as_declared(monkeypatch, capsys):
@@ -969,12 +961,12 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda d: d[ht.SVC_HOST_SECTION]["warehouse backup"]["units"].update(
-        {"pgdt-warehouse-backup.service": "[Service]\nExecStart=${DT_BACKUP_DIR}/x\n"}), "names a placeholder"),
+    (lambda d: d[ht.PRD_HOST_SECTION]["Keycloak backup"]["units"].update(
+        {"pgdt-prd-keycloak-backup.service": "[Service]\nExecStart=${DT_BACKUP_DIR}/x\n"}), "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["Airflow"]["units"].update({"pgdt-airflow.service": "[Service]\nWorkingDirectory=${PGDT_DAG_STATE_DIR}\n"}),
      "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"]["units"].update({"pgdt-dev-db.service": "[Service]\nType=simple\n"}), "is declared twice"),
-    (lambda d: d[ht.SVC_HOST_SECTION]["restore drill"].update(enabled="no"), "`enabled` must be true or false"),
+    (lambda d: d[ht.PRD_HOST_SECTION]["restore drill"].update(enabled="no"), "`enabled` must be true or false"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(enabled=False), "needs exactly"),
 ])
 def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
@@ -999,9 +991,6 @@ def test_a_host_timers_calendar_lines_are_read_from_its_timer_units_only():
     assert ht.timer_calendars({"units": {"pgdt-b.service": "[Service]\n"}}) == [] and ht.timer_calendars({}) == []
 
 
-def test_every_declared_svc_timer_has_a_calendar_line():
-    d = ht.load(DECLARED)
-    assert d[ht.SVC_HOST_SECTION] and all(ht.timer_calendars(entry) for entry in d[ht.SVC_HOST_SECTION].values())
 
 
 def test_the_samples_hold_no_path_of_this_host():
@@ -1528,9 +1517,10 @@ def test_the_plan_runs_the_env_installer_then_imports_the_roles_scripts_in_the_c
             "ExecStart=/usr/bin/python3 -m orchestration.runners\n")
     other = "[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python orchestration/other_role.py\n"
     doc = {"user_host_timers": {"a": {"enabled": True, "units": {"a.service": "[Service]\nExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget\n"}}},
-           "svc_host_timers": {"b": {"enabled": True, "units": {"b.service": unit}}},
            "prd_host_timers": {"c": {"enabled": True, "units": {"c.service": other}}}}
     (checkout / "conf" / "deploy" / "host_tasks.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
+    (checkout / "conf" / "deploy" / "systemd" / "svc").mkdir(parents=True)                # the role's unit files (decision 0079)
+    (checkout / "conf" / "deploy" / "systemd" / "svc" / "pgdt-b.service").write_text(unit, encoding="utf-8")
     assert ht.clone_scripts(checkout, "svc") == ["db/archive_warehouse.py"]            # a script's own path; `bash x.sh` is not a Python script
     assert ht.clone_scripts(checkout, "prd") == ["orchestration/other_role.py"]
     calls = []
@@ -1683,9 +1673,9 @@ def test_every_oncalendar_weekday_range_runs_forwards():
     import re
 
     order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    text = (ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8")
+    text = "".join(f.read_text(encoding="utf-8") for f in [ROOT / "conf" / "deploy" / "host_tasks.yaml", *SVC_UNITS.glob("*.timer")])
     ranges = re.findall(r"OnCalendar=\S*?\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\.\.(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b", text)
-    assert ranges, "the yaml has weekday ranges in its OnCalendar lines"
+    assert ranges, "the yaml and the unit files have weekday ranges in their OnCalendar lines"
     reversed_ = [f"{a}..{b}" for a, b in ranges if order.index(a) > order.index(b)]
     assert not reversed_, f"reversed weekday ranges systemd refuses: {reversed_}"
 

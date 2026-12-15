@@ -1,0 +1,14 @@
+[Unit]
+Description=PGDT Airflow metadata database backup of pgdt_airflow_db (writes only the host setting DT_BACKUP_DIR's folder)
+After=docker.service pgdt-airflow-db.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py airflow-db-backup-svc start
+ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --container pgdt_airflow_db --database airflow --user airflow --min-bytes 4096 --log %h/pgdt/logs/archive_airflow.log
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py airflow-db-backup-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py airflow-db-backup-svc fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

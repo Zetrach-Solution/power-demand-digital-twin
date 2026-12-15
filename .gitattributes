@@ -6,6 +6,9 @@
 # 移設と再現性を掲げる工程で、環境依存の非決定性を残さない。
 
 *.sh   text eol=lf
+# systemd unit files (conf/deploy/systemd, decision 0079) are installed byte for byte on Linux
+*.service text eol=lf
+*.timer   text eol=lf
 *.py   text
 *.md   text
 *.sql  text

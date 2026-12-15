@@ -1,0 +1,14 @@
+[Unit]
+Description=PGDT warehouse database backup of pgdt-db (writes only the host setting DT_BACKUP_DIR's folder)
+After=docker.service pgdt-db.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py warehouse-backup-svc start
+ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --log %h/pgdt/logs/archive_warehouse.log
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py warehouse-backup-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py warehouse-backup-svc fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
