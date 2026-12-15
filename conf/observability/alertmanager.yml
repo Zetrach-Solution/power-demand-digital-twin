@@ -6,6 +6,12 @@
 # it on resolve. A page and a ticket differ in how soon and how often they notify; a paging product (on-call rota, phone push) is a later
 # choice of the project lead, and only the page route's receiver changes then. The root's receiver is the same, so an alert without a
 # severity still opens an issue. Checked by tests/unit/test_observability_config.py, and by `amtool check-config` where amtool is installed.
+#
+# The one exception is the dead-man's switch (#1117; the kube-prometheus Watchdog pattern): the always-firing PgdtWatchdog, severity
+# `deadman`, goes to the Healthchecks check alerting-svc, never to an issue. Each notification is a success ping (a POST to the check's ping
+# URL, read from its URL file at each send: url_file, Alertmanager 0.26 or later), so the check stays up only while the whole path from rule
+# evaluation to a webhook delivery works. It is repeated every 5 minutes, the check's period (infra/terraform/healthchecks), and never
+# resolved: a resolved notification would be a success ping from a store that stopped sending.
 route:
   receiver: github-issues
   group_by: [alertname, service]
@@ -13,6 +19,11 @@ route:
   group_interval: 5m
   repeat_interval: 24h
   routes:
+    - matchers: ['severity="deadman"']  # the alerting path works: a ping, never an issue
+      receiver: healthchecks-deadman
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 5m
     - matchers: ['severity="page"']     # down, or the error budget burning fast: act within the hour
       receiver: github-issues
       group_wait: 30s
@@ -27,3 +38,7 @@ receivers:
     webhook_configs:
       - url: http://pgdt-alert-github:9393/v1/receiver
         send_resolved: true
+  - name: healthchecks-deadman
+    webhook_configs:
+      - url_file: /etc/alertmanager/healthchecks/alerting-svc.url   # the folder PGDT_HEALTHCHECKS_DIR, mounted read-only
+        send_resolved: false

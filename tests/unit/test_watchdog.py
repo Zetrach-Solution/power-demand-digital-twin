@@ -101,7 +101,7 @@ def test_every_check_has_a_healthchecks_check_that_can_be_pinged_and_the_engine_
         assert key in lp.NAMES and key in checks, key
     mine = {k: v[1] for k, v in checks.items() if k.startswith(w.PING_PREFIX)}
     assert mine == {"watchdog-databases": 600, "watchdog-exposure": 600}       # PGDT_DatabaseWatchdog's trigger, every PT10M
-    assert {"docker-engine", "warehouse-backup-svc"} <= set(checks) and not {"watchdog-engine", "watchdog-backup"} & set(checks)
+    assert "warehouse-backup-svc" in checks and not {"watchdog-engine", "watchdog-backup", "docker-engine"} & set(checks)
 
 
 def test_a_fail_goes_to_the_fail_path_as_a_post_that_carries_the_reason(tmp_path):

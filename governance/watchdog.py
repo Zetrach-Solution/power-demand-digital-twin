@@ -15,9 +15,7 @@ Each run checks, every call with a time limit:
   - databases  the warehouse (pgdt-db) accepts connections (`pg_isready`,
                which needs no credentials); a stopped Docker engine fails here too;
   - exposure   no service port is open to any address (check_exposure).
-The engine and the warehouse backup are not checked here: each has one Healthchecks
-check of its own, `docker-engine` (orchestration/availability_ping.py, every 5
-minutes) and `warehouse-backup-svc` (pinged by the backup unit of the ESI account pgdt-svc).
+The warehouse backup is not checked here: `warehouse-backup-svc` is pinged by the backup unit of the ESI account pgdt-svc.
 
 Each check has its own Healthchecks check, `watchdog-<check>` in the table of
 infra/terraform/healthchecks, and every run pings both through

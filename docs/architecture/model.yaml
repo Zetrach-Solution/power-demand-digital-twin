@@ -601,10 +601,13 @@ host_jobs:
     line: "retention 03:40"
     tasks: [PGDT_Retention]
     checks: [retention]
+  # The dead-man of the alerting path (#1117) is no timer: pgdt-svc's Alertmanager (a systemd user service) delivers the always-firing
+  # PgdtWatchdog to the check every 5 minutes, so it is listed in the ESI box with the timers.
   liveness:
-    line: availability, every 5 min
-    tasks: [PGDT_LivenessPing (the availability probe)]
-    checks: [members-site, members-api, docker-engine, pub-database]
+    line: "alerting dead-man: Watchdog alert, every 5 min"
+    scheduler: systemd
+    tasks: [pgdt-alertmanager (ESI)]
+    checks: [alerting-svc]
   keep_alives:
     line: "keep-alives: PGDT_Svc_*, every 5 min"
     tasks: [PGDT_Svc_ApiLan]
@@ -765,7 +768,7 @@ concerns:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077), but the always-firing PgdtWatchdog, which Alertmanager delivers to the Healthchecks check alerting-svc as the alerting path's dead-man (#1117); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
     check: auto
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
@@ -776,12 +779,16 @@ concerns:
     target:
       tool: "Prometheus blackbox and postgres exporters"
       ring: trial
-      replaces: [orchestration/availability_ping.py]
+      replaces: none
       row: "E28"
-    canonical: [orchestration/availability_ping.py]
-    owns: "the five-minute probe of the members' site, its API (at promote.py's API path), the Docker engine and pgdt_pub (pg_isready), sent to Healthchecks; decision 0049 slice 5 makes the probes write check results (the service levels of Zetrach-Solution/power-grid-dt-history#1782)"
+    canonical:
+      - {path: conf/observability/blackbox.yml, decision: "0058"}
+    owns: "the probe of the members' site and its API (at promote.py's API path) every minute by the blackbox exporter of pgdt-svc, judged by the store's rules and routed by Alertmanager (#1117); a postgres exporter for pgdt_pub is not built yet"
     check: manual
     allow:
+      - path: orchestration/http_probe.py
+        extends: orchestration/availability_ping.py
+        why: "the deploy-time HTTP probe of promote.py and staging_deploy.py, which must answer before a deploy records its outcome"
       - path: conf/deploy/promote.py
         second: untracked
         why: "probe_members, a probe of the members' site of its own after a promotion"

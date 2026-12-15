@@ -1,0 +1,19 @@
+# The probe exporter (#1117): the Prometheus blackbox exporter of the data platform account pgdt-svc, the container of the unit
+# pgdt-blackbox.service (conf/deploy/host_tasks.yaml svc_host_services), published on 127.0.0.1:19115 behind the metrics store's login. The
+# store's scrape job blackbox-members (prometheus.yml) has it probe the members' site every minute, with the targets of the host's
+# blackbox.targets.yml (blackbox.targets.template.yml). It replaces orchestration/availability_ping.py, whose two HTTP checks it keeps:
+#   GET /healthz and GET /api/v1/copy (conf/deploy/promote.py API_PROBE_PATH) through the site answer 200 within 10 s.
+# The certificate is not verified, as the deploy-time probe does not verify it (orchestration/http_probe.py); the connection goes to the
+# site's bind address, and the target's `hostname` parameter (blackbox exporter 0.25 or later) carries the origin's host name for TLS and
+# Host, as curl --resolve. Checked by tests/unit/test_observability_config.py.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      valid_status_codes: [200]
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      tls_config:
+        insecure_skip_verify: true

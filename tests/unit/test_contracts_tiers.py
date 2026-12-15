@@ -341,7 +341,7 @@ def test_each_front_end_job_runs_for_its_own_workflow_file_and_the_end_to_end_sp
                  ".github/workflows/e2e.yml", ".github/actions/setup-pgdt/action.yml", "requirements_lock.txt", "governance/contract_scope.py"):
         assert cs.front_end_needed(["docs/decisions/0048.md", path], job="e2e"), path
     for paths in ([".github/workflows/gates.yml"], ["RUNBOOK.md", "governance/runner_labels.py", "tests/unit/test_runner_labels.py"],
-                  ["RUNBOOK.md", "conf/deploy/staging_deploy.py", "orchestration/availability_ping.py", "tests/unit/test_staging_deploy.py"]):
+                  ["RUNBOOK.md", "conf/deploy/staging_deploy.py", "orchestration/http_probe.py", "tests/unit/test_staging_deploy.py"]):
         assert not cs.front_end_needed(paths, job="e2e"), paths
     assert cs.front_end_needed([".github/workflows/gates.yml"]) and not cs.front_end_needed([".github/workflows/e2e.yml"])
     assert cs.front_end_needed([], job="e2e") and cs.front_end_needed(None, job="e2e")

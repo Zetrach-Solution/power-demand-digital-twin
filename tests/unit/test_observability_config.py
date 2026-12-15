@@ -61,7 +61,8 @@ FILES = sorted((p for p in OBS.rglob("*") if p.is_file()), key=lambda p: p.relat
 
 def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and_no_secret():
     assert [p.relative_to(OBS).as_posix() for p in FILES] == [
-        "alertmanager.yml", "dashboards/esi-host.json", "dashboards/members-api.json", "github-issue-title.tmpl", "grafana.ini",
+        "alertmanager.yml", "blackbox.targets.template.yml", "blackbox.yml", "dashboards/esi-host.json", "dashboards/members-api.json",
+        "github-issue-title.tmpl", "grafana.ini",
         "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-agent.yaml",
         "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
@@ -78,14 +79,33 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
 
 def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
     assert PROMETHEUS["rule_files"] == ["rules.yaml"]
-    targets = {job["job_name"]: [t for sc in job["static_configs"] for t in sc["targets"]] for job in PROMETHEUS["scrape_configs"]}
-    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"]}
+    targets = {job["job_name"]: [t for sc in job.get("static_configs", []) for t in sc["targets"]] for job in PROMETHEUS["scrape_configs"]}
+    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "blackbox-members": []}
     own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "prometheus")
     assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}           # the store asks its own login
     assert set(PROMETHEUS["otlp"]["promote_resource_attributes"]) < SIX                             # the environment and the audience
     assert PROMETHEUS["scrape_config_files"] == ["healthchecks.scrape.yml"]                          # on the host, never in the repository
     assert PROMETHEUS["alerting"] == {"alertmanagers": [{"basic_auth": {"username": "pgdt", "password_file": "client.password"},
                                                          "static_configs": [{"targets": ["127.0.0.1:19093"]}]}]}
+
+
+def test_the_blackbox_job_probes_the_hosts_targets_through_the_exporter_on_the_loopback_every_minute():
+    """#1117: the members' site's two probes of availability_ping.py, as the blackbox exporter's http_2xx module: GET answered 200 within
+    10 s, the certificate not verified, the scrape sent to the exporter on 127.0.0.1:19115 through the store's login. The targets are a
+    template with placeholders (the site's address and name are host settings), read by file_sd from beside the web config."""
+    [job] = [j for j in PROMETHEUS["scrape_configs"] if j["job_name"] == "blackbox-members"]
+    assert job["metrics_path"] == "/probe" and job["params"] == {"module": ["http_2xx"]}
+    assert job["scrape_interval"] == "1m" and job["scrape_timeout"] == "15s"                       # inside the lookback; over the probe's 10 s
+    assert job["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}
+    assert job["file_sd_configs"] == [{"files": ["blackbox.targets.yml"]}]                          # on the host, never in the repository
+    assert job["relabel_configs"][-1] == {"target_label": "__address__", "replacement": "127.0.0.1:19115"}
+    [module] = yaml.safe_load((OBS / "blackbox.yml").read_text(encoding="utf-8"))["modules"].values()
+    assert module["prober"] == "http" and module["timeout"] == "10s"
+    assert module["http"]["valid_status_codes"] == [200] and module["http"]["tls_config"] == {"insecure_skip_verify": True}
+    groups = yaml.safe_load((OBS / "blackbox.targets.template.yml").read_text(encoding="utf-8"))
+    assert [g["labels"]["probe"] for g in groups] == ["members-site", "members-api"]
+    assert [g["targets"] for g in groups] == [["https://REPLACE-site-address:8443/healthz"], ["https://REPLACE-site-address:8443/api/v1/copy"]]
+    assert {g["labels"]["__param_hostname"] for g in groups} == {"REPLACE-members-site-host"}      # placeholders, never the host's values
 
 
 def test_the_healthchecks_scrape_is_a_template_with_placeholders_over_https():
@@ -180,7 +200,8 @@ ALERTMANAGER = yaml.safe_load((OBS / "alertmanager.yml").read_text(encoding="utf
 ALERTS = {r["alert"]: r for g in RULES["groups"] for r in g["rules"] if "alert" in r}
 SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticket", "PgdtTargetDown": "page",
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
-            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket"}
+            "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
+            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket", "PgdtWatchdog": "deadman"}
 
 
 def test_every_alert_has_a_severity_an_owner_and_a_service():
@@ -191,14 +212,14 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
         assert labels["team"] in {"data-platform", "grid"} and labels["service"], name
         assert not {"check", "incident"} & set(labels), name                          # no bridge to Healthchecks, no routing by kind
         assert set(labels) == {"severity", "team", "service"}, name
-    api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow"}
-    assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' API is the grid product's
+    api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow", "PgdtMembersSiteDown"}
+    assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' site and API are the grid product's
 
 
 def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_silent_default():
     route = ALERTMANAGER["route"]
     receivers = {r["name"]: r for r in ALERTMANAGER["receivers"]}
-    assert set(receivers) == {"github-issues"}                                                        # no receiver that drops an alert
+    assert set(receivers) == {"github-issues", "healthchecks-deadman"}                               # no receiver that drops an alert
     assert receivers["github-issues"]["webhook_configs"] == [{"url": "http://pgdt-alert-github:9393/v1/receiver", "send_resolved": True}]
     assert route["receiver"] == "github-issues" and route["group_by"] == ["alertname", "service"]
     by_severity = {}
@@ -207,9 +228,28 @@ def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_sil
         m = re.fullmatch(r'severity="(\w+)"', matcher)
         assert m and child["receiver"] in receivers and "continue" not in child, child
         by_severity[m.group(1)] = child
-    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket"}                          # every severity has a route
+    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket", "deadman"}               # every severity has a route
     assert by_severity["page"]["repeat_interval"] == "1h" and by_severity["page"]["group_wait"] == "30s"
     assert by_severity["ticket"]["repeat_interval"] == "24h" and by_severity["ticket"]["group_wait"] == "5m"
+    assert by_severity["page"]["receiver"] == by_severity["ticket"]["receiver"] == "github-issues"
+
+
+def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_never_as_resolved():
+    """#1117, the kube-prometheus Watchdog pattern: the dead-man of the alerting path is an alert that always fires, delivered by Alertmanager
+    to the Healthchecks check alerting-svc, so each ping has passed rule evaluation, the store's sending, routing and a webhook delivery.
+    A resolved notification would be a success ping from a store that has stopped sending, so none is sent."""
+    assert [n for n, s in SEVERITY.items() if s == "deadman"] == ["PgdtWatchdog"] and ALERTS["PgdtWatchdog"]["expr"] == "vector(1)"
+    assert "for" not in ALERTS["PgdtWatchdog"]
+    [route] = [r for r in ALERTMANAGER["route"]["routes"] if r["matchers"] == ['severity="deadman"']]
+    assert ALERTMANAGER["route"]["routes"][0] is route and route["receiver"] == "healthchecks-deadman"
+    assert route["group_wait"] == "0s" and route["group_interval"] == "1m" and route["repeat_interval"] == "5m"
+    [receiver] = [r for r in ALERTMANAGER["receivers"] if r["name"] == "healthchecks-deadman"]
+    assert receiver["webhook_configs"] == [{"url_file": "/etc/alertmanager/healthchecks/alerting-svc.url", "send_resolved": False}]
+    router = _exec_start("pgdt-alertmanager.service")
+    assert '--volume "$$hc":/etc/alertmanager/healthchecks:ro' in router and 'hc="$$(pgdt_setting PGDT_HEALTHCHECKS_DIR)"' in router
+    assert '[ ! -d "$$hc" ]' in router and "PGDT_HEALTHCHECKS_DIR" in ht.host_setting_names()
+    assert "alerting dead-man" not in DECLARED[ht.SVC_HOST_SECTION]                                   # the curl timer it replaced (#1117)
+    assert "Alertmanager" in DECLARED["pending_checks"]["alerting-svc"]
 
 
 def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():
@@ -334,6 +374,20 @@ def test_the_alert_containers_publish_only_the_routers_loopback_port_and_read_th
     for unit in ("pgdt-alert-github.service", "pgdt-alertmanager.service"):
         assert dict(_service(unit))["MemoryMax"] == "128M" and ("Restart", "on-failure") in _service(unit), unit
         assert unit not in ht.enabled_host_timers(DECLARED, "svc"), unit                              # enabled by hand
+
+
+def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_login_from_a_pinned_image():
+    """#1117: the blackbox exporter, the image a host setting pins by digest, on 127.0.0.1:19115, the store's web config mounted read-only as
+    its own; no capability, written disabled with a memory limit."""
+    assert list(DECLARED[ht.SVC_HOST_SERVICES]["probe exporter"]["units"]) == ["pgdt-blackbox.service"]
+    run = _exec_start("pgdt-blackbox.service")
+    assert "--pull never" in run and "exit 1" in run and "--cap-drop ALL" in run
+    assert re.findall(r"--publish (\S+)", run) == ["127.0.0.1:19115:9115"] and "--network" not in run
+    assert "PGDT_BLACKBOX_IMAGE" in ht.host_setting_names() and '"$$(pgdt_setting PGDT_BLACKBOX_IMAGE)"' in run
+    assert '--volume "$$web":/etc/blackbox_exporter/web-config.yml:ro' in run and "--web.config.file=/etc/blackbox_exporter/web-config.yml" in run
+    assert "%h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro" in run
+    assert dict(_service("pgdt-blackbox.service"))["MemoryMax"] == "64M" and ("Restart", "on-failure") in _service("pgdt-blackbox.service")
+    assert "pgdt-blackbox.service" not in ht.enabled_host_timers(DECLARED, "svc")                    # enabled by hand
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")

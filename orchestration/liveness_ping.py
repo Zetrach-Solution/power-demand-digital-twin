@@ -20,8 +20,9 @@ PGDT_HEALTHCHECKS_DIR.
 The silence is the alarm: Healthchecks raises it when no ping arrives within the check's period plus its grace time (see RUNBOOK, "The outside dead-man switch").
 A caller may send a short body with the ping (`ping(..., body=...)`, a POST): Healthchecks keeps it with the event, so a `fail` can say why. The body is the caller's
 own words (a status code, an exit code); it never carries a URL or a command's output.
-The checks `members-site`, `members-api`, `docker-engine` and `pub-database` are pinged by `orchestration/availability_ping.py`, which probes the service
-first, and the two `watchdog-*` checks by `governance/watchdog.py`, which runs its checks first. `db/archive_warehouse.py --healthcheck <name>` calls
+The check `alerting-svc` is pinged by Alertmanager, which delivers the always-firing PgdtWatchdog to it (conf/observability/alertmanager.yml);
+a ping by hand here only tests its URL file.
+The two `watchdog-*` checks are pinged by `governance/watchdog.py`, which runs its checks first. `db/archive_warehouse.py --healthcheck <name>` calls
 `ping` itself: start, then success or fail by its exit code, and so do `db/archive_keycloak.py --healthcheck <name>` and
 `db/archive_warehouse.py offsite --healthcheck <name>`. The WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers) back up
 the stores the members' site serves today and ping the checks of WSL_UNTIL_EXIT, which the account holds by hand outside
@@ -35,7 +36,7 @@ import urllib.request
 
 NAMES = ("verify", "pub-backup-prd",
          "keycloak-backup-prd", "retention",
-         "members-site", "docker-engine", "members-api", "pub-database", "watchdog-databases", "watchdog-exposure",
+         "alerting-svc", "watchdog-databases", "watchdog-exposure",
          "check-results", "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
          "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")

@@ -133,13 +133,12 @@
 <text x="1460.0" y="618.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI, uvicorn]</text>
 <text x="1460.0" y="634.2" font-size="11" fill="#FFFFFF" text-anchor="middle">127.0.0.1:8001 · kept for rollback</text>
 <rect x="1370" y="660" width="190" height="110" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<text x="1375.0" y="681.0" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
-<text x="1375.0" y="694.3" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
-<text x="1375.0" y="708.8" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
-<text x="1375.0" y="721.3" font-size="10" fill="#16304F" text-anchor="start">• availability, every 5 min</text>
-<text x="1375.0" y="733.8" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5</text>
-<text x="1375.0" y="746.3" font-size="10" fill="#16304F" text-anchor="start">min</text>
-<text x="1375.0" y="758.8" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
+<text x="1375.0" y="687.3" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
+<text x="1375.0" y="700.6" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
+<text x="1375.0" y="715.1" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
+<text x="1375.0" y="727.6" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5</text>
+<text x="1375.0" y="740.1" font-size="10" fill="#16304F" text-anchor="start">min</text>
+<text x="1375.0" y="752.6" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
 <rect x="1150" y="710" width="190" height="60" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
 <text x="1245.0" y="730.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Self-hosted CI runners</text>
 <text x="1245.0" y="743.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: Actions runner]</text>
@@ -209,8 +208,9 @@
 <text x="954.4" y="335.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">PY</text>
 <text x="332.0" y="670.7" font-size="10" fill="#16304F" text-anchor="start" font-weight="bold">Airflow DAGs of pgdt-svc; systemd timers of pgdt-svc and pgdt-prd</text>
 <text x="332.0" y="683.2" font-size="10" fill="#16304F" text-anchor="start">• backups: systemd timers on ESI</text>
-<text x="332.0" y="695.7" font-size="10" fill="#16304F" text-anchor="start">• pgdt_verify 05:00: contracts, golden, verify; pings when green</text>
-<text x="332.0" y="708.2" font-size="10" fill="#16304F" text-anchor="start">• pgdt_check_results 04:00: check results</text>
+<text x="332.0" y="695.7" font-size="10" fill="#16304F" text-anchor="start">• alerting dead-man: Watchdog alert, every 5 min</text>
+<text x="332.0" y="708.2" font-size="10" fill="#16304F" text-anchor="start">• pgdt_verify 05:00: contracts, golden, verify; pings when green</text>
+<text x="332.0" y="720.7" font-size="10" fill="#16304F" text-anchor="start">• pgdt_check_results 04:00: check results</text>
 <text x="1150.0" y="105.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Windows host</text>
 <text x="1230.6" y="105.5" font-size="10" fill="#4A6380" text-anchor="start">[Deployment Node: Windows 11, until #468]</text>
 <rect x="1534.55" y="94" width="29.45" height="16" rx="3" fill="#0067B8" stroke="#0067B8" stroke-width="1.25"/>

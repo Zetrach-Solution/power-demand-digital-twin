@@ -524,7 +524,7 @@ def test_the_members_probe_is_the_probe_modules_with_15_s_and_its_own_user_agent
         return R()
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setenv(pr.MEMBERS_SITE_SETTING, SITE)
-    assert pr.PROBES == ROOT / "orchestration" / "availability_ping.py" and hasattr(pr.load(pr.PROBES), "probe_urls")
+    assert pr.PROBES == ROOT / "orchestration" / "http_probe.py" and hasattr(pr.load(pr.PROBES), "probe_urls")
     assert pr.probe_members() == (True, "answered 200 200")
     assert seen == [(u, "GET", "pgdt-promote", ssl.CERT_NONE, False, 15) for u in pr.members_probe()]
 

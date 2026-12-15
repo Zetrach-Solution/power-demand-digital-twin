@@ -6,8 +6,8 @@
 # tests/unit/test_observability_config.py, which also runs `promtool check config --syntax-only` where promtool is on PATH.
 #
 # The unit links this file and rules.yaml into the folder of that web config file and starts Prometheus on the link, so a relative path here
-# is read in that folder: rules.yaml (the link) and client.password (the account's own password for the store, beside the web config,
-# mode 0600; RUNBOOK, "Observability on ESI (decision 0058)").
+# is read in that folder: rules.yaml (the link), client.password (the account's own password for the store, beside the web config,
+# mode 0600) and blackbox.targets.yml (the members' site's probe targets; RUNBOOK, "Observability on ESI (decision 0058)").
 global:
   scrape_interval: 60s
   evaluation_interval: 60s
@@ -45,3 +45,24 @@ scrape_configs:
   - job_name: otelcol                      # the gateway collector's own telemetry
     static_configs:
       - targets: ['127.0.0.1:18888']
+  # The members' site, probed by the blackbox exporter (#1117; blackbox.yml): each target of the host's blackbox.targets.yml (a missing
+  # file is no error, and PgdtMembersSiteUnseen fires) becomes the exporter's `target` parameter, and the scrape goes to the exporter on the
+  # loopback through its login. Every minute, inside the 5-minute lookback; the probe's own limit is 10 s.
+  - job_name: blackbox-members
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    scrape_interval: 1m
+    scrape_timeout: 15s
+    basic_auth:
+      username: pgdt
+      password_file: client.password
+    file_sd_configs:
+      - files: [blackbox.targets.yml]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:19115
