@@ -10,6 +10,7 @@ use became a view over the model. That strangler phase is over: no hand-built ta
 | | |
 |---|---|
 | `models/substation_pv.sql` | the first model, the engine's PV input: `canonical.substation_pv` is a view over it (migrate_070); the retired builder had the same SQL |
+| `models/engine_inputs/<engine>/` | an engine's inputs as views with an enforced contract, one per input file the engine reads, each naming its file in `meta.engine_input`; `substation_load/` holds the first six (docs/proposals/2026-12-15_engine_input_contracts.md). The folder's materialization and contract are set once in `dbt_project.yml` |
 | `models/sources.yml` | every table dbt may read, declared once |
 | `seeds/source_catalog.csv` | the one seed: the documents behind each src_* id of `canonical.haihen_roster`, one row per id; `canonical.source_catalog` is a view over `dbt_prod.source_catalog` (migrate_071). `full_refresh: false` (`seeds/source_catalog.yml`): a load truncates and inserts, never drops the table the view depends on |
 | `models/exposures.yml`, `api_exposures.py` | the API's read-only routes as dbt exposures: which declared tables of the publication database each route reads, written by `catalogue_facts.py --write` from each route's own `x-reads` |

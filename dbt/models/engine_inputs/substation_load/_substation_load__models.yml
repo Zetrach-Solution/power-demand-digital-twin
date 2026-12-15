@@ -1,0 +1,164 @@
+version: 2
+
+# The input contracts of the substation load engine, the manuscript's engine as its clean-room repository (SubstationLoadEngine) implements it:
+# one model per input file the engine reads, with the columns, names and types of that file (its INPUTS.md and data/MANIFEST.json), so the engine
+# reads contracted warehouse relations instead of files from a side folder. docs/proposals/2026-12-15_engine_input_contracts.md maps all of the
+# engine's inputs to the warehouse and lists the ones not yet here and what each needs.
+#
+# dbt_project.yml sets this folder's models to views with an enforced contract: dbt refuses to build a model whose query does not return exactly
+# the columns and data types declared below. A view is never refreshed by hand and stores nothing; the build only checks it against the contract.
+# The key tests follow the scaffold (macros/scaffold.sql): not_null on each key column, unique or dbt_utils.unique_combination_of_columns on the
+# key, and dbt_utils.at_least_one on the first key column. meta.engine_input names the engine's file each model stands for.
+models:
+  - name: substation_load_substation_locations
+    description: "The substation load engine's input substation_locations: one row per distribution substation of the register, with its operating capacity, location and the register's source tag. A substation without coordinates keeps its row with empty lat and lon."
+    config:
+      meta:
+        engine_input: substation_locations.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, station_id]
+          description: "(utility, station_id) is the key, the register's primary key; any row returned is a key held by more than one row."
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code (TEPCO, KANSAI and the rest)."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: station_id
+        description: "The station's identifier in the register. Together with the utility it is the key."
+        data_type: text
+        data_tests: [not_null]
+      - name: station_name
+        description: "The station's name in the register; the engine derives its substation key from it, or from station_id when it is empty."
+        data_type: text
+      - name: opcap_mva
+        description: "The operating capacity, in MVA, as the utility files it; the engine's bound on the PV a substation hosts."
+        data_type: double precision
+      - name: lat
+        description: "Latitude, WGS84 degrees. Empty where the register has no location."
+        data_type: double precision
+      - name: lon
+        description: "Longitude, WGS84 degrees. Empty where the register has no location."
+        data_type: double precision
+      - name: source
+        description: "The register's own source tag for the row. It does not say where the coordinate came from (the engine's INPUTS.md, the open issue of the locations' source)."
+        data_type: text
+
+  - name: substation_load_grid_cells
+    description: "The substation load engine's input grid_cells: each cell of the national 1 km grid (JIS third-order code) with the service area it lies in, from the mesh allocation. The engine computes each cell's centre from its code and assigns cells to substations itself."
+    config:
+      meta:
+        engine_input: grid_cells.parquet
+    columns:
+      - name: mesh_code
+        description: "The cell's 1 km grid code, eight digits, as an integer. The key."
+        data_type: bigint
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: utility
+        description: "The service area the cell lies in, as an upper-case code. The engine assigns a cell only to substations of its own area, so a cell without one is lost."
+        data_type: text
+        data_tests: [not_null]
+
+  - name: substation_load_population_census_cells
+    description: "The substation load engine's input population_census_cells: the households of each 1 km grid cell in the 2020 Population Census (e-Stat statistical GIS, table T001140)."
+    config:
+      meta:
+        engine_input: population_census_cells.parquet
+    columns:
+      - name: mesh_code
+        description: "The cell's 1 km grid code, as an integer. The key."
+        data_type: bigint
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: households
+        description: "Households in the cell. Empty where the census suppresses the cell."
+        data_type: double precision
+
+  - name: substation_load_pv_capacity_residential_cells
+    description: "The substation load engine's input pv_capacity_residential_cells: certified residential PV (below 10 kW) of each 1 km grid cell, each municipality's certified capacity spread over its cells by detached houses (the model pv_mesh_1km)."
+    config:
+      meta:
+        engine_input: pv_capacity_residential_cells.parquet
+    columns:
+      - name: mesh_code
+        description: "The cell's 1 km grid code, as an integer. The key."
+        data_type: bigint
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: pv_kw
+        description: "Certified residential PV capacity placed in the cell, in kW."
+        data_type: double precision
+
+  - name: substation_load_pv_capacity_commercial_cells
+    description: "The substation load engine's input pv_capacity_commercial_cells: certified commercial PV (10 kW and above) of each 1 km grid cell, placed by each facility's geocoded address."
+    config:
+      meta:
+        engine_input: pv_capacity_commercial_cells.parquet
+    columns:
+      - name: mesh_code
+        description: "The cell's 1 km grid code, as an integer. The key."
+        data_type: bigint
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: pv_kw
+        description: "Certified commercial PV capacity placed in the cell, in kW."
+        data_type: double precision
+
+  - name: substation_load_line_flows
+    description: "The substation load engine's input line_flows: the published hourly flows of lines in fiscal year 2024, every area, from the estimating side's view of the flow records (no device with an answer key, no held device, no transformer series). The engine's files hold one area each; here the area is a column."
+    config:
+      meta:
+        engine_input: "line_flows/<AREA>.parquet"
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, equipment_id, hour]
+          description: "(utility, equipment_id, hour) is the key: the engine stops on a series with two values in one hour. Any row returned is a key held by more than one row."
+    columns:
+      - name: utility
+        description: "The utility area that published the series, as an upper-case code; the engine reads one area at a time."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: equipment_id
+        description: "The series identifier, unique per published column within the utility."
+        data_type: text
+        data_tests: [not_null]
+      - name: equipment_no
+        description: "The circuit designation as published."
+        data_type: text
+      - name: equipment_name
+        description: "The substation at which the series is metered, as published."
+        data_type: text
+      - name: flow_positive_dir
+        description: "The direction the utility counts as positive flow, as it states it (from and to, joined by an arrow)."
+        data_type: text
+      - name: scope
+        description: "The system class of the published file the series came from, as the loader records it."
+        data_type: text
+      - name: hour
+        description: "The start of the hour, Japan time, without a time zone, as the engine's files store it."
+        data_type: timestamp
+        data_tests: [not_null]
+      - name: flow_mw
+        description: "The measured flow, in MW, signed by flow_positive_dir. Empty where the utility published no value."
+        data_type: double precision
