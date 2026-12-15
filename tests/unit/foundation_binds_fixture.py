@@ -1,15 +1,19 @@
-"""A fixed database for the nine estimation scripts of slice 6a (#345): a fake `dt.db` that records every statement and serves fixed rows.
+"""A fixed database for the estimation scripts of slices 6a and 6b (#345): a fake `dt.db` that records every statement and serves fixed rows.
 
 Used by tests/unit/test_foundation_binds.py. Each script is driven on it (through runpy for the scripts that query when they run), and what
 the script produces is hashed: frames, COPY bodies, written files and statements, and p0's calibration output. The rows are made up and
-small; they are built from integer arithmetic only (no np.sin), so a value does not depend on a CPU's last bit. No database."""
+small; they are built from integer arithmetic only (no np.sin), so a value does not depend on a CPU's last bit. No database, no network:
+slice 6b's downloads (build_isj_chomoku) and mapshaper (build_admin_simplified) are stubbed here too."""
 
 import csv
 import hashlib
 import importlib
 import io
+import json
+import pathlib
 import re
 import subprocess
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -58,8 +62,11 @@ def _utility(text, alias=""):
 class FakeDB:
     """Stands in for dt.db's frame and psql. `serve(text)` gives a frame's rows (a list of tuples) or psql's stdout (a str)."""
 
-    def __init__(self, serve):
+    def __init__(self, serve, stdin=False):
         self.serve = serve
+        self.stdin = (
+            stdin  # serve what psql is given on stdin too (a script that reads through `psql -f -`)
+        )
         self.sent = []  # every statement, as the server would receive it
         self.inputs = []  # what psql was given on stdin
 
@@ -86,7 +93,12 @@ class FakeDB:
             self.sent.append(sql)
         if data is not None:
             self.inputs.append(data.decode("utf-8") if isinstance(data, bytes) else data)
-        out = self.serve(sql) if sql is not None else ""
+        if sql is not None:
+            out = self.serve(sql)
+        elif self.stdin and data is not None:
+            out = self.serve(self.inputs[-1])
+        else:
+            out = ""
         return subprocess.CompletedProcess(
             args, 0, (out if isinstance(out, str) else "").encode("utf-8"), b""
         )
@@ -509,3 +521,240 @@ def p4_serve(text):
             ("Kita-Kanazawa", 36.61, 136.67),
         ]
     return []
+
+
+# ══ slice 6b: the mesh and geometry builders ═════════════════════════════════════════════════════════════════════════════════════════════════
+def _letters(i):
+    """i written in letters (a, b, ..., z, ba, ...): a name with no ASCII digit, which build_pv_com_mesh's oaza key would cut at."""
+    out = ""
+    while True:
+        out = chr(ord("a") + i % 26) + out
+        i //= 26
+        if not i:
+            return out
+
+
+# ── dt/foundation/build_mesh_allocation_v2.py and build_substation_voronoi.py ─────────────────────────────────────────────────────────────────
+def _mesh(r, c):
+    """The 1 km mesh r rows north and c columns east of 53394600 (Tokyo)."""
+    from dt.foundation import area_allocation as aa
+
+    base_r, base_c = (int(v[0]) for v in aa.mesh_rowcol(["53394600"]))
+    return aa.mesh_from_rowcol(base_r + r, base_c + c)
+
+
+def mesh_rows():
+    """(mesh_code, pref) of canonical.mesh_grid: a block of 3 by 4 land meshes in Tokyo, a mesh beside it that no municipality covers,
+    and an island of Tokyo's that no station reaches."""
+    land = [(_mesh(r, c), "13") for r in range(3) for c in range(4)]
+    return sorted(land + [(_mesh(0, 4), ""), (_mesh(9, 9), "13")])
+
+
+def station_rows():
+    """The register's TEPCO stations: two on the block (one name with an apostrophe, one with a backslash) and one off land."""
+    from dt.foundation import area_allocation as aa
+
+    out = []
+    for sid, name, (r, c) in (
+        ("T01", "O'Hara", (0, 0)),
+        ("T02", "Kita\\Minami", (2, 3)),
+        ("T03", "Offshore", (20, 20)),
+    ):
+        lat, lon = aa.mesh_center([_mesh(r, c)])
+        out.append(("TEPCO", sid, name, f"{float(lat[0]):.6f}", f"{float(lon[0]):.6f}"))
+    return out
+
+
+def census_rows():
+    return [(m, 10 * (k + 1), 3 * k) for k, (m, _p) in enumerate(mesh_rows())]
+
+
+def mesh_serve(text, alloc=None, un=None):
+    """The reads of build_mesh_allocation_v2 and build_substation_voronoi; `alloc` and `un` are what a read-back finds stored."""
+    if "CREATE TABLE" in text:
+        return ""
+    if "grid.crosswalk_municipality" in text:
+        return tsv(mesh_rows())
+    if "node_type = 'haihen'" in text:
+        return tsv(station_rows())
+    if "econ_census_mesh_1km" in text:
+        return tsv(census_rows())
+    if "canonical.japan_land" in text:
+        return "1\n"
+    if "ST_IsEmpty" in text:
+        return "2\t2\t31\n"
+    if re.search(r'mesh_substation_allocation"? ORDER BY', text):
+        return tsv(alloc[["mesh_code", "utility", "station_id"]].itertuples(index=False))
+    if re.search(r'mesh_allocation_unallocated"? ORDER BY', text):
+        return tsv(un[["mesh_code", "reason", "households", "employees"]].itertuples(index=False))
+    return ""
+
+
+def select_serve(text):
+    """Rows for `SELECT mesh_1km, <columns> FROM <table>` (dt/grid's reads): three meshes, a value in each column, some blank."""
+    width = len(re.match(r"SELECT (.*?) FROM", text).group(1).split(", "))
+    return [
+        tuple(
+            f"5339000{k}" if j == 0 else ("" if (j + k) % 5 == 0 else f"{k * 10 + j}.5")
+            for j in range(width)
+        )
+        for k in range(3)
+    ]
+
+
+# ── dt/foundation/build_admin_simplified.py ───────────────────────────────────────────────────────────────────────────────────────────────────
+def _square(k, size=0.01):
+    x, y = 139.0 + (k % 20) * 0.013, 35.0 + (k // 20) * 0.011
+    ring = [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]
+    return json.dumps({"type": "MultiPolygon", "coordinates": [[ring]]}, separators=(",", ":"))
+
+
+ADMIN_PREFS = ["Kita-ken", "O'Minami-fu", "Naka\\Ken"]
+
+
+def admin_city_rows():
+    """301 municipalities (two INSERT batches of 300 and 1) after one without a geometry; names with an apostrophe and a backslash."""
+    rows = [
+        (ADMIN_PREFS[k % 3], f"City{k:03d}" if k % 50 else f"O'City\\{k}", _square(k))
+        for k in range(301)
+    ]
+    return [("Kita-ken", "Nowhere", "")] + rows
+
+
+def admin_serve(text):
+    if text is None:
+        return ""
+    if "city_name IS NOT NULL" in text:
+        return tsv(admin_city_rows())
+    if "GROUP BY pref_name" in text:
+        return tsv((p, _square(100 + i, 0.2)) for i, p in enumerate(ADMIN_PREFS))
+    if "ST_NPoints" in text:
+        return "301\t5\n"
+    return ""
+
+
+def fake_mapshaper(real_run):
+    """subprocess.run with mapshaper as the identity: the simplified file is the raw export."""
+
+    def run(cmd, *a, **k):
+        if isinstance(cmd, list) and "-simplify" in cmd:
+            pathlib.Path(cmd[-1]).write_bytes(pathlib.Path(cmd[2]).read_bytes())
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return real_run(cmd, *a, **k)
+
+    return run
+
+
+# ── dt/foundation/build_isj_chomoku.py ────────────────────────────────────────────────────────────────────────────────────────────────────────
+def isj_zip(p):
+    """The archive of prefecture p: 2,003 chome in prefecture 1 (two INSERT batches of 2,000 and 3), a few in prefecture 2; two block points
+    a chome, so the mean needs rounding; names with an apostrophe and a backslash; a short row and an unreadable latitude."""
+    pref = {1: "Kita-ken", 2: "Minami-ken"}[p]
+    rows = [["pref", "city", "oaza", "a", "b", "c", "d", "e", "lat", "lon"]]
+    n = 2003 if p == 1 else 4
+    for i in range(n):
+        city = ("Aoba-shi", "Naka\\ku", "Midori-shi")[i % 3]
+        oaza = (
+            f"O'{_letters(i)}"
+            if i % 7 == 0
+            else ("Back\\slash" if i == 5 else f"Oaza-{_letters(i)}")
+        )
+        for j in range(2):
+            lat = 35.0 + i * 0.0001234567 + j * 0.0000003
+            lon = 139.0 + (i % 50) * 0.0007654321 + j * 0.0000007
+            rows.append([pref, city, oaza, "", "", "", "", "", f"{lat:.9f}", f"{lon:.9f}"])
+    rows += [
+        [pref, "Aoba-shi", "Short"],
+        [pref, "Aoba-shi", "Bad", "", "", "", "", "", "x", "139.0"],
+    ]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{p:02d}000-24.0a.csv", csv_text(rows).encode("cp932"))
+    return buf.getvalue()
+
+
+class IsjSession:
+    """requests.Session for the MLIT archives: prefectures 1 and 2 answer, the others fail (the script skips them)."""
+
+    def __init__(self):
+        self.headers = {}
+
+    def get(self, url, timeout=None):
+        p = int(re.search(r"/(\d\d)000-", url).group(1))
+        content = isj_zip(p) if p in (1, 2) else b"<html>not found</html>"
+        return type(
+            "Response", (), {"content": content, "status_code": 200 if p in (1, 2) else 404}
+        )()
+
+
+def isj_serve(text):
+    if text is not None and "isj_city)" in text:
+        return "2009\t3\n"
+    return ""
+
+
+# ── dt/foundation/build_mesh_grid_national.py ─────────────────────────────────────────────────────────────────────────────────────────────────
+def grid_serve(text):
+    if text is None:
+        return ""
+    if "to_regclass" in text:
+        return "t\n"
+    m = re.search(r"ST_MakeEnvelope\(122,(\d+),", text)
+    if m:
+        return f"{int(m.group(1)) * 37}\n"
+    if "count(*) FROM canonical.mesh_grid" in text:
+        return "380512\n"
+    return ""
+
+
+# ── dt/foundation/build_pv_com_mesh.py ────────────────────────────────────────────────────────────────────────────────────────────────────────
+PV_COM_SITES = 2010  # chome points more than 1 km apart: as many mesh cells, two INSERT batches of 2,000 and 10
+
+
+def _pv_oaza(i):
+    return f"Oz{_letters(i)}"
+
+
+def pv_com_serve(text):
+    if text is None:
+        return ""
+    if "SELECT DISTINCT pref" in text:
+        return tsv([("Kita-ken",), ("O'Minami-fu",)])
+    if "FROM public_data.isj_chomoku" in text:
+        return tsv(
+            (
+                "Kita-ken",
+                "Aoba-shi",
+                _pv_oaza(i),
+                f"{30 + (i // 50) * 0.01:.6f}",
+                f"{130 + (i % 50) * 0.02:.6f}",
+                2 + i % 3,
+            )
+            for i in range(PV_COM_SITES)
+        )
+    if "FROM public_data.isj_city" in text:
+        return tsv(
+            [
+                ("Kita-ken", "Aoba-shi", "33.123456", "131.654321", 9),
+                ("O'Minami-fu", "Naka-ku", "34.5", "135.5", 4),
+            ]
+        )
+    if "fit_setsubi_pv" in text:
+        rows = [
+            (
+                f"Kita-kenAoba-shi{_pv_oaza(i)}{1 + i % 9}-2",
+                f"{10 + (i % 7) * 1.25 + (i % 3) * 0.04:.2f}",
+            )
+            for i in range(PV_COM_SITES)
+        ]
+        rows += [
+            ("Kita-kenAoba-shiOz", "51.37"),  # a prefix of many oaza names: the largest n wins (L2)
+            ("Kita-kenAoba-shiUnknown7", "12.34"),  # no such oaza: the municipality's point (L3)
+            ("O'Minami-fuNaka-ku1-1", "20.06"),  # no oaza: L3
+            ("Nowhere-ken1-1", "5"),  # no prefecture: a miss
+            ("Kita-kenNoCity1", "5"),  # no municipality: a miss
+        ]
+        return tsv(rows)
+    if "round(sum(pv_com_kw)/1e3)" in text:
+        return "2012\t31\n"
+    return ""
