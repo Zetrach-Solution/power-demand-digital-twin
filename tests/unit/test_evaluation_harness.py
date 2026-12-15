@@ -1,0 +1,381 @@
+"""evaluation_harness (#1100): each KPI, the reverse-flow mask, the population rule and the load-weighted median on synthetic series; the
+MLflow logging and adapter of evaluation_mlflow; and parity with the manuscript's evaluator on its own data, where that data is on the host."""
+
+import contextlib
+import json
+import pathlib
+import subprocess
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from dt import paths
+from dt.validate import evaluation_harness as H
+from dt.validate import evaluation_mlflow as M
+
+HOURS = pd.date_range("2024-04-01", periods=8760, freq="h")
+T = np.arange(len(HOURS))
+
+
+def frames(series, capacity):
+    """(estimate, truth, capacity) from {substation: (x, y)}."""
+    est = pd.DataFrame({k: x for k, (x, _) in series.items()}, index=HOURS)
+    tru = pd.DataFrame({k: y for k, (_, y) in series.items()}, index=HOURS)
+    return est, tru, pd.Series(capacity, dtype=float)
+
+
+def daily(level=10.0, swing=3.0):
+    return level + swing * np.sin(2 * np.pi * T / 24)
+
+
+# ---------------------------------------------------------------- the load-weighted median
+
+
+def test_the_weighted_median_is_where_the_cumulative_weight_first_reaches_half():
+    assert H.weighted_median([3.0, 1.0, 2.0], [1, 1, 1]) == 2.0
+    assert H.weighted_median([1.0, 2.0, 3.0], [1, 1, 10]) == 3.0
+    assert (
+        H.weighted_median([1.0, 2.0], [1, 1]) == 1.0
+    )  # exactly half reached at the first value: no interpolation
+    assert (
+        H.weighted_median([1.0, np.nan, 5.0, 9.0], [1, 100, 1, 1]) == 5.0
+    )  # a NaN value and its weight are left out
+    assert np.isnan(H.weighted_median([np.nan], [1.0]))
+    assert np.isnan(H.weighted_median([], []))
+
+
+# ---------------------------------------------------------------- evaluation hours
+
+
+def test_a_reverse_flow_hour_removes_itself_and_five_hours_either_side():
+    y = np.full((48, 1), 4.0)
+    y[20, 0] = -1.0
+    y[40, 0] = np.nan
+    keep = H.evaluation_hours(y)[:, 0]
+    assert not keep[15:26].any()
+    assert keep[:15].all() and keep[26:40].all() and keep[41:].all()
+    assert not keep[40]  # no truth, not counted, and no episode around it
+
+
+def test_a_zero_hour_is_reverse_flow_and_the_window_stops_at_the_edges():
+    y = np.full((20, 2), 1.0)
+    y[0, 0] = 0.0
+    y[19, 1] = -2.0
+    keep = H.evaluation_hours(y)
+    assert not keep[:6, 0].any() and keep[6:, 0].all()
+    assert not keep[14:, 1].any() and keep[:14, 1].all()
+
+
+# ---------------------------------------------------------------- the eight KPIs on one substation
+
+
+def kpis(x, y):
+    keep = H.evaluation_hours(y[:, None])[:, 0]
+    return H.substation_kpis(x, y, keep, (HOURS.year * 100 + HOURS.month).to_numpy())
+
+
+def test_a_ten_percent_overestimate_scores_ten_percent_on_every_rate():
+    y = daily()
+    k = kpis(1.1 * y, y)
+    for name in (
+        "hourly_error_rate_pct",
+        "monthly_error_rate_pct",
+        "annual_error_rate_pct",
+        "peak_error_rate_pct",
+    ):
+        assert k[name] == pytest.approx(10.0, rel=1e-12)
+    assert k["correlation"] == pytest.approx(1.0, rel=1e-12)
+    assert k["annual_absolute_error_mw"] == pytest.approx(0.1 * y.mean(), rel=1e-12)
+    assert k["peak_absolute_error_mw"] == pytest.approx(0.1 * np.percentile(y, 99), rel=1e-12)
+    assert k["hourly_absolute_error_mw"] == pytest.approx(0.1 * np.median(y), rel=1e-12)
+
+
+def test_an_offset_moves_the_absolute_errors_and_leaves_the_correlation():
+    y = daily()
+    k = kpis(y + 2.0, y)
+    for name in ("hourly_absolute_error_mw", "annual_absolute_error_mw", "peak_absolute_error_mw"):
+        assert k[name] == pytest.approx(2.0, rel=1e-12)
+    assert k["annual_error_rate_pct"] == pytest.approx(200.0 / y.mean(), rel=1e-12)
+    assert k["correlation"] == pytest.approx(1.0, rel=1e-12)
+
+
+def test_hourly_noise_that_cancels_within_a_month_leaves_the_monthly_and_annual_rates_at_zero():
+    y = np.full(len(HOURS), 10.0)
+    x = y + np.where(T % 2 == 0, 1.0, -1.0)  # every month of FY2024 has an even number of hours
+    k = kpis(x, y)
+    assert k["hourly_error_rate_pct"] == pytest.approx(10.0, rel=1e-12)
+    assert k["monthly_error_rate_pct"] == pytest.approx(0.0, abs=1e-12)
+    assert k["annual_error_rate_pct"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_the_monthly_rate_is_the_median_over_the_months():
+    y = np.full(len(HOURS), 10.0)
+    month = HOURS.month.to_numpy()
+    x = y * np.where(
+        np.isin(month, [4, 5, 6]), 1.5, np.where(np.isin(month, [7, 8, 9]), 1.2, 1.0)
+    )  # three months at 50 %, three at 20 %, six at 0 %
+    assert kpis(x, y)["monthly_error_rate_pct"] == pytest.approx(
+        10.0, rel=1e-12
+    )  # the mean of the 6th and 7th of 12 sorted
+
+
+def test_a_flat_series_has_no_correlation_and_short_series_no_peak():
+    y = daily()
+    assert np.isnan(kpis(np.full(len(HOURS), 5.0), y)["correlation"])
+    keep = np.zeros(len(HOURS), bool)
+    keep[: H.MIN_HOURS - 1] = True
+    k = H.substation_kpis(1.1 * y, y, keep, np.zeros(len(HOURS), int))
+    assert (
+        np.isnan(k["peak_error_rate_pct"])
+        and np.isnan(k["peak_absolute_error_mw"])
+        and np.isnan(k["correlation"])
+    )
+    assert k["hourly_error_rate_pct"] == pytest.approx(10.0, rel=1e-12)
+
+
+def test_a_missing_estimate_hour_makes_the_hourly_median_nan_and_drops_out_of_the_monthly_mean():
+    y = daily()
+    x = 1.1 * y
+    x[100] = np.nan
+    k = kpis(x, y)
+    assert np.isnan(k["hourly_error_rate_pct"])
+    assert np.isfinite(k["monthly_error_rate_pct"]) and np.isfinite(k["annual_error_rate_pct"])
+
+
+def test_the_reverse_flow_hours_are_not_scored():
+    y = daily()
+    x = 1.1 * y
+    y_rev = y.copy()
+    y_rev[1000] = -5.0
+    x_rev = x.copy()
+    x_rev[995:1006] = 1e6  # the estimate is wildly off only inside the episode
+    assert kpis(x_rev, y_rev)["peak_error_rate_pct"] == pytest.approx(10.0, rel=1e-12)
+
+
+# ---------------------------------------------------------------- the population rule and the summary
+
+
+def test_the_population_rule():
+    y = daily()
+    short = y.copy()
+    short[H.MIN_HOURS - 1 :] = np.nan
+    est, tru, cap = frames(
+        {
+            "ok": (1.1 * y, y),
+            "short": (1.1 * y, short),  # 2,999 hours with truth: not a candidate
+            "small": (np.full(len(T), 0.4), np.full(len(T), 0.4)),  # metered mean below 0.5 MW
+            "over": (y, y),  # metered mean 10 MW above its 8 MW capacity: dropped
+            "nocap": (1.2 * y, y),  # missing capacity: kept, as in the manuscript
+            "notruth": (y, np.full(len(T), np.nan)),
+        },
+        {"ok": 20, "short": 20, "small": 20, "over": 8, "nocap": np.nan, "notruth": 20},
+    )
+    r = H.score(est, tru, cap)
+    assert list(r["per_substation"].substation) == ["nocap", "ok"]
+    assert list(r["dropped"].substation) == ["over"]
+    assert r["substations"] == 2 and r["series_dropped_over_capacity"] == 1
+    assert r["per_substation"].metered_mw.tolist() == pytest.approx([y.mean(), y.mean()], rel=1e-12)
+    assert (r["per_substation"].evaluation_hours == len(HOURS)).all()
+
+
+def test_the_metered_weight_is_over_the_hours_where_both_series_are_finite():
+    y = daily()
+    x = 1.1 * y
+    x[: len(T) // 2] = np.nan
+    est, tru, cap = frames({"a": (x, y)}, {"a": 100})
+    r = H.score(est, tru, cap)
+    assert r["per_substation"].metered_mw.iloc[0] == pytest.approx(
+        y[len(T) // 2 :].mean(), rel=1e-12
+    )
+
+
+def test_the_summary_is_load_weighted_and_split_by_stratum():
+    rate = {"a": 1.0, "b": 2.0, "c": 3.0}
+    level = {"a": 1.0, "b": 1.0, "c": 10.0}
+    series = {
+        k: ((1 + rate[k] / 100) * daily(level[k], 0.1 * level[k]), daily(level[k], 0.1 * level[k]))
+        for k in rate
+    }
+    est, tru, cap = frames(series, {k: 100 for k in rate})
+    r = H.score(est, tru, cap, strata={"a": "class1", "b": "class2", "c": "class2"})
+    assert r["all"]["annual_error_rate_pct"] == pytest.approx(
+        3.0, rel=1e-9
+    )  # c carries 10 of the 12 MW
+    assert r["class1"]["substations"] == 1 and r["class2"]["substations"] == 2
+    assert r["class1"]["annual_error_rate_pct"] == pytest.approx(1.0, rel=1e-9)
+    assert set(r["all"]) == set(H.NAMES)
+    for name in H.NAMES:
+        assert getattr(H, name)(est, tru, cap) == r["all"][name]
+
+
+def test_a_calendar_with_a_gap_is_refused():
+    y = daily()
+    est, tru, cap = frames({"a": (y, y)}, {"a": 100})
+    with pytest.raises(ValueError, match="contiguous hourly"):
+        H.score(est.drop(index=HOURS[5]), tru.drop(index=HOURS[5]), cap)
+
+
+# ---------------------------------------------------------------- MLflow
+
+
+def synthetic():
+    rng = np.random.default_rng(7)
+    series = {}
+    for i in range(4):
+        y = daily(5.0 + 3 * i, 1.0 + i)
+        y[rng.integers(0, len(T), 20)] = -1.0  # reverse-flow episodes
+        x = y * (1 + 0.05 * (i + 1)) + rng.normal(0, 0.3, len(T))
+        gap = rng.integers(0, len(T), 50)
+        x[gap], y[gap] = (
+            np.nan,
+            np.nan,
+        )  # hours with neither series (an estimate gap inside the truth would make the hourly median NaN)
+        y[rng.integers(0, len(T), 50)] = np.nan
+        series[f"s{i}"] = (x, y)
+    return frames(series, {"s0": 30, "s1": 30, "s2": 30, "s3": 6})
+
+
+def test_the_long_frame_scores_the_same_as_the_wide_frames():
+    est, tru, cap = synthetic()
+    long = M.to_long(est, tru, cap)
+    assert list(long.columns) == ["substation", "hour", "capacity_mw", "estimate_mw", "truth_mw"]
+    back = H.score(
+        *M.from_long(long.estimate_mw, long.truth_mw, long.substation, long.hour, long.capacity_mw)
+    )
+    r = H.score(est, tru, cap)
+    assert all(np.isfinite(v) for v in r["all"].values())
+    assert back["all"] == r["all"]
+    assert (
+        back["substations"] == r["substations"] == 3 and back["series_dropped_over_capacity"] == 1
+    )
+
+
+def test_the_harness_runs_without_mlflow():
+    code = "import sys; import dt.validate.evaluation_harness; sys.exit('mlflow' in sys.modules)"
+    assert (
+        subprocess.run(
+            [sys.executable, "-c", code], cwd=pathlib.Path(__file__).resolve().parents[2]
+        ).returncode
+        == 0
+    )
+
+
+@pytest.fixture()
+def experiment(tmp_path, monkeypatch):
+    mlflow = pytest.importorskip("mlflow")
+    monkeypatch.setenv(
+        "MLFLOW_DISABLE_TELEMETRY", "true"
+    )  # nothing leaves the host from a unit test
+    mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
+    return mlflow, mlflow.create_experiment(
+        "harness", artifact_location=(tmp_path / "artifacts").as_uri()
+    )
+
+
+def test_the_result_is_logged_as_run_metrics(experiment):
+    mlflow, exp = experiment
+    est, tru, cap = synthetic()
+    result = H.score(est, tru, cap)
+    with mlflow.start_run(experiment_id=exp) as run:
+        M.log_kpis(result)
+    logged = mlflow.get_run(run.info.run_id).data.metrics
+    assert set(logged) == {*H.NAMES, "substations", "series_dropped_over_capacity"}
+    assert logged["substations"] == 3 and logged["series_dropped_over_capacity"] == 1
+    for name in H.NAMES:
+        assert logged[name] == pytest.approx(result["all"][name], rel=1e-12)
+
+
+def test_mlflow_models_evaluate_logs_the_eight_kpis(experiment):
+    mlflow, exp = experiment
+    est, tru, cap = synthetic()
+    expected = H.score(est, tru, cap)["all"]
+    with mlflow.start_run(experiment_id=exp) as run:
+        result = mlflow.models.evaluate(
+            data=M.to_long(est, tru, cap),
+            predictions="estimate_mw",
+            targets="truth_mw",
+            extra_metrics=M.make_metrics(),
+            evaluators="default",
+        )
+    logged = mlflow.get_run(run.info.run_id).data.metrics
+    for name in H.NAMES:
+        assert result.metrics[name] == expected[name]
+        assert logged[name] == pytest.approx(expected[name], rel=1e-12)
+
+
+# ---------------------------------------------------------------- parity with the manuscript's evaluator
+
+_REFERENCE = paths.setting("PGDT_REFERENCE_EVALUATOR_DIR", required=False)  # read only
+REFERENCE = pathlib.Path(_REFERENCE or "unset")
+NEEDED = (
+    []
+    if _REFERENCE is None
+    else [
+        REFERENCE / "out" / "hourly_TEPCO.parquet",
+        REFERENCE / "out" / "substations.csv",
+        REFERENCE / "out" / "evaluation.json",
+        REFERENCE / "out" / "evaluation_substations.csv",
+        REFERENCE / "data" / "truth" / "tokyo_transformer_flows.parquet",
+        REFERENCE / "substation_load" / "truth.py",
+    ]
+)
+
+
+@contextlib.contextmanager
+def reference_package():
+    """Import the reference package for its truth reader only, writing no bytecode into its folder."""
+    saved = sys.dont_write_bytecode, list(sys.path)
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(REFERENCE))
+    try:
+        from substation_load.inputs import HOURS as REF_HOURS
+        from substation_load.truth import Truth
+
+        yield Truth, REF_HOURS
+    finally:
+        sys.dont_write_bytecode, sys.path[:] = saved
+        for mod in [
+            m for m in sys.modules if m == "substation_load" or m.startswith("substation_load.")
+        ]:
+            del sys.modules[mod]
+
+
+@pytest.mark.skipif(
+    not NEEDED or not all(p.exists() for p in NEEDED),
+    reason="PGDT_REFERENCE_EVALUATOR_DIR is unset or lacks the evaluator's data",
+)
+def test_parity_with_the_manuscript_evaluation():
+    out = REFERENCE / "out"
+    subs = pd.read_csv(out / "substations.csv")
+    subs = subs[subs.utility == "TEPCO"]
+    capacity = subs.set_index("substation").capacity_mw
+    keys = sorted(capacity.index)
+    with reference_package() as (Truth, ref_hours):
+        truth = pd.DataFrame(
+            Truth(REFERENCE / "data" / "truth").hourly(keys), index=ref_hours, columns=keys
+        )
+    est = pd.read_parquet(
+        out / "hourly_TEPCO.parquet", columns=["hour", "substation", "net_load_mw"]
+    )
+    estimate = est.pivot(index="hour", columns="substation", values="net_load_mw")
+    strata = subs.set_index("substation").klass.map(lambda c: f"class{int(c)}")
+
+    r = H.score(estimate, truth, capacity, strata=strata)
+
+    published = json.loads((out / "evaluation.json").read_text(encoding="utf-8"))
+    assert r["substations"] == published["substations"]
+    assert r["series_dropped_over_capacity"] == published["series_dropped_over_capacity"]
+    for group in ("all", "class1", "class2"):
+        if group != "all":
+            assert r[group]["substations"] == published[group]["substations"]
+        for name in H.NAMES:
+            assert abs(r[group][name] - published[group][name]) <= 1e-12, (group, name)
+
+    per = pd.read_csv(out / "evaluation_substations.csv").set_index("substation")
+    mine = r["per_substation"].set_index("substation")
+    assert list(mine.index) == list(per.index)
+    assert np.allclose(mine.metered_mw, per.metered_mw, rtol=0, atol=1e-12)
+    for name in H.NAMES:
+        assert np.allclose(mine[name], per[name], rtol=0, atol=1e-12, equal_nan=True), name
