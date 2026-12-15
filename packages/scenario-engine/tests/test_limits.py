@@ -258,7 +258,7 @@ for _kind in _MODIFICATION_TYPES:
     )
     INSIDE_OUTSIDE[f"{_kind} ASCII only"] = (
         _with(_kind, station_id="A_1"),
-        _with(_kind, station_id="A_駅"),
+        _with(_kind, station_id="A_\u99c5"),  # a kanji: the register's ids are ASCII
     )
 for _kind, _field in _SIZES:
     INSIDE_OUTSIDE[f"{_kind} {_field}"] = (
