@@ -20,6 +20,7 @@ import pathlib
 import sys
 import time
 import zipfile
+from decimal import Decimal
 
 import requests
 
@@ -51,6 +52,24 @@ def pexec(sql, tag=""):
 def q(sql):
     r = _db.psql(["-AF", "\t", "-tc", sql], capture_output=True)
     return [ln.split("\t") for ln in r.stdout.decode("utf-8").strip().split("\n") if ln]
+
+
+# The two multi-row INSERTs: {} takes the rows, each row's values bound (dt.db.bind).
+CHOMOKU_SQL = "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) VALUES {} ON CONFLICT DO NOTHING;"
+CHOMOKU_ROW = "(%s,%s,%s,%s,%s,%s)"
+CITY_SQL = "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES {} ON CONFLICT DO NOTHING;"
+CITY_ROW = "(%s,%s,%s,%s,%s)"
+
+
+def _point(v):
+    """The mean point and its count: (lat, lon, n), the coordinates rounded to six decimals as the stored text has them."""
+    return Decimal(f"{v[0] / v[2]:.6f}"), Decimal(f"{v[1] / v[2]:.6f}"), v[2]
+
+
+def _insert(template, row, rows):
+    sql = _db.sql
+    values = sql.SQL(",").join([sql.SQL(row)] * len(rows))
+    return _db.bind(sql.SQL(template).format(values), [v for r in rows for v in r])
 
 
 # cjk-ok-begin: data   (the table comment below is a value stored in the database; kept byte-identical)
@@ -100,30 +119,12 @@ for p in range(1, 48):
         c[0] += lat
         c[1] += lon
         c[2] += 1
-    vals = [
-        f"('{k[0]}','{k[1]}','{k[2].replace(chr(39), chr(39) * 2)}',{v[0] / v[2]:.6f},{v[1] / v[2]:.6f},{v[2]})"
-        for k, v in agg.items()
-        if v[2] > 0
-    ]
+    vals = [(*k, *_point(v)) for k, v in agg.items() if v[2] > 0]
     for i in range(0, len(vals), 2000):
-        pexec(
-            "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) VALUES "
-            + ",".join(vals[i : i + 2000])
-            + " ON CONFLICT DO NOTHING;",
-            "cho",
-        )
-    cvals = [
-        f"('{k[0]}','{k[1]}',{v[0] / v[2]:.6f},{v[1] / v[2]:.6f},{v[2]})"
-        for k, v in cagg.items()
-        if v[2] > 0
-    ]
+        pexec(_insert(CHOMOKU_SQL, CHOMOKU_ROW, vals[i : i + 2000]), "cho")
+    cvals = [(*k, *_point(v)) for k, v in cagg.items() if v[2] > 0]
     if cvals:
-        pexec(
-            "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES "
-            + ",".join(cvals)
-            + " ON CONFLICT DO NOTHING;",
-            "city",
-        )
+        pexec(_insert(CITY_SQL, CITY_ROW, cvals), "city")
     tot_cho += len(vals)
     print(f"  [{p:02d}] chome {len(vals):,} (running total {tot_cho:,})")
 

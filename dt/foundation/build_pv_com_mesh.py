@@ -22,6 +22,7 @@ import re
 import sys
 import unicodedata
 from collections import defaultdict
+from decimal import Decimal
 
 from dt import db as _db
 
@@ -165,19 +166,27 @@ CREATE TABLE public_data.pv_com_mesh_1km(mesh_1km text PRIMARY KEY, pv_com_kw nu
 COMMENT ON TABLE public_data.pv_com_mesh_1km IS
  '事業用PV(FIT個票10kW以上)の1kmメッシュ集計。番地→位置参照geocoding(L1町丁目/L3市区町村fallback)。手法C。build_pv_com_mesh.py';""")
 # cjk-ok-end
-vals = [f"('{m}',{kw:.1f},{mesh_n[m]})" for m, kw in mesh_kw.items()]
+# The multi-row INSERT: {} takes the rows, each (mesh code, kW to one decimal, sites) bound (dt.db.bind).
+MESH_SQL = "INSERT INTO public_data.pv_com_mesh_1km(mesh_1km,pv_com_kw,n_sites) VALUES {} ON CONFLICT DO NOTHING;"
+MESH_ROW = "(%s,%s,%s)"
+vals = [(m, Decimal(f"{kw:.1f}"), mesh_n[m]) for m, kw in mesh_kw.items()]
 for i in range(0, len(vals), 2000):
-    pexec(
-        "INSERT INTO public_data.pv_com_mesh_1km(mesh_1km,pv_com_kw,n_sites) VALUES "
-        + ",".join(vals[i : i + 2000])
-        + " ON CONFLICT DO NOTHING;",
-        "ins",
-    )
+    batch = vals[i : i + 2000]
+    rows = _db.sql.SQL(",").join([_db.sql.SQL(MESH_ROW)] * len(batch))
+    pexec(_db.bind(_db.sql.SQL(MESH_SQL).format(rows), [v for b in batch for v in b]), "ins")
 r = q("SELECT count(*), round(sum(pv_com_kw)/1e3) FROM public_data.pv_com_mesh_1km")[0]
 print(f"[done] {int(r[0]):,} mesh cells / Σ{int(float(r[1])):,}MW")
 # cjk-ok-begin: data   (the action and reason are stored in canonical.correction_log as written)
-pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('build_pv_com_mesh.py','public_data.pv_com_mesh_1km','事業用PV番地geocoding→mesh {r[0]}セル',
- '手法C: FIT個票38万件を位置参照でgeocode(町丁目級容量加重{100 * tochome / max(1, totkw):.0f}%)。事業用PVの真位置mesh(2026-07-10)');""")
+pexec(
+    _db.bind(
+        """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('build_pv_com_mesh.py','public_data.pv_com_mesh_1km',%s,
+ %s);""",
+        [
+            f"事業用PV番地geocoding→mesh {r[0]}セル",
+            f"手法C: FIT個票38万件を位置参照でgeocode(町丁目級容量加重{100 * tochome / max(1, totkw):.0f}%)。事業用PVの真位置mesh(2026-07-10)",
+        ],
+    )
+)
 # cjk-ok-end
 print("OK")
