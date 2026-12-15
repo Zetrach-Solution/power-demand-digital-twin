@@ -259,6 +259,8 @@ No figure is copied into this card. Read them where they are:
   anywhere (decision 0004).
 - `docs/ACCURACY.md` §1.3 and §1.6 point to the same files.
 
+A challenger is held to the champion by the promotion gate, `dt/validate/promotion_gate.py` (RUNBOOK, "The promotion gate"): the hourly error rate strictly better, the seven other KPIs within half the champion's bootstrap interval, recorded in an MLflow gate run.
+
 ## Limitations
 
 ### Known limits
