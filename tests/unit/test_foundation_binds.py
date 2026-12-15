@@ -555,7 +555,7 @@ def test_p4_writes_a_name_with_a_backslash_as_an_e_string():
 # ══ slice 6b: six mesh and geometry builders of dt/foundation and two of dt/grid ═════════════════════════════════════════════════════════════
 # The same proof for slice 6b. The named changes, each tested where it arises:
 # - an identifier taken from the command line is composed with psycopg.sql and quoted: build_mesh_allocation_v2's tables
-#   ("<schema>"."<prefix>mesh_substation_allocation", "<schema>"."<prefix>mesh_allocation_unallocated") and register ("lab_data"."substation_master"),
+#   ("<schema>"."<prefix>mesh_substation_allocation", "<schema>"."<prefix>mesh_allocation_unallocated") and register (f'"{E}"."substation_master"'),
 #   and build_substation_voronoi's schema ("<schema>"._vclass, "<schema>".substation_voronoi);
 # - a value with a backslash is an E-string (build_admin_simplified's names, build_isj_chomoku's names);
 # - a prefecture or city name with an apostrophe, which build_isj_chomoku wrote unescaped (a broken statement), is now bound: 'O''Hara'.
