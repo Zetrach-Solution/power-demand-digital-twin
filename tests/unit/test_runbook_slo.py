@@ -2,7 +2,8 @@
 
 The row once said `governance/check_backup_fresh.py` measured it from the watchdog, which never ran that script. So the "Measured by" cell is held to
 the repository: every file it names exists, every Healthchecks check it names is in infra/terraform/healthchecks, and every script it names is run by an
-enabled declaration of conf/deploy/host_tasks.yaml that pings one of those checks. Narrow on purpose: this row only, no docs linter.
+enabled declaration that pings one of those checks: an entry of conf/deploy/host_tasks.yaml, or a timer file of conf/deploy/systemd (decision 0079).
+Narrow on purpose: this row only, no docs linter.
 """
 
 import pathlib
@@ -14,7 +15,9 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 RUNBOOK = REPO / "RUNBOOK.md"
 HEALTHCHECKS = REPO / "infra" / "terraform" / "healthchecks" / "main.tf"
 HOST_TASKS = REPO / "conf" / "deploy" / "host_tasks.yaml"
+UNITS = REPO / "conf" / "deploy" / "systemd"
 PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+\.\w+$")
+PING = re.compile(r"orchestration/liveness_ping\.py\s+([a-z0-9-]+)")  # how a unit's service pings a Healthchecks check
 
 
 def slo_row(text: str, number: int) -> list[str]:
@@ -33,8 +36,10 @@ def check_keys(tf: str) -> set[str]:
     return set(re.findall(r'^\s+"([a-z0-9-]+)" = \{', tf, re.M))
 
 
-def pinging(declarations: dict, script: str) -> set[str]:
-    """The Healthchecks checks pinged by the enabled declarations whose text runs `script`."""
+def pinging(declarations: dict, script: str, units: pathlib.Path = UNITS) -> set[str]:
+    """The Healthchecks checks pinged by the enabled declarations whose text runs `script`: the entries of the declared file (`enabled`,
+    `healthchecks`), and the <folder>/*.timer files of `units` (decision 0079) whose .service runs it. A timer file is enabled when it has an
+    [Install] line, the rule install_user_env.sh step 5 enables it by; its checks are the ones its service pings with liveness_ping.py."""
     out: set[str] = set()
     for section in declarations.values():
         if not isinstance(section, dict):
@@ -42,6 +47,11 @@ def pinging(declarations: dict, script: str) -> set[str]:
         for entry in section.values():
             if isinstance(entry, dict) and entry.get("enabled") and script in yaml.safe_dump(entry):
                 out |= set(entry.get("healthchecks") or [])
+    runs = re.compile(r"(?<![\w./-])" + re.escape(script) + r"(?![\w.])")
+    for timer in sorted(units.glob("*/*.timer")):
+        service = timer.with_suffix(".service").read_text(encoding="utf-8")
+        if re.search(r"^\[Install\]$", timer.read_text(encoding="utf-8"), re.M) and runs.search(service):
+            out |= set(PING.findall(service))
     return out
 
 
@@ -84,3 +94,23 @@ def test_the_checks_bite_on_the_old_claim():
         "watchdog-databases",
         "watchdog-exposure",
     }
+
+
+def test_a_timer_file_counts_only_when_enabled_and_only_for_the_script_its_service_runs(tmp_path):
+    """The unit-file half of pinging() bites: a timer file without [Install] is not enabled, and its service's pings count only for the
+    script that service runs."""
+    svc = tmp_path / "svc"
+    svc.mkdir()
+    (svc / "pgdt-a.service").write_text(
+        "[Service]\nExecStart=python db/archive_warehouse.py\n"
+        "ExecStopPost=python orchestration/liveness_ping.py warehouse-backup-svc fail\n",
+        encoding="utf-8",
+    )
+    (svc / "pgdt-a.timer").write_text("[Timer]\nOnCalendar=daily\n", encoding="utf-8")
+    assert pinging({}, "db/archive_warehouse.py", tmp_path) == set()
+    (svc / "pgdt-a.timer").write_text(
+        "[Timer]\nOnCalendar=daily\n\n[Install]\nWantedBy=timers.target\n", encoding="utf-8"
+    )
+    assert pinging({}, "db/archive_warehouse.py", tmp_path) == {"warehouse-backup-svc"}
+    assert pinging({}, "db/pub/archive_pub.py", tmp_path) == set()
+    assert pinging({}, "archive_warehouse.py", tmp_path) == set()
