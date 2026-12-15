@@ -5,77 +5,40 @@ esi-db, on the ESI server's rootless Docker. Every other job runs on GitHub-host
     python3 -m orchestration.runners --once          # one poll, then exit (0, or 1 when the poll failed)
     python3 -m orchestration.runners --dry-run       # reads GitHub and Docker; starts, stops and deletes nothing, and says what it would
 
-The mainstream form, GitHub's own: an ephemeral runner with a just-in-time (JIT) configuration. For each runner the scaler asks
-`POST /orgs/{org}/actions/runners/generate-jitconfig` for a configuration that registers one runner for one job, and starts one container
-of the runner image (the `runner` stage of .devcontainer/Dockerfile) with it; the runner takes one job, deregisters itself and exits, and
-`docker run --rm` removes the container. GitHub's Actions Runner Controller does the same on Kubernetes, which the ESI server does not have.
+GitHub's own form, an ephemeral runner with a just-in-time (JIT) configuration, Actions Runner Controller's loop without Kubernetes (RUNBOOK).
 
 The label esi-db (--label takes it and only it) serves the gates workflow's database job and the database agent job's `work` job alone: a
 runner is started only for a queued job of .github/workflows/gates.yml whose name is that job's (DATABASE_WORKFLOW, DATABASE_JOB), or of
 .github/workflows/claude_db.yml whose name begins AGENT_WORK_JOB_PREFIX, of a run whose head repository is the run's own. Its containers
-join the network pgdt-dev, where the development database answers as pgdt-dev-db:5432 (db/dev_database.py), and get the read-only role's
-two files, `dsn` and `pgpass`, by a read-only mount at /etc/pgdt/ci-ro of the folder db/dev_database.py writes for them
-(PGDT_RUNNER_DB_CREDENTIALS, default ~/.config/pgdt/dev-db/runner); PGDT_CI_RO_DSN_FILE names the DSN file there (dt/db/client.py's
-read-only route). The folder is checked before a runner starts, and never read: it must hold those two files and nothing else, inside a
-secrets folder only this account may enter.
-Each poll, in order:
-  1. Docker: the running containers labelled pgdt.runner-pool=esi-db. One older than --max-age (6 h) is stopped.
-  2. GitHub: the organisation's runners of this pool, each told by the label it was registered with and its name's prefix together
-     (pool_label), so a runner of another pool of the organisation is never touched. One that is offline and has no running container
-     (its container died, or the scaler stopped it) is deleted. A runner whose container is still running is never deleted, so a runner
-     that has not connected yet is safe.
-  3. GitHub: the queued jobs of each configured repository (its runs queued or in progress, then each run's jobs) whose labels hold esi-db
-     and no label its runners lack. A run whose head repository is not the run's own repository (a pull request from a fork, or a run a
-     fork's run chained to), or whose repository is not configured, is refused and logged once. A refused run of a configured
-     repository still has its jobs read, as data: a JIT runner takes the next queued job its labels match, not the job it was started
-     for, so while a refused run holds a queued job a pool runner could take, the label is held (fork safety, below).
-  4. Unless the label is held, starts min(queued - idle, --max-database-runners - running) runners, where idle is the running containers
-     whose runner is not busy (a container whose runner has not taken a job yet will take one of the queued jobs, so it is not started
-     twice).
+join the development database's network and mount the read-only role's files (Docker.run_argv, database_credentials; RUNBOOK, "The
+database job's runners").
+Each poll (poll; RUNBOOK, "What a poll does"): stops a pool container older than --max-age; deletes a runner of this pool (pool_label) that
+is offline with no running container; reads the queued jobs of the configured repositories a pool runner can take (queued_jobs), refusing
+a fork's run or another repository's; and, unless a refused run holds the label (fork safety), starts min(queued - idle,
+--max-database-runners - running) runners. A job queued past --stale-minutes with no idle online runner is logged `stale` and gets one more
+runner. --rebuild-image (the unit sets it) rebuilds the image when main's lock changes (ensure_image). Every runner mounts the scaler's copy
+of GitHub's `/meta` (GitHubMeta; RUNBOOK, "GitHub's addresses come from the scaler").
 
-GitHub's published addresses. Every runner's egress allowlist (.devcontainer/egress-allowlist.sh) needs GitHub's `/meta`: its address
-ranges and the names a runner reaches. Read without a token, as the script does outside the pool, it counts against GitHub's 60 requests
-an hour for one address, which every container of the server shares: on 2026-12-04 the pool started about 260 containers in 25 minutes,
-`/meta` answered 403, and every container exited at its start. So the scaler reads `/meta` itself, with the installation token (5,000
-an hour), when a runner is about to start and its copy is older than META_MAX_AGE_S; it keeps the copy in its state folder
-(PGDT_RUNNER_STATE, default ~/.config/pgdt/runner-pool, mode 0700) as github-meta.json (0600, written to a temporary file and renamed
-over it), and mounts it read-only at META_MOUNT into every runner. A failed read keeps the last good copy and is tried
-again after META_RETRY_S; with no copy at all a runner starts without the mount and the script reads `/meta` itself, as before.
-
-Fork safety. The runner group (esi: this repository only), the same-repository `if` on every self-hosted job (tests/unit/
-test_runner_labels.py) and the approval of a fork's runs come first; a fork's pull_request run executes the fork's own copy of the
-workflow, so the `if` binds only an honest fork. The scaler is the part a fork cannot edit: while a refused run's queued job could be
-taken by a pool runner (any job the label matches, not only the database job), it registers no runner (no JIT configuration is asked
-for), stops the idle containers, which would take the job, and logs `hold` once for each such job; a pool container found running a
-refused run's job is stopped. The hold lasts until the refused run is cancelled or its jobs leave the queue (GitHub drops a job no
-runner takes after 24 hours): failing closed costs the database jobs that wait, never a fork's job on a runner.
+Fork safety (RUNBOOK, "Fork safety"): while a refused run's queued job could be taken by a pool runner, no runner is registered, the idle
+containers are stopped and the label is held; failing closed costs the database jobs that wait, never a fork's job on a runner.
 
 Secrets. The GitHub App pgdt-runners's private key is named by path only (PGDT_RUNNER_APP_KEY, default ~/.config/pgdt/runner-app.pem,
 refused when anyone but its owner may read it): governance/as_app.py's signer hands the path to openssl, so the key never enters this
-process. The JWT, the installation token and each JIT configuration are never printed or logged. A JIT configuration reaches `docker run` in
-that one process's environment (`--env ACTIONS_RUNNER_INPUT_JITCONFIG`, the name alone on the command line), never as an argument, which any
-account of the server could read in the process list; the runner reads it from there, as Actions Runner Controller passes it. The
-installation token is scoped to the configured repositories and to the two permissions the scaler uses, and minted again five minutes
-before it expires.
-
-The HTTP and JWT path is governance/as_app.py's (one mechanism per concern: the App's JWT, openssl's signature, the retrying request), so
-the scaler needs only the standard library and runs on the host's own Python 3.10 or later. Each action is one line on standard output,
-which the unit's journal keeps.
-
-Image rebuild (--rebuild-image, the host's unit sets it). At most every IMAGE_CHECK_S, before a poll, the scaler fetches origin/main in its own
-checkout and compares the sha256 of main's requirements_lock.txt with the one baked in the image (/opt/venv/.pgdt-lock-sha256). When they differ
-it tags the image :prev and builds the runner stage from `git archive origin/main`; Docker's cache keys the environment's layer on the lock, so
-only that layer and the ones after it run again. The next runner started uses the new image. A failed check or build is one `image-failed` line.
-
-Watchdog (--stale-minutes, 10). A job queued longer than that while no pool runner is online and idle is logged `stale` with its
-job id, once, and gets one more runner (within the cap). The runs are read from the queued and in-progress lists and from the newest page
-of every run not completed, since on 2026-12-06 a database job stayed queued for 30 minutes and no poll listed it.
+process. The JWT, the installation token and each JIT configuration are never printed or logged; a JIT configuration reaches `docker run`
+in its environment, never as an argument (Docker.run_argv). The installation token is scoped to the configured repositories and to the two
+permissions the scaler uses, and minted again TOKEN_MARGIN_S before it expires. The HTTP and JWT path is governance/as_app.py's, so the
+scaler needs only the standard library and the host's own Python 3.10 or later. Each action is one line on standard output (the journal).
 
 A failed poll is one line and the next poll tries again. One that failed for a passing reason (as_app's AppError.transient: the network
 failed or an answer was cut short, or GitHub answered a 5xx or 429) is logged `transient`, and the next poll waits twice as long as the
-last, from twice the interval up to BACKOFF_MAX_S; a good poll goes back to the interval. Any other failure (a 4xx but 429: a bad token, a
-missing permission) is logged `error` and tried again after the interval, as before. On 2026-12-04 an answer cut short after a GitHub 502
-(http.client.IncompleteRead) escaped as_app's request and stopped the scaler, and CI waited about 25 minutes.
+last, from twice the interval up to BACKOFF_MAX_S; a good poll goes back to the interval. Any other failure (a 4xx but 429) is logged
+`error` and tried again after the interval, but a token mint GitHub refused --max-token-failures times in a row (MAX_TOKEN_FAILURES; a good
+mint resets the count, a transient failure does not count) is one `fatal` line and exit 1, for systemd to restart and count.
+
+Start check (also under --once and --dry-run). Before the first poll, each configured repository is read (`GET /repos/{owner}/{name}`,
+which follows a renamed repository's 301) with a token of no `repositories` and CHECK_PERMISSIONS: one `repository` line when its
+`full_name` is the configured name, else a `refused:` line on standard error and exit 2, which the unit does not restart; a transient
+failure is retried with the poll's backoff.
 """
 from __future__ import annotations
 
@@ -104,7 +67,9 @@ INSTALLATION = "188247194"
 KEY_ENV = "PGDT_RUNNER_APP_KEY"
 KEY_DEFAULT = (".config", "pgdt", "runner-app.pem")                  # under the account's home
 PERMISSIONS = {"organization_self_hosted_runners": "write", "actions": "read"}
+CHECK_PERMISSIONS = {"metadata": "read"}                              # the start check's token: the permission every App has
 TOKEN_MARGIN_S = 300                                                  # a token is minted again this long before it expires
+MAX_TOKEN_FAILURES = 20                                               # refused mints in a row that end the process: 5 minutes at 15 s
 
 DATABASE_LABEL = "esi-db"                                             # the database jobs: the pool's runners alone reach the database
 RUNNER_LABELS = ("self-hosted", "linux", "x64", DATABASE_LABEL)       # every label a pool runner carries
@@ -297,15 +262,42 @@ def expires_at(text):
     return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
 
 
+def next_backoff(backoff, interval):
+    """The wait after one more transient failure: twice the last, from twice the interval up to BACKOFF_MAX_S."""
+    return min(max(backoff * 2, interval * 2), max(BACKOFF_MAX_S, interval))
+
+
+def check_repositories(cfg, gh, sleep=time.sleep):
+    """ScalerError unless every configured repository answers to its own name on GitHub (the module's docstring). `gh`'s token has no
+    `repositories` key and only CHECK_PERMISSIONS, as the scoped token's mint is what a stale name fails. A transient failure is retried."""
+    backoff = 0.0
+    while True:
+        try:
+            names = [(gh.request("GET", f"/repos/{r}") or {}).get("full_name") for r in cfg.repositories]
+        except as_app.AppError as e:
+            if not e.transient:
+                raise ScalerError(f"{','.join(cfg.repositories)} could not be checked on GitHub: {e.code}") from None
+            backoff = next_backoff(backoff, cfg.interval)
+            log("transient", why=e.code, retry_s=backoff)
+            sleep(backoff)
+            continue
+        for r, name in zip(cfg.repositories, names):
+            if name != r:
+                raise ScalerError(f"{r} resolves to {name} on GitHub (renamed?); set PGDT_RUNNER_REPOSITORIES or bring this checkout to main")
+            log("repository", full_name=name)
+        return
+
+
 class InstallationToken:
     """The App installation's token, minted on first use and again TOKEN_MARGIN_S before it expires. Its value is never shown."""
 
-    def __init__(self, app_id, installation, key, repositories, sign=None, call=None, clock=time.time, margin=TOKEN_MARGIN_S):
+    def __init__(self, app_id, installation, key, repositories, sign=None, call=None, clock=time.time, margin=TOKEN_MARGIN_S,
+                 permissions=PERMISSIONS):                     # `repositories` None: every one the installation sees (the start check)
         self._app_id, self._installation, self._key = str(app_id), str(installation), key
-        self._repositories = list(repositories)
+        self._body = {"permissions": permissions, **({} if repositories is None else {"repositories": list(repositories)})}
         self._sign, self._call, self._clock, self._margin = sign, call, clock, margin
         self._token, self._expires = None, 0.0
-        self.minted = 0
+        self.minted = self.failures = 0                # failures: consecutive mints GitHub refused (not transient), for main's limit
 
     def __repr__(self):
         return f"<installation token of App {self._app_id} (not shown)>"
@@ -317,13 +309,15 @@ class InstallationToken:
         return self._token
 
     def _mint(self, now):
-        sign = self._sign or as_app.sign
-        call = self._call or as_app._call
-        jwt = sign(as_app.jwt_signing_input(self._app_id, now), str(self._key))
-        tok = call("POST", f"{as_app.API}/app/installations/{self._installation}/access_tokens", f"Bearer {jwt}",
-                   {"repositories": self._repositories, "permissions": PERMISSIONS})
+        try:
+            jwt = (self._sign or as_app.sign)(as_app.jwt_signing_input(self._app_id, now), str(self._key))
+            tok = (self._call or as_app._call)("POST", f"{as_app.API}/app/installations/{self._installation}/access_tokens", f"Bearer {jwt}",
+                                               self._body)
+        except as_app.AppError as e:
+            self.failures += 0 if e.transient else 1
+            raise
         self._token, self._expires = tok["token"], expires_at(tok["expires_at"])
-        self.minted += 1
+        self.minted, self.failures = self.minted + 1, 0
         log("token", minted=self.minted, expires=tok["expires_at"])
 
 
@@ -502,10 +496,8 @@ def queued_jobs(gh, repositories, refused, foreign=None, ages=None):
     under "running" [(repository, run id, job id, runner name)] for each of its jobs in progress. Its jobs are read as data and never
     counted for a runner.
 
-    The runs are those GitHub lists as queued or in progress, and also the newest page of all runs whose status is anything but completed:
-    on 2026-12-06 a database job stayed queued for 30 minutes while no poll listed it (its run was `queued` while other jobs of it had
-    completed), so the status filter alone is not trusted. `ages`, when given, is filled with {job id: Unix seconds it was queued} for
-    each queued job counted."""
+    The runs are those GitHub lists as queued or in progress, and also the newest page of all runs not completed: the status filter can
+    leave out a run with a queued job (2026-12-06). `ages`, when given, is filled with {job id: Unix seconds it was queued}."""
     out = []
     if foreign is not None:
         foreign.update({"queued": [], "running": []})
@@ -693,6 +685,7 @@ def parse(argv, environ):
     ap.add_argument("--stale-minutes", type=float, default=STALE_MINUTES,
                     help="minutes after which a queued job with no online idle runner is logged `stale` and gets one more runner")
     ap.add_argument("--max-age", type=int, default=MAX_AGE_S, help="seconds after which a runner container is stopped")
+    ap.add_argument("--max-token-failures", type=int, default=MAX_TOKEN_FAILURES, help="refused token mints in a row that end the scaler (exit 1)")
     ap.add_argument("--runner-group-id", type=int, default=RUNNER_GROUP_ID)
     ap.add_argument("--cpus", default=CPUS)
     ap.add_argument("--memory", default=MEMORY)
@@ -703,6 +696,8 @@ def parse(argv, environ):
     ap.add_argument("--once", action="store_true", help="one poll, then exit")
     ap.add_argument("--dry-run", action="store_true", help="start, stop and delete nothing; say what would be done")
     cfg = ap.parse_args(argv)
+    if cfg.max_token_failures < 1:
+        ap.error("--max-token-failures must be at least 1")
     cfg.repositories = [r.strip() for r in str(cfg.repositories).split(",") if r.strip()]
     return cfg
 
@@ -716,6 +711,8 @@ def main(argv=None, environ=None, run=subprocess.run, sleep=time.sleep, clock=ti
         return 2
     try:
         key = key_file(environ, home)
+        check_repositories(cfg, GitHub(InstallationToken(cfg.app_id, cfg.installation, key, None, sign, call, clock,
+                                                         permissions=CHECK_PERMISSIONS), call), sleep)
     except ScalerError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -739,9 +736,11 @@ def main(argv=None, environ=None, run=subprocess.run, sleep=time.sleep, clock=ti
             msg = e.code if isinstance(e, as_app.AppError) and isinstance(e.code, str) else str(e)
             failed, last = True, None
             if getattr(e, "transient", False):
-                backoff = min(max(backoff * 2, cfg.interval * 2), max(BACKOFF_MAX_S, cfg.interval))
-                pause = backoff
+                backoff = pause = next_backoff(backoff, cfg.interval)
                 log("transient", why=msg, retry_s=pause)
+            elif token.failures >= cfg.max_token_failures:
+                log("fatal", why=msg, failures=token.failures, repositories=",".join(cfg.repositories))
+                return 1
             else:
                 log("error", why=msg)
         if cfg.once:

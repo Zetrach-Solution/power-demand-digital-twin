@@ -347,11 +347,16 @@ user_host_services:
     # prints or logs it, the JWT or a token. Stopping the unit starts no runner and stops none: the running containers finish their jobs.
     # The database runners' folder (PGDT_RUNNER_DB_CREDENTIALS, written by db/dev_database.py) is checked by its entries' modes and mounted
     # read-only into the esi-db runners alone; the scaler never reads a file in it.
+    # Fail fast, and let systemd count: exit 2 is a refused configuration (a stale repository name, a missing key), never restarted
+    # (RestartPreventExitStatus); exit 1 after --max-token-failures refused token mints is restarted, and five starts within an hour
+    # leave the unit `failed` (StartLimitIntervalSec, StartLimitBurst: with RestartSec=30 the default 5 in 10 s could never trip).
     units:
       pgdt-runner-scaler.service: |
         [Unit]
         Description=PGDT runner pool scaler: an ephemeral GitHub Actions runner container for each queued job labelled esi-db
         After=docker.service
+        StartLimitIntervalSec=3600
+        StartLimitBurst=5
 
         [Service]
         Type=simple
@@ -362,6 +367,7 @@ user_host_services:
         ExecStart=/usr/bin/python3 -s -E -m orchestration.runners --docker %h/bin/docker --label esi-db --max-database-runners 6 --rebuild-image
         Restart=on-failure
         RestartSec=30
+        RestartPreventExitStatus=2
         TimeoutStopSec=30
 
         [Install]

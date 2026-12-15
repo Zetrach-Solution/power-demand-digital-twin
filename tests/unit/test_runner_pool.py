@@ -54,9 +54,10 @@ def _stamp(t):
 class FakeGitHub:
     """as_app._call's signature: (method, url, auth, body). Routes by method and path; records every call."""
 
-    def __init__(self, runs=(), jobs=None, runners=(), clock=lambda: NOW, token_life=3600, busy_ids=(), meta=META):
+    def __init__(self, runs=(), jobs=None, runners=(), clock=lambda: NOW, token_life=3600, busy_ids=(), meta=META, full_name=REPO):
         self.calls, self.runs, self.jobs, self.runners = [], list(runs), dict(jobs or {}), list(runners)
         self.meta = meta                               # GitHub's /meta, or an AppError to raise
+        self.full_name = full_name                     # what GET /repos/{REPO} answers (the start check), or an AppError to raise
         for r in self.runners:                         # GitHub keeps the labels a pool runner was registered with
             if "labels" not in r and str(r["name"]).startswith(sc.PREFIX):
                 r["labels"] = [{"name": x} for x in sc.RUNNER_LABELS]
@@ -77,6 +78,10 @@ class FakeGitHub:
             if isinstance(self.meta, BaseException):
                 raise self.meta
             return json.loads(json.dumps(self.meta))
+        if method == "GET" and bare == f"/repos/{REPO}":
+            if isinstance(self.full_name, BaseException):
+                raise self.full_name
+            return {"id": 1, "full_name": self.full_name}
         if method == "GET" and bare == f"/repos/{REPO}/actions/runs":
             # `hidden`: a run the status filters leave out, as run 47593529476 was (it shows only in the unfiltered list)
             got = [r for r in self.runs if "status" not in query or r.get("_status", "queued") == query["status"]]
@@ -192,6 +197,11 @@ def scale(gh, docker, key, *extra, clock=lambda: NOW, creds=None):
     finally:
         sys.stdout = old
     return rc, out.getvalue()
+
+
+def passes_the_check(method, url, body):
+    """True for the start check's own calls: its token request (no `repositories`) and its read of the repository."""
+    return url == f"{sc.as_app.API}/repos/{REPO}" or (method == "POST" and "repositories" not in (body or {}))
 
 
 def api(gh, key):
@@ -518,6 +528,8 @@ def test_a_runner_whose_container_does_not_start_is_deleted_again(key):
 
 def test_a_failed_poll_is_logged_and_once_exits_1_without_the_message_carrying_a_secret(key):
     def broken(method, url, auth, body=None):
+        if passes_the_check(method, url, body):
+            return FakeGitHub()(method, url, auth, body)
         raise sc.as_app.AppError(f"[as_app] {method} {url.replace(sc.as_app.API, '')}: HTTP 401 Unauthorized")
     rc, out = scale(broken, FakeDocker(), key)
     assert rc == 1 and " error " in out and "HTTP 401" in out
