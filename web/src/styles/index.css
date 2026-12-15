@@ -1,65 +1,162 @@
+@import "tailwindcss";
 @import "./tokens.css";
 @import "./control.css";
-@import "maplibre-gl/dist/maplibre-gl.css";
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* The map library's own styles sit in the components layer, under the utilities, where Tailwind CSS 3 put them by order: a utility on the map's container still wins. */
+@import "maplibre-gl/dist/maplibre-gl.css" layer(components);
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
+/* Every colour, radius, shadow and font is a token from tokens.css (and control.css inside the frame). The Product Designer's spec replaces the values; names stay.
+   `inline`: a utility writes the token itself (`bg-surface` is `hsl(var(--surface))`), so the frame's value wins inside the frame, as the tokens are scoped there. `reference`:
+   Tailwind declares none of these variables itself; the token files do. An opacity modifier (`bg-surface/85`) mixes the colour with transparent. */
+@theme inline reference {
+  --color-bg: hsl(var(--bg));
+  --color-surface: hsl(var(--surface));
+  --color-ink: hsl(var(--ink));
+  --color-mute: hsl(var(--mute));
+  --color-line: hsl(var(--line));
+  --color-accent: hsl(var(--accent));
+  --color-neg: hsl(var(--neg));
+  --color-pos: hsl(var(--pos));
+  --color-surface-2: hsl(var(--surface-2));
+  --color-accent-ink: hsl(var(--accent-ink));
+  --color-mid: hsl(var(--mid));
+  --color-sea: hsl(var(--sea));
+  --color-notice-bg: hsl(var(--notice-bg));
+  --color-notice-ink: hsl(var(--notice-ink));
+  --color-notice-dot: hsl(var(--notice-dot));
+  --color-ok: hsl(var(--ok));
+  --color-rail-bg: hsl(var(--rail-bg));
+  --color-rail-ink: hsl(var(--rail-ink));
+  --color-rail-on: hsl(var(--rail-on));
+  --color-rail-on-ink: hsl(var(--rail-on-ink));
+  --color-var-pv: hsl(var(--var-pv));
+  --color-var-demand: hsl(var(--var-demand));
+  /* The look of docs/design/spec-shell-control.md: defined inside the frame only (control.css). */
+  --color-accent-text: hsl(var(--accent-text));
+  --color-no-value: hsl(var(--no-value));
+  --color-chip: hsl(var(--chip));
+  --color-chip-ink: hsl(var(--chip-ink));
+  /* The scrim under a modal sheet carries its own alpha, so it takes no opacity modifier: bg-scrim. */
+  --color-scrim: hsl(var(--scrim));
+  --color-seq-0: hsl(var(--seq-0));
+  --color-seq-1: hsl(var(--seq-1));
+  --color-seq-2: hsl(var(--seq-2));
+  --color-seq-3: hsl(var(--seq-3));
+  --color-seq-4: hsl(var(--seq-4));
+  --font-sans: var(--font-sans);
+  /* `font-mono` stays the system monospace stack: control.css's --font-mono is the frame's own token and is not what the utility draws. */
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --radius-card: var(--radius-card);
+  --radius-ctl: var(--radius-ctl);
+  --shadow-float: var(--shadow-float);
 }
-/* A printed page flows across pages: the shell's fixed height and scrolling panes would cut the page at the first sheet. */
-@media print {
+
+/* The frame's widths (docs/design/spec-shell-control.md section 8): `sm` is where the tablet starts and `desk` where the desktop starts, the queries src/shell/band.ts reads
+   (band.test.ts holds the two to one another). Tailwind writes a screen's max form, `max-desk:`, as `(width < 1100px)`, the exact complement of `desk:`, so a CSS width between two
+   whole pixels (a 125% display) is in one band, never in neither. The rest are Tailwind's widths, in order, all in px so they sort. */
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-desk: 1100px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+
+  /* A text size's line height in rem, as Tailwind CSS 3 wrote it, not Tailwind CSS 4's ratio: a ratio is inherited as a ratio, and text with a size of its own inside it
+     (`text-[11px]` in a `text-sm` block) would take a different line height. */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+}
+
+@layer base {
+  /* Tailwind CSS 4 draws a border, a placeholder, a search field and a button's cursor differently by default; these keep the page as it was drawn under Tailwind CSS 3,
+     with its colours (its gray-200 and gray-400). */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+  [type="search"] {
+    -webkit-appearance: textfield;
+    outline-offset: -2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
   html,
   body,
   #root {
-    height: auto;
+    height: 100%;
+    margin: 0;
+  }
+  /* A printed page flows across pages: the shell's fixed height and scrolling panes would cut the page at the first sheet. */
+  @media print {
+    html,
+    body,
+    #root {
+      height: auto;
+    }
+  }
+  body {
+    background: hsl(var(--bg));
+    color: hsl(var(--ink));
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* A heading stays with the block under it where a page breaks. */
+  @media print {
+    h1,
+    h2,
+    h3,
+    h4 {
+      break-after: avoid;
+    }
   }
 }
-body {
-  background: hsl(var(--bg));
-  color: hsl(var(--ink));
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-:focus-visible {
-  outline: 2px solid hsl(var(--accent));
-  outline-offset: 2px;
+
+/* The keyboard focus ring sits after the utilities in their layer, as it did under Tailwind CSS 3: it wins over a bare outline utility and gives way to a `focus-visible:` one. */
+@layer utilities {
+  :focus-visible {
+    outline: 2px solid hsl(var(--accent));
+    outline-offset: 2px;
+  }
 }
 
-/* The basemap credit is the tile terms' requirement and wins over the legend's pill where an opened credit reaches it. */
-.maplibregl-ctrl-bottom-right {
-  z-index: 30;
-  right: var(--drawer-w, 0px);
-  bottom: var(--map-credit-lift, 0px);
-  /* A long credit (the vector-tile credit is added when the place names are drawn) wraps inside the space right of the legend's pill, right-aligned, and never reaches the pill. */
-  max-width: calc(100% - 10rem - var(--drawer-w, 0px));
-}
-/* The basemap credit in the frame's own colours: `surface` at 85% with `mute` ink, in both themes, never the library's white box on the dark ground. */
-[data-look="control"] .maplibregl-ctrl-attrib,
-[data-look="control"] .maplibregl-ctrl-attrib.maplibregl-compact {
-  background: hsl(var(--surface) / 0.85);
-  color: hsl(var(--mute));
-}
-[data-look="control"] .maplibregl-ctrl-attrib a {
-  color: inherit;
-  display: inline-block;
-  min-height: 24px;
-  line-height: 24px;
-}
-[data-look="control"] .maplibregl-ctrl-attrib-button {
-  filter: none;
-  background-color: transparent;
-}
-/* A heading stays with the block under it where a page breaks. */
-@media print {
-  h1,
-  h2,
-  h3,
-  h4 {
-    break-after: avoid;
+/* The overrides of the map library's controls follow its styles in the same layer, so they win where they won before. */
+@layer components {
+  /* The basemap credit is the tile terms' requirement and wins over the legend's pill where an opened credit reaches it. */
+  .maplibregl-ctrl-bottom-right {
+    z-index: 30;
+    right: var(--drawer-w, 0px);
+    bottom: var(--map-credit-lift, 0px);
+    /* A long credit (the vector-tile credit is added when the place names are drawn) wraps inside the space right of the legend's pill, right-aligned, and never reaches the pill. */
+    max-width: calc(100% - 10rem - var(--drawer-w, 0px));
+  }
+  /* The basemap credit in the frame's own colours: `surface` at 85% with `mute` ink, in both themes, never the library's white box on the dark ground. */
+  [data-look="control"] .maplibregl-ctrl-attrib,
+  [data-look="control"] .maplibregl-ctrl-attrib.maplibregl-compact {
+    background: hsl(var(--surface) / 0.85);
+    color: hsl(var(--mute));
+  }
+  [data-look="control"] .maplibregl-ctrl-attrib a {
+    color: inherit;
+    display: inline-block;
+    min-height: 24px;
+    line-height: 24px;
+  }
+  [data-look="control"] .maplibregl-ctrl-attrib-button {
+    filter: none;
+    background-color: transparent;
   }
 }

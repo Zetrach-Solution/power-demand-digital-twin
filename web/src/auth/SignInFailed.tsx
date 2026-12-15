@@ -52,7 +52,7 @@ export function SignInFailed({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex h-11 items-center rounded-sm border border-line px-4 text-sm font-medium"
+          className="inline-flex h-11 items-center rounded-xs border border-line px-4 text-sm font-medium"
           data-testid="sign-in-again"
         >
           {r["Not signed in, link"]}

@@ -40,8 +40,9 @@ accent's amber is distinct from `pos`.
 
 ## 3. Tokens
 
-Names follow the Product Engineer's placeholders (`web/tailwind.config.ts`: `bg`, `surface`, `ink`, `mute`, `line`, `accent`, `neg`,
-`pos`, `radius-card`, `shadow-float`, `font-sans`). Values are channel triplets (`H S% L%`) so Tailwind's `<alpha-value>` works.
+Names follow the Product Engineer's placeholders (the `@theme` of `web/src/styles/index.css`: `bg`, `surface`, `ink`, `mute`, `line`,
+`accent`, `neg`, `pos`, `radius-card`, `shadow-float`, `font-sans`). Values are channel triplets (`H S% L%`), read as `hsl(var(--name))`;
+an opacity modifier (`bg-surface/85`) mixes the colour with transparent.
 
 | Token | Meaning | Used for | Never used for |
 |---|---|---|---|

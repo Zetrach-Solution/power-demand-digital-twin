@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * The three widths of the frame (docs/design/spec-shell-control.md section 8, "The frame by width"): 1100 and wider is the desktop, 640 to 1099 the tablet, and under 640 the phone.
- * The band is decided by the same media queries as the frame's classes (`desk:` and `max-desk:`, `sm:` and `max-sm:`; tailwind.config.ts), never by `window.innerWidth`: on a 125%
+ * The band is decided by the same media queries as the frame's classes (`desk:` and `max-desk:`, `sm:` and `max-sm:`; the `--breakpoint-*` theme of src/styles/index.css), never by `window.innerWidth`: on a 125%
  * display the CSS width can lie between two whole pixels, where `innerWidth` is rounded and a `max-width` query is false, and the page would draw one band while the code picks another.
  * Each max form is the exact complement of its min form, so every width is in exactly one band.
  */
