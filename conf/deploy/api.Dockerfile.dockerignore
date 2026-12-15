@@ -7,6 +7,7 @@
 !docs/key_numbers.json
 !conf/deploy/host_tasks.yaml
 !governance/host_tasks.py
+!conf/deploy/systemd/
 !orchestration/dags/*.py
 !dbt/target/datasets.json
 **/__pycache__

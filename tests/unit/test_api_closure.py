@@ -154,3 +154,11 @@ def test_the_build_context_is_an_allowlist():
     lines = [ln.strip() for ln in DOCKERIGNORE.splitlines() if ln.strip() and not ln.startswith("#")]
     assert lines[0] == "*" and "!dt/" in lines and "!requirements_lock.txt" in lines
     assert not [ln for ln in lines if ln.startswith("!") and any(w in ln for w in ("secret", ".env", "data/", "web/"))]
+
+
+def test_every_path_the_builder_copies_is_let_into_the_build_context():
+    # the context starts from `*`: a COPY whose source no `!` line lets back in stops the build with "not found" (slice 1 of 0079)
+    allowed = [ln.strip()[1:].rstrip("/") for ln in DOCKERIGNORE.splitlines() if ln.strip().startswith("!")]
+    sources = [ln.split()[1] for ln in DOCKERFILE.splitlines() if ln.startswith("COPY ") and "--from=" not in ln]
+    missing = [s for s in sources if not any(s == a or s.startswith(a + "/") or a.startswith(s + "/") for a in allowed)]
+    assert sources and not missing, missing
