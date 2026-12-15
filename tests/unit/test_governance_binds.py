@@ -5,7 +5,7 @@ For every statement converted, the text sent is compared with the text the old c
 old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names the change:
 
 - a hand-joined list (schemas, login roles, appended tables) is one bound array: `IN ('a', 'b')` is `= ANY('{a,b}'::...[])`, `NOT IN (...)` is `<> ALL(...)`;
-- a role or table name the checker puts into a statement is a quoted identifier: `SET ROLE "pgdt_estimation"`, `FROM "lab_data"."estimation_run"`.
+- a role or table name the checker puts into a statement is a quoted identifier: `SET ROLE "pgdt_estimation"`, `FROM "validation"."station_key_map"`.
 
 Neither changes what the server reads: the names are lower case, so quoted and bare spell the same object, and an array holds the same set the list did. No
 database: the checkers run against recording stand-ins.
@@ -26,6 +26,7 @@ import migration_engine_reads as mer  # noqa: E402
 import role_probes as rp  # noqa: E402
 
 from dt.db import sql  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  named once: the naming registry retires it
 
 EST, PLAT, ENGINE = rp.EST, rp.PLAT, rp.ENGINE
 
@@ -133,11 +134,11 @@ def old_golden():
                         round(sum(demand_net_mw::numeric),2),
                         round(sum(demand_gross_mw::numeric),2),
                         round(sum(pv_mw::numeric),2)
-                 FROM lab_data.estimated_demand
+                 FROM {E}.estimated_demand
                  WHERE fiscal_year=2024 AND run_id LIKE '{golden.RUN_PREFIX}%'
                  GROUP BY 1 ORDER BY 1""",
             f"""SELECT src, count(DISTINCT utility||':'||station_id)
-                 FROM lab_data.estimated_demand
+                 FROM {E}.estimated_demand
                  WHERE fiscal_year=2024 AND run_id LIKE '{golden.RUN_PREFIX}%'
                  GROUP BY 1 ORDER BY 1"""]
 
@@ -204,14 +205,14 @@ def old_hidden_rows(role, schemas, t):
 
 @pytest.mark.parametrize("role", [EST, PLAT, ENGINE])
 def test_hidden_rows_bind_the_schemas_and_name_the_table_and_role_as_identifiers(role):
-    t = "lab_data.estimation_run"
+    t, named = f"{E}.estimation_run", f'"{E}"."estimation_run"'
     sent = []
     c.hidden_rows(lambda q: (sent.append(q), (0, t if "relrowsecurity" in q else "1"))[1], role, rp.READS[role])
     old = old_hidden_rows(role, rp.READS[role], t)
     inlist = "(" + ", ".join(f"'{s}'" for s in rp.READS[role]) + ")"
     assert sent[0] == old[0].replace(f"n.nspname IN {inlist}", "n.nspname::text = ANY(" + array(rp.READS[role], "text[]") + ")")
-    assert sent[1] == old[1].replace(t, '"lab_data"."estimation_run"')
-    assert sent[2] == old[2].replace(t, '"lab_data"."estimation_run"').replace(f"SET ROLE {role};", f"SET ROLE {quoted(role)};")
+    assert sent[1] == old[1].replace(t, named)
+    assert sent[2] == old[2].replace(t, named).replace(f"SET ROLE {role};", f"SET ROLE {quoted(role)};")
 
 
 def test_login_coverage_binds_the_two_agent_roles_with_the_same_text():
