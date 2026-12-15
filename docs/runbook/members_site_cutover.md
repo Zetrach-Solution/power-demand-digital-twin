@@ -66,7 +66,7 @@ stops before its accounts are exported, so no account changes between the export
    `systemctl --user restart pgdt-prd-keycloak.service`, `admin_setup.py` again for the master realm, and every account checked with
    `conf/gateway/keycloak_users.py` against the export (exit 0, no account named).
 5. **The watch moves with the site** (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free plan's limit, step 2): the
-   Lead deletes the three `-wsl` checks, runs `tofu apply` with no `-exclude`, copies `keycloak-backup-prd.url`,
+   Lead deletes the three `-wsl` checks, runs `terraform apply` with `TF_VAR_deferred_checks` unset, copies `keycloak-backup-prd.url`,
    `offsite-backup-prd.url` and `check-results-prd.url` into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, and merges the pull request that
    moves the three names of `WSL_UNTIL_EXIT` to `RETIRED` in `liveness_ping.py`.
 6. **Point the members to ESI** by the means decision D1 below names.

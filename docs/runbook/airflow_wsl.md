@@ -198,7 +198,7 @@ triggered. It is read-only, in five tasks, on the clone the deploy put at a rele
    passed, so a red night or a night that did not run sends nothing, and the silence alerts. Its
    URL file is `secrets/healthchecks_verify.url` in the state folder that `PGDT_DAG_STATE_DIR` names in
    `~/.config/pgdt/host.env` (every task gets it as `PGDT_STATE_DIR`); the Lead writes that file
-   from OpenTofu's output (RUNBOOK, "The outside dead-man switch"), and the task prints only `ping verify: ok`, `failed` or `no url file`.
+   from Terraform's output (RUNBOOK, "The outside dead-man switch"), and the task prints only `ping verify: ok`, `failed` or `no url file`.
 
 The digest of the queue, the sessions and their contexts is the lead assistant's, not this DAG's.
 

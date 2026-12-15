@@ -1047,7 +1047,7 @@ concerns:
   infrastructure_as_code:
     description: how the settings of a service reachable through an API are declared and applied
     target:
-      tool: "Terraform (HCL, OpenTofu-compatible)"
+      tool: "Terraform (HCL)"
       ring: trial
       replaces: none
       row: "E38"

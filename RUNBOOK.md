@@ -938,12 +938,12 @@ is registered.
 Healthchecks.io (free tier) runs outside this host. Each check expects a ping
 within its period and emails the project lead when none comes within the period
 plus its grace time, or at once when a ping says `/fail`. Silence is the alarm, so
-a host that is down cannot hide it. The checks are monitors as code, OpenTofu
+a host that is down cannot hide it. The checks are monitors as code, Terraform
 resources of the Healthchecks.io provider in `infra/terraform/healthchecks`: the map
 `local.checks` in its `main.tf` names each one by its file key. A check's period is the
 interval of the task, WSL timer or DAG that pings it, as `conf/deploy/host_tasks.yaml`
 and the DAG files declare it and `GET /v1/checks` reads it;
-`tests/unit/test_healthchecks_tofu.py` fails when a check's `timeout` differs, so a moved
+`tests/unit/test_healthchecks_terraform.py` fails when a check's `timeout` differs, so a moved
 trigger and its timeout change in one pull request. The grace is two periods and at
 most an hour, unless the job may run longer (the table's second column).
 
@@ -976,12 +976,12 @@ API key from the Lead's secret store (neither is ever written to a file):
 ```bash
 export PG_CONN_STR=...                    # the state database, as for infra/terraform/github
 export TF_VAR_healthchecks_api_key=...    # the Healthchecks project's read-write API key
-tofu -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
-tofu -chdir=infra/terraform/healthchecks validate
-tofu -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
-tofu -chdir=infra/terraform/healthchecks apply
+terraform -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
+terraform -chdir=infra/terraform/healthchecks validate
+terraform -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
+terraform -chdir=infra/terraform/healthchecks apply
 # the URL files: one healthchecks_<key>.url per check, mode 0600, in the state folder; nothing is printed
-( umask 077; tofu -chdir=infra/terraform/healthchecks output -json ping_urls \
+( umask 077; terraform -chdir=infra/terraform/healthchecks output -json ping_urls \
   | jq -r 'to_entries[] | "\(.key) \(.value)"' \
   | while read -r key url; do printf '%s\n' "$url" > "$PGDT_STATE_DIR/secrets/healthchecks_$key.url"; done )
 ```
@@ -1040,17 +1040,17 @@ hand in Healthchecks, **before** the apply:
    `pgdt-frozen-exposure` may already be deleted; delete any that remain. Then the
    first apply ("Applying the checks") with the UUIDs of the 16 checks that exist,
    leaving out the three `-prd` checks that do not fit yet, so it creates only
-   `pgdt-pub-backup-prd` in the free slot:
-   `-exclude='healthchecksio_check.this["keycloak-backup-prd"]'`,
-   `-exclude='healthchecksio_check.this["offsite-backup-prd"]'` and
-   `-exclude='healthchecksio_check.this["check-results-prd"]'` on both `plan` and
-   `apply` (OpenTofu 1.9 or later). Without them, the creates past the limit are
-   refused (HTTP 403) and the apply ends in an error for those checks.
+   `pgdt-pub-backup-prd` in the free slot: in the same shell,
+   `export TF_VAR_deferred_checks='["keycloak-backup-prd","offsite-backup-prd","check-results-prd"]'`
+   before `plan` and `apply` (the variable `deferred_checks` leaves those keys out of
+   the plan; their addresses stay `healthchecksio_check.this["<key>"]`). Without it,
+   the creates past the limit are refused (HTTP 403) and the apply ends in an error
+   for those checks.
    Copy the created check's URL file into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`; the
    units of the other three log `no url file` and run on unwatched.
 2. When #468 makes `pgdt-prd` the serving site, or at #744, whichever comes first:
    delete `pgdt-pub-backup-wsl`, `pgdt-keycloak-backup-wsl` and
-   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with no `-exclude` (the account
+   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks` unset (the account
    then holds 20 of 20), and copy the three new URL files into `pgdt-prd`'s
    `PGDT_HEALTHCHECKS_DIR`. The same change moves the three names of
    `WSL_UNTIL_EXIT` to `RETIRED` in `liveness_ping.py`, so the WSL timers, if they
@@ -1085,7 +1085,7 @@ checked against the PEM file `PGDT_MEMBERS_CA` names when that is set, and not
 checked otherwise, for this probe only. The four ping URLs are
 `healthchecks_members-site.url`, `healthchecks_members-api.url`,
 `healthchecks_docker-engine.url` and `healthchecks_pub-database.url` in
-`$PGDT_STATE_DIR\secrets`. The Lead writes them from OpenTofu's output ("Applying
+`$PGDT_STATE_DIR\secrets`. The Lead writes them from Terraform's output ("Applying
 the checks"); nobody types them, and no program prints them. A check without its file reports `no url file`
 and sends nothing. The publication container is `DT_PUB_CONTAINER` (default
 `pgdt_pub`), as for `db/pub/apply_pub.py`.
@@ -1423,7 +1423,7 @@ The author merges its own pull request through `governance/as_app.py` once GitHu
 
 The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule and the required check, compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`. There is no merge queue (2026-12-09; the comment in `main.tf`). It is applied with the rest of the GitHub settings (next section); after an apply that changes it, record its new state in `live_snapshot.json`.
 
-## GitHub settings as code (OpenTofu)
+## GitHub settings as code (Terraform)
 
 `infra/terraform/github` declares the repository's settings, the ruleset above, the labels, the environments and the production
 guardrails that were first set by hand on 2026-12-12:
@@ -1445,9 +1445,9 @@ with the repository's Administration and Environments and the organisation's Sel
 export PG_CONN_STR=...                          # the state database (decision 0059)
 export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
 export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
-tofu -chdir=infra/terraform/github init
-tofu -chdir=infra/terraform/github plan         # read it: imports and no change to the live settings, never a destroy
-tofu -chdir=infra/terraform/github apply
+terraform -chdir=infra/terraform/github init
+terraform -chdir=infra/terraform/github plan    # read it: imports and no change to the live settings, never a destroy
+terraform -chdir=infra/terraform/github apply
 ```
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
@@ -1496,7 +1496,7 @@ account's host env file under `PGDT_WSL_HOME`, never from the Windows one. To in
 installed unit as `<unit>.before_<stamp>`, writes the declared text and reloads systemd, and enables, starts or stops nothing.
 `render --system-units` prints the same units as system units of the service account `pgdt`, for `sudo bash` ("The service account pgdt", below); `compare` reads the user form only.
 A new timer is then enabled by hand (`systemctl --user enable --now <timer>`) and its check created by
-`tofu apply` in `infra/terraform/healthchecks` ("The outside dead-man switch"). The four backups were cut over to their timers on 2026-12-01 (lane G): the publication,
+`terraform apply` in `infra/terraform/healthchecks` ("The outside dead-man switch"). The four backups were cut over to their timers on 2026-12-01 (lane G): the publication,
 Airflow database and Keycloak backups' Windows tasks are unregistered, and the database stack's own backup task is retired (#744).
 A task that runs a file installed outside every checkout names it under `installed_files` with its copy in this repository, the source
 of truth (`PGDT_SealBackups`'s two guardrail scripts, "The sealed copy"); `compare` then prints one line per file (`file <repository
@@ -1625,7 +1625,7 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-grid-digital-twin --token <token>
    --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
    and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
-   `infra/terraform/github` ("GitHub settings as code (OpenTofu)": `tofu plan`, then `tofu apply`). Write the hook line above into
+   `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.
@@ -2084,7 +2084,7 @@ the idle containers, and logs `hold` once for each such job; a pool container fo
 lasts until the run is cancelled (the remedy: cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the
 database jobs wait meanwhile. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
 job that was just queued; the approval of a fork's runs (the repository's and the organisation's setting, "Require approval for all
-external contributors"; a hand setting, as "GitHub settings as code (OpenTofu)" says) stands before it.
+external contributors"; a hand setting, as "GitHub settings as code (Terraform)" says) stands before it.
 The runners join the organisation's group `esi` (id 3, made 2026-12-02 through the runner App): its visibility is `selected`, with this
 repository alone, and `allows_public_repositories` is false. It becomes true only for the public repository, once these guards are on
 its main, by the project lead's word. The group `Default` (id 1) holds no runner of the pool. A runner labelled `esi-db` holds the
@@ -2205,7 +2205,7 @@ Every run spends the one subscription the desktop sessions share (`CLAUDE_CODE_O
 **Set it up, once (the project lead, on GitHub).** The labels `agent:ready`, `agent:work` and `agent:db` (`infra/terraform/github/main.tf`,
 applied by the Operator; a label it has never adopted is created first, as the import expects it to exist). The repository variable
 `AGENT_JOB_MAX_RUNNING`. The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
-(OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
+(Terraform)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
 permissions on this repository: contents, pull requests and issues write, and actions read (the dispatcher counts runs with it).
 For the revision loop, the reviewer App's key `PGDT_REVIEWER_KEY_PEM` (the review's own) and its pull requests write; the label
 `needs-human` is made by the first cap that adds it (the REST call that adds a label creates one the repository does not have yet).
@@ -2493,7 +2493,7 @@ setfacl -d -m u:pgdt-prd:r-- ~/pgdt/landing/check_results
 # then PGDT_CHECK_LANDING_DIR=<that absolute path> in ~/.config/pgdt/host.env
 # 2. as pgdt-prd: the same PGDT_CHECK_LANDING_DIR and a PGDT_HEALTHCHECKS_DIR (mode 0700) in its host env file
 ls "$(. ~/pgdt/repo/conf/deploy/host_env.sh; pgdt_setting PGDT_CHECK_LANDING_DIR)"
-# 3. the Lead: tofu apply and the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
+# 3. the Lead: terraform apply and the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
 # 4. as pgdt-prd: one run by hand, then the installer, which enables the timer
 systemctl --user start pgdt-prd-check-results.service; journalctl --user -u pgdt-prd-check-results.service -n 30
 ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd
@@ -2979,7 +2979,7 @@ check, 10 h for the drill). The three nightly backups of `pgdt-svc` ping `pgdt-w
 and `pgdt-offsite-backup-svc` the same way, each its own check, so a success of one job never clears another's failure ("The outside
 dead-man switch").
 
-The account has no state folder, so its ping URLs reach it by one hand step, the only one. `tofu apply` in
+The account has no state folder, so its ping URLs reach it by one hand step, the only one. `terraform apply` in
 `infra/terraform/healthchecks`, run by the Lead, creates the checks, and the Lead writes each URL from its output as
 `healthchecks_<key>.url` in the Lead's state folder ("The outside dead-man switch", "Applying the checks"). The checks are 20, the
 free plan's 20; a create refused at the limit fails that check's apply. Nothing there deletes a check (`prevent_destroy`), so before

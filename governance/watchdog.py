@@ -35,7 +35,7 @@ Every run appends one line to watchdog.log in its state directory, the host sett
 DT_WATCHDOG_DIR (dt/paths.py); unset, a run stops before it checks anything, saying
 so. The task runs it through pythonw.exe, which has no console: what it prints is
 seen only when a person runs it, and no program it starts opens a window. A run exits 1 when a check failed or a ping did not go out (`no url file` until
-the Lead has written the ping URL files from OpenTofu's output).
+the Lead has written the ping URL files from Terraform's output).
 
 It never restarts anything. Recovery is governance/safe_start_docker.ps1, run by a
 person, and never "Reset to factory defaults".

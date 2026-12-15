@@ -10,7 +10,7 @@ mark the check alive. It is never in the repository, never printed, never put in
 (and, for `t0`, the disks' line below).
 An account with no state folder (the ESI account pgdt-svc: PGDT_STATE_DIR unset) keeps its URLs in the folder the host setting PGDT_HEALTHCHECKS_DIR
 names (~/.config/pgdt/healthchecks there), one `<name>.url` per check, mode 0600: the Lead copies them in from the state folder, where
-they are written from OpenTofu's output (RUNBOOK, "The record upgrade, as `pgdt-svc`").
+they are written from Terraform's output (RUNBOOK, "The record upgrade, as `pgdt-svc`").
 The exit code is 0 when the ping went out and 1 when it did not (`failed` or `no url file`), so a task's result means what it says; the one exception
 is a URL file missing from that account folder, which prints `no url file` with a warning and exits 0, since the copy is a hand step that must never
 fail a backup. A job that must not be broken by a missing ping runs this as its last, separate step. The ESI account's backup, pgBackRest check

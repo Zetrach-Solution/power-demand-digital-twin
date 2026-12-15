@@ -1,8 +1,8 @@
-"""infra/terraform/healthchecks: the outside dead-man switch's checks as OpenTofu resources (#886), read as text.
+"""infra/terraform/healthchecks: the outside dead-man switch's checks as Terraform resources (#886), read as text.
 
 Nothing of the old table is dropped in the move from orchestration/healthchecks_sync.py; each period is still the interval of the declaration
-that pings the check (dt/publish/check_result.py ping_schedule); the API key and the ping URLs stay secret. `tofu validate` is the project
-lead's (RUNBOOK, "The outside dead-man switch (Healthchecks.io)"): no tofu runs here."""
+that pings the check (dt/publish/check_result.py ping_schedule); the API key and the ping URLs stay secret. `terraform validate` is the
+project lead's (RUNBOOK, "The outside dead-man switch (Healthchecks.io)"): no terraform runs here."""
 import re
 
 import pytest
@@ -79,9 +79,15 @@ def test_each_description_names_the_job_that_pings_it(key, job):
 def test_one_resource_per_check_from_the_map_and_none_may_be_destroyed():
     main = MAIN_TF.read_text(encoding="utf-8")
     assert main.count('resource "healthchecksio_check"') == 1
-    assert "for_each = local.checks" in main
+    assert "for_each = { for key, check in local.checks : key => check if !contains(var.deferred_checks, key) }" in main
     assert "prevent_destroy = true" in main
     assert "ignore_changes  = [channels]" in main  # where an alert goes is set on Healthchecks
+
+
+def test_a_check_is_deferred_by_a_variable_not_by_a_cli_flag():
+    """The first apply leaves out the checks the free plan has no slot for by var.deferred_checks, so no CLI flag (Terraform has no -exclude) is needed."""
+    var = tf("variables.tf").split('variable "deferred_checks" {', 1)[1].split("\n}\n", 1)[0]
+    assert "type        = set(string)" in var and "default     = []" in var
 
 
 def test_the_provider_is_pinned_and_the_api_key_and_ping_urls_stay_secret():

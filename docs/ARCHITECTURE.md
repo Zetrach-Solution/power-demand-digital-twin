@@ -51,7 +51,7 @@ Where each box of the container and deployment views is drawn from:
 | Host jobs | `governance/elevated_tasks.ps1`, `db/archive_warehouse.py` (the warehouse backup; the task still runs lab_database's `backup.ps1` until it is switched, RUNBOOK "The nightly backup"), `db/pub/archive_pub.py`, `governance/check_backup_fresh.py`, `orchestration/liveness_ping.py`, `orchestration/availability_ping.py`; RUNBOOK "The long-lived services" and "The outside dead-man switch" |
 | Watchdog | `governance/watchdog.py`, which pings its two Healthchecks checks (the databases, the exposure) through `orchestration/liveness_ping.py`, run every 10 minutes by the task `PGDT_DatabaseWatchdog`, registered on 2026-11-27 (RUNBOOK, "The database watchdog") |
 | Public data sources | the download URLs in `dt/ingest/fetch_*.py` and `ingest_*.py` |
-| Healthchecks.io, Linear | `infra/terraform/healthchecks` (the checks, as OpenTofu resources; where an alert goes is set on Healthchecks), `orchestration/liveness_ping.py` (the one ping function) |
+| Healthchecks.io, Linear | `infra/terraform/healthchecks` (the checks, as Terraform resources; where an alert goes is set on Healthchecks), `orchestration/liveness_ping.py` (the one ping function) |
 
 Two rules shape everything:
 
