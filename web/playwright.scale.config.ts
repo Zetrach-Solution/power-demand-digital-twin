@@ -24,7 +24,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "npx vite-node scripts/scale/server.ts",
+      command: "node scripts/run-ts.mjs scripts/scale/server.ts",
       env: {
         SCALE_POLYGONS: process.env.SCALE_POLYGONS ?? "simple",
         SCALE_BUNDLE_DELAY_MS: process.env.SCALE_BUNDLE_DELAY_MS ?? "0",

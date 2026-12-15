@@ -44,7 +44,7 @@ No figure or sentence is typed into a component; figures come from the data side
 
 By default the screens read synthetic fixtures. Set `VITE_API_URL` (empty means the page's own origin) and they read the publication API through
 `src/data/api.ts`, whose types are generated from the repository contract, `dt/api/openapi.yaml` (`npm run gen:api`). `src/data/mockApi.ts` is a mock of that contract built from
-the fixtures; `src/data/api.test.ts` shows the client returns what the fixtures return, for both audiences. `npx vite-node scripts/export-api-examples.ts <dir>`
+the fixtures; `src/data/api.test.ts` shows the client returns what the fixtures return, for both audiences. `node scripts/run-ts.mjs scripts/export-api-examples.ts <dir>`
 writes one example response per operation and audience.
 
 Three modes:

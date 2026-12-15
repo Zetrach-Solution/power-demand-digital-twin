@@ -1,5 +1,5 @@
 // A production-size stand-in for the publication API, for the scale rehearsal only. It speaks the contract's routes over synthetic data and binds the
-// loopback address. Run: SCALE_POLYGONS=raw|snapped SCALE_AUDIENCE=member|internal npx vite-node scripts/scale/server.ts   (port 18961)
+// loopback address. Run: SCALE_POLYGONS=raw|snapped SCALE_AUDIENCE=member|internal node scripts/run-ts.mjs scripts/scale/server.ts   (port 18961)
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 import { createFixtureData } from "../../src/data/fixture";
