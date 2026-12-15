@@ -882,11 +882,14 @@ PACKAGE_KEYS = {
     "pv_rollup_report": ["item"], "station_features": ["node_id", "product"], "substation_mesh": ["utility", "station_id"],
     "substation_pv_area_weighted": ["utility", "station_id"], "substation_pv": ["utility", "station_id"],
     "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
+    "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
+    "substation_load_area_pv_curtailment": ["utility", "ts"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
     "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
     "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
+    "substation_load_economic_census_cells": "mesh_code",
 }
 
 
@@ -924,6 +927,27 @@ def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_f
         assert not {"materialized", "contract"} & set(m["config"]), name                                   # the folder's setting holds
         assert m["description"].strip() and all(c["description"].strip() and c.get("data_type") for c in m["columns"]), name
         assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [c["name"] for c in m["columns"]], name
+
+
+def test_the_curtailment_input_never_carries_the_actual_output():
+    """Decision 0006: the engine reads the curtailment column of the utilities' area supply-demand files and never pv_actual_mw. The model's contract
+    has no such column, its query names none, it reads the view of dbt/grants.yml that leaves the column out, and the table itself is granted to no one
+    of dbt; the curtailment stays at the warehouse's grain (no aggregate) until its grain is decided."""
+    root = DBT / "models" / "engine_inputs"
+    entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
+    model = entries["substation_load_area_pv_curtailment"]
+    assert [c["name"] for c in model["columns"]] == ["utility", "ts", "pv_curtail_mw"]
+    assert not any("actual" in c["name"] for m in entries.values() for c in m["columns"])
+    query = re.sub(r"--[^\n]*", "", (root / "substation_load" / "substation_load_area_pv_curtailment.sql").read_text(encoding="utf-8"))
+    assert "pv_actual_mw" not in query and "*" not in query
+    assert "source('canonical_engine_inputs', 'v_pv_curtailment')" in query and not re.search(r"\b(group by|avg|sum|date_trunc)\b", query, re.I)
+    grants = yaml.safe_load(_text("grants.yml"))
+    (view,) = [v for views in grants["views_by_migration"].values() for name, v in views.items() if name == "canonical.v_pv_curtailment"]
+    assert view == {"from": "public_data.pv_curtailment_fy2024", "columns": ["utility", "ts", "pv_curtail_mw"]}
+    granted = set(grants["select"]).union(*grants["select_by_migration"].values())
+    assert "canonical.v_pv_curtailment" in granted and "public_data.pv_curtailment_fy2024" not in granted
+    declared = {t["name"]: [c["name"] for c in t["columns"]] for s in _all_sources() if s["name"] == "canonical_engine_inputs" for t in s["tables"]}
+    assert declared["v_pv_curtailment"] == ["utility", "ts", "pv_curtail_mw"]
 
 
 @pytest.mark.parametrize("call, refusal", [

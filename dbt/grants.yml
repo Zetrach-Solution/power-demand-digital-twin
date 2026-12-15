@@ -91,6 +91,11 @@ select_by_migration:
     - canonical.v_flow_secondary_voltage          # the view below over public_data.flow_measured, the rows with a secondary voltage, four columns: the test of contract C30 (#945)
   "089":
     - canonical.v_published_run_commit            # the view below over lab_data.estimation_run, the published runs, two columns: the test of contract C21 (#1053)
+  "202612151030":                                 # the substation load engine's inputs, slice 2 (#1101): what the models of models/engine_inputs/substation_load/ read
+    - canonical.haihen_roster                     # the utilities' capacity lists: the capacity tables model
+    - public_data.econ_census_mesh_1km            # the e-Stat economic census on the 1 km grid: the economic census cells model
+    - canonical.v_pv_regional_gen                 # the view below over lab_data.pv_regional_gen: the area PV potential model
+    - canonical.v_pv_curtailment                  # the view below over public_data.pv_curtailment_fy2024, without pv_actual_mw: the area PV curtailment model
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
@@ -136,6 +141,15 @@ views_by_migration:
       from: lab_data.estimation_run
       columns: [run_id, git_commit]
       where: "is_published"
+  "202612151030":             # two tables of the engine's inputs, every row and no filter. lab_data stays closed but for 047's relations, so the potential PV is read
+                              # through a view; decision 0006 lets the engine read curtailment and never the actual output, so the curtailment view leaves pv_actual_mw
+                              # out and dbt_runner gets nothing on either table itself
+    canonical.v_pv_regional_gen:
+      from: lab_data.pv_regional_gen
+      columns: [utility, ts, pv_potential_mw, fy]
+    canonical.v_pv_curtailment:
+      from: public_data.pv_curtailment_fy2024
+      columns: [utility, ts, pv_curtail_mw]
 
 # The schemas it owns and may create in, one per target of profiles.yml. Nothing else is writable. Migration 030 reads `owns_schema`
 # (the dev target's, dbt_dev); the prod target's schema rides migration 061, which creates it the same way (owned by the role, nothing for PUBLIC).

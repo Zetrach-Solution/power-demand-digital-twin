@@ -162,3 +162,117 @@ models:
       - name: flow_mw
         description: "The measured flow, in MW, signed by flow_positive_dir. Empty where the utility published no value."
         data_type: double precision
+
+  - name: substation_load_capacity_tables
+    description: "The substation load engine's input capacity_tables: one row per station of the ten utilities' published capacity lists, with its voltages and capacities as the lists give them. The engine selects the distribution substations from these columns itself."
+    config:
+      meta:
+        engine_input: capacity_tables.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, official_code]
+          description: "(utility, official_code) is the key, the capacity lists' primary key; any row returned is a key held by more than one row."
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: official_code
+        description: "The station's code in the utility's list. Together with the utility it is the key."
+        data_type: text
+        data_tests: [not_null]
+      - name: name
+        description: "The station's name as the list writes it; the engine derives its substation key from it."
+        data_type: text
+      - name: pri_kv
+        description: "The primary voltage, as the list writes it (text: a list may give more than one value)."
+        data_type: text
+      - name: sec_kv
+        description: "The secondary voltage or voltages, as the list writes them (text). Tokyo's values carry the provenance caution of the engine's INPUTS.md."
+        data_type: text
+      - name: equip_mw
+        description: "The installed transformer capacity, in MW. Empty where the list gives none."
+        data_type: double precision
+      - name: opcap_mw
+        description: "The operating capacity, in MW. Empty where the list gives none."
+        data_type: double precision
+
+  - name: substation_load_economic_census_cells
+    description: "The substation load engine's input economic_census_cells: the employees, manufacturing employees and establishments of each 1 km grid cell in the Economic Census for Business Activity (e-Stat statistical GIS, table T000918). The survey year is to be confirmed on e-Stat's table page (docs/proposals/2026-12-15_engine_input_contracts.md)."
+    config:
+      meta:
+        engine_input: economic_census_cells.parquet
+    columns:
+      - name: mesh_code
+        description: "The cell's 1 km grid code, as an integer. The key."
+        data_type: bigint
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: employees
+        description: "Employees in all industries. Empty where the census suppresses the value."
+        data_type: double precision
+      - name: manufacturing_employees
+        description: "Employees in manufacturing (industry E). Empty where the census suppresses the value."
+        data_type: double precision
+      - name: establishments
+        description: "Establishments in all industries. Empty where the census suppresses the value."
+        data_type: double precision
+
+  - name: substation_load_area_pv_potential
+    description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in fiscal year 2024, from weather and the certified capacity, before curtailment (dt/foundation/compute_pv_regional_fy2024.py, which reproduces the table it reads)."
+    config:
+      meta:
+        engine_input: area_pv_potential.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, hour]
+          description: "(utility, hour) is the key: the engine stops on an area with two values in one hour. Any row returned is a key held by more than one row."
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: hour
+        description: "The start of the hour, Japan time, without a time zone, as the engine's files store it."
+        data_type: timestamp
+        data_tests: [not_null]
+      - name: pv_potential_mw
+        description: "The area's potential PV output in the hour, in MW, before curtailment."
+        data_type: double precision
+
+  - name: substation_load_area_pv_curtailment
+    description: "The substation load engine's input area_pv_curtailment: the PV output each utility curtailed, from the utilities' area supply-demand files, at the warehouse's grain, the half-hour. The curtailment column only: the actual output, pv_actual_mw, is not in the view this model reads and never in its contract (decision 0006). Open question, not decided here: the engine works by the hour, and whether it takes the hour-start value (as the production engine's join does) or the half-hour mean (as pv1_national.py does) is the estimation owner's decision; the model does not aggregate."
+    config:
+      meta:
+        engine_input: area_pv_curtailment.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, ts]
+          description: "(utility, ts) is the key, one value per area and half-hour. Any row returned is a key held by more than one row."
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: ts
+        description: "The start of the interval, Japan time, without a time zone; half-hourly, as the warehouse holds it."
+        data_type: timestamp
+        data_tests: [not_null]
+      - name: pv_curtail_mw
+        description: "The PV output the utility curtailed in the interval, in MW."
+        data_type: double precision
