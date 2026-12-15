@@ -6,6 +6,7 @@ small; they are built from integer arithmetic only (no np.sin), so a value does 
 
 import csv
 import hashlib
+import importlib
 import io
 import re
 import subprocess
@@ -13,8 +14,6 @@ import subprocess
 import numpy as np
 import pandas as pd
 
-import dt.db
-import dt.db.client
 from dt.db import bind
 
 UTILITIES = [
@@ -93,7 +92,9 @@ class FakeDB:
         )
 
     def install(self, monkeypatch):
-        for mod in (dt.db, dt.db.client):
+        """Replace frame and psql on dt.db and dt.db.client as a script will import them now (another test may have re-imported them)."""
+        for name in ("dt.db", "dt.db.client"):
+            mod = importlib.import_module(name)
             monkeypatch.setattr(mod, "frame", self.frame)
             monkeypatch.setattr(mod, "psql", self.psql)
         return self

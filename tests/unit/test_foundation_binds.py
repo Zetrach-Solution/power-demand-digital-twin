@@ -18,6 +18,7 @@ a fake dt.db that records each statement and serves fixed rows), through runpy f
 everything it produces is pinned to what the code on main gave on the same fixture (PINS). No database."""
 
 import ast
+import importlib
 import io
 import json
 import pathlib
@@ -36,7 +37,6 @@ sys.path.insert(0, str(ROOT / "tests" / "unit"))
 
 import foundation_binds_fixture as F  # noqa: E402
 
-import dt.engine.estimate.v6_5 as V  # noqa: E402
 from dt.db import bind  # noqa: E402
 
 UTILITIES = F.UTILITIES
@@ -100,13 +100,19 @@ def run_script(monkeypatch, rel, *argv):
         return e
 
 
+def _engine():
+    """The engine package as a script will import it now. Another test may drop it from sys.modules, so a reference taken at import goes stale."""
+    return importlib.import_module("dt.engine.estimate.v6_5")
+
+
 def _engine_root(monkeypatch, tmp_path, *files):
     """The engine's ROOT moved to tmp_path, with these files of artifacts/out copied there: what the script reads and writes goes there."""
     out = tmp_path / "artifacts" / "out"
     out.mkdir(parents=True)
     for f in files:
         shutil.copy(ROOT / "artifacts" / "out" / f, out)
-    monkeypatch.setattr(V, "ROOT", str(tmp_path))
+    monkeypatch.setattr(_engine(), "ROOT", str(tmp_path))
+    assert sys.modules["dt.engine.estimate.v6_5"].ROOT == str(tmp_path)  # nothing of the run reaches the repository's artifacts/out
     return out
 
 
@@ -216,7 +222,7 @@ def test_p0_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_path):
     assert F.file_sha(out / "national_verdict_v6.csv") == PINS["p0_verdict"]
     assert [a[1] for a, _ in recorded] == ["LF_REAL", "PLOAD_SCALE"]
     assert F.sha(json.dumps(recorded, sort_keys=True)) == PINS["p0_recorded"]
-    assert db.sent[4:] == [s for U in V.REGIONS for s in (old_p0_roster(U), old_p0_cov(U))]
+    assert db.sent[4:] == [s for U in _engine().REGIONS for s in (old_p0_roster(U), old_p0_cov(U))]
 
 
 # ── dt/foundation/hc_engine.py ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -259,7 +265,7 @@ def test_keitozu_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_path):
     out = _engine_root(monkeypatch, tmp_path)
     (out / "keitozu_far_proposals.csv").write_text(F.KEITOZU_PROPOSALS, encoding="utf-8")
     (out / "tepco_edges_raw_v1.csv").write_text(F.KEITOZU_EDGES, encoding="utf-8")
-    monkeypatch.setattr(V, "compute_region", F.keitozu_region)
+    monkeypatch.setattr(_engine(), "compute_region", F.keitozu_region)
     db = F.FakeDB(F.keitozu_serve).install(monkeypatch)
     run_script(monkeypatch, KEITOZU)
     assert F.file_sha(out / "tepco_edges_raw.csv") == PINS["keitozu_edges"]
@@ -307,9 +313,9 @@ def test_v5r_on_the_fixture_sends_what_main_sent(monkeypatch):
     db = F.FakeDB(F.v5r_serve).install(monkeypatch)
     run_script(monkeypatch, V5R)
     assert F.sha("\n;;\n".join(F.without_timestamp(s) for s in db.sent)) == PINS["v5r_statements"]
-    per = (len(db.sent) - 4) // len(V.REGIONS)
+    per = (len(db.sent) - 4) // len(_engine().REGIONS)
     assert per == 7
-    for i, U in enumerate(V.REGIONS):
+    for i, U in enumerate(_engine().REGIONS):
         sent = db.sent[i * per : (i + 1) * per]
         assert sent[:2] == old_v5r_reads(U)
         assert sent[3] == old_v5r_factor_rows(U, {}, "", 0, 0)[0] and sent[5] == old_v5r_factor_rows(U, {}, "", 0, 0)[2]
