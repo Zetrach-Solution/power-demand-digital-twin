@@ -196,38 +196,7 @@ def test_the_fit_area_statements_bind_to_the_old_text():
 
 
 # ---- national_holidays -------------------------------------------------------------------------------------------
-def old_nh_load_script(rows, sha, batch_id, table=nh.TABLE, meta_schema="metadata"):
-    values = ",\n".join(
-        f"  ({_q(d.isoformat())}, {_q(n)}, {_q(k)}, {_q(nh.SOURCE_ID)}, {_q(sha)}, {int(batch_id)})" for d, n, k in rows
-    )
-    return f"""BEGIN;
-DELETE FROM {table};
-INSERT INTO {table} (holiday_date, name_ja, kind, source_id, source_sha256, load_batch_id) VALUES
-{values};
-DO $count$ BEGIN
-  IF (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)}) <> {len(rows)} THEN
-    RAISE EXCEPTION 'national holidays: % rows landed, {len(rows)} expected; rolled back',
-      (SELECT count(*) FROM {table} WHERE load_batch_id = {int(batch_id)});
-  END IF;
-END $count$;
-UPDATE {meta_schema}.raw_ingestion SET rows_loaded = {len(rows)}, status = 'success' WHERE ingestion_id = {int(batch_id)};
-COMMIT;
-"""
-
-
-# "New Year's Day" and "substitute holiday" as the Cabinet Office writes them, and a name with an apostrophe
-HOLIDAYS = [(datetime.date(2024, 1, 1), _cp(0x5143, 0x65E5), "national_holiday"),
-            (datetime.date(2024, 2, 12), _cp(0x4F11, 0x65E5), "substitute_holiday"),
-            (datetime.date(2008, 5, 5), "Children's Day", "national_holiday")]
-
-
-def test_the_holiday_load_script_binds_to_the_old_text():
-    for b in BATCHES:
-        assert nh.load_script(HOLIDAYS, SHA, b) == old_nh_load_script(HOLIDAYS, SHA, b)
-        assert nh.load_script(HOLIDAYS, SHA, str(b), table="nh_test.national_holiday", meta_schema="nh_test") == \
-            old_nh_load_script(HOLIDAYS, SHA, str(b), table="nh_test.national_holiday", meta_schema="nh_test")
-
-
+# Its load script is gone: dlt writes the rows (#1173, tests/unit/test_national_holidays_dlt.py). The catalogue row and the batch row stay bound.
 def test_the_holiday_statements_bind_to_the_old_text():
     period, size, retrieved = "1955-01-01 to 2026-11-23", 20530, "2026-10-25"
     old = f"""

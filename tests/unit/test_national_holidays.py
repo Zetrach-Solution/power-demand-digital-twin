@@ -5,6 +5,7 @@ SUBSTITUTE_OR_CITIZENS or is a day made a holiday by its own act, and those two 
 text, written as escapes. No network, no database."""
 import datetime as dt
 import pathlib
+import re
 import sys
 
 import pytest
@@ -89,30 +90,63 @@ def test_a_holiday_label_that_no_rule_explains_is_refused():
         nh.classify([(D(2019, 5, 2), "Day A"), (D(2019, 5, 3), H), (D(2019, 5, 4), H), (D(2019, 5, 5), "Day B")])
 
 
-def test_the_load_replaces_the_table_whole_in_one_transaction_and_counts_what_landed():
+def test_the_items_dlt_loads_are_the_classified_rows_with_the_source_and_the_batch():
     rows = nh.classify(nh.parse(_csv(DAYS)))
-    sql = nh.load_script(rows, "a" * 64, 41)
-    assert sql.startswith("BEGIN;\nDELETE FROM public_data.national_holiday;") and sql.rstrip().endswith("COMMIT;")
-    assert sql.count("('20") == len(rows) and f"<> {len(rows)} THEN" in sql
-    assert "status = 'success' WHERE ingestion_id = 41" in sql
-    assert "DROP" not in sql and "CREATE" not in sql                    # the table is Platform's migration's
+    got = nh.items(rows, "a" * 64, "41")
+    assert len(got) == len(rows) and got[3] == {"holiday_date": D(2008, 5, 6), "name_ja": H, "kind": "substitute_holiday",
+                                               "source_id": nh.SOURCE_ID, "source_sha256": "a" * 64, "load_batch_id": 41}
+    assert all(set(i) | {"_dlt_load_id", "_dlt_id"} == set(nh.COLUMNS) for i in got)          # dlt adds its two row columns
+    assert nh.items([(D(2008, 5, 5), "Children's Day", "national_holiday")], "a" * 64, 1)[0]["name_ja"] == "Children's Day"
 
 
-def test_a_name_with_a_quote_is_escaped_in_the_load():
-    sql = nh.load_script([(D(2008, 5, 5), "Children's Day", "national_holiday")], "a" * 64, 1)
-    assert "'Children''s Day'" in sql
-
-
-def test_the_load_refuses_bad_input():
+def test_the_items_refuse_bad_input():
     rows = nh.classify(nh.parse(_csv(DAYS)))
     with pytest.raises(nh.Refused):
-        nh.load_script(rows, "not-a-sha", 1)
-    with pytest.raises(nh.Refused):
-        nh.load_script(rows, "a" * 64, 1, table="public_data.x; DROP")
+        nh.items(rows, "not-a-sha", 1)
     with pytest.raises(nh.Refused, match="kinds"):
-        nh.load_script(rows + [(D(2027, 1, 1), "New Year's Day", "made_up")], "a" * 64, 1)
+        nh.items(rows + [(D(2027, 1, 1), "New Year's Day", "made_up")], "a" * 64, 1)
     with pytest.raises(nh.Refused):
-        nh.load_script([], "a" * 64, 1)
+        nh.items([], "a" * 64, 1)
+
+
+def test_the_column_hints_are_the_tables_types_and_name_the_kinds():
+    sql = (ROOT / "db" / "migrate_042_national_holiday.sql").read_text(encoding="utf-8")
+    types = {"date": "date", "text": "text", "bigint": "bigint"}
+    for name, hint in nh.COLUMNS.items():
+        if not name.startswith("_dlt_"):
+            assert re.search(rf"\n  {name}\s+{types[hint['data_type']]}\s+(NOT NULL|PRIMARY KEY)", sql), name
+        assert hint["nullable"] is False
+    assert all(k in nh.COLUMNS["kind"]["description"] for k in nh.KINDS)
+    assert "loaded_at" not in nh.COLUMNS                                   # the table's default fills it
+
+
+def test_the_load_replaces_through_a_staging_copy_in_the_scratch_schema():
+    assert nh.destination_options() == {"replace_strategy": "insert-from-staging", "staging_dataset_name_layout": "staging"}
+    assert nh.TABLE == "public_data.national_holiday" and (nh.DATASET, nh.TABLE_NAME) == ("public_data", "national_holiday")
+    assert set(nh.RELATIONS) == {nh.TABLE, "public_data._dlt_loads", "public_data._dlt_version", "public_data._dlt_pipeline_state",
+                                 "staging.national_holiday", "staging._dlt_version"}
+
+
+def test_the_postgres_credentials_are_dt_dbs_dsn_as_fields(monkeypatch):
+    from dt.db import client
+    monkeypatch.delenv("DT_DB_ROLE", raising=False)
+    for dsn in ("postgresql://pgdt_platform@db.example:5433/pgdt_db?sslmode=require",
+                "host=db.example port=5433 dbname=pgdt_db user=pgdt_platform sslmode=require"):
+        monkeypatch.setenv("DT_DSN", dsn)
+        assert nh.postgres_credentials(client.dsn_fields()) == {
+            "database": "pgdt_db", "username": "pgdt_platform", "host": "db.example", "port": 5433, "query": {"sslmode": "require"}}
+    monkeypatch.setenv("DT_DSN", "")
+    assert client.dsn_fields() is None
+    with pytest.raises(SystemExit, match="needs the session's DSN"):
+        nh.postgres_credentials(client.dsn_fields())
+    with pytest.raises(SystemExit, match="names no host"):
+        nh.postgres_credentials({"dbname": "pgdt_db", "user": "pgdt_platform"})
+
+
+def test_the_load_script_and_its_hand_sql_are_gone():
+    text = (ROOT / "dt" / "ingest" / "national_holidays.py").read_text(encoding="utf-8")
+    assert not hasattr(nh, "load_script")
+    assert "DELETE FROM" not in text and "INSERT INTO public_data" not in text and "$count$" not in text
 
 
 def test_the_catalogue_row_states_the_licence_the_source_and_the_processing():
