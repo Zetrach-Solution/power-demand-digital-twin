@@ -264,7 +264,10 @@ def superseded_batches_sql(source_id, new_batch_id, util, schema=SCHEMA, meta_sc
         "AND r.ingestion_id <> %(batch)s "
         "AND NOT EXISTS (SELECT 1 FROM {flows} m WHERE m.utility = %(util)s "
         "AND m.load_batch_id = r.ingestion_id);"
-    ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"), flows=plain_name(f"{schema}.flow_measured"))
+    ).format(
+        batches=plain_name(f"{meta_schema}.raw_ingestion"),
+        flows=plain_name(f"{schema}.flow_measured"),
+    )
     return bind(query, {"source_id": source_id, "batch": int(new_batch_id), "util": util})
 
 
@@ -276,7 +279,10 @@ def batch_finish_sql(batch_id, util, schema=SCHEMA, meta_schema="metadata"):
         "UPDATE {batches} SET rows_loaded = (SELECT count(*) FROM {flows} m "
         "WHERE m.utility = %(util)s AND m.load_batch_id = %(batch)s), status = 'success' "
         "WHERE ingestion_id = %(batch)s;"
-    ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"), flows=plain_name(f"{schema}.flow_measured"))
+    ).format(
+        batches=plain_name(f"{meta_schema}.raw_ingestion"),
+        flows=plain_name(f"{schema}.flow_measured"),
+    )
     return bind(query, {"util": util, "batch": int(batch_id)})
 
 
@@ -300,7 +306,10 @@ def own_year_sql(util, fiscal_year, schema=SCHEMA, meta_schema="metadata"):
     if not re.fullmatch(r"[a-z_]+", meta_schema):
         raise ValueError(f"flow_reload: {meta_schema!r} is not a plain schema name")
     _plain_util(util)
-    lf, own = plain_name(leaf(util, fiscal_year, schema)), f"tso_flow_{util.lower()}_fy{fiscal_year}"
+    lf, own = (
+        plain_name(leaf(util, fiscal_year, schema)),
+        f"tso_flow_{util.lower()}_fy{fiscal_year}",
+    )
     mine = sql.SQL(
         "EXISTS (SELECT 1 FROM {batches} r "
         "WHERE r.ingestion_id = m.load_batch_id AND r.source_id = %(own)s)"

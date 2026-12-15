@@ -73,7 +73,9 @@ def insert_sql(rows):
     """One INSERT of up to 2,000 cells, each already bound by row_sql; the column names come from COLS."""
     sql = _db.sql
     return (
-        sql.SQL("INSERT INTO public_data.landuse_mesh_1km({cols}) VALUES {rows} ON CONFLICT DO NOTHING;")
+        sql.SQL(
+            "INSERT INTO public_data.landuse_mesh_1km({cols}) VALUES {rows} ON CONFLICT DO NOTHING;"
+        )
         .format(
             cols=sql.SQL(",").join(sql.SQL(c) for c in ("mesh_1km", "n100", *COLS)),
             rows=sql.SQL(",").join(sql.SQL(v) for v in rows),

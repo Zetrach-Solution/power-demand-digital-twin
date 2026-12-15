@@ -353,7 +353,8 @@ def main():
                 "2026-07-07",
             ]
         )
-    payload = (ROSTER_RELOAD + buf.getvalue()).encode("utf-8")  # the rows are \copy data, never parsed as SQL
+    # the rows are \copy data, never parsed as SQL
+    payload = (ROSTER_RELOAD + buf.getvalue()).encode("utf-8")
     r = _db.psql([], input=payload, strict=True, capture_output=True)
     if "ERROR" in r.stderr.decode("utf-8", "replace"):
         print("[DB ERROR]", r.stderr.decode("utf-8", "replace")[:300])

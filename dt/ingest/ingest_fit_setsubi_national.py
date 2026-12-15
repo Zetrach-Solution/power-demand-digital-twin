@@ -64,10 +64,14 @@ def cell(row, i):
 
 def insert_sql(rows):
     """One INSERT of up to 1,000 facilities, each a VALUES tuple already bound by dt.db.bind."""
-    return _db.sql.SQL(
-        "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES {rows} "
-        "ON CONFLICT (setsubi_id) DO NOTHING;"
-    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES {rows} "
+            "ON CONFLICT (setsubi_id) DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
 
 
 CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES

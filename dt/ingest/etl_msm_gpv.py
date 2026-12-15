@@ -210,9 +210,13 @@ def validate(ym: str, sites: pd.DataFrame):
 
 def insert_sql(rows):
     """One INSERT of up to 2,000 rows, each already bound by dt.db.bind; a str join, so no value is parsed again."""
-    return _db.sql.SQL(
-        "INSERT INTO public_data.msm_weather(cite,datetime,tmp_k,dswrf) VALUES {rows} ON CONFLICT DO NOTHING;"
-    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.msm_weather(cite,datetime,tmp_k,dswrf) VALUES {rows} ON CONFLICT DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
 
 
 def load_db(df):

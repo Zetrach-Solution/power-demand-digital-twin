@@ -408,11 +408,7 @@ def main(argv=None):
         capture_output=True,
         input=catalogue_sql(years, len(parsed), max(dates.values())).encode("utf-8"),
     )
-    batches = [
-        tuple(r.split("|"))
-        for r in db.text(BATCHES_SQL).splitlines()
-        if r.strip()
-    ]
+    batches = [tuple(r.split("|")) for r in db.text(BATCHES_SQL).splitlines() if r.strip()]
     try:
         done, left = resume_plan(
             {k: (v[1], len(v[2]) * len(AREAS)) for k, v in parsed.items()},

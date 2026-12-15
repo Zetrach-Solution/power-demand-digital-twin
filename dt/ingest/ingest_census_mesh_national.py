@@ -72,10 +72,14 @@ def row_sql(mesh, population, households):
 
 def insert_sql(rows):
     """One INSERT of up to 1,000 cells, each already bound by row_sql."""
-    return _db.sql.SQL(
-        "INSERT INTO public_data.census_mesh_1km(mesh_1km,population,households) VALUES {rows} "
-        "ON CONFLICT (mesh_1km) DO NOTHING;"
-    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.census_mesh_1km(mesh_1km,population,households) VALUES {rows} "
+            "ON CONFLICT (mesh_1km) DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
 
 
 CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES

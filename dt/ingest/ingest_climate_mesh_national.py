@@ -82,10 +82,14 @@ def row_sql(mid, r):
 
 def insert_sql(rows):
     """One INSERT of up to 2,000 cells, each already bound by row_sql."""
-    return _db.sql.SQL(
-        "INSERT INTO public_data.climate_mesh_1km(mesh_1km,solar_annual_mj,temp_annual_c,temp_aug_c,temp_jan_c,snow_max_cm) VALUES "
-        "{rows} ON CONFLICT DO NOTHING;"
-    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.climate_mesh_1km(mesh_1km,solar_annual_mj,temp_annual_c,temp_aug_c,temp_jan_c,snow_max_cm) VALUES "
+            "{rows} ON CONFLICT DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
 
 
 CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES

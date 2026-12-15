@@ -532,11 +532,7 @@ def main(argv=None):
         input=catalogue_sql([p for _, p in parsed], len(parsed)).encode(),
         capture_output=True,
     )
-    batches = [
-        tuple(r.split("|"))
-        for r in db.text(BATCHES_SQL).splitlines()
-        if r.strip()
-    ]
+    batches = [tuple(r.split("|")) for r in db.text(BATCHES_SQL).splitlines() if r.strip()]
     try:
         done, left = resume_plan(parsed, batches, db.text(COUNT_SQL).strip())
     except Refused as e:
@@ -567,7 +563,12 @@ def main(argv=None):
             capture_output=True,
             input=db.bind(
                 RAW_INGESTION_SQL,
-                [SOURCE_ID, json.dumps(spec, ensure_ascii=False), git, path.name + " sha256=" + sha],
+                [
+                    SOURCE_ID,
+                    json.dumps(spec, ensure_ascii=False),
+                    git,
+                    path.name + " sha256=" + sha,
+                ],
             ).encode(),
         ).stdout
         m = re.fullmatch(r"\s*(\d+)\s*", out.decode("utf-8", "replace"))
