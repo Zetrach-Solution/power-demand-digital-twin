@@ -180,3 +180,24 @@ migration, so these tests have no PENDING branch. C32 is not in `governance/chec
 |---|---|---|
 | an evaluation-only relation is built from evaluation-only or source relations | `c32_evaluation_only_is_built_from_evaluation_only_or_source.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` outside `pg_catalog` and `information_schema`, reached from a relation with `usage = 'evaluation_only'` by following view rules (`pg_rewrite`, `pg_depend`) recursively, has no catalogue row with `usage` `evaluation_only` or `source` |
 | every validation relation has a usage | `c32_every_validation_relation_has_a_usage.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` in `validation` has no catalogue row with a non-null `usage` |
+
+## C43: every relation is declared in dbt
+
+dbt is the single source of what a dataset is (decision 0049, rule 3), so every relation of the warehouse is declared in dbt, as a source or as a model,
+seed or snapshot, or is on the baseline list of the relations undeclared when the contract landed, `c43_undeclared_baseline` in `dbt/dbt_project.yml`,
+which only shrinks. The test reads the catalogue through `pg_class`, which needs no grant, and the declarations from dbt's own `graph` at execute time:
+a source declares its schema and identifier, unless it is a source of the publication database (named `pgdt_pub`, or with `served_from: pgdt_pub`); a
+model, seed or snapshot that is not ephemeral declares its alias in the schema the run names and in every target's schema (`target_schemas`). Out of
+scope: `validation`, `information_schema` and `pg_*`, an extension's own objects, the migration ledger by exact name, partitions, and a relation the
+catalogue marks `evaluation_only` or `source` (read through `source('canonical_catalog', 'v_table_classification')`). On the development copy alone (its
+mark, `ci_target`'s `copy_setting` and `copy_value`, is set), a listed line of a schema the copy withholds (`c43_withheld_on_copy`) and lacks is not
+judged gone. The repository half, the publish schema of `db/pub/grants.yml` against the `pgdt_pub` sources, the list's growth against its first
+committed version and every owner a role, is `tests/unit/test_declared_tables.py`, which also runs this test's rendered predicate in DuckDB on planted
+catalogues. C43 is not in `governance/check_contracts.py`: this test and that unit test are its only form (#492).
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| every relation is declared or listed | `c43_every_relation_is_declared_or_on_the_baseline.sql` | a relation of the catalogue is neither declared nor a warehouse line of the list |
+| a declared relation leaves the list | the same file | a warehouse line of the list is declared |
+| a relation that is gone leaves the list | the same file | a warehouse line of the list is neither in the catalogue nor declared, and is not set aside on the copy |
+| the test looks at something | the same file | the catalogue or the declarations are empty |

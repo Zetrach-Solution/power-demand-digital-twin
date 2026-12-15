@@ -2505,9 +2505,9 @@ docker exec -it pgdt-dev-db psql -U postgres -l         # the databases; psql -U
 
 **Who reads it.** The gates workflow's database job, as `pgdt_ci_ro`, on the runner pool's database runners ("Runner pool on ESI", "The
 database job's runners"). Its contracts and golden reference judge the copy as of its last rebuild: a figure or a migration the warehouse
-gained since then is not in it, so a pull request that needs one waits for a rebuild (`devdb send`). C43 does not judge its baseline lines of the withheld schemas gone
+gained since then is not in it, so a pull request that needs one waits for a rebuild (`devdb send`). C43's dbt test does not judge its baseline lines of the withheld schemas gone
 here, only because the copy carries its own mark (the database setting `pgdt.copy = development`, which `check.sql` sets on a copy that
-passed and the warehouse never has); it is judged on the warehouse by verify.py, where it is unchanged.
+passed and the warehouse never has); the nightly `pgdt_verify` judges them on the warehouse.
 
 **Undo.** The database job has no database without the copy: first take the label `esi-db` off the scaler ("The database job's
 runners", undo), then:
@@ -2524,7 +2524,7 @@ rm -r ~/.config/pgdt/dev-db
 and one pull request removes the profile `DEVDB` of `db/dev_database.py` with what only it uses (the swap, the runner files and `devdb
 runner-files`, `pgdt_ci_ro`'s password, its `work_mem` and the copy's mark in `check.sql`), the `devdb` verb of `archive_warehouse.py`, the unit from
 `user_host_services` and `install_user_env.sh`, the label `esi-db` with its parts (the scaler's database half, the database lines of
-`egress-allowlist.sh` and `entrypoint.sh`, the C43 set-aside in `governance/declared_tables.py`), this section and the glossary row; the
+`egress-allowlist.sh` and `entrypoint.sh`, the C43 set-aside in `dbt/tests/contracts/c43_*.sql` and the var `c43_withheld_on_copy`), this section and the glossary row; the
 module and `db/dev_database_init/` stay while the warehouse of record uses them.
 
 ## Lake services on ESI development (2026-12-06)

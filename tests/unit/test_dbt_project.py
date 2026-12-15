@@ -628,7 +628,7 @@ def _parse_env(path):
 
 
 def test_the_parse_placeholders_meet_the_guard_in_a_parse_and_a_run_against_them_still_proves_the_server():
-    """C43 and the bundle build run `dbt parse`, which renders the on-run-start guard with execute false: its host, port and target checks run, its server check
+    """The contracts' `dbt ls` and the bundle build parse the project, which renders the on-run-start guard with execute false: its host, port and target checks run, its server check
     does not. The placeholders were port 5432 when the pin moved to 15432 (2026-12-04), and every parse was refused. The guard itself is not relaxed for a parse."""
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     for path in (REPO / "governance" / "declared_tables.py", REPO / "conf" / "deploy" / "build_bundle.py"):
@@ -1736,8 +1736,8 @@ NEEDS_DBT = pytest.mark.skipif(not ((DBT / ".venv" / "Scripts" / "dbt.exe").is_f
 
 
 def _ci_selected(tmp_path):
-    """The nodes of `path:tests/contracts`, the selector the gates workflow runs, through dbt itself (`dbt ls` reads no database), with C43's parse
-    settings. The locked packages are installed first and stay in place while it runs: a `dbt deps` beside it (C43's parse in another pytest
+    """The nodes of `path:tests/contracts`, the selector the gates workflow runs, through dbt itself (`dbt ls` reads no database), with the parse
+    settings of declared_tables.PARSE_ENV. The locked packages are installed first and stay in place while it runs: a `dbt deps` beside it (in another pytest
     worker) removes dbt_utils for a moment, which failed this `ls` in pgdt_verify (declared_tables.packages_installed)."""
     import json
     import os

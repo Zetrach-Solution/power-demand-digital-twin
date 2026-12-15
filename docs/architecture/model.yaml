@@ -860,7 +860,7 @@ concerns:
     check: auto
     allow:
       - path: dbt/uv.lock
-        why: "dbt's own locked environment, dbt/.venv (CLAUDE.md; C43 parses the dbt project with it)"
+        why: "dbt's own locked environment, dbt/.venv (CLAUDE.md; dbt's tests of the contracts run with it)"
       - path: orchestration/wsl/airflow_lineage_requirements.txt
         second: untracked
         why: "an unhashed requirements list for Airflow's lineage provider"

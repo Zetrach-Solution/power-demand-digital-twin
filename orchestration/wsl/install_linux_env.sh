@@ -25,7 +25,7 @@
 #            only source of dependency truth (CLAUDE.md). It is Linux's twin of the
 #            Windows .venv, from the same lock file.
 #   repo/dbt/.venv   dbt's own locked environment (CLAUDE.md), `uv sync --frozen` of
-#            dbt/uv.lock; contract C43 parses the dbt project with it.
+#            dbt/uv.lock; dbt's tests of the contracts run with it.
 #   dev/     a clone of GitHub's main, made through governance/as_app.py as the agents App when PGDT_APP_KEY names
 #            its key (a Windows path is translated; openssl opens the key by path inside as_app.py, and nothing here
 #            reads or prints it), else a clone of SOURCE whose origin is then set to GitHub. core.autocrlf=false and

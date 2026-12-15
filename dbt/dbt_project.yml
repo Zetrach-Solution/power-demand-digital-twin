@@ -64,6 +64,121 @@ vars:
     v5r_reconciled_fy2024_shikoku: "f3e30fb"
     v5r_reconciled_fy2024_tepco: "f3e30fb"
     v5r_reconciled_fy2024_tohoku: "f3e30fb"
+  # Contract C43, the declared-table contract (decision 0049, rule 3): the relations dbt did not declare when the contract landed (2026-11-26), each
+  # with its owner, a role of governance/policies/roles.yaml: the role that owns the code that writes it or, where no code here writes it, the role
+  # that owns its schema's writers. Any other relation of the warehouse that dbt does not declare fails tests/contracts/c43_*.sql. The list may shrink
+  # and never grow: a listed relation that is now declared, or gone, fails until its line is deleted here, in the change that declares or drops it,
+  # and tests/unit/test_declared_tables.py fails on a line the list's first committed version (governance/undeclared_tables_baseline.txt, read from
+  # git) did not hold, on an owner that is not a role, and on a pgdt_pub line that the publish schema (db/pub/grants.yml) no longer needs.
+  c43_undeclared_baseline:
+    warehouse:
+      # estimates: the schema of source('estimates'), the warehouse's estimates schema (dt.db.client.ESTIMATES_SCHEMA)
+      canonical:
+        admin_city_simplified: estimation
+        admin_pref_simplified: estimation
+        audit_scorecard: estimation
+        channel_map: estimation
+        correction_log: platform
+        demand: platform
+        edge: estimation
+        flow: estimation
+        mesh_msm: estimation
+        mesh_substation_allocation_v1_bak: estimation
+        metric_catalog: estimation
+        node: platform
+        pdf_edge: estimation
+        release: estimation
+        source_catalog: estimation
+        substation_voronoi: estimation
+        topology: estimation
+        uncertainty_band: estimation
+        v_flow_canon: estimation
+      digital_twin:
+        v_latest_demand: platform
+        v_station_summary: platform
+      estimates:
+        champion: platform
+        estimated_demand: estimation
+        estimated_demand_fy2024_ub: estimation
+        estimation_run: estimation
+        gpn_state: estimation
+        grid_node_degree: estimation
+        grid_raster: estimation
+        grid_topology: platform
+        latest_ingestion: platform
+        method_catalog: estimation
+        pv1_fit_device_regional: estimation
+        pv1_fit_muni_capacity: estimation
+        pv1_fit_regional_capacity: estimation
+        pv1_jika_kensu: estimation
+        pv_regional_gen: estimation
+        run_input: platform
+        run_registration: platform
+        transmission_line: estimation
+        uncertainty_band: estimation
+        v5r_monthly_factor: estimation
+        v_estimation_features: estimation
+      metadata:
+        access_log: platform
+        column_catalog: data_engineer
+        raw_ingestion: data_engineer
+        source_catalog: data_engineer
+        table_catalog: platform
+        table_doc: platform
+      public_data:
+        chubu_syscapa: data_engineer
+        chugoku_syscapa: data_engineer
+        fit_area_pv: platform
+        fit_setsubi_pv: data_engineer
+        flow_input_hold: platform
+        future_pop_mesh_1km: data_engineer
+        grid_capacity_norm: data_engineer
+        haihen_capacity: data_engineer
+        hokkaido_syscapa: data_engineer
+        hokuriku_syscapa: data_engineer
+        isj_chomoku: estimation
+        isj_city: estimation
+        kyuden_grid_capacity: data_engineer
+        kyushu_syscapa: data_engineer
+        landuse_mesh_1km: data_engineer
+        mesh_economic: platform
+        mesh_population: platform
+        msm_site: platform
+        msm_surface_repday: data_engineer
+        msm_weather: data_engineer
+        national_holiday: platform
+        official_haihen_roster: data_engineer
+        okinawa_syscapa: data_engineer
+        pv_config_estimate: data_engineer
+        pv_curtailment_fy2024: data_engineer
+        shikoku_syscapa: data_engineer
+        tepco_pdf_edge_candidate: data_engineer
+        tepco_tier1_assembly: data_engineer
+        tepco_topo_edge: estimation
+        tepco_yosochoryu_line: data_engineer
+        tepco_yosochoryu_ss: data_engineer
+        tohoku_syscapa: data_engineer
+      raw_data:
+        estat_econ_census: data_engineer
+        estat_mesh_pop: data_engineer
+        kyudenflow_tr: data_engineer
+        tepcoflow: data_engineer
+      release:
+        v63_run_meta: platform
+        v63_station_monthly: platform
+        v63_station_monthly_v5r: platform
+      staging:
+        fit_city_xwalk: data_engineer
+        fit_pv_city_solar: estimation
+    pgdt_pub:
+      pub:
+        area_series: platform
+        station_mean: platform
+        station_rank: platform
+  # The schemas the development copy withholds (db/dev_database.py, WITHHELD_SCHEMAS; a unit test holds the two equal). On a server that carries the
+  # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
+  # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.
+  c43_withheld_on_copy: [archive, exp_estimation]
 
 models:
   pgdt:

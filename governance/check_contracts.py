@@ -464,61 +464,6 @@ else:
         check(_C42, True, f"PENDING (counted with the passes until the runner has a PENDING line): {_aa.PENDING_ENDS}; "
               f"{_aa.pending_named(_c42_named)}; today's table: {'; '.join(_c42_now) or 'no fault'}; self-test bites ({_c42_n} faults); {_c42_label}")
 
-# C43 Every table in the warehouse and publish schemas is declared in dbt, as a source or a model (decision 0049, rule 3: the declared-table contract, 2026-11-26)
-#   A table that is not declared, and is not on the baseline list (governance/undeclared_tables_baseline.txt), fails. The baseline list may shrink and never grow:
-#   a line its first committed version did not hold fails, and so does a listed table that is now declared or gone. The catalogue is the warehouse database's, read
-#   here through q() (read-only, as every database contract reads), with the publish schema from db/pub/grants.yml; the declarations are dbt's sources and models
-#   from a fresh `dbt parse` (dbt/.venv). What is out of scope, and why, is governance/declared_tables.py; tests/unit/test_declared_tables.py plants each fault.
-_C43 = "C43 every table in the lab and publish schemas is declared in dbt, or is on the baseline list, which only shrinks"
-import declared_tables as _dtb
-import yaml as _c43_yaml
-
-_c43_root = _pl.Path(__file__).resolve().parent.parent
-_c43_err = None
-try:
-    _c43_manifest = _dtb.parse_manifest(_c43_root)
-except _dtb.ManifestError as _c43_exc:
-    _c43_manifest, _c43_err = None, str(_c43_exc)
-if _c43_manifest is None:
-    check(_C43, False, f"★dbt's declarations could not be read: {_c43_err}")
-else:
-    _c43_lab, _c43_left, _c43_hidden = _dtb.lab_catalogue(q(_dtb.CATALOGUE_SQL, _dtb.CATALOGUE_PARAMS))
-    _c43_pub = _dtb.publish_catalogue(_c43_yaml.safe_load(_dtb.PUB_GRANTS.read_text(encoding="utf-8")))
-    _c43_dec = _dtb.declared(_c43_manifest)
-    _c43_asof, _c43_base, _c43_bad = _dtb.read_baseline(_dtb.BASELINE.read_text(encoding="utf-8"))
-    try:
-        _c43_first_text = _dtb.first_version(_dtb.BASELINE, _c43_root)
-        _c43_first = None if _c43_first_text is None else _dtb.read_baseline(_c43_first_text)[1]
-    except RuntimeError as _c43_exc:
-        _c43_first, _c43_bad = {}, _c43_bad + [f"the baseline list's first version could not be read, so its growth cannot be judged: {_c43_exc}"]
-    # On the development copy (the database job's server, told by the mark check.sql sets on it and nowhere else), a baseline line of a schema the copy withholds
-    # and lacks cannot be judged gone: those lines are set aside and named below. Any other server, the warehouse among them, is judged as before (declared_tables).
-    _c43_setting, _c43_value = _dtb.copy_setting()
-    _c43_copy = _dtb.on_copy(q(_dtb.COPY_SQL, (_c43_setting,)), _c43_value)
-    _c43_absent = []
-    if _c43_copy:
-        _c43_withheld = list(_dtb.withheld_schemas())
-        _c43_absent = sorted(set(_c43_withheld) - {r[0] for r in q(_dtb.PRESENT_SQL, (_c43_withheld,))})
-    _c43_unheld = _dtb.unheld(_c43_base, _c43_absent, _c43_copy)
-    _c43_v = _dtb.judge(_c43_lab | _c43_pub, _c43_dec, _c43_base, _c43_first, _dtb.roles(), _c43_unheld)
-    if not _c43_lab or not _c43_pub or not _c43_dec:
-        _c43_bad.append(f"a set is empty (lab {len(_c43_lab)}, publish {len(_c43_pub)}, declared {len(_c43_dec)}): the comparison would look at nothing")
-    _c43_by = {}
-    for _c43_r in _c43_base:
-        _c43_by[_c43_r.rsplit(".", 1)[0]] = _c43_by.get(_c43_r.rsplit(".", 1)[0], 0) + 1
-    _c43_fail = ["{} ({}): {}{}".format(k, len(v), ", ".join(v[:5]), " ..." if len(v) > 5 else "") for k, v in _c43_v.items()] + _c43_bad
-    _c43_listed = ", ".join(f"{k} {v}" for k, v in sorted(_c43_by.items()))
-    _c43_out = "; ".join("{} {}".format(v, k.split(":")[0]) for k, v in sorted(_c43_left.items())) or "nothing else"
-    _c43_growth = "growth judged against its first commit" if _c43_first is not None else "not committed yet: the working copy is the first version"
-    check(_C43, not _c43_fail,
-          ("★" + "; ".join(_c43_fail)) if _c43_fail else
-          f"{len(_c43_lab)} lab relations ({len(_c43_hidden)} hidden from this role by information_schema, read from pg_class) and {len(_c43_pub)} of the publish schema; "
-          f"{len(_c43_dec)} declared by dbt; baseline of {_c43_asof}, {len(_c43_base)} undeclared and listed ({_c43_listed}); {_c43_growth}; "
-          f"left out: the schemas {', '.join(sorted(_dtb.OUT_OF_SCOPE_SCHEMAS))} and pg_*, then {_c43_out}"
-          + (f"; not judged gone here: {len(_c43_unheld)} listed lines of {', '.join(_c43_absent)}, which this server, the development copy, "
-             f"withholds; judged on the warehouse" if _c43_unheld else "")
-          + ("" if _c43_copy else f"; the copy's mark {_c43_setting} is not set on this server: every line judged, as on the warehouse"))
-
 # The count of the sections above is what README.md and CLAUDE.md state: contract C27, tests/unit/test_contracts_tiers.py (#492).
 # end of contracts: the closing code below (timings, summary, exit status) is in no section, so no cut can blank it (contract_scope.END_MARKER)
 _total = sum(s for _, s in TIMES)

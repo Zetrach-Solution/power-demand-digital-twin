@@ -16,6 +16,7 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
+import declared_tables as dtb  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
@@ -204,7 +205,6 @@ def test_the_sources_ride_this_version_and_the_engine_input_models_read_them():
 
 
 def test_the_declared_tables_leave_the_undeclared_list_and_the_tables_behind_the_views_stay_on_it():
-    baseline = (REPO / "governance" / "undeclared_tables_baseline.txt").read_text(encoding="utf-8")
-    listed = {line.split()[0].split(".", 1)[1] for line in baseline.splitlines() if line.strip() and not line.startswith("#")}
+    listed = {rel.split(".", 1)[1] for rel in dtb.baseline()}
     assert not set(TABLES) & listed
     assert {spec["from"] for spec in VIEWS.values()} <= listed

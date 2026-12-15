@@ -192,7 +192,7 @@ CI_ROLE = "pgdt_ci_ro"
 DBT_ROLE = "dbt_runner"                          # dbt's prod target's login role: the record's first TCP role (TCP_ROLE_LINES), NOLOGIN on a warehouse frozen at T0 (db/e13_freeze.py)
 DBT_DEV_ROLE = "dbt_dev_runner"                  # dbt's dev target's login role (db/migrate_081): made through Flyway after the restore, so not in the roles file
 # The copy's own mark: check.sql sets it on the restored database (ALTER DATABASE ... SET), and only there. Contract C43 reads it to tell the copy
-# from the warehouse (governance/declared_tables.py, on_copy); a test holds check.sql to these two values.
+# from the warehouse (dbt/tests/contracts/c43_*.sql, through dbt_project.yml's ci_target); a test holds check.sql to these two values.
 COPY_SETTING = "pgdt.copy"
 COPY_VALUE = "development"
 RUNNER = "runner"                                # <secrets>/runner: what the database runners get, read-only (orchestration/runners/scaler.py)
