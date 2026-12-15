@@ -3092,6 +3092,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-restore-drill.timer`, the first Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db`, a monthly restore to the end of the archive into `pgdt_wh_drill` | written disabled until the Lead has run it once |
 | `pgdt-airflow-db-restic.timer` 03:45 | `db/archive_warehouse.py restic airflow`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("restic for the small stores", below) |
 | `pgdt-restic-check.timer`, Sunday 05:00 | `db/archive_warehouse.py restic check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written disabled, enabled with the backup above |
+| `pgdt-airflow-restic-drill.timer`, the first Saturday 06:00 | `db/pub/restore_drill.py --restic airflow`: the newest snapshot restored into `pgdt_airflow_drill` and counted against `pgdt_airflow_db`; no Healthchecks ping | written disabled, enabled after the first drill by hand ("restic for the small stores", below) |
 
 **What an administrator does, once**: the account, then the lines `install_user_env.sh --role svc --check` prints (subordinate ids,
 linger).
@@ -3148,6 +3149,7 @@ data: it is **not** an off-site copy.
 |---|---|---|---|
 | `pgdt-svc` | `pgdt-airflow-db-restic` 03:45 | `db/archive_warehouse.py restic airflow`, log `~/pgdt/logs/restic_airflow.log` | 30 min |
 | `pgdt-svc` | `pgdt-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 6 h |
+| `pgdt-svc` | `pgdt-airflow-restic-drill` the first Saturday 06:00 | `db/pub/restore_drill.py --restic airflow`, its journal the record | 1 h; on Saturday, clear of the Sunday check's 6 h |
 | `pgdt-prd` | `pgdt-prd-keycloak-restic` 02:05 | `db/archive_warehouse.py restic keycloak`, log `~/pgdt/logs/restic_keycloak.log` | 15 min |
 | `pgdt-prd` | `pgdt-prd-pub-restic` 02:30 | `db/archive_warehouse.py restic pub`, log `~/pgdt/logs/restic_pub.log` | 2 h |
 | `pgdt-prd` | `pgdt-prd-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 50 min, so the repository is free for the 06:00 drill |
@@ -3164,7 +3166,7 @@ cd ~/pgdt/repo
 .venv/bin/python db/archive_warehouse.py restic snapshots airflow             # time, id and bytes read of each snapshot, newest last
 .venv/bin/python governance/check_backup_fresh.py --restic airflow            # exit 0: the newest snapshot is under 26 h old
 .venv/bin/python db/pub/restore_drill.py --restic airflow                     # the drill, below; its last line says `clean`
-systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer   # after the drill ended clean
+systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer pgdt-airflow-restic-drill.timer   # after the drill ended clean
 ```
 
 **On `pgdt-prd`**, the same, with its two kinds, once the clone is at a release with this change (`checkout --target clone --role prd`,
@@ -3195,7 +3197,7 @@ in read-only sessions), prints the recovery time and the recovery point, and rem
 A missing table or more rows in the copy fails; fewer rows is a note, since Airflow writes all the time. `--restic keycloak` and
 `--restic pub` do the same against `pgdt-prd-kcdb` and `pgdt_pub_prd`, in the 7-Zip drills' copies `pgdt_kc_drill` and `pgdt_pub_drill`;
 `pub`'s copy gets `db/pub/grants.yml`'s roles before `pg_restore` (no password), and only its four schemas are counted. On `pgdt-svc`
-run the drill by hand once a month; on `pgdt-prd` the monthly drill unit runs both ("Restore drills on ESI"). Record two clean runs of
+`pgdt-airflow-restic-drill` runs it on the first Saturday of each month; on `pgdt-prd` the monthly drill unit runs both ("Restore drills on ESI"). Record two clean runs of
 a store in the follow-up issue that retires its 7-Zip timer.
 
 **A restore by hand**, never over the running database. Into a new throwaway, then look at it with the Lead before anything replaces
