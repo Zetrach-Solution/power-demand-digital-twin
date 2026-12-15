@@ -768,7 +768,7 @@ concerns:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077), but the always-firing PgdtWatchdog, which Alertmanager delivers to the Healthchecks check alerting-svc as the alerting path's dead-man (#1117); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
     check: auto
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
