@@ -7,7 +7,7 @@
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
-# The account is on the free plan, 20 checks, and this list uses 19 (the host check t0 retired with its WSL timer, #744). Where an alert
+# The account is on the free plan, 20 checks, and this list uses 18 (t0 and seal-backups retired with the Windows exit, #744). Where an alert
 # goes (mail, Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
 # would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
 
@@ -18,12 +18,6 @@ locals {
       timeout = 86400
       grace   = 12600 # past the unit's 3-hour limit
       desc    = "the publication database's backup of pgdt_pub_prd, the systemd user timer pgdt-prd-pub-backup of the production account pgdt-prd, 02:50 daily, time limit 3 hours: the unit pings start, then success or fail by its result; the reason is in the unit's journal"
-    }
-    "seal-backups" = {
-      name    = "pgdt-seal-backups"
-      timeout = 86400
-      grace   = 5400 # pings after the copy of the night's archives ends
-      desc    = "PGDT_SealBackups, 02:30 daily, copies the WSL warehouse backup's new archives to the sealed folder; pings after the copy ends"
     }
     "keycloak-backup-prd" = {
       name    = "pgdt-keycloak-backup-prd"

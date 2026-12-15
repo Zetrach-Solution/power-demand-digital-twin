@@ -42,17 +42,15 @@ VENV_REBUILD = (
 VENV_REBUILD_WINDOWS_NOTE = "on Windows, -p takes .venv/Scripts/python.exe"
 
 
-def is_na(returncode, tail_lines, host_is_nt=None):
+def is_na(returncode, tail_lines):
     """Whether a host check's exit 2 means "not applicable", or a real failure that shares the code (review of Zetrach-Solution/power-grid-dt-history#111).
 
     Python itself exits 2 when it cannot open the script it was given, so a renamed, deleted or misspelled check_backup_fresh.py or
-    check_exposure.py would otherwise read like the two scripts' own, deliberate "not applicable on this host" exit. Only a host that is not
-    Windows, running a script whose own last line says N/A, is not applicable (decision 0009); every other exit 2 is a FAIL. tail_lines is the
-    process's stdout and stderr together, split into lines, with trailing blank lines stripped by the caller."""
-    if host_is_nt is None:
-        host_is_nt = os.name == "nt"
-    return (returncode == 2 and not host_is_nt
-            and bool(tail_lines) and tail_lines[-1].strip().startswith("N/A"))
+    check_exposure.py would otherwise read like the two scripts' own, deliberate "not applicable on this host" exit. Only a script whose own
+    last line says N/A is not applicable (decision 0009); every other exit 2 is a FAIL. The Windows host takes no backup since the Windows exit
+    (#744), so check_backup_fresh.py says N/A there too. tail_lines is the process's stdout and stderr together, split into lines, with
+    trailing blank lines stripped by the caller."""
+    return returncode == 2 and bool(tail_lines) and tail_lines[-1].strip().startswith("N/A")
 
 
 def run(cmd, **kw):
@@ -276,7 +274,7 @@ def main():
         tail = (r.stdout + r.stderr).strip().splitlines()
         # ★Exit 2 alone is not enough (review of Zetrach-Solution/power-grid-dt-history#111): Python itself exits 2 when it cannot
         #   open the script it was given (renamed, deleted, a wrong path). Counted silently as
-        #   N/A, the backup or exposure check would vanish on Windows unnoticed and the run
+        #   N/A, the backup or exposure check would vanish unnoticed and the run
         #   would end healthy (exit 0): the very accident both checks exist to prevent
         #   (IWA-88, IWA-89). The judgement is is_na(), which is unit-tested on its own.
         if is_na(r.returncode, tail):

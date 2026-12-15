@@ -1,5 +1,5 @@
 """governance/verify.py's exit-2 classification (review of Zetrach-Solution/power-grid-dt-history#111): exit 2 means "not
-applicable" only when this is not Windows and the script's own last line says N/A.
+applicable" only when the script's own last line says N/A.
 Every other exit 2 — including Python's own exit 2 for a script it cannot open — is
 a real FAIL, on every host.
 """
@@ -35,38 +35,28 @@ def test_verify_names_a_missing_pinned_private_file(monkeypatch):
     assert v.private_absent() == ["a/p.csv"]
 
 
-def test_a_real_na_on_a_non_windows_host_is_na():
-    assert v.is_na(2, NA_OUTPUT, host_is_nt=False)
-
-
-def test_exit_2_on_windows_is_never_na_even_with_na_looking_output():
-    # The reviewer's failure scenario: on Windows, os.name == "nt" always, so a
-    # host-test N/A from the script itself can never legitimately appear there.
-    assert not v.is_na(2, NA_OUTPUT, host_is_nt=True)
+def test_a_real_na_is_na_on_every_host():
+    # The Windows host takes no backup since the Windows exit (#744): check_backup_fresh.py says N/A there as on any host without one.
+    assert v.is_na(2, NA_OUTPUT)
 
 
 def test_pythons_own_exit_2_for_a_missing_script_is_not_na():
     # `python governance/does_not_exist.py` exits 2 with no "N/A" line at all — the
     # exact case the reviewer demonstrated.
-    assert not v.is_na(2, ["python: can't open file 'governance/does_not_exist.py'"], host_is_nt=False)
+    assert not v.is_na(2, ["python: can't open file 'governance/does_not_exist.py'"])
 
 
 def test_exit_2_with_no_output_is_not_na():
-    assert not v.is_na(2, [], host_is_nt=False)
+    assert not v.is_na(2, [])
 
 
 def test_exit_2_whose_last_line_is_not_na_is_not_na():
-    assert not v.is_na(2, ["  N/A   an earlier line", "usage: check_exposure.py [-h]"], host_is_nt=False)
+    assert not v.is_na(2, ["  N/A   an earlier line", "usage: check_exposure.py [-h]"])
 
 
 def test_a_non_2_exit_is_never_na():
-    assert not v.is_na(0, NA_OUTPUT, host_is_nt=False)
-    assert not v.is_na(1, NA_OUTPUT, host_is_nt=False)
-
-
-def test_host_is_nt_defaults_to_the_real_os():
-    import os
-    assert v.is_na(2, NA_OUTPUT) == (os.name != "nt")
+    assert not v.is_na(0, NA_OUTPUT)
+    assert not v.is_na(1, NA_OUTPUT)
 
 
 def test_importing_verify_runs_no_stage_and_its_engine_program_compiles():

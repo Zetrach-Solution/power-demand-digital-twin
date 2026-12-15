@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the newest archive of a nightly database backup is stale, shrunken or unencrypted, or the sealed copy is stale or not intact.
+"""Fail when the newest archive or snapshot of a nightly database backup is stale, shrunken or unencrypted.
 
 On 2026-09-11 the nightly backup had not run for two nights, and nothing said so. A
 Windows Update restart left no session for the account the task runs as, and the
@@ -16,14 +16,6 @@ its kind, when the newest is older than MAX_AGE (26 hours, the nightly run plus 
 writing does not fail), when it is under MIN_RATIO of the previous one of the same kind (what a run killed partway through leaves), or
 when it is a plain .dump (encryption was skipped). Read-only: it lists files and reads them.
 
-Since 2026-10-15 it judges the sealed copy (the host setting DT_SEALED_DIR, written by the SYSTEM task PGDT_SealBackups, read-only for
-the agents' account) by its FILES: the newest encrypted sealed archive must be under SEALED_MAX_AGE old and MANIFEST.sha256 must list
-it with the hash it really has. The sealing task copies the warehouse archives of the folder its script
-(governance/guardrails/seal_backups.ps1) reads as the host setting DT_SEAL_SOURCE_DIR of this account. The task itself cannot be read
-by the agents' account (a SYSTEM task is invisible to a standard user), so its existence rests on the elevated apply of 2026-10-15 and
-this check says so.
-SEALED_MAX_AGE is the one place the bound lives: the 0029 probe imports it.
-
 header_encrypted(path) proves from a 7z file's own header, without the key, that it is encrypted the way the backups encrypt (AES, file
 names included: -mhe=on). This check judges archives by their names; db/archive_offsite.py, which sends archives off the host, refuses any
 that fails the proof.
@@ -33,22 +25,20 @@ setting PGDT_PITR_CONTAINER, reads `pgbackrest --stanza=pgdt-warehouse --output=
 pg_stat_archiver through dt.db (both reads) and fails when: the stanza is missing or its status code is not 0; there is no backup; the newest backup of any type is
 older than MAX_AGE; the newest full is older than FULL_MAX_AGE (8 days); the repository cipher is none; last_failed_time is later than
 last_archived_time; or archive_mode is not on. It prints the newest full, differential and incremental, the WAL range and the archive's lag.
-On Windows nothing of this changes.
 
 A small store's restic repository (decision 0071) is judged with `--restic <kind>` (airflow, keycloak, pub): db/restic_store.py reads `restic snapshots --tag
 <kind> --json` in the account's repository with the backups' key, and the check fails when the repository cannot be read, the kind has no
 snapshot, or its newest snapshot is older than MAX_AGE. It prints the newest snapshot's age and the bytes its backup read. Without the
 option nothing of the above changes.
 
-Exit codes: 0 passed, 1 failed, 2 not applicable (the sealed copy is read through the Windows host's settings; a non-Windows host with neither --pgbackrest nor PGDT_PITR_CONTAINER gets this, not a FAIL — see verify.py's own
-summary, which counts the two apart).
+Exit codes: 0 passed, 1 failed, 2 not applicable (a host with neither --pgbackrest, PGDT_PITR_CONTAINER nor --restic, such as the
+Windows host, which takes no backup since the Windows exit (#744), gets this, not a FAIL; verify.py's summary counts the two apart).
 
     python governance/check_backup_fresh.py
     python governance/check_backup_fresh.py --pgbackrest pgdt-db       # Linux: the pgBackRest repository of the warehouse of record
     python governance/check_backup_fresh.py --restic <kind>            # Linux: the restic repository's snapshots of a small store
 """
 import datetime as dt
-import hashlib
 import os
 import pathlib
 import re
@@ -61,11 +51,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from dt import paths  # noqa: E402  (standard library only)
 
 BACKUP_SETTING = "DT_BACKUP_DIR"                       # the host setting that names the warehouse backup's folder
-SEALED_SETTING = "DT_SEALED_DIR"                       # the host setting of the sealed copy: the agents' account can read it and cannot change it
-SEAL_TASK = "PGDT_SealBackups"                       # SYSTEM, 02:30, copies each new archive into the sealed folder (gap (b), 2026-10-15)
 MAX_AGE = dt.timedelta(hours=26)
-SEALED_MAX_AGE = dt.timedelta(hours=52)     # the sealed copy: two nightly runs and slack. Control Plane's 0029 probe imports this, so the two cannot drift
-SEALED_MANIFEST = "MANIFEST.sha256"
 MIN_RATIO = 0.8
 PITR_SETTING = "PGDT_PITR_CONTAINER"                # the host setting that names the container whose pgBackRest repository is judged (Linux)
 PGBACKREST_STANZA = "pgdt-warehouse"               # the warehouse's stanza (decision 0062; db/dev_database.py PITR_STANZA)
@@ -126,46 +112,6 @@ def assess_files(files, now, where="the directory"):
         if same and newest.size < MIN_RATIO * same[-1].size:
             problems.append(f"the newest archive is {newest.size / same[-1].size:.0%} of the one before "
                             f"({newest.size:,} against {same[-1].size:,} bytes): a run cut short?")
-    return problems
-
-
-def read_manifest(folder):
-    """{archive name: sha256} from MANIFEST.sha256 in `folder` (sha256sum format: hash, two spaces or ' *', name)."""
-    out = {}
-    for line in pathlib.Path(folder, SEALED_MANIFEST).read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^([0-9a-fA-F]{64}) [ *](.+)$", line.strip())
-        if m:
-            out[m.group(2)] = m.group(1).lower()
-    return out
-
-
-def sha256_of(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def assess_sealed(files, manifest, now, hash_of):
-    """Problems as sentences for the sealed copy; empty when its newest encrypted archive is fresh, listed and intact.
-
-    `manifest` is {name: sha256} or None when it could not be read; `hash_of(name)` hashes the sealed file of that name."""
-    seven = [f for f in files if f.name.endswith(".7z")]      # only encrypted archives count; a plain .dump is not a seal
-    if not seven:
-        return ["no sealed encrypted archive"]
-    newest = seven[-1]
-    problems = []
-    age = now - newest.mtime
-    if age > SEALED_MAX_AGE:
-        problems.append(f"the newest sealed archive, {newest.name}, is {age.total_seconds() / 3600:.0f} h old "
-                        f"(limit {SEALED_MAX_AGE.total_seconds() / 3600:.0f} h)")
-    if manifest is None:
-        problems.append(f"{SEALED_MANIFEST} cannot be read")
-    elif newest.name not in manifest:
-        problems.append(f"the newest sealed archive, {newest.name}, is not listed in {SEALED_MANIFEST}")
-    elif hash_of(newest.name) != manifest[newest.name]:
-        problems.append(f"the newest sealed archive, {newest.name}, does not match its hash in {SEALED_MANIFEST}")
     return problems
 
 
@@ -445,9 +391,8 @@ def main_restic(kind, now=None, store=None):
     return 1 if problems else 0
 
 
-def main(is_windows=None, argv=()):
-    """is_windows is injected by the tests, so no test has to patch os.name (that changes pathlib for the whole process). `argv` is the
-    command line (the entry point passes sys.argv[1:])."""
+def main(argv=()):
+    """`argv` is the command line (the entry point passes sys.argv[1:])."""
     sys.stdout.reconfigure(encoding="utf-8")
     kind = next((a.split("=", 1)[1] if "=" in a else (argv[i + 1] if i + 1 < len(argv) else "") for i, a in enumerate(argv)
                  if a == "--restic" or a.startswith("--restic=")), None)
@@ -456,44 +401,12 @@ def main(is_windows=None, argv=()):
             print("  FAIL  --restic needs a kind (airflow, keycloak, pub)")
             return 1
         return main_restic(kind)
-    if is_windows is None:
-        is_windows = os.name == "nt"
-    if not is_windows:
-        container = next((a.split("=", 1)[1] if "=" in a else argv[i + 1] for i, a in enumerate(argv)
-                          if a == "--pgbackrest" or a.startswith("--pgbackrest=")), None) \
-            or paths.setting(PITR_SETTING, required=False)
-        if container:
-            return main_pgbackrest(container)
-        print("  N/A   the sealed copy is read through the Windows host's settings; not applicable on this host")
-        return 2
-    # The sealed copy is judged by its files, not by its task: the sealing task is SYSTEM's and invisible to this account.
-    problems = []
-    sealed_dir = paths.setting(SEALED_SETTING, required=False)
-    sealed = None
-    if not sealed_dir:
-        problems.append(f"the sealed backup directory is not named: {SEALED_SETTING} is not set (conf/deploy/host.env.template)")
-    else:
-        try:
-            sealed = archives(sealed_dir)
-        except OSError as e:
-            problems.append(f"the sealed backup directory {sealed_dir} cannot be read: {e}")
-    if sealed is not None:
-        print(f"=== {len(sealed)} sealed archive(s) in {sealed_dir}")
-        print(f"        this account cannot read the task {SEAL_TASK} (a SYSTEM task); that it exists was proven by the elevated apply "
-              f"of 2026-10-15, and this check judges the sealed files instead: the newest .7z under "
-              f"{SEALED_MAX_AGE.total_seconds() / 3600:.0f} h old, listed in {SEALED_MANIFEST} with its real hash")
-        try:
-            manifest = read_manifest(sealed_dir)
-        except (OSError, ValueError):             # unreadable, or not text (UnicodeDecodeError is a ValueError): assess_sealed reports a missing manifest
-            manifest = None
-        problems += [f"sealed copy: {m}" for m in assess_sealed(sealed, manifest, dt.datetime.now(),
-                                                                 lambda n: sha256_of(pathlib.Path(sealed_dir, n)))]
-    if not problems:
-        print("  PASS  the sealed copy is fresh and listed in its manifest with its real hash")
-    for p in problems:
-        print(f"  FAIL  {p}")
-    print(f"\n{'all passed' if not problems else f'{len(problems)} FAILED'}")
-    return 1 if problems else 0
+    container = next((a.split("=", 1)[1] if "=" in a else argv[i + 1] for i, a in enumerate(argv)
+                      if a == "--pgbackrest" or a.startswith("--pgbackrest=")), None) or paths.setting(PITR_SETTING, required=False)
+    if container:
+        return main_pgbackrest(container)
+    print(f"  N/A   no backup is judged on this host: give --pgbackrest, --restic or the host setting {PITR_SETTING}")
+    return 2
 
 
 if __name__ == "__main__":

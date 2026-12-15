@@ -278,7 +278,6 @@ infrastructure:
                description: "services: ai, deploy"}
   backup_warehouse: {name: warehouse database, technology: file archive, shape: cylinder,
                      description: "$DT_BACKUP_DIR \u00b7 encrypted", caption: "(today: lab_database)"}
-  backup_sealed: {name: sealed copy, technology: file archive, shape: cylinder, description: "$DT_SEALED_DIR \u00b7 read-only"}
   backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 newest 14"}
   release_bundles: {name: release bundles, technology: file archive, shape: cylinder, description: "$PGDT_RELEASE_DIR/TAG"}
 
@@ -390,7 +389,6 @@ relations:
   lan_rollback_api: {from: gateway_lan, to: api_lan, verb: "On rollback only: forwards /api",
                      protocol: "HTTP, host.docker.internal:8001", status: parked}
   airflow_marquez_deploy: {from: airflow_wsl, to: lineage, verb: Lineage, protocol: HTTP}
-  scheduler_archives: {from: task_scheduler, to: backup_warehouse, verb: Archives, protocol: pg_dump}
   scheduler_pings: {from: task_scheduler, to: healthchecks, verb: Pings, protocol: HTTPS}
   runners_poll: {from: ci_runners, to: github, verb: Polls, protocol: HTTPS}
   # environments and promotion
@@ -539,18 +537,20 @@ deployment:
 
 # Scheduled host jobs, by class (the deployment view draws the classes, not every task). checks: the Healthchecks checks of
 # infra/terraform/healthchecks (local.checks) that each class pings; the test fails on a check no class names, or the reverse.
-# scheduler: Task Scheduler (the default; the deployment view lists the class in its box) or Airflow (a DAG in Ubuntu; listed under
-# the Airflow instance), so a class is drawn where it runs.
+# scheduler: Task Scheduler (the default; the deployment view lists the class in its box), Airflow (a DAG in Ubuntu; listed under
+# the Airflow instance) or systemd (user timers of the ESI accounts; this host's deployment view does not draw them), so a class is drawn where it runs.
 host_jobs:
   # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, not on the Windows host, so they are listed in
   # `tasks` and add nothing to the drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
-  # publication backups and its off-site copy ping their own -prd checks. The WSL timers and their checks retired with the Windows exit (#744).
+  # publication backups and its off-site copy ping their own -prd checks. The WSL timers, the seal task and their checks retired with the
+  # Windows exit (#744): no backup runs on the Windows host.
   backups:
-    line: "seal 02:30"
-    tasks: [PGDT_SealBackups, pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
+    line: "backups: systemd timers on ESI"
+    scheduler: systemd
+    tasks: [pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
             pgdt-warehouse-pitr-check (ESI)]
-    checks: [keycloak-backup-prd, seal-backups, pub-backup-prd, offsite-backup-prd,
+    checks: [keycloak-backup-prd, pub-backup-prd, offsite-backup-prd,
              warehouse-backup-svc, airflow-db-backup-svc, offsite-backup-svc, warehouse-pitr-check-svc, restore-drill-svc]
   housekeeping:
     line: "retention 03:40"
@@ -720,12 +720,8 @@ concerns:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay. The host check t0 also judges the disks' capacity (80% warns, 90% fails)"
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
     check: auto
-    allow:
-      - path: governance/guardrails/pw_seal_backups.ps1
-        second: untracked
-        why: "the seal job's ping wrapper, installed under Program Files from here for PGDT_SealBackups (host_tasks.py compare holds the installed copy to it); it retires when the job pings through liveness_ping.py (review B3)"
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
         second: untracked

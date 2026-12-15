@@ -2,7 +2,7 @@
 
     python orchestration/liveness_ping.py verify    # the nightly verify finished
     python orchestration/liveness_ping.py check-results   # the freshness producer ran and its rows are in the landing folder (the DAG pgdt_check_results)
-    python orchestration/liveness_ping.py seal-backups start   # a job began; `fail` says it ended badly (Healthchecks' /start and /fail)
+    python orchestration/liveness_ping.py retention start      # a job began; `fail` says it ended badly (Healthchecks' /start and /fail)
 
 Each check has its own ping URL, kept in a local secret file `$PGDT_STATE_DIR/secrets/healthchecks_<name>.url` (one line). The URL is a credential: anyone who has it can
 mark the check alive. It is never in the repository, never printed, never put in a log line; this program prints only `ping <name>: ok`, `failed` or `no url file`.
@@ -31,7 +31,7 @@ import pathlib
 import sys
 import urllib.request
 
-NAMES = ("verify", "pub-backup-prd", "seal-backups",
+NAMES = ("verify", "pub-backup-prd",
          "keycloak-backup-prd", "retention",
          "members-site", "docker-engine", "members-api", "pub-database", "watchdog-databases", "watchdog-exposure",
          "check-results", "offsite-backup-prd",

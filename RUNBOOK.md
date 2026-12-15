@@ -188,13 +188,10 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 
 | setting | Windows account | Ubuntu (WSL) account |
 |---|---|---|
-| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (the nightly warehouse backup, and the folder `PGDT_SealBackups` seals; never the Windows folder) |
-| `DT_SEALED_DIR` | `D:\pgdt_sealed\lab_database` | |
-| `DT_SEAL_SOURCE_DIR` | `D:\backup\lab_database_wsl` (the WSL account's `DT_BACKUP_DIR` as Windows reads it; `check_backup_fresh.py` fails on another folder) | |
-| `PGDT_AGENTS_ACCOUNT` | `<user>`, the agents' Windows account by name (the seal script resolves its SID at run time) | |
-| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (the nightly publication backup) |
+| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (no nightly writer since #744; its archives are kept) |
+| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (no nightly writer since #744; its archives are kept) |
 | `PGDT_BACKUP_ENV_FILE` | `<profile>\Workspace\lab_database\.env` | `/mnt/c/Users/<user>/Workspace/lab_database/.env` |
-| `DT_KEYCLOAK_BACKUP_DIR` | `D:\backup\keycloak` (backups by hand before a gateway change) | `/mnt/d/backup/keycloak_wsl` (the nightly Keycloak backup; never the Windows folder) |
+| `DT_KEYCLOAK_BACKUP_DIR` | `D:\backup\keycloak` (backups by hand before a gateway change) | `/mnt/d/backup/keycloak_wsl` (no nightly writer since #744; its archives are kept) |
 | `DT_WATCHDOG_DIR` | `D:\backup\watchdog` | |
 | `PGDT_RELEASE_DIR` | `D:/pgdt_release` | |
 | `PGDT_REHEARSAL_DIR` | `D:/pgdt_rehearsal` | |
@@ -369,8 +366,9 @@ copies remain the long-term copy.
 record. The archives it wrote stay in `D:\backup\lab_database_wsl`, and those of the database stack's retired Windows backup task in
 `D:\backup\lab_database`. No timer covers the pgAdmin, Grafana and Metabase volumes (IWA-88).
 
-`governance/check_backup_fresh.py` (`verify.py` runs it) judges the sealed copy on Windows ("The sealed copy"). It cannot read the
-ESI account's folder; on ESI, as `pgdt-svc`:
+No backup on the Windows host is judged any more: there `governance/check_backup_fresh.py`, which `verify.py` runs, reports N/A. The
+backups of record are judged on ESI (pgBackRest by the hourly `pgdt-warehouse-pitr-check`, restic by `check_backup_fresh.py --restic`);
+as `pgdt-svc`:
 
 ```bash
 systemctl --user list-timers 'pgdt-*'; systemctl --user --failed                  # the three backups' next runs; no failed unit
@@ -426,56 +424,6 @@ database's own name (`lab_database_`, `airflow_`), so neither run touches the ot
 retention is the newest 7 and the newest of each of 12 months, so the folder holds at most 18 warehouse archives after a year. The
 plain dump is staged in the system's temp folder (`TMPDIR`, else `/tmp`), never in the backup folder. Its time limit of 30 minutes
 ends it before the Airflow database backup's 03:15.
-
-### The sealed copy
-
-The SYSTEM task `PGDT_SealBackups` runs `governance/guardrails/pw_seal_backups.ps1` at 02:30, which runs
-`governance/guardrails/seal_backups.ps1` beside it and pings `pgdt-seal-backups`. Neither script holds a path or an account: the
-task's action gives the wrapper the operator's host env file (`-HostEnv "<profile>\.config\pgdt\host.env"`, the default place; a
-`PGDT_HOST_ENV` elsewhere is not followed, since SYSTEM has neither that variable nor the profile) and the state folder (`-StateDir`,
-`PGDT_STATE_DIR`, under whose `secrets` folder the ping URL file is). The script reads three host settings from that file, as
-`dt/paths.py` reads it: `DT_SEAL_SOURCE_DIR` (the WSL warehouse folder, since step A3 of 2026-12-01; before it, the Windows folder),
-`DT_SEALED_DIR`, and `PGDT_AGENTS_ACCOUNT`, which it resolves to its SID; a missing one, or an account that does not resolve, stops
-the run before anything is copied. It copies each `lab_database_<stamp>.7z` of the source that is more than 10 minutes old and not
-yet sealed into the sealed folder, checks the copy's hash, and appends it to `MANIFEST.sha256`; a copy whose hash differs is
-deleted and the run fails. It refuses a source or a destination that is or passes through a link, and a destination
-whose owner or entries are not exactly SYSTEM, Administrators and the agents' account with read and execute. At 02:00 the night's
-archive is done by about 02:07, so it is sealed the same night; `governance/check_backup_fresh.py` fails when `DT_SEAL_SOURCE_DIR`
-is not the WSL account's `DT_BACKUP_DIR`, and when the newest sealed archive is over 52 hours old or does not match its line of
-the manifest. Airflow's `airflow_<stamp>.7z` archives in the same folder are not sealed: the name pattern
-selects the warehouse's only. The archives sealed are the frozen Windows copy's; the warehouse of record's archives on ESI are not
-sealed ("The nightly backup").
-
-**The retention of the sealed folder.** Deletion is rule-driven and automatic, with no approval per run (the project lead,
-2026-12-01). Once the night's archives are sealed, the script applies the warehouse backup's own retention to the sealed folder:
-`db/archive_warehouse.py` `to_drop` with its `KEEP_DAILY` and `KEEP_MONTHS` (7 and 12; a test holds the script's numbers to the
-module's), by the time each archive was written, which the copy keeps: the newest 7, and the newest of each of the newest 12
-months. It looks only at the folder's own files of the name pattern it seals by (no subfolder, no link), checks each again just
-before deleting it, and prints each deletion with its size and the manifest line it removes. It then rewrites `MANIFEST.sha256`
-without those lines, every other line byte for byte, through `MANIFEST.sha256.tmp`, which replaces it in one step. The rails: it
-never deletes an archive sealed in the same run nor one of the newest 7, never leaves fewer than 7, and never deletes an archive
-that the rule would keep by the stamp in its name (a write time changed by a restore, or by a copy that did not keep it, would
-move an archive to another month). The breaker: one night deletes at most one archive per archive it seals, plus one (the month
-that falls past the newest 12); a plan that deletes more is refused unless the folder held more than twice what the rule ever leaves
-(`2 * (7 + 12)` = 38 archives) before the run, which only a folder this rule has never pruned holds. That admits the backlog sealed
-since 2026-09-30 once: on its first night the rule keeps 9 archives (the newest 7, the newest of September and of October) and
-deletes the rest, about 55 of them. A refused rail or breaker still seals the night's archives, deletes nothing, prints why, and
-fails, so the check `pgdt-seal-backups` gets a fail ping. `-DryRun` only reads: it prints the plan (what it would seal, what it
-would delete with each manifest line, and any refusal) and copies, deletes and rewrites nothing; any account that can read both
-folders and the host env file can run it, the agents' account included (`powershell -NoProfile -File <the installed
-seal_backups.ps1> -HostEnv <the host env file> -DryRun`). `governance/check_backup_fresh.py` judges only the newest sealed
-archive, which the rule always keeps, so a pruned folder passes as before.
-
-**The scripts are kept in this repository and installed outside it.** The copies in `governance/guardrails/` are the source of
-truth; the installed ones are under `C:\Program Files\PGDT\guardrails\`, which only an elevated shell changes (decision 0029 of
-pgdt-ops: the guardrails stay out of the agents' reach). An installed copy is the committed bytes; CRLF and LF line ends compare
-the same, since a Windows checkout may write either. `governance/host_tasks.py compare` (Host tasks, below) reads both installed files and reports
-`same`, `differs` (with the first line that differs) or `declared only` (not installed) for each. A change is made in the
-repository first; after the merge, in an elevated PowerShell from the main checkout, the Lead keeps the installed file beside
-itself as `<name>.before_<stamp>` and copies the merged file over it with `Copy-Item`, then runs `compare` again. Undo: copy the
-kept file back. The retention of the sealed folder runs only once that elevated step has installed the merged `seal_backups.ps1`;
-until then the installed copy only seals, and `compare` reports it as `differs`. Run its `-DryRun` once after
-installing it and read the plan before the first night.
 
 ## The lab_database restore drill (2026-11-24)
 
@@ -872,7 +820,7 @@ most an hour, unless the job may run longer (the table's second column).
 | `pgdt-members-api` | the same run | 300 s, 600 s | `GET <origin>/api/v1/copy` (the API path of the deploy-time probe, `promote.py` `API_PROBE_PATH`) answered 200 within 10 s: the proxy, the API and its read of `pgdt_pub` answered |
 | `pgdt-docker-engine` | the same run | 300 s, 600 s | `docker info` exited 0 within 20 s |
 | `pgdt-pub-database` | the same run | 300 s, 600 s | `docker exec pgdt_pub pg_isready` (the container, role and database of `db/pub/apply_pub.py`) exited 0 within 20 s: `pgdt_pub` accepts connections. No credential is used |
-| the two daily checks of the host jobs pinged from outside the job (`pgdt-seal-backups` and `pgdt-retention`) | the job's last step, once the job runs `liveness_ping.py <name>` | 1 day, 1 to 1.5 h | the job finished |
+| `pgdt-retention` | the ping wrapper of `PGDT_Retention` (03:40), until pgdt-ops `retention.py` runs `liveness_ping.py retention` itself | 1 day, 1 h | the job finished |
 | `pgdt-warehouse-backup-svc`, `pgdt-airflow-db-backup-svc`, `pgdt-offsite-backup-svc` | the units of the systemd user timers `pgdt-warehouse-backup` (02:00), `pgdt-airflow-db-backup` (03:15) and `pgdt-offsite-backup` (04:00) of the ESI account `pgdt-svc`: `liveness_ping.py <key> start` (`ExecStartPre`), then success or `fail` by `$SERVICE_RESULT` (`ExecStopPost`) | 1 day, 1 h (the off-site copy 3.5 h) | the backup of record (the warehouse, Airflow's metadata database, the off-site copy of the kinds `warehouse` and `airflow`) began and ended clean; a `/fail` carries no reason, which is in its log in `~/pgdt/logs`. The URL files are a hand copy ("The record upgrade, as `pgdt-svc`") |
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (the first Sunday 06:00) | 35 days (the longest gap between first Sundays), 10 h (past the unit's 8-hour limit) | the monthly point-in-time restore began and ended clean; the journal has the RTO and RPO |
@@ -925,28 +873,27 @@ mode 0600, into the folder its `PGDT_HEALTHCHECKS_DIR` names, as for `pgdt-svc`
 `no url file` and runs on.
 
 **The free plan's limit.** The account is on Healthchecks' free plan, 20 checks,
-and the project spends nothing extra. `local.checks` declares 19 (a unit test holds it
-within 20), so a new check has one free slot. The pgBackRest backups
+and the project spends nothing extra. `local.checks` declares 18 (a unit test holds it
+within 20), so a new check has two free slots. The pgBackRest backups
 are monitored by their outcome, not each run: `pgdt-warehouse-pitr-check-svc`
 alone covers the full, diff and incr backups. **Retired checks**: the WSL timers'
 `pgdt-warehouse-backup-wsl`, `pgdt-pub-backup-wsl`, `pgdt-keycloak-backup-wsl`,
-`pgdt-offsite-backup-wsl` and `pgdt-host-liveness` (`t0`), which retired with the
-Windows exit (#744): ESI is the only writer of record, and the `-prd` checks watch the
-production backups. A ping with a name `liveness_ping.py` does not know is answered
+`pgdt-offsite-backup-wsl` and `pgdt-host-liveness` (`t0`), and the seal task's
+`pgdt-seal-backups`, which retired with the Windows exit (#744): ESI is the only writer
+of record, its pgBackRest and restic repositories are the backups of record, and the
+`-prd` checks watch the production backups. A ping with a name `liveness_ping.py` does not know is answered
 `failed` and sends nothing.
 
 **Retiring the WSL checks (#744).** Nothing in `infra/terraform/healthchecks` deletes a
 check (`prevent_destroy` guards them), so the Lead deletes them by hand in Healthchecks,
-**before** the apply: delete the five retired checks above that the account still
+**before** the apply: delete the six retired checks above that the account still
 holds, take `t0` out of the state if it holds it (`tofu -chdir=infra/terraform/healthchecks
 state rm 'healthchecksio_check.this["t0"]'`), then run `plan` and `apply` ("Applying the
 checks") with no `-exclude`. The plan creates the `-prd` checks the account does not hold
 yet and destroys nothing; copy each new URL file into `pgdt-prd`'s
 `PGDT_HEALTHCHECKS_DIR`.
 
-**The next free slots** come with the rest of the Windows exit: `pgdt-seal-backups`
-(`PGDT_SealBackups`, a Windows task that seals the frozen Windows warehouse's archives
-on `D:`; nothing on ESI takes its place) and the two `pgdt-watchdog-*` checks
+**The next free slots** come with the rest of the Windows exit: the two `pgdt-watchdog-*` checks
 (`PGDT_DatabaseWatchdog`, a Windows task watching the frozen warehouse on 5432 and the
 Windows host's exposure). #468 frees none: every check in `local.checks` is pinged by a
 job that still runs after it (`PGDT_LivenessPing` keeps probing the members' origin;
@@ -1370,10 +1317,6 @@ MSYS_NO_PATHCONV=1 schtasks /query /xml ONE | .venv/Scripts/python.exe -I govern
 `compare` prints one line per task (`same`, `differs`, `declared only`, `live only`, and `not declared` for a task the file records as not
 PGDT's). It exits 1 on any difference, 2 when there is no task list on its input or a placeholder has no value. No Windows task writes a
 backup: the backups' Windows tasks were unregistered on 2026-12-01 (lane G), and the database stack's own backup task is retired (#744).
-A task that runs a file installed outside every checkout names it under `installed_files` with its copy in this repository, the source
-of truth (`PGDT_SealBackups`'s two guardrail scripts, "The sealed copy"); `compare` then prints one line per file (`file <repository
-path> of <task>`: `same`, `differs` with the first line that differs, or `declared only` when it is not installed), and exits 2 when
-an installed file is there but cannot be read.
 A change to a task goes into the file first; `render` prints the commands that save the live task's XML and register the task as
 declared, the Lead runs them (in an elevated shell for a SYSTEM or HighestAvailable task), then runs `compare` again. The changes the
 architecture review asks for (the ping wrappers retired) stay `# target:` comments in the file until they are made.
@@ -1510,7 +1453,7 @@ Development moves into WSL2 `Ubuntu-24.04` on this host (the project lead's ruli
 the Claude desktop app's WSL environment, as the personal Linux account, in the **development checkout** `~/pgdt/dev`, on ext4, with
 git inside the distribution and Claude Code's sandbox. **The boundary:** the development checkout is for development only. Nothing
 scheduled runs from it, and a change reaches the runtime (the Linux clone `~/pgdt/repo`) only as a merged
-commit. `--dev` never touches `~/pgdt/repo`, the user timers or Airflow. The runtime moves to its own account in the next section.
+commit. `--dev` never touches `~/pgdt/repo`, the user timers or Airflow. The runtime runs on ESI ("The data platform on ESI").
 
 **1. The root part, once, by the project lead** (`orchestration/wsl/install_dev_prereqs_root.sh`; read it first, it is short):
 `python3.12-venv`, `postgresql-client`, `openssl`; `gh` from GitHub's apt repository; Node.js 24 from NodeSource's apt repository
@@ -1522,7 +1465,7 @@ wsl -d Ubuntu-24.04 --cd ~ -- sudo bash /mnt/c/Users/<user>/Workspace/DSDE/20260
 ```
 
 The wsl.conf change takes effect when the distribution restarts, which the script prints and does not do: `wsl --terminate
-Ubuntu-24.04` while no DAG run is in progress, never `wsl --shutdown` (docs/runbook/airflow_wsl.md, "Never do these").
+Ubuntu-24.04`, never `wsl --shutdown`, which also stops Docker Desktop's engine, and with it the frozen warehouse.
 That stops every Ubuntu shell and session; `wsl -d Ubuntu-24.04 --cd ~ -- true` starts the distribution again. After the restart, a Windows program is reached by its full `/mnt/c/...` path only.
 
 **2. The development checkout, by the Lead, in an Ubuntu shell as the personal account:**
@@ -3292,13 +3235,6 @@ account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_mo
 
 **Retire** with decision 0058: the four units, the API's `OTEL_` settings and `conf/observability/` leave in one pull request, then
 `systemctl --user disable --now` all four and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
-
-## The service account pgdt (2026-12-01)
-
-The Linux system account **`pgdt`** of WSL2 `Ubuntu-24.04` was made for the WSL runtime (migration step A4): Airflow and MLflow, which
-run on ESI alone since decision 0070, and the backup and liveness timers, which retired with the Windows exit (#744). No unit of this
-repository runs as it any more. `orchestration/wsl/install_dev_prereqs_root.sh --service-account` still makes the account, its
-folders, its host env file and its clone `~pgdt/repo`; it mounts no backup folder and installs no unit.
 
 ## Building a release bundle (2026-11-24)
 

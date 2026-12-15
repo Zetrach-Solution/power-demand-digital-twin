@@ -13,7 +13,7 @@ from dt.publish import check_result as cr
 
 # The table of orchestration/healthchecks_sync.py as it was retired (#886): file key -> check name. Every one must be declared, and no other.
 OLD_TABLE = {
-    "pub-backup-prd": "pgdt-pub-backup-prd", "seal-backups": "pgdt-seal-backups", "keycloak-backup-prd": "pgdt-keycloak-backup-prd",
+    "pub-backup-prd": "pgdt-pub-backup-prd", "keycloak-backup-prd": "pgdt-keycloak-backup-prd",
     "offsite-backup-prd": "pgdt-offsite-backup-prd", "warehouse-backup-svc": "pgdt-warehouse-backup-svc",
     "airflow-db-backup-svc": "pgdt-airflow-db-backup-svc", "offsite-backup-svc": "pgdt-offsite-backup-svc",
     "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc", "retention": "pgdt-retention",
@@ -23,11 +23,12 @@ OLD_TABLE = {
 }
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
-LONG_GRACE = {"seal-backups": (86400, 5400), "verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
+LONG_GRACE = {"verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (35 * 86400, 10 * 3600)}
-# Out of the table: retired, the WSL timers' checks with the Windows exit (#744).
+# Out of the table: retired with the Windows exit (#744), the WSL timers' checks and the seal task's.
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
-                "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0"}
+                "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0",
+                "seal-backups"}
 CHECKS = checks()
 
 

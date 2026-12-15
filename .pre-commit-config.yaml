@@ -478,7 +478,6 @@ repos:
             governance/empty_key_ledger\.txt$|
             governance/empty_keys\.py$|
             governance/golden\.py$|
-            governance/guardrails/seal_backups\.ps1$|
             governance/migration_engine_reads\.py$|
             governance/policies/layering\.yaml$|
             governance/role_probes\.py$|

@@ -41,13 +41,12 @@
 <text x="480.0" y="428.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI, uvicorn]</text>
 <text x="480.0" y="444.2" font-size="11" fill="#FFFFFF" text-anchor="middle">127.0.0.1:8001 · kept for rollback</text>
 <rect x="360" y="480" width="240" height="150" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<text x="366.0" y="521.0" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
-<text x="366.0" y="534.3" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
-<text x="366.0" y="548.8" font-size="10" fill="#16304F" text-anchor="start">• seal 02:30</text>
-<text x="366.0" y="561.3" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
-<text x="366.0" y="573.8" font-size="10" fill="#16304F" text-anchor="start">• availability, every 5 min</text>
-<text x="366.0" y="586.3" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5 min</text>
-<text x="366.0" y="598.8" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
+<text x="366.0" y="527.3" font-size="13" fill="#16304F" text-anchor="start" font-weight="bold">Task Scheduler</text>
+<text x="366.0" y="540.6" font-size="10" fill="#4A6380" text-anchor="start">[Infrastructure: Windows]</text>
+<text x="366.0" y="555.1" font-size="10" fill="#16304F" text-anchor="start">• retention 03:40</text>
+<text x="366.0" y="567.6" font-size="10" fill="#16304F" text-anchor="start">• availability, every 5 min</text>
+<text x="366.0" y="580.1" font-size="10" fill="#16304F" text-anchor="start">• keep-alives: PGDT_Svc_*, every 5 min</text>
+<text x="366.0" y="592.6" font-size="10" fill="#16304F" text-anchor="start">• watchdog, every 10 min</text>
 <rect x="360" y="710" width="240" height="60" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
 <text x="480.0" y="730.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Self-hosted CI runners</text>
 <text x="480.0" y="743.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: Actions runner]</text>
@@ -110,21 +109,16 @@
 <text x="780.0" y="696.0" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
 <text x="780.0" y="711.4" font-size="11" fill="#16304F" text-anchor="middle">$DT_BACKUP_DIR · encrypted</text>
 <text x="780.0" y="725.2" font-size="10" fill="#4A6380" text-anchor="middle">(today: lab_database)</text>
-<path d="M900,660 A100.0,10 0 0 1 1100,660 L1100,730 A100.0,10 0 0 1 900,730 Z" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<path d="M900,660 A100.0,10 0 0 0 1100,660" fill="none" stroke="#5B6B7A" stroke-width="1"/>
-<text x="1000.0" y="689.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">sealed copy</text>
-<text x="1000.0" y="702.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
-<text x="1000.0" y="718.2" font-size="11" fill="#16304F" text-anchor="middle">$DT_SEALED_DIR · read-only</text>
-<path d="M1120,660 A100.0,10 0 0 1 1320,660 L1320,730 A100.0,10 0 0 1 1120,730 Z" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<path d="M1120,660 A100.0,10 0 0 0 1320,660" fill="none" stroke="#5B6B7A" stroke-width="1"/>
-<text x="1220.0" y="689.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">pgdt_pub</text>
-<text x="1220.0" y="702.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
-<text x="1220.0" y="718.2" font-size="11" fill="#16304F" text-anchor="middle">$DT_PUB_BACKUP_DIR · newest 14</text>
-<path d="M1340,660 A100.0,10 0 0 1 1540,660 L1540,730 A100.0,10 0 0 1 1340,730 Z" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
-<path d="M1340,660 A100.0,10 0 0 0 1540,660" fill="none" stroke="#5B6B7A" stroke-width="1"/>
-<text x="1440.0" y="689.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">release bundles</text>
-<text x="1440.0" y="702.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
-<text x="1440.0" y="718.2" font-size="11" fill="#16304F" text-anchor="middle">$PGDT_RELEASE_DIR/TAG</text>
+<path d="M970,660 A100.0,10 0 0 1 1170,660 L1170,730 A100.0,10 0 0 1 970,730 Z" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
+<path d="M970,660 A100.0,10 0 0 0 1170,660" fill="none" stroke="#5B6B7A" stroke-width="1"/>
+<text x="1070.0" y="689.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">pgdt_pub</text>
+<text x="1070.0" y="702.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
+<text x="1070.0" y="718.2" font-size="11" fill="#16304F" text-anchor="middle">$DT_PUB_BACKUP_DIR · newest 14</text>
+<path d="M1260,660 A100.0,10 0 0 1 1460,660 L1460,730 A100.0,10 0 0 1 1260,730 Z" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
+<path d="M1260,660 A100.0,10 0 0 0 1460,660" fill="none" stroke="#5B6B7A" stroke-width="1"/>
+<text x="1360.0" y="689.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">release bundles</text>
+<text x="1360.0" y="702.7" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: file archive]</text>
+<text x="1360.0" y="718.2" font-size="11" fill="#16304F" text-anchor="middle">$PGDT_RELEASE_DIR/TAG</text>
 <rect x="42.0" y="818" width="34" height="18" rx="4" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1.25"/>
 <rect x="42.0" y="840" width="34" height="18" rx="4" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
 <path d="M42.0,869 A17.0,10 0 0 1 76.0,869 L76.0,873 A17.0,10 0 0 1 42.0,873 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
@@ -142,8 +136,6 @@
 <path d="M580.0,390.0 L576.0,381.0 L584.0,381.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1320,390 L1320,375 L1250,375 L1250,390" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M1250.0,390.0 L1246.0,381.0 L1254.0,381.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M600,610 L640,610 L640,690 L680,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M680.0,690.0 L671.0,694.0 L671.0,686.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M360,600 L335,600 L335,660 L320,660" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M320.0,660.0 L329.0,656.0 L329.0,664.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M360,750 L310,750" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
@@ -224,9 +216,6 @@
 <rect x="1263.25" y="360.5" width="43.5" height="29.0" fill="#FFFFFF"/>
 <text x="1285.0" y="372.2" font-size="10" fill="#2B3640" text-anchor="middle">Lineage</text>
 <text x="1285.0" y="384.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
-<rect x="612.375" y="635.5" width="55.25" height="29.0" fill="#FFFFFF"/>
-<text x="640.0" y="647.2" font-size="10" fill="#2B3640" text-anchor="middle">Archives</text>
-<text x="640.0" y="659.7" font-size="10" fill="#4A6380" text-anchor="middle">[pg_dump]</text>
 <rect x="311.85" y="609.5" width="46.3" height="29.0" fill="#FFFFFF"/>
 <text x="335.0" y="621.2" font-size="10" fill="#2B3640" text-anchor="middle">Pings</text>
 <text x="335.0" y="633.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>

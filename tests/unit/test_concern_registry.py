@@ -187,8 +187,8 @@ def test_the_ratchet_refuses_growth_with_no_record_and_admits_a_decision_or_a_sp
 
 
 def test_a_second_mechanism_the_first_version_named_elsewhere_may_come_into_the_tree_still_as_second():
-    """The guardrails wrapper pw_seal_backups.ps1 was registered under `elsewhere` (outside the tree) before its copy came into the tree:
-    it is a known second mechanism, listed with `second`, not a new one. A file `elsewhere` does not name, or names only as part of a
+    """A host's wrapper registered under `elsewhere` (outside the tree) before its copy comes into the tree is a known second mechanism,
+    listed with `second`, not a new one. A file `elsewhere` does not name, or names only as part of a
     longer name, is still new, and a known one listed without `second` still needs a record."""
     first = _copy(REG)
     first["backups"]["elsewhere"] = [{"where": "the host's wrapper guard/nightly.ps1, which dumps by itself", "why": "w", "second": "untracked"}]

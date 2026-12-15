@@ -34,7 +34,7 @@ HOST_PATH = re.compile(next(h for r in yaml.safe_load((ROOT / ".pre-commit-confi
                             for h in r["hooks"] if h["id"] == "no-host-path")["entry"])
 
 # The placeholder values the samples use: each stands for a folder of the host, and none is a path.
-VALUES = {"SystemRoot": "[SystemRoot]", "ProgramFiles": "[ProgramFiles]", "USERPROFILE": "[USERPROFILE]", "PGDT_STATE_DIR": "[PGDT_STATE_DIR]",
+VALUES = {"SystemRoot": "[SystemRoot]", "USERPROFILE": "[USERPROFILE]", "PGDT_STATE_DIR": "[PGDT_STATE_DIR]",
           "PGDT_JOBS_CHECKOUT": "[PGDT_JOBS_CHECKOUT]",
           "PGDT_OPS_CHECKOUT": "[PGDT_OPS_CHECKOUT]", "PGDT_DB_STACK_DIR": "[PGDT_DB_STACK_DIR]", "DT_BACKUP_DIR": "[DT_BACKUP_DIR]",
           "DT_KEYCLOAK_BACKUP_DIR": "[DT_KEYCLOAK_BACKUP_DIR]", "PGDT_LEGACY_TASK_PREFIX": "LegacyStack_"}
@@ -49,7 +49,7 @@ def value(name):
 
 def test_the_declared_file_loads_and_every_task_is_in_scope():
     d = ht.load(DECLARED)
-    assert len(d["tasks"]) >= 7
+    assert len(d["tasks"]) >= 6
     assert not any(n.endswith("Orchestration") for n in d["tasks"])            # the WSL Airflow's logon task is retired (decision 0070)
     assert all(any(n.startswith(p) for p in d["scope"]) for n in d["tasks"])
     assert set(d["accounts"]) == {"operator"}
@@ -129,9 +129,9 @@ def test_the_database_watchdog_runs_through_pythonw_so_no_console_window_opens()
 
 def test_the_tasks_the_review_names_are_declared_and_the_ones_to_change_say_so():
     d = ht.load(DECLARED)
-    for name in ("PGDT_SealBackups", "PGDT_Retention", "PGDT_LivenessPing", "PGDT_Svc_ApiLan"):
+    for name in ("PGDT_Retention", "PGDT_LivenessPing", "PGDT_Svc_ApiLan"):
         assert name in d["tasks"], name
-    for name in ("PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup"):   # retired (#744)
+    for name in ("PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup", "PGDT_SealBackups"):   # retired (#744)
         assert name not in d["tasks"], name
     text = DECLARED.read_text(encoding="utf-8")
     for wrapped in ("pw_retention.cmd",):
@@ -178,12 +178,6 @@ def test_the_airflow_database_backup_runs_on_esi_alone():
     assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in timer and "TimeoutStartSec=30min" in service
 
 
-def _committed(path):
-    """The bytes of `path` as committed at HEAD, whatever the checkout converted; the working tree when this is no git checkout."""
-    r = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{path}"], capture_output=True)
-    return r.stdout if r.returncode == 0 else (ROOT / path).read_bytes()
-
-
 PRD_PINGED = {"Keycloak backup": "keycloak-backup-prd", "publication backup": "pub-backup-prd", "off-site copy": "offsite-backup-prd"}
 
 
@@ -211,197 +205,6 @@ def test_each_backup_and_the_off_site_copy_of_pgdt_prd_pings_its_own_check_from_
         if "TimeoutStartSec=3h" in service:
             assert checks[key][2] > 3 * 3600, name
     assert len(set(PRD_PINGED.values())) == len(PRD_PINGED)
-
-
-def test_the_seal_tasks_scripts_are_this_repositorys_copies_and_hold_no_path_and_no_account():
-    """PGDT_SealBackups runs two scripts installed under Program Files, out of the agents' reach; their copies in governance/guardrails are
-    the source of truth (installed_files), and compare holds the installed bytes to them. The wrapper calls seal_backups.ps1 beside itself,
-    so both sit in one folder on either side. Neither holds a path of this host or an account identifier (Zetrach-Solution/power-grid-dt-history#2033): seal_backups.ps1 reads its
-    folders and the agents' account from the host env file the action names (-HostEnv), by settings of conf/deploy/host.env.template, and
-    resolves the account at run time; the wrapper finds its ping URL file under the state folder the action names (-StateDir). A checkout
-    with core.autocrlf (a Windows runner) writes CRLF, and compare holds CRLF and LF equal, so the test reads the committed blob, which
-    must be LF."""
-    d = ht.load(DECLARED)
-    seal = d["tasks"]["PGDT_SealBackups"]
-    files = seal["installed_files"]
-    assert [f["repository"] for f in files] == ["governance/guardrails/pw_seal_backups.ps1", "governance/guardrails/seal_backups.ps1"]
-    assert files[0]["installed"] in seal["actions"][0]["arguments"]
-    assert len({f["installed"].rsplit("\\", 1)[0] for f in files}) == 1 and len({pathlib.PurePosixPath(f["repository"]).parent for f in files}) == 1
-    args = seal["actions"][0]["arguments"]
-    assert args.endswith('-HostEnv "${USERPROFILE}\\.config\\pgdt\\host.env" -StateDir "${PGDT_STATE_DIR}"'), args
-    wrapper, script = (_committed(f["repository"]).decode("ascii") for f in files)
-    assert 'param([Parameter(Mandatory = $true)][string]$HostEnv, [Parameter(Mandatory = $true)][string]$StateDir)' in wrapper
-    assert '& "$PSScriptRoot\\seal_backups.ps1" -HostEnv $HostEnv' in wrapper and "(Join-Path $StateDir 'secrets\\healthchecks_seal-backups.url')" in wrapper
-    assert script.splitlines()[[i for i, ln in enumerate(script.splitlines()) if not ln.startswith("#")][0]] == \
-        "param([Parameter(Mandatory = $true)][string]$HostEnv, [switch]$DryRun)"
-    named = re.findall(r"Get-Setting '([A-Z_]+)'", script)
-    assert named == ["DT_SEAL_SOURCE_DIR", "DT_SEALED_DIR", "PGDT_AGENTS_ACCOUNT"] and set(named) <= ht.host_setting_names()
-    for line in ("$src = Get-Setting 'DT_SEAL_SOURCE_DIR'", "$dst = Get-Setting 'DT_SEALED_DIR'", "$agentName = Get-Setting 'PGDT_AGENTS_ACCOUNT'"):
-        assert line in script.splitlines(), line
-    assert ".Translate([Security.Principal.SecurityIdentifier])" in script and "-cmatch '^([A-Z][A-Z0-9_]*)=(.*)$'" in script
-    for text in (wrapper, script):
-        assert not DRIVE.search(text) and not HOST_PATH.search(text) and not USER_SID.search(text)
-        assert "\r" not in text and text.endswith("\n") and not text.startswith("\ufeff")
-
-
-# ---- the sealed folder's retention (the project lead, 2026-12-01: deletion is rule-driven and automatic). PowerShell is not run here, so
-#      these tests read the committed script: its rule is a few table-driven lines pinned to db/archive_warehouse.py's, and the breaker's
-#      numbers are checked against that module's to_drop, the rule itself.
-
-SEAL_SCRIPT = "governance/guardrails/seal_backups.ps1"
-WRITES = re.compile(r"\b(Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|Add-Content|Set-Content|Out-File|Set-Acl|Clear-Content)\b"
-                    r"|::(WriteAll\w+|Replace|Delete|Move|Copy|Create|AppendAll\w+)\(")
-
-
-def _seal_script():
-    return _committed(SEAL_SCRIPT).decode("ascii")
-
-
-def _stem():
-    """The warehouse archives' stem, read from the seal script's name pattern rather than written again here."""
-    return re.search(r"^\$pattern = '\^([a-z_]+?)_\[0-9\]", _seal_script(), re.M).group(1)
-
-
-def _code_lines(script):
-    """(index, line) of each line that is not a comment."""
-    return [(i, ln) for i, ln in enumerate(script.splitlines()) if not ln.lstrip().startswith("#")]
-
-
-def _warehouse():
-    spec = importlib.util.spec_from_file_location("pgdt_archive_warehouse_for_seal_units", ROOT / "db" / "archive_warehouse.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _nightly(first, nights):
-    """(name, written time) of one warehouse archive a night from `first`, written 7 minutes after its stamp."""
-    import datetime as dt
-    stem = _stem()
-    return [(f"{stem}_{(first + dt.timedelta(days=i)).strftime('%Y%m%d_%H%M%S')}.7z", first + dt.timedelta(days=i, minutes=7))
-            for i in range(nights)]
-
-
-def test_the_sealed_folder_keeps_the_warehouse_backups_own_retention_by_write_time():
-    """The numbers are the module's (read from it, not repeated here), and the rule is to_drop's: by the time each archive was written
-    (retain() feeds it st_mtime), the newest KEEP_DAILY, and the newest of each of the newest KEEP_MONTHS months (to_drop's %Y-%m)."""
-    import inspect
-    w = _warehouse()
-    script = _seal_script()
-    assert re.findall(r"^\$KeepDaily = (\d+)$", script, re.M) == [str(w.KEEP_DAILY)]
-    assert re.findall(r"^\$KeepMonths = (\d+)$", script, re.M) == [str(w.KEEP_MONTHS)]
-    assert "st_mtime" in inspect.getsource(w.retain) and '"%Y-%m"' in inspect.getsource(w.to_drop)
-    rule = script[script.index("function Get-Dropped("):script.index("function Read-ManifestLines(")]
-    for pinned in ("Sort-Object -Property @{Expression = $clock; Descending = $true}", "Select-Object -First $KeepDaily",
-                   "$t.ToString('yyyy-MM', $inv)", "if (-not $monthNewest.ContainsKey($m)) { $monthNewest[$m] = $i.Name }",
-                   "Sort-Object -Descending | Select-Object -First $KeepMonths", "Where-Object { -not $keep.ContainsKey($_.Name) }"):
-        assert pinned in rule, pinned
-    lines = script.splitlines()
-    assert "$drop = @(Get-Dropped $items 'Written')" in lines
-    assert "  [pscustomobject]@{ Name = $f.Name; Written = $f.LastWriteTime; Stamped = $stamped; Bytes = $f.Length }" in lines
-    # the plan covers the archives already sealed and those this run seals, and nothing is deleted before the night's archives are sealed
-    assert "$items = @(foreach ($f in @($present) + @($toSeal)) {" in lines
-    assert script.index("# 4. seal") < script.index("# 5. prune") < script.index("Remove-Item -LiteralPath $path -Force")
-
-
-def test_the_breaker_admits_the_backlog_once_and_bounds_every_steady_night():
-    """A night may drop one archive per archive it seals plus one (the month past the newest KEEP_MONTHS); more is refused unless the folder
-    held more than twice what the rule ever leaves before the run. By to_drop itself: today's backlog (one archive a night from 2026-09-30,
-    sealed since 2026-10-15) is over that floor, and over two years of nights afterwards, a missed week included, no night needs more."""
-    import datetime as dt
-    w = _warehouse()
-    script = _seal_script()
-    lines = script.splitlines()
-    assert "$BacklogFloor = 2 * ($KeepDaily + $KeepMonths)" in lines
-    assert "if ($drop.Count -gt ($toSeal.Count + 1) -and $before -le $BacklogFloor) {" in lines
-    assert "$before = $items.Count - $toSeal.Count" in lines
-    floor, ceiling = 2 * (w.KEEP_DAILY + w.KEEP_MONTHS), w.KEEP_DAILY + w.KEEP_MONTHS
-    first = dt.datetime(2026, 9, 30, 2, 0)
-    backlog = _nightly(first, 64)                          # 2026-09-30 to 2026-12-02: the first night the installed script can run
-    drop = w.to_drop(backlog)
-    assert len(backlog) - 1 > floor and len(drop) > 1 + 1   # admitted by the floor alone
-    folder = [f for f in backlog if f[0] not in set(drop)]
-    assert len(folder) <= ceiling
-    nights = [1] * 300 + [0] * 6 + [7] + [1] * 430         # a missed week arrives as seven at once
-    day = len(backlog)
-    for sealed in nights:
-        before = len(folder)
-        folder += _nightly(first + dt.timedelta(days=day), sealed)
-        day += sealed
-        gone = set(w.to_drop(folder))
-        assert before <= ceiling < floor and len(gone) <= sealed + 1, (day, before, len(gone))
-        folder = [f for f in folder if f[0] not in gone]
-
-
-def test_a_dry_run_only_reads():
-    """-DryRun prints the plan and returns before the first statement that writes: every copy, move, delete and manifest write comes after
-    the dry run's return, and the plan before it holds no write at all."""
-    script = _seal_script()
-    code = _code_lines(script)
-    start = next(i for i, ln in code if ln == "if ($DryRun) {")
-    block = [ln for i, ln in code if start < i][:4]
-    assert block == ["  Write-Output 'dry run: nothing is copied, deleted or rewritten'", "  if ($refusal) { throw $refusal }", "  return", "}"]
-    writes = [(i, ln) for i, ln in code if WRITES.search(ln)]
-    assert writes and all(i > start for i, _ in writes), [ln for i, ln in writes if i < start]
-    assert "-Recurse" not in script
-
-
-def test_the_manifest_loses_only_the_deleted_archives_lines_and_is_replaced_in_one_step(tmp_path):
-    """The lines are read one character per byte (code page 28591), split after each line end, and the lines of the archives deleted this
-    run are dropped; every other line goes back byte for byte through MANIFEST.sha256.tmp, which replaces the manifest (File.Replace).
-    The line pattern is checked here against check_backup_fresh.read_manifest on the forms Add-Content writes (CRLF) and sha256sum's."""
-    script = _seal_script()
-    lines = script.splitlines()
-    assert "$latin1 = [Text.Encoding]::GetEncoding(28591)   # one byte, one character: the manifest's lines are kept byte for byte" in lines
-    assert "[regex]::Split($latin1.GetString([IO.File]::ReadAllBytes($path)), '(?<=\\n)')" in script
-    assert "    $rest = @($lines | Where-Object { $deleted -cnotcontains (Get-ManifestName $_) })" in lines
-    assert "    $tmp = $manifest + '.tmp'" in lines
-    assert "    [IO.File]::WriteAllBytes($tmp, $latin1.GetBytes(($rest -join '')))" in lines
-    assert "    [IO.File]::Replace($tmp, $manifest, [NullString]::Value)" in lines
-    assert script.index("} finally {") < script.index("[IO.File]::Replace(")
-    ps_pattern = re.search(r"if \(\$line -cmatch '([^']+)'\) \{ return \$Matches\[1\] \}", script).group(1)
-    name_of = re.compile(ps_pattern.replace(r"\z", r"\Z"))
-    h1, h2, h3 = "a" * 64, "B" * 64, "c" * 64
-    one, two, three = (f"{_stem()}_2026100{d}_020000.7z" for d in (1, 2, 3))
-    raw = f"{h1}  {one}\r\n{h2} *{two}\nnoise\r\n{h3}  {three}".encode("latin-1")
-    (tmp_path / "MANIFEST.sha256").write_bytes(raw)
-    split = [s for s in re.split(r"(?<=\n)", raw.decode("latin-1")) if s]
-    names = [m.group(1) if (m := name_of.match(s)) else None for s in split]
-    assert names == [one, two, None, three]
-    import check_backup_fresh
-    assert set(filter(None, names)) == set(check_backup_fresh.read_manifest(tmp_path))
-    rest = "".join(s for s, n in zip(split, names, strict=True) if n != two).encode("latin-1")
-    assert rest == raw.replace(f"{h2} *{two}\n".encode("latin-1"), b"")
-
-
-def test_only_archive_files_of_the_sealed_folder_itself_can_be_deleted():
-    """The name pattern (ASCII digits, matched case-sensitively), the folder's own files only (no recursion, no link), and a second check
-    of each file just before it goes. The script deletes in two places only: its own partial copy, and a pruned archive. Every refusal of
-    the seal (links, the folder's owner and entries, the account) is kept."""
-    import check_backup_fresh
-    script = _seal_script()
-    lines = script.splitlines()
-    stem = _stem()
-    pattern = re.compile(re.search(r"^\$pattern = '([^']+)'$", script, re.M).group(1))
-    assert pattern.pattern == "^" + stem + "_[0-9]{8}_[0-9]{6}\\.7z$"
-    good = f"{stem}_20261201_020000.7z"
-    assert pattern.match(good) and check_backup_fresh.NAME.match(good)       # the check's warehouse archives, the encrypted ones
-    for bad in (good + ".part", "MANIFEST.sha256", "MANIFEST.sha256.tmp", "airflow_20261201_020000.7z", good.upper(),
-                good.replace(".7z", ".dump"), "x\\" + good, f"{stem}_\u0662\u0660\u0662\u0666\u0661\u0662\u0660\u0661_020000.7z"):
-        assert not pattern.match(bad), bad
-    assert ("$present = @(Get-ChildItem -LiteralPath $dst -File -Force | Where-Object { $_.Name -cmatch $pattern -and -not "
-            "($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })") in lines
-    guard = ("    if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Name -cnotmatch $pattern -or "
-             "$f.DirectoryName.TrimEnd('\\') -ne $dstFull -or $sealNames -contains $f.Name) {")
-    assert guard in lines
-    removes = [ln.strip() for _, ln in _code_lines(script) if "Remove-Item" in ln]
-    assert removes == ['if ($a -ne $b) { Remove-Item -LiteralPath $part -Force; throw "copy of $($f.Name) differs from the source" }',
-                       "Remove-Item -LiteralPath $path -Force"]
-    assert lines.index(guard) < lines.index("    Remove-Item -LiteralPath $path -Force")
-    for refusal in ("is a reparse point", "is owned by", "has an entry for", "lets the agent account write", "is not an account of this host"):
-        assert refusal in script, refusal
-    # the rails and the breaker are recorded, so a refused night still seals and then fails, deleting nothing
-    assert script.index("if ($refusal) { throw $refusal }\n$lines") > script.index("# 4. seal")
 
 
 # ---- sample XML, in the shape the host prints
@@ -485,10 +288,9 @@ AVAILABILITY = _task("PGDT_LivenessPing", [EVERY.format(interval="PT5M")],
 DAILY_CHECK =_task("PGDT_DailyCheck", [DAILY.format(at="07:30")],
                [_exec("[SystemRoot]\\System32\\conhost.exe",
                       '--headless "[SystemRoot]\\System32\\cmd.exe" /c [PGDT_STATE_DIR]\\operator\\pingwrap\\pw_daily_check.cmd')])
-SEAL = _task("PGDT_SealBackups", [DAILY.format(at="02:30")],
-             [_exec("[SystemRoot]\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-                    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "[ProgramFiles]\\PGDT\\guardrails\\pw_seal_backups.ps1"')],
-             user="S-1-5-18", logon=None, run_level="HighestAvailable", limit="PT72H")
+SYSTEM_TASK = _task("PGDT_SystemSample", [DAILY.format(at="02:30")],
+                    [_exec("[SystemRoot]\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile -NonInteractive -Command Get-Date")],
+                    user="S-1-5-18", logon=None, run_level="HighestAvailable", limit="PT72H")
 STACK = _task("PGDT_StartLabStack", [LOGON.format(delay="<Delay>PT1M</Delay>")],
               [_exec("[SystemRoot]\\System32\\conhost.exe",
                      '--headless "powershell.exe" -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "[PGDT_DB_STACK_DIR]\\start_lab_stack.ps1"')],
@@ -528,8 +330,8 @@ tasks:
     actions:
       - command: '${SystemRoot}\\System32\\conhost.exe'
         arguments: '--headless "${SystemRoot}\\System32\\cmd.exe" /c ${PGDT_STATE_DIR}\\operator\\pingwrap\\pw_daily_check.cmd'
-  PGDT_SealBackups:
-    purpose: seals the archives
+  PGDT_SystemSample:
+    purpose: a sample task of SYSTEM
     enabled: true
     triggers: [daily 02:30]
     account: SYSTEM
@@ -538,7 +340,7 @@ tasks:
     time_limit: PT72H
     actions:
       - command: '${SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
-        arguments: '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${ProgramFiles}\\PGDT\\guardrails\\pw_seal_backups.ps1"'
+        arguments: '-NoProfile -NonInteractive -Command Get-Date'
   PGDT_StartLabStack:
     purpose: brings the stack up
     enabled: true
@@ -570,11 +372,11 @@ def _compare(declared_path, text):
 
 
 def test_the_live_tasks_as_declared_compare_the_same_and_other_tasks_are_left_alone(declared):
-    lines, same = _compare(declared, _tasks_doc(OTHER, PING, DAILY_CHECK, SEAL, STACK, NOT_OURS))
+    lines, same = _compare(declared, _tasks_doc(OTHER, PING, DAILY_CHECK, SYSTEM_TASK, STACK, NOT_OURS))
     assert same, lines
     assert lines == ["not declared   LegacyStack_AutoStart: not PGDT's (lab_database's own)",
                      "same           PGDT_DailyCheck", "same           PGDT_LivenessPing",
-                     "same           PGDT_SealBackups", "same           PGDT_StartLabStack"]
+                     "same           PGDT_StartLabStack", "same           PGDT_SystemSample"]
 
 
 def test_the_declared_windows_task_runs_the_availability_probe_only():
@@ -588,7 +390,7 @@ def test_the_declared_windows_task_runs_the_availability_probe_only():
 
 
 def test_case_in_a_path_is_not_a_difference(declared):
-    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK.replace("[SystemRoot]\\System32", "[SYSTEMROOT]\\system32"), SEAL, STACK))
+    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK.replace("[SystemRoot]\\System32", "[SYSTEMROOT]\\system32"), SYSTEM_TASK, STACK))
     assert same, lines
 
 
@@ -604,7 +406,7 @@ def test_case_in_a_path_is_not_a_difference(declared):
      "differs        PGDT_DailyCheck: run_level declared LeastPrivilege, live HighestAvailable"),
 ])
 def test_each_planted_difference_is_reported(declared, planted, expected):
-    lines, same = _compare(declared, _tasks_doc(PING, planted, SEAL, STACK))
+    lines, same = _compare(declared, _tasks_doc(PING, planted, SYSTEM_TASK, STACK))
     assert not same
     assert any(x.startswith(expected) for x in lines), lines
 
@@ -613,16 +415,16 @@ def test_a_task_on_one_side_only_is_a_difference(declared):
     extra = _task("PGDT_Planted", [DAILY.format(at="04:00")], [_exec("planted.exe")])
     lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK, STACK, extra))
     assert not same
-    assert "declared only  PGDT_SealBackups (not registered)" in lines
+    assert "declared only  PGDT_SystemSample (not registered)" in lines
     assert "live only      PGDT_Planted (not in conf/deploy/host_tasks.yaml)" in lines
 
 
 def test_accounts_are_compared_by_role_and_no_identifier_is_printed(declared):
-    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK.replace("[operator-sid]", "[another-sid]"), SEAL, STACK))
+    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK.replace("[operator-sid]", "[another-sid]"), SYSTEM_TASK, STACK))
     assert not same and "differs        account operator: its tasks run as 2 different live accounts" in lines
-    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK, SEAL.replace("S-1-5-18", "S-1-5-21-1-2-3-1001"), STACK))
+    lines, same = _compare(declared, _tasks_doc(PING, DAILY_CHECK, SYSTEM_TASK.replace("S-1-5-18", "S-1-5-21-1-2-3-1001"), STACK))
     assert not same
-    assert "differs        PGDT_SealBackups: account declared SYSTEM, live a user account" in lines
+    assert "differs        PGDT_SystemSample: account declared SYSTEM, live a user account" in lines
     assert not any(USER_SID.search(x) for x in lines)
 
 
@@ -675,10 +477,10 @@ def _sets():
 
 def test_compare_exits_0_when_the_same_1_on_a_difference_and_2_on_no_input(declared, monkeypatch, capsys):
     base = ["compare", "--declared", str(declared)] + _sets()
-    rc, out = _run(monkeypatch, capsys, base, _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-8"))
+    rc, out = _run(monkeypatch, capsys, base, _tasks_doc(PING, DAILY_CHECK, SYSTEM_TASK, STACK).encode("utf-8"))
     assert rc == 0 and out.endswith("the live tasks are the declared ones\n"), out
     rc, out = _run(monkeypatch, capsys, base, _tasks_doc(PING, DAILY_CHECK, STACK).encode("utf-8"))
-    assert rc == 1 and "declared only  PGDT_SealBackups" in out
+    assert rc == 1 and "declared only  PGDT_SystemSample" in out
     rc, out = _run(monkeypatch, capsys, base, b"")
     assert rc == 2 and "no task list on the input" in out
     rc, out = _run(monkeypatch, capsys, base, b"ERROR: Access is denied.\r\n")
@@ -687,7 +489,7 @@ def test_compare_exits_0_when_the_same_1_on_a_difference_and_2_on_no_input(decla
 
 def test_compare_reads_a_file_and_refuses_a_placeholder_with_no_value(declared, tmp_path, monkeypatch, capsys):
     f = tmp_path / "tasks.xml"
-    f.write_bytes(b"\xff\xfe" + _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-16-le"))
+    f.write_bytes(b"\xff\xfe" + _tasks_doc(PING, DAILY_CHECK, SYSTEM_TASK, STACK).encode("utf-16-le"))
     rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(declared), "--file", str(f)] + _sets())
     assert rc == 0, out
     sets = [x for n, v in VALUES.items() if n != "PGDT_DB_STACK_DIR" for x in ("--set", f"{n}={v}")]
@@ -699,9 +501,9 @@ def test_a_host_setting_comes_from_the_host_env_file(declared, tmp_path, monkeyp
     host_env = tmp_path / "host.env"
     host_env.write_text("PGDT_JOBS_CHECKOUT=[PGDT_JOBS_CHECKOUT]\nPGDT_LAB_DATABASE_DIR=[PGDT_DB_STACK_DIR]\nPGDT_LEGACY_TASK_PREFIX=LegacyStack_\n", encoding="utf-8")   # the retired name, read until the cut-over
     monkeypatch.setenv("PGDT_HOST_ENV", str(host_env))
-    for n in ("SystemRoot", "ProgramFiles", "PGDT_STATE_DIR"):
+    for n in ("SystemRoot", "PGDT_STATE_DIR"):
         monkeypatch.setenv(n, VALUES[n])
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(declared)], _tasks_doc(PING, DAILY_CHECK, SEAL, STACK).encode("utf-8"))
+    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(declared)], _tasks_doc(PING, DAILY_CHECK, SYSTEM_TASK, STACK).encode("utf-8"))
     assert rc == 0, out
 
 
@@ -713,7 +515,7 @@ def test_render_escapes_quotes_and_dollars_and_resolves_nothing_itself(declared,
     assert '-Description "a sample check, `"daily`" at `$07:30"' in out
     assert "New-ScheduledTaskTrigger -Daily -At '07:30'" in out
     assert "-UserId $operator -LogonType Interactive -RunLevel Limited" in out
-    rc, out = _run(monkeypatch, capsys, ["render", "PGDT_SealBackups", "--declared", str(declared)])
+    rc, out = _run(monkeypatch, capsys, ["render", "PGDT_SystemSample", "--declared", str(declared)])
     assert "-UserId 'NT AUTHORITY\\SYSTEM' -LogonType ServiceAccount -RunLevel Highest" in out
     rc, out = _run(monkeypatch, capsys, ["render", "PGDT_StartLabStack", "--declared", str(declared)])
     assert "$hs['PGDT_DB_STACK_DIR'] = Get-HostSetting 'PGDT_DB_STACK_DIR'" in out and "$t.Delay = 'PT1M'" in out
@@ -1051,114 +853,6 @@ def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape(message)):
         ht.load(p)
-
-
-# ---- the installed files: a sample task whose scripts are installed outside every checkout, held to the repository's copies
-
-SAMPLE_FILES = """\
-    installed_files:
-      - installed: '${ProgramFiles}\\PGDT\\guardrails\\pw_seal_backups.ps1'
-        repository: governance/guardrails/pw_seal_backups.ps1
-      - installed: '${ProgramFiles}\\PGDT\\guardrails\\seal_backups.ps1'
-        repository: governance/guardrails/seal_backups.ps1
-"""
-
-
-@pytest.fixture
-def with_files(tmp_path):
-    p = tmp_path / "host_tasks.yaml"
-    seal = "        arguments: '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${ProgramFiles}\\PGDT\\guardrails\\pw_seal_backups.ps1\"'\n"
-    assert SAMPLE_DECLARED.count(seal) == 1
-    p.write_text(SAMPLE_DECLARED.replace(seal, seal + SAMPLE_FILES), encoding="utf-8")
-    return p
-
-
-def _install_files(declared_path, program_files, skip=()):
-    """Each declared installed file written where its path resolves with ProgramFiles at `program_files`, as the repository's bytes."""
-    out = {}
-    for _, installed, rel in ht.installed_files(ht.load(declared_path)):
-        where = pathlib.Path(ht.expand(installed, lambda n: str(program_files)))
-        if rel not in skip:
-            where.parent.mkdir(parents=True, exist_ok=True)
-            where.write_bytes((ROOT / rel).read_bytes())
-        out[rel] = where
-    return out
-
-
-def _file_sets(program_files):
-    return [x for n, v in VALUES.items() if n != "ProgramFiles" for x in ("--set", f"{n}={v}")] + ["--set", f"ProgramFiles={program_files}"]
-
-
-def _live_at(program_files):
-    """The sample task list with the seal task's wrapper under `program_files`, as its declared path resolves there."""
-    return _tasks_doc(PING, DAILY_CHECK, SEAL.replace("[ProgramFiles]", str(program_files)), STACK).encode("utf-8")
-
-
-def test_installed_files_as_in_the_repository_compare_the_same(with_files, tmp_path, monkeypatch, capsys):
-    pf = tmp_path / "pf"
-    _install_files(with_files, pf)
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_files)] + _file_sets(pf), _live_at(pf))
-    assert rc == 0, out
-    assert ("same           file governance/guardrails/pw_seal_backups.ps1 of PGDT_SealBackups\n"
-            "same           file governance/guardrails/seal_backups.ps1 of PGDT_SealBackups\n") in out
-    assert out.endswith("the live tasks and installed files are the declared ones\n")
-
-
-@pytest.mark.parametrize("plant, expected", [
-    (lambda f: f.write_bytes(f.read_bytes().replace(b"Get-Setting 'DT_SEAL_SOURCE_DIR'", b"'[a folder]'")),
-     "declared \"$src = Get-Setting 'DT_SEAL_SOURCE_DIR'\", live \"$src = '[a folder]'\""),
-    (lambda f: f.unlink(), "declared only  file governance/guardrails/seal_backups.ps1 of PGDT_SealBackups (not installed at "),
-])
-def test_each_planted_difference_of_an_installed_file_is_reported(with_files, tmp_path, monkeypatch, capsys, plant, expected):
-    pf = tmp_path / "pf"
-    plant(_install_files(with_files, pf)["governance/guardrails/seal_backups.ps1"])
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_files)] + _file_sets(pf), _live_at(pf))
-    assert rc == 1, out
-    line = next(x for x in out.splitlines() if "governance/guardrails/seal_backups.ps1" in x)
-    assert expected in line and line.startswith(("differs        file", "declared only  file")), line
-    assert "same           file governance/guardrails/pw_seal_backups.ps1 of PGDT_SealBackups" in out
-    assert out.endswith("the live tasks and installed files differ from the declared ones\n")
-
-
-def test_crlf_line_ends_alone_compare_the_same(with_files, tmp_path, monkeypatch, capsys):
-    """A Windows checkout may write the scripts with CRLF; an installed copy that differs only so is the same script."""
-    pf = tmp_path / "pf"
-    f = _install_files(with_files, pf)["governance/guardrails/seal_backups.ps1"]
-    f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-    lines, same = ht.compare_files(ht.load(with_files), lambda n: str(pf))
-    assert same and "same           file governance/guardrails/seal_backups.ps1 of PGDT_SealBackups" in lines, lines
-
-
-def test_a_byte_order_mark_is_a_difference_and_an_unreadable_installed_file_stops_the_comparison(with_files, tmp_path, monkeypatch, capsys):
-    pf = tmp_path / "pf"
-    wrapper = _install_files(with_files, pf)["governance/guardrails/pw_seal_backups.ps1"]
-    assert not wrapper.read_bytes().startswith(b"\xef\xbb\xbf")
-    wrapper.write_bytes(b"\xef\xbb\xbf" + wrapper.read_bytes())
-    lines, same = ht.compare_files(ht.load(with_files), lambda n: str(pf))
-    assert not same and lines[0].startswith("differs        file governance/guardrails/pw_seal_backups.ps1 of PGDT_SealBackups: installed at ")
-    wrapper.unlink()
-    wrapper.mkdir()                                                  # there, but not a file that can be read
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_files)] + _file_sets(pf), _live_at(pf))
-    assert rc == 2 and "same           PGDT_SealBackups" in out and "cannot compare the installed files: the installed file " in out, out
-    sets = [x for n, v in VALUES.items() if n != "ProgramFiles" for x in ("--set", f"{n}={v}")]
-    monkeypatch.delenv("ProgramFiles", raising=False)
-    monkeypatch.delenv("PROGRAMFILES", raising=False)
-    rc, out = _run(monkeypatch, capsys, ["compare", "--declared", str(with_files)] + sets, _live_at(pf))
-    assert rc == 2 and "${ProgramFiles} has no value here" in out, out
-
-
-@pytest.mark.parametrize("change, message", [
-    (lambda fs: fs[0].update(colour="red"), "each with `installed` and `repository` and nothing else"),
-    (lambda fs: fs[0].pop("repository"), "each with `installed` and `repository` and nothing else"),
-    (lambda fs: fs[0].update(installed="[a drive]\\PGDT\\x.ps1"), "must begin with a placeholder"),
-    (lambda fs: fs[0].update(repository="governance/guardrails/absent.ps1"), "is not a file of this repository"),
-    (lambda fs: fs[0].update(repository="governance\\guardrails\\seal_backups.ps1"), "is not a file of this repository"),
-])
-def test_a_malformed_installed_file_is_refused(with_files, tmp_path, change, message):
-    doc = yaml.safe_load(with_files.read_text(encoding="utf-8"))
-    change(doc["tasks"]["PGDT_SealBackups"]["installed_files"])
-    with pytest.raises(ValueError, match=re.escape(message)):
-        ht.load(_written(tmp_path, doc))
 
 
 def test_an_environment_line_with_more_than_one_plain_assignment_is_refused():

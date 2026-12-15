@@ -29,10 +29,6 @@ compare     Reads the output of `schtasks /query /xml ONE` (the root `Tasks`, on
             An account is SYSTEM, LOCAL SERVICE or NETWORK SERVICE by its well-known identifier; any other account is a role of the file's
             `accounts` (the repository holds no account identifier), and compare checks that every task of one role runs as one live account and
             that two roles are two accounts.
-            When a task declares installed_files (a script it runs from outside every checkout, such as PGDT_SealBackups's two guardrail
-            scripts under Program Files), it compares each installed file with its repository copy, the source of truth: the bytes must be
-            the same, carriage returns and a byte order mark included. A file that is not there is `declared only`; one that is there but
-            cannot be read, or a placeholder of its path with no value, exits 2.
 render      Prints, for one declared task or all of them, the PowerShell that saves the live task's XML and then registers the task as declared
             (`Register-ScheduledTask ... -Force`). Placeholders become PowerShell expressions resolved when the Lead runs it, in the main checkout:
             a host setting through dt/paths.py, a Windows variable or PGDT_STATE_DIR through $env:. It never runs PowerShell itself. The
@@ -108,7 +104,7 @@ CHECKS_FILE = ROOT / "infra" / "terraform" / "healthchecks" / "main.tf"
 
 NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
 PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-WINDOWS_VARIABLES = frozenset({"SystemRoot", "ProgramFiles", "USERPROFILE"})
+WINDOWS_VARIABLES = frozenset({"SystemRoot", "USERPROFILE"})
 ACCOUNT_VARIABLES = frozenset({"PGDT_STATE_DIR"})
 WELL_KNOWN = {"S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE",
               "SYSTEM": "SYSTEM", "NT AUTHORITY\\SYSTEM": "SYSTEM", "LOCAL SERVICE": "LOCAL SERVICE",
@@ -117,8 +113,7 @@ SERVICE_ACCOUNTS = frozenset({"SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE"})
 LOGON_TYPES = frozenset({"InteractiveToken", "S4U", "ServiceAccount"})            # the ones render can register; a Password logon needs a person
 RUN_LEVELS = frozenset({"LeastPrivilege", "HighestAvailable"})
 DEFAULT_TIME_LIMIT = "PT72H"                                                      # Task Scheduler's default when the XML names none
-TASK_FIELDS = {"purpose", "enabled", "triggers", "account", "logon_type", "run_level", "time_limit", "actions", "healthchecks", "installed_files"}
-INSTALLED_FIELDS = {"installed", "repository"}                                    # one entry of a task's installed_files
+TASK_FIELDS = {"purpose", "enabled", "triggers", "account", "logon_type", "run_level", "time_limit", "actions", "healthchecks"}
 TRIGGER = re.compile(r"^(daily \d\d:\d\d|every PT\w+|at logon|at logon of any user|at startup)(, every PT\w+( for P\w+)?)?(, delay PT\w+)?$")
 ISO_DURATION = re.compile(r"^P(?!$)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
 
@@ -291,14 +286,6 @@ def load(path=DECLARED):
         hc = task.get("healthchecks", [])
         if not isinstance(hc, list):
             raise ValueError(f"{where}: healthchecks must be a list of file keys of local.checks in infra/terraform/healthchecks/main.tf")
-        for f in task.get("installed_files", []) if isinstance(task.get("installed_files", []), list) else [None]:
-            if not isinstance(f, dict) or set(f) != INSTALLED_FIELDS or not all(isinstance(f[k], str) for k in INSTALLED_FIELDS):
-                raise ValueError(f"{where}: installed_files must be a list, each with `installed` and `repository` and nothing else")
-            if not f["installed"].startswith("${"):
-                raise ValueError(f"{where}: installed file {f['installed']!r} must begin with a placeholder (no path of this host is written here)")
-            rel = pathlib.PurePosixPath(f["repository"])
-            if rel.is_absolute() or ".." in rel.parts or "\\" in f["repository"] or not (ROOT / rel).is_file():
-                raise ValueError(f"{where}: {f['repository']!r} is not a file of this repository (a relative path with forward slashes)")
     for name in doc.get("not_pgdt") or {}:
         if name in tasks:
             raise ValueError(f"{path}: {name} is both a task and not PGDT's")
@@ -452,47 +439,6 @@ def unit_scripts(text):
         if line.startswith("Exec"):
             found += [s for s in UNIT_SCRIPT.findall(line) if s not in found]
     return found
-
-
-def _first_difference(want, got):
-    a, b = want.splitlines(), got.splitlines()
-    differing = [i for i in range(max(len(a), len(b))) if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None)]
-    if not differing:
-        return "the line ends differ"
-    i = differing[0]
-    return (f"line {i + 1} declared {a[i] if i < len(a) else '(none)'!r}, live {b[i] if i < len(b) else '(none)'!r}"
-            + (f" ({len(differing)} lines differ)" if len(differing) > 1 else ""))
-
-
-def installed_files(declared):
-    """[(task name, installed path with its placeholders, repository path)] for every task's installed_files, in the file's order."""
-    return [(name, f["installed"], f["repository"]) for name, task in declared["tasks"].items() for f in task.get("installed_files") or []]
-
-
-def compare_files(declared, value, root=ROOT):
-    """(lines, same) for the files the tasks run from outside every checkout: each installed file against its repository copy, the
-    source of truth, byte for byte except line ends: CRLF and LF compare the same, since a Windows checkout may write either and
-    PowerShell runs both alike (a byte order mark or any other byte is a difference). Reads files only.
-    Raises Unresolved when a placeholder of a path has no value or an installed file is there but cannot be read."""
-    wanted = [(name, expand(installed, value), rel) for name, installed, rel in installed_files(declared)]   # every placeholder first
-    lines, same = [], True
-    for name, where, rel in wanted:
-        want = pathlib.Path(root, rel).read_bytes().replace(b"\r\n", b"\n")
-        try:
-            got = pathlib.Path(where).read_bytes().replace(b"\r\n", b"\n")
-        except FileNotFoundError:
-            lines.append(f"declared only  file {rel} of {name} (not installed at {where})")
-            same = False
-            continue
-        except OSError as e:
-            raise Unresolved(f"the installed file {where} cannot be read ({type(e).__name__})") from None
-        if got == want:
-            lines.append(f"same           file {rel} of {name}")
-        else:
-            diff = _first_difference(want.decode("utf-8", "replace"), got.decode("utf-8", "replace"))
-            lines.append(f"differs        file {rel} of {name}: installed at {where}, {diff}")
-            same = False
-    return lines, same
 
 
 # ---- the live tasks
@@ -1352,18 +1298,8 @@ def main(argv=None):
         print(f"cannot compare: {e}")
         return 2
     lines, same = compare(declared, live, value)
-    what = "tasks"
-    if installed_files(declared):
-        what = "tasks and installed files"
-        try:
-            file_lines, files_same = compare_files(declared, value)
-        except Unresolved as e:
-            print("\n".join(lines))
-            print(f"cannot compare the installed files: {e}")
-            return 2
-        lines, same = lines + file_lines, same and files_same
     print("\n".join(lines))
-    print(f"the live {what} are the declared ones" if same else f"the live {what} differ from the declared ones")
+    print("the live tasks are the declared ones" if same else "the live tasks differ from the declared ones")
     return 0 if same else 1
 
 
