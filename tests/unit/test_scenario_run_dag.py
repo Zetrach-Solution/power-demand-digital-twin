@@ -43,7 +43,8 @@ def test_the_tasks_and_their_order(monkeypatch):
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["run_area"].upstream == ["areas"]
     assert tasks["succeed"].upstream == ["run_area"]
-    assert sorted(tasks["fail"].upstream) == ["plan", "run_area"]
+    # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
+    assert sorted(tasks["fail"].upstream) == ["plan", "run_area", "succeed"]
 
 
 def test_each_step_runs_its_function_of_the_job_with_the_run_id_from_the_environment(monkeypatch):

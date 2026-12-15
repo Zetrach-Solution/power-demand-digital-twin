@@ -16,8 +16,9 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
    writers at once both pass, and concurrent appends to one Iceberg table are not tested yet.
 4. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
    then the row becomes `succeeded`. Its outlets are the two result tables, so an asset event means a whole run's results are written.
-5. **fail** (trigger rule one_failed): a row still `running` becomes `failed`. A step that raised has already marked the row with its
-   error; this covers a task stopped at its time limit, which records nothing itself.
+5. **fail** (trigger rule one_failed, downstream of plan, run_area and succeed): a row still `running` becomes `failed`. A step that
+   raised has already marked the row with its error; this covers a task of those three stopped at its time limit or by a lost worker,
+   which records nothing itself. A row succeed already marked `succeeded` is left as it is.
 
 The area and the run id reach the command only as environment variables, quoted in it (`"$PGDT_SCENARIO_AREA"`): no value from the row or
 the trigger is part of the shell source. The run id param must be a UUID (its JSON Schema pattern), and the job checks it again.
@@ -124,4 +125,4 @@ with DAG(
     fail = BashOperator(**step("fail"), trigger_rule="one_failed")
 
     run_area >> succeed
-    [plan, run_area] >> fail
+    [plan, run_area, succeed] >> fail
