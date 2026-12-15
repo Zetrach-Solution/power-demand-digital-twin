@@ -136,7 +136,6 @@ repos:
             db/init/04_metadata_catalog\.sql$|
             db/init/05_tables_public_data\.sql$|
             db/init/06_tables_lab_data\.sql$|
-            db/init/07_tables_proprietary\.sql$|
             db/init/08_tables_digital_twin\.sql$|
             db/migrate_000_schema_migrations\.sql$|
             db/migrate_001_tepco_etl\.sql$|
@@ -362,14 +361,12 @@ repos:
             db/init/03_roles\.sql$|
             db/init/04_metadata_catalog\.sql$|
             db/init/06_tables_lab_data\.sql$|
-            db/init/07_tables_proprietary\.sql$|
             db/init/08_tables_digital_twin\.sql$|
             db/init/09_rls_policies\.sql$|
             db/init/README\.md$|
             db/init/demo_data\.sql$|
             db/pub/archive_pub\.py$|
             db/pub/build_values\.sql$|
-            db/pub/generate_pub_003\.py$|
             db/pub/grants\.yml$|
             db/pub/make_snapshot\.py$|
             db/pub/service_area_input\.sql$|
@@ -718,7 +715,6 @@ repos:
             db/archive_keycloak\.py$|
             db/archive_warehouse\.py$|
             db/pub/archive_pub\.py$|
-            db/pub/generate_pub_003\.py$|
             db/pub/hash_fill1\.py$|
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
