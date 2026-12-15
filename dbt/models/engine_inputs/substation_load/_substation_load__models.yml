@@ -291,3 +291,36 @@ models:
       - name: pv_curtail_mw
         description: "The PV output the utility curtailed in the interval, in MW."
         data_type: double precision
+
+  - name: substation_load_tokyo_line_endpoints
+    description: "The substation load engine's input tokyo_line_endpoints: for each line column of TEPCO Power Grid's published flow files, the station where the line is metered and the far-end station its name gives, from which the engine sums a station's lines over the whole Tokyo topology (lines metered at the station, less lines metered elsewhere whose far end it is). Read from the seed tepco_edges_raw, the tracked edge table artifacts/out/tepco_edges_raw.csv itself; line columns only."
+    config:
+      meta:
+        engine_input: tokyo_line_endpoints.parquet
+    columns:
+      - name: equipment_id
+        description: "The line's series identifier, built as the production engine builds it: the folder, a slash, the flow file's name, '_line#' and the column's position. The key; the same form as equipment_id of substation_load_line_flows."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: label
+        description: "The column's label as published: the metering station, its kind in brackets, and the line's name."
+        data_type: text
+      - name: metering_station
+        description: "The station at which the line is metered, read from the label. Empty where the label names none."
+        data_type: text
+      - name: metering_station_kind
+        description: "The kind of the metering station as the label abbreviates it, one character (substation, switching station, power station or office). Empty where the label gives none."
+        data_type: text
+      - name: line_name
+        description: "The line's name, read from the label."
+        data_type: text
+      - name: far_station
+        description: "The far-end station the line's name gives (the name without its line number, circuit count and branch), in the normalised form of the station keys."
+        data_type: text
+      - name: far_station_matched
+        description: "True where the far end matched a station name of the capacity lists, the register or the metering stations; the engine credits a far end only where it is true."
+        data_type: boolean

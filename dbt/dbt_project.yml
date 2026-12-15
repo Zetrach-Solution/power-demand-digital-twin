@@ -6,7 +6,10 @@ profile: pgdt
 model-paths: ["models"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
-seed-paths: ["seeds"]
+# The second seed path is the tracked artifacts folder, for one file there that the production engine reads (TEPCO's line edge table,
+# artifacts/out/tepco_edges_raw.csv): dbt loads that file itself, so no copy of it is kept under seeds/. .dbtignore keeps every other
+# file of that folder (a host's generated outputs, most of them untracked) out of the project.
+seed-paths: ["seeds", "../artifacts/out"]
 clean-targets: ["target", "dbt_packages"]
 
 # dbt sends an anonymous usage event on every command unless told not to. The project sends nothing
