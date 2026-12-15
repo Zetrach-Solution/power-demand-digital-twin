@@ -12,7 +12,7 @@ import { langFromSearch } from "@/i18n";
 import { InfoPopover } from "@/shell/InfoPopover";
 import { useTranslation } from "react-i18next";
 import type { Bundle, ServiceAreas } from "@/data/types";
-import { placement, unitOfPick } from "@/lib/geo";
+import { dotOf, placement, unitOfPick } from "@/lib/geo";
 import { outlineAt } from "@/lib/outline";
 import { hasRoomForPointRing, markedFill, markRings, nearestApart, POINT_RING_RADIUS, ringsAt } from "@/lib/markDraw";
 import { hatchShare, noValueColours } from "@/lib/noValueTile";
@@ -179,7 +179,10 @@ interface Props {
   ) => { zoom: number; base: number; center: [number, number] } | undefined;
   /** False hides the service-area layer. */
   showAreas?: boolean;
-  /** One dot per station (rule 11 of the shell spec): drawn instead of the service-area wash. Size and opacity follow the zoom (rule 10); a station with no value is hollow, drawn first. */
+  /**
+   * One dot per station with an estimated service area (rule 11 of the shell spec; a station without one draws nothing, #305): drawn instead of the service-area wash. Size and
+   * opacity follow the zoom (rule 10); a station with no value is hollow, drawn first.
+   */
   dots?: boolean;
   label: string;
   handleRef?: { current: MapHandle | null };
@@ -559,7 +562,7 @@ export function MapView({
       }),
     ];
     // One dot per station (the net-flow map's default): each station with a value is a dot on the diverging scale, a station with none is hollow at 70% and drawn first; the order is the register's,
-    // never by value, and nothing is grouped. The size and the opacity follow the zoom (rule 10): 1.5 px at zoom 4, 3 at 6, 5 at 8, 6.5 from 10; opacity 0.7 at 4 rising to 0.95 by 8.
+    // never by value, and nothing is grouped. A station with no estimated service area draws no dot, as it draws no area (#305): a ring marks it only while it is selected. The size and the opacity follow the zoom (rule 10): 1.5 px at zoom 4, 3 at 6, 5 at 8, 6.5 from 10; opacity 0.7 at 4 rising to 0.95 by 8.
     if (dots) {
       const lerp = (z: number, stops: [number, number][]) => {
         if (z <= stops[0]![0]) return stops[0]![1];
@@ -598,9 +601,10 @@ export function MapView({
         const v = values?.[i];
         return !noValue?.[i] && !!bundle.units[i]?.hasSeries && v !== undefined && Number.isFinite(v);
       };
-      const stations = bundle.units.flatMap((u, i) =>
-        u.centre ? [{ i, position: u.centre as [number, number] }] : [],
-      );
+      const stations = bundle.units.flatMap((_, i) => {
+        const position = dotOf(i, bundle.units, place, { dots, provisional });
+        return position ? [{ i, position }] : [];
+      });
       const hollow = stations.filter((d) => !has(d.i));
       const solid = stations.filter((d) => has(d.i));
       const pick = (info: { index: number; object?: { i: number } }) =>
@@ -790,7 +794,8 @@ export function MapView({
             updateTriggers: { getPath: [markZoom, marked] },
           }) as never,
         );
-      const dotAt = (i: number) => place.points.get(i) ?? (dots ? bundle.units[i]?.centre : undefined);
+      // A mark rings a unit's dot only where the unit is drawn as one: a station with no estimated service area carries no standing mark (#305).
+      const dotAt = (i: number) => dotOf(i, bundle.units, place, { dots, provisional });
       // Each dot's distance to its nearest neighbour, measured once per set of dots and kept while only the hour, the mark or the zoom changes.
       const cache = apartRef.current;
       const apart =

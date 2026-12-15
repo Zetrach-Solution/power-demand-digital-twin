@@ -4,6 +4,7 @@ import type { ServiceAreas, Unit } from "@/data/types";
 import {
   areaUnits,
   centreExtent,
+  dotOf,
   extentOf,
   inNationalBox,
   isMainIsland,
@@ -46,7 +47,7 @@ describe("placement", () => {
     expect([...p.polygons.keys()]).toEqual([0, 2, 4]);
     expect(p.polygons.get(2)?.id).toBe(2);
   });
-  it("a Point feature is a dot at its own coordinates; null geometry draws nothing; no feature falls back to the unit's centre", () => {
+  it("a Point feature is placed at its own coordinates; null geometry draws nothing; no feature falls back to the unit's centre", () => {
     const units = [0, 1, 2, 3].map(unit);
     const p = placement(
       units,
@@ -59,6 +60,38 @@ describe("placement", () => {
     expect(p.undrawn.has(2)).toBe(true);
     expect(outlineOf(3, p)).toBe("point");
     expect(p.points.get(3)).toEqual(units[3]!.centre);
+  });
+});
+
+describe("dotOf", () => {
+  // Unit 0 has a polygon, unit 1 a Point feature, unit 2 null geometry, unit 3 no feature (its centre).
+  const units = [0, 1, 2, 3].map(unit);
+  const p = placement(
+    units,
+    collection([feature(0), feature(1, { type: "Point", coordinates: [139.7, 35.6] }), feature(2, null)]),
+  );
+  const all = (mode: { dots: boolean; provisional: boolean }) => units.map((_, i) => dotOf(i, units, p, mode));
+  it("in dot mode only a unit with a service area is a dot, at its label point: one with none draws nothing (#305)", () => {
+    expect(all({ dots: true, provisional: false })).toEqual([units[0]!.centre, undefined, undefined, undefined]);
+  });
+  it("in area mode no unit is a dot, so a unit with no service area has no standing mark", () => {
+    expect(all({ dots: false, provisional: false })).toEqual([undefined, undefined, undefined, undefined]);
+  });
+  it("until the geometry arrives every unit with a position is a dot", () => {
+    const empty = placement(units, collection([]));
+    for (const dots of [true, false])
+      expect(units.map((_, i) => dotOf(i, units, empty, { dots, provisional: true }))).toEqual(
+        units.map((u) => u.centre),
+      );
+  });
+  it("the fixture's station with no outline is not a dot in dot mode once the geometry is in", async () => {
+    const data = createFixtureData("member");
+    const bundle = await data.getBundle();
+    const q = placement(bundle.units, await data.getServiceAreas(bundle.serviceAreasHref));
+    const drawn = bundle.units.filter((_, i) => dotOf(i, bundle.units, q, { dots: true, provisional: false }));
+    expect(drawn.map((u) => u.key)).not.toContain(NO_OUTLINE);
+    expect(drawn.map((u) => u.key)).not.toContain(NOT_DRAWN);
+    expect(drawn).toHaveLength(bundle.units.length - 2);
   });
 });
 

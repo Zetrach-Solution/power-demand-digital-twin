@@ -1,12 +1,15 @@
 import type { ServiceAreas, Unit } from "@/data/types";
 
-/** How the map shows a unit: as an area, as a dot at its register coordinates, or not at all (the build had neither a polygon nor coordinates). */
+/**
+ * How the map holds a unit: as an area, as a position with no area (nothing is drawn for it; a ring marks the position only while it is selected, #305), or not at all (the
+ * build had neither a polygon nor coordinates).
+ */
 export type Outline = "polygon" | "point" | "none";
 
 export interface Placement {
   /** Polygon and MultiPolygon features, by unit index. */
   polygons: Map<number, GeoJSON.Feature>;
-  /** Units drawn as a dot, by unit index, at the coordinates the geometry resource gives (else the bundle's own centre). */
+  /** Units with a position but no polygon, by unit index, at the coordinates the geometry resource gives (else the bundle's own centre). No standing mark is drawn for them. */
   points: Map<number, [number, number]>;
   /** Units with a feature whose geometry is null: nothing is drawn for them. They stay selectable by search. */
   undrawn: Set<number>;
@@ -14,7 +17,7 @@ export interface Placement {
 
 /**
  * Reads the geometry resource by the unit index each feature carries in `properties.i`. A feature's position in the collection is never the unit
- * index. A unit with no feature at all is treated as a point at its centre, so no unit drops off the map.
+ * index. A unit with no feature at all is treated as a point at its centre, so the selection ring and the camera can still find it.
  */
 export function placement(units: Unit[], areas: ServiceAreas): Placement {
   const polygons = new Map<number, GeoJSON.Feature>();
@@ -38,6 +41,21 @@ export function placement(units: Unit[], areas: ServiceAreas): Placement {
 
 export function outlineOf(i: number, p: Placement): Outline {
   return p.polygons.has(i) ? "polygon" : p.points.has(i) ? "point" : "none";
+}
+
+/**
+ * Where a unit's standing dot is drawn, or undefined where it has none. A substation with no estimated service area draws nothing on either map (#305): in dot mode only a unit
+ * with a polygon is a dot, at its label point, and in area mode the polygons carry the units and no unit is a dot. Until the geometry arrives (`provisional`, with `p` read from
+ * an empty geometry) every unit with a position is a dot, since which have an area is not known yet. A selection ring is not a standing mark and is placed from `p.points`.
+ */
+export function dotOf(
+  i: number,
+  units: Unit[],
+  p: Placement,
+  mode: { dots: boolean; provisional: boolean },
+): [number, number] | undefined {
+  if (mode.provisional) return p.points.get(i);
+  return mode.dots && p.polygons.has(i) ? (units[i]?.centre ?? undefined) : undefined;
 }
 
 /** The unit index of whatever the map picked: a polygon's feature (`properties.i`) or a point (`i`). */
