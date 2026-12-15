@@ -222,7 +222,7 @@ def test_the_site_probes_connect_to_the_named_address_with_the_origins_host_and_
 
 
 def test_the_four_checks_are_in_the_monitors_table_every_5_minutes_with_10_minutes_grace():
-    declared = healthchecks_tf.checks()                           # each period is PGDT_LivenessPing's trigger, every PT5M (test_healthchecks_tofu.py)
+    declared = healthchecks_tf.checks()                           # each period is PGDT_LivenessPing's trigger, every PT5M (test_healthchecks_terraform.py)
     assert {k: declared[k][:3] for k in ap.CHECKS} == {k: (f"pgdt-{k}", 300, 600) for k in ("members-site", "members-api", "docker-engine", "pub-database")}
 
 

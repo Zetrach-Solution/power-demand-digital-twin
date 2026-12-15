@@ -1070,10 +1070,10 @@ def restic_drill(a, step, store=None):
             psql_in(d["drill"], ap.roles_sql())
         t = step(f"container {d['drill']} up from {image}, no network", t)
         source, sink, source_err, sink_err = store.dump_into(kind, restic_restore_argv(kind))
-        if source != 0:
-            sys.exit(f"restic dump of {kind} failed (exit {source}): {source_err}")
         if sink != 0:
             sys.exit("pg_restore failed: " + sink_err[-800:])
+        if source not in (0, -13):  # -13 is SIGPIPE: pg_restore stops reading after the last entry; the row counts judge the copy
+            sys.exit(f"restic dump of {kind} failed (exit {source}): {source_err}")
         restore_s = time.monotonic() - t
         t = step(f"restic dump of {newest.id} streamed into pg_restore", t)
         restored, live = restic_tables(d["drill"], d), restic_tables(d["live"], d)

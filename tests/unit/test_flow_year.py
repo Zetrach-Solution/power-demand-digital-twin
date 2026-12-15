@@ -131,7 +131,7 @@ def test_the_loaded_years_are_read_with_the_views_year_so_spill_rows_count():
     block = CC[CC.index("import flow_year as _fy"):CC.index("# C14 ")]            # read inside C1 (a pull request in CI runs neither C1 nor C33)
     # every (utility, year) of the primary key whose rows keep their year, and Kyushu 2024 when a spill row exists: DISTINCT (utility, {_KY}) without reading every row
     assert "({_KY_SPILL}) IS NOT TRUE" in block and "SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {_KY_SPILL})" in block
-    assert '_KY = f"CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END"' in block        # the spill rule and the year it gives are one text
+    assert '_KY = _sql.SQL("CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END").format(_KY_SPILL=_KY_SPILL)' in block   # one text, composed (#345)
     assert "jisseki_local00_line_2024_09.csv" in block                   # the Kyushu correction is the one the views apply
     assert "_KY =" not in CC[CC.index("# C33 "):]                        # one definition, not two that can drift
 

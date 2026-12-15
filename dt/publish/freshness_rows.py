@@ -28,9 +28,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CATALOGUE = ROOT / "dbt" / "models" / "sources.yml"
 FLOW_SOURCE = ("public_data", "flow_estimation_input")
 VIEW = "public_data.input_coverage"
-SELECT = (
+SELECT = (  # VIEW spelled out: the statement is one literal, nothing is formatted into it
     "SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at "
-    f"FROM {VIEW} ORDER BY utility, fiscal_year"
+    "FROM public_data.input_coverage ORDER BY utility, fiscal_year"
 )
 COLUMNS = ("utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at")
 ESTIMATION_FY = 2024  # the estimate is of FY2024 (docs/key_numbers.json hours_fy2024); an earlier or a partial year under it is a defect, a later one is news

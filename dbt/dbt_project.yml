@@ -39,6 +39,31 @@ vars:
   # the session itself says: the role, a read-only transaction and the copy's mark (db/dev_database.py, COPY_SETTING and COPY_VALUE; a unit test holds them
   # equal). macros/guards.sql lets it run `dbt test` alone, never storing failures.
   ci_target: {schema: dbt_ci, role: pgdt_ci_ro, command: test, copy_setting: pgdt.copy, copy_value: development}
+  # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
+  # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
+  # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
+  # withdrawing one, changes this list in the same pull request. Each commit is quoted: an all-digit or digit-e-digit name would read as a number.
+  c21_published_run_commits:
+    stage2_pvaware_fy2024_chubu: "1d94c52"
+    stage2_pvaware_fy2024_chugoku: "1d94c52"
+    stage2_pvaware_fy2024_hokkaido: "1d94c52"
+    stage2_pvaware_fy2024_hokuriku: "1d94c52"
+    stage2_pvaware_fy2024_kansai: "1d94c52"
+    stage2_pvaware_fy2024_kyushu: "1d94c52"
+    stage2_pvaware_fy2024_okinawa: "1d94c52"
+    stage2_pvaware_fy2024_shikoku: "1d94c52"
+    stage2_pvaware_fy2024_tepco: "1d94c52"
+    stage2_pvaware_fy2024_tohoku: "1d94c52"
+    v5r_reconciled_fy2024_chubu: "f3e30fb"
+    v5r_reconciled_fy2024_chugoku: "f3e30fb"
+    v5r_reconciled_fy2024_hokkaido: "f3e30fb"
+    v5r_reconciled_fy2024_hokuriku: "f3e30fb"
+    v5r_reconciled_fy2024_kansai: "f3e30fb"
+    v5r_reconciled_fy2024_kyushu: "f3e30fb"
+    v5r_reconciled_fy2024_okinawa: "f3e30fb"
+    v5r_reconciled_fy2024_shikoku: "f3e30fb"
+    v5r_reconciled_fy2024_tepco: "f3e30fb"
+    v5r_reconciled_fy2024_tohoku: "f3e30fb"
 
 models:
   pgdt:

@@ -10,3 +10,10 @@ variable "existing_check_ids" {
   type        = map(string)
   default     = {}
 }
+
+variable "deferred_checks" {
+  description = "Keys of local.checks to leave out of this apply, while the free plan's limit has no slot for them (RUNBOOK, \"The free plan's limit\"). Empty once every check fits. A key that is already in the state must not be deferred: prevent_destroy refuses the plan."
+  type        = set(string)
+  default     = []
+  nullable    = false
+}

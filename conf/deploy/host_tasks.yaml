@@ -34,7 +34,7 @@
 # producers run today in the DAG pgdt_check_results and the hand-back's row in pgdt_pipeline, not here. The API image carries this file and the DAG files to read
 # them. A Healthchecks check's period is read the same way, from the task or timer whose `healthchecks` lists it or the DAG that runs
 # liveness_ping.py with it (check_result.ping_schedule()); the check's timeout in infra/terraform/healthchecks must equal it, which
-# tests/unit/test_healthchecks_tofu.py holds, so a trigger moved here moves that timeout in the same pull request.
+# tests/unit/test_healthchecks_terraform.py holds, so a trigger moved here moves that timeout in the same pull request.
 
 accounts:
   operator: the Windows account that is logged on to run Docker Desktop, the agents and these tasks (the one whose shell runs what render prints)
@@ -388,7 +388,9 @@ user_host_services:
     # the environment of the one shell that starts the container, and `docker run --env NAME` passes each by name, so no value is on a command
     # line or in this text. Docker itself keeps a running container's environment in clear (`docker inspect`, its config.v2.json), which only
     # this account and root may read. `$$` is systemd's literal dollar: the shell, not systemd, expands those. Each volume must exist before
-    # its container starts (docker run would otherwise make an empty one): a deploy makes and fills both.
+    # its container starts (docker run would otherwise make an empty one): a deploy makes and fills both. The API sends its request metrics
+    # every minute to the agent collector below (otelcol on the network, deployment.environment.name=staging), off the request path: while
+    # that collector is down, an export fails with a logged warning and no request waits. A deploy never restarts the agent collector.
     units:
       pgdt-stg-pubdb.service: |
         [Unit]
@@ -425,7 +427,7 @@ user_host_services:
         EnvironmentFile=%h/pgdt/staging/current.env
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-stg > /dev/null 2>&1 || %h/bin/docker network create pgdt-stg'
         ExecStartPre=-%h/bin/docker rm --force pgdt-stg-api
-        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-api --network pgdt-stg --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_ISSUER=https://localhost:18443/auth/realms/pgdt --env PGDT_AUDIT_PATH= --env PGDT_EXPORT_DIR= "$$PGDT_API_IMAGE"'
+        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-api --network pgdt-stg --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_ISSUER=https://localhost:18443/auth/realms/pgdt --env PGDT_AUDIT_PATH= --env PGDT_EXPORT_DIR= --env OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 --env OTEL_SERVICE_NAME=pgdt-api --env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging,pgdt.audience=members "$$PGDT_API_IMAGE"'
         ExecStop=%h/bin/docker stop --time 30 pgdt-stg-api
         Restart=on-failure
         RestartSec=30
@@ -449,6 +451,32 @@ user_host_services:
         ExecStartPre=%h/bin/docker volume inspect $PGDT_STG_BASEMAP_VOLUME
         ExecStart=/bin/sh -c 'exec %h/bin/docker run --pull never --rm --name pgdt-stg-web --network pgdt-stg --publish 127.0.0.1:18443:8443 --env GATEWAY_HOST=localhost --env GATEWAY_TLS=internal --env GATEWAY_API_UPSTREAM=api:8000 --volume "$$PGDT_STG_BASEMAP_VOLUME":/srv/basemap:ro --volume pgdt-stg-caddy-data:/data "$$PGDT_WEB_IMAGE"'
         ExecStop=%h/bin/docker stop --time 30 pgdt-stg-web
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=120
+        TimeoutStopSec=60
+
+        [Install]
+        WantedBy=default.target
+  agent collector:
+    command: docker run of OpenTelemetry Collector Contrib, the image the host setting PGDT_OTELCOL_IMAGE pins, with conf/observability/otelcol-agent.yaml, on the Docker network pgdt-stg with the alias otelcol and no published port; OTLP from the staging API, the attribute allowlist, then the gateway collector of pgdt-svc over its Unix socket in the folder the host setting PGDT_OTEL_GATEWAY_DIR names (decision 0058 point 4); written, enabled by hand on pgdt-stg alone
+    # Staging's copy of prd_host_services' agent collector, the same configuration file: only the network and the container's name differ.
+    # The gateway's ACL names the account pgdt-stg (PGDT_OTEL_AGENT_ACCOUNTS); the personal account, which this role's installer also
+    # writes the unit for, is not named there, so this unit stays disabled on it.
+    units:
+      pgdt-stg-otelcol.service: |
+        [Unit]
+        Description=PGDT staging: the agent collector, OTLP from the API on the network pgdt-stg only, to pgdt-svc's gateway collector over its Unix socket (decision 0058)
+        After=docker.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-stg > /dev/null 2>&1 || %h/bin/docker network create pgdt-stg'
+        ExecStartPre=-%h/bin/docker rm --force pgdt-stg-otelcol
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; gateway="$$(pgdt_setting PGDT_OTEL_GATEWAY_DIR)"; image="$$(pgdt_setting PGDT_OTELCOL_IMAGE)"; if [ -z "$$gateway" ] || [ ! -d "$$gateway" ] || [ -z "$$image" ]; then echo "pgdt-stg-otelcol: the host settings PGDT_OTEL_GATEWAY_DIR and PGDT_OTELCOL_IMAGE must name a folder and an image" >&2; exit 1; fi; exec %h/bin/docker run --pull never --rm --name pgdt-stg-otelcol --network pgdt-stg --network-alias otelcol --user 0:0 --memory 256m --volume %h/pgdt/repo/conf/observability/otelcol-agent.yaml:/etc/otelcol-contrib/config.yaml:ro --volume "$$gateway":/gateway "$$image" --config=/etc/otelcol-contrib/config.yaml'
+        ExecStop=%h/bin/docker stop --time 30 pgdt-stg-otelcol
         Restart=on-failure
         RestartSec=30
         TimeoutStartSec=120
@@ -1051,7 +1079,7 @@ svc_host_services:
     command: OpenTelemetry Collector Contrib (~/.local/lib/pgdt/otelcol-contrib, install_user_env.sh --role svc) with conf/observability/otelcol-gateway.yaml; OTLP on the Unix socket %t/pgdt-otel/otlp.sock, its folder opened by a POSIX ACL to the accounts of the host setting PGDT_OTEL_AGENT_ACCOUNTS, the host's metrics, both to the metrics store; its own telemetry on 127.0.0.1:18888 (decision 0058); written, enabled by hand
     # The socket's folder is made mode 0700 before each start, its ACL cleared, and a socket a killed run left is removed. Then the POSIX ACL
     # of decision 0058 point 4 opens it to the accounts the host setting PGDT_OTEL_AGENT_ACCOUNTS names, whose agent collectors send OTLP
-    # here (prd_host_services, pgdt-prd-otelcol.service): search on the runtime folder %t, read, write and search on the socket's folder, and
+    # here (prd_host_services, pgdt-prd-otelcol.service; user_host_services, pgdt-stg-otelcol.service): search on the runtime folder %t, read, write and search on the socket's folder, and
     # the same as its default ACL, so the socket the collector makes inherits it. UMask=0007 leaves the socket's group bits, which are its ACL
     # mask, at rwx: with the default 0022 the named accounts' write, which a connect needs, would be masked off. An empty setting opens it to
     # none. The password for the store is read from client.password beside the web config file into the collector's environment, never onto

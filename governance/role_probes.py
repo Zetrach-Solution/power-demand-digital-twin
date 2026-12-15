@@ -30,6 +30,7 @@ import uuid
 from psycopg import sql as _sql
 
 # The estimates schema by the one constant that writes its physical name (dt/db/client.py): the engine's probes below name it through this.
+from dt.db import bind  # values bound by dt.db, never formatted into the SQL (#345)
 from dt.db.client import ESTIMATES_SCHEMA as ESTIMATES
 
 
@@ -53,13 +54,13 @@ DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",)}
 DIRECT_HOLDERS = {ENGINE: "decision 0065 point 4, 0075", EST: "decision 0065 points 2 and 4", "pgdt_migrator": "decision 0064, the owner", "postgres": "decision 0064, break-glass"}
 
 # Each schema, relation, column and routine a login of LAYERS holds a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
-DIRECT_GRANTS_SQL = f"""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
+DIRECT_GRANTS_SQL = bind("""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
           FROM (SELECT 'schema ' || oid::regnamespace::text, nspowner, nspacl FROM pg_namespace
                 UNION ALL SELECT 'relation ' || oid::regclass::text, relowner, relacl FROM pg_class
                 UNION ALL SELECT 'column ' || a.attrelid::regclass::text || '.' || quote_ident(a.attname), c.relowner, a.attacl
                             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE a.attnum > 0 AND NOT a.attisdropped
                 UNION ALL SELECT 'routine ' || oid::regprocedure::text, proowner, proacl FROM pg_proc) o(name, owner, acl), aclexplode(o.acl) x
-         WHERE x.grantee IN ({", ".join(f"'{r}'::regrole" for r in LAYERS)}) AND x.grantee <> o.owner"""
+         WHERE x.grantee = ANY(%s::regrole[]) AND x.grantee <> o.owner""", [list(LAYERS)])
 
 # The schemas each role reads. A grant says a role may read a table; row-level
 # security can still show it no rows at all, without an error. On 2026-09-11 both
@@ -129,18 +130,17 @@ def stray_writes_sql(role):
     INSERT on a table in APPENDS[role] is expected and not listed; any other
     privilege on it is. Both sides of the checker run this, so they cannot disagree on it.
     """
-    allowed = ", ".join(f"'{t}'" for t in APPENDS.get(role, ())) or "''"
-    return f"""SELECT coalesce(string_agg(t || ':' || privs, ' ' ORDER BY t), '') FROM (
+    return bind("""SELECT coalesce(string_agg(t || ':' || privs, ' ' ORDER BY t), '') FROM (
         SELECT n.nspname || '.' || c.relname AS t, concat_ws(',',
-          CASE WHEN has_any_column_privilege('{role}', c.oid, 'INSERT')
-                AND n.nspname || '.' || c.relname NOT IN ({allowed}) THEN 'INSERT' END,
-          CASE WHEN has_any_column_privilege('{role}', c.oid, 'UPDATE') THEN 'UPDATE' END,
-          CASE WHEN has_table_privilege('{role}', c.oid, 'DELETE') THEN 'DELETE' END,
-          CASE WHEN has_table_privilege('{role}', c.oid, 'TRUNCATE') THEN 'TRUNCATE' END) AS privs
+          CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'INSERT')
+                AND n.nspname || '.' || c.relname <> ALL(%(allowed)s::text[]) THEN 'INSERT' END,
+          CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'UPDATE') THEN 'UPDATE' END,
+          CASE WHEN has_table_privilege(%(role)s, c.oid, 'DELETE') THEN 'DELETE' END,
+          CASE WHEN has_table_privilege(%(role)s, c.oid, 'TRUNCATE') THEN 'TRUNCATE' END) AS privs
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relkind IN ('r','p','v','m','f')
           AND n.nspname NOT IN ('exp_estimation', 'pg_catalog', 'information_schema')) s
-      WHERE privs <> ''"""
+      WHERE privs <> ''""", {"role": role, "allowed": list(APPENDS.get(role, ()))})
 
 
 PROBES = {

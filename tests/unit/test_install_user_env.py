@@ -429,7 +429,8 @@ def _exec_start(unit):
 
 
 def test_the_staging_units_run_the_served_files_pins_and_publish_on_the_loopback_only():
-    assert [u for u in HOST_UNITS if u.startswith("pgdt-stg-")] == list(STAGING)
+    assert [u for u in HOST_UNITS if u.startswith("pgdt-stg-")] == [*STAGING, "pgdt-stg-otelcol.service"]   # and its agent collector
+    assert list(DECLARED[ht.USER_HOST_SERVICES]["staging"]["units"]) == list(STAGING)
     assert all(DECLARED[ht.USER_HOST_SERVICES]["staging"]["units"].get(u) for u in STAGING)
     for unit in STAGING:
         text, service = HOST_UNITS[unit], _sections(HOST_UNITS[unit])["Service"]
@@ -595,7 +596,7 @@ def test_check_reports_every_change_and_makes_none(tmp_path):
     assert "note: no age key at " in out and ".sops.yaml" not in out                          # no key, no rule: this script never makes a key
     assert "ok: uv 0.12.13" in out and "uv-x86_64-unknown-linux-gnu.tar.gz" not in out     # uv is there: never fetched
     assert "rclone" not in out and "7zz" not in out                                       # the backups' tools are the role svc's
-    assert "prometheus" not in out and "otelcol" not in out                               # and so are the metrics store's
+    assert "prometheus" not in out and "otelcol-contrib" not in out                       # and so are the metrics store's binaries
     assert "summary (check, role user):" in out
     for unit in HOST_UNITS:
         assert re.search(rf"^\+ install -D -m 644 \S+ \S+/home/\.config/systemd/user/{re.escape(unit)}$", out, re.M), unit

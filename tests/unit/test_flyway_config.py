@@ -82,9 +82,28 @@ def test_no_two_files_above_a_baseline_share_a_version(target):
 def test_the_location_holds_only_files_above_the_baseline_and_no_other_folder():
     warehouse = migrate.files_above_baseline("warehouse")
     pub = migrate.files_above_baseline("pub")
-    assert warehouse and all(p.parent == REPO / "db" and p.name.startswith("migrate_0") and not p.name.startswith("migrate_pub_") for p in warehouse)
+    assert warehouse and all(p.parent == REPO / "db" and not p.name.startswith("migrate_pub_") for p in warehouse)
     assert all(int(p.name.split("_")[1]) > 72 for p in warehouse)
     assert all(p.parent == REPO / "db" / "pub" for p in pub) and all(int(p.name.split("_")[2]) > 11 for p in pub)
+
+
+@pytest.mark.parametrize("target, glob", [("warehouse", "migrate_*.sql"), ("pub", "migrate_pub_*.sql")])
+def test_every_migration_file_has_a_three_digit_or_a_timestamp_version(target, glob):
+    # A file the pattern misses is never staged, so Flyway would not see it either: the naming rule is checked here instead.
+    t = migrate.TARGETS[target]
+    names = [p.name for p in t["folder"].glob(glob)]
+    assert names and not [n for n in names if not t["pattern"].match(n)]
+
+
+def test_a_timestamp_version_sorts_after_the_numbered_ones_and_before_a_later_timestamp(tmp_path, monkeypatch):
+    src = tmp_path / "db"
+    src.mkdir()
+    for name in ("migrate_202612151631_later.sql", "migrate_089_last_numbered.sql", "migrate_202612151630_first.sql", "migrate_086_x.sql",
+                 "migrate_20261215T1630_no.sql", "migrate_2026121516_no.sql"):        # not Flyway versions of the rule: never staged
+        (src / name).write_text("SELECT 1;", encoding="utf-8")
+    monkeypatch.setitem(migrate.TARGETS["warehouse"], "folder", src)
+    assert [p.name for p in migrate.files_above_baseline("warehouse")] == [
+        "migrate_086_x.sql", "migrate_089_last_numbered.sql", "migrate_202612151630_first.sql", "migrate_202612151631_later.sql"]
 
 
 def test_staging_copies_the_files_and_the_script_configuration_beside_them(tmp_path, monkeypatch):

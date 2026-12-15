@@ -13,6 +13,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import contract_scope as cs  # noqa: E402
 
+from dt.db import sql  # noqa: E402
+
 SRC = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
 SECTIONS = {cid: "\n".join(SRC.split("\n")[a - 1:b]) for cid, a, b in cs.sections(SRC)}
 STATE = {cid: SECTIONS[cid] for cid in cs.STATE_CONTRACTS}
@@ -20,13 +22,14 @@ VIEW = "FROM public_data.flow_estimation_input"
 
 
 def _builder():
-    """The runner's _input_read, with the two strings it reads, executed alone: no database, no runner."""
-    ns = {}
+    """The runner's _input_read, with the two fragments it reads, executed alone: no database, no runner. The fragments are psycopg.sql compositions (#345);
+    the year rule is returned as the text the server receives."""
+    ns = {"_sql": sql}
     for node in ast.parse(SRC).body:
         names = {t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)} | {getattr(node, "name", "")}
         if names & {"_KY_SPILL", "_KY", "_input_read"}:
             exec(compile(ast.Module([node], []), "check_contracts.py", "exec"), ns)
-    return ns["_input_read"], ns["_KY"]
+    return ns["_input_read"], ns["_KY"].as_string()
 
 
 def test_no_state_contract_counts_distinct_values():

@@ -8,7 +8,7 @@
 # both join pgdt_transform WITH INHERIT TRUE: dbt_runner (`role`) is the prod target's login and owns dbt_prod; dbt_dev_runner (`dev_role`)
 # is the dev target's login, creates in dbt_dev and owns what is built there, and holds nothing on dbt_prod. The register's row policy names
 # the layer role (policies_by_migration "081"). The ci target's login, pgdt_ci_ro, never joins pgdt_transform: it is a member of the read layer
-# pgdt_read alone, which since migrate_084 may also read the views of 083 and 084, and since migrate_085 085's, so `dbt test --target ci` reads what the contract tests read.
+# pgdt_read alone, which since migrate_084 may also read the views of 083 and 084, since migrate_085 085's, and since migrate_089 089's, so `dbt test --target ci` reads what the contract tests read.
 # A new grant for dbt goes to the layer role, never to a login role.
 role: dbt_runner
 dev_role: dbt_dev_runner
@@ -89,6 +89,8 @@ select_by_migration:
     - canonical.v_table_classification            # the view below over metadata.table_catalog, four columns: the tests of contracts C28 and C32 (#941)
   "085":
     - canonical.v_flow_secondary_voltage          # the view below over public_data.flow_measured, the rows with a secondary voltage, four columns: the test of contract C30 (#945)
+  "089":
+    - canonical.v_published_run_commit            # the view below over lab_data.estimation_run, the published runs, two columns: the test of contract C21 (#1053)
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
@@ -128,6 +130,12 @@ views_by_migration:
       from: public_data.flow_measured
       columns: [utility, fiscal_year, equipment_id, equipment_type]
       where: "voltage_kv_sec IS NOT NULL"
+  "089":                      # the published runs and the commit each was made at, without the flag: what the test of contract C21 reads. An unpublished run is outside
+                              # C21 and outside the view. dbt_runner gets nothing on lab_data.estimation_run itself
+    canonical.v_published_run_commit:
+      from: lab_data.estimation_run
+      columns: [run_id, git_commit]
+      where: "is_published"
 
 # The schemas it owns and may create in, one per target of profiles.yml. Nothing else is writable. Migration 030 reads `owns_schema`
 # (the dev target's, dbt_dev); the prod target's schema rides migration 061, which creates it the same way (owned by the role, nothing for PUBLIC).

@@ -185,17 +185,21 @@ def pub_no_value(run=None):
         return None
     if run is not None and not __import__("re").fullmatch(r"[A-Za-z0-9_.-]{1,64}", run):
         return None
+    # The run id or the seal's name is bound (dt.db.bind, as apply_pub binds for this database), never formatted in.
     chosen = (
-        f"SELECT i.run_id FROM metadata.build_info i WHERE i.run_id = '{run}'"
+        "SELECT i.run_id FROM metadata.build_info i WHERE i.run_id = %s"
         if run is not None
-        else f"SELECT i.run_id FROM metadata.build_info i JOIN metadata.build_definition d ON d.run_id = i.run_id AND d.name = '{_SEAL_NAME}' AND d.value = i.run_id "
-        f"ORDER BY i.built_at DESC, i.run_id DESC LIMIT 1"
-    )
-    sql = (
-        f"WITH r AS ({chosen}) "
-        f"SELECT r.run_id, count(*) FILTER (WHERE NOT s.reverse_eligible), count(*) FROM r JOIN pub.station s ON s.run_id = r.run_id GROUP BY r.run_id"
+        else "SELECT i.run_id FROM metadata.build_info i JOIN metadata.build_definition d ON d.run_id = i.run_id AND d.name = %s AND d.value = i.run_id "
+        "ORDER BY i.built_at DESC, i.run_id DESC LIMIT 1"
     )
     try:
+        sql = _db.bind(
+            _db.sql.SQL(
+                "WITH r AS ({}) "
+                "SELECT r.run_id, count(*) FILTER (WHERE NOT s.reverse_eligible), count(*) FROM r JOIN pub.station s ON s.run_id = r.run_id GROUP BY r.run_id"
+            ).format(_db.sql.SQL(chosen)),
+            [_SEAL_NAME if run is None else run],
+        )
         import psycopg
 
         with psycopg.connect(

@@ -1,7 +1,8 @@
 """Infrastructure as code (decision 0059, issue #458): every .tf file is formatted and every provider version is pinned.
 
-`terraform fmt -check` (or `tofu fmt -check`) is the authority and runs in iac.yml. This test runs it when a binary is on the PATH and
+`terraform fmt -check` is the authority and runs in iac.yml. This test runs it when a binary is on the PATH and
 otherwise holds the part of the format a reader can check without one: no tabs, no trailing blanks, a final newline, two-space indents.
+The tool is Terraform (decision 0059): no file uses a construct Terraform lacks, and every runbook command is `terraform`.
 """
 from __future__ import annotations
 
@@ -34,11 +35,32 @@ def test_tf_file_is_formatted(path):
 
 
 def test_terraform_fmt_check_when_a_binary_exists():
-    tool = shutil.which("terraform") or shutil.which("tofu")
+    tool = shutil.which("terraform")
     if not tool:
-        pytest.skip("no terraform or tofu binary; iac.yml runs fmt -check")
+        pytest.skip("no terraform binary; iac.yml runs fmt -check")
     r = subprocess.run([tool, "fmt", "-check", "-recursive", str(TF_ROOT)], capture_output=True, text=True)
     assert r.returncode == 0, f"unformatted:\n{r.stdout}{r.stderr}"
+
+
+NOT_TERRAFORM_FLAG = re.compile(r"(?<![-\w])-exclude\b")  # a plan flag Terraform lacks; rclone's or pg_dump's `--exclude...` is not it
+OTHER_CLI = re.compile(r"\b" + "to" + r"fu ")  # the other CLI's command, spelled in two parts so this file does not name it
+INFRA_FILES = sorted(p for p in (ROOT / "infra").rglob("*") if p.suffix in {".tf", ".tfvars", ".hcl", ".json", ".md"} and ".terraform" not in p.parts)
+
+
+@pytest.mark.parametrize("path", INFRA_FILES, ids=lambda p: p.relative_to(ROOT).as_posix())
+def test_no_infra_file_uses_a_construct_terraform_lacks(path):
+    text = path.read_text(encoding="utf-8")
+    assert not NOT_TERRAFORM_FLAG.search(text), "Terraform has no -exclude; defer a resource by a variable"
+    if path.suffix == ".tf":
+        for block in re.findall(r"^terraform\s*\{.*?^\}", text, re.M | re.S):
+            assert not re.search(r"^\s*encryption\s*\{", block, re.M), "Terraform has no encryption block in terraform {}"
+
+
+@pytest.mark.parametrize("path", [ROOT / "RUNBOOK.md", *sorted((ROOT / "docs" / "runbook").glob("*.md"))], ids=lambda p: p.name)
+def test_every_runbook_command_is_terraform(path):
+    text = path.read_text(encoding="utf-8")
+    assert not OTHER_CLI.search(text), "the IaC command is terraform (decision 0059)"
+    assert not NOT_TERRAFORM_FLAG.search(text), "Terraform has no -exclude; defer a check by var.deferred_checks"
 
 
 def _required_providers_blocks(text: str) -> list[str]:

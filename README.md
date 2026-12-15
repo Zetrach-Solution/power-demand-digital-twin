@@ -95,14 +95,14 @@ make reproduce RUN=stage2_pvaware_fy2024_tepco
 
 | | |
 |---|---|
-| contracts | 9 |
+| contracts | 8 |
 | tests | 66 |
 | stations (published headline) | 5,968 |
 | station-level measured validation | 1,279 |
 | inside the physical band [102,108] | 5 of 10 on the engine basis, 4 of 10 on the published basis |
 | engine | v6.5 |
 
-One debt is tracked in the open, and a contract stops it from growing:
+One debt is tracked in the open, and contract C21 (a dbt test and a unit test) stops it from growing:
 
 - `governance/provenance_debt.txt` — published runs whose code is not in this
   repository. Ten of them, the v5R delivery product. Regenerating would move

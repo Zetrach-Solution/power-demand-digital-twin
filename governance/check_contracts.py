@@ -30,6 +30,7 @@ sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))
 from dt.db import (
     client as _dbc,  # the role a session reads as: pgdt_platform, not the superuser (decision 0023)
 )
+from dt.db import sql as _sql
 
 # A cp932 console cannot encode the dashes and marks this prints, and the first
 # check() died with UnicodeEncodeError unless PYTHONUTF8=1 was set (IWA-66).
@@ -100,7 +101,7 @@ except _cl.Held as _e:
 # carries today).
 _DB_CONTAINER = _dbc.container()
 _sp = subprocess
-_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C21 and C42
+_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C42
 
 
 def _pyrun(argv, **kw):
@@ -141,9 +142,8 @@ TIMES = []
 _PGO = "-c max_parallel_workers_per_gather=0 -c default_transaction_read_only=on"   # the checks only read: the session says so, so a second run beside this one cannot write either
 
 def q(sql, params=None):
-    # values are bound by dt.db's own binding (psycopg's client-side adaptation), never formatted into the SQL (#345); params=None: sql as written
-    if params is not None:
-        sql = _dbc._statement(sql, params)
+    # values are bound by dt.db's own binding (psycopg's client-side adaptation), never formatted into the SQL (#345); a psycopg.sql composition is rendered
+    sql = _dbc._statement(sql, params)
     # PGDT_CONTRACT_PGOPTIONS (unset: nothing changes) lets the gate add session options to the fixed ones (read-only is already one of them)
     _extra = __import__("os").environ.get("PGDT_CONTRACT_PGOPTIONS")
     if _dbc.dsn():
@@ -183,9 +183,9 @@ _PENDING = "migrate_028 is not applied yet: PENDING, this contract bites from th
 import flow_year as _fy
 
 # The year a measured row belongs to, as the views give it: Kyushu's January-February rows of the FY2024 files sit in the FY2023 partition (DATA_CONTRACT §7).
-_KY_SPILL = ("utility = 'KYUSHU' AND source_file IN ('jisseki_local00_line_2024_09.csv', "
-             "'jisseki_local00_tr_2024_09.csv') AND ts >= '2024-01-01 00:00:00+09' AND ts < '2024-03-01 00:00:00+09'")
-_KY = f"CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END"
+_KY_SPILL = _sql.SQL("utility = 'KYUSHU' AND source_file IN ('jisseki_local00_line_2024_09.csv', "
+                     "'jisseki_local00_tr_2024_09.csv') AND ts >= '2024-01-01 00:00:00+09' AND ts < '2024-03-01 00:00:00+09'")
+_KY = _sql.SQL("CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END").format(_KY_SPILL=_KY_SPILL)
 _m041 = q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '041'")[0][0] == "1"
 _PENDING_041 = "migrate_041 is not applied yet: the per-year declaration is PENDING, this part bites from the window"
 _has_member = q("SELECT to_regclass('validation.flow_truth_membership') IS NOT NULL")[0][0] == "t"
@@ -196,17 +196,17 @@ _has_hold = q("SELECT to_regclass('public_data.flow_input_hold') IS NOT NULL")[0
 # once, into one hash aggregate (no count(DISTINCT), which sorts per group): one group per area, year and device, from which come the device keys (C1, C33, C34) and
 # the years (C1). C2's FY2024 fill rate, which also counted the hours, is dbt's test dbt/tests/contracts/c02_*.sql (#492).
 def _input_read(member, hold):
-    parts = ["""WITH g AS MATERIALIZED (
+    parts = [_sql.SQL("""WITH g AS MATERIALIZED (
                   SELECT utility, fiscal_year, equipment_id FROM public_data.flow_estimation_input GROUP BY 1, 2, 3)
-                SELECT 'year'::text, utility, fiscal_year::text FROM g GROUP BY 2, 3"""]
+                SELECT 'year'::text, utility, fiscal_year::text FROM g GROUP BY 2, 3""")]
     if member:      # C1: members in the input; C33: members in the input that are measured devices (k: a measured row, with the year the views give it)
-        parts += ["SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)",
-                  f"""SELECT 'leak', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
+        parts += [_sql.SQL("SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)"),
+                  _sql.SQL("""SELECT 'leak', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
                        WHERE EXISTS (SELECT 1 FROM public_data.flow_measured k WHERE k.utility = g.utility AND k.equipment_id = g.equipment_id
-                                                     AND {_KY} = g.fiscal_year)"""]
+                                                     AND {_KY} = g.fiscal_year)""").format(_KY=_KY)]
     if hold:        # C34: held devices in the input
-        parts += ["SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)"]
-    return "\n            UNION ALL ".join(parts)
+        parts += [_sql.SQL("SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)")]
+    return _sql.SQL("\n            UNION ALL ").join(parts).as_string()
 
 
 _input = q(_input_read(_has_member, _has_hold))
@@ -217,7 +217,7 @@ if _m041:
     # the years flow_measured holds, as the views give them, without reading its rows: the (utility, fiscal_year) pairs by a skip scan of the primary key, each kept when
     # one of its rows keeps its own year (for every area but Kyushu, the first row does), and Kyushu 2024 when a spill row exists. The same set as DISTINCT over every row.
     # The probe is a LATERAL ... LIMIT 1, not EXISTS: the planner turns an EXISTS into a semi-join over every row, which is the scan this avoids.
-    _loaded = f"""WITH RECURSIVE p AS (
+    _loaded = _sql.SQL("""WITH RECURSIVE p AS (
                     (SELECT utility, fiscal_year FROM public_data.flow_measured ORDER BY 1, 2 LIMIT 1)
                     UNION ALL
                     SELECT n.utility, n.fiscal_year FROM p CROSS JOIN LATERAL (
@@ -227,7 +227,7 @@ if _m041:
                     SELECT 1 FROM public_data.flow_measured f WHERE f.utility = p.utility AND f.fiscal_year = p.fiscal_year
                        AND ({_KY_SPILL}) IS NOT TRUE LIMIT 1) o
                   UNION
-                  SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {_KY_SPILL})"""
+                  SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {_KY_SPILL})""").format(_KY_SPILL=_KY_SPILL)
     _year_problems = _fy.judge(
         loaded=set(_ty(q(_loaded))),
         declared={(r[0], int(r[1])): (r[2], r[3]) for r in q("SELECT utility, fiscal_year, rule, kind FROM validation.flow_truth_year")},
@@ -285,55 +285,6 @@ _tail = (_p.stdout + _p.stderr).strip().splitlines()
 check("C15 key_numbers.json = database (one source for the published figures)", _p.returncode == 0,
       _tail[-1] if _tail else "no output")
 
-# C21 ★Where the provenance lives: the code that made each published run is in this repository (Phase 5, 2026-08-01)
-#   Why: on 2026-07-31 the published estimates in the database turned out not to be reproducible from this repository. The commits
-#   their provenance records (5751d25 and others) **were not in this repository's history**: values made by the old pipeline, before
-#   the migration, were still published. This looks at **where the provenance lives**, not at whether values match, so it is cheap
-#   and catches a drift between the products and the workspace early.
-#   All 17 handover checks were passing while this was already true.
-#   The repository was re-rooted on 2026-12-04 (decision 0056): the code of every run made before then is in the archived history, read-only, which this
-#   repository's root superseded. governance/provenance_archive.txt lists those commits, each with that root; a run at one of them has its provenance there,
-#   while the root it names is this repository's root. No commit can join the archive now, so the list is bounded by it; a line no published run uses is stale.
-#   The list's form (full shas, this repository's root) needs no database: tests/unit/test_provenance_archive.py holds it on the file.
-_parch_file = _root/"governance"/"provenance_archive.txt"
-_parch = dict(l.split()[:2] for l in _parch_file.read_text(encoding="utf-8").splitlines()
-              if l.strip() and not l.startswith("#")) if _parch_file.exists() else {}
-_roots = set(_sp.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=_root, capture_output=True, text=True).stdout.split())
-
-
-def _archived(sha):
-    return len(sha) >= 7 and any(o.startswith(sha) and r in _roots for o, r in _parch.items())
-
-
-_rows = q("""SELECT run_id, coalesce(git_commit,''), is_published FROM lab_data.estimation_run
-             WHERE git_commit IS NOT NULL ORDER BY run_id""")
-_orphan_pub, _orphan_any = [], []
-_arch_pub = [f"{_rid}@{_sha}" for _rid, _sha, _pub in _rows if _pub == "t" and _archived(_sha)]
-_parch_unused = sorted(o for o in _parch if not any(o.startswith(x.split("@")[1]) for x in _arch_pub))
-_seen = {_sha: True for _rid, _sha, _pub in _rows if _archived(_sha)}
-for _rid, _sha, _pub in _rows:
-    if _sha not in _seen:
-        _seen[_sha] = _sp.run(["git", "cat-file", "-t", _sha], cwd=_root,
-                              capture_output=True).returncode == 0
-    if not _seen[_sha]:
-        (_orphan_pub if _pub == "t" else _orphan_any).append(f"{_rid}@{_sha}")
-#   The known absences sit on a ledger (governance/provenance_debt.txt), a shrink-only baseline. The ten v5R runs were published
-#   by the code from before the migration; regenerating them would move published figures, so that is the professor's decision.
-#   **A run may leave the ledger but never enter it.**
-_pdebt_file = _root/"governance"/"provenance_debt.txt"
-_pdebt = {l.strip() for l in _pdebt_file.read_text(encoding="utf-8").splitlines()
-          if l.strip() and not l.startswith("#")} if _pdebt_file.exists() else set()
-_new_orphan = sorted(set(_orphan_pub) - _pdebt)
-_cleared = sorted(_pdebt - set(_orphan_pub))
-check("C21 the provenance commit of every published run is in this repository (the debt does not grow)",
-      not _new_orphan and not _cleared and not _parch_unused,
-      (f"★newly published without provenance: {_new_orphan[:3]} ({len(_new_orphan)} runs at {sorted({x.split('@')[1] for x in _new_orphan})}) " if _new_orphan else "")
-      + (f"the ledger is stale (resolved): {_cleared[:3]} " if _cleared else "")
-      + (f"provenance_archive.txt is stale (no published run at): {_parch_unused[:3]}" if _parch_unused else "")
-      or f"{sum(1 for r in _rows if r[2]=='t')} published, {len(_orphan_pub)} without provenance"
-         f" = as the ledger lists (v5R: regenerating moves figures, so it needs a decision);"
-         f" {len(_arch_pub)} at {len(_parch)} commit(s) of the archived history (provenance_archive.txt)")
-
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input
 if _m028:
@@ -341,13 +292,13 @@ if _m028:
                   "AND table_name = 'flow_measured' AND column_name = 'is_lt_truth'")[0][0] == "1"
     _lost = _gained = "n/a (the flag column has been dropped)"
     if _flag_col:
-        _lost, _gained = q(f"""
+        _lost, _gained = q(_sql.SQL("""
           WITH f AS (SELECT utility, {_KY} AS fy, equipment_id FROM public_data.flow_measured
                       WHERE is_lt_truth GROUP BY 1, 2, 3)
           SELECT (SELECT count(*) FROM f WHERE NOT EXISTS (SELECT 1 FROM validation.flow_truth_membership m
                     WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id)),
                  (SELECT count(*) FROM validation.flow_truth_membership m WHERE NOT EXISTS
-                    (SELECT 1 FROM f WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id))""")[0]
+                    (SELECT 1 FROM f WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id))""").format(_KY=_KY))[0]
     _d_lost, _d_gained = q("""
       WITH d AS (SELECT DISTINCT equipment_id FROM public_data.flow_measured
                   WHERE utility = 'TEPCO' AND fiscal_year = 2023 AND scope IN ('KT', 'LL6')),

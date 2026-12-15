@@ -855,12 +855,12 @@ is registered.
 Healthchecks.io (free tier) runs outside this host. Each check expects a ping
 within its period and emails the project lead when none comes within the period
 plus its grace time, or at once when a ping says `/fail`. Silence is the alarm, so
-a host that is down cannot hide it. The checks are monitors as code, OpenTofu
+a host that is down cannot hide it. The checks are monitors as code, Terraform
 resources of the Healthchecks.io provider in `infra/terraform/healthchecks`: the map
 `local.checks` in its `main.tf` names each one by its file key. A check's period is the
 interval of the task, timer or DAG that pings it, as `conf/deploy/host_tasks.yaml`
 and the DAG files declare it and `GET /v1/checks` reads it;
-`tests/unit/test_healthchecks_tofu.py` fails when a check's `timeout` differs, so a moved
+`tests/unit/test_healthchecks_terraform.py` fails when a check's `timeout` differs, so a moved
 trigger and its timeout change in one pull request. The grace is two periods and at
 most an hour, unless the job may run longer (the table's second column).
 
@@ -893,12 +893,12 @@ API key from the Lead's secret store (neither is ever written to a file):
 ```bash
 export PG_CONN_STR=...                    # the state database, as for infra/terraform/github
 export TF_VAR_healthchecks_api_key=...    # the Healthchecks project's read-write API key
-tofu -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
-tofu -chdir=infra/terraform/healthchecks validate
-tofu -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
-tofu -chdir=infra/terraform/healthchecks apply
+terraform -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
+terraform -chdir=infra/terraform/healthchecks validate
+terraform -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
+terraform -chdir=infra/terraform/healthchecks apply
 # the URL files: one healthchecks_<key>.url per check, mode 0600, in the state folder; nothing is printed
-( umask 077; tofu -chdir=infra/terraform/healthchecks output -json ping_urls \
+( umask 077; terraform -chdir=infra/terraform/healthchecks output -json ping_urls \
   | jq -r 'to_entries[] | "\(.key) \(.value)"' \
   | while read -r key url; do printf '%s\n' "$url" > "$PGDT_STATE_DIR/secrets/healthchecks_$key.url"; done )
 ```
@@ -953,17 +953,19 @@ Lead deletes by hand in Healthchecks, **before** each apply:
 1. **Now (#744).** Delete `pgdt-host-liveness` and `pgdt-seal-backups`, and
    `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain;
    take the first two out of the state if it holds them
-   (`tofu -chdir=infra/terraform/healthchecks state rm 'healthchecksio_check.this["t0"]'
-   'healthchecksio_check.this["seal-backups"]'`). Keep the three `-wsl` checks. Then
-   `plan` and `apply` ("Applying the checks") with
-   `-exclude='healthchecksio_check.this["offsite-backup-prd"]'` on both (OpenTofu 1.9
-   or later): the plan creates the other `-prd` checks the account does not hold yet
-   and destroys nothing. Copy each new URL file into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`.
+   (`terraform -chdir=infra/terraform/healthchecks state rm 'healthchecksio_check.this["t0"]'
+   'healthchecksio_check.this["seal-backups"]'`). Keep the three `-wsl` checks. Then, in
+   the same shell, `export TF_VAR_deferred_checks='["offsite-backup-prd"]'` before
+   `plan` and `apply` ("Applying the checks"): the variable `deferred_checks` leaves that
+   key out of the plan (its address stays `healthchecksio_check.this["offsite-backup-prd"]`,
+   and it is in no state yet, so `prevent_destroy` has nothing to refuse); the plan creates
+   the other `-prd` checks the account does not hold yet and destroys nothing. Copy each
+   new URL file into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`.
 2. **After the #468 cut-over plus its rollback window** (the transition backups' retire
    condition; `docs/runbook/members_site_cutover.md`, phase 3): disable the three WSL
    timers, delete `pgdt-pub-backup-wsl`, `pgdt-keycloak-backup-wsl` and
-   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with no `-exclude` (the
-   account then holds 18 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
+   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks`
+   unset (the account then holds 18 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
    `PGDT_HEALTHCHECKS_DIR`, and merge the pull request that deletes `wsl_timers` and
    `WSL_UNTIL_EXIT`.
 
@@ -994,7 +996,7 @@ checked against the PEM file `PGDT_MEMBERS_CA` names when that is set, and not
 checked otherwise, for this probe only. The four ping URLs are
 `healthchecks_members-site.url`, `healthchecks_members-api.url`,
 `healthchecks_docker-engine.url` and `healthchecks_pub-database.url` in
-`$PGDT_STATE_DIR\secrets`. The Lead writes them from OpenTofu's output ("Applying
+`$PGDT_STATE_DIR\secrets`. The Lead writes them from Terraform's output ("Applying
 the checks"); nobody types them, and no program prints them. A check without its file reports `no url file`
 and sends nothing. The publication container is `DT_PUB_CONTAINER` (default
 `pgdt_pub`), as for `db/pub/apply_pub.py`.
@@ -1331,7 +1333,7 @@ The author merges its own pull request through `governance/as_app.py` once GitHu
 
 The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule and the required check, compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`. There is no merge queue (2026-12-09; the comment in `main.tf`). It is applied with the rest of the GitHub settings (next section); after an apply that changes it, record its new state in `live_snapshot.json`.
 
-## GitHub settings as code (OpenTofu)
+## GitHub settings as code (Terraform)
 
 `infra/terraform/github` declares the repository's settings, the ruleset above, the labels, the environments and the production
 guardrails that were first set by hand on 2026-12-12:
@@ -1353,9 +1355,9 @@ with the repository's Administration and Environments and the organisation's Sel
 export PG_CONN_STR=...                          # the state database (decision 0059)
 export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
 export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
-tofu -chdir=infra/terraform/github init
-tofu -chdir=infra/terraform/github plan         # read it: imports and no change to the live settings, never a destroy
-tofu -chdir=infra/terraform/github apply
+terraform -chdir=infra/terraform/github init
+terraform -chdir=infra/terraform/github plan    # read it: imports and no change to the live settings, never a destroy
+terraform -chdir=infra/terraform/github apply
 ```
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
@@ -1519,7 +1521,7 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-grid-digital-twin --token <token>
    --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
    and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
-   `infra/terraform/github` ("GitHub settings as code (OpenTofu)": `tofu plan`, then `tofu apply`). Write the hook line above into
+   `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.
@@ -1712,7 +1714,7 @@ need the database run here, on runners labelled `esi-db`: the database job of `g
 `tests/unit/test_runner_labels.py`). The jobs that stay on the Windows host's runners, and why, are listed in the same test
 (`WINDOWS_HOST_JOBS`): the image build, the staging deploy and the production records. The required check `unit tests (no database)` no
 longer waits for the scaler. The few tests that run only on Windows skip themselves on Linux, so no CI job runs them (`full_suite.yml`
-names them). The label `esi` is retired: no workflow selects it and `.github/runners.yaml` declares no runner with it.
+names them). The label `esi` is retired: no workflow selects it, `.github/runners.yaml` declares no runner with it, and the scaler does not serve it.
 
 **One unit job** (2026-12-09): the required check `unit tests (no database)` is the single job `unit` of `gates.yml`, on a GitHub-hosted
 runner. It sets the Python environment up once (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`,
@@ -1754,23 +1756,18 @@ again.
 | user unit `pgdt-runner-scaler.service` | `conf/deploy/host_tasks.yaml`, `user_host_services` | the scaler, restarted on failure; written by `install_user_env.sh`, enabled by hand (below) |
 | GitHub App `pgdt-runners` | key `~/.config/pgdt/runner-app.pem`, mode 0600 | organisation self-hosted runners (write) and actions (read); the scaler names the key by path and openssl signs with it |
 
-**What a poll does.** The host's unit runs the scaler for the label `esi-db` alone (`--label esi-db` on `ExecStart` in
-`conf/deploy/host_tasks.yaml`). Each poll stops a container of that label older than 6 hours; it deletes a registered pool runner (name
-`pgdt-esi-db-...`) that is offline and has no running container; it reads the queued jobs of `Zetrach-Solution/power-grid-digital-twin`
-that a runner of the label can take (labels within `self-hosted`, `linux`, `x64` and the label, and the label among them), and starts
-min(queued - idle, cap - running) runners, where idle is the label's running containers whose runner has no job yet and the cap is
-`--max-database-runners` (6 on the host), within `--max-runners`. Each container gets 6 CPUs, 16 GB of memory and 4096 processes, the
-agent sandbox's capabilities (NET_ADMIN and NET_RAW, for the egress allowlist; IPv6 off), the labels `pgdt.runner-pool=<label>` and
+**What a poll does.** The scaler serves the label `esi-db` alone (`--label esi-db` on `ExecStart` in `conf/deploy/host_tasks.yaml`,
+the only value `--label` takes and its default). Each poll stops a pool container older than 6 hours; it deletes a registered pool runner
+(one that carries `esi-db` and whose name begins `pgdt-esi-db-`) that is offline and has no running container; it reads the queued jobs
+of `Zetrach-Solution/power-grid-digital-twin` that a pool runner can take (labels within `self-hosted`, `linux`, `x64` and `esi-db`, and
+`esi-db` among them), and starts min(queued - idle, cap - running) runners, where idle is the running containers whose runner has no job
+yet and the cap is `--max-database-runners` (6 on the host). Each container gets 6 CPUs, 16 GB of memory and 4096 processes, the
+agent sandbox's capabilities (NET_ADMIN and NET_RAW, for the egress allowlist; IPv6 off), the labels `pgdt.runner-pool=esi-db` and
 `pgdt.runner-pool.started=<Unix seconds>`, no Docker socket, no checkout, and no secret but its own JIT configuration, which reaches it in
-an environment variable, never on a command line. Every runner mounts the scaler's copy of GitHub's `/meta` read-only (below); what a
-runner labelled `esi-db` gets besides is below. Each action is one line in the unit's journal; no line carries the key, the JWT, a
-token, a JIT configuration or anything of the database's files. The flags (`--max-runners`, `--max-database-runners`, `--max-age`,
-`--cpus`, `--memory`, `--label` once per label, `--database-credentials`, `--state`, `--repositories`, `--runner-group-id`) change these
-for one run.
-
-The scaler still serves the retired label `esi` when it is started without `--label` (its default is both labels) or with `--label esi`,
-and keeps `--warm-runners` (idle `esi` containers ahead of the queue; never `esi-db`). No workflow selects `esi` since 2026-12-09, so
-neither starts anything the unit needs; that half of `orchestration/runners/scaler.py` and its tests are left for a change of their own.
+an environment variable, never on a command line. Every runner mounts the scaler's copy of GitHub's `/meta` read-only (below), and the
+database's network and files ("The database job's runners", below). Each action is one line in the unit's journal; no line carries the
+key, the JWT, a token, a JIT configuration or anything of the database's files. The flags (`--max-database-runners`, `--max-age`,
+`--cpus`, `--memory`, `--database-credentials`, `--state`, `--repositories`, `--runner-group-id`) change these for one run.
 
 **GitHub's addresses come from the scaler.** Each container's egress allowlist needs GitHub's `/meta` (its address ranges and the
 names a runner reaches). Read without a token, `/meta` counts against GitHub's limit of 60 requests an hour for one address, which every
@@ -1848,7 +1845,7 @@ To install it after a pull request that changes the unit: `python -I ~/pgdt/repo
 `systemctl --user start pgdt-docker-hygiene.service` for a first run now.
 
 **Stop it.** `systemctl --user disable --now pgdt-runner-scaler.service`: no runner starts after that, and each running container
-finishes its job and exits. To end them at once as well: `docker ps -q --filter label=pgdt.runner-pool | xargs -r docker stop` (both labels).
+finishes its job and exits. To end them at once as well: `docker ps -q --filter label=pgdt.runner-pool | xargs -r docker stop`.
 The runners they leave registered and offline are deleted by the scaler's next run, or under Settings, Actions, Runners.
 
 ### The database job's runners (label esi-db, 2026-12-03)
@@ -1873,7 +1870,7 @@ a new migration, in the same pull request. A refusal that still happens (`too ma
 dbt retries its connection (`retries` of the `ci` target). Open for the Lead: the gates' database job has no retry step of its own
 (a workflow change), and PgBouncer in front of `pgdt-dev-db` is not set up.
 
-At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`), within the pool's sixteen. The role's connection
+At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`). The role's connection
 limit above (24) leaves a quarter of headroom over six runners. There is no merge queue (decision 0068) and the database job runs on request
 only, so the six serve that job and the database agent jobs, whose `work` takes one each. One is started only for the database job itself: a
 queued job of `.github/workflows/gates.yml` named `contracts, golden, imports (needs the database)`, or for the job `work` of
@@ -1920,19 +1917,18 @@ the unit's journal only. No alert path reaches the scaler today: the dead-man sw
 needs a check of its own, its URL file under a state folder the ESI account does not have, and a period, none of which exists for the
 scaler. Until one is added, the waiting required check on the pull request is the signal, and `journalctl` says why.
 
-**A job queued with no runner (2026-12-06).** Symptom: a job labelled `esi` or `esi-db` stays `queued` for many minutes while the scaler's
-`poll` lines say `queued=0` for its label (on 2026-12-06 a database job of a gates run waited 30 minutes after the scaler had started one
+**A job queued with no runner (2026-12-06).** Symptom: a job labelled `esi-db` stays `queued` for many minutes while the scaler's
+`poll` lines say `queued=0` (on 2026-12-06 a database job of a gates run waited 30 minutes after the scaler had started one
 runner for it, and that runner took another job). A queued job that never gets a runner looks like a healthy queue. Remedy by hand:
 cancel the run, then rerun the failed jobs; a new runner starts within a minute. The scaler now guards against it: it also reads the
 newest page of runs that are not completed, whatever the status filters list, and a job queued longer than `--stale-minutes` (default
-10) while no runner of its label is online and idle is logged `stale job=<id>` and gets one more runner. The change reaches the host only
+10) while no pool runner is online and idle is logged `stale job=<id>` and gets one more runner. The change reaches the host only
 when the scaler's checkout there moves (#476); until then, use the manual remedy and look for `stale` in the journal afterwards.
 
 **Enable it, once, on the ESI account.** The copy must be live first ("Development database on ESI"). The pull request that moves the
 job runs its own database job before it merges, and its `gates.yml` already asks for `esi-db`, which the unit's scaler (main's code)
-does not serve. The branch's scaler serves it instead, for both labels, while the unit is stopped: two scalers side by side would each
-delete what they take for their own offline runners, and main's code takes every `pgdt-esi-*` runner, the database runners among them,
-for its own. While the unit is stopped and the trial runs in the foreground, the trial scaler is the only one.
+does not serve. The branch's scaler serves it instead while the unit is stopped: two scalers side by side would each delete what they
+take for their own offline runners. While the unit is stopped and the trial runs in the foreground, the trial scaler is the only one.
 
 ```bash
 git -C ~/pgdt/repo fetch origin <branch> && git -C ~/pgdt/repo worktree add --detach ~/pgdt/trial-db-job FETCH_HEAD
@@ -1941,23 +1937,22 @@ python3 db/archive_warehouse.py devdb runner-files                  # ~/.config/
 stat -c '%a %n' ~/.config/pgdt/dev-db ~/.config/pgdt/dev-db/runner ~/.config/pgdt/dev-db/runner/*   # 700, 755, 644, 644
 db="$(sed -n 's/.*dbname=\([^ ]*\).*/\1/p' ~/.config/pgdt/dev-db/ci_dsn)"
 docker exec pgdt-dev-db psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$db\" SET pgdt.copy TO 'development'"   # the copy's mark, once for the copy restored before it (a restore sets it since)
-docker buildx build --load --target runner -t pgdt-runner -f .devcontainer/Dockerfile .     # psql and the new entrypoint; serves both labels
+docker buildx build --load --target runner -t pgdt-runner -f .devcontainer/Dockerfile .     # psql and the new entrypoint
 docker run --rm --entrypoint psql pgdt-runner --version             # the client is there
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
-python3 -s -E -m orchestration.runners --once --dry-run --docker ~/bin/docker   # both labels; no refuse-start line
+python3 -s -E -m orchestration.runners --once --dry-run --docker ~/bin/docker   # no refuse-start line
 systemctl --user stop pgdt-runner-scaler.service                    # main's scaler stops: the running containers finish their jobs
-python3 -s -E -m orchestration.runners --docker ~/bin/docker        # both labels, the branch's code; Ctrl-C once the pull request's database job has started
+python3 -s -E -m orchestration.runners --docker ~/bin/docker        # the branch's code; Ctrl-C once the pull request's database job has started
 docker ps --filter label=pgdt.runner-pool=esi-db                    # wait until none is left whose runner has not connected: main's code would delete it
 systemctl --user start pgdt-runner-scaler.service                   # main's scaler again
 ```
 
-The new image changes nothing for a runner labelled `esi` (its entrypoint copies a password file only when the mount is there), so the
-unit's scaler goes on serving `esi` with it; until the merge it serves `esi` alone, and the database job of another pull request waits.
-Once the pull request has merged and `~/pgdt/repo` is at the merged commit:
+Until the merge the database job of another pull request waits. Once the pull request has merged and `~/pgdt/repo` is at the merged
+commit:
 
 ```bash
 bash ~/pgdt/repo/orchestration/host/install_user_env.sh             # the unit, now with PGDT_RUNNER_DB_CREDENTIALS
-systemctl --user restart pgdt-runner-scaler.service                 # both labels from now on
+systemctl --user restart pgdt-runner-scaler.service                 # main's code from now on
 cd ~ && git -C ~/pgdt/repo worktree remove ~/pgdt/trial-db-job
 ```
 
@@ -1971,21 +1966,20 @@ docker ps --filter label=pgdt.runner-pool=esi-db                   # at most six
 In the job's log the first step ends with `database answering as pgdt_ci_ro`, and the container's start (`docker logs` of a running
 one) has the line `egress-allowlist: database runner: pgdt-dev-db (...) on TCP 5432 allowed`.
 
-**Undo.** Restart the unit with the label `esi` alone (`ExecStart=... -m orchestration.runners --label esi ...` in a drop-in, `systemctl
---user edit pgdt-runner-scaler.service`), then `docker ps -q --filter label=pgdt.runner-pool=esi-db | xargs -r docker stop` and
+**Undo.** Stop the unit (`systemctl --user disable --now pgdt-runner-scaler.service`), then
+`docker ps -q --filter label=pgdt.runner-pool=esi-db | xargs -r docker stop` and
 `rm -r ~/.config/pgdt/dev-db/runner`. The database job then waits in GitHub's queue until a pull request moves it elsewhere.
 
 **Fork safety.** The scaler starts a runner only for a job of a configured repository, and only when the run's head repository is the
 run's own: a run from a fork's pull request, or one a fork's run chained to, is refused and logged once. That alone limits what the
 scaler counts, not what a started runner takes: GitHub gives a waiting job to any idle runner whose labels match, from any repository
-the runner group allows. So the scaler also reads a refused run's jobs, as data, and holds a pool label (`esi` or `esi-db`) while a
-refused run has a queued job a runner of that label could take (for `esi-db`, any job that label matches, not only the database job):
-it asks for no JIT configuration of that label, stops that label's idle containers, and logs `hold` once for each such job and label;
-a pool container of either label found running a refused run's job is stopped. A hold lasts until the run is cancelled (the remedy:
-cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the held label's other jobs wait meanwhile, and the
-other label goes on. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
+the runner group allows. So the scaler also reads a refused run's jobs, as data, and holds the label `esi-db` while a refused run has a
+queued job a pool runner could take (any job that label matches, not only the database job): it asks for no JIT configuration, stops
+the idle containers, and logs `hold` once for each such job; a pool container found running a refused run's job is stopped. A hold
+lasts until the run is cancelled (the remedy: cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the
+database jobs wait meanwhile. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
 job that was just queued; the approval of a fork's runs (the repository's and the organisation's setting, "Require approval for all
-external contributors"; a hand setting, as "GitHub settings as code (OpenTofu)" says) stands before it.
+external contributors"; a hand setting, as "GitHub settings as code (Terraform)" says) stands before it.
 The runners join the organisation's group `esi` (id 3, made 2026-12-02 through the runner App): its visibility is `selected`, with this
 repository alone, and `allows_public_repositories` is false. It becomes true only for the public repository, once these guards are on
 its main, by the project lead's word. The group `Default` (id 1) holds no runner of the pool. A runner labelled `esi-db` holds the
@@ -2106,7 +2100,7 @@ Every run spends the one subscription the desktop sessions share (`CLAUDE_CODE_O
 **Set it up, once (the project lead, on GitHub).** The labels `agent:ready`, `agent:work` and `agent:db` (`infra/terraform/github/main.tf`,
 applied by the Operator; a label it has never adopted is created first, as the import expects it to exist). The repository variable
 `AGENT_JOB_MAX_RUNNING`. The environment `agent-job`, deployment branches main only (`infra/terraform/github`, "GitHub settings as code
-(OpenTofu)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
+(Terraform)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
 permissions on this repository: contents, pull requests and issues write, and actions read (the dispatcher counts runs with it).
 For the revision loop, the reviewer App's key `PGDT_REVIEWER_KEY_PEM` (the review's own) and its pull requests write; the label
 `needs-human` is made by the first cap that adds it (the REST call that adds a label creates one the repository does not have yet).
@@ -2149,8 +2143,9 @@ passwords; it fetches the token keys from the issuer, which staging here does no
 **The API's request metrics** (decision 0058, slice 2). Setting `OTEL_EXPORTER_OTLP_ENDPOINT` in the API's environment makes it send
 `http.server.request.duration` over OTLP (HTTP/protobuf) to that endpoint every minute, with the route template, the method and the
 status only, and the service name, environment and audience from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`; `/healthz` is
-not counted (`dt/api/telemetry.py`). It is off by default: unset, the API sets up no telemetry at all. No unit sets it yet: slice 3
-adds the collectors under `conf/observability/` that receive it.
+not counted (`dt/api/telemetry.py`). It is off by default: unset, the API sets up no telemetry at all. `pgdt-stg-api.service` sets it
+to the account's agent collector, `pgdt-stg-otelcol.service`, with `deployment.environment.name=staging` ("Observability on ESI
+(decision 0058)", the API's metrics); the members' objectives and their alerts select production only, so staging's series page no one.
 
 **Set it up, once, as `pgdt-stg`.** From the clone `~/pgdt/repo` at a merged commit:
 
@@ -2393,7 +2388,7 @@ setfacl -d -m u:pgdt-prd:r-- ~/pgdt/landing/check_results
 # then PGDT_CHECK_LANDING_DIR=<that absolute path> in ~/.config/pgdt/host.env
 # 2. as pgdt-prd: the same PGDT_CHECK_LANDING_DIR and a PGDT_HEALTHCHECKS_DIR (mode 0700) in its host env file
 ls "$(. ~/pgdt/repo/conf/deploy/host_env.sh; pgdt_setting PGDT_CHECK_LANDING_DIR)"
-# 3. the Lead: tofu apply and the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
+# 3. the Lead: terraform apply and the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
 # 4. as pgdt-prd: one run by hand, then the installer, which enables the timer
 systemctl --user start pgdt-prd-check-results.service; journalctl --user -u pgdt-prd-check-results.service -n 30
 ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd
@@ -2879,7 +2874,7 @@ check, 10 h for the drill). The three nightly backups of `pgdt-svc` ping `pgdt-w
 and `pgdt-offsite-backup-svc` the same way, each its own check, so a success of one job never clears another's failure ("The outside
 dead-man switch").
 
-The account has no state folder, so its ping URLs reach it by one hand step, the only one. `tofu apply` in
+The account has no state folder, so its ping URLs reach it by one hand step, the only one. `terraform apply` in
 `infra/terraform/healthchecks`, run by the Lead, creates the checks, and the Lead writes each URL from its output as
 `healthchecks_<key>.url` in the Lead's state folder ("The outside dead-man switch", "Applying the checks"). The checks are 20, the
 free plan's 20; a create refused at the limit fails that check's apply. Nothing there deletes a check (`prevent_destroy`), so before
@@ -3235,6 +3230,7 @@ dashboards, the ESI host and the members' API's golden signals and SLO, provisio
 | `pgdt-otelcol.service` | the socket `$XDG_RUNTIME_DIR/pgdt-otel/otlp.sock` (folder mode 0700); its own telemetry on `127.0.0.1:18888` | `~/.local/lib/pgdt/otelcol-contrib/otelcol-contrib`, `conf/observability/otelcol-gateway.yaml` | `MemoryMax=256M` |
 | `pgdt-grafana.service` | `127.0.0.1:19030`, behind its own login; no anonymous access, no sign-up, no Grafana alerting | `~/.local/lib/pgdt/grafana/bin/grafana`, `conf/observability/grafana.ini` and the provisioning of `conf/observability/grafana/`, data in `~/pgdt/grafana` | `MemoryMax=512M` |
 | `pgdt-prd-otelcol.service` (of `pgdt-prd`) | port 4318 of its container on the Docker network `pgdt-prd`, published nowhere | the image `PGDT_OTELCOL_IMAGE` pins, `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
+| `pgdt-stg-otelcol.service` (of `pgdt-stg`) | port 4318 of its container on the Docker network `pgdt-stg`, published nowhere | the same image and the same `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
 
 The first three are written by `install_user_env.sh --role svc`, the agent by `--role prd`, and none is enabled by it. The installer unpacks the binaries only from pinned
 releases whose sha256 it checks, and a release with no pinned version and checksum in its table is a `not done` line: nothing is installed.
@@ -3314,8 +3310,35 @@ shows data. A start of `pgdt-svc`'s gateway after its runtime folder was made ag
 needs a restart of `pgdt-prd-otelcol.service` too: the container holds the old folder's mount. Record the result in the pull request's
 thread. Then the hand-run latency sample of "Service levels" can leave this file.
 
-**Not yet**: the agents of staging and the personal account (staging's metrics need the SLO rules to select production first), each
-account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
+**The staging API's metrics.** Staging is the same pattern in `pgdt-stg`: `pgdt-stg-api.service` sends to `pgdt-stg-otelcol.service`
+(the network `pgdt-stg`, the same `otelcol-agent.yaml`) with `deployment.environment.name=staging`, and the gateway's list names
+`pgdt-stg` as well. The members' rules, alerts and dashboard select production only, so staging's series are recorded for diagnosis and
+page no one. The role `user` writes the agent's unit in the personal account too; it is enabled on `pgdt-stg` alone, the one account of
+the role the gateway's list names. Once production's agent runs, with the clones at a release that holds this paragraph:
+
+```bash
+# as pgdt-svc: the last line of the host env file wins
+echo "PGDT_OTEL_AGENT_ACCOUNTS=pgdt-prd pgdt-stg" >> ~/.config/pgdt/host.env
+systemctl --user restart pgdt-otelcol.service
+getfacl "$XDG_RUNTIME_DIR/pgdt-otel"                                   # user:pgdt-prd and user:pgdt-stg, each rwx and default rwx; no other account
+# as pgdt-prd: its agent holds the old socket's mount
+systemctl --user restart pgdt-prd-otelcol.service
+# as pgdt-stg
+docker pull otel/opentelemetry-collector-contrib:<the version pgdt-prd's PGDT_OTELCOL_IMAGE names>@sha256:<the same digest>
+echo "PGDT_OTELCOL_IMAGE=otel/opentelemetry-collector-contrib:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
+echo "PGDT_OTEL_GATEWAY_DIR=/run/user/$(id -u pgdt-svc)/pgdt-otel" >> ~/.config/pgdt/host.env
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh                # writes pgdt-stg-otelcol.service and the API unit with its endpoint
+systemctl --user enable --now pgdt-stg-otelcol.service
+systemctl --user restart pgdt-stg-api.service                          # or the next bundle, which restarts it
+```
+
+**Accept it** when `ss -ltn` shows no new listener on the host, `journalctl --user -u pgdt-stg-otelcol` shows no export error, within a
+few minutes of a request to staging the store answers
+`http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="staging"}`, and production's series and the
+members' API dashboard are as before. A restart of `pgdt-svc`'s gateway after its runtime folder was made again needs a restart of
+`pgdt-stg-otelcol.service` too. Record the result in the pull request's thread.
+
+**Not yet**: the agent of the personal account, each account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
 
 **Retire** with decision 0058: the four units, the API's `OTEL_` settings and `conf/observability/` leave in one pull request, then
 `systemctl --user disable --now` all four and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
@@ -3538,6 +3561,13 @@ login". The superuser is break-glass access for the estimate as for everything e
 ## Migrations through Flyway
 
 `db/flyway/migrate.py` is the one entry point to Flyway, for the warehouse and for pgdt_pub (decision 0064).
+
+**A new migration's version is the UTC time it was written, to the minute, as one twelve-digit integer `YYYYMMDDHHMM`**:
+`db/migrate_202612151630_<description>.sql`, `db/pub/migrate_pub_202612151630_<description>.sql`. Two branches never need to agree on
+a number. No `T` and no inner `_`: the separator is a single `_`, and Flyway reads every version as integers. Flyway compares versions
+numerically, so every timestamp sorts after the three-digit files written before the switch, which keep their names and checksums.
+`outOfOrder` stays `false`, so if a release has already applied a later version by the time a branch merges, give that branch's
+unapplied file the current time before merging. Otherwise Flyway reports it as `Ignored` and the release's `validate` stops.
 
 **The normal route is the release step.** Each account migrates only the database it owns, as a step of its release, over
 127.0.0.1; no CI runner reaches a database to migrate it. For the warehouse, as `pgdt-svc`, after the merge and the release tag:
