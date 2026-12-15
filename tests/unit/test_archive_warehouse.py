@@ -4,6 +4,7 @@ The fake answers each command the script runs (docker version, inspect, exec pg_
 the real ones would. Every failure path must return 1 with one FAILED line, leave no archive, and leave the older archives alone
 (incident of 2026-11-26: Docker was down at 02:00, nothing was written, and the task still reported 0)."""
 import datetime as dt
+import io
 import os
 import pathlib
 import re
@@ -169,6 +170,38 @@ def test_a_key_7zip_would_decode_differently_from_its_standard_input_is_refused_
         w.key_stdin(key)
     assert not key or key not in str(e.value)
     assert w.key_stdin("Plain-key 1!~") == b"Plain-key 1!~\nPlain-key 1!~\n"
+
+
+class _Out(io.StringIO):
+    def __init__(self, tty=False):
+        super().__init__()
+        self.tty = tty
+
+    def isatty(self):
+        return self.tty
+
+
+def test_print_key_writes_the_key_read_env_reads_once_and_never_to_a_terminal(tmp_path):
+    """--print-key (the off-site copy check of pgdt-svc, #486) hands `7zz t` the key the backup encrypted with: read_env's, on one line."""
+    env_file = tmp_path / "lab.env"
+    env_file.write_bytes(b"\xef\xbb\xbfBACKUP_ENCRYPT_PASSWORD = old\r\nBACKUP_ENCRYPT_PASSWORD =  " + KEY.encode() + b"  \r\n")
+    out = _Out()
+    w.print_key(env_file, out)
+    assert out.getvalue() == f"{w.read_env(env_file)[w.KEY_NAME]}\n" == f"{KEY}\n"
+    with pytest.raises(w.Failure, match="never to a terminal"):
+        w.print_key(env_file, _Out(tty=True))
+    env_file.write_text("POSTGRES_DB=lab_database\n", encoding="utf-8")
+    with pytest.raises(w.Failure, match="is not set"):
+        w.print_key(env_file, _Out())
+    env_file.write_text("BACKUP_ENCRYPT_PASSWORD=caf" + chr(0xE9) + "\n", encoding="utf-8")
+    with pytest.raises(w.Failure, match="must be printable ASCII"):
+        w.print_key(env_file, _Out())
+
+
+def test_print_key_from_the_command_line_is_one_failed_line_and_exit_1_on_no_env_file(tmp_path, capsys):
+    assert w.main(["--print-key", "--env-file", str(tmp_path / "absent.env")]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("FAILED: --print-key: the .env file ") and err.count("\n") == 1
 
 
 def test_the_names_are_those_of_backup_ps1():
