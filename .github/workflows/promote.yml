@@ -165,7 +165,8 @@ jobs:
     concurrency:
       group: deploy-pgdt-svc
       cancel-in-progress: false
-    environment: production
+    # No environment here: the promotion's one approval is the record job's, which this job needs. A second job in the environment
+    # asked the project lead twice per release (0.6.11, 2026-12-15); the record gate also covers grid releases, which have no deploy job.
     permissions:
       contents: read
       deployments: write          # promote.py finish
