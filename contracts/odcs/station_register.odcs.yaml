@@ -1,0 +1,90 @@
+# The data contract of the published dataset station_register, in the Open Data Contract Standard (ODCS) v3.
+# The definition is dbt's (dbt/models/published/station_register.yml, decision 0049): this file restates it for a buyer, and
+# tests/unit/test_odcs_contracts.py fails when the two differ. Change the dbt definition first, then this file.
+apiVersion: v3.0.2
+kind: DataContract
+id: station_register
+name: station_register
+version: 1.0.0
+status: active
+dataProduct: Power Demand Digital Twin (PDDT)
+description:
+  purpose: "The substation register as published: one row per substation, with its name, utility area, municipality, operating capacity and primary voltage."
+  usage: "Served to signed-in members by GET /v1/datasets and GET /v1/export/dataset (dt/api/openapi.yaml), as one Parquet file and one CSV file, in the order of utility area, then register key."
+  limitations: "Read from the utilities' public registers. The availability objective is the members' site's (RUNBOOK.md, Service levels); the age of the figures a member reads is not a service level yet."
+schema:
+  - name: station_register
+    logicalType: object
+    description: "The substation register as published: one row per substation, with its name, utility area, municipality, operating capacity and primary voltage."
+    dataGranularityDescription: "One row per substation."
+    properties:
+      - name: station_key
+        logicalType: string
+        physicalType: text
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        unique: true
+        description: "The substation's register key: its utility area and its identifier in the register, joined by a slash. The join key of every dataset here."
+      - name: station_name
+        logicalType: string
+        physicalType: text
+        description: "The substation's name, as the utility publishes it."
+      - name: area
+        logicalType: string
+        physicalType: text
+        description: "The utility area the substation belongs to, as an upper-case code."
+      - name: municipality
+        logicalType: string
+        physicalType: text
+        description: "The municipality the substation is in, where the register places it. Empty where it does not."
+      - name: municipality_code
+        logicalType: string
+        physicalType: text
+        description: "The municipality's five-digit administrative code. Empty where the municipality is empty or the register gives no code."
+      - name: operating_capacity_mw
+        logicalType: number
+        physicalType: real
+        description: "The substation's operating capacity, filed in MVA and read as MW: the capacity indicative headroom rests on. Empty where none is filed."
+        customProperties:
+          - {property: unit, value: MW}
+      - name: capacity_field
+        logicalType: string
+        physicalType: text
+        description: "The register field the capacity was read from."
+      - name: primary_voltage_kv
+        logicalType: integer
+        physicalType: integer
+        description: "The voltage the substation takes in on its primary side, in kV. Empty where the register does not record it."
+        customProperties:
+          - {property: unit, value: kV}
+    quality:
+      - type: custom
+        name: declared_columns_from_named_table_columns
+        dimension: conformity
+        description: "The file holds the declared columns only, each read from the table column the definition names, in the declared order of rows."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_a_table_file_holds_the_declared_columns_read_from_the_named_table_columns
+      - type: custom
+        name: named_table_columns_exist
+        dimension: consistency
+        description: "Every table column the definition reads from is created by the publication database's migrations."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_a_real_table_dataset_reads_columns_its_table_has
+      - type: custom
+        name: catalogue_matches_a_recount
+        dimension: consistency
+        description: "The rows, substations, areas, columns, sizes and hashes the catalogue states are what a recount of the delivered file finds."
+        engine: pytest
+        implementation: tests/unit/test_api_datasets.py::test_the_catalogue_states_what_a_recount_of_each_file_finds
+team:
+  - username: platform
+    role: owner
+    description: "The role that owns the API that serves this dataset (governance/policies/roles.yaml, dt/api/)."
+slaProperties:
+  - property: availability
+    value: 99.0
+    unit: percent
+    driver: operational
+customProperties:
+  - {property: dbtSource, value: "source('pgdt_pub', 'station_register')"}
