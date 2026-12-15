@@ -819,6 +819,13 @@ export interface components {
             /** @enum {string} */
             type: "FeatureCollection";
             features: Record<string, never>[];
+            /** @description How the geometry was simplified, recorded by the build. */
+            simplification: {
+                /** @example coverage simplification of the municipality and prefecture polygons */
+                method: string;
+                /** @description In metres, the coverage simplification parameter of the build (area-based, not a positional bound). */
+                tolerance_m: number;
+            };
         };
         Error: {
             code: string;
@@ -1125,7 +1132,7 @@ export interface components {
         };
         /**
          * @description A GeoJSON FeatureCollection with one feature per unit, in unit order: a Polygon or MultiPolygon for a unit that has a service-area polygon, and a Point
-         *     at its register coordinates for a unit that has none (87 of the 5,968 stations; drawn as a dot, not an area). Feature id and properties.i are the unit's
+         *     at its register coordinates for a unit that has none (87 of the 5,968 stations; the map draws neither an area nor a dot for it, and search finds it). Feature id and properties.i are the unit's
          *     index in Bundle.units. properties.i is the only property and the only link between a feature and a unit; no key, basis, layer or tier is in it, and every
          *     feature has the same fields. A unit whose polygon the build could not repair is also a Point. A unit with neither a polygon nor register coordinates keeps its feature with `geometry` null (a handful of the 5,968; the count is a build definition), so the indices stay complete and the client draws nothing for it. The build keeps the
          *     vertices within a budget recorded as named definitions (p99 of vertices per polygon at most about 200 and the total at most about 110,000, so the
@@ -1139,7 +1146,7 @@ export interface components {
             simplification: {
                 /** @example topology-preserving (shared edges simplified once) */
                 method: string;
-                /** @description In degrees */
+                /** @description In degrees, the build parameter. */
                 tolerance: number;
                 /** @description The name of the build definition that holds the tolerance. */
                 definition: string;

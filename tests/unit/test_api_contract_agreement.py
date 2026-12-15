@@ -114,9 +114,7 @@ ClosedValidator = validators.extend(Draft202012Validator, {"properties": closed_
 
 # Fields a route answered on main that its 200 schema does not declare, when the check began (#316). Each is decided later: declared in dt/api/openapi.yaml
 # or removed from the response. The list only shrinks: a field not on it fails the agreement test, and an entry no longer answered must leave it.
-KNOWN_UNDECLARED = {
-    "/v1/lens/{lens}/geometry: simplification: undeclared field (the schema lists its properties and sets no additionalProperties)",
-}
+KNOWN_UNDECLARED: set[str] = set()
 
 
 def body_problems(spec, path, status, body):
