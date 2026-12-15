@@ -2,7 +2,7 @@
 
 - Date: 2026-10-22
 - Decided by: project lead
-- Status: accepted, amended by 0036 (the validation firewall in "Unchanged" is re-scoped to engine classes; estimation-method work may resume for classes S and F) and by 0069 (the validation firewall leaves "Unchanged": it is a research rule)
+- Status: accepted, amended by 0036 (the validation firewall in "Unchanged" is re-scoped to engine classes; estimation-method work may resume for classes S and F) and by 0069 (the validation firewall leaves "Unchanged": it is a research rule) and by 0080 (point 1: the engine registry becomes the MLflow Model Registry, with the aliases `@champion` and `@challenger`)
 - Amends:
   - 0017 point 2: estimation-method work stays stopped, but the seam a new method needs is built now;
   - 0019 §5's ordering, in 0019's own numbering, of Phase 4 (serving) after Phase 3

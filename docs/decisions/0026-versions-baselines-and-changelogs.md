@@ -2,7 +2,7 @@
 
 - Date: 2026-10-09
 - Decided by: project lead
-- Status: accepted, amended by 0072 (point 5: a change is recorded as a changelog fragment, and the release's last pull request assembles the entry)
+- Status: accepted, amended by 0072 (point 5: a change is recorded as a changelog fragment, and the release's last pull request assembles the entry) and by 0080 (points 1, 3 and 4, for models: a model's version is its MLflow registry version, production runs what a `data-platform-X.Y.Z` release names, and no new `estimate-X.Y.Z` tag is set)
 - Amended: 2026-10-10 by the project lead: the estimate has never been released, so its current version is
   `estimate-0.6.5`, not `estimate-6.5.0` (point 1 and Consequences)
 

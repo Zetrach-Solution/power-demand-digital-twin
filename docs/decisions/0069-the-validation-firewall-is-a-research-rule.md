@@ -2,7 +2,7 @@
 
 - Date: 2026-12-10
 - Decided by: the project lead (ruling of 2026-12-10, carried by issue #727); recorded by an agent job on that issue
-- Status: accepted
+- Status: accepted, amended by 0080 (point 1, in part: the hold-out contract's scoring protocol, development folds, a sealed hold-out scored once per frozen candidate and its ledger, returns as the promotion gate; its access fence stays out)
 - Supersedes: 0036 and 0012
 - Amends:
   - 0003 point 2 (contract C17 and the permission table are no longer the enforcement) and point 3 (the ban on leave-one-out is a research rule);

@@ -2,7 +2,7 @@
 
 - Date: 2026-10-24
 - Decided by: project lead (the direction); the procedure was drafted by the lead assistant and is approved by the reviewer (decision 0035)
-- Status: accepted
+- Status: accepted, amended by 0080 (points 2, 4 and 6: the engine keeps the scikit-learn estimator API and is logged as an MLflow pyfunc, the package is the clean-room repository restructured, every run is an MLflow run, and promotion passes 0080's gate and moves an alias; the principle of rebuilding, never copying, stands)
 - Amends:
   - 0017 point 2 (estimation-method work stays stopped) and point 5 (the estimation scientist has stopped), for the intake of one class R method;
   - 0034's "Unchanged" line that estimation-method work stays stopped, for the same intake.
