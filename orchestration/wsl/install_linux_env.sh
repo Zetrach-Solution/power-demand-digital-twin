@@ -3,9 +3,9 @@
 #
 #   first:  wsl -d Ubuntu-24.04 --cd ~ -- bash <the Windows checkout, as WSL sees it>/orchestration/wsl/install_linux_env.sh
 #   again:  wsl -d Ubuntu-24.04 --cd ~ -- bash ~/pgdt/repo/orchestration/wsl/install_linux_env.sh
-#   --env:  the environments alone (.venv and dbt/.venv), in the checkout this script is in. sync_clone.sh runs it,
-#           under the clone's lock, whenever .venv/.lock_sha256 differs from requirements_lock.txt or
-#           dbt/.venv/.lock_sha256 from dbt/uv.lock, so a lock change needs no person. It makes no clone and changes
+#   --env:  the environments alone (.venv and dbt/.venv), in the checkout this script is in. The deploy's move of
+#           an ESI account's clone runs it (governance/host_tasks.py checkout --target clone), so a lock change in a
+#           release needs no person. It makes no clone and changes
 #           no git state. It uses the uv already on PATH when that is the pinned version (on the data platform account
 #           pgdt-svc, the one install_user_env.sh put in ~/.local/bin), and then needs neither python3's venv module nor
 #           a python3 of 3.12: uv makes the environments, on a Python 3.12 it finds or fetches itself when python3 is
@@ -125,9 +125,7 @@ build_env() {
   # dbt's own locked environment, on the system python3 when it is 3.12, so uv downloads no interpreter; then its record
   "$UV" sync --frozen --project dbt --python "$VENV_PYTHON"
   sha256sum dbt/uv.lock | cut -d' ' -f1 > dbt/.venv/.lock_sha256
-  # The environment's record of what it was built from, written last. sync_clone.sh compares each record with its lock
-  # file on every run and, when one differs, rebuilds through --env, so no task runs on an environment its lock does not
-  # describe.
+  # The environment's record of what it was built from, written last, so a build that stopped part way vouches for nothing.
   sha256sum requirements_lock.txt | cut -d' ' -f1 > .venv/.lock_sha256
   echo "done: $1 with .venv from lock $(cut -c1-12 .venv/.lock_sha256), dbt/.venv from $(cut -c1-12 dbt/.venv/.lock_sha256); versions in $versions"
 }

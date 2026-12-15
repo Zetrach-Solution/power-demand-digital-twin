@@ -93,8 +93,8 @@ checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the c
             change or untracked file. Then `git checkout --detach <tag>`, orchestration/wsl/install_linux_env.sh --env, the private data root
             from the private store (data_manifest.py --restore-private: a missing or unequal file fails the move, before Flyway), and an import
             of every script the role's units run (user_host_units, unit_scripts); any failure puts the previous commit back and exits 1. One JSON line per run goes to ~/pgdt/logs/clone_checkout.jsonl (time, role, from,
-            to, tag, outcome); `--show` reads it. orchestration/wsl/sync_clone.sh reads it too: a clone detached at the commit of the newest
-            successful line is pinned and that script moves nothing. No `--back`: a rollback is promote.yml `rollback`'s deploy job (decision 0073).
+            to, tag, outcome); `--show` reads it. Airflow reads its DAGs from the moved clone (a LocalDagBundle, airflow_env.sh); no DAG moves
+            the clone. No `--back`: a rollback is promote.yml `rollback`'s deploy job (decision 0073).
 migrate     The release's migration step (decision 0064), run by pgdt-svc after `checkout --target clone` and install_user_env.sh. For each target the
             host declares (MIGRATE_TARGETS, in order: the warehouse always, over the DSN file the host setting PGDT_MIGRATOR_DSN_FILE names;
             pgdt_pub when the host setting PGDT_PUB_MIGRATOR_DSN_FILE is set), db/flyway/migrate.py --target <target> --release runs `validate`
@@ -259,7 +259,7 @@ print("smoke import: %d scripts of pgdt-ops" % (len(sys.argv) - 1))
 """
 
 # The clone of an ESI account (`checkout --target clone`): ~/pgdt/repo, moved to a release tag of GitHub's origin, with its record in
-# ~/pgdt/logs (the account's own, not the state folder: those accounts have none). orchestration/wsl/sync_clone.sh reads the record.
+# ~/pgdt/logs (the account's own, not the state folder: those accounts have none).
 CLONE_PARTS = ("pgdt", "repo")
 CLONE_RECORD_PARTS = ("pgdt", "logs", "clone_checkout.jsonl")
 
