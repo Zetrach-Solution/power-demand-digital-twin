@@ -1067,6 +1067,7 @@ def test_a_clean_restic_drill_starts_its_copy_from_the_live_image_streams_the_du
     ([], (0, 0), {"public.dag": 1}, "holds no snapshot of airflow"),
     ([None], (1, 0), {"public.dag": 1}, "restic dump of airflow failed (exit 1): restic says no"),
     ([None], (0, 1), {"public.dag": 1}, "pg_restore failed: pg_restore: error: bad"),
+    ([None], (-13, 1), {"public.dag": 1}, "pg_restore failed: pg_restore: error: bad"),
     ([None], (0, 0), {"public.dag": 2}, "public.dag: 2 rows restored but only 1 in the running database"),
     ([None], (0, 0), {}, "public.dag: not in the restored copy"),
 ])
@@ -1079,6 +1080,15 @@ def test_a_failed_restic_drill_says_why_and_still_removes_its_copy(monkeypatch, 
         return
     out = capsys.readouterr().out
     assert rc == 1 and message in out and calls[-1] == ("remove", "pgdt_airflow_drill")
+
+
+def test_restic_dying_of_sigpipe_after_a_clean_pg_restore_is_not_a_failure(monkeypatch, capsys):
+    """pg_restore stops reading after the archive's last entry, so restic dump can end with SIGPIPE (-13) on a clean restore (the
+    first drill on pgdt-svc, 2026-12-15); the row counts judge the copy."""
+    rstore = FakeResticStore([_snapshot(3)], (-13, 0))
+    rc, calls, _ = _restic_drill(monkeypatch, rstore, {"public.dag": 1}, {"public.dag": 1})
+    out = capsys.readouterr().out
+    assert rc == 0 and "restic restore drill of airflow clean" in out and calls[-1] == ("remove", "pgdt_airflow_drill")
 
 
 @pytest.mark.parametrize("argv", [["--restic", "airflow", "--pgbackrest", "s", "--container", "c"], ["--restic", "airflow", "--keycloak", "prd"],
