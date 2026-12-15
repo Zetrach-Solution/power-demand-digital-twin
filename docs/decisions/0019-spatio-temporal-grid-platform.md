@@ -4,7 +4,8 @@
 - Decided by: project lead
 - Status: accepted, amended by 0050 (§2, the research lane's bullet "truth stays behind it": the research lane reads
   every dataset, truth included, and a result is promoted frozen and scored forward), and by 0061 (§1: TimescaleDB is
-  dropped; time is handled by native partitioning and the lake)
+  dropped; time is handled by native partitioning and the lake), and by 0081 (§1, Storage: scenario results go to the
+  Iceberg lake of 0045 and 0060, not to a GeoParquet and Zarr lake)
 
 ## Context
 

@@ -3,7 +3,8 @@
 - Date: 2026-12-15
 - Decided by: the project lead: the approving review of this record's pull request, 2026-12-15 (https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1102#pullrequestreview-6350815628); drafted by an agent job for the Lead, revised the same
   day on five primary-source research reports and a red-team review
-- Status: accepted when the pull request that carries it merges
+- Status: accepted when the pull request that carries it merges; amended by 0081 (point 1: the MLflow alias is the only champion
+  pointer, no `lab_data.champion` projection; point 2 in part: batch inference is the one generic `estimate_run`)
 - Amends:
   - 0034 point 1, the registry: the engine registry (`conf/model/engines/`, `dt/engine/registry.py`) becomes the MLflow Model Registry,
     whose aliases are the one source of truth for the champion. The rest of point 1 stands: one national champion by default, every
