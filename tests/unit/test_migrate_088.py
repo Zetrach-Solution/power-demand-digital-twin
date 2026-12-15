@@ -62,7 +62,7 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 def test_no_other_file_claims_the_number_and_it_follows_087():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(87) == 1 and 86 in numbers
+    assert numbers.count(88) == 1 and 87 in numbers
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
