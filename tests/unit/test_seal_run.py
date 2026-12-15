@@ -19,6 +19,7 @@ from test_api_disclosure import call, resolve  # noqa: E402
 from dt.api import app as api  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
 from dt.core import seal  # noqa: E402
+from dt.db import bind  # noqa: E402
 
 RUN = "r1"
 
@@ -129,7 +130,8 @@ class Db:
         self.no_definitions = set(no_definitions)                 # which of the API's required definitions the run lacks
         self.writes, self.calls, self.scripts = [], [], []
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                 # as apply_pub.psql binds: the statements below are the text the server receives
         self.calls.append(sql)
         if sql is None:                                                    # a script on stdin: one transaction
             text = data.decode("utf-8")
@@ -366,7 +368,8 @@ def test_a_loader_stops_on_a_sealed_run_before_it_reads_its_input_or_writes_anyt
     module = importlib.import_module(path.stem)
     seen = []
 
-    def psql(name, sql=None, data=None, single_transaction=False):
+    def psql(name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)
         seen.append(sql)
         assert sql and "run_sealed" in sql, f"{path.stem} asked something else first: {sql}"
         return "1\n"

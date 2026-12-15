@@ -118,13 +118,14 @@ def tables(
             has_ts = (
                 db.text(
                     "SELECT count(*) FROM information_schema.columns "
-                    f"WHERE table_schema=split_part('{t}','.',1) "
-                    f"AND table_name=split_part('{t}','.',2) AND column_name='ts'"
+                    "WHERE table_schema=split_part(%s,'.',1) "
+                    "AND table_name=split_part(%s,'.',2) AND column_name='ts'",
+                    params=[t, t],
                 )
                 == "1"
             )
             expr = "max(ts)::text" if has_ts else "''"
-            r = db.rows(f"SELECT count(*), {expr} FROM {t}")
+            r = db.rows(f"SELECT count(*), {expr} FROM {t}")  # noqa: S608 (ENGINE_TABLES; expr is one of two fixed expressions)
             out[t] = {"rows": int(r[0][0]), "latest": r[0][1] or None}
         except SystemExit:
             out[t] = {"error": "unreadable"}

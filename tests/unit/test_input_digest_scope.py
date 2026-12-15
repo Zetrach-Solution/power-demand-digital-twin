@@ -7,6 +7,7 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
+from dt.db import bind  # noqa: E402
 from dt.registry import fingerprint, runs  # noqa: E402
 
 VIEW = "public_data.flow_estimation_input"
@@ -20,7 +21,8 @@ class FakeDB:
         self.whole_extra = whole_extra    # rows of other tables, to keep them out of the picture
         self.sql = []
 
-    def text(self, sql):
+    def text(self, sql, params=None):
+        sql = sql if params is None else bind(sql, params)     # as dt.db binds: the statement the server receives
         self.sql.append(sql)
         if "to_regclass" in sql:
             return "t"
@@ -32,7 +34,8 @@ class FakeDB:
             return max(v[1] for v in self.by_year.values())
         return ""
 
-    def rows(self, sql):
+    def rows(self, sql, params=None):
+        sql = sql if params is None else bind(sql, params)
         self.sql.append(sql)
         if "WHERE fiscal_year =" in sql:
             y = int(sql.rsplit("=", 1)[1])

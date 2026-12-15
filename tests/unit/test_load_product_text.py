@@ -12,6 +12,7 @@ import apply_pub  # noqa: E402
 import load_product_text as loader  # noqa: E402
 
 from dt.core import disclosure_rules as rules  # noqa: E402
+from dt.db import bind  # noqa: E402
 from dt.publish import product_text  # noqa: E402
 
 NL = chr(10)
@@ -319,7 +320,8 @@ def test_the_counts_of_the_real_files_are_pinned():
 def test_loading_or_rolling_back_copy_in_a_sealed_run_is_refused_before_anything_is_read_or_written(monkeypatch):
     seen = []
 
-    def psql(name, sql=None, data=None, single_transaction=False):
+    def psql(name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                  # as apply_pub.psql binds
         seen.append(sql)
         assert sql and "run_sealed" in sql, sql
         return "1" + chr(10)

@@ -12,6 +12,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from dt.db import bind  # noqa: E402
 from dt.registry import runs  # noqa: E402
 
 REGIONS = ["TEPCO", "KANSAI"]
@@ -162,7 +163,8 @@ class TrailDb:
                     "model_version": "m", "model_sha256": "not-recorded", "params_sha256": "not-recorded", "parent_run_id": None, "parent_reg_id": None,
                     "data_digest": "not-recorded", "input_change": None, "derived": derived}
 
-    def text(self, sql):
+    def text(self, sql, params=None):
+        sql = sql if params is None else bind(sql, params)
         if "to_regclass" in sql:
             return "t"
         if "FROM lab_data.run_registration" in sql:

@@ -53,7 +53,7 @@ text (`db/generate_migrate_*.py`, `db/pub/generate_pub_003.py`) are out of scope
   | Class | Rule | Converted with |
   |---|---|---|
   | value, quoted by hand | inside a single-quoted SQL literal | `params=` |
-  | value, quoted by a helper | passed through `runs.lit()` or an ingest `_q()` | `params=`; the helper is deleted |
+  | value, quoted by a helper | passed through the run registry's `lit()` or an ingest `_q()` | `params=`; the helper is deleted |
   | value, bare | after a comparison, `LIMIT`, in a `VALUES` position, or an `int()`/`len()` | `params=` |
   | value list | right after `IN (`, joined by hand | `= ANY(%s)` with a list |
   | identifier | after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `ON`, `COPY`, before a `.`, or a schema, table or column name | `sql.Identifier`; or `# noqa: S608 (table)` when picked from a fixed table of the module |
@@ -134,7 +134,7 @@ first where that write decides what is published. Each slice binds values throug
 
 Slices 2 to 6 cover the 84 files and 332 statements of the table above. Notes on each:
 
-- **Slice 2** deletes `runs.lit()`. `seal_run.py` already refuses a reason outside an allowlist pattern and `apply_pub` refuses a malformed run id;
+- **Slice 2** deletes the run registry's `lit()`, and with it its uses in `pipelines/persist_stage2_fy2024.py`. `seal_run.py` already refuses a reason outside an allowlist pattern and `apply_pub` refuses a malformed run id;
   binding makes both checks a matter of policy rather than of quoting.
 - **Slice 3** deletes the three `_q()` copies. The ingest scripts that run psql on stdin keep `psql()` and take their values through `dt.db.bind`;
   moving them onto `text` or `copy_from_csv` is slice 7, because it changes what they do on error. `dt/ingest` may be split in two pull requests

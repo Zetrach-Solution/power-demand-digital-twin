@@ -15,25 +15,25 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from dt.db import bind
+
 FISCAL_YEAR = 2024
 TABLE = "lab_data.estimated_demand"
 REFRESH_HINT = "re-run pipelines/persist_stage2_fy2024.py for the area (it writes the record with the rows), or apply db/migrate_056 for the first backfill"
 
 # every run in the FY2024 rows, its record: the one query C15 makes
-LOAD_SQL = (
+LOAD_SQL = bind(
     "SELECT coalesce(json_object_agg(run_id, persist_record), '{}'::json) FROM lab_data.estimation_run "
-    "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = "
-    + str(FISCAL_YEAR)
+    "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = %s",
+    [FISCAL_YEAR],
 )
 
 # the recomputation: the grouping the old C15 queries used (one group per run, utility and station; max(src); one count per row)
-FRESH_SQL = (
-    "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "
-    "FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM "
-    + TABLE
-    + " WHERE fiscal_year = "
-    + str(FISCAL_YEAR)
-    + " GROUP BY run_id, utility, station_id) t"
+FRESH_SQL = bind(
+    "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "  # noqa: S608 (TABLE, this module's constant)
+    f"FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM {TABLE}"
+    " WHERE fiscal_year = %s GROUP BY run_id, utility, station_id) t",
+    [FISCAL_YEAR],
 )
 
 
