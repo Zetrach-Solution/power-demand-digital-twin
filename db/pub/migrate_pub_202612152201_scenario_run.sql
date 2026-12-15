@@ -15,8 +15,9 @@
 --   * row-level security, ENABLE and FORCE: pub_scenario_w reads and inserts only rows whose organisation is the transaction's setting
 --     pddt.organisation (dt/api/store.py sets it with set_config(..., true) in each request's one transaction). A missing setting is NULL and
 --     matches no row: the write path fails closed. FORCE applies the policies to the owner as well, which has none: pub_owner sees no row.
--- The table is classified in metadata.table_catalog as internal (lab) operational data. It is left out of the release snapshot and of the
--- backup's content: both cover the schemas pub, pub_internal, metadata and tenancy only (db/pub/archive_pub.py SCHEMAS).
+-- The table is classified in metadata.table_catalog as internal (lab) operational data. The publication database's backups and their drills
+-- hold the schema with its rows (db/pub/archive_pub.py SCHEMAS); the release snapshot holds the schema and leaves the rows out
+-- (db/pub/make_snapshot.py EXCLUDED_DATA).
 --
 -- Who runs it. Flyway, as pgdt_migrator (db/flyway/migrate.py --target pub), which creates the role (CREATEROLE) and the rest as pub_owner.
 -- Two privileges on the database are the database owner's to give, and this file stops, naming them, when they are missing. db/flyway/handover_pub.sql

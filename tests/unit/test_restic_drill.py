@@ -149,7 +149,7 @@ def test_a_container_of_the_drills_name_without_the_label_is_left_alone_and_noth
 
 
 @needs_bash
-def test_pub_restores_into_the_publication_drill_copy_with_the_running_roles_and_counts_its_four_schemas_only(tmp_path):
+def test_pub_restores_into_the_publication_drill_copy_with_the_running_roles_and_counts_its_backed_up_schemas_only(tmp_path):
     r, calls, _ = _drill(tmp_path, kind="pub", restored="pub.station|3\n", running="pub.station|3\n")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "docker exec pgdt_pub_prd pg_dumpall -U postgres -l pgdt_pub --roles-only --no-role-passwords" in calls

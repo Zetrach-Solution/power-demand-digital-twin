@@ -156,7 +156,7 @@ def dump_to(container, target):
         stop("pg_dump wrote an empty file")
     with open(target, "rb") as f:                                           # the table of contents must read back, with every schema of SCHEMAS the source holds in it
         toc = run(["docker", "exec", "-i", container, "pg_restore", "-l"], 300, "pg_restore -l", stdin=f).decode("utf-8", "replace")
-    missing = [s for s in SCHEMAS if s in apply_pub.psql(container, "SELECT nspname FROM pg_namespace", read_only=True).split() and not re.search(rf"\bSCHEMA - {s}\b", toc)]  # scenario: not there before its migration
+    missing = [s for held in [apply_pub.psql(container, "SELECT nspname FROM pg_namespace", read_only=True).split()] for s in SCHEMAS if s in held and not re.search(rf"\bSCHEMA - {s}\b", toc)]  # scenario: not there before its migration
     if missing:
         stop(f"the dump's table of contents has no schema {', '.join(missing)}")
 

@@ -130,7 +130,8 @@ def test_the_restore_reads_every_secret_from_the_environment_and_never_writes_on
 def test_the_restore_proves_before_it_hands_over_and_cleans_up_after_a_failure():
     code = "\n".join(line for line in SCRIPT.splitlines() if not line.lstrip().startswith("#"))
     assert code.index("sha256sum -c SHA256SUMS") < code.index("pg_isready") < code.index("-f \"$SNAP/schema.sql\"") < code.index("the proof") < code.index("ALTER ROLE pub_api_ro")
-    assert "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy CASCADE" in code and "trap cleanup EXIT" in code
+    assert "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy, scenario CASCADE" in code and "trap cleanup EXIT" in code
+    assert "nspname IN ('pub', 'pub_internal', 'metadata', 'tenancy', 'scenario')" in code       # the schemas it drops are the ones "empty" is decided on
     assert "holds data that is not this snapshot" in code                                      # a database with anything else in it stops the restore, it never restores over it
 
 
@@ -209,7 +210,7 @@ def test_a_database_with_some_of_the_four_schemas_but_not_a_restore_is_left_unto
 def test_a_restore_that_fails_before_the_proof_removes_only_what_it_created(tmp_path):
     done, log = _run_restore(tmp_path, ns=0, present="f", fail_schema=True)
     assert done.returncode != 0
-    assert "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy CASCADE" in log
+    assert "DROP SCHEMA IF EXISTS pub, pub_internal, metadata, tenancy, scenario CASCADE" in log
 
 
 @needs_sh

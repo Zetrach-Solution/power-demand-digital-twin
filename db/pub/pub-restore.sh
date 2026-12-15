@@ -15,7 +15,7 @@
 # Order: (1) the checksums of every file; (2) the server is up; (3) an empty database gets the roles, the schema and the rows, or a database that already holds this snapshot is only
 # verified; one that holds anything else stops it; (4) the proof: per table the row count and the md5 of the rows' md5s, the privileges and the seal, all equal to the source's
 # own answers (expected.tsv), and no row of any other run; (5) the passwords; (6) the basemap tiles are copied to BASEMAP_DIR and checked against their sha256.
-# It exits non-zero on the first difference. A restore starts only in a database where none of the four schemas exists, and one that fails before it is proved removes the four schemas it
+# It exits non-zero on the first difference. A restore starts only in a database where none of the five schemas exists, and one that fails before it is proved removes the five schemas it
 # created (they did not exist before), so the database is empty again. A database that holds any of them without being a restore of this snapshot is left as it is.
 set -eu
 
@@ -86,7 +86,7 @@ verify() {
   fi
 }
 
-# "empty" is decided on the four schemas, not on one table: a database that holds anything in them, but not a whole restore, is never touched
+# "empty" is decided on the five schemas, not on one table: a database that holds anything in them, but not a whole restore, is never touched
 SCHEMAS_HELD="$(psql_q -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ('pub', 'pub_internal', 'metadata', 'tenancy', 'scenario')")"
 PRESENT="$(psql_q -c "SELECT to_regclass('pub.station') IS NOT NULL")"
 if [ "$SCHEMAS_HELD" != "0" ] && [ "$PRESENT" != "t" ]; then
