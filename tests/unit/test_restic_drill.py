@@ -29,21 +29,27 @@ def _apply_pub_admin():
 
 ADMIN_SETTING, ADMIN_DEFAULT = _apply_pub_admin()
 
-# docker as the drill calls it: the drill copy's label lives in $STATE/copy, every call is logged to $STATE/calls, and the counts and
-# pg_restore's exit code come from the environment.
+# docker as the drill calls it: the drill copy's label lives in $STATE/copy, the init file copied into it in $STATE/init.sql, every call is
+# logged to $STATE/calls, and pg_restore's exit code comes from the environment. pg_dump --data-only writes a COPY block a table, a line a
+# row (one that starts with COPY too), from the counts ("schema.table|rows" lines) in $RESTORED and $RUNNING.
 FAKE_DOCKER = r"""#!/bin/bash
 echo "docker $*" >> "$STATE/calls"
+copies() { printf '%b' "$1" | while IFS='|' read -r t n; do
+  [ -n "$t" ] || continue; echo "COPY $t (id, note) FROM stdin;"; for ((i = 0; i < n; i++)); do printf 'COPY %s\tx\n' "$i"; done; echo '\.'
+done; }
 case "$*" in
   "inspect --format {{ index .Config.Labels \"pgdt.throwaway\" }} "*) [ -f "$STATE/copy" ] || exit 1; cat "$STATE/copy" ;;
   "inspect --format {{.Config.Image}} "*) echo pgdt-postgis-h3:16 ;;
-  "run "*) echo true > "$STATE/copy"; echo 0123abcd ;;
+  "create "*) echo true > "$STATE/copy"; echo 0123abcd ;;
+  "cp "*) cp "$2" "$STATE/init.sql" ;;
+  "start "*) echo "$2" ;;
   "logs "*) printf 'ready to accept connections\nready to accept connections\n' ;;
   "rm -f -v "*) rm -f "$STATE/copy" ;;
-  *" pg_dumpall "*) echo "CREATE ROLE pub_api_ro;" ;;
-  "exec -i "*" psql "*) cat > /dev/null ;;
+  *" pg_dumpall "*) printf 'SET default_transaction_read_only = off;\nCREATE ROLE airflow;\nCREATE ROLE postgres;\nALTER ROLE postgres WITH SUPERUSER;\nCREATE ROLE pub_api_ro;\n' ;;
+  "exec "*" createdb "*) ;;
   "exec -i "*" pg_restore "*) head -c 4 > /dev/null; exit "${PG_RESTORE_CODE:-0}" ;;
-  "exec -e PGOPTIONS=-c default_transaction_read_only=on "*" psql "*) printf '%b' "$RUNNING" ;;
-  "exec "*" psql "*) printf '%b' "$RESTORED" ;;
+  "exec -e PGOPTIONS=-c default_transaction_read_only=on "*" pg_dump "*) copies "$RUNNING" ;;
+  "exec "*" pg_dump "*) copies "$RESTORED" ;;
   *) echo "unexpected docker $*" >&2; exit 99 ;;
 esac
 """
@@ -73,9 +79,14 @@ def _drill(tmp_path, kind="airflow", restored="public.dag|12\npublic.task_instan
     env.pop(ADMIN_SETTING, None)
     if admin is not None:
         env[ADMIN_SETTING] = admin
-    r =subprocess.run([BASH, str(DRILL), kind], capture_output=True, text=True, env=env, timeout=60)
+    r = subprocess.run([BASH, str(DRILL), kind], capture_output=True, text=True, env=env, timeout=60)
     calls = (state / "calls").read_text(encoding="utf-8").splitlines() if (state / "calls").exists() else []
     return r, calls, (state / "copy").exists()
+
+
+def _init_sql(tmp_path):
+    """The lines of the init file the drill copied into its copy's /docker-entrypoint-initdb.d, as the fake docker kept it."""
+    return (tmp_path / "state" / "init.sql").read_text(encoding="utf-8").splitlines()
 
 
 needs_bash = pytest.mark.skipif(BASH is None or os.name == "nt", reason="the drill is a bash script of the ESI accounts")
@@ -87,14 +98,24 @@ def test_a_clean_drill_restores_the_newest_snapshot_into_its_labelled_copy_count
     assert r.returncode == 0, r.stdout + r.stderr
     assert "note: public.task_instance: 50 more rows in the running database than in the snapshot" in r.stdout
     assert r.stdout.rstrip().endswith("restic restore drill of airflow clean: 912 rows in 2 tables") and not left
-    run = next(c for c in calls if c.startswith("docker run "))
-    assert "--name pgdt_airflow_drill --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD " in run and run.endswith(" pgdt-postgis-h3:16")
-    assert "-p " not in run and "--publish" not in run
+    run = next(c for c in calls if c.startswith("docker create "))
+    assert run.startswith("docker create --rm --name pgdt_airflow_drill --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD ")
+    assert run.endswith(" pgdt-postgis-h3:16") and "-p " not in run and "--publish" not in run and " -v " not in run
+    # the running database's roles, run by the image's entrypoint at the copy's first start, less the copy's own bootstrap role
+    cp = next(c for c in calls if c.startswith("docker cp "))
+    assert cp.endswith(" pgdt_airflow_drill:/docker-entrypoint-initdb.d/20_roles.sql")
+    assert calls.index(cp) < calls.index("docker start pgdt_airflow_drill")
+    assert "CREATE ROLE airflow;" not in _init_sql(tmp_path) and {"CREATE ROLE postgres;", "CREATE ROLE pub_api_ro;"} <= set(_init_sql(tmp_path))
+    # the first real drill's finding (#1096): the image's init puts PostGIS's schema tiger in POSTGRES_DB, so the snapshot is restored into a
+    # database made from template0, and the copy is counted there
+    restore = "docker exec -i pgdt_airflow_drill pg_restore -U airflow -d airflow_drill --exit-on-error"
+    assert calls.index("docker exec pgdt_airflow_drill createdb -U airflow -T template0 airflow_drill") < calls.index(restore)
     profile = f"--config {DRILL.parent}/profiles.yaml --name airflow"
     assert f"resticprofile --quiet {profile} snapshots --tag airflow --latest 1" in calls
     assert f"resticprofile --quiet {profile} dump latest airflow.dump --tag airflow" in calls
-    assert "docker exec -i pgdt_airflow_drill pg_restore -U airflow -d airflow --exit-on-error" in calls
-    assert any(c.startswith("docker exec -e PGOPTIONS=-c default_transaction_read_only=on pgdt_airflow_db psql ") for c in calls)   # the running side reads only
+    assert "docker exec pgdt_airflow_drill pg_dump -U airflow -d airflow_drill --data-only" in calls
+    assert "docker exec -e PGOPTIONS=-c default_transaction_read_only=on pgdt_airflow_db pg_dump -U airflow -d airflow --data-only" in calls  # reads only
+    assert not [c for c in calls if " psql " in c]                       # no psql shell-out (the psql-shell-out hook of .pre-commit-config.yaml)
     assert [c for c in calls if c.startswith("docker rm ")] == ["docker rm -f -v pgdt_airflow_drill"]
 
 
@@ -124,7 +145,7 @@ def test_a_failed_drill_says_why_and_still_removes_its_copy(tmp_path, kw, messag
 def test_a_container_of_the_drills_name_without_the_label_is_left_alone_and_nothing_runs(tmp_path):
     r, calls, left = _drill(tmp_path, copy="")
     assert r.returncode == 1 and "pgdt_airflow_drill does not carry the label pgdt.throwaway=true" in r.stdout and left
-    assert not [c for c in calls if c.startswith(("docker rm", "docker run", "resticprofile"))]
+    assert not [c for c in calls if c.startswith(("docker rm", "docker create", "docker start", "resticprofile"))]
 
 
 @needs_bash
@@ -132,9 +153,11 @@ def test_pub_restores_into_the_publication_drill_copy_with_the_running_roles_and
     r, calls, _ = _drill(tmp_path, kind="pub", restored="pub.station|3\n", running="pub.station|3\n")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "docker exec pgdt_pub_prd pg_dumpall -U postgres -l pgdt_pub --roles-only --no-role-passwords" in calls
-    assert "docker exec -i pgdt_pub_drill pg_restore -U postgres -d pgdt_pub --exit-on-error" in calls
-    sql = DRILL.read_text(encoding="utf-8")
-    assert "schemas=\"'pub','pub_internal','metadata','tenancy'\"" in sql and "${schemas:+AND n.nspname IN ($schemas)}" in sql
+    assert "docker exec -i pgdt_pub_drill pg_restore -U postgres -d pub_drill --exit-on-error" in calls
+    only = "--data-only -n pub -n pub_internal -n metadata -n tenancy"
+    assert f"docker exec pgdt_pub_drill pg_dump -U postgres -d pub_drill {only}" in calls
+    assert f"docker exec -e PGOPTIONS=-c default_transaction_read_only=on pgdt_pub_prd pg_dump -U postgres -d pgdt_pub {only}" in calls
+    assert "CREATE ROLE postgres;" not in _init_sql(tmp_path) and "CREATE ROLE airflow;" in _init_sql(tmp_path)
 
 
 def test_pubs_role_in_the_profile_and_the_drill_is_the_named_setting_apply_pub_admin_reads():
@@ -150,9 +173,9 @@ def test_the_pub_drill_runs_as_the_role_the_setting_names_when_it_is_set(tmp_pat
     r, calls, _ = _drill(tmp_path, kind="pub", restored="pub.station|3\n", running="pub.station|3\n", admin="pgdt_pub_admin")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "docker exec pgdt_pub_prd pg_dumpall -U pgdt_pub_admin -l pgdt_pub --roles-only --no-role-passwords" in calls
-    assert "docker exec -i pgdt_pub_drill pg_restore -U pgdt_pub_admin -d pgdt_pub --exit-on-error" in calls
+    assert "docker exec -i pgdt_pub_drill pg_restore -U pgdt_pub_admin -d pub_drill --exit-on-error" in calls
     assert all(" -U postgres " not in c for c in calls)
-    run = next(c for c in calls if c.startswith("docker run "))
+    run = next(c for c in calls if c.startswith("docker create "))
     assert " -e POSTGRES_USER=pgdt_pub_admin " in run
 
 
@@ -195,13 +218,16 @@ def test_the_profiles_back_up_each_kind_from_its_container_into_one_repository_w
 
 def test_the_password_command_prints_the_backups_key_on_its_standard_output_only(tmp_path):
     """restic runs the profiles' password-command with its standard output on a pipe: `archive_warehouse.py --print-key` prints the key
-    there, on one line, and nothing on standard error, and it writes no file."""
+    there, on one line, and nothing on standard error, and it writes no file. It runs in a folder of its own, also its temp folder:
+    tmp_path holds the folder tests/unit/conftest.py's autouse fixture makes for tempfile (tempdir) too."""
     argv = yaml.safe_load(PROFILES.read_text(encoding="utf-8"))["repository"]["password-command"].split()
     assert argv[-2].endswith("/pgdt/repo/db/archive_warehouse.py") and argv[-1] == "--print-key"
-    env_file = tmp_path / "backup.env"
+    work = tmp_path / "work"
+    work.mkdir()
+    env_file = work / "backup.env"
     env_file.write_text("BACKUP_ENCRYPT_PASSWORD=correct-horse-battery\n", encoding="utf-8")
-    env = {**os.environ, "PGDT_BACKUP_ENV_FILE": str(env_file)}
+    env = {**os.environ, "PGDT_BACKUP_ENV_FILE": str(env_file), "TMPDIR": str(work), "TEMP": str(work), "TMP": str(work)}
     r = subprocess.run([sys.executable, str(REPO / "db" / "archive_warehouse.py"), argv[-1]], capture_output=True, text=True, env=env,
-                       cwd=tmp_path, timeout=60)
+                       cwd=work, timeout=60)
     assert r.returncode == 0 and r.stdout == "correct-horse-battery\n" and r.stderr == "", r.stderr
-    assert [p.name for p in tmp_path.iterdir()] == ["backup.env"]
+    assert [p.name for p in work.iterdir()] == ["backup.env"]

@@ -3238,9 +3238,11 @@ A failed run exits non-zero and leaves its unit failed (`systemctl --user --fail
 
 **The drill.** `conf/deploy/restic/drill.sh airflow` prints the newest snapshot (its time is the recovery point), starts
 `pgdt_airflow_drill` from the running `pgdt_airflow_db`'s own image (labelled `pgdt.throwaway=true`, `--network none`, no published
-port, only its anonymous volume), creates the running database's roles in it (`pg_dumpall --roles-only --no-role-passwords`), streams
-`resticprofile --name airflow dump latest airflow.dump --tag airflow` into `pg_restore --exit-on-error` there, counts the rows of every
-table on both sides (the running side in a read-only session), prints the restore and total times, and removes only its own labelled
+port, only its anonymous volume) with the running database's roles (`pg_dumpall --roles-only --no-role-passwords`, run by the image's
+entrypoint at its first start), streams `resticprofile --name airflow dump latest airflow.dump --tag airflow` into `pg_restore
+--exit-on-error` in a database `airflow_drill` made from `template0` (the image's init puts PostGIS and its schema `tiger` in
+`POSTGRES_DB`, where the restore fails), counts the rows of every table on both sides from `pg_dump --data-only` (the running side in a
+read-only session; no psql), prints the restore and total times, and removes only its own labelled
 container with its volume. A failed `pg_restore`, a missing table or more rows in the copy fails; fewer rows is a note, since Airflow
 writes all the time. `pg_restore` stops reading after the archive's last entry, so restic may die of SIGPIPE on a clean restore: the
 drill judges `pg_restore`'s exit status and the row counts, never the pipeline's. `drill.sh keycloak` and `drill.sh pub` do the same

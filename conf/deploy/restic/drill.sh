@@ -2,29 +2,28 @@
 # The restore drill of a small store's restic backups (decision 0071; RUNBOOK, "restic for the small stores"):
 #   bash conf/deploy/restic/drill.sh airflow|keycloak|pub
 # Restores the newest snapshot of the kind (resticprofile's `dump latest <kind>.dump`, profiles.yaml beside this file) into a throwaway
-# container started from the running database's own image (labelled pgdt.throwaway=true, no network, no published port), with the running
-# database's roles first (pg_dumpall --roles-only --no-role-passwords), then counts the rows of every table on both sides, the running side
-# in a read-only session. A failed pg_restore, a missing table or more rows in the copy fails; fewer rows is a note (the stores are written
-# all the time). pg_restore stops reading after the archive's last entry, so restic may die of SIGPIPE on a clean restore: pg_restore's exit
-# status and the row counts judge the copy, never the pipeline's. Only a container of the drill's name that carries the label is removed.
+# started from the running database's own image (labelled pgdt.throwaway=true, no network, no published port) with the running database's
+# roles (pg_dumpall --roles-only --no-role-passwords, run by the image's entrypoint at first start), into <kind>_drill made from template0
+# (the image's init puts PostGIS and its schema tiger in POSTGRES_DB, where pg_restore --exit-on-error fails). Counts every table's rows on
+# both sides from pg_dump --data-only (a COPY block a table, a line a row; no psql), the running side read-only. A failed pg_restore, a
+# missing table or more rows in the copy fails; fewer is a note (the stores are written all the time). restic may die of SIGPIPE on a clean
+# restore (pg_restore stops reading after the last entry): pg_restore's exit status and the counts judge, never the pipeline's.
+# Only a container of the drill's name that carries the label is removed.
 # pub's role is db/pub/apply_pub.py ADMIN's named setting, DT_PUB_ADMIN_USER with its default postgres (a test holds the two equal).
 # Exit 0 with a last line `... clean: ...`; 1 with lines `FAIL: ...`.
 set -euo pipefail
 kind="${1:?usage: drill.sh airflow|keycloak|pub}"
-schemas=""
+only=()
 case "$kind" in
   airflow) live=pgdt_airflow_db drill=pgdt_airflow_drill user=airflow db=airflow ;;
   keycloak) live=pgdt-prd-kcdb drill=pgdt_kc_drill user=keycloak db=keycloak ;;
-  pub) live=pgdt_pub_prd drill=pgdt_pub_drill user="${DT_PUB_ADMIN_USER:-postgres}" db=pgdt_pub schemas="'pub','pub_internal','metadata','tenancy'" ;;
+  pub) live=pgdt_pub_prd drill=pgdt_pub_drill user="${DT_PUB_ADMIN_USER:-postgres}" db=pgdt_pub only=(-n pub -n pub_internal -n metadata -n tenancy) ;;
   *) echo "FAIL: unknown kind $kind (airflow, keycloak, pub)"; exit 1 ;;
 esac
+target="${kind}_drill"
 rp=("$HOME/.local/bin/resticprofile" --quiet --config "$(dirname "$0")/profiles.yaml" --name "$kind")   # by path: a unit's PATH lacks it
-# every table outside the server's schemas and not an extension's own, with its row count (pub: its four schemas only)
-sql="SELECT n.nspname || '.' || c.relname || '|' || (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
-   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
-   ${schemas:+AND n.nspname IN ($schemas)} ORDER BY 1"
+# "schema.table|rows" of every table pg_dump --data-only writes (pub: its four schemas only; an extension's own tables are not data)
+rows() { awk 't != "" { if ($0 == "\\.") { print t "|" n; t = "" } else n++; next } /^COPY / { t = $2; n = 0 }'; }
 
 remove() {
   local label
@@ -33,27 +32,31 @@ remove() {
   docker rm -f -v "$drill" > /dev/null
 }
 remove
-trap 'remove || exit 1' EXIT
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"; remove || exit 1' EXIT
 t0=$SECONDS
 echo "newest snapshot of $kind (its time is the recovery point):"
 "${rp[@]}" snapshots --tag "$kind" --latest 1
 image="$(docker inspect --format '{{.Config.Image}}' "$live")"
+# the copy's own bootstrap role exists already, and the image's entrypoint stops on the first error
+docker exec "$live" pg_dumpall -U "$user" -l "$db" --roles-only --no-role-passwords | grep -vxF "CREATE ROLE $user;" > "$tmp/20_roles.sql"
 POSTGRES_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
-  docker run -d --rm --name "$drill" --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD -e POSTGRES_USER="$user" -e POSTGRES_DB="$db" "$image" > /dev/null
+  docker create --rm --name "$drill" --label pgdt.throwaway=true --network none -e POSTGRES_PASSWORD -e POSTGRES_USER="$user" -e POSTGRES_DB="$db" "$image" > /dev/null
+docker cp "$tmp/20_roles.sql" "$drill:/docker-entrypoint-initdb.d/20_roles.sql"
+docker start "$drill" > /dev/null
 for _ in $(seq 120); do   # the image restarts its server once while it initialises
   [ "$(docker logs "$drill" 2>&1 | grep -c 'ready to accept connections')" -ge 2 ] && break
   sleep 2
 done
-docker exec "$live" pg_dumpall -U "$user" -l "$db" --roles-only --no-role-passwords | docker exec -i "$drill" psql -q -U "$user" -d "$db" > /dev/null 2>&1
+docker exec "$drill" createdb -U "$user" -T template0 "$target"   # fails, and stops the drill, if the copy did not come up
 t1=$SECONDS
-if ! { "${rp[@]}" dump latest "$kind.dump" --tag "$kind" || true; } | docker exec -i "$drill" pg_restore -U "$user" -d "$db" --exit-on-error; then
+if ! { "${rp[@]}" dump latest "$kind.dump" --tag "$kind" || true; } | docker exec -i "$drill" pg_restore -U "$user" -d "$target" --exit-on-error; then
   echo "FAIL: pg_restore of the newest $kind snapshot failed"
   exit 1
 fi
 restore_s=$((SECONDS - t1))
-count() { docker exec "$@" psql -U "$user" -d "$db" -X -At -v ON_ERROR_STOP=1 -c "$sql"; }
-restored="$(count "$drill")"
-running="$(count -e "PGOPTIONS=-c default_transaction_read_only=on" "$live")"
+restored="$(docker exec "$drill" pg_dump -U "$user" -d "$target" --data-only "${only[@]}" | rows)"
+running="$(docker exec -e "PGOPTIONS=-c default_transaction_read_only=on" "$live" pg_dump -U "$user" -d "$db" --data-only "${only[@]}" | rows)"
 awk -F'|' -v kind="$kind" -v restore_s="$restore_s" -v total_s="$((SECONDS - t0))" '
   $1 == "" { next }
   NR == FNR { r[$1] = $2; rows += $2; tables++; next }
