@@ -395,8 +395,8 @@ candidate 1, then candidates 2 and 3 in parallel.
 
 **Standing caveat on all of them: overfitting to the validation set (the forking-paths
 risk).** Each is judged against the same TEPCO truth stations that chose every earlier
-method. Whether PDDT keeps a sealed set is an open ruling for the methodology authority
-(`docs/ROADMAP.md`, *Waiting on someone else*). Until then, the majority-of-areas rule carries part of that weight.
+method. Whether PDDT keeps a sealed set is an open ruling for the methodology authority, a
+question of the research lane (decision 0050). Until then, the majority-of-areas rule carries part of that weight.
 
 ---
 

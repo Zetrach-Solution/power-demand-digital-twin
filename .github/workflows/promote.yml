@@ -17,7 +17,7 @@
 # promote copies the digests from the commit's successful staging deployment record (environment `staging`, task `deploy:images`): what staging served, read
 # from GitHub with the job's token, never from a host folder. A grid commit whose record carries none is refused.
 # The environment `production` (its required reviewer, deployment from main only) and deploy-svc's runner group `pgdt-deploy` (this repository and this
-# workflow on main only) are declared in infra/terraform/github and applied with OpenTofu (RUNBOOK, "GitHub settings as code (OpenTofu)"). Actions also records its own deployment of
+# workflow on main only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its own deployment of
 # the job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA
 # metrics count runs of this workflow by the record job's name (orchestration/devlake/dora.yml): renaming that job changes what DevLake counts.
 name: promote

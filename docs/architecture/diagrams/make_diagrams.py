@@ -1106,91 +1106,104 @@ def dcont(d, sid, x, y, w, h, name, tag, desc, code=None, cyl=False, kind="cont"
 def c4_deployment():
     d = Diagram("c4_deployment",
                 "Everything listens on loopback except the members' site on the LAN",
-                "C4 deployment view of the on-prem host and the data platform account on ESI, as of " + asof("c4_deployment")
+                "C4 deployment view of the ESI server's accounts and the transitional Windows host, as of " + asof("c4_deployment")
                 + ": nested deployment nodes, container instances with their binds, and the network zones as trust boundaries")
-    bands = [("b_lan", 120, 220, F_SERVE, ["TRUST BOUNDARY", "LAN", "IIS network"]),
-             ("b_lo", 350, 270, F_PROC, ["TRUST BOUNDARY", "LOOPBACK ONLY", "127.0.0.1"]),
-             ("b_out", 630, 150, F_BAND, ["NO LISTENER", "outbound jobs", "and disk"])]
+    bands = [("b_lan", 120, 180, F_SERVE, ["TRUST BOUNDARY", "LAN", "IIS network"]),
+             ("b_lo", 310, 330, F_PROC, ["TRUST BOUNDARY", "LOOPBACK ONLY", "127.0.0.1"]),
+             ("b_out", 650, 130, F_BAND, ["NO LISTENER", "outbound jobs"])]
     for bid, y, h, fill, lines in bands:
         d.box(bid, 30, y, 1540, h, [], fill=fill, stroke="#A0A8B0", sw=1, dash="3 3", rounded=False,
               solid=False)
-        d.text(bid + "_t", 36, y + 6, 134, 46, [P(t, 10, True, NAVY) for t in lines], align="left",
+        d.text(bid + "_t", 36, y + 6, 124, 46, [P(t, 10, True, NAVY) for t in lines], align="left",
                valign="top", solid=False)
-    N(d, "host", 340, 90, 960, 690, oneline=True)
-    N(d, "host_processes", 350, 120, 300, 650)
-    N(d, "wsl_vm", 660, 120, 630, 500, oneline=True)
-    N(d, "docker", 670, 150, 610, 460, oneline=True)
-    N(d, "d_drive", 660, 630, 630, 150, oneline=True)
-    N(d, "esi", 1310, 90, 260, 690, oneline=True)
-    N(d, "esi_svc", 1320, 290, 240, 480)
+    # ESI: one account per role, each with its rootless Docker and its systemd user units (decisions 0070, 0073)
+    N(d, "esi", 320, 90, 670, 690, oneline=True)
+    N(d, "esi_prd", 330, 120, 170, 520)
+    N(d, "esi_stg", 510, 120, 140, 520)
+    N(d, "esi_svc", 660, 120, 320, 650)
     # clients and outside systems
-    for nid, iid, y in [("lan_browser", "web_lan", 200), ("host_browser", "web_host", 390)]:
-        N(d, nid, 180, y, 140, 90, fill=WHITE)
-        Inst(d, iid, 190, y + 40, 120, 40, "RE", pad=2)
-    # outbound only, so in the no-listener band
-    E(d, "healthchecks", 180, 640, 140, 40, desc=False, pad=4)
-    N(d, "github_com", 180, 690, 140, 90, fill=WHITE)
-    E(d, "github", 190, 730, 120, 40, desc=False, pad=4)
-    tech(d, 306, 734, "GH")
-    # host processes
-    Inst(d, "api_lan", 360, 390, 240, 70, "PY")
+    for nid, iid, y in [("lan_browser", "web_lan", 150), ("host_browser", "web_host", 400)]:
+        N(d, nid, 170, y, 130, 90, fill=WHITE)
+        Inst(d, iid, 180, y + 40, 110, 40, "RE", pad=2)
+    # outbound only, between the two hosts
+    E(d, "healthchecks", 1000, 650, 130, 40, desc=False, pad=4)
+    N(d, "github_com", 1000, 690, 130, 90, fill=WHITE)
+    E(d, "github", 1010, 730, 110, 40, desc=False, pad=4)
+    tech(d, 1116, 734, "GH")
+    # pgdt-prd: production, in its parallel run until the #468 cut-over
+    Inst(d, "prd_site", 340, 180, 150, 110, "CD")
+    chip(d, 346, 171, "parallel run", fill=AMBER)
+    d.text("note_prd", 340, 330, 150, 110,
+           [P("Keycloak and pgdt_pub on the network pgdt-prd only; only the proxy publishes.", 11, False, SLATE,
+              italic=True)], solid=False)
+    # pgdt-stg: staging on ESI
+    Inst(d, "stg_site", 520, 330, 120, 130, "CD")
+    d.text("note_stg", 520, 470, 120, 100,
+           [P("Reached with ssh -L. The Windows staging deploys each merge.", 11, False, SLATE, italic=True)],
+           solid=False)
+    # pgdt-svc: the data platform
+    d.text("note_esi", 670, 170, 300, 100,
+           [P("Nothing else on ESI faces the LAN: every other unit binds 127.0.0.1. Not drawn: the runner "
+              "pool, the development database and the lake.", 11, False, SLATE, italic=True)], solid=False)
+    Inst(d, "airflow_svc", 670, 320, 150, 70, "AF")
+    Inst(d, "airflow_db", 670, 400, 150, 80)
+    Inst(d, "warehouse_record", 670, 490, 150, 90)
+    Inst(d, "mlflow_svc", 830, 320, 140, 100, "PY")
+    Inst(d, "observability_svc", 830, 430, 140, 150)
+    E(d, "deploy_runner", 830, 670, 140, 90, pad=4)
+    jobs_esi = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler") in ("Airflow", "systemd")]
+    d.text("esi_jobs", 330, 660, 490, 110,
+           [P("Airflow DAGs of pgdt-svc; systemd timers of pgdt-svc and pgdt-prd", 10, True, NAVY)]
+           + [P("• " + t, 10, False, NAVY) for t in jobs_esi],
+           align="left", valign="top", solid=False)
+    # the Windows host: transitional until the #468 cut-over
+    N(d, "host", 1140, 90, 430, 690, oneline=True)
+    N(d, "docker", 1150, 120, 410, 470, oneline=True)
+    Inst(d, "gateway_lan", 1160, 150, 190, 140, "CD")
+    chip(d, 1166, 141, "transitional until #468", fill=AMBER)
+    d.text("note_win", 1370, 150, 180, 90,
+           [P("The members' site today; the way back in the rollback window.", 11, False, SLATE, italic=True)],
+           solid=False)
+    Inst(d, "staging", 1160, 320, 190, 80, "CD")
+    risk(d, 1158, 320)
+    Inst(d, "pub_db", 1160, 410, 190, 70, "PG")
+    Inst(d, "warehouse_db", 1160, 490, 190, 90, "PG")
+    Inst(d, "admin_tools", 1370, 320, 180, 90)
+    Inst(d, "lineage", 1370, 420, 180, 60, "OL")
+    Inst(d, "otel", 1370, 490, 180, 90)
+    Inst(d, "api_lan", 1370, 590, 180, 50, "PY", pad=2)
     jobs = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler", "Task Scheduler") == "Task Scheduler"]
     ts = M["infrastructure"]["task_scheduler"]
-    d.box("task_scheduler", 360, 480, 240, 150,
+    d.box("task_scheduler", 1370, 660, 190, 110,
           [P(ts["name"], 13, True, NAVY), P(f"[Infrastructure: {ts['technology']}]", 10, False, SLATE)]
           + [P("• " + t, 10, False, NAVY, gap=2 if i == 0 else 0) for i, t in enumerate(jobs)],
-          fill=WHITE, stroke=NODE, sw=1, pad=6, arc=8, align="left").model = "task_scheduler"
-    E(d, "ci_runners", 360, 710, 240, 60, pad=4)
-    chip(d, 368, 701, "logged-on runner: being retired", fill=AMBER)
-    # docker containers: three columns
-    Inst(d, "gateway_lan", 680, 190, 190, 120, "CD")
-    risk(d, 678, 190)
-    Inst(d, "admin_tools", 680, 390, 190, 90)
-    Inst(d, "staging", 680, 500, 190, 100, "CD")
-    Inst(d, "warehouse_db", 880, 360, 190, 80, "PG")
-    Inst(d, "pub_db", 880, 450, 190, 70, "PG")
-    Inst(d, "lineage", 1080, 390, 190, 60, "OL")
-    Inst(d, "otel", 1080, 460, 190, 60)
-    d.text("note_lan", 890, 220, 380, 60,
-           [P("Nothing else faces the LAN: databases and tools bind to 127.0.0.1. "
-              "Both gateway stacks read the host's pgdt_pub.", 11, False, SLATE, italic=True)],
-           solid=False)
-    # ESI: the data platform account pgdt-svc (decision 0070); its jobs are listed where they run
-    d.text("note_esi", 1320, 140, 240, 140,
-           [P("Nothing on ESI faces the LAN: every unit binds 127.0.0.1. Drawn: the data platform account. "
-              "Production, staging and the lake: RUNBOOK.", 11, False, SLATE, italic=True)], solid=False)
-    Inst(d, "airflow_svc", 1330, 350, 220, 70, "AF")
-    Inst(d, "airflow_db", 1330, 430, 220, 80, "PG")
-    Inst(d, "warehouse_record", 1330, 520, 220, 90, "PG")
-    jobs_esi = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler") in ("Airflow", "systemd")]
-    d.text("esi_jobs", 1330, 630, 220, 130,
-           [P("Airflow DAGs and systemd timers", 10, True, NAVY)] + [P("• " + t, 10, False, NAVY) for t in jobs_esi],
-           align="left", valign="top", solid=False)
-    # D: drive
-    for i, iid in enumerate(["backup_warehouse", "backup_pub", "release_bundles"]):
-        E(d, iid, 680 + i * 200, 650, 190, 90, pad=4)
-    d.text("d_note", 680, 748, 600, 20,
-           [P("No job writes these backups since the Windows exit; the backups of record run on ESI.", 11, False,
-              SLATE, italic=True)], align="left", solid=False)
+          fill=WHITE, stroke=NODE, sw=1, pad=5, arc=8, align="left").model = "task_scheduler"
+    E(d, "ci_runners", 1150, 710, 190, 60, pad=4)
+    chip(d, 1156, 701, "logged-on runner: being retired", fill=AMBER)
     # relationships
-    Rl(d, "lan_browser_site", [(320, 250), (680, 250)], at=(450, 250), maxw=160, src="lan_browser")
-    Rl(d, "lan_rollback_api", [(680, 290), (580, 290), (580, 390)], label=False)
+    e = Rl(d, "lan_browser_site", [(300, 160), (310, 160), (310, 115), (1145, 115), (1145, 200), (1160, 200)], label=False, src="lan_browser")
+    r = relation("lan_browser_site", d)
+    d.text("lbl_site", 995, 100, 140, 30,
+           [P(r["verb"], 10, False, "#2B3640"), P(f"[{r['protocol']}]", 10, False, SLATE)], bg=WHITE, pad=2).owner = e.id
+    Rl(d, "lan_browser_prd", [(300, 230), (340, 230)], label=False, src="lan_browser")
+    e = Rl(d, "lan_rollback_api", [(1350, 270), (1360, 270), (1360, 615), (1370, 615)], label=False)
     r = relation("lan_rollback_api", d)
-    d.text("lbl_api", 360, 330, 212, 30,
+    d.text("lbl_api", 1370, 245, 180, 56,
            [P(r["verb"], 10, False, "#2B3640"), P(f"[{r['protocol']}]", 10, False, SLATE)], bg=WHITE,
-           align="right", pad=2)
-    Rl(d, "scheduler_pings", [(360, 600), (335, 600), (335, 660), (320, 660)], at=(335, 624), maxw=44)
-    Rl(d, "runners_poll", [(360, 750), (310, 750)], at=(335, 750), maxw=36)
+           align="left", pad=2).owner = e.id
+    Rl(d, "deploy_poll", [(970, 750), (1010, 750)], label=False)
+    Rl(d, "scheduler_pings", [(1370, 670), (1130, 670)], label=False)
+    Rl(d, "runners_poll", [(1150, 750), (1120, 750)], label=False)
     key(d, [("box", WHITE, NODE, "Deployment node [technology]"),
             ("box", C4_CONT, "#3A78B5", "Container instance and its bind"),
             ("cyl", C4_CONT, "#3A78B5", "Database container"),
-            ("cyl", WHITE, NODE, "Infrastructure: file archive"),
             ("box", F_PROC, "#A0A8B0", "Trust boundary (network zone)", "3 3"),
-            ("line", None, C4_EDGE, "Connection: purpose [protocol :port]"),
+            ("line", None, C4_EDGE, "Connection; dashed: after the cut-over", GHOST_EDGE),
             ("badge", "!", RED, "Risk: no scheduled Keycloak backup"),
             ("chip", "PG", TECH["PG"], "PostgreSQL; PY Python, DK Docker, CD Caddy"),
-            ("chip", "AF", TECH["AF"], "Airflow; RE React, OL Marquez, GH GitHub")], cols=3)
-    title_block(d, "PGDT deployment, on-prem host and ESI", "C4 deployment view")
+            ("chip", "AF", TECH["AF"], "Airflow; RE React, OL Marquez, GH GitHub"),
+            ("chip", "#468", AMBER, "Transitional, with its retire step")], cols=3)
+    title_block(d, "PGDT deployment, ESI and the Windows host", "C4 deployment view")
     return d
 # ================================================================ 5. data flow and classification
 CLS = {"public": ("#E3F1E6", "#3C8D50", "Public"), "internal": ("#E3EDF8", "#2E6AA6", "Internal"),

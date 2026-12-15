@@ -356,8 +356,8 @@ does change how the boundary is held:
   error, is kept out by review.
 
 Every method chosen against the same truth stations also risks selecting noise. A
-sealed set of truth stations waits on the methodology authority's ruling
-(`docs/ROADMAP.md`).
+sealed set of truth stations waits on the methodology authority's ruling, a question of the research lane
+(decision 0050).
 
 ## Owner
 

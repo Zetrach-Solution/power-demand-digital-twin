@@ -395,7 +395,6 @@ repos:
             docs/GLOSSARY\.md$|
             docs/MODEL_CARD\.md$|
             docs/PRODUCTIONIZATION_PLAN\.md$|
-            docs/ROADMAP\.md$|
             docs/architecture/diagrams/README\.md$|
             docs/architecture/diagrams/make_diagrams\.py$|
             docs/architecture/model\.yaml$|
