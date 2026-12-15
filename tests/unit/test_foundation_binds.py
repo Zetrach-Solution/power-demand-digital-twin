@@ -556,7 +556,7 @@ def test_p4_writes_a_name_with_a_backslash_as_an_e_string():
 # The same proof for slice 6b. The named changes, each tested where it arises:
 # - an identifier taken from the command line is composed with psycopg.sql and quoted: build_mesh_allocation_v2's tables
 #   ("<schema>"."<prefix>mesh_substation_allocation", "<schema>"."<prefix>mesh_allocation_unallocated") and register (f'"{E}"."substation_master"'),
-#   and build_substation_voronoi's schema ("<schema>"._vclass, "<schema>".substation_voronoi);
+#   and build_substation_voronoi's schema ("<schema>"._vclass, "<schema>".substation_voronoi) and register (the same quoted name);
 # - a value with a backslash is an E-string (build_admin_simplified's names, build_isj_chomoku's names);
 # - a prefecture or city name with an apostrophe, which build_isj_chomoku wrote unescaped (a broken statement), is now bound: 'O''Hara'.
 # A name fixed in the module (features.py's and rebuild_mesh_1km's tables and columns, build_admin_simplified's two tables) stays as it was,
@@ -1019,11 +1019,102 @@ def test_voronoi_on_the_fixture_gives_what_main_gave(monkeypatch, schema):
     # the quoted schema and register (read through build_mesh_allocation_v2.read_stations) written back as main wrote them
     quoted_master = f'"{E}"."substation_master"'
     _pin(f"voronoi_{schema}", F.sha("\n;;\n".join(s.replace(f'"{schema}".', f"{schema}.").replace(quoted_master, MASTER) for s in db.inputs)))
-    # the one change: the schema, from the command line, is a quoted identifier
+    # the two changes: the schema, from the command line, and the register are quoted identifiers
     alloc_read, summary = old_voronoi_reads(f'"{schema}"')
     assert db.inputs[2] == bm.READ + alloc_read and db.inputs[6] == bm.READ + summary
     assert db.inputs[3] == bm.READ + old_read_stations(quoted_master)
-    assert db.inputs[4:6] == old_voronoi_scripts(f'"{schema}"', mclass, elig)
+    assert f"JOIN {quoted_master} m ON" in db.inputs[5]
+    assert [s.replace(quoted_master, MASTER) for s in db.inputs[4:6]] == old_voronoi_scripts(f'"{schema}"', mclass, elig)
+
+
+# ── every template of slice 6b composed with the names its caller passes ─────────────────────────────────────────────────────────────────────
+# A template that was the body of an f-string and is now a plain string keeps any {name} the f-string filled; psycopg's SQL.format then
+# raises KeyError for it, but only when the script runs. Each module-level template of the slice's modules is listed with the names its
+# composer passes (None: it goes to dt.db.bind alone and must hold no {field} at all); a field outside them fails, and so does a template
+# the list misses.
+SLICE_6B = [
+    "dt.foundation.build_admin_simplified",
+    "dt.foundation.build_isj_chomoku",
+    "dt.foundation.build_mesh_allocation_v2",
+    "dt.foundation.build_mesh_grid_national",
+    "dt.foundation.build_pv_com_mesh",
+    "dt.foundation.build_substation_voronoi",
+    "dt.grid.features",
+    "dt.grid.rebuild_mesh_1km",
+]
+RUN_ON_IMPORT = (  # scripts without a __main__ guard (they query or download when imported): their templates are read from the source
+    "dt.foundation.build_admin_simplified",
+    "dt.foundation.build_isj_chomoku",
+    "dt.foundation.build_mesh_grid_national",
+    "dt.foundation.build_pv_com_mesh",
+)
+VORONOI_NAMES = ("s", "master")  # build_substation_voronoi.names()
+ALLOC_NAMES = ("alloc", "un", "master")  # build_mesh_allocation_v2.write_sql's names
+TEMPLATES_6B = {
+    ("dt.foundation.build_isj_chomoku", "CHOMOKU_SQL"): ("",),  # the VALUES list, one positional {}
+    ("dt.foundation.build_isj_chomoku", "CITY_SQL"): ("",),
+    ("dt.foundation.build_mesh_allocation_v2", "_ALLOCATION_SQL"): ALLOC_NAMES,
+    ("dt.foundation.build_mesh_allocation_v2", "_UNALLOCATED_SQL"): ALLOC_NAMES,
+    ("dt.foundation.build_mesh_allocation_v2", "_UNALLOCATED_END_SQL"): ALLOC_NAMES,
+    ("dt.foundation.build_mesh_allocation_v2", "_LOG_SQL"): None,
+    ("dt.foundation.build_mesh_grid_national", "BAND_COUNT_SQL"): None,
+    ("dt.foundation.build_mesh_grid_national", "BAND_INSERT_SQL"): None,
+    ("dt.foundation.build_pv_com_mesh", "MESH_SQL"): ("",),
+    ("dt.foundation.build_substation_voronoi", "_CLASSES_SQL"): VORONOI_NAMES,
+    ("dt.foundation.build_substation_voronoi", "_ELIGIBLE_SQL"): VORONOI_NAMES,
+    ("dt.foundation.build_substation_voronoi", "_REGIONS_SQL"): VORONOI_NAMES,
+    ("dt.foundation.build_substation_voronoi", "_CELLS_SQL"): VORONOI_NAMES,
+    ("dt.grid.features", "_INVARIANTS_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_BEFORE_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_DWELLING_COPY_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_CHECKS_BEFORE_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_WRITES_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_CHECKS_AFTER_SQL"): None,
+    ("dt.grid.rebuild_mesh_1km", "_RECORD_SQL"): None,
+}
+
+
+def _module_assignments(module):
+    """The module-level assignments of `module`'s source, by name."""
+    tree = ast.parse((ROOT / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+    return {t.id: node for node in tree.body if isinstance(node, ast.Assign) for t in node.targets if isinstance(t, ast.Name)}
+
+
+def _template_text(module, name):
+    """The template's value: a literal read from the source for a module that runs when imported, else the imported constant."""
+    if module in RUN_ON_IMPORT:
+        return ast.literal_eval(_module_assignments(module)[name].value)
+    return getattr(importlib.import_module(module), name)
+
+
+def test_every_template_of_slice_6b_is_listed():
+    found = {(m, n) for m in SLICE_6B for n in _module_assignments(m) if n.endswith("_SQL")}
+    assert found == set(TEMPLATES_6B)
+
+
+@pytest.mark.parametrize(("module", "name"), sorted(TEMPLATES_6B))
+def test_a_template_composes_with_the_names_its_caller_passes(module, name):
+    import string
+
+    from dt.db import sql
+
+    text = _template_text(module, name)
+    fields = {f for _lit, f, _spec, _conv in string.Formatter().parse(text) if f is not None}
+    names = TEMPLATES_6B[(module, name)]
+    if names is None:
+        assert fields == set(), f"{name} goes to dt.db.bind alone but holds {sorted(fields)}"
+        return
+    assert fields and fields <= set(names), f"{name} takes {sorted(fields)}; its composer passes {sorted(names)}"
+    positional = [sql.SQL("(1)")] if "" in names else []
+    keywords = {n: sql.Identifier("x") for n in names if n}
+    bind(sql.SQL(text).format(*positional, **keywords), ["v"] * text.count("%s") or None)  # raises on a name no one passes
+
+
+def test_the_voronoi_register_is_composed_as_a_quoted_identifier():
+    bv = importlib.import_module("dt.foundation.build_substation_voronoi")
+    assert tuple(bv.names("exp_estimation")) == VORONOI_NAMES
+    cells = bind(bv.db.sql.SQL(bv._CELLS_SQL).format(**bv.names("exp_estimation")))
+    assert cells.count(f'JOIN "{E}"."substation_master" m ON') == 1
 
 
 # ── dt/grid/features.py ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

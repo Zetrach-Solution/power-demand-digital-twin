@@ -102,8 +102,8 @@ def write(schema, mclass, elig):
     elig.to_csv(b, index=False, header=False, lineterminator="\n")
 
     def compose(template):
-        """`template` with {s}, the schema from the command line, as a psycopg.sql identifier."""
-        return db.bind(db.sql.SQL(template).format(s=db.sql.Identifier(schema)))
+        """`template` with its names as psycopg.sql identifiers: {s}, the schema from the command line, and {master}, the register."""
+        return db.bind(db.sql.SQL(template).format(**names(schema)))
 
     t0 = time.time()
     # The statements are composed; the COPY rows go between them as plain text, so nothing parses their data.
@@ -123,7 +123,14 @@ def write(schema, mclass, elig):
     print(f"    cells and clip {time.time() - t0:.0f}s")
 
 
-# write()'s two scripts; {s} is the schema, an identifier (psycopg.sql). The first takes the two COPY blocks after _CLASSES_SQL and _ELIGIBLE_SQL.
+def names(schema):
+    """The names write()'s templates take, as psycopg.sql identifiers: {s} the schema, {master} the register the seeds come from
+    (build_mesh_allocation_v2.MASTER, the one the allocation read)."""
+    return {"s": db.sql.Identifier(schema), "master": db.sql.Identifier(*bm.MASTER.split("."))}
+
+
+# write()'s two scripts; {s} and {master} are identifiers (psycopg.sql, names()). The first takes the two COPY blocks after _CLASSES_SQL and
+# _ELIGIBLE_SQL.
 _CLASSES_SQL = """SET max_parallel_workers_per_gather=0;
 DROP TABLE IF EXISTS {s}._vclass, {s}._velig, {s}._vregion, {s}._vland, {s}._vcells;
 CREATE TABLE {s}._vclass(mesh_code text PRIMARY KEY, class_id int NOT NULL);
@@ -144,7 +151,7 @@ _CELLS_SQL = """SET max_parallel_workers_per_gather=0;
 CREATE TABLE {s}._vcells AS
   WITH pts AS (
     SELECT e.class_id, e.utility, e.station_id, m.geom FROM {s}._velig e
-      JOIN lab_data.substation_master m ON m.utility = e.utility AND m.station_id = e.station_id),
+      JOIN {master} m ON m.utility = e.utility AND m.station_id = e.station_id),
   one AS (SELECT class_id FROM pts GROUP BY class_id HAVING count(*) = 1),
   many AS (
     SELECT p.class_id, (ST_Dump(ST_VoronoiPolygons(ST_Collect(p.geom), 0.0,
