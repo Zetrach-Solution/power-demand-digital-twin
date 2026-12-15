@@ -104,7 +104,8 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
 
 ## Inputs from the warehouse (#1205)
 
-`dt/registry/model_inputs.py` turns the models into the folder the engine reads (`python -m dt.registry.model_inputs export --out DIR`).
+`dt/registry/model_inputs.py` turns the models into the folder the engine reads: `python -m dt model-inputs export --out DIR` by hand,
+the callable `dt.registry.model_inputs:main` as a DAG's task (no new `__main__` guard, the entry-point hook).
 It reads the model list, each model's file, key and contract columns from `_substation_load__models.yml`, and the schema from
 `vars.target_schemas.prod`; it runs one query per model, `ORDER BY` its key, since a view has no row order (`docs/DATA_CONTRACT.md` §7), and
 one per area for `line_flows`, `WHERE utility = %s` in the engine's area order. Each frame is checked with the engine's own schema

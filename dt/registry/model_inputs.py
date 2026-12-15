@@ -4,7 +4,10 @@ The engine (packages/substation-load) reads Parquet files from a folder (`substa
 those inputs as dbt models with enforced contracts, `dbt/models/engine_inputs/substation_load/`. This module turns the models into the
 folder, so the engine stays a reader of files:
 
-    python -m dt.registry.model_inputs export --out DIR
+    python -m dt model-inputs export --out DIR
+
+As a task, `pgdt_pins.task(..., "dt.registry.model_inputs:main", args="export --out DIR")`: the module has no `__main__` guard (the
+entry-point hook of .pre-commit-config.yaml), so `main` is the callable a DAG runs and `python -m dt` the verb a person types.
 
 The models come from `_substation_load__models.yml` and nowhere else: every model with `meta.engine_input` is exported to that file, its
 columns in contract order, its rows in the order of its key (the columns of its `dbt_utils.unique_combination_of_columns` test, or of
@@ -425,7 +428,7 @@ def main(
     reader: Callable[[str], bool] = can_read,
 ) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m dt.registry.model_inputs", description=__doc__.splitlines()[0]
+        prog="python -m dt model-inputs", description=__doc__.splitlines()[0]
     )
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser(
@@ -445,7 +448,3 @@ def main(
     for e in manifest["not_exported"]:
         print(f"not exported {e['file']}: {e['reason']}")
     return 1 if manifest["failed"] else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

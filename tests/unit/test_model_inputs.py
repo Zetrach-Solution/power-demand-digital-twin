@@ -214,6 +214,15 @@ def test_the_command_stops_naming_the_reader_role_when_the_schema_cannot_be_read
     assert not (tmp_path / M.MANIFEST).exists()
 
 
+def test_python_m_dt_has_the_verb(monkeypatch):
+    from dt.__main__ import main as dt_main
+
+    seen = []
+    monkeypatch.setattr(M, "main", lambda argv: seen.append(argv) or 0)
+    assert dt_main(["model-inputs", "export", "--out", "x"]) == 0
+    assert seen == [["export", "--out", "x"]]
+
+
 def test_the_module_reaches_the_warehouse_only_through_dt_db():
     source = pathlib.Path(M.__file__).read_text(encoding="utf-8")
     assert "import psycopg" not in source and "from psycopg" not in source
