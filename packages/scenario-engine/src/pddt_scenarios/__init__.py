@@ -1,0 +1,9 @@
+"""The scenario platform's spec, its modification-type contract and its modification types (decision 0081).
+
+A scenario is a base case plus a scenario delta. The modules:
+
+- `base_case`: the hourly frame per station a modification reads (`BaseCase`) and what it returns (`Delta`);
+- `contract`: the modification-type contract and its discovery through the entry-point group `pddt.scenarios`;
+- `spec`: the scenario spec (`ScenarioSpec`), its JSON Schema and its identity (`spec_hash`);
+- `d1_added_pv`: D1, added PV.
+"""

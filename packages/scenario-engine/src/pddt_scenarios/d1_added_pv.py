@@ -1,0 +1,92 @@
+"""D1, added PV (decision 0081 point 7): add a PV size at a station and report reverse-flow hours and curtailed energy.
+
+The added PV has the base case's own hourly PV shape: the base case's PV series divided by its peak hour, times the added size. So the size
+is in kW, the added PV's highest hourly output in the year, and the added PV produces in hour h `size_kw * pv_kw[h] / max(pv_kw)` kW.
+
+Curtailment follows UK Power Networks' curtailment assessment (*Curtailment Assessment: Methodology and Assumptions*, May 2024): the limit
+is the default operating margin, 90 percent of the operating capacity (§3.3); at a single transformer the sensitivity factor is 1 (§2.2);
+and the added PV is last in, so it is curtailed first (last in, first out, §2.1). Reverse flow beyond the limit that the base case already
+has is not the added PV's to curtail: in an hour where the base case already exports beyond the limit, all of the added PV is curtailed and
+the base case's flow stands. In each hour, with `net` the base case's net flow, `added` the added PV and `limit` the margin, all in kW:
+
+    scenario net flow = max(net - added, min(net, -limit))
+    curtailed         = min(added, max(0, (added - net) - limit))
+
+A screening delta against the base case, not a connection study or a utility's curtailment estimate. The operating capacity in kVA is
+compared with flows in kW at unity power factor.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field
+
+from pddt_scenarios.base_case import BaseCase, Delta
+from pddt_scenarios.contract import ModificationType
+
+OPERATING_MARGIN = 0.9
+"""UK Power Networks' default operating margin: curtailment starts at 90 percent of the rating."""
+
+
+class AddPV(BaseModel):
+    """Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["add_pv"] = "add_pv"
+    station_id: str = Field(min_length=1, description="The station the PV is added at.")
+    size_kw: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="The added PV's highest hourly output in the year, in kW; 0 adds nothing.",
+    )
+
+
+def apply(base_case: BaseCase, spec: AddPV) -> Delta:
+    """The delta of adding `spec.size_kw` kW of PV at the base case's station.
+
+    The delta's series, in kW per hour: net flow falls by the added PV that is not curtailed, PV rises by the same amount, demand is
+    unchanged. Its KPIs:
+
+    - `reverse_flow_hours_base`: hours whose base-case net flow is below zero (a count of hours);
+    - `reverse_flow_hours`: hours whose scenario net flow, after curtailment, is below zero (a count of hours);
+    - `added_energy_kwh`: the added PV's energy before curtailment, in kWh;
+    - `curtailed_energy_kwh`: the added PV's energy curtailed against the operating margin, in kWh.
+
+    Raises ValueError when the spec names another station, or adds PV where the base case has no PV to shape it.
+    """
+    if spec.station_id != base_case.station_id:
+        raise ValueError(
+            f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
+        )
+    net = base_case.net_flow_kw
+    peak = float(base_case.pv_kw.max())
+    if spec.size_kw > 0 and peak <= 0:
+        raise ValueError(
+            f"station {base_case.station_id!r}: the base case has no PV, so there is no profile to shape added PV"
+        )
+    added = spec.size_kw * (base_case.pv_kw / peak) if peak > 0 else np.zeros_like(net)
+    limit = OPERATING_MARGIN * base_case.capacity_kva
+
+    scenario_net = np.maximum(net - added, np.minimum(net, -limit))
+    curtailed = np.minimum(added, np.maximum(0.0, (added - net) - limit))
+    net_delta = scenario_net - net
+
+    return Delta(
+        station_id=base_case.station_id,
+        net_flow_kw=net_delta,
+        demand_kw=np.zeros_like(net),
+        pv_kw=-net_delta,
+        kpis={
+            "reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
+            "reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
+            "added_energy_kwh": float(added.sum()),
+            "curtailed_energy_kwh": float(curtailed.sum()),
+        },
+    )
+
+
+MODIFICATION_TYPE = ModificationType(model=AddPV, apply=apply)
+"""The entry point `add_pv` of the group `pddt.scenarios`."""
