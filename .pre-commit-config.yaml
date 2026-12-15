@@ -136,7 +136,6 @@ repos:
             db/init/04_metadata_catalog\.sql$|
             db/init/05_tables_public_data\.sql$|
             db/init/06_tables_lab_data\.sql$|
-            db/init/07_tables_proprietary\.sql$|
             db/init/08_tables_digital_twin\.sql$|
             db/migrate_000_schema_migrations\.sql$|
             db/migrate_001_tepco_etl\.sql$|
@@ -362,7 +361,6 @@ repos:
             db/init/03_roles\.sql$|
             db/init/04_metadata_catalog\.sql$|
             db/init/06_tables_lab_data\.sql$|
-            db/init/07_tables_proprietary\.sql$|
             db/init/08_tables_digital_twin\.sql$|
             db/init/09_rls_policies\.sql$|
             db/init/README\.md$|
