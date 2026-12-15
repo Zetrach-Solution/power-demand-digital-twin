@@ -85,7 +85,7 @@ Six more govern how the work is divided and built.
 | Merges into `main` | The authoring role (SO-11), when GitHub allows it: the ruleset's required check is green on the head (`unit tests (no database)`); CODEOWNERS names the project lead only for the files listed as `code_owner_review` in `governance/policies/roles.yaml` (decision 0048). The reviewer approves every class: decision records, authority, and claims, the class of decision 0024 §2 that remains, with the Validator's READY at the head where the route asks for one (decision 0047). A database write that deletes data or overwrites an estimate value stays the project lead's (SO-11) |
 | Amendments to this charter or to a role charter | The reviewer, §3 and §6 included (decision 0024 §3, decision 0047) |
 | Anything that leaves the project: Slack posts, email, sponsor material, publication | Project lead sends it; agents draft it |
-| Methodology: interval calibration, the two `norm2` implementations, regenerating v5R, scenario methods | Professor. The open questions are listed in `docs/ROADMAP.md` |
+| Methodology: interval calibration, the two `norm2` implementations, regenerating v5R, scenario methods | Professor. The open questions belong to the research lane, decision 0050 |
 | What the service must do for its users | Sponsor companies, through the project lead |
 | Anything inside a role's own artefacts, within its autonomy level | That role |
 
@@ -477,7 +477,7 @@ at any time without losing anything, and that is how long work stays manageable.
 
 | Stage | When | What | To move on |
 |---|---|---|---|
-| 0. Preconditions | now, about two weeks | Listed as tracked items in `docs/ROADMAP.md` under *Stage 0 of the agent team* | Two standing agents can work at once without touching each other's data |
+| 0. Preconditions | now, about two weeks | Tracked as issues in the issue tracker, GitHub Project 1 | Two standing agents can work at once without touching each other's data |
 | 1. Pilot | two to four weeks | Lead assistant, platform engineer and estimation scientist standing; reviewer and writer on demand; validator as code | Review time the project lead can sustain; no cross-role edits; CI never bypassed |
 | 2. Sourcing | 2026 Q4 | Data scout on demand; a separate topology and spatial role if its backlog justifies one | Accuracy moves because of new observation |
 | 3. Product | from 2027-01 | Product engineer standing, carrying the API, identity and frontend | First sponsor login, April 2027 |

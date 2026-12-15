@@ -100,7 +100,8 @@ the choice of formula: thirty variants tried against the same
 truth stations, keeping the best, will partly select noise. The usual remedy is a
 sealed set of truth stations that is never used to choose between methods and is
 consulted once, to confirm an adoption. Whether PGDT adopts one is a methodology
-ruling for the professor, listed in `docs/ROADMAP.md`. Until the ruling, the rule
+ruling for the professor, an open question of the research lane (decision 0050).
+Until the ruling, the rule
 that a method is adopted only if it holds for the majority of areas carries part of
 this weight.
 
