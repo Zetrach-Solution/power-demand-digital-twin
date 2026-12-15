@@ -6,12 +6,13 @@ text "reached in at least 90 percent of the hours" cannot drift from the arithme
 import ast
 import math
 import pathlib
-import sys
 import types
 
 import numpy as np
+import psycopg
 import pytest
 
+from dt import db
 from dt.core import disclosure_rules
 from dt.publish import headroom
 
@@ -51,9 +52,9 @@ def pub_no_value_function(connect):
     """The function as written in gen_key_numbers.py, compiled alone: the script itself runs its database queries on import. `connect` stands in for psycopg.connect."""
     tree = ast.parse(GEN.read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pub_no_value")
-    ns = {"os": __import__("os"), "_SEAL_NAME": "run_sealed"}
+    ns = {"os": __import__("os"), "_SEAL_NAME": "run_sealed", "_db": db}
     exec(compile(ast.Module([node], []), str(GEN), "exec"), ns)
-    sys.modules["psycopg"] = types.SimpleNamespace(connect=connect)
+    psycopg.connect = connect  # only the connection is faked: dt.db.bind needs the real driver's adapters
     return ns["pub_no_value"]
 
 
@@ -75,13 +76,8 @@ class FakeConn:
 
 
 @pytest.fixture(autouse=True)
-def _restore_psycopg():
-    had = sys.modules.get("psycopg")
-    yield
-    if had is None:
-        sys.modules.pop("psycopg", None)
-    else:
-        sys.modules["psycopg"] = had
+def _restore_psycopg(monkeypatch):
+    monkeypatch.setattr(psycopg, "connect", psycopg.connect)  # undone after each test
 
 
 def test_a_named_run_is_counted_whether_or_not_it_is_sealed_and_a_malformed_name_reads_nothing(monkeypatch):

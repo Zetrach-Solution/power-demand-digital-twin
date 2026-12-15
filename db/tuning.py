@@ -81,6 +81,16 @@ def psql(sql):
         sys.exit("SQL ERR: " + p.stderr.decode("utf-8", "replace")[:300])
     return p.stdout.decode("utf-8", "replace").strip()
 
+def current_sql(name):
+    """The current value of one setting; the name is bound."""
+    from dt.db import bind
+    return bind("SELECT setting||coalesce(unit,'') FROM pg_settings WHERE name=%s", [name])
+
+def alter_sql(name, value):
+    """ALTER SYSTEM for one setting of RULES: the name composed as an identifier, the value bound."""
+    from dt.db import bind, sql
+    return bind(sql.SQL("ALTER SYSTEM SET {} = %s").format(sql.Identifier(name)), [value])
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="run ALTER SYSTEM")
@@ -94,7 +104,7 @@ def main():
     cur = {}
     if a.show_current or a.apply:
         for k in want:
-            cur[k] = psql(f"SELECT setting||coalesce(unit,'') FROM pg_settings WHERE name='{k}'")
+            cur[k] = psql(current_sql(k))
 
     w = max(len(k) for k in want)
     print(f"{'setting':<{w}}  {'computed':>12}" + ("   current" if cur else ""))
@@ -105,7 +115,7 @@ def main():
         print("\n(printed only; --apply applies it)")
         return
     for k, v in want.items():
-        psql(f"ALTER SYSTEM SET {k} = '{v}'")
+        psql(alter_sql(k, v))
     psql("SELECT pg_reload_conf()")
     print("\nApplied and reloaded.")
     print("★ shared_buffers needs a restart: docker restart $DT_DB_CONTAINER")
