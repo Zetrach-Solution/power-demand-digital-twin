@@ -1146,7 +1146,10 @@ concerns:
       tool: "dlt"
       ring: assess
       replaces: [dt/ingest/]      # the hand-run loaders
-      row: "none yet"
+      # The pilot: dt/ingest/national_holidays.py loads through dlt (one resource, replace by insert-from-staging, a frozen schema contract;
+      # migrate_202612152330 makes dlt's relations). The ring stays assess until that load has run on the warehouse of record from Airflow, and a
+      # second loader of another shape (a partial replace by fiscal year, such as jepx_spot.py) has moved the same way.
+      row: "issue #1173"
     canonical: [dt/ingest/]
     owns: "the fetch and load programs of the public sources"
     check: manual

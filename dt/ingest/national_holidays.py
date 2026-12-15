@@ -24,9 +24,14 @@ No engine reads this table. Whether a forecast or the typical-day summary uses i
 seat's decision; this module only states the calendar.
 """
 
+import copy
 import datetime as dt
 import hashlib
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # dlt is imported where the load runs; --check needs none of it
+    from dlt.common.schema.typing import TColumnSchema
 
 # The values below are the file's own Japanese text, written as escapes so that no literal CJK character is in the
 # code (the language rule). In English, in order: the header 'national holiday or holiday: date, name'; the label
@@ -124,8 +129,49 @@ def sha256(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-# ---- the load ------------------------------------------------------------------------------------
+# ---- the load, through dlt -----------------------------------------------------------------------
+# The ingestion pilot (#1173, decision 0059): dlt writes the rows, with no SQL of ours. Its resource yields the classified rows; the
+# write is `replace` by the strategy insert-from-staging, so the rows go to a staging copy of the table first and the table itself is
+# emptied and filled from it in one statement batch, all or nothing. The schema contract is frozen: dlt adds no table and no column and
+# changes no type; migrate_042 and migrate_202612152330 own the DDL. dlt's staging copy is in the project's scratch schema `staging`
+# (layering.yaml), where its two tables were created by the migration too.
 TABLE = "public_data.national_holiday"  # created by Platform's migration, never by this loader
+DATASET, TABLE_NAME = TABLE.split(".")
+STAGING_SCHEMA = "staging"
+REPLACE_STRATEGY = "insert-from-staging"
+PIPELINE = "national_holidays"  # dlt's pipeline name and the name of its schema, as _dlt_version and _dlt_loads record them
+# Every relation the load touches; migrate_202612152330 creates all but the first, so the loader's role creates nothing.
+RELATIONS = (
+    TABLE,
+    f"{DATASET}._dlt_loads",
+    f"{DATASET}._dlt_version",
+    f"{DATASET}._dlt_pipeline_state",
+    f"{STAGING_SCHEMA}.{TABLE_NAME}",
+    f"{STAGING_SCHEMA}._dlt_version",
+)
+# What the loader's role must hold on each, checked before any write: dlt reads and appends to all of them, and empties the table and its staging
+# copy with TRUNCATE (insert-from-staging). The grant of TRUNCATE on the table is not migrate_202612152330's, which refuses to run without it.
+TRUNCATED = (TABLE, f"{STAGING_SCHEMA}.{TABLE_NAME}")
+PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")]
+PRIVILEGES += [(r, "TRUNCATE") for r in TRUNCATED]
+# The columns dlt writes, with the types migrate_042 gave them. loaded_at is not here: the table's default fills it. The last two are
+# dlt's own row columns (the load and the row), added by migrate_202612152330. Typed as dlt's column hints, each naming itself, so that
+# the resource and the schema take them as they are.
+COLUMNS: "dict[str, TColumnSchema]" = {
+    "holiday_date": {"name": "holiday_date", "data_type": "date", "nullable": False},
+    "name_ja": {"name": "name_ja", "data_type": "text", "nullable": False},
+    "kind": {
+        "name": "kind",
+        "data_type": "text",
+        "nullable": False,
+        "description": "one of " + ", ".join(KINDS) + " (the table's CHECK)",
+    },
+    "source_id": {"name": "source_id", "data_type": "text", "nullable": False},
+    "source_sha256": {"name": "source_sha256", "data_type": "text", "nullable": False},
+    "load_batch_id": {"name": "load_batch_id", "data_type": "bigint", "nullable": False},
+    "_dlt_load_id": {"name": "_dlt_load_id", "data_type": "text", "nullable": False},
+    "_dlt_id": {"name": "_dlt_id", "data_type": "text", "nullable": False},
+}
 RAW = (
     "calendar",
     "cabinet_office",
@@ -146,6 +192,16 @@ RAW_INGESTION_SQL = (
     "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
     "loaded_by, notes) VALUES (%s, 'public_data', 'national_holiday', 'dt/ingest/national_holidays.py', "
     "%s, 'partial', 'national_holidays', %s) RETURNING ingestion_id"
+)
+MISSING_SQL = "SELECT coalesce(string_agg(t, ', '), '') FROM unnest(%s::text[]) t WHERE to_regclass(t) IS NULL"
+UNPRIVILEGED_SQL = (
+    "SELECT coalesce(string_agg(t || ' ' || p, ', '), '') FROM unnest(%s::text[], %s::text[]) AS g(t, p) "
+    "WHERE NOT has_table_privilege(t, p)"
+)
+LANDED_SQL = "SELECT count(*) FROM public_data.national_holiday WHERE _dlt_load_id = %s"
+BATCH_DONE_SQL = (
+    "UPDATE metadata.raw_ingestion SET rows_loaded = %s, status = 'success', notes = notes || ' ' || %s "
+    "WHERE ingestion_id = %s"
 )
 
 
@@ -178,44 +234,141 @@ ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, lice
     )
 
 
-def load_script(rows, sha, batch_id, table=TABLE, meta_schema="metadata"):
-    """One transaction: the table replaced whole by `rows` (from classify), the batch marked successful with
-    its row count, and a check that the count landed. A refusal anywhere rolls all of it back."""
-    if not re.fullmatch(r"[a-z_]+\.[a-z_]+", table) or not re.fullmatch(r"[0-9a-f]{64}", sha):
-        raise Refused("table or sha256 is not plain")
+def items(rows, sha, batch_id):
+    """The rows dlt loads, one dict per day: classify's (date, name, kind) with the file's sha256, the source and the batch. Refused
+    unless there are rows, every kind is one of KINDS and the sha256 is plain."""
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise Refused("sha256 is not plain")
     bad = [k for _, _, k in rows if k not in KINDS]
     if bad or not rows:
         raise Refused(f"no rows, or kinds outside {KINDS}: {sorted(set(bad))}")
-    from dt.db import bind, sql
-    from dt.ingest.flow_reload import plain_name
-
-    b, n = int(batch_id), len(rows)
-    values = ",\n".join(
-        bind("  (%s, %s, %s, %s, %s, %s)", [d.isoformat(), name, k, SOURCE_ID, sha, b])
+    b = int(batch_id)
+    return [
+        {
+            "holiday_date": d,
+            "name_ja": name,
+            "kind": k,
+            "source_id": SOURCE_ID,
+            "source_sha256": sha,
+            "load_batch_id": b,
+        }
         for d, name, k in rows
+    ]
+
+
+def destination_options():
+    """What every destination of this load is configured with: replace through a staging copy, and the staging copy in the scratch
+    schema `staging` (a layout with no placeholder is the staging dataset's whole name)."""
+    return {"replace_strategy": REPLACE_STRATEGY, "staging_dataset_name_layout": STAGING_SCHEMA}
+
+
+def postgres_credentials(fields):
+    """dlt's postgres credentials from libpq's fields of the session's DSN (dt.db.client.dsn_fields). The fields dlt names itself are
+    mapped; any other (sslmode, connect_timeout, ...) goes in `query`, which dlt hands back to libpq. No DSN (dt/db's container
+    route, which has no network address): stop, since dlt connects over the network."""
+    if not fields:
+        raise SystemExit(
+            "[holidays] --load writes through dlt's postgres destination, which needs the session's DSN (DT_DSN, or a role's DSN file); "
+            "dt/db's container route has none"
+        )
+    named = {"dbname": "database", "user": "username", "password": "password", "host": "host"}
+    missing = [k for k in ("dbname", "user", "host") if not fields.get(k)]
+    if missing:
+        raise SystemExit(f"[holidays] the session's DSN names no {', '.join(missing)}")
+    creds = {dlt_name: fields[k] for k, dlt_name in named.items() if fields.get(k)}
+    if fields.get("port"):
+        creds["port"] = int(fields["port"])
+    query = {k: v for k, v in fields.items() if k not in named and k != "port"}
+    if query:
+        creds["query"] = query
+    return creds
+
+
+def postgres_destination():
+    """dlt's postgres destination, connected as dt/db resolves the session's connection; no secrets.toml or config.toml is read."""
+    from dt.db import client
+
+    creds = postgres_credentials(client.dsn_fields())
+    import dlt
+
+    return dlt.destinations.postgres(
+        credentials=creds, create_indexes=False, **destination_options()
     )
-    names = {"table": plain_name(table), "batches": plain_name(f"{meta_schema}.raw_ingestion")}
-    head = sql.SQL("""BEGIN;
-DELETE FROM {table};
-INSERT INTO {table} (holiday_date, name_ja, kind, source_id, source_sha256, load_batch_id) VALUES
-""").format(**names)
-    tail = sql.SQL(""";
-DO $count$ BEGIN
-  IF (SELECT count(*) FROM {table} WHERE load_batch_id = %(b)s) <> %(n)s THEN
-    RAISE EXCEPTION %(message)s,
-      (SELECT count(*) FROM {table} WHERE load_batch_id = %(b)s);
-  END IF;
-END $count$;
-UPDATE {batches} SET rows_loaded = %(n)s, status = 'success' WHERE ingestion_id = %(b)s;
-COMMIT;
-""").format(**names)
-    message = f"national holidays: % rows landed, {n} expected; rolled back"
-    return bind(head) + values + bind(tail, {"b": b, "n": n, "message": message})
+
+
+def resource(data):
+    """The one dlt resource: `data` (from items()) into TABLE_NAME, replaced whole, under a frozen schema contract."""
+    import dlt
+
+    return dlt.resource(
+        data,
+        name=TABLE_NAME,
+        table_name=TABLE_NAME,
+        write_disposition="replace",
+        columns=copy.deepcopy(COLUMNS),
+        schema_contract="freeze",
+    )
+
+
+def schema():
+    """dlt's schema with the table already in it, complete: a frozen contract refuses a table that is new to the schema, and this one
+    is not new, it is migrate_042's."""
+    import dlt
+    from dlt.common.schema.utils import new_table
+
+    s = dlt.Schema(PIPELINE)
+    s.update_table(
+        new_table(
+            TABLE_NAME,
+            write_disposition="replace",
+            columns=list(copy.deepcopy(COLUMNS).values()),
+        )
+    )
+    return s
+
+
+def run(data, destination, pipelines_dir):
+    """Load `data` (items()) into TABLE at `destination` through dlt, and return dlt's load id. dlt's local working state goes to
+    `pipelines_dir` (a throwaway directory: dlt keeps its state in the destination, _dlt_pipeline_state). dlt's anonymous usage
+    telemetry is off. Any failure raises (dlt's PipelineStepFailed); the staging copy is then all that was written."""
+    import os
+
+    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+    import dlt
+
+    pipeline = dlt.pipeline(
+        pipeline_name=PIPELINE,
+        destination=destination,
+        dataset_name=DATASET,
+        pipelines_dir=str(pipelines_dir),
+    )
+    info = pipeline.run(resource(data), schema=schema())
+    info.raise_on_failed_jobs()
+    (load_id,) = info.loads_ids
+    return load_id
+
+
+def preflight(query):
+    """Stop before any write unless every relation of the load exists and the session's role holds PRIVILEGES on them. `query` is
+    dt.db.text. Without TRUNCATE on the table, dlt would fail only at its copy from staging, after the catalogue and batch rows, its
+    staging copy and its state were written."""
+    missing = query(MISSING_SQL, params=[list(RELATIONS)]).strip()
+    if missing:
+        raise SystemExit(
+            f"[holidays] missing: {missing}; they arrive with Platform's migrations (migrate_042, migrate_202612152330), never from this loader"
+        )
+    relations = [r for r, _ in PRIVILEGES]
+    privileges = [p for _, p in PRIVILEGES]
+    lacking = query(UNPRIVILEGED_SQL, params=[relations, privileges]).strip()
+    if lacking:
+        raise SystemExit(
+            f"[holidays] the session's role does not hold: {lacking}; dlt's load runs them, and a grant is Platform's, by migration"
+        )
 
 
 def main(argv=None):
     """`--check` (the default) parses and classifies the pinned file and prints the counts, with no database.
-    `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1."""
+    `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1, over the session's DSN."""
     import os
     import pathlib
     import sys
@@ -241,7 +394,11 @@ def main(argv=None):
     if "--load" not in argv:
         return 0
     import subprocess
+    import tempfile
 
+    destination = (
+        postgres_destination()
+    )  # stops here, before any write, when the session has no DSN
     git = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
@@ -249,10 +406,7 @@ def main(argv=None):
     from dt.db import lock
 
     lock.acquire_for_process("national_holidays")
-    if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[TABLE]).strip() != "t":
-        raise SystemExit(
-            f"[holidays] {TABLE} does not exist; it arrives with Platform's migration, never from this loader"
-        )
+    preflight(db.text)
     retrieved = retrieval_date(root)
     db.psql(
         ["-v", "ON_ERROR_STOP=1", "-q"],
@@ -269,18 +423,19 @@ def main(argv=None):
     flow_reload.track_batch(
         db.text, bid
     )  # a batch that does not finish is marked 'failed' on the way out
-    p = db.psql(
-        ["-v", "ON_ERROR_STOP=1", "-q"],
-        input=load_script(rows, sha, bid).encode("utf-8"),
-        capture_output=True,
-    )
-    if p.returncode:
+    with tempfile.TemporaryDirectory(prefix="pgdt-dlt-") as work:
+        try:
+            load_id = run(items(rows, sha, bid), destination, work)
+        except Exception as e:  # dlt's PipelineStepFailed, or a refusal of items()
+            raise SystemExit(f"[holidays] the load failed: {str(e)[:600]}") from e
+    landed = db.text(LANDED_SQL, params=[load_id]).strip()
+    if landed != str(len(rows)):
         raise SystemExit(
-            "[holidays] the load failed and was rolled back: "
-            + p.stderr.decode("utf-8", "replace")[:600]
+            f"[holidays] dlt load {load_id}: {landed} rows landed, {len(rows)} expected"
         )
+    db.execute(BATCH_DONE_SQL, params=[len(rows), "dlt_load_id=" + load_id, int(bid)])
     flow_reload.batch_succeeded(bid)
-    print(f"[holidays] batch {bid}: {len(rows)} days loaded into {TABLE}")
+    print(f"[holidays] batch {bid}, dlt load {load_id}: {len(rows)} days loaded into {TABLE}")
     return 0
 
 

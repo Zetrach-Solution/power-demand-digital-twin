@@ -230,6 +230,18 @@ def dsn() -> str | None:
     return os.environ.get("DT_DSN") or None
 
 
+def dsn_fields() -> dict[str, str] | None:
+    """The DSN dsn() resolves, as libpq's keyword fields (dbname, user, host, port, sslmode, ...), or None on the docker route, which has no
+    DSN. For a client that is handed the connection in code and takes it as fields: dlt's postgres destination (dt/ingest/national_holidays.py).
+    Either form of the DSN (a URL or key=value pairs) gives the same fields."""
+    target = dsn()
+    if not target:
+        return None
+    from psycopg.conninfo import conninfo_to_dict
+
+    return {k: str(v) for k, v in conninfo_to_dict(target).items() if v is not None}
+
+
 def _redact(text: object) -> str:
     """A DSN or a name with any password removed, for a log line or a message: `user:secret@host` and `password=secret`."""
     text = re.sub(r"(://[^:/@\s]*):[^@/\s]*@", r"\1:***@", str(text))
