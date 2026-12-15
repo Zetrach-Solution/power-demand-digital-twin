@@ -21,7 +21,13 @@ pytestmark = pytest.mark.skipif(REFERENCE is None or not (REFERENCE / "data" / "
 
 
 def test_the_calibration_area_matches_the_clean_room_estimate():
-    from substation_load import InputLocation, SubstationLoadEstimator, build_features, load, load_inputs
+    from substation_load import (
+        InputLocation,
+        SubstationLoadEstimator,
+        build_features,
+        load,
+        load_inputs,
+    )
 
     cfg = load()
     raw = load_inputs(InputLocation(inputs=REFERENCE / "data" / "inputs"), ("TEPCO",))
