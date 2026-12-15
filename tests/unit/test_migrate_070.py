@@ -21,6 +21,8 @@ import migration_engine_reads as mer  # noqa: E402
 FILE = REPO / "db" / "migrate_070_substation_pv_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "070_substation_pv_from_dbt_prod_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
+# the migrations that drop the view and its model for a rebuild by the DAG pgdt_dbt (dbt/README.md), and create the view again
+REBUILD = ("migrate_086_fit_month_drop_pv_models.sql",)
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
 NAME = "canonical.substation_pv"
 MODEL = "dbt_prod.substation_pv"
@@ -111,7 +113,7 @@ def test_every_code_reader_is_named_in_the_header_and_none_writes_the_name():
         assert path in HEADER or path.split("/")[-1] in HEADER, path
     assert NAME in (REPO / "dt" / "registry" / "fingerprint.py").read_text(encoding="utf-8")       # ENGINE_TABLES: a row count, which the view keeps
     for f in (REPO / "db").glob("migrate_*.sql"):
-        if f.name == FILE.name:
+        if f.name in (FILE.name,) + REBUILD:
             continue
         text = _strings_out(_code(f.read_text(encoding="utf-8")))
         assert not write.search(text), f.name                                                   # no migration writes it
