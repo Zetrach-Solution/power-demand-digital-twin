@@ -229,37 +229,104 @@ tests:
             exp_annotations:
               summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
 
-  # PgdtVerifyDown: down for 5 minutes, then up again; it keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves.
+  # The checks of pgdt-incidents. A backup check of the ESI account is down for 5 minutes, then up again: a ticket of data-platform, which
+  # keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves. A backup check of the production account is down
+  # throughout: a ticket of grid. The PITR check is down throughout and pages instead of opening a ticket. pgdt-alerting-svc, the alerting
+  # path's own dead-man, is down throughout and fires nothing. pgdt-verify stays up. No check disappears and some are read, so neither
+  # PgdtCheckGone nor PgdtChecksUnseen fires.
   - interval: 1m
     input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-warehouse-backup-svc"}'
+        values: '0+0x4 1+0x40'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-pub-backup-prd"}'
+        values: '0+0x45'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-warehouse-pitr-check-svc"}'
+        values: '0+0x45'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-alerting-svc"}'
+        values: '0+0x45'
       - series: 'hc_check_up{job="healthchecks", name="pgdt-verify"}'
-        values: '0+0x4 1+0x30'
+        values: '1+0x45'
     alert_rule_test:
       - eval_time: 10m
-        alertname: PgdtVerifyDown
+        alertname: PgdtCheckDown
         exp_alerts:
-          - exp_labels: {job: healthchecks, name: pgdt-verify, severity: ticket, team: data-platform, service: pgdt-verify}
+          - exp_labels: {job: healthchecks, name: pgdt-warehouse-backup-svc, severity: ticket, team: data-platform, service: pgdt-warehouse-backup-svc}
             exp_annotations:
-              summary: "Healthchecks holds pgdt-verify down: the nightly data check failed or did not report in time"
-      - eval_time: 25m
-        alertname: PgdtVerifyDown
+              summary: "Healthchecks holds pgdt-warehouse-backup-svc down: it failed or did not report in time; the check's description names the log with the reason"
+          - exp_labels: {job: healthchecks, name: pgdt-pub-backup-prd, severity: ticket, team: grid, service: pgdt-pub-backup-prd}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-pub-backup-prd down: it failed or did not report in time; the check's description names the log with the reason"
+      - eval_time: 25m                      # the ESI backup is up again past keep_firing_for; the PITR check and alerting-svc never tickets
+        alertname: PgdtCheckDown
+        exp_alerts:
+          - exp_labels: {job: healthchecks, name: pgdt-pub-backup-prd, severity: ticket, team: grid, service: pgdt-pub-backup-prd}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-pub-backup-prd down: it failed or did not report in time; the check's description names the log with the reason"
+      - eval_time: 10m
+        alertname: PgdtPitrCheckDown
+        exp_alerts:
+          - exp_labels: {job: healthchecks, name: pgdt-warehouse-pitr-check-svc, severity: page, team: data-platform, service: pgdt-warehouse-pitr-check-svc}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-warehouse-pitr-check-svc down: WAL archiving or the warehouse's backup is late or failed, and the recovery point grows"
+      - eval_time: 40m
+        alertname: PgdtCheckGone
         exp_alerts: []
-      - eval_time: 25m
-        alertname: PgdtVerifyUnseen
+      - eval_time: 40m
+        alertname: PgdtChecksUnseen
         exp_alerts: []
 
-  # PgdtVerifyUnseen: the store reads another check but never pgdt-verify; it fires once that has lasted 30 minutes.
+  # PgdtPitrCheckDown's near miss: the PITR check up throughout pages nothing.
   - interval: 1m
     input_series:
-      - series: 'hc_check_up{job="healthchecks", name="pgdt-other"}'
-        values: '1+0x40'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-warehouse-pitr-check-svc"}'
+        values: '1+0x20'
     alert_rule_test:
-      - eval_time: 25m
-        alertname: PgdtVerifyUnseen
+      - eval_time: 15m
+        alertname: PgdtPitrCheckDown
         exp_alerts: []
+
+  # PgdtCheckGone: the store reads pgdt-retention until 10m and then no longer (a stale marker, as a vanished series gets), while it reads
+  # pgdt-verify throughout; pending under 30 minutes, firing after. pgdt-alerting-svc vanishing too fires nothing.
+  - interval: 1m
+    input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-retention"}'
+        values: '1+0x9 stale'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-alerting-svc"}'
+        values: '1+0x9 stale'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-verify"}'
+        values: '1+0x60'
+    alert_rule_test:
       - eval_time: 35m
-        alertname: PgdtVerifyUnseen
+        alertname: PgdtCheckGone
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: PgdtCheckGone
         exp_alerts:
-          - exp_labels: {job: healthchecks, name: pgdt-verify, severity: ticket, team: data-platform, service: pgdt-verify}
+          - exp_labels: {job: healthchecks, name: pgdt-retention, severity: ticket, team: data-platform, service: pgdt-retention}
             exp_annotations:
-              summary: "the metrics store has read no state of pgdt-verify from Healthchecks for 30 minutes"
+              summary: "the metrics store has read no state of pgdt-retention from Healthchecks for 30 minutes, though it reads other checks: deleted, renamed or not scraped"
+      - eval_time: 45m
+        alertname: PgdtChecksUnseen
+        exp_alerts: []
+
+  # PgdtChecksUnseen: the store reads every check until 10m and then none (the scrape broken). Only the one issue fires once that has
+  # lasted 30 minutes; PgdtCheckGone stays quiet, so a broken scrape is not one issue per check.
+  - interval: 1m
+    input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-retention"}'
+        values: '1+0x9 stale'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-verify"}'
+        values: '1+0x9 stale'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PgdtChecksUnseen
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: PgdtChecksUnseen
+        exp_alerts:
+          - exp_labels: {job: healthchecks, severity: ticket, team: data-platform, service: healthchecks}
+            exp_annotations:
+              summary: "the metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused"
+      - eval_time: 45m
+        alertname: PgdtCheckGone
+        exp_alerts: []

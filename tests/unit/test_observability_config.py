@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 
+import healthchecks_tf
 import pytest
 import yaml
 
@@ -201,7 +202,10 @@ ALERTS = {r["alert"]: r for g in RULES["groups"] for r in g["rules"] if "alert" 
 SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticket", "PgdtTargetDown": "page",
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
-            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket", "PgdtWatchdog": "deadman"}
+            "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
+            "PgdtWatchdog": "deadman"}
+# The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
+TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
 
 def test_every_alert_has_a_severity_an_owner_and_a_service():
@@ -209,11 +213,42 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     assert {name: rule["labels"]["severity"] for name, rule in ALERTS.items()} == SEVERITY
     for name, rule in ALERTS.items():
         labels = rule["labels"]
-        assert labels["team"] in {"data-platform", "grid"} and labels["service"], name
+        assert labels["team"] in {"data-platform", "grid", TEAM_BY_CHECK} and labels["service"], name
         assert not {"check", "incident"} & set(labels), name                          # no bridge to Healthchecks, no routing by kind
         assert set(labels) == {"severity", "team", "service"}, name
     api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow", "PgdtMembersSiteDown"}
     assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' site and API are the grid product's
+    assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == TEAM_BY_CHECK} == {"PgdtCheckDown", "PgdtCheckGone"}
+
+
+def _name_matchers(expr):
+    """The matchers on the label `name` of an expression's hc_check_up selectors, as predicates of a check's name."""
+    tests = {"=": lambda v, n: n == v, "!=": lambda v, n: n != v,
+             "=~": lambda v, n: re.fullmatch(v, n) is not None, "!~": lambda v, n: re.fullmatch(v, n) is None}
+    return [lambda n, op=op, v=v: tests[op](v, n) for op, v in re.findall(r'\bname(=~|!~|!=|=)"([^"]*)"', expr)]
+
+
+def _matches(alert, check_name):
+    return all(m(check_name) for m in _name_matchers(ALERTS[alert]["expr"]))
+
+
+def test_every_healthchecks_check_but_the_alerting_paths_dead_man_opens_an_issue_when_down_and_none_twice():
+    """#1204: every check of local.checks in infra/terraform/healthchecks/main.tf, read through the tests' own reader of that file, is
+    matched by exactly one Down rule, and by the Gone rule; pgdt-alerting-svc alone by none, named in the group's comment with its reason.
+    The ticket rule excludes by name, so a check held on the account by hand, or one declared later, is matched without being listed."""
+    names = {name for name, *_ in healthchecks_tf.checks().values()}
+    assert "pgdt-alerting-svc" in names and "pgdt-warehouse-pitr-check-svc" in names
+    for name in sorted(names):
+        down = [a for a in ("PgdtCheckDown", "PgdtPitrCheckDown") if _matches(a, name)]
+        if name == "pgdt-alerting-svc":
+            assert down == [] and not _matches("PgdtCheckGone", name), name
+        else:
+            assert len(down) == 1 and _matches("PgdtCheckGone", name), (name, down)
+    assert ALERTS["PgdtPitrCheckDown"]["labels"]["severity"] == "page" and _matches("PgdtPitrCheckDown", "pgdt-warehouse-pitr-check-svc")
+    assert _matches("PgdtCheckDown", "pgdt-a-check-not-yet-declared") and _matches("PgdtCheckGone", "pgdt-a-check-not-yet-declared")
+    assert _name_matchers(ALERTS["PgdtChecksUnseen"]["expr"]) == []                                 # any check at all
+    text = (OBS / "rules.yaml").read_text(encoding="utf-8")
+    assert "Excluded: pgdt-alerting-svc alone, the dead-man of this same path (PgdtWatchdog)" in text
 
 
 def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_silent_default():

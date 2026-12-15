@@ -2,7 +2,7 @@
 # endpoint, which takes the project's read-only API key in its path. Copied once by the operator, never into a git repository, to
 # healthchecks.scrape.yml beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names (mode 0600), with the project's id and its
 # read-only key in place of the two placeholders; prometheus.yml reads it by scrape_config_files. While the file is missing, the store reads
-# no check's state and the incident rule PgdtVerifyUnseen fires. RUNBOOK, "Incident issues".
+# no check's state and the incident rule PgdtChecksUnseen fires. RUNBOOK, "Incident issues".
 scrape_configs:
   - job_name: healthchecks
     scheme: https
