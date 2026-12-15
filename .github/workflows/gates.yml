@@ -401,6 +401,13 @@ jobs:
           if [ "$golden" != 0 ]; then echo "::error::golden reference: exit $golden"; fi
           [ "$contracts" = 0 ] && [ "$dbt_tests" = 0 ] && [ "$golden" = 0 ]
 
+      # The published figures agree with docs/key_numbers.json: the generator's own --check (CLAUDE.md, discipline 2), formerly contract C15 of the runner.
+      - name: the published figures, by the generator's own check
+        if: ${{ !cancelled() && steps.scope.outputs.needed != 'false' }}
+        env:
+          PGDT_CONTRACTS_FULL: '1'
+        run: .venv/bin/python dt/publish/gen_key_numbers.py --check
+
       - name: the golden reference's pass, kept for the next run
         if: ${{ !cancelled() && steps.golden.outputs.recorded == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
