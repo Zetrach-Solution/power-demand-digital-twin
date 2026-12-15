@@ -88,18 +88,81 @@ class _Dag:
         return False
 
 
+class _Out:
+    """The stand-in for a task's XCom result (`task.output`, or what a TaskFlow call returns): `resolve()` computes it from the stand-in
+    results of what it was built from. A BashOperator's result is its last line of output, here a JSON list of one name."""
+
+    def __init__(self, op, compute):
+        self.op, self.compute = op, compute
+
+    def resolve(self):
+        return self.compute()
+
+    def __rshift__(self, other):
+        return self.op >> other
+
+
 class _Op:
     made: list = []
 
     def __init__(self, task_id, **kw):
-        self.task_id, self.kw, self.dag = task_id, kw, _Dag.current
+        self.task_id, self.kw, self.dag, self.upstream = task_id, kw, _Dag.current, []
+        self.mapped = ()                                     # the arguments Airflow maps over (expand), when the task is mapped
         _Op.made.append(self)
 
     def __rshift__(self, other):
+        other.upstream.append(self.task_id)
         return other
+
+    def __rrshift__(self, others):                          # [a, b] >> self
+        self.upstream.extend(o.task_id for o in others)
+        return self
 
     def as_teardown(self, **kw):
         return self
+
+    @property
+    def output(self):
+        return _Out(self, lambda: '["stand-in-area"]')
+
+    @classmethod
+    def partial(cls, **kw):
+        return _Partial(cls, kw)
+
+
+class _Partial:
+    """The stand-in for `Operator.partial(...)`: `expand(...)` builds the one task, from the partial arguments and the first value of each mapped one
+    (a stand-in XCom result is resolved first), so that the mapped task is held to the conventions as any other is."""
+
+    def __init__(self, cls, kw):
+        self.cls, self.kw = cls, kw
+
+    def expand(self, **mapped):
+        assert not set(mapped) & set(self.kw), "an argument is both partial and mapped"
+        first = {k: (v.resolve() if isinstance(v, _Out) else v)[0] for k, v in mapped.items()}
+        t = self.cls(**self.kw, **first)
+        t.mapped = tuple(sorted(mapped))
+        t.upstream.extend(v.op.task_id for v in mapped.values() if isinstance(v, _Out))
+        return t
+
+
+def _taskflow(**decorator_kw):
+    """The stand-in for airflow.sdk.task(...): calling the decorated function builds one task and returns its stand-in result."""
+    def decorate(fn):
+        def call(*args):
+            kw = dict(decorator_kw)
+            op = _Op(kw.pop("task_id", fn.__name__), **kw)
+            op.upstream.extend(a.op.task_id for a in args if isinstance(a, _Out))
+            return _Out(op, lambda: fn(*(a.resolve() if isinstance(a, _Out) else a for a in args)))
+        return call
+    return decorate
+
+
+class _Param:
+    """The stand-in for airflow.sdk.Param."""
+
+    def __init__(self, default=None, **kw):
+        self.default, self.kw = default, kw
 
 
 class _Bash(_Op):
@@ -117,13 +180,13 @@ class _Trigger(_Op):
     """The stand-in for TriggerDagRunOperator: it runs no command and has no environment of its own."""
 
 
-def _load_dag_files(monkeypatch):
-    """{"dag_id.task_id": task} for every task every DAG file builds, and the pins module those files read."""
+def _load_dag_files(monkeypatch, files=DAGS):
+    """{"dag_id.task_id": task} for every task the DAG files build (every DAG file, by default), and the pins module those files read."""
     stubs = {
         "airflow": {}, "airflow.providers": {}, "airflow.providers.standard": {}, "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Bash},
         "airflow.providers.standard.operators.trigger_dagrun": {"TriggerDagRunOperator": _Trigger},
-        "airflow.sdk": {"DAG": _Dag, "Param": lambda *a, **k: None, "Asset": _Asset, "AssetAny": lambda *a: a},
+        "airflow.sdk": {"DAG": _Dag, "Param": _Param, "Asset": _Asset, "AssetAny": lambda *a: a, "task": _taskflow},
         "pendulum": {"datetime": lambda *a, **k: None},
     }
     for name, attrs in stubs.items():
@@ -135,14 +198,15 @@ def _load_dag_files(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     for name, value in (("PGDT_DAG_STATE_DIR", "/srv/pgdt_state"), ("PGDT_DBT_PASSWORD_FILE", "/srv/secrets/dbt.txt"),
                         ("PGDT_PUB_DSN_RO_FILE", "/srv/secrets/pub_dsn.txt"),
-                        ("PGDT_ENGINE_DSN_FILE", "/srv/secrets/pgdt_engine.dsn")):   # stand-ins no host has: every task builds its real command
+                        ("PGDT_ENGINE_DSN_FILE", "/srv/secrets/pgdt_engine.dsn"),
+                        ("PGDT_PUB_DSN_RUNNER_FILE", "/srv/secrets/pub_runner.dsn")):   # stand-ins no host has: every task builds its real command
         monkeypatch.setenv(name, value)
     monkeypatch.delitem(sys.modules, "pgdt_pins", raising=False)    # the pins are read from the environment at import
     monkeypatch.delitem(sys.modules, "pgdt_loaders", raising=False)  # and the loaders' tasks are built from them
     monkeypatch.syspath_prepend(str(ORCH))
     import pgdt_pins
     tasks = {}
-    for p in DAGS:
+    for p in files:
         _Op.made, _Dag.made = [], []
         spec = importlib.util.spec_from_file_location(f"{p.stem}_conventions", p)
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
