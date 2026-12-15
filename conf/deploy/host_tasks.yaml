@@ -1393,9 +1393,12 @@ prd_host_timers:
         WantedBy=timers.target
   availability ping:
     schedule: every PT5M
-    command: orchestration/availability_ping.py, the clone ~/pgdt/repo's copy, against the members' origin (the host setting PGDT_MEMBERS_SITE_ORIGIN) and the container pgdt_pub_prd; written, disabled until the checks of its own exist
+    command: orchestration/availability_ping.py, the clone ~/pgdt/repo's copy, against the members' origin (the host setting PGDT_MEMBERS_SITE_ORIGIN), connected to the site's bind address (PGDT_MEMBERS_SITE_ADDRESS), and the container pgdt_pub_prd; written, disabled until the checks of its own exist
     healthchecks: []
     enabled: false
+    # The site listens only on its bind address, port 8443 (nothing on the loopback), and the origin's host name may resolve to another address on
+    # the host itself, so the probe connects to PGDT_MEMBERS_SITE_ADDRESS with the origin's name for TLS and Host, as the deploy's probe does
+    # (staging_deploy.py, Profile.probe_connect). An address unset leaves PGDT_MEMBERS_CONNECT empty, and the probe asks the name as it resolves.
     units:
       pgdt-prd-availability-ping.service: |
         [Unit]
@@ -1406,7 +1409,7 @@ prd_host_timers:
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
         Environment=DT_PUB_CONTAINER=pgdt_pub_prd
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; PGDT_MEMBERS_ORIGIN="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)" exec %h/pgdt/repo/.venv/bin/python orchestration/availability_ping.py'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; PGDT_MEMBERS_ORIGIN="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)" PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec %h/pgdt/repo/.venv/bin/python orchestration/availability_ping.py'
         TimeoutStartSec=2min
       pgdt-prd-availability-ping.timer: |
         [Unit]

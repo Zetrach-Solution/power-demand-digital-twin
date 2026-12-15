@@ -1211,6 +1211,10 @@ def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_con
         assert f'"{name}"' in reader.read_text(encoding="utf-8"), name
     for text in (pub, ping):
         assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", *readers}
+    # #468: the site listens only on its bind address, so the probe connects there with the origin's name (as staging_deploy's probe does)
+    assert 'PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec ' in ping
+    assert '"PGDT_MEMBERS_CONNECT"' in readers["PGDT_MEMBERS_ORIGIN"].read_text(encoding="utf-8")
+    assert "PGDT_MEMBERS_SITE_ADDRESS" in (ROOT / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
 
 
 def test_the_prd_restore_drill_runs_both_drills_against_the_production_containers_monthly_and_is_written_disabled():

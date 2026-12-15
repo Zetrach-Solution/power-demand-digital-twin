@@ -191,6 +191,36 @@ def test_the_certificate_is_checked_against_the_members_ca_when_one_is_named_and
     assert ap.probe_api({**ENV, "PGDT_MEMBERS_CA": str(tmp_path / "missing.pem")}) == (False, "PGDT_MEMBERS_CA unreadable")
 
 
+def test_the_site_probes_connect_to_the_named_address_with_the_origins_host_and_as_resolved_without_one(monkeypatch):
+    """#468: production on ESI listens only on its bind address, so its unit names that address (PGDT_MEMBERS_CONNECT) and the probe connects
+    there with the origin's host name, as the deploy's probe does; without it the origin is asked as its name resolves."""
+    made, opened = [], []
+
+    @contextlib.contextmanager
+    def answer(req, timeout=None, context=None):
+        opened.append((req.full_url, timeout, context is not None))
+        yield types.SimpleNamespace(status=200)
+
+    @contextlib.contextmanager
+    def director_open(fullurl, data=None, timeout=None):            # OpenerDirector.open's signature: a positional timeout would be the body
+        assert data is None
+        opened.append((fullurl.full_url, timeout, False))
+        yield types.SimpleNamespace(status=200)
+
+    def opener(connect, ctx):
+        made.append((connect, ctx.verify_mode))
+        return types.SimpleNamespace(open=director_open)
+    monkeypatch.setattr(ap, "connecting_opener", opener)
+    monkeypatch.setattr(ap.urllib.request, "urlopen", answer)
+    assert ap.probe_members({**ENV, "PGDT_MEMBERS_CONNECT": " 192.0.2.53 "}) == (True, "HTTP 200")
+    assert ap.probe_api({**ENV, "PGDT_MEMBERS_CONNECT": "192.0.2.53"}) == (True, "HTTP 200")
+    assert made == [({"members.example": "192.0.2.53"}, ssl.CERT_NONE)] * 2
+    assert opened == [(ORIGIN + "/healthz", 10, False), (ORIGIN + "/api/v1/copy", 10, False)]
+    opened.clear()
+    assert ap.probe_members({**ENV, "PGDT_MEMBERS_CONNECT": ""}) == (True, "HTTP 200") and len(made) == 2
+    assert opened == [(ORIGIN + "/healthz", 10, True)]                                      # urlopen with the probe's TLS context
+
+
 def test_the_four_checks_are_in_the_monitors_table_every_5_minutes_with_10_minutes_grace():
     declared = healthchecks_tf.checks()                           # each period is PGDT_LivenessPing's trigger, every PT5M (test_healthchecks_tofu.py)
     assert {k: declared[k][:3] for k in ap.CHECKS} == {k: (f"pgdt-{k}", 300, 600) for k in ("members-site", "members-api", "docker-engine", "pub-database")}
