@@ -46,6 +46,7 @@ decisions:
   "0064": {status: proposed}
   "0065": {status: proposed}
   "0070": {status: accepted}
+  "0073": {status: accepted}
   "SO-10": {status: in force, standing_order: true}
 
 people:
@@ -156,9 +157,9 @@ containers:
     description: schedules jobs
     to_be: {description: the only scheduler; assets, slices: "7 \u00b7 8"}
   mlflow:
-    # Drawn parked: its WSL2 service retired with the Windows exit (#744). The platform's MLflow on ESI (pgdt-svc's units pgdt-mlflow-db,
-    # pgdt-mlflow and pgdt-mlflow-proxy, enabled by hand: RUNBOOK, "MLflow on ESI") is not drawn yet. orchestration/scoring_service.py and
-    # weekly_compare.py are run by hand; no DAG calls them.
+    # Drawn parked in the container views: its WSL2 service retired with the Windows exit (#744), and no DAG calls
+    # orchestration/scoring_service.py or weekly_compare.py, which are run by hand. The platform's MLflow on ESI (pgdt-svc's units
+    # pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy, enabled by hand: RUNBOOK, "MLflow on ESI") is the deployment view's instance mlflow_svc.
     name: MLflow
     technology: tracking server
     status: parked
@@ -279,13 +280,12 @@ infrastructure:
   openapi_contract: {name: OpenAPI contract, technology: dt/api/openapi.yaml, description: the API's contract}
   product_copy: {name: Product copy, technology: docs/product/copy/*.md, description: the words on the page}
   task_scheduler: {name: Task Scheduler, technology: Windows}
+  # The Windows host's runners (.github/runners.yaml): the logged-on session's runner (deploy-staging) builds the images, deploys the Windows
+  # staging and writes promote.yml's production record; the services pgdt-ai and pgdt-deploy take no job today.
   ci_runners: {name: Self-hosted CI runners, technology: Actions runner,
-               description: "services: ai, deploy"}
-  # The Windows host's backup folders: no job writes them since the Windows exit (#744); their archives are kept (RUNBOOK, the host settings).
-  backup_warehouse: {name: warehouse database, technology: file archive, shape: cylinder,
-                     description: "$DT_BACKUP_DIR \u00b7 kept, no writer", caption: "(today: lab_database)"}
-  backup_pub: {name: pgdt_pub, technology: file archive, shape: cylinder, description: "$DT_PUB_BACKUP_DIR \u00b7 kept, no writer"}
-  release_bundles: {name: release bundles, technology: file archive, shape: cylinder, description: "$PGDT_RELEASE_DIR/TAG"}
+               description: "deploy-staging: build, staging, record"}
+  # The deploy runner of decision 0073: the user unit pgdt-svc-runner of conf/deploy/host_tasks.yaml svc_host_services.
+  deploy_runner: {name: Deploy runner, technology: Actions runner, description: "promote.yml deploy-svc only"}
 
 # The environments and promotion view (decision 0051). slice: the slice that builds or built the element.
 environments:
@@ -397,6 +397,9 @@ relations:
                      protocol: "HTTP, host.docker.internal:8001", status: parked}
   scheduler_pings: {from: task_scheduler, to: healthchecks, verb: Pings, protocol: HTTPS}
   runners_poll: {from: ci_runners, to: github, verb: Polls, protocol: HTTPS}
+  # planned: production on ESI serves the members after the #468 cut-over; until then only the Lead walks it (parallel run).
+  lan_browser_prd: {from: lan_browser, to: prd_site, verb: "After #468: opens the members' site", protocol: "HTTPS :8443", status: planned}
+  deploy_poll: {from: deploy_runner, to: github, verb: Takes the approved deploy job, protocol: "HTTPS, long poll"}
   # environments and promotion
   wt_ci: {from: worktree, to: ci_gates, verb: Opens a pull request, protocol: git push}
   ci_main: {from: ci_gates, to: main_branch, verb: Merges on green, protocol: ruleset}
@@ -424,14 +427,16 @@ deployment:
   bind_labels:
     PGDT_MEMBERS_SITE_ADDRESS: LAN address
   nodes:
-    host: {name: On-prem host, technology: Windows 11, badge: WIN}
-    host_processes: {name: Host processes, technology: "host .venv, services", badge: PY}
-    wsl_vm: {name: WSL2 VM, technology: "48 GB, 16 CPUs"}
-    docker: {name: Docker Desktop, technology: Docker Engine, badge: DK}
-    # The ESI server (to-do E13, decision 0070): the view draws its data platform account alone; its other accounts are under not_drawn.
-    esi: {name: ESI server, technology: Linux}
+    # The ESI server (to-do E13, E21b; decisions 0070 and 0073): one Linux account per role, each with no sudo, linger on, its own rootless
+    # Docker and its own systemd user units (conf/deploy/host_tasks.yaml). Drawn: pgdt-prd, pgdt-stg and pgdt-svc. Not drawn: the development
+    # units (the runner pool and the development database of user_host_services, and the lake of decision 0060 on the development account).
+    esi: {name: ESI server, technology: "Linux, rootless Docker per account"}
+    esi_prd: {name: pgdt-prd, technology: systemd user units}
+    esi_stg: {name: pgdt-stg, technology: systemd user units}
     esi_svc: {name: pgdt-svc, technology: systemd user units}
-    d_drive: {name: "D: drive", technology: "local disk, same machine"}
+    # The Windows host is transitional: it serves the members until the #468 cut-over and is the way back for its rollback window (#744).
+    host: {name: Windows host, technology: "Windows 11, until #468", badge: WIN}
+    docker: {name: Docker Desktop, technology: "Docker Engine, WSL2", badge: DK}
     lan_browser: {name: LAN browser}
     host_browser: {name: Host browser}
     github_com: {name: github.com}
@@ -441,13 +446,67 @@ deployment:
   # repository does not write is written as ${NAME}, the host setting that gives it (conf/deploy/host.env.template), and drawn by
   # its label in bind_labels.
   instances:
+    prd_site:
+      name: Production
+      node: esi_prd
+      containers: [gateway, api, keycloak, pub_db]
+      technology: "Caddy, API, Keycloak, pgdt_pub"
+      binds: ["${PGDT_MEMBERS_SITE_ADDRESS}:8443"]
+      note: "parallel run; serves the members after #468"
+      bind_set_outside_git: the deploy writes the address of the host setting PGDT_MEMBERS_SITE_ADDRESS into the served file as PGDT_PRD_BIND
+      defined_by: {outside: "the units of conf/deploy/host_tasks.yaml prd_host_services (staging_deploy.py --environment production; RUNBOOK, Production on ESI)"}
+    stg_site:
+      name: Staging
+      node: esi_stg
+      containers: [gateway, api, pub_db]
+      technology: "Caddy, API, pgdt_pub"
+      binds: ["127.0.0.1:18443"]
+      note: "a release bundle by digest; no Keycloak"
+      defined_by: {outside: "the units of conf/deploy/host_tasks.yaml user_host_services, staging (RUNBOOK, Staging on ESI)"}
+    airflow_svc:
+      name: Airflow
+      node: esi_svc
+      containers: [airflow]
+      binds: ["127.0.0.1:18080"]
+      note: unit pgdt-airflow
+      defined_by: {outside: "the unit pgdt-airflow of conf/deploy/host_tasks.yaml svc_host_services (orchestration/wsl/start_airflow.sh; the port is the host setting PGDT_AIRFLOW_API_PORT)"}
+    airflow_db:
+      name: pgdt_airflow_db
+      node: esi_svc
+      technology: PostgreSQL 16
+      shape: cylinder
+      binds: ["127.0.0.1:55434"]
+      note: Airflow metadata
+      # run by the unit pgdt-airflow-db of conf/deploy/host_tasks.yaml svc_host_services, as docker-compose.yml's service airflow_db defines it
+      defined_by: {compose: docker-compose.yml, services: [airflow_db]}
+    warehouse_record:
+      node: esi_svc
+      containers: [warehouse_db]
+      binds: ["127.0.0.1:15432"]
+      note: of record
+      defined_by: {outside: "the unit pgdt-db of conf/deploy/host_tasks.yaml svc_host_services, the container db/dev_database.py's profile record makes"}
+    mlflow_svc:
+      name: MLflow
+      node: esi_svc
+      containers: [mlflow]
+      technology: "MLflow 3.18, oauth2-proxy"
+      binds: ["127.0.0.1:15500", "127.0.0.1:15501"]
+      note: registry; enabled by hand
+      defined_by: {outside: "the units pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy of conf/deploy/host_tasks.yaml svc_host_services (RUNBOOK, MLflow on ESI)"}
+    observability_svc:
+      name: Observability
+      node: esi_svc
+      technology: "Prometheus, OTel, Grafana, Alertmanager"
+      binds: ["127.0.0.1:18888", "127.0.0.1:19030", "127.0.0.1:19090", "127.0.0.1:19093"]
+      note: decision 0058
+      defined_by: {outside: "the units pgdt-prometheus, pgdt-otelcol, pgdt-grafana, pgdt-alertmanager and pgdt-alert-github of conf/deploy/host_tasks.yaml svc_host_services, with conf/observability/ (RUNBOOK, Observability on ESI)"}
     gateway_lan:
       name: pgdt_gateway_lan
       node: docker
       containers: [gateway, keycloak, api]
       technology: "Caddy, Keycloak, API"
       binds: ["${PGDT_MEMBERS_SITE_ADDRESS}:8443"]
-      note: "grid-0.6.0 images \u00b7 Keycloak dev-file store"
+      note: "grid-0.6.0 images; serves the members until #468"
       defined_by: {compose: conf/gateway/compose.lan.yaml, env: conf/gateway/env/lan.env, services: [api, keycloak, caddy]}
       bind_set_outside_git: the operator's secrets file lan.secrets.env sets GATEWAY_BIND to the members' site address, the host setting the placeholder names
     staging:
@@ -460,7 +519,7 @@ deployment:
       defined_by: {compose: conf/gateway/compose.lan.yaml, env: conf/gateway/env/staging.env, services: [api, keycloak, caddy]}
     api_lan:
       name: api_lan
-      node: host_processes
+      node: host
       containers: [api]
       technology: "FastAPI, uvicorn"
       binds: ["127.0.0.1:8001"]
@@ -471,33 +530,18 @@ deployment:
       node: docker
       technology: "pgAdmin, Metabase, Grafana"
       binds: ["127.0.0.1:5050", "127.0.0.1:3000", "127.0.0.1:4000"]
-      defined_by: {outside: "lab_database/docker-compose.tools.yml, outside this repository"}
+      defined_by: {outside: "the tools stack's compose file, outside this repository"}
     warehouse_db:
       node: docker
       containers: [warehouse_db]
       binds: ["127.0.0.1:5432"]
       note: frozen at E13's T0
       defined_by: {compose: docker-compose.yml, services: [db]}
-    warehouse_record:
-      node: esi_svc
-      containers: [warehouse_db]
-      binds: ["127.0.0.1:15432"]
-      note: of record
-      defined_by: {outside: "the unit pgdt-db of conf/deploy/host_tasks.yaml svc_host_services, the container db/dev_database.py's profile record makes"}
     pub_db:
       node: docker
       containers: [pub_db]
       binds: ["127.0.0.1:55433"]
       defined_by: {compose: docker-compose.yml, services: [pgdt_pub]}
-    airflow_db:
-      name: pgdt_airflow_db
-      node: esi_svc
-      technology: PostgreSQL 16
-      shape: cylinder
-      binds: ["127.0.0.1:55434"]
-      note: Airflow metadata
-      # run by the unit pgdt-airflow-db of conf/deploy/host_tasks.yaml svc_host_services, as docker-compose.yml's service airflow_db defines it
-      defined_by: {compose: docker-compose.yml, services: [airflow_db]}
     lineage:
       name: pgdt_lineage
       node: docker
@@ -510,14 +554,8 @@ deployment:
       node: docker
       technology: OpenTelemetry
       binds: ["127.0.0.1:4317", "127.0.0.1:4318"]
-      defined_by: {outside: "outside this repository (ARCHITECTURE.md section 5)"}
-    airflow_svc:
-      name: Airflow
-      node: esi_svc
-      containers: [airflow]
-      binds: ["127.0.0.1:18080"]
-      note: unit pgdt-airflow
-      defined_by: {outside: "the unit pgdt-airflow of conf/deploy/host_tasks.yaml svc_host_services (orchestration/wsl/start_airflow.sh; the port is the host setting PGDT_AIRFLOW_API_PORT)"}
+      note: retires with decision 0058
+      defined_by: {outside: "the container pgdt-otel-otelcol-1, outside this repository (concern telemetry)"}
     web_lan:
       node: lan_browser
       containers: [web]
@@ -534,11 +572,11 @@ deployment:
     - compose: orchestration/devlake/docker-compose.yml
       reason: DORA and flow metrics on loopback of the ESI platform account (Apache DevLake, its MySQL and Grafana); a tooling stack, not the product's
     - envs: [conf/gateway/env/prd.env]
-      reason: production on ESI (RUNBOOK, Production on ESI), the user units of conf/deploy/host_tasks.yaml prd_host_services, not a compose stack;
-        drawn once it serves the members
+      reason: the compose labels of production's Keycloak units on ESI; production is drawn as the instance prd_site, the user units of
+        conf/deploy/host_tasks.yaml prd_host_services, which no compose file starts
     - compose: conf/lake/compose.yaml
-      reason: the lake services of decision 0060 (SeaweedFS, Apache Polaris) on loopback of the ESI development account; the view draws ESI's data
-        platform account pgdt-svc alone
+      reason: the lake services of decision 0060 (SeaweedFS, Apache Polaris) on loopback of the ESI development account; the view draws ESI's
+        accounts pgdt-prd, pgdt-stg and pgdt-svc
 
 # Scheduled host jobs, by class (the deployment view draws the classes, not every task). checks: the Healthchecks checks of
 # infra/terraform/healthchecks (local.checks) that each class pings; the test fails on a check no class names, or the reverse.
@@ -595,7 +633,7 @@ views:
   c4_l2_containers_to_be: {version: "1.3", date: "2026-12-15", decisions: ["0049", "0033"]}
   c4_l3_api_components: {version: "1.1", date: "2026-11-26", decisions: ["0033", "0038", "0049"], owner: PGDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
-  c4_deployment: {version: "1.7", date: "2026-12-15", decisions: ["0033", "0041", "0070"]}
+  c4_deployment: {version: "1.8", date: "2026-12-15", decisions: ["0041", "0070", "0073"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}
   well_architected_scorecard: {version: "1.3", date: "2026-11-27", decisions: ["0041", "0049"]}
   c4_environments_and_promotion: {version: "1.4", date: "2026-11-26", decisions: ["0051", "SO-10"]}
