@@ -33,7 +33,8 @@ def test_the_timestamp_version_follows_pub_012_and_renders_the_same_in_the_libra
     versions = [apply_pub.version_of(p) for p in apply_pub.files()]
     assert versions.index("pub_202612152201") > versions.index("pub_012")
     assert int(FILE.name.split("_")[2]) > 202612152200  # later than the newest version on main when it was written
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == FILE.name  # Flyway orders it numerically, after 012
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(FILE.name) > above.index("migrate_pub_012_schema_migrations_view.sql")  # Flyway orders it numerically, after 012
     assert migrate.TARGETS["pub"]["pattern"].match(FILE.name)
     # migrate_pub_012's view pads a version shorter than three digits only, so Flyway's 202612152201 is shown as pub_202612152201
     assert "'pub_' || CASE WHEN length(f.version) < 3 THEN lpad(f.version, 3, '0') ELSE f.version END" in " ".join(VIEW.split())

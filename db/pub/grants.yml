@@ -77,5 +77,10 @@ roles:
     usage: [scenario]
     select: [scenario.scenario_run]
     insert: [scenario.scenario_run]
+  pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress, nothing else
+    login: true
+    usage: [scenario]
+    select: [scenario.scenario_run]
+    update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE: the one role that holds any, and only these four
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database
