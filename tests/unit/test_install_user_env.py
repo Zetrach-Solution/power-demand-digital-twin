@@ -806,9 +806,9 @@ PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-
 RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
 UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
 WRITTEN_DISABLED = ("warehouse PITR full", "warehouse PITR differential", "warehouse PITR incremental", "warehouse PITR check", "restore drill",
-                    "Airflow database restic backup", "restic check", "restic restore drill", "off-site copy check", "alerting dead-man")
+                    "Airflow database restic backup", "restic check", "restic restore drill", "off-site copy check")
 # No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
-PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:9])
+PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
 
 
 def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_written_disabled():
@@ -832,8 +832,7 @@ def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_writt
                         "pgdt-warehouse-pitr-check.timer": ["*-*-* *:20:00 Asia/Tokyo"],
                         "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
                         "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"],
-                        "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"],
-                        "pgdt-alerting-deadman.timer": ["*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:00 Asia/Tokyo"]}
+                        "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"]}
 
 
 OBSERVABILITY = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")   # decision 0058's native binaries: no Docker
@@ -881,7 +880,7 @@ def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_th
 # each run), within the free plan's check limit.
 SVC_PINGS = {"pgdt-warehouse-backup.service": "warehouse-backup-svc", "pgdt-airflow-db-backup.service": "airflow-db-backup-svc",
              "pgdt-offsite-backup.service": "offsite-backup-svc", "pgdt-warehouse-pitr-check.service": "warehouse-pitr-check-svc",
-             "pgdt-restore-drill.service": "restore-drill-svc", "pgdt-alerting-deadman.service": "alerting-svc"}
+             "pgdt-restore-drill.service": "restore-drill-svc"}
 
 
 def test_each_svc_unit_pings_exactly_its_own_check_and_no_two_units_share_one():

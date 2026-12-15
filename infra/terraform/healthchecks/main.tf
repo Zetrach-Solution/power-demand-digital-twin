@@ -3,7 +3,8 @@
 # local.checks is the one list of the checks: file key (the <key> of $PGDT_STATE_DIR/secrets/healthchecks_<key>.url, the name
 # orchestration/liveness_ping.py is called with) -> the check's name, period (timeout), grace and what a ping means, all in seconds.
 # The period is the interval of the task, ESI timer, or Airflow DAG that pings the check, as conf/deploy/host_tasks.yaml and the DAG
-# files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); tests/unit/test_healthchecks_terraform.py fails when
+# files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); alerting-svc's is the repeat_interval of the
+# route that delivers PgdtWatchdog in conf/observability/alertmanager.yml. tests/unit/test_healthchecks_terraform.py fails when
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
@@ -91,7 +92,7 @@ locals {
       name    = "pgdt-alerting-svc"
       timeout = 300
       grace   = 600
-      desc    = "the dead-man of the alerting path, the systemd user timer pgdt-alerting-deadman of the ESI account pgdt-svc, every 5 minutes: the metrics store (127.0.0.1:19090) and the alert router (127.0.0.1:19093) both answered /-/ready. Silence means the ESI host, the account's user manager or the alerting path itself is down, which no alert of the store can say"
+      desc    = "the dead-man of the alerting path: the always-firing alert PgdtWatchdog of the ESI account pgdt-svc's metrics store, delivered by its Alertmanager (receiver healthchecks-deadman) every 5 minutes. Each ping proves rule evaluation, the store's sending, Alertmanager's routing and a webhook delivery out of the host. Silence means one of them, or the ESI host, is down, which no alert of the store can say; the issue receiver pgdt-alert-github is not on this path"
     }
     "watchdog-databases" = {
       name    = "pgdt-watchdog-databases"

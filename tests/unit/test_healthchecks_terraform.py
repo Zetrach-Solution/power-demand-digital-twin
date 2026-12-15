@@ -7,7 +7,7 @@ import re
 
 import pytest
 import yaml
-from healthchecks_tf import MAIN_TF, TF_DIR, checks
+from healthchecks_tf import MAIN_TF, ROOT, TF_DIR, checks
 
 from dt.publish import check_result as cr
 
@@ -54,9 +54,22 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
     declared = yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8"))
     dags = cr.read_dags()
     for key, (_, timeout, _, _) in CHECKS.items():
+        if key in ALERTMANAGER_PINGS:
+            continue
         interval, by = cr.ping_schedule(key, declared, dags)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
     assert cr.ping_schedule("verify", declared, dags) == ("P1D", "pgdt_verify")
+
+
+ALERTMANAGER_PINGS = {"alerting-svc"}   # pinged by Alertmanager's dead-man route, not by a task, timer or DAG (#1117)
+
+
+def test_the_alerting_dead_mans_period_is_its_alertmanager_routes_repeat_interval():
+    """alerting-svc is pinged at each repeat of the always-firing PgdtWatchdog, so its period is that route's repeat_interval."""
+    config = yaml.safe_load((ROOT / "conf" / "observability" / "alertmanager.yml").read_text(encoding="utf-8"))
+    [route] = [r for r in config["route"]["routes"] if r["receiver"] == "healthchecks-deadman"]
+    assert route["repeat_interval"] == "5m" and CHECKS["alerting-svc"][1] == 300
+    assert cr.ping_schedule("alerting-svc", yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8")), cr.read_dags()) == (None, None)
 
 
 def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():
@@ -71,7 +84,7 @@ def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():
     ("offsite-backup-prd", "pgdt-prd-offsite-backup"), ("warehouse-backup-svc", "pgdt-warehouse-backup"),
     ("airflow-db-backup-svc", "pgdt-airflow-db-backup"), ("offsite-backup-svc", "pgdt-offsite-backup"),
     ("warehouse-pitr-check-svc", "pgdt-warehouse-pitr-check"), ("restore-drill-svc", "pgdt-restore-drill"),
-    ("check-results", "pgdt_check_results"), ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "pgdt-alerting-deadman")])
+    ("check-results", "pgdt_check_results"), ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog")])
 def test_each_description_names_the_job_that_pings_it(key, job):
     assert job in CHECKS[key][3]
 

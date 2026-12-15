@@ -680,8 +680,7 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
     assert {name: t["enabled"] for name, t in d[ht.SVC_HOST_SECTION].items()} == {
         "warehouse backup": True, "Airflow database backup": True, "off-site copy": True, "warehouse PITR full": False,
         "warehouse PITR differential": False, "warehouse PITR incremental": False, "warehouse PITR check": False, "restore drill": False,
-        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False,
-        "alerting dead-man": False}
+        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 

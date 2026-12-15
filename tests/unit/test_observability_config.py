@@ -201,7 +201,7 @@ ALERTS = {r["alert"]: r for g in RULES["groups"] for r in g["rules"] if "alert" 
 SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticket", "PgdtTargetDown": "page",
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
-            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket"}
+            "PgdtVerifyDown": "ticket", "PgdtVerifyUnseen": "ticket", "PgdtWatchdog": "deadman"}
 
 
 def test_every_alert_has_a_severity_an_owner_and_a_service():
@@ -219,7 +219,7 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
 def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_silent_default():
     route = ALERTMANAGER["route"]
     receivers = {r["name"]: r for r in ALERTMANAGER["receivers"]}
-    assert set(receivers) == {"github-issues"}                                                        # no receiver that drops an alert
+    assert set(receivers) == {"github-issues", "healthchecks-deadman"}                               # no receiver that drops an alert
     assert receivers["github-issues"]["webhook_configs"] == [{"url": "http://pgdt-alert-github:9393/v1/receiver", "send_resolved": True}]
     assert route["receiver"] == "github-issues" and route["group_by"] == ["alertname", "service"]
     by_severity = {}
@@ -228,9 +228,28 @@ def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_sil
         m = re.fullmatch(r'severity="(\w+)"', matcher)
         assert m and child["receiver"] in receivers and "continue" not in child, child
         by_severity[m.group(1)] = child
-    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket"}                          # every severity has a route
+    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket", "deadman"}               # every severity has a route
     assert by_severity["page"]["repeat_interval"] == "1h" and by_severity["page"]["group_wait"] == "30s"
     assert by_severity["ticket"]["repeat_interval"] == "24h" and by_severity["ticket"]["group_wait"] == "5m"
+    assert by_severity["page"]["receiver"] == by_severity["ticket"]["receiver"] == "github-issues"
+
+
+def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_never_as_resolved():
+    """#1117, the kube-prometheus Watchdog pattern: the dead-man of the alerting path is an alert that always fires, delivered by Alertmanager
+    to the Healthchecks check alerting-svc, so each ping has passed rule evaluation, the store's sending, routing and a webhook delivery.
+    A resolved notification would be a success ping from a store that has stopped sending, so none is sent."""
+    assert [n for n, s in SEVERITY.items() if s == "deadman"] == ["PgdtWatchdog"] and ALERTS["PgdtWatchdog"]["expr"] == "vector(1)"
+    assert "for" not in ALERTS["PgdtWatchdog"]
+    [route] = [r for r in ALERTMANAGER["route"]["routes"] if r["matchers"] == ['severity="deadman"']]
+    assert ALERTMANAGER["route"]["routes"][0] is route and route["receiver"] == "healthchecks-deadman"
+    assert route["group_wait"] == "0s" and route["group_interval"] == "1m" and route["repeat_interval"] == "5m"
+    [receiver] = [r for r in ALERTMANAGER["receivers"] if r["name"] == "healthchecks-deadman"]
+    assert receiver["webhook_configs"] == [{"url_file": "/etc/alertmanager/healthchecks/alerting-svc.url", "send_resolved": False}]
+    router = _exec_start("pgdt-alertmanager.service")
+    assert '--volume "$$hc":/etc/alertmanager/healthchecks:ro' in router and 'hc="$$(pgdt_setting PGDT_HEALTHCHECKS_DIR)"' in router
+    assert '[ ! -d "$$hc" ]' in router and "PGDT_HEALTHCHECKS_DIR" in ht.host_setting_names()
+    assert "alerting dead-man" not in DECLARED[ht.SVC_HOST_SECTION]                                   # the curl timer it replaced (#1117)
+    assert "Alertmanager" in DECLARED["pending_checks"]["alerting-svc"]
 
 
 def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():
@@ -369,45 +388,6 @@ def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_l
     assert "%h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro" in run
     assert dict(_service("pgdt-blackbox.service"))["MemoryMax"] == "64M" and ("Restart", "on-failure") in _service("pgdt-blackbox.service")
     assert "pgdt-blackbox.service" not in ht.enabled_host_timers(DECLARED, "svc")                    # enabled by hand
-
-
-def test_the_alerting_dead_man_asks_both_ready_endpoints_and_pings_its_check_by_the_result():
-    """#1117: the one Healthchecks check left of the availability probe is the outside view of the alerting path itself."""
-    timer = DECLARED[ht.SVC_HOST_SECTION]["alerting dead-man"]
-    assert timer["healthchecks"] == ["alerting-svc"] and list(timer["units"]) == ["pgdt-alerting-deadman.service", "pgdt-alerting-deadman.timer"]
-    run = _exec_start("pgdt-alerting-deadman.service")
-    assert "for port in 19090 19093;" in run and '"http://127.0.0.1:$$port/-/ready"' in run and "-H @-" in run
-    assert "client.password" in run and "exit 1" in run
-    stop = dict(_service("pgdt-alerting-deadman.service"))["ExecStopPost"]
-    assert "liveness_ping.py alerting-svc;" in stop and "liveness_ping.py alerting-svc fail;" in stop
-
-
-@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")
-def test_the_alerting_dead_man_sends_the_password_as_a_header_on_stdin_and_refuses_without_it(tmp_path):
-    """What the dead-man's ExecStart runs, with curl replaced by a stub that records its arguments and its standard input: both
-    endpoints are asked, the login never reaches the command line, and without client.password nothing is asked."""
-    stub_dir = tmp_path / "bin"
-    stub_dir.mkdir()
-    (stub_dir / "curl").write_text('#!/bin/sh\necho "$@" >> "$CALLS"; cat >> "$CALLS"\n', encoding="utf-8")
-    (stub_dir / "curl").chmod(0o755)
-    folder = tmp_path / "prometheus-conf"
-    folder.mkdir()
-    (folder / "web-config.yml").write_text("basic_auth_users: {}\n", encoding="utf-8")
-    host_env = tmp_path / "host.env"
-    host_env.write_text(f"PGDT_PROMETHEUS_WEB_CONFIG={(folder / 'web-config.yml').as_posix()}\n", encoding="utf-8")
-    command = shlex.split(_exec_start("pgdt-alerting-deadman.service"))[-1].replace("$$", "$").replace("%%", "%")
-    calls = tmp_path / "calls"
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PGDT_PROMETHEUS")}
-    env.update(PATH=f"{stub_dir.as_posix()}:{env.get('PATH', '')}", PGDT_HOST_ENV=host_env.as_posix(), CALLS=calls.as_posix())
-    r = subprocess.run(["bash", "-c", command], capture_output=True, text=True, env=env, cwd=REPO, timeout=30)
-    assert r.returncode == 1 and "no client.password" in r.stderr and not calls.exists()
-    (folder / "client.password").write_text("not-in-argv\n", encoding="utf-8")
-    r = subprocess.run(["bash", "-c", command], capture_output=True, text=True, env=env, cwd=REPO, timeout=30)
-    assert r.returncode == 0, r.stderr
-    lines = calls.read_text(encoding="utf-8").splitlines()
-    assert [line for line in lines if "/-/ready" in line] == [f"-fsS -o /dev/null --max-time 10 -H @- http://127.0.0.1:{p}/-/ready" for p in (19090, 19093)]
-    assert lines.count("Authorization: Basic cGdkdDpub3QtaW4tYXJndg==") == 2                       # pgdt:not-in-argv, on stdin only
-    assert not any("not-in-argv" in line for line in lines)
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")

@@ -210,6 +210,25 @@ tests:
             exp_annotations:
               summary: "the metrics store has probed the members' site for none of the last 15 minutes"
 
+  # PgdtWatchdog: fires from the first evaluation, with no input, and keeps firing; it has no near miss, since never firing is its failure.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="otelcol", instance="127.0.0.1:18888"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: PgdtWatchdog
+        exp_alerts:
+          - exp_labels: {severity: deadman, team: data-platform, service: alerting}
+            exp_annotations:
+              summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
+      - eval_time: 20m
+        alertname: PgdtWatchdog
+        exp_alerts:
+          - exp_labels: {severity: deadman, team: data-platform, service: alerting}
+            exp_annotations:
+              summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
+
   # PgdtVerifyDown: down for 5 minutes, then up again; it keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves.
   - interval: 1m
     input_series:

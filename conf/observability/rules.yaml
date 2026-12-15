@@ -1,6 +1,6 @@
 # The rules of the one metrics store (decision 0058 point 1): evaluated by Prometheus (conf/observability/prometheus.yml), which sends every
 # firing alert to Alertmanager (conf/observability/alertmanager.yml; decision 0077). Every alert carries three routing labels:
-#   severity  page (the service is down or burns its error budget fast: act within the hour) or ticket (act within the working day);
+#   severity  page (the service is down or burns its error budget fast: act within the hour) or ticket (act within the working day); deadman only for PgdtWatchdog;
 #   team      the owner: the product whose changelog records the fix, data-platform or grid;
 #   service   what is affected; Alertmanager groups by it with the alert's name.
 # Checked by `promtool check rules` and Prometheus's rule unit tests, `promtool test rules conf/observability/rules.test.yaml` (a firing case
@@ -88,6 +88,18 @@ groups:
         labels: {severity: ticket, team: data-platform, service: members-site}
         annotations:
           summary: "the metrics store has probed the members' site for none of the last 15 minutes"
+
+  # The dead-man's switch of the alerting path itself (#1117; the kube-prometheus Watchdog pattern): an alert that always fires, which
+  # Alertmanager routes by its severity `deadman` to the Healthchecks check alerting-svc (alertmanager.yml, receiver healthchecks-deadman)
+  # instead of an issue. Each delivery is a success ping, so Healthchecks alarms when rule evaluation, the store's sending, Alertmanager's
+  # routing or its webhook notifier stops, or the host is down.
+  - name: pgdt-alerting
+    rules:
+      - alert: PgdtWatchdog
+        expr: vector(1)
+        labels: {severity: deadman, team: data-platform, service: alerting}
+        annotations:
+          summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
 
   # A red production check (decision 0076): its state as Healthchecks judges it (hc_check_up, scraped by the job healthchecks of
   # healthchecks.scrape.yml), so the check keeps its one pinger. Down is a /fail ping or a ping later than the check's grace; unseen is a

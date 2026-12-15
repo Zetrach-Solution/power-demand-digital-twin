@@ -129,6 +129,7 @@ tasks:
 pending_checks:
   verify: pinged by the Airflow DAG pgdt_verify, its last task ping_alive (orchestration/dags/pgdt_verify.py), not by a host task or timer
   check-results: pinged by the Airflow DAG pgdt_check_results, its last task ping_alive (orchestration/dags/pgdt_check_results.py), not by a host task or timer
+  alerting-svc: pinged by Alertmanager (the unit pgdt-alertmanager.service of pgdt-svc), the receiver healthchecks-deadman of conf/observability/alertmanager.yml delivering the always-firing PgdtWatchdog every 5 minutes, not by a host task or timer
 
 # The transition backups (#744; the project lead's decision of 2026-12-15 on the review of #1031): the WSL systemd timers that back up the two
 # stores the members' site serves today, the Windows host's pgdt_pub and the `lan` Keycloak, and copy their archives off-site. Each is
@@ -933,40 +934,6 @@ svc_host_timers:
 
         [Install]
         WantedBy=timers.target
-  alerting dead-man:
-    schedule: every 5 minutes on the clock
-    command: curl of the metrics store's and the alert router's /-/ready on the loopback with the store's login (client.password beside the host setting PGDT_PROMETHEUS_WEB_CONFIG's file, sent as a header on curl's standard input); the Healthchecks start and end pings in the unit; written, disabled until the Lead has applied the check alerting-svc and copied its URL file (RUNBOOK, "Observability on ESI (decision 0058)")
-    healthchecks: [alerting-svc]
-    enabled: false
-    # #1117: every alert of the store, the blackbox exporter's probes of the members' site among them, reaches a person through Prometheus,
-    # Alertmanager and this host. When the host, the account's user manager or either of the two is down, no alert can say so; this unit is
-    # the one outside view of that path, the dead-man switch of the alerting itself: Healthchecks alarms when its success ping stops. The
-    # password reaches curl as an Authorization header on its standard input, never on its command line.
-    units:
-      pgdt-alerting-deadman.service: |
-        [Unit]
-        Description=PGDT dead-man of the alerting path: the metrics store and the alert router answer /-/ready (reads only; pings alerting-svc)
-        After=pgdt-prometheus.service pgdt-alertmanager.service
-
-        [Service]
-        Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
-        Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc start
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; secret="$$(dirname "$$web")/client.password"; if [ -z "$$web" ] || [ ! -f "$$secret" ]; then echo "pgdt-alerting-deadman: no client.password beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names" >&2; exit 1; fi; auth="$$(printf "pgdt:%%s" "$$(head -n 1 "$$secret")" | base64 -w 0)"; for port in 19090 19093; do printf "Authorization: Basic %%s\n" "$$auth" | curl -fsS -o /dev/null --max-time 10 -H @- "http://127.0.0.1:$$port/-/ready" || exit 1; done'
-        ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc fail; fi; exit 0'
-        TimeoutStartSec=1min
-      pgdt-alerting-deadman.timer: |
-        [Unit]
-        Description=PGDT dead-man of the alerting path, every 5 minutes
-
-        [Timer]
-        OnCalendar=*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:00 Asia/Tokyo
-        Persistent=true
-        AccuracySec=10s
-
-        [Install]
-        WantedBy=timers.target
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
@@ -1238,10 +1205,12 @@ svc_host_services:
         [Install]
         WantedBy=default.target
   alert router:
-    command: docker run of Prometheus Alertmanager, the image the host setting PGDT_ALERTMANAGER_IMAGE pins, with conf/observability/alertmanager.yml, on 127.0.0.1:19093 behind the metrics store's login, its cluster listener off; every alert goes to the incident issue receiver by its severity (decisions 0076 and 0077); written, enabled by hand
+    command: docker run of Prometheus Alertmanager, the image the host setting PGDT_ALERTMANAGER_IMAGE pins, with conf/observability/alertmanager.yml, on 127.0.0.1:19093 behind the metrics store's login, its cluster listener off; every alert goes to the incident issue receiver by its severity (decisions 0076 and 0077), but the always-firing PgdtWatchdog, which pings the Healthchecks check alerting-svc every 5 minutes (#1117); written, enabled by hand
     # The store's web config file (PGDT_PROMETHEUS_WEB_CONFIG) is mounted read-only as Alertmanager's own, so the one login guards both, and
     # the store sends its alerts with client.password. --cluster.listen-address= turns off the gossip listener, which would otherwise listen
     # on every address. The silences and notification log live in the volume pgdt-alertmanager-data. A missing file or image stops the start.
+    # The account's Healthchecks URL folder (PGDT_HEALTHCHECKS_DIR) is mounted read-only for the dead-man receiver's url_file, alerting-svc.url;
+    # the folder, not the file, so a URL file not yet copied in fails only the pings (Healthchecks alarms), never the router's start.
     units:
       pgdt-alertmanager.service: |
         [Unit]
@@ -1255,7 +1224,7 @@ svc_host_services:
         Environment=DOCKER_HOST=unix://%t/docker.sock
         ExecStartPre=-%h/bin/docker network create pgdt-alerts
         ExecStartPre=-%h/bin/docker rm --force pgdt-alertmanager
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; image="$$(pgdt_setting PGDT_ALERTMANAGER_IMAGE)"; if [ ! -f "$$web" ] || [ -z "$$image" ]; then echo "pgdt-alertmanager: the host settings PGDT_PROMETHEUS_WEB_CONFIG and PGDT_ALERTMANAGER_IMAGE must name a file and an image" >&2; exit 1; fi; exec %h/bin/docker run --pull never --rm --name pgdt-alertmanager --network pgdt-alerts --user 0:0 --publish 127.0.0.1:19093:9093 --volume %h/pgdt/repo/conf/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro --volume "$$web":/etc/alertmanager/web-config.yml:ro --volume pgdt-alertmanager-data:/alertmanager "$$image" --config.file=/etc/alertmanager/alertmanager.yml --web.config.file=/etc/alertmanager/web-config.yml --storage.path=/alertmanager --cluster.listen-address='
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; image="$$(pgdt_setting PGDT_ALERTMANAGER_IMAGE)"; hc="$$(pgdt_setting PGDT_HEALTHCHECKS_DIR)"; if [ ! -f "$$web" ] || [ -z "$$image" ] || [ ! -d "$$hc" ]; then echo "pgdt-alertmanager: the host settings PGDT_PROMETHEUS_WEB_CONFIG, PGDT_ALERTMANAGER_IMAGE and PGDT_HEALTHCHECKS_DIR must name a file, an image and a folder" >&2; exit 1; fi; exec %h/bin/docker run --pull never --rm --name pgdt-alertmanager --network pgdt-alerts --user 0:0 --publish 127.0.0.1:19093:9093 --volume %h/pgdt/repo/conf/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro --volume "$$web":/etc/alertmanager/web-config.yml:ro --volume "$$hc":/etc/alertmanager/healthchecks:ro --volume pgdt-alertmanager-data:/alertmanager "$$image" --config.file=/etc/alertmanager/alertmanager.yml --web.config.file=/etc/alertmanager/web-config.yml --storage.path=/alertmanager --cluster.listen-address='
         ExecReload=%h/bin/docker kill --signal HUP pgdt-alertmanager
         ExecStop=%h/bin/docker stop --time 30 pgdt-alertmanager
         MemoryMax=128M
