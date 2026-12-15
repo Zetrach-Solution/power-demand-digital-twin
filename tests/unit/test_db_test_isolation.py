@@ -29,7 +29,7 @@ def test_no_probe_spells_the_bare_shared_name():
 
 
 def test_the_migration_rehearsals_self_test_uses_no_fixed_table_and_no_fixed_row():
-    assert re.search(r"staging\.pgdt_iwa138_selftest_[0-9a-f]{8}", mer.UNRELATED)
+    assert re.search(r'"staging"\."pgdt_iwa138_selftest_[0-9a-f]{8}"', mer.UNRELATED)      # composed as an identifier (#345)
     assert "staging.pgdt_iwa138_selftest " not in mer.UNRELATED and "selftest (" not in mer.UNRELATED
     assert "SKIP LOCKED" in mer.PLANTED and "min(" not in mer.PLANTED
 

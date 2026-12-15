@@ -252,21 +252,22 @@ def revisions(ledger):
 
 
 def db_problems(declared, run):
-    """What the database says against the declaration (read-only). `run(sql)` returns rows."""
+    """What the database says against the declaration (read-only). `run(sql)` returns rows; the values are bound by dt.db (#345)."""
+    from dt.db import bind
     out = []
     for s in declared.get("sources", []):
         u, fy = s["utility"], s["fiscal_year"]
         sid = f"tso_flow_{u.lower()}_fy{fy}"
-        rows = run(f"SELECT official_url FROM metadata.source_catalog WHERE source_id = '{sid}'")
+        rows = run(bind("SELECT official_url FROM metadata.source_catalog WHERE source_id = %s", [sid]))
         if not rows:
             out.append(f"{u} FY{fy}: source_catalog has no row {sid!r}")
         elif rows[0][0] != s["official_page"]:
             out.append(f"{u} FY{fy}: source_catalog official_url {rows[0][0]!r} differs from the declared {s['official_page']!r}")
-        per_file = {r[0]: (r[1], r[2], int(r[3])) for r in run(
-            f"SELECT source_file, to_char(min(ts) AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI'), "
-            f"to_char(max(ts) AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI'), "
-            f"count(*) FROM public_data.flow_measured WHERE utility = '{u}' AND fiscal_year = {fy} "
-            f"GROUP BY source_file ORDER BY source_file")}
+        per_file = {r[0]: (r[1], r[2], int(r[3])) for r in run(bind(
+            "SELECT source_file, to_char(min(ts) AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI'), "
+            "to_char(max(ts) AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI'), "
+            "count(*) FROM public_data.flow_measured WHERE utility = %s AND fiscal_year = %s "
+            "GROUP BY source_file ORDER BY source_file", [u, fy]))}
         if s.get("hold"):
             # declared for collection and held from load: anything in the leaf is the fault, except the rows of another
             # year's files that the block declares exactly (rows_from_other_years)
