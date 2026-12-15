@@ -3001,9 +3001,10 @@ The warehouse of record runs PostgreSQL 16 on `postgis/postgis:16-3.4`, a Debian
 on 2026-08-31: nothing under the only store that cannot be rebuilt receives patches. pgBackRest 2.59.3 built from source (#1118) is the
 stop-gap, not the fix. In code, 18 on Debian 13 (trixie) is already the default for a new development database: `db/dev_database.py`
 `SERVERS` and `DEFAULT_MAJOR`, `devdb restore --pg-major 16` while 16 is still needed. `record restore` takes 16 alone (`Profile.majors`)
-until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. `tests/unit/test_db_image.py` fails after the day it records
-(`ALLOWED_UNTIL`, which the project lead sets) while any production image still stands on bullseye. That covers the record, `pgdt-pubdb`
-and `pgdt_airflow_db`: all three run the 16 image of `db/Dockerfile`.
+until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. Three production
+images still stand on bullseye: the record, `pgdt-pubdb` and `pgdt_airflow_db` all run the 16 image of `db/Dockerfile`. Grype, the image
+scanner of decision 0059, reports the findings of that image on each build of `pgdt-pubdb` (`build_images.yml`). The date by which they
+move is the project lead's, set with the window.
 
 **A one-way door: the project lead runs it**, with a rollback plan, after every proof below is green. Out of the window, nothing here
 changes `pgdt-db`, its volumes, its stanza or its timers.
@@ -3062,7 +3063,7 @@ Each item is its own pull request, merged before proof P1:
 4. **The monthly restore drill on an 18 record.** `db/pub/restore_drill.py --pgbackrest` mounts its copy at the 16 `PGDATA`. It needs
    the 18 layout before `pgdt-restore-drill.timer` runs against the upgraded record.
 5. **After the cut,** in one pull request: remove the `16` entry of `db/base_images.json`, the `bullseye` arm of
-   `db/pgbackrest/Dockerfile`, `SERVERS["16"]` with `--pg-major 16`, and `ALLOWED_UNTIL["bullseye"]`; `RECORD.majors` becomes 18. Before that, move
+   `db/pgbackrest/Dockerfile`, and `SERVERS["16"]` with `--pg-major 16`; `RECORD.majors` becomes 18. Before that, move
    `pgdt-pubdb` and `pgdt_airflow_db`, which run the same 16 image, each with its own dump and restore (they are not stores of record).
 
 #### Proofs before the window
