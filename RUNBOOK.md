@@ -4021,6 +4021,18 @@ restore drill and the restic profile and drill take too), so a restore brings ba
 migration Flyway's history records. A backup taken before the migration has no `scenario` to dump, and its table of contents is not asked for one.
 The release snapshot holds the schema and leaves the table's rows out (`db/pub/make_snapshot.py` `EXCLUDED_DATA`).
 
+### The scenario runner role (pub_scenario_runner, migrate_pub_202612152230)
+
+The Airflow DAG `scenario_run` (decision 0081 point 3) claims and finishes the submitted runs as the login role `pub_scenario_runner`: CONNECT,
+USAGE on `scenario`, SELECT on `scenario.scenario_run` and UPDATE of `status`, `updated_at`, `dag_run_id` and `error` only (`db/pub/grants.yml`).
+Its two policies cover every organisation, since it runs every member's runs. `pddt_scenarios.job.PgRunStore` refuses a connection whose
+`current_user` is not `pub_scenario_runner`.
+
+The Lead's host steps, after the migration: set the role's password with `ALTER ROLE pub_scenario_runner PASSWORD ...` over stdin, as for the other
+login roles. Then write its DSN as the first line of a file outside every repository, mode 600, on the Airflow account (`pgdt-svc`), and name
+that file in the host setting `PGDT_PUB_DSN_RUNNER_FILE` (`conf/deploy/host.env.template`). The DAG passes the path into its tasks' environment.
+Until a base case source is installed (the next slice of decision 0081 point 4), a triggered run fails at `plan`, and its row's `error` says so.
+
 ## Things that cost someone an afternoon
 
 - A single non-TEPCO area cannot be estimated alone. TEPCO is the calibration
