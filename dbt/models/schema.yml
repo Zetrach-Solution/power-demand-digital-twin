@@ -22,6 +22,11 @@ models:
             compare_model: source('canonical', 'mesh_substation_allocation')
             compare_columns: [utility, station_id]
           description: "Every station in the allocation has a row, and no row is for a station outside it: the distinct (utility, station_id) pairs of the model and of canonical.mesh_substation_allocation are the same set. Any row returned is a pair on one side only, which_diff naming it: a_minus_b a row for a station outside the allocation, b_minus_a a station of the allocation with no row. It also fails on an empty build while the allocation has rows."
+      # Harm prevented: a rebuild that loses a utility's or a region's stations (an allocation or mesh load cut short) passes the equality test
+      # above when the allocation lost them too, and the engine then runs on fewer stations without a word. Off with elementary (dbt_project.yml).
+      - elementary.volume_anomalies:
+          description: "The row count of the engine's PV input against its own history of builds (elementary): warns when a build holds far fewer or far more stations than the builds before it."
+          config: {enabled: false, severity: warn}
     columns:
       - name: utility
         description: The utility area the station belongs to, as the register names it.
@@ -54,6 +59,11 @@ models:
           arguments:
             combination_of_columns: [node_id, product]
           description: "(node_id, product) is the key, with fiscal_year (one year per build): the primary key migrate_006 declared on the table this model replaced. A materialized view holds no key of its own, so this test is the key; any row returned is a duplicate."
+      # Harm prevented: a persist of the estimate that wrote only some areas leaves the headroom calculation, the map and the tier notes reading a
+      # partial set of stations; the key test passes on any subset. Off with elementary (dbt_project.yml).
+      - elementary.volume_anomalies:
+          description: "The row count of the station features against its own history of builds (elementary): warns when a build holds far fewer or far more station and product rows than the builds before it."
+          config: {enabled: false, severity: warn}
     columns:
       - name: node_id
         description: "The station's node identifier: its utility and the station's identifier in the register, joined by a colon. With the product it is the key."

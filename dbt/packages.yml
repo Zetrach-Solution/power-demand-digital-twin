@@ -1,6 +1,9 @@
-# dbt packages (decision 0059: dbt_utils, ring adopt). `dbt deps` installs them into dbt_packages/ (ignored) from package-lock.yml, which pins the
-# resolved versions; every command that parses or runs the project runs `dbt deps` first (dbt/README.md). One exact version, not a range: a new
-# release is taken by changing it here and running `dbt deps` again, which rewrites the lock.
+# dbt packages (decision 0059: dbt_utils and elementary, ring adopt). `dbt deps` installs them into dbt_packages/ (ignored) from package-lock.yml,
+# which pins the resolved versions; every command that parses or runs the project runs `dbt deps` first (dbt/README.md). One exact version, not a
+# range: a new release is taken by changing it here and running `dbt deps` again, which rewrites the lock.
 packages:
   - package: dbt-labs/dbt_utils
     version: 1.3.0
+  # Data observability (#1115): elementary's models (its own schema, dbt_project.yml) and its schema_changes and volume_anomalies tests.
+  - package: elementary-data/elementary
+    version: 0.20.1
