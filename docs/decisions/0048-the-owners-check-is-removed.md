@@ -36,3 +36,7 @@ Required status checks plus GitHub's code-owner review on a short list of author
 - One advisory check less on every pull request (64 % red noise, two jobs, a `pull_request_target` workflow that read the head as data).
 - A change to a path another role owns is no longer visibly flagged by a check; the route in the Reviewer's verdict says it, and the role's practice is its own READY or comment.
 - The measurement is in issue [#344](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/344).
+
+## Amendments
+
+- 2026-12-15, Lead (#876): point 5 now reads "CODEOWNERS is the source". `.github/CODEOWNERS` is kept by hand, with the same entries, and GitHub validates it (`GET /repos/{owner}/{repo}/codeowners/errors`); `code_owner_review`, `project_lead_account` and the generator `governance/policy.py --codeowners` are deleted, so C29 no longer compares the two. The reserved classes, their approvers and C29's check that every class names one stay in `governance/policies/roles.yaml`.

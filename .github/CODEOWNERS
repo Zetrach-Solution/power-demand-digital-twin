@@ -1,5 +1,6 @@
-# Generated from governance/policies/roles.yaml by governance/policy.py --codeowners.
-# Do not edit by hand: C29 fails when this file and roles.yaml disagree.
+# Kept by hand; GitHub's own CODEOWNERS check validates it (gh api repos/{owner}/{repo}/codeowners/errors).
+# The files the project lead reviews before they merge (decision 0048): the repository ruleset's
+# require_code_owner_review asks for that review. A change to this file needs it too.
 
 **/.gitattributes @Zhihua-Zhong
 *.pyc @Zhihua-Zhong
