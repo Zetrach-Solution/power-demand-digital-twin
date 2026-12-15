@@ -2256,8 +2256,9 @@ passwords; it fetches the token keys from the issuer, which staging here does no
 **The API's request metrics** (decision 0058, slice 2). Setting `OTEL_EXPORTER_OTLP_ENDPOINT` in the API's environment makes it send
 `http.server.request.duration` over OTLP (HTTP/protobuf) to that endpoint every minute, with the route template, the method and the
 status only, and the service name, environment and audience from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`; `/healthz` is
-not counted (`dt/api/telemetry.py`). It is off by default: unset, the API sets up no telemetry at all. No unit sets it yet: slice 3
-adds the collectors under `conf/observability/` that receive it.
+not counted (`dt/api/telemetry.py`). It is off by default: unset, the API sets up no telemetry at all. `pgdt-stg-api.service` sets it
+to the account's agent collector, `pgdt-stg-otelcol.service`, with `deployment.environment.name=staging` ("Observability on ESI
+(decision 0058)", the API's metrics); the members' objectives and their alerts select production only, so staging's series page no one.
 
 **Set it up, once, as `pgdt-stg`.** From the clone `~/pgdt/repo` at a merged commit:
 
@@ -3352,6 +3353,7 @@ dashboards, the ESI host and the members' API's golden signals and SLO, provisio
 | `pgdt-otelcol.service` | the socket `$XDG_RUNTIME_DIR/pgdt-otel/otlp.sock` (folder mode 0700); its own telemetry on `127.0.0.1:18888` | `~/.local/lib/pgdt/otelcol-contrib/otelcol-contrib`, `conf/observability/otelcol-gateway.yaml` | `MemoryMax=256M` |
 | `pgdt-grafana.service` | `127.0.0.1:19030`, behind its own login; no anonymous access, no sign-up, no Grafana alerting | `~/.local/lib/pgdt/grafana/bin/grafana`, `conf/observability/grafana.ini` and the provisioning of `conf/observability/grafana/`, data in `~/pgdt/grafana` | `MemoryMax=512M` |
 | `pgdt-prd-otelcol.service` (of `pgdt-prd`) | port 4318 of its container on the Docker network `pgdt-prd`, published nowhere | the image `PGDT_OTELCOL_IMAGE` pins, `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
+| `pgdt-stg-otelcol.service` (of `pgdt-stg`) | port 4318 of its container on the Docker network `pgdt-stg`, published nowhere | the same image and the same `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
 
 The first three are written by `install_user_env.sh --role svc`, the agent by `--role prd`, and none is enabled by it. The installer unpacks the binaries only from pinned
 releases whose sha256 it checks, and a release with no pinned version and checksum in its table is a `not done` line: nothing is installed.
@@ -3431,8 +3433,35 @@ shows data. A start of `pgdt-svc`'s gateway after its runtime folder was made ag
 needs a restart of `pgdt-prd-otelcol.service` too: the container holds the old folder's mount. Record the result in the pull request's
 thread. Then the hand-run latency sample of "Service levels" can leave this file.
 
-**Not yet**: the agents of staging and the personal account (staging's metrics need the SLO rules to select production first), each
-account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
+**The staging API's metrics.** Staging is the same pattern in `pgdt-stg`: `pgdt-stg-api.service` sends to `pgdt-stg-otelcol.service`
+(the network `pgdt-stg`, the same `otelcol-agent.yaml`) with `deployment.environment.name=staging`, and the gateway's list names
+`pgdt-stg` as well. The members' rules, alerts and dashboard select production only, so staging's series are recorded for diagnosis and
+page no one. The role `user` writes the agent's unit in the personal account too; it is enabled on `pgdt-stg` alone, the one account of
+the role the gateway's list names. Once production's agent runs, with the clones at a release that holds this paragraph:
+
+```bash
+# as pgdt-svc: the last line of the host env file wins
+echo "PGDT_OTEL_AGENT_ACCOUNTS=pgdt-prd pgdt-stg" >> ~/.config/pgdt/host.env
+systemctl --user restart pgdt-otelcol.service
+getfacl "$XDG_RUNTIME_DIR/pgdt-otel"                                   # user:pgdt-prd and user:pgdt-stg, each rwx and default rwx; no other account
+# as pgdt-prd: its agent holds the old socket's mount
+systemctl --user restart pgdt-prd-otelcol.service
+# as pgdt-stg
+docker pull otel/opentelemetry-collector-contrib:<the version pgdt-prd's PGDT_OTELCOL_IMAGE names>@sha256:<the same digest>
+echo "PGDT_OTELCOL_IMAGE=otel/opentelemetry-collector-contrib:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
+echo "PGDT_OTEL_GATEWAY_DIR=/run/user/$(id -u pgdt-svc)/pgdt-otel" >> ~/.config/pgdt/host.env
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh                # writes pgdt-stg-otelcol.service and the API unit with its endpoint
+systemctl --user enable --now pgdt-stg-otelcol.service
+systemctl --user restart pgdt-stg-api.service                          # or the next bundle, which restarts it
+```
+
+**Accept it** when `ss -ltn` shows no new listener on the host, `journalctl --user -u pgdt-stg-otelcol` shows no export error, within a
+few minutes of a request to staging the store answers
+`http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="staging"}`, and production's series and the
+members' API dashboard are as before. A restart of `pgdt-svc`'s gateway after its runtime folder was made again needs a restart of
+`pgdt-stg-otelcol.service` too. Record the result in the pull request's thread.
+
+**Not yet**: the agent of the personal account, each account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
 
 **Retire** with decision 0058: the four units, the API's `OTEL_` settings and `conf/observability/` leave in one pull request, then
 `systemctl --user disable --now` all four and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.

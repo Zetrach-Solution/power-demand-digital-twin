@@ -48,7 +48,7 @@
 #      pgdt-airflow.service starts start_airflow.sh, adds ~/airflow-pgdt/logs (AIRFLOW_LOGS_AGE): files by age, the folder kept; and the landing
 #      folder ~/pgdt/landing/check_results (LANDING_AGE), where its DAGs leave check-result rows for pgdt-prd, the same way.
 #   5. the units of the role: for user, the timers of conf/deploy/host_tasks.yaml user_host_timers, Docker hygiene and the disk budget, and
-#      the services of its user_host_services, the runner pool's scaler, the three staging units and the development database; for svc,
+#      the services of its user_host_services, the runner pool's scaler, the three staging units, its agent collector and the dev database; for svc,
 #      the same two timers, the timers of svc_host_timers (the backups, the off-site copy and its check, the restore drill, the restic backup, check and drill) and the services of
 #      svc_host_services (pgdt-db, the warehouse of record, pgdt-airflow-db, pgdt-airflow, pgdt-mlflow, and the metrics store's
 #      pgdt-prometheus, pgdt-otelcol and pgdt-grafana, the deploy runner pgdt-svc-runner of decision 0073); for prd, the same two timers,
@@ -129,7 +129,7 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 # Each role's units in host_tasks.yaml's order (host_tasks.py user_host_units), and the timers of them it enables (enabled_host_timers);
 # a test holds both to the file.
 declare -A ROLE_UNITS=(
-  [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-dev-db.service"
+  [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service pgdt-dev-db.service"
   [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-warehouse-backup.service pgdt-warehouse-backup.timer pgdt-airflow-db-backup.service pgdt-airflow-db-backup.timer pgdt-offsite-backup.service pgdt-offsite-backup.timer pgdt-warehouse-pitr-full.service pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.service pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.service pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.service pgdt-warehouse-pitr-check.timer pgdt-restore-drill.service pgdt-restore-drill.timer pgdt-airflow-db-restic.service pgdt-airflow-db-restic.timer pgdt-restic-check.service pgdt-restic-check.timer pgdt-airflow-restic-drill.service pgdt-airflow-restic-drill.timer pgdt-offsite-check.service pgdt-offsite-check.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-svc-runner.service"
   [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-availability-ping.service pgdt-prd-availability-ping.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-offsite-drill.service pgdt-prd-offsite-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-keycloak-restic.service pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.service pgdt-prd-pub-restic.timer pgdt-prd-restic-check.service pgdt-prd-restic-check.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
@@ -630,7 +630,7 @@ install_units() {
     return 0
   fi
   summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI)")
-  summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI)")
+  summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too, on pgdt-stg alone (RUNBOOK, Observability on ESI (decision 0058))")
   summary+=("services: pgdt-dev-db.service written, enabled by hand (RUNBOOK, Development database on ESI)")
 }
 
