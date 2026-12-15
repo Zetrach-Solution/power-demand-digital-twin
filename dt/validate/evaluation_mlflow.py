@@ -12,7 +12,8 @@ The scoring of a model version (decision 0080 point 4, #1139) is an MLflow evalu
     result.metrics["hourly_error_rate_pct"], result.run_id
 
 It runs `mlflow.models.evaluate` with `model_type=None` and the eight KPIs as custom metrics, logs the evaluation set as the run's input
-dataset with a full-content digest, and tags the run `kpi_set` (the harness's version), `evaluation_protocol` and `model_uri`.
+dataset with a full-content digest, and tags the run `kpi_set` (the harness's version), `evaluation_protocol`, `model_uri` and
+`evaluation_set_digest` (the same hash without the estimate column, which the promotion gate compares).
 
 Logging a result already scored to the active run, with `substations` (n) and `series_dropped_over_capacity` beside the eight:
 
@@ -168,12 +169,25 @@ def evaluation_dataset(estimate, truth, capacity, name):
     )
 
 
+TRUTH_COLUMNS = ("substation", "hour", "capacity_mw", "truth_mw")
+
+
+def evaluation_set_digest(truth, capacity):
+    """The tag `evaluation_set_digest`: the full-content hash, cut as the dataset digest is, of the evaluation set without the estimate, the
+    long frame's rows with a truth value and its columns TRUTH_COLUMNS. The input dataset's digest covers the estimate column too, so it
+    differs between any two models; this one is equal exactly when two scorings judged against the same truth, the promotion gate's test
+    (#1178)."""
+    frame = to_long(pd.DataFrame(index=truth.index), truth, capacity)
+    frame = frame[frame.truth_mw.notna()]
+    return _content_hash(*(frame[c] for c in TRUTH_COLUMNS))[:DIGEST_CHARS]
+
+
 def evaluate(
     estimate, truth, capacity, *, model_uri, protocol, dataset_name, model_id=None, strata=None
 ):
     """Score an hourly estimate as an MLflow evaluation run: `mlflow.models.evaluate` with `model_type=None` and the eight KPIs as custom
-    metrics, on the evaluation set logged as the run's input dataset with its digest, tagged `kpi_set`, `evaluation_protocol` and
-    `model_uri`. Beside them it logs the bootstrap intervals and the strata of `H.report` (`report_metrics`); `strata`, optional, is the
+    metrics, on the evaluation set logged as the run's input dataset with its digest, tagged `kpi_set`, `evaluation_protocol`,
+    `model_uri` and `evaluation_set_digest`. Beside them it logs the bootstrap intervals and the strata of `H.report` (`report_metrics`); `strata`, optional, is the
     caller's own map, as in `H.score`. It logs to the active run, or starts one. The estimate is already computed, so the model is not
     loaded: `model_uri` names the version scored (`models:/<name>@challenger`, `runs:/<run id>/<path>`), and `model_id`, optional, links
     the run to a logged model. Returns MLflow's EvaluationResult; its `metrics` hold the harness's eight values under their own names."""
@@ -182,7 +196,12 @@ def evaluate(
     data = evaluation_dataset(estimate, truth, capacity, dataset_name)
     with contextlib.nullcontext() if mlflow.active_run() else mlflow.start_run():
         mlflow.set_tags(
-            {"kpi_set": kpi_set(), "evaluation_protocol": protocol, "model_uri": model_uri}
+            {
+                "kpi_set": kpi_set(),
+                "evaluation_protocol": protocol,
+                "model_uri": model_uri,
+                "evaluation_set_digest": evaluation_set_digest(truth, capacity),
+            }
         )
         result = mlflow.models.evaluate(
             data=data,

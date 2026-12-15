@@ -3453,8 +3453,20 @@ artifact folder are kept: removing either is one-way.
 `dt.validate.evaluation_mlflow.evaluate(estimate, truth, capacity, model_uri=..., protocol=..., dataset_name=...)` runs
 `mlflow.models.evaluate` with `model_type=None` and the harness's eight KPIs as custom metrics, logs the evaluation set as the run's
 input dataset with a full-content digest (MLflow's own reads 10,000 rows), and tags the run `kpi_set` (a hash of
-`dt/validate/evaluation_harness.py`), `evaluation_protocol` and `model_uri`. The model is not loaded: the estimate is its output, already
-computed. The metrics' definitions stay the harness's; the promotion gate reads them from the run.
+`dt/validate/evaluation_harness.py`), `evaluation_protocol`, `model_uri` and `evaluation_set_digest` (the same hash without the estimate
+column). The model is not loaded: the estimate is its output, already computed. The metrics' definitions stay the harness's; the
+promotion gate reads them from the run.
+
+**The promotion gate** (decision 0080 point 4) holds a challenger's evaluation run to the champion's:
+`dt.validate.promotion_gate.gate(challenger_run_id, champion_run_id)`, or as a task `dt.validate.promotion_gate:main` with the two run
+ids (exit 0 passed, 1 failed, 2 refused). It refuses two runs that differ in `kpi_set`, `evaluation_protocol` or
+`evaluation_set_digest`, or that lack a KPI. `mlflow.validate_evaluation_results` then decides on the figures of `all`: the challenger's
+hourly error rate must be strictly below the champion's, and each of the seven other KPIs may be worse than the champion's by at most
+half the width of the champion's bootstrap interval for it. One gate run in the challenger's experiment records the thresholds, both
+run ids, `promotion_gate` = `passed` or `failed`, each KPI's two values and margin, and every stratum's figures of both runs, reported
+and not gated. A registered version named by the challenger's `model_uri` gets the tags `promotion_gate` and `promotion_gate_run_id`.
+The gate moves no alias. A TEPCO score of an engine calibrated on TEPCO is in-sample: its pass says the challenger fits the data it was
+calibrated on better, not that it generalises to the other areas.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`, and `scoring_service.py`'s fallback to 127.0.0.1:5500): when this server has served the
