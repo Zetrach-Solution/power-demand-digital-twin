@@ -83,11 +83,10 @@ def dag(monkeypatch):
     return _load(monkeypatch)
 
 
-def test_the_clone_is_synced_then_the_one_producer_runs_then_the_ping(dag):
+def test_the_one_producer_runs_then_the_ping(dag):
     _, tasks = dag
-    assert list(tasks) == ["sync_clone", "ping_alive", "freshness"]                 # the restore check runs in pgdt-prd, the database's own account
-    assert sorted(_Task.edges) == sorted([("sync_clone", "freshness"), ("freshness", "ping_alive")])
-    assert "orchestration/wsl/sync_clone.sh" in tasks["sync_clone"].kw["bash_command"] and "flock" in tasks["sync_clone"].kw["bash_command"]
+    assert list(tasks) == ["ping_alive", "freshness"]                 # the restore check runs in pgdt-prd, the database's own account
+    assert _Task.edges == [("freshness", "ping_alive")]               # no task moves the clone: the deploy does (#1057)
     assert "orchestration/liveness_ping.py check-results" in tasks["ping_alive"].kw["bash_command"]
 
 
@@ -102,13 +101,13 @@ def _start_minute(schedule):
     return int(hour) * 60 + int(minute)
 
 
-def test_the_longest_path_ends_before_pgdt_verify_moves_the_clone(dag):
-    """The clone lock covers the sync alone, so every task here must end before pgdt_verify's sync_clone: its limits along the longest path, summed."""
+def test_the_longest_path_ends_before_pgdt_verify_starts(dag):
+    """Every task here ends before pgdt_verify starts: its limits along the longest path, summed."""
     module, tasks = dag
     limit = {t: tasks[t].kw["execution_timeout"].total_seconds() / 60 for t in tasks}
-    longest = limit["sync_clone"] + max(limit[t] for t, _, _ in module.PRODUCERS) + limit["ping_alive"]
+    longest = max(limit[t] for t, _, _ in module.PRODUCERS) + limit["ping_alive"]
     verify = re.search(r'^HEARTBEAT = "([^"]+)"', (DAG_FILE.parent / "pgdt_verify.py").read_text(encoding="utf-8"), re.M).group(1)
-    assert longest == 24 and _start_minute(module.SCHEDULE) + longest + 15 <= _start_minute(verify)   # 04:24 at the latest, at least 15 minutes before 05:00
+    assert longest == 12 and _start_minute(module.SCHEDULE) + longest + 15 <= _start_minute(verify)   # 04:12 at the latest, at least 15 minutes before 05:00
 
 
 def test_the_producers_are_the_ones_check_result_lists(dag):

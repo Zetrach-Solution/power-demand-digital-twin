@@ -1,7 +1,7 @@
 """The loader DAGs (orchestration/dags/pgdt_load_*.py, declared in orchestration/pgdt_loaders.py; issue #743), without Airflow.
 
 CI has no Airflow, so each DAG file is loaded against stand-ins for the names it imports, and what it builds is read: one DAG per family and one
-family per DAG file; sync_clone >> due >> the loaders in order; each loader's tables as its asset outlets and the family's source as its inlet;
+family per DAG file; due >> the loaders in order; each loader's tables as its asset outlets and the family's source as its inlet;
 every writer in the one pool, which start_airflow.sh sets; the lock checked before each loader; ALLOW_DB_WRITE=1 on the gated loaders alone; the
 cadence read from the catalogue, every table of a family given one cadence by migrate_076 and no cadence typed in the DAG files; pgdt_dbt
 scheduled on the tables a dbt source reads. The due task and a loader task are also run in bash against a stand-in Python.
@@ -108,10 +108,10 @@ def test_there_is_one_dag_file_per_family_and_one_family_per_loader_dag_file(loa
 
 
 @pytest.mark.parametrize("dag_file", sorted(p.name for p in DAGS.glob("pgdt_load_*.py")))
-def test_each_loader_dag_runs_sync_then_due_then_its_loaders_in_order(monkeypatch, dag_file):
+def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_file):
     kw, tasks, edges, loaders = _load(monkeypatch, DAGS / dag_file)
     family = loaders.FAMILIES[kw["dag_id"].removeprefix("pgdt_load_")]
-    order = ["sync_clone", "due"] + [loader.task_id for loader in family.loaders]
+    order = ["due"] + [loader.task_id for loader in family.loaders]       # no task moves the clone: the deploy does (#1057)
     assert list(tasks) == order and edges == list(zip(order, order[1:], strict=False))
     assert kw["schedule"] == loaders.CLOCK == "0 15 * * *" and kw["catchup"] is True and kw["max_active_runs"] == 1
     assert kw["start_date"][2] == {"tz": "Asia/Tokyo"} and kw["default_args"] == {"owner": "platform"}
@@ -119,7 +119,6 @@ def test_each_loader_dag_runs_sync_then_due_then_its_loaders_in_order(monkeypatc
     assert tasks["due"].kw["skip_on_exit_code"] == 99 and "pool" not in tasks["due"].kw              # due only reads; its 99 skips the loaders
     assert "dt.ingest.cadence import main" in tasks["due"].kw["bash_command"]
     assert tasks["due"].kw["bash_command"].endswith(f'--run-id "${{AIRFLOW_CTX_DAG_RUN_ID:-}}" {" ".join(family.tables)}')
-    assert "sync_clone.sh" in tasks["sync_clone"].kw["bash_command"] and tasks["sync_clone"].kw["pool"] == loaders.POOL
 
 
 @pytest.mark.parametrize("dag_file", sorted(p.name for p in DAGS.glob("pgdt_load_*.py")))

@@ -1,12 +1,11 @@
 """pgdt_check_results: the freshness check-result producer, run daily at 04:00 Tokyo time, its rows left in the landing folder (decision 0049, backlog row 30).
 
-Three tasks; a red sync_clone skips the rest, and ping_alive runs only when every task before it passed:
+Two tasks, run from the clone at the release tag the deploy put it at (no task moves it); ping_alive runs only when the producer passed:
 
-1. **sync_clone**: `orchestration/wsl/sync_clone.sh` under the clone's lock (orchestration/pgdt_pins.py), as in pgdt_verify, so the producer never runs stale code.
-2. **freshness**: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility of what is loaded beside what each utility has published. It reads the
+1. **freshness**: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility of what is loaded beside what each utility has published. It reads the
    development database (`pgdt-db`, the view `public_data.input_coverage`) as the default read-only role through dt/db. It exits 0 whatever the rows say:
    a `warn` or `fail` row is a result, not a failed run.
-3. **ping_alive**: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results` of infra/terraform/healthchecks: the
+2. **ping_alive**: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results` of infra/terraform/healthchecks: the
    producer ran and its rows are in the landing folder. A red or missed night sends nothing, and the silence is the alarm.
 
 **Where the rows go.** No task of this account writes the publication database: the account that owns a database is its only writer. The producer writes
@@ -22,9 +21,8 @@ fails the task. An unset or unwritable landing folder makes the task refuse, nam
 no other change.
 
 **Why 04:00.** After the nightly backups (01:45 to about 03:15, the warehouse backup at 02:00, its seal at 02:30, the publication backup at 02:50) and the
-Airflow database backup (03:15, its 30-minute limit ends by 03:45), and early enough to end before pgdt_verify (05:00), which fast-forwards the same clone.
-The lock is held for the sync alone, so a task still running at 05:00 would read a clone that moves under it. The longest path is the sum of its task
-limits: sync_clone 12, freshness 10, ping_alive 2, 24 minutes, so a run ends by 04:24 at the latest, before the production intake at 04:30.
+Airflow database backup (03:15, its 30-minute limit ends by 03:45), and early enough to end before pgdt_verify (05:00). The longest path is the sum of
+its task limits: freshness 10, ping_alive 2, 12 minutes, so a run ends by 04:12 at the latest, before the production intake at 04:30.
 PGDT_Retention (03:40, two-hour limit) may still run at 04:00, as it could at 04:20.
 
 **How it runs.** In Ubuntu, in the Linux clone and its Linux project environment, from the checkout's root; never through WSL interop (decision 0009). The
@@ -47,9 +45,7 @@ from pgdt_pins import (  # noqa: E402
     PYTHON,
     REFUSED,
     REPO,
-    SYNC_MINUTES,
     landing_names,
-    sync_command,
 )
 
 RESULTS_FLAG = "--results-jsonl"  # dt/publish/check_result.py RESULTS_FLAG: a producer writes rows only when it is given this file
@@ -114,7 +110,7 @@ def produce_and_land(task_id, script, minutes):
 
 with DAG(
     dag_id="pgdt_check_results",
-    description="Sync the clone, run the freshness check-result producer and leave its rows in the landing folder for pgdt-prd, daily at 04:00 JST",
+    description="Run the freshness check-result producer and leave its rows in the landing folder for pgdt-prd, daily at 04:00 JST",
     schedule=SCHEDULE,
     start_date=pendulum.datetime(2026, 11, 28, tz="Asia/Tokyo"),
     catchup=False,
@@ -123,23 +119,8 @@ with DAG(
     tags=["pgdt", "data-platform", "check-results"],
     doc_md=__doc__,
 ) as dag:
-    sync = (
-        _refuse("sync_clone", SYNC_MINUTES)
-        if REFUSED
-        else BashOperator(
-            task_id="sync_clone",
-            bash_command=sync_command(),
-            env=ENV,
-            append_env=True,
-            skip_on_exit_code=None,
-            # the lock wait and a possible environment rebuild (pgdt_pins)
-            execution_timeout=datetime.timedelta(minutes=SYNC_MINUTES),
-        )
-    )
     alive = _task(
         "ping_alive", _in_repo(f'"{PYTHON}" orchestration/liveness_ping.py check-results'), 2
     )
     for task_id, script, minutes in PRODUCERS:
-        producer = produce_and_land(task_id, script, minutes)
-        sync >> producer
-        producer >> alive
+        produce_and_land(task_id, script, minutes) >> alive

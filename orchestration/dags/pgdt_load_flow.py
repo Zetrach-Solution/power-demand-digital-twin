@@ -5,7 +5,7 @@ run loads the fiscal year each declares and replaces that year's rows; each take
 The catalogue's cadence is `irregular` (migrate_076): a new year is the project lead's ruling, so only a manual run of this DAG loads.
 
 The family, its loaders and their tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
-15:00 Tokyo time, sync_clone, then `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
+15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
 loaders in order, each in the pool pgdt_warehouse_write and only while the database lock is FREE. Each loader task declares public_data.flow_measured
 as its asset outlet, which starts pgdt_dbt.
 """
