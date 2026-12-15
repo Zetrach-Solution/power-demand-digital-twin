@@ -8,7 +8,8 @@ replaces none of it. The accuracy record is `docs/ACCURACY.md`.
 value.
 
 The sections follow the standard model card: model details, intended use, out-of-scope
-use, data, evaluation, limitations, ethical and governance considerations, and owner.
+use, data, evaluation, limitations, ethical and governance considerations, governance
+against the AI governance frameworks, and owner.
 
 ## Model details
 
@@ -358,6 +359,82 @@ does change how the boundary is held:
 Every method chosen against the same truth stations also risks selecting noise. A
 sealed set of truth stations waits on the methodology authority's ruling, a question of the research lane
 (decision 0050).
+
+## Governance
+
+This section maps what the project already does for this model to three AI governance
+frameworks: the NIST AI Risk Management Framework (AI RMF), ISO/IEC 42001 and the METI
+AI Guidelines for Business (`docs/GLOSSARY.md` has a row for each). It is a map, not a
+certification or a conformity claim. The model is treated as an AI system in the
+frameworks' broad sense: it learns coefficients and a classifier from data (**Data**).
+
+Each row says how far its mechanism has got:
+- **running**: the mechanism exists in this repository and runs today;
+- **decided**: a decision record fixes it, and it is not built yet; the row names the
+  phase of decision 0080 that builds it;
+- **gap**: no mechanism does it. A gap is stated, never claimed as met.
+
+### Sources
+
+| framework | edition cited | URL | checked |
+|---|---|---|---|
+| NIST AI RMF | AI RMF 1.0, NIST AI 100-1, January 2023 | https://doi.org/10.6028/NIST.AI.100-1 | not yet: this section was written without web access; the owner records the date on reading |
+| ISO/IEC 42001 | ISO/IEC 42001:2023, AI management system | https://www.iso.org/standard/81230.html | not yet, as above |
+| METI AI Guidelines for Business | version 1.1, 2025-03-28, the latest edition this section's author could confirm; a later edition may exist, and the owner confirms the current one on reading | https://www.meti.go.jp/shingikai/mono_info_service/ai_shakai_jisso/20240419_report.html | not yet, as above |
+
+### NIST AI RMF 1.0: the four functions
+
+| function | what this model has | mechanism | status |
+|---|---|---|---|
+| Govern: policies, accountability, third parties | Who owns the model, who scores it, who promotes it | **Owner** below; `governance/policies/roles.yaml` (this card's owner); the project charter and decision records | running |
+| Govern | Promotion is the project lead's approval of a release | `promote.yml`, its `production` environment's required reviewer | running for releases; for models, decided (decision 0080 point 4, phase 3) |
+| Govern | Third-party data whose terms are incomplete | **Ethical and governance considerations**; `docs/product/copy/register-sources.md` | running as a record; the open terms are a gap |
+| Map: context, intended use, impacts | Intended and out-of-scope use, the station-count ladder | **Intended use**, **Out-of-scope use**; `docs/DATA_CONTRACT.md` §2 | running |
+| Map | What the model learns from and what it may not read | **Data**; the contracts, `governance/check_contracts.py` (C1 keeps transformer truth out of the engine's input view) | running |
+| Map | An assessment of the impacts on people and organisations who rely on the estimate | none | gap |
+| Measure: metrics, trustworthiness, tracking over time | One scoring code for every engine, the eight KPIs | the evaluation harness, `dt/validate/evaluation_harness.py` | running |
+| Measure | A registered protocol: development folds, a sealed hold-out scored once per frozen candidate, its ledger | decision 0080 point 4 | decided (phase 2) |
+| Measure | Reproduction of a run | `governance/golden.py --check`, bit-exact against the golden reference | running |
+| Measure | Uncertainty outside TEPCO | none; numeric bands exist only for TEPCO (limit 8). Decision 0080 point 8 plans a parameter bootstrap | gap |
+| Manage: response, monitoring, rollback | The gate a challenger passes before it replaces the champion | decision 0080 point 4: the harness's figures against `MetricThreshold`s, then the project lead's approval | decided (phases 2 and 3) |
+| Manage | Which version production runs, and how it is rolled back | the MLflow alias `@champion`, moved only by the promotion service account; rollback moves it back (decision 0080 points 1 and 4). Until the first promotion, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record | decided (phase 3) |
+| Manage | Monitoring of inputs and outputs | decision 0080 point 5: dbt tests on the inputs, output checks and KPI tables in PostgreSQL, read by Grafana | decided (with the pipelines of phase 2) |
+| Manage | Known limits and incidents | **Limitations**; `docs/incidents.md` | running |
+
+### ISO/IEC 42001:2023: the Annex A control areas this model touches
+
+| control area | mechanism | status |
+|---|---|---|
+| A.2 Policies related to AI | decision 0080 (the model platform) and decision 0069 (the validation firewall as a research rule); no single AI policy document | decided; a written AI policy is a gap |
+| A.3 Internal organisation | roles and owners: the project charter, `governance/policies/roles.yaml`, **Owner** below | running |
+| A.4 Resources for AI systems | code, parameters and derived constants by path (**Version and reproducibility**); the locked environment `requirements_lock.txt`; the image with its SBOM and attestation (decision 0080 point 2) | running for the lock; decided for the image (phase 2) |
+| A.5 Assessing impacts of AI systems | none beyond **Out-of-scope use** | gap |
+| A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions, the harness and the golden reference; decided for the gate and alias (phases 2 and 3) |
+| A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); lineage by OpenLineage | running for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2) |
+| A.8 Information for interested parties | this card; `docs/ACCURACY.md`; published figures only from `docs/key_numbers.json` | running |
+| A.9 Use of AI systems | **Intended use** and **Out-of-scope use** | running |
+| A.10 Third-party and customer relationships | the source register, `docs/product/copy/register-sources.md`; terms not found for some sources (**Ethical and governance considerations**) | running as a record; the open terms are a gap |
+
+ISMS certification and a security statement are decisions outside this card, and no
+claim is made for them here.
+
+### METI AI Guidelines for Business: the common guiding principles
+
+The project is the guidelines' AI developer and AI provider for this model; a buyer
+using its output is the AI business user.
+
+| principle | mechanism | status |
+|---|---|---|
+| Human-centric | a connection decision stays with the utility (**Out-of-scope use**); a person approves every promotion (`promote.yml`; decision 0080 point 4) | running for releases; decided for models (phase 3) |
+| Safety | **Out-of-scope use**: indicative headroom is a screening bound, not a connection study | running |
+| Fairness | areas are validated unevenly: station-level validation is almost entirely TEPCO (limit 3); the KPIs are reported per area (decision 0080 point 4) | gap for the uneven validation; decided for per-area reporting (phase 2) |
+| Privacy protection | public data only (`CLAUDE.md`); census inputs are aggregated to the 1 km mesh (**Inputs**) | running |
+| Ensuring security | decision 0041: OWASP ASVS 5.0 level 2 is the security target for the platform's own components, which serve this model's output; ISMS certification is outside this card | decided as a target; no assessment result or certification is claimed |
+| Transparency | this card, the method record `docs/method_v65/`, `docs/ACCURACY.md` | running |
+| Accountability | **Owner**; decision records with the project lead's approving reviews; each run's git commit (**Version and reproducibility**) | running |
+| Education and literacy | the "How to read" notes in **Evaluation**; `docs/GLOSSARY.md`; no training for buyers | gap for buyer training |
+| Fair competition | none relevant to this model | no claim |
+| Innovation | none relevant to this model | no claim |
 
 ## Owner
 
