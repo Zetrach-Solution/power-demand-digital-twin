@@ -1539,19 +1539,24 @@ PROMOTE_ON_MAIN = {"GITHUB_REPOSITORY": ht.CLONE_ORIGIN_NAME, "GITHUB_EVENT_NAME
 @pytest.mark.parametrize("change, said", [
     ({}, None),
     ({"GITHUB_EVENT_NAME": "workflow_run"}, None),
+    ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/agent_telemetry.yml@refs/heads/main"}, None),   # #582
     ({"GITHUB_EVENT_NAME": "pull_request"}, "the event is 'pull_request'"),
     ({"GITHUB_EVENT_NAME": "push"}, "the event"),
     ({"GITHUB_REPOSITORY": "someone/power-demand-digital-twin"}, "the repository"),
     ({"GITHUB_REF": "refs/heads/feature"}, "the ref"),
     ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/gates.yml@refs/heads/main"}, "the workflow"),
     ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/promote.yml@refs/heads/feature"}, "the workflow"),
+    ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/agent_telemetry.yml@refs/heads/feature"}, "the workflow"),
+    ({"GITHUB_WORKFLOW_REF": f"x{ht.CLONE_ORIGIN_NAME}/.github/workflows/promote.yml@refs/heads/main"}, "the workflow"),
+    ({"GITHUB_WORKFLOW_REF": f"{ht.CLONE_ORIGIN_NAME}/.github/workflows/promoteXyml@refs/heads/main"}, "the workflow"),
     ({"GITHUB_WORKFLOW_REF": None}, "the workflow"),
 ])
-def test_the_runners_hook_accepts_promote_on_main_alone(change, said, tmp_path):
+def test_the_runners_hook_accepts_promote_and_agent_telemetry_on_main_alone(change, said, tmp_path):
     env = {k: v for k, v in {**PROMOTE_ON_MAIN, **change, "PATH": "/usr/bin:/bin"}.items() if v is not None}
     r = subprocess.run(["bash", str(_hook_in_a_clone(tmp_path))], env=env, capture_output=True, text=True, timeout=30)
     if said is None:
-        assert r.returncode == 0 and "accepted" in r.stdout, r.stderr
+        workflow = env["GITHUB_WORKFLOW_REF"].split("/")[-1].split("@")[0]
+        assert r.returncode == 0 and f"accepted {workflow} on main" in r.stdout, r.stderr
     else:
         assert r.returncode != 0 and said in r.stderr and "refused" in r.stderr, (r.returncode, r.stderr)
 

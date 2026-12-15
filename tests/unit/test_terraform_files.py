@@ -204,15 +204,16 @@ def test_production_and_agent_job_deploy_from_main_only():
     assert _attr(pattern, "branch_pattern") == "main" and "tag_pattern" not in pattern
 
 
-def test_the_deploy_runner_group_admits_promote_on_main_of_this_repository_alone():
+def test_the_deploy_runner_group_admits_promote_and_agent_telemetry_on_main_of_this_repository_alone():
     group = _block(_main_tf(), 'resource "github_actions_runner_group" "deploy"')
     assert _attr(group, "name") == "pgdt-deploy" and _attr(group, "visibility") == "selected"
     assert re.search(r"selected_repository_ids\s*=\s*\[github_repository\.this\.repo_id\]", group)
     assert _attr(group, "allows_public_repositories") == "true"                             # the repository is public
     assert _attr(group, "restricted_to_workflows") == "true"
     m = re.search(r"selected_workflows\s*=\s*\[([^\]]*)\]", group)
-    assert m and re.findall(r'"([^"]+)"', m.group(1)) == ["${var.owner}/${var.repository}/.github/workflows/promote.yml@refs/heads/main"]
-    assert (ROOT / ".github" / "workflows" / "promote.yml").is_file()
+    workflows = ["promote.yml", "agent_telemetry.yml"]                                       # agent_telemetry.yml: #582
+    assert m and re.findall(r'"([^"]+)"', m.group(1)) == [f"${{var.owner}}/${{var.repository}}/.github/workflows/{w}@refs/heads/main" for w in workflows]
+    assert all((ROOT / ".github" / "workflows" / w).is_file() for w in workflows)
 
 
 def test_the_first_apply_adopts_the_live_guardrails():

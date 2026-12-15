@@ -126,9 +126,10 @@ resource "github_repository_environment_deployment_policy" "main" {
   branch_pattern = "main"
 }
 
-# The organisation's runner group of the deploy runner pgdt-svc (decision 0073): this repository alone, and only promote.yml as main holds it.
+# The organisation's runner group of the deploy runner pgdt-svc (decision 0073): this repository alone, and only promote.yml and
+# agent_telemetry.yml (the metrics store's account takes the agent runs' telemetry files, #582) as main holds them.
 # The repository is public (decisions 0056 and 0057), so the group must allow public repositories to admit it; the workflow restriction keeps
-# every other workflow, and every other ref of promote.yml, off the runner. The runner's job-started hook (orchestration/host/deploy_runner_hook.sh)
+# every other workflow, and every other ref of the two, off the runner. The runner's job-started hook (orchestration/host/deploy_runner_hook.sh)
 # refuses the same jobs on the host, as defence in depth.
 # Not here: the repository's approval of workflow runs from fork pull requests ("Require approval for all external contributors"). Provider
 # 6.6.0 has no resource for it, nor has any release up to 6.13.0 (integrations/terraform-provider-github#2108): it stays a repository setting
@@ -139,5 +140,8 @@ resource "github_actions_runner_group" "deploy" {
   selected_repository_ids    = [github_repository.this.repo_id]
   allows_public_repositories = true
   restricted_to_workflows    = true
-  selected_workflows         = ["${var.owner}/${var.repository}/.github/workflows/promote.yml@refs/heads/main"]
+  selected_workflows = [
+    "${var.owner}/${var.repository}/.github/workflows/promote.yml@refs/heads/main",
+    "${var.owner}/${var.repository}/.github/workflows/agent_telemetry.yml@refs/heads/main",
+  ]
 }

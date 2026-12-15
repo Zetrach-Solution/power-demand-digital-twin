@@ -13,13 +13,16 @@ global:
   evaluation_interval: 60s
 
 # OTLP: the resource attributes kept by the collectors' allowlist become labels. service.name becomes `job` by Prometheus's own rule; the
-# environment and the audience are promoted here (as deployment_environment_name and pgdt_audience).
+# environment and the audience are promoted here (as deployment_environment_name and pgdt_audience), and an agent run's issue, run id and
+# role (pgdt_issue, pgdt_run_id, pgdt_role; issue #582, the dashboard "Agent runs").
 otlp:
-  promote_resource_attributes: [deployment.environment.name, pgdt.audience]
+  promote_resource_attributes: [deployment.environment.name, pgdt.audience, pgdt.issue, pgdt.run_id, pgdt.role]
 
 storage:
   tsdb:
-    out_of_order_time_window: 30m          # OTLP's batches may arrive a little out of order
+    # OTLP's batches may arrive a little out of order, and an agent run's samples arrive after the run has ended: a run lasts at most an
+    # hour and its file waits for the deploy runner of pgdt-svc (agent_telemetry.yml, which keeps a run's file as long as this window).
+    out_of_order_time_window: 8h
 
 rule_files: [rules.yaml]
 
