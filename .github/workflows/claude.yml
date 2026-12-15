@@ -14,7 +14,9 @@
 #
 # An issue that also carries `agent:db` needs the read-only development database, which only the runners labelled esi-db reach. An `issues`
 # or `issue_comment` workflow may run no self-hosted job (governance/runner_labels.py, fork_findings: anyone can open an issue), so the job
-# `database` only dispatches claude_db.yml, which admits the issue again on GitHub's own record.
+# `database` only dispatches claude_db.yml, which admits the issue again on GitHub's own record. It dispatches with the agents App's token,
+# limited to actions write: GitHub starts no workflow for an event the job's own GITHUB_TOKEN caused (workflow_dispatch excepted), so a run
+# dispatched with it would complete without starting claude_publish.yml, and its pull request would never open (run 49606614688, #1172).
 
 name: claude
 
@@ -184,12 +186,19 @@ jobs:
     if: ${{ github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'agent:db') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: write   # workflow_dispatch of claude_db.yml, and nothing else
+    environment: agent-job   # PGDT_AGENTS_KEY_PEM; deployment branches main only (an issues event runs on main)
+    permissions: {}          # the job's own token dispatches nothing: see the header
     steps:
-      - name: dispatch claude_db.yml on main
+      - name: a token for the agents App, actions write on this repository only (the key is an input, never written to disk)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: "4929812"
+          private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
+          permission-actions: write   # workflow_dispatch of claude_db.yml, and nothing else
+      - name: dispatch claude_db.yml on main, as the agents App
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE: ${{ github.event.issue.number }}
           BASE: ${{ github.event.repository.default_branch }}
         run: gh workflow run claude_db.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE" -f "issue=${ISSUE}"

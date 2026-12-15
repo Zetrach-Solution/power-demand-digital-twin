@@ -1,6 +1,8 @@
 # An agent job that reads the development database (decision 0066; RUNBOOK.md, "Agent jobs"): anthropics/claude-code-action on a runner
 # labelled esi-db, for an issue labelled both `agent:work` and `agent:db`. claude.yml dispatches it on main: an issue event may start no
 # self-hosted job (governance/runner_labels.py, fork_findings). By hand: `python governance/as_app.py -- gh workflow run claude_db.yml -f issue=<n>`.
+# Either way the agents App dispatches it, never a GITHUB_TOKEN: the completion of a run that token started would start no workflow, so
+# claude_publish.yml would never run for it.
 #
 # The database is the role pgdt_ci_ro, PostgreSQL's own guard: it selects and writes nothing (default_transaction_read_only;
 # db/migrate_072_ci_ro_role.sql). The scaler starts an esi-db runner for the job `work` only by its name
@@ -87,7 +89,7 @@ jobs:
           github_token: ${{ github.token }}   # read only: a push or a comment by the action fails harmlessly
           bot_name: pgdt-agents[bot]
           bot_id: "328700928"
-          allowed_bots: github-actions[bot],pgdt-agents[bot]   # who dispatches this run; `admit` decided who asked
+          allowed_bots: pgdt-agents[bot]   # who dispatches this run (claude.yml's `database`, or by hand); `admit` decided who asked
           path_to_claude_code_executable: ${{ steps.prep.outputs.claude }}   # the image's own: the egress allowlist holds no installer host
           path_to_bun_executable: /usr/local/bin/bun                         # the image's Bun and its warm cache (.devcontainer/Dockerfile)
           prompt: >-

@@ -95,6 +95,21 @@ def test_publish_is_a_workflow_run_workflow_of_both_agent_workflows_and_neither_
         assert "secrets:" not in text, name                                  # the token's value no longer passes to a called workflow
 
 
+def test_the_database_route_is_dispatched_by_the_agents_app_so_its_completion_starts_publish():
+    """Run 49606614688 (#1172): claude_db.yml dispatched with the job's GITHUB_TOKEN succeeded and started no claude_publish.yml, since
+    GitHub starts no workflow for an event that token caused. The dispatch takes the agents App's token, actions write and nothing else."""
+    job = _load("claude.yml")["jobs"]["database"]
+    assert job["environment"] == "agent-job" and job["runs-on"] == "ubuntu-latest" and job["permissions"] == {}
+    app, dispatch = job["steps"]
+    publish = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "app")
+    assert app["id"] == "app" and app["uses"] == publish["uses"] and re.fullmatch(r"actions/create-github-app-token@[0-9a-f]{40}", app["uses"])
+    assert app["with"] == {"app-id": publish["with"]["app-id"], "private-key": "${{ secrets.PGDT_AGENTS_KEY_PEM }}", "permission-actions": "write"}
+    assert dispatch["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}" and "github.token" not in str(job)
+    assert dispatch["run"].startswith("gh workflow run claude_db.yml ") and '--ref "$BASE"' in dispatch["run"]
+    # The run is the agents App's, by the automatic route or by hand; no GITHUB_TOKEN-started run is let past the action.
+    assert _action("claude_db.yml", "work")["with"]["allowed_bots"] == "pgdt-agents[bot]"
+
+
 def test_admit_records_the_number_and_the_revision_flag_from_the_event_before_the_model_runs():
     admit = _load("claude_admit.yml")
     steps = admit["jobs"]["admit"]["steps"]
