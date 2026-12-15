@@ -18,6 +18,10 @@
   - 0069 point 1, in part: the scoring half of the hold-out contract of decision 0036 (development folds, a sealed hold-out scored once
     per frozen candidate, the ledger) returns as the promotion gate's protocol. Its access fence (training views, row-level security, the
     C17 checks) stays out of the system;
+  - 0049, its Decision table's row "Which run is current, and what MLflow is for", with that row's echoes in "Mainstream equivalent"
+    ("Which run is current") and in "Consequences" ("a champion alias in MLflow" among what it rules out): the MLflow alias `@champion`
+    is the single source of which model version is current, and MLflow is read to decide it; `lab_data.champion` becomes its projection,
+    written only by the promotion job. 0049's reason, that two champions would drift, is met by one source and a projection (point 1);
   - `docs/REJECTED.md`, "Decided not to build", the AC power-flow entry: reopened for what-if scenarios where network data exist
     (point 6).
 
@@ -229,7 +233,7 @@ Ruled out:
 - Rules out: a model run outside Airflow; a model reading a table that is not a contracted dbt model; a consumer reading a version number
   or a run id instead of the alias or the view; any person or job but the promotion service account moving `@champion`; an image built
   separately for staging and production; `@task.virtualenv`; any file copied from the Paper A workspace.
-- Decisions 0026, 0034, 0037, 0050 and 0069, and the entry of `docs/REJECTED.md`, carry a forward pointer to this record.
+- Decisions 0026, 0034, 0037, 0049, 0050 and 0069, and the entry of `docs/REJECTED.md`, carry a forward pointer to this record.
 
 ## Evidence
 
@@ -244,4 +248,4 @@ Ruled out:
   authentication, `mlflow db upgrade`); Apache Airflow 3 (`@task.docker`, `@task.external_python`, Assets, the OpenLineage provider);
   dbt model contracts and snapshots; pandapower, Power Grid Model, OpenDSS; Federal Reserve SR 26-2 and OCC Bulletin 2026-13; the NIST AI
   Risk Management Framework.
-- Decisions 0026, 0034, 0036, 0037, 0050, 0051, 0058, 0059, 0060, 0069, 0070, 0071, 0079.
+- Decisions 0026, 0034, 0036, 0037, 0049, 0050, 0051, 0058, 0059, 0060, 0069, 0070, 0071, 0079.

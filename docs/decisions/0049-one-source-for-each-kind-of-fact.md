@@ -2,7 +2,7 @@
 
 - Date: 2026-11-24
 - Decided by: the project lead (the dataset version members see, amending 0039 §3, 2026-11-24; one orchestrator, Airflow, with Dagster dropped, and the declared-table guardrail as a contract, 2026-11-25), and the Lead (the rest of the table)
-- Status: accepted when this pull request merges with the project lead's Approve (decision 0035; reserved class project_lead_approval); amended by 0050 (Scheduling and the guardrail, rule 4: it binds the steps of the production estimate, and a research-lane step is outside it) and by 0069 (rule 4 is gone: the validation firewall is a research rule)
+- Status: accepted when this pull request merges with the project lead's Approve (decision 0035; reserved class project_lead_approval); amended by 0050 (Scheduling and the guardrail, rule 4: it binds the steps of the production estimate, and a research-lane step is outside it) and by 0069 (rule 4 is gone: the validation firewall is a research rule) and by 0080 (the row "Which run is current, and what MLflow is for", with its echoes in "Mainstream equivalent" and "Consequences": the MLflow alias `@champion` is the single source of the current model version, and `lab_data.champion` is its projection, written only by the promotion job)
 - Amends: 0039 §3 (dataset version only, see below)
 
 ## Context
