@@ -138,7 +138,10 @@ rules keep each view alive:
   refresh, a change of materialization) ends in `DROP ... CASCADE`, which would drop the view too;
 - a change of the model's SQL is therefore not applied by a build (a materialized view is refreshed
   with its stored definition). It takes a migration: drop the view, let dbt build the new
-  definition, create the view again. `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage`
+  definition, create the view again. migrate_086 and migrate_087 did so for `fit_pv_city_solar` and the seven models
+  that read it (#376): the first records each view's rows, grants and comment and drops the views and models, a manual
+  `pgdt_dbt` run rebuilds the models, and the second, in the next release, creates the views again from that record.
+  `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage`
   to migrate_054's text and pins a digest of the SQL of `station_features`, of `substation_mesh`, and of
   `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they use (`macros/fit_labels.sql`), of the
   four models of the grid roll-up, of `crosswalk_utility_area` and `pv_cell_weight`, and of `substation_pv`, so such a change cannot go unseen.

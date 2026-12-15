@@ -23,7 +23,7 @@ FILE = REPO / "db" / "migrate_069_grid_crosswalk_weight_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "069_grid_crosswalk_weight_from_dbt_prod_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
 # the migrations that drop the view and its model for a rebuild by the DAG pgdt_dbt (dbt/README.md), and create the view again
-REBUILD = ("migrate_087_fit_month_drop_pv_models.sql",)
+REBUILD = ("migrate_086_fit_month_drop_pv_models.sql", "migrate_087_fit_month_pv_views.sql")
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
 M027 = (REPO / "db" / "migrate_027_grid_crosswalks.sql").read_text(encoding="utf-8")
 M033 = (REPO / "db" / "migrate_033_pv_weights.sql").read_text(encoding="utf-8")
