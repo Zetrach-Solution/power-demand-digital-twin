@@ -275,7 +275,9 @@ def postgres_destination():
     creds = postgres_credentials(client.dsn_fields())
     import dlt
 
-    return dlt.destinations.postgres(credentials=creds, create_indexes=False, **destination_options())
+    return dlt.destinations.postgres(
+        credentials=creds, create_indexes=False, **destination_options()
+    )
 
 
 def resource(data):
@@ -360,7 +362,9 @@ def main(argv=None):
     import subprocess
     import tempfile
 
-    destination = postgres_destination()  # stops here, before any write, when the session has no DSN
+    destination = (
+        postgres_destination()
+    )  # stops here, before any write, when the session has no DSN
     git = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
@@ -396,7 +400,9 @@ def main(argv=None):
             raise SystemExit(f"[holidays] the load failed: {str(e)[:600]}") from e
     landed = db.text(LANDED_SQL, params=[load_id]).strip()
     if landed != str(len(rows)):
-        raise SystemExit(f"[holidays] dlt load {load_id}: {landed} rows landed, {len(rows)} expected")
+        raise SystemExit(
+            f"[holidays] dlt load {load_id}: {landed} rows landed, {len(rows)} expected"
+        )
     db.execute(BATCH_DONE_SQL, params=[len(rows), "dlt_load_id=" + load_id, int(bid)])
     flow_reload.batch_succeeded(bid)
     print(f"[holidays] batch {bid}, dlt load {load_id}: {len(rows)} days loaded into {TABLE}")
@@ -416,4 +422,3 @@ def retrieval_date(root):
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
