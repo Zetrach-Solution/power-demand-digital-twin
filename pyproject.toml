@@ -24,7 +24,7 @@ description = "Hourly net flow, total demand and PV for distribution substations
 license = "LicenseRef-PolyForm-Shield-1.0.0"   # PEP 639; PolyForm Shield has no SPDX id, so a LicenseRef; the text is LICENSE, and setuptools adds LICENSE and NOTICE to the metadata by default
 requires-python = ">=3.12"
 
-# The package roots: the repository itself (dt) and the substation load estimator, packages/substation-load/src, a package with its own
+# The package roots: the repository itself (dt) and the substation load engine, packages/substation-load/src, a package with its own
 # uv project, lock and image (packages/substation-load/pyproject.toml). Listing its source here makes `-e .` install it too, so the
 # repository's tests and tools import `substation_load` from source with no second install and no second dependency list: its
 # dependencies are in requirements_lock.txt at the same versions as its own uv.lock.
@@ -113,7 +113,7 @@ exclude = [
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",
     "tests/unit/node_required.py", "tests/unit/product_text_fixture.py",
     "*.md", "*.ipynb", "*.pyi",   # Python sources only: ruff also formats the code blocks of Markdown
-    # The substation load estimator's evaluator stays byte for byte as imported until it moves to the platform's evaluation harness.
+    # The substation load engine's evaluator stays byte for byte as imported until it moves to the platform's evaluation harness.
     "packages/substation-load/src/substation_load/evaluate.py",
 ]
 # A `*` in these patterns also matches `/` (orchestration/*.py would take orchestration/dags/ with it), hence the files named one by one.
@@ -210,7 +210,7 @@ module = ["eccodes.*", "geopandas.*", "openpyxl.*", "pandas.*", "pyarrow.*", "sc
 follow_untyped_imports = true
 follow_imports = "skip"
 
-# The substation load estimator's evaluator, kept byte for byte as imported until it moves to the platform's evaluation harness: its two
+# The substation load engine's evaluator, kept byte for byte as imported until it moves to the platform's evaluation harness: its two
 # unannotated empty lists are the only errors it raises.
 [[tool.mypy.overrides]]
 module = ["substation_load.evaluate"]

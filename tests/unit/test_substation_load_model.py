@@ -1,4 +1,4 @@
-"""The substation load estimator end to end on a synthetic input folder: the loader, the features, `fit` and `predict`, the MLflow model
+"""The substation load engine end to end on a synthetic input folder: the loader, the features, `fit` and `predict`, the MLflow model
 (its signature, `predict`, a log and load through a temporary SQLite store) and the package's own environment and image files.
 
 The synthetic world: two areas, a calibration area (TEPCO) of three substations and KANSAI of twelve, each substation at the centre of a
@@ -221,6 +221,7 @@ def test_log_model_registers_from_code_with_artefacts_tags_and_locked_requiremen
     assert logged["calibration_area_load_factor"] == 0.3501 and logged["calibration_area_load_factor_difference"] == pytest.approx(0.00002)
     version = client.get_model_version("substation-load", info.registered_model_version)
     assert version.tags["git_sha"] == "a" * 40 and version.tags["calibration_source"] == "published"
+    assert client.get_registered_model("substation-load").tags["engine_class"] == "R"
     local = pathlib.Path(mlflow.artifacts.download_artifacts(info.model_uri, dst_path=str(tmp_path / "model")))
     assert not list(local.rglob("*.pkl")), "models from code: nothing is pickled"
     reqs = (local / "requirements.txt").read_text(encoding="utf-8")

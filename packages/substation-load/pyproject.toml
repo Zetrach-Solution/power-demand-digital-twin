@@ -1,8 +1,8 @@
-# The substation load estimator as its own package: its dependency set (this file and uv.lock) and its image (Dockerfile).
+# The substation load engine as its own package: its dependency set (this file and uv.lock) and its image (Dockerfile).
 #
 # A uv project, as dbt/ is: uv.lock is this package's dependency truth and the image is built from it with `uv sync --frozen`. Each direct
 # dependency is pinned to the version requirements_lock.txt holds, so the repository's environment and the image compute with the same
-# libraries (tests/unit/test_substation_load_package.py holds the pins equal). The repository's own environment imports the package from
+# libraries (tests/unit/test_substation_load_model.py holds the pins equal). The repository's own environment imports the package from
 # source: the root pyproject.toml lists packages/substation-load/src among its package roots, so `uv pip install -e . --no-deps` covers it.
 #
 #   uv lock --project packages/substation-load              after changing a pin here
@@ -14,7 +14,7 @@ description = "Hourly net load, gross demand and behind-the-meter PV of Japan's 
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "mlflow-skinny==3.18.0",
+    "mlflow-skinny==3.18.1",
     "numpy==2.5.5",
     "pandas==3.1.2",
     "pandera==0.36.0",

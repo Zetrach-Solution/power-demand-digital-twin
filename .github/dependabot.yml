@@ -5,7 +5,7 @@
 # and no committed input file, so Dependabot reads it as a plain requirements file: it raises a pin and rewrites that pin's hashes, but it does not
 # resolve the lock again. A bump that needs a new or raised pin of another package is regenerated with the recipe in its own pull request.
 # dbt's environment is a uv project (dbt/pyproject.toml and dbt/uv.lock), which Dependabot's uv ecosystem updates and locks itself; so is the
-# substation load estimator's (packages/substation-load), whose direct pins must stay equal to requirements_lock.txt's
+# substation load engine's (packages/substation-load), whose direct pins must stay equal to requirements_lock.txt's
 # (tests/unit/test_substation_load_model.py): a raise there is made in both, so its pull request fails until the lock follows.
 #
 # Patch and minor updates are grouped; major versions of Python and web packages are not proposed (2026-11-24, from the first run: 99 Python updates were

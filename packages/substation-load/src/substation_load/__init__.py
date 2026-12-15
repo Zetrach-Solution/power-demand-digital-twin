@@ -1,4 +1,4 @@
-"""The substation load estimator: hourly net load, gross demand and behind-the-meter PV of every
+"""The substation load engine: hourly net load, gross demand and behind-the-meter PV of every
 distribution substation of Japan's ten service areas, FY2024, from public data only.
 
 The estimator of the submitted manuscript, from its clean-room implementation. Modules:

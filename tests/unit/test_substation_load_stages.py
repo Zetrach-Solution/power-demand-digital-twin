@@ -1,4 +1,4 @@
-"""The substation load estimator's stages, each on a small synthetic frame (packages/substation-load).
+"""The substation load engine's stages, each on a small synthetic frame (packages/substation-load).
 
 Japanese characters are built with chr(): a test file holds none (the language rule).
 """

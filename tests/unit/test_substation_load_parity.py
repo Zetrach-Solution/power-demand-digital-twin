@@ -1,4 +1,4 @@
-"""Parity of the packaged substation load estimator with its clean-room repository, on the real inputs (the acceptance test).
+"""Parity of the packaged substation load engine with its clean-room repository, on the real inputs (the acceptance test).
 
 The clean-room repository's checkout holds the inputs (data/inputs) and the estimate it wrote (out/hourly_TEPCO.parquet); neither is in
 this repository. The test runs when SUBSTATION_LOAD_REFERENCE_DIR names that checkout and its data folder is there, and is skipped

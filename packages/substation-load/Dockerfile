@@ -1,4 +1,4 @@
-# The substation load estimator's image: the model's runtime, built from this package's uv.lock and nothing else.
+# The substation load engine's image: the model's runtime, built from this package's uv.lock and nothing else.
 #
 #   docker build -f packages/substation-load/Dockerfile -t substation-load:<tag> packages/substation-load
 #   docker run --rm -v <inputs>:/data/inputs:ro -v <out>:/out substation-load:<tag> --area TEPCO --out /out \

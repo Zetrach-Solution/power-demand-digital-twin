@@ -33,6 +33,9 @@ from .estimator import SubstationLoadEstimator
 PACKAGE_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parents[1]  # packages/substation-load: pyproject.toml and uv.lock
 MODEL_CODE = PACKAGE_DIR / "model_code.py"
+# The engine class of decision 0036, a tag of the registered model (decision 0080 point 1): R, a
+# reconstruction from public inputs, whose fit reads ground truth in the calibration area only.
+ENGINE_CLASS = "R"
 
 INPUT_SCHEMA = Schema([ColSpec("string", "area"), ColSpec("long", "fiscal_year")])
 OUTPUT_SCHEMA = Schema(
@@ -111,7 +114,8 @@ def log_model(
     The model carries its code (model_code.py, and the package through code_paths), the parameter
     file and the fitted coefficients as artefacts (TOML and JSON), the signature, the requirements
     pinned from uv.lock, and the tags `git_sha`, `image_digest` and `calibration_source`. With
-    `registered_model_name` the new model version carries the same tags. The run gets the
+    `registered_model_name` the new model version carries the same tags, and the registered model
+    the tag `engine_class` (ENGINE_CLASS). The run gets the
     estimator's metrics: the calibration-area load factor the version holds and, where it was
     recomputed from the inputs (`fit`, `from_published`), the recomputed value and the difference.
     """
@@ -161,6 +165,7 @@ def log_model(
         client = mlflow.MlflowClient()
         for k, v in tags.items():
             client.set_model_version_tag(registered_model_name, info.registered_model_version, k, v)
+        client.set_registered_model_tag(registered_model_name, "engine_class", ENGINE_CLASS)
     return info
 
 

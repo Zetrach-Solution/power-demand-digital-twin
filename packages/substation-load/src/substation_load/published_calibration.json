@@ -1,6 +1,6 @@
 {
  "provenance": {
-  "model": "substation load estimator",
+  "model": "substation load engine",
   "source": "the submitted manuscript's parameter table (Appendix A, 'Constants of the estimator'), as config/constants.toml of the clean-room repository SubstationLoadEngine carries it at commit 84b97bf",
   "kind": "frozen model version: the coefficients the manuscript's estimate was computed with",
   "fitted_on": "the calibration area (TEPCO), ground truth of FY2024",
