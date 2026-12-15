@@ -102,8 +102,24 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
   repository, so the first build's comparison with `engine:data/MANIFEST.json` (step 2 below) settles the column list too.
 - No grant and no migration: a seed is a relation dbt writes in its own target's schema.
 
-How the engine reads them is the model platform's next slice: one query per model, `ORDER BY` the key the extractor sorted by
-(`engine:tools/extract_inputs.py`), since a view has no row order (`docs/DATA_CONTRACT.md` §7); `line_flows` filtered by `utility`.
+## Inputs from the warehouse (#1205)
+
+`dt/registry/model_inputs.py` turns the models into the folder the engine reads: `python -m dt model-inputs export --out DIR` by hand,
+the callable `dt.registry.model_inputs:main` as a DAG's task (no new `__main__` guard, the entry-point hook).
+It reads the model list, each model's file, key and contract columns from `_substation_load__models.yml`, and the schema from
+`vars.target_schemas.prod`; it runs one query per model, `ORDER BY` its key, since a view has no row order (`docs/DATA_CONTRACT.md` §7), and
+one per area for `line_flows`, `WHERE utility = %s` in the engine's area order. Each frame is checked with the engine's own schema
+(`substation_load.schemas`) before it is written; a model that fails is reported and not written, never changed to fit. Each file gets a
+SHA-256 of its rows in a canonical CSV form (the module's docstring), streamed as the rows arrive, and `content_hash` reads any copy back to
+the same hash. `MANIFEST.json` in the folder lists each file's model, key, row count and hash, the git commit, and every engine input not
+exported with its reason. The engine's package does not change.
+
+Two built models fail the engine's schema today, and are reported as such: `area_pv_curtailment` (half-hourly `ts`, where the engine reads
+`hour`: the grain decision of row 10) and `tokyo_line_endpoints` (its columns are the production engine's, not `engine:INPUTS.md`'s; slice 3
+left the column list to step 2 below). The rows not built (8, 22 to 26) are listed as not built.
+
+The DAG slice (phase 2d) calls the export in the calibration and batch-inference DAGs and logs `MANIFEST.json` to the MLflow run, so each
+run records the hash of each of its inputs; a release run logs the folder itself.
 
 ## Period and vintage against `engine:INPUTS.md`
 

@@ -17,6 +17,7 @@ def main(argv=None):
         "derived": "print the recorded derived quantities",
         "trail": "a run's code, model and data, or what is missing (run id | key_numbers)",
         "promote": "make a registered run its area's champion (utility run_id --reason ...)",
+        "model-inputs": "export the substation load engine's input folder (export --out DIR)",
     }
     if not argv or argv[0] in ("-h", "--help"):
         print("usage: python -m dt <verb> [options]\n")
@@ -44,6 +45,10 @@ def main(argv=None):
         return 0
     if verb == "trail":
         from dt.registry.runs import main as m
+
+        return m(rest)
+    if verb == "model-inputs":
+        from dt.registry.model_inputs import main as m
 
         return m(rest)
     if verb == "promote":
