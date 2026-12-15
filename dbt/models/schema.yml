@@ -230,7 +230,7 @@ models:
           - not_null
           - accepted_values: {arguments: {values: [contains, nearest]}}
   - name: fit_pv_city_solar
-    description: "The feed-in-tariff solar totals of each city for the latest data month: certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. The rows readers get: staging.fit_pv_city_solar is a view over this relation as the prod target builds it, dbt_prod.fit_pv_city_solar (migrate_066). Public feed-in-tariff figures only."
+    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. The rows readers get: staging.fit_pv_city_solar is a view over this relation as the prod target builds it, dbt_prod.fit_pv_city_solar (migrate_066). Public feed-in-tariff figures only."
     # A materialized view, never a table, and never rebuilt by --full-refresh: staging.fit_pv_city_solar depends on this relation, and every way dbt-postgres
     # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
     # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
