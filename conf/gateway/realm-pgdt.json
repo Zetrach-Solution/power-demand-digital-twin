@@ -22,6 +22,7 @@
   "eventsEnabled": true,
   "eventsExpiration": 7776000,
   "adminEventsEnabled": true,
+  "organizationsEnabled": true,
   "clients": [
     {
       "clientId": "pgdt-web",
@@ -43,6 +44,15 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${GATEWAY_ORIGIN}/"
       },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email",
+        "organization"
+      ],
       "protocolMappers": [
         {
           "name": "audience-pgdt-api",

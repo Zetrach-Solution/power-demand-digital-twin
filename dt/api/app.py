@@ -408,29 +408,53 @@ INTERNAL_TABLE = re.compile(r"pub_internal\.[a-z_][a-z0-9_]*")
 REPOSITORY_FILE = re.compile(
     r"[a-z0-9_]+(/[a-z0-9_]+)*\.[a-z]+"
 )  # a path from the repository root: lower case, no `..`, no leading slash
+# The scenario runs (decision 0081): schema `scenario`, read as pub_scenario_w under row-level security keyed on the caller's organisation, which comes
+# from the verified token alone (dt/api/tokens.py). Such a read is declared in x-reads-organisation and nowhere else.
+ORGANISATION_TABLE = re.compile(r"scenario\.[a-z_][a-z0-9_]*")
+ORGANISATION_SCHEMA = "scenario."
+READS_ORGANISATION_KEY = "x-reads-organisation"
 
 
 def route(
-    grain: str, reads: Iterable[str], internal_reads: Iterable[str] = (), files: Iterable[str] = ()
+    grain: str,
+    reads: Iterable[str],
+    internal_reads: Iterable[str] = (),
+    files: Iterable[str] = (),
+    organisation_reads: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The keyword arguments of a new read-only route: `@router.get("/v1/x", **api.route("area_hourly", ["pub.x"]))`. The route declares its grain and the
     tables it reads, as tests/unit/test_api_contract.py holds every route to. `reads` names what the member view reads (pub or metadata); `internal_reads`
-    names what the internal view reads beyond it (pub_internal only); `files` names the generated files of the repository the route reads. A grain the
-    disclosure rules do not know, no table and no file, or a name outside its own list's schemas is refused."""
-    tables, internal, paths = list(reads), list(internal_reads), list(files)
+    names what the internal view reads beyond it (pub_internal only); `files` names the generated files of the repository the route reads;
+    `organisation_reads` names what it reads scoped to the caller's organisation (schema scenario only). A grain the disclosure rules do not know, no
+    table and no file, or a name outside its own list's schemas is refused, and schema scenario is refused in every list but the organisation-scoped one."""
+    tables, internal, paths, scoped = (
+        list(reads),
+        list(internal_reads),
+        list(files),
+        list(organisation_reads),
+    )
     if grain not in rules.GRAINS:
         raise ValueError(f"grain {grain!r} is not one of {rules.GRAINS}")
-    if not (tables or paths) or any(not PUBLICATION_TABLE.fullmatch(str(t)) for t in tables):
+    if not (tables or paths or scoped) or any(
+        not PUBLICATION_TABLE.fullmatch(str(t)) for t in tables
+    ):
         raise ValueError(f"reads must name schema.table in pub or metadata: {tables}")
     if any(not INTERNAL_TABLE.fullmatch(str(t)) for t in internal):
         raise ValueError(f"internal_reads must name schema.table in pub_internal: {internal}")
-    if any(not REPOSITORY_FILE.fullmatch(str(f)) for f in paths):
+    if any(
+        not REPOSITORY_FILE.fullmatch(str(f)) or str(f).startswith(ORGANISATION_SCHEMA)
+        for f in paths
+    ):
         raise ValueError(f"files must name a path from the repository root: {paths}")
+    if any(not ORGANISATION_TABLE.fullmatch(str(t)) for t in scoped):
+        raise ValueError(f"organisation_reads must name schema.table in scenario: {scoped}")
     extra: dict[str, Any] = {GRAIN_KEY: grain, READS_KEY: tables}
     if internal:
         extra[READS_INTERNAL_KEY] = internal
     if paths:
         extra[READS_FILES_KEY] = paths
+    if scoped:
+        extra[READS_ORGANISATION_KEY] = scoped
     return {"response_model": None, "openapi_extra": extra}
 
 
@@ -450,6 +474,19 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
             not INTERNAL_TABLE.fullmatch(str(r)) for r in extra.get(READS_INTERNAL_KEY) or []
         ):  # schema pub_internal is named in x-reads-internal and nowhere else
             misdeclared.append(path)
+        scoped = extra.get(READS_ORGANISATION_KEY) or []
+        if (
+            any(not ORGANISATION_TABLE.fullmatch(str(r)) for r in scoped)
+            or any(
+                str(r).startswith(ORGANISATION_SCHEMA)
+                for key in (READS_KEY, READS_INTERNAL_KEY, READS_FILES_KEY)
+                for r in extra.get(key) or []
+            )
+        ):  # schema scenario is read scoped to the caller's organisation, declared in x-reads-organisation, and named nowhere else
+            misdeclared.append(path)
+        # an organisation's rows are never bytes past the JSON disclosure, nor kept by a cache
+        if scoped and (extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable"):
+            unsafe.append(path)
         if extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable":
             # A byte route skips the JSON disclosure; an immutable route is kept by a cache under an address that does not name the audience. Both may read
             # only what the member role may read (schema pub, metadata), which is the static half of "the body is the same for every audience". The runtime
@@ -463,11 +500,11 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
                 unsafe.append(path)
     if unsafe:
         raise RuntimeError(
-            f"byte routes and immutable routes must declare {READS_KEY} naming only tables the member role may read (schema pub or metadata), and no {READS_INTERNAL_KEY}: {unsafe}"
+            f"byte routes and immutable routes must declare {READS_KEY} naming only tables the member role may read (schema pub or metadata), and no {READS_INTERNAL_KEY} or {READS_ORGANISATION_KEY}: {unsafe}"
         )
     if misdeclared:
         raise RuntimeError(
-            f"{READS_KEY} may name only schema pub or metadata, and {READS_INTERNAL_KEY} only schema pub_internal: {misdeclared}"
+            f"{READS_KEY} may name only schema pub or metadata, {READS_INTERNAL_KEY} only schema pub_internal, and schema scenario is named only in {READS_ORGANISATION_KEY}: {misdeclared}"
         )
     if missing:
         raise RuntimeError(
@@ -542,8 +579,15 @@ def _register_sources() -> dict[str, Any]:
     return json.loads(REGISTER_SOURCES_FILE.read_text(encoding="utf-8"))
 
 
-def create_app(store: Any, resolve: Resolver = deny_all, log: AccessLog | None = None) -> FastAPI:
-    """The application. `store` reads the publication database (see dt/api/store.py when it lands); `resolve` maps a request to its audience."""
+def create_app(
+    store: Any,
+    resolve: Resolver = deny_all,
+    log: AccessLog | None = None,
+    scenario_runs: Callable[[], Any] | None = None,
+) -> FastAPI:
+    """The application. `store` reads the publication database (see dt/api/store.py when it lands); `resolve` maps a request to its audience.
+    `scenario_runs` makes the scenario runs' store (dt/api/store.py, `ScenarioRuns`), called on the scenario route's first request, so no other route
+    depends on it; None, the scenario route answers 503."""
     app = FastAPI(
         title="PGDT publication API",
         version="0.1.0",
@@ -576,6 +620,7 @@ def create_app(store: Any, resolve: Resolver = deny_all, log: AccessLog | None =
         headroom,
         lens,
         meta,
+        scenarios,
         service_areas,
         stations,
     )
@@ -599,6 +644,7 @@ def create_app(store: Any, resolve: Resolver = deny_all, log: AccessLog | None =
     lens.add_routes(app.router, store)  # /v1/lens/{lens}, its geometry and its frame
     areas.add_routes(app.router, store)  # /v1/areas/frame, /v1/aggregate
     checks.add_routes(app.router, store)  # /v1/checks
+    scenarios.add_routes(app.router, scenario_runs)  # /v1/scenarios/runs/{run_id}
 
     return finish_app(app, resolve, log)
 

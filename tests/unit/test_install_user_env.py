@@ -421,7 +421,7 @@ def test_the_disk_budget_unit_runs_this_script_with_its_default():
 # ---- the staging units (RUNBOOK, "Staging on ESI"): user_host_services `staging`
 
 STAGING = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")
-SECRETS = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD")
+SECRETS = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD", "PUB_SCENARIO_W_PASSWORD")
 
 
 def _exec_start(unit):
@@ -468,8 +468,11 @@ def test_no_secret_is_in_a_staging_units_text_and_each_reaches_docker_by_name_th
         assert ("Environment", "SOPS_AGE_KEY_FILE=%h/.config/sops/age/keys.txt") in _sections(HOST_UNITS[unit])["Service"], unit
     assert "sops" not in HOST_UNITS["pgdt-stg-web.service"]                                     # the proxy holds no secret
     api = _exec_start("pgdt-stg-api.service")
-    for env, role in (("PGDT_PUB_DSN_RO", "pub_api_ro"), ("PGDT_PUB_DSN_INTERNAL", "pub_api_internal"), ("PGDT_PUB_DSN_LOG", "pub_log_w")):
+    for env, role in (("PGDT_PUB_DSN_RO", "pub_api_ro"), ("PGDT_PUB_DSN_INTERNAL", "pub_api_internal"), ("PGDT_PUB_DSN_LOG", "pub_log_w"),
+                      ("PGDT_PUB_DSN_SCENARIO", "pub_scenario_w")):
         assert f" --env {env} " in api and f"user={role} password=$$" in api, env
+    production = re.search(r"ExecStart=.*production\.sops\.env 'export PGDT_PUB_DSN_RO=.*", (REPO / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8")).group(0)
+    assert " --env PGDT_PUB_DSN_SCENARIO " in production and "user=pub_scenario_w password=$$PUB_SCENARIO_W_PASSWORD" in production   # and production's API
     assert "--env PGDT_AUDIT_PATH= --env PGDT_EXPORT_DIR=" in api                              # off, as on the Windows host's staging
 
 
@@ -498,6 +501,7 @@ def test_the_staging_shells_hand_docker_names_and_keep_the_values_in_its_environ
             assert f"POSTGRES_PASSWORD={values['PUB_DB_PASSWORD']}" in seen and "pgdt-stg-pub-grid-0.7.0:/var/lib/postgresql/data" in argv
         else:
             assert f"PGDT_PUB_DSN_LOG=host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password={values['PUB_LOG_W_PASSWORD']}" in seen
+            assert f"PGDT_PUB_DSN_SCENARIO=host=pub-db port=5432 dbname=pgdt_pub user=pub_scenario_w password={values['PUB_SCENARIO_W_PASSWORD']}" in seen
 
 
 def _sops_rule(home, key_mode=None):

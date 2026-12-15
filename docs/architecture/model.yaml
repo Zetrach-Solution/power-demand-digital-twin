@@ -369,6 +369,7 @@ relations:
   exports_policy: {from: api_exports, to: api_policy, verb: "Checks limits, records each file", protocol: call}
   store_builders: {from: api_store, to: api_builders, verb: Renders export rows, protocol: call}
   store_member_view: {from: api_store, to: pub_db, verb: Reads the member view, protocol: SQL as pub_api_ro}
+  store_scenario_runs: {from: api_store, to: pub_db, verb: "Reads its organisation's scenario runs", protocol: SQL as pub_scenario_w}
   store_internal_view: {from: api_store, to: pub_db, verb: Reads the internal view, protocol: SQL as pub_api_internal}
   store_access_log: {from: api_store, to: pub_db, verb: Inserts access log rows, protocol: SQL as pub_log_w}
   builders_files: {from: api_builders, to: export_dir, verb: Writes the dataset files, protocol: file}
@@ -634,7 +635,7 @@ views:
   c4_l1_system_context: {version: "1.2", date: "2026-11-26", decisions: ["0033", "0049"]}
   c4_l2_containers_as_is: {version: "1.4", date: "2026-12-15", decisions: ["0033", "0039"]}
   c4_l2_containers_to_be: {version: "1.3", date: "2026-12-15", decisions: ["0049", "0033"]}
-  c4_l3_api_components: {version: "1.1", date: "2026-11-26", decisions: ["0033", "0038", "0049"], owner: PDDT Lead}
+  c4_l3_api_components: {version: "1.2", date: "2026-12-15", decisions: ["0033", "0038", "0049"], owner: PDDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
   c4_deployment: {version: "1.8", date: "2026-12-15", decisions: ["0041", "0070", "0073"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}

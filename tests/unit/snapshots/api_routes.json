@@ -1736,6 +1736,49 @@
      ]
     }
    },
+   "/v1/scenarios/runs/{run_id}": {
+    "get": {
+     "description": "The status of one scenario run of the caller's organisation: run_id, status, spec_hash, created_at and updated_at. 403 when the token names\nno single organisation; the one 404 for another organisation's run, an unknown run and a malformed id; 503 when the store cannot be used.",
+     "operationId": "scenario_run_status_v1_scenarios_runs__run_id__get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Scenario Run Status",
+     "x-grain": "area_hourly",
+     "x-reads": [],
+     "x-reads-organisation": [
+      "scenario.scenario_run"
+     ]
+    }
+   },
    "/v1/service-areas": {
     "get": {
      "description": "The geometry changes with a rebuild, so an immutable copy may only live at an address that carries the build's content hash. This path is never\ncached (the middleware's no-store) and sends the caller to the current address.",
@@ -2673,6 +2716,13 @@
     "GET"
    ],
    "checks"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}",
+   [
+    "GET"
+   ],
+   "scenario_run_status"
   ]
  ]
 }

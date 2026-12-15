@@ -1424,8 +1424,9 @@ def c4_l3_api_components():
     rel_label(d, "routes_store", 890, 290, 40, 30, bus["api_meta_s"])
     Rl(d, "exports_policy", [(860, 650), (960, 650)], at=(910, 650), maxw=86)
     Rl(d, "store_builders", [(1050, 430), (1050, 500)], at=(1050, 465), maxw=120)
-    # the three roles to pgdt_pub, and the files
-    for y, rid in [(320, "store_member_view"), (365, "store_internal_view"), (410, "store_access_log")]:
+    # the four roles to pgdt_pub, and the files
+    for y, rid in [(312, "store_member_view"), (350, "store_internal_view"), (388, "store_access_log"),
+                   (426, "store_scenario_runs")]:
         Rl(d, rid, [(1140, y), (1270, y)], at=(1205, y), maxw=124)
     Rl(d, "builders_files", [(1140, 545), (1270, 545)], at=(1205, 545), maxw=124)
     Rl(d, "policy_audit", [(1140, 690), (1270, 690)], at=(1205, 690), maxw=124)

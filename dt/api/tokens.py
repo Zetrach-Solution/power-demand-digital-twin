@@ -5,6 +5,12 @@ says `none`, or says HS256 and is signed with the public key (the algorithm-conf
 resolves nobody: the middleware answers 401 and the reason is not given to the caller.
 
 The claim `audience` is read afterwards by `dt.api.audience.audience_from_claims`, which accepts exactly one of internal, authenticated, partner.
+
+The caller's organisation (decision 0081, the scenario runs' tenancy) is read from the verified claim `organization` of Keycloak 26 Organizations
+(`organisation_from_claims`). The claim's shape depends on the settings of the client scope's Organization Membership mapper (Keycloak Server
+Administration Guide, "Managing organizations", "Mapping organization claims"): by default a list of the organisations' aliases, `["acme"]`; with
+"Add organization attributes" or "Add organization id" on, a map keyed by alias, `{"acme": {"id": "..."}}`. Both are read; exactly one organisation
+is an organisation, and none or several is none. The organisation comes from the verified token only, never from a header, a parameter or the path.
 """
 
 import logging
@@ -21,7 +27,32 @@ ALGORITHMS = ["RS256"]
 REQUIRED = ["exp", "iss", "aud"]
 ACCESS_TYPE = "Bearer"  # Keycloak's `typ` claim of an access token (an ID token says ID)
 LEEWAY_SECONDS = 30
+ORGANISATION_CLAIM = "organization"  # Keycloak's spelling of the claim; the project writes "organisation" everywhere else
+ORGANISATION_ALIAS_MAX = 255  # the length of Keycloak's alias column
 log = logging.getLogger(__name__)
+
+
+def organisation_from_claims(claims: dict[str, Any] | None) -> str | None:
+    """The one organisation alias of the verified claims, or None: no claim, a claim of another shape, none or several organisations, or an alias
+    that is empty, too long, padded or holds a control character."""
+    value = claims.get(ORGANISATION_CLAIM) if claims else None
+    if isinstance(value, list):  # the mapper's default: the aliases
+        aliases = list(value)
+    elif isinstance(value, dict):  # with the organisation's attributes or id: a map keyed by alias
+        aliases = list(value.keys())
+    else:
+        return None
+    if len(aliases) != 1:
+        return None
+    alias = aliases[0]
+    if (
+        not isinstance(alias, str)
+        or not 0 < len(alias) <= ORGANISATION_ALIAS_MAX
+        or alias.strip() != alias
+        or not alias.isprintable()
+    ):
+        return None
+    return alias
 
 
 class Verifier:
@@ -100,6 +131,9 @@ def resolver(verifier: Verifier) -> Callable[[Scope], str | None]:
         scope["subject"] = (
             sub if isinstance(sub, str) and sub else None
         )  # the access log's pseudonymous caller: set only for a verified token with a valid audience
+        scope["organisation"] = (
+            organisation_from_claims(claims) if name and claims else None
+        )  # the scenario routes' tenancy: set only for a verified token with a valid audience; no other route reads it
         return name
 
     return resolve

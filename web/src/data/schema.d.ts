@@ -769,6 +769,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The status of one scenario run of the caller's organisation.
+         * @description The status endpoint of the Async Request-Reply pattern (decision 0081 points 5.3 and 6): a member polls it for a run of their own organisation until the
+         *     status is `succeeded` or `failed`. The organisation is the one the access token's `organization` claim (Keycloak Organizations) names, and nothing else:
+         *     never a header, a parameter or the path. A token that names no organisation, or more than one, is 403 with `refusedBy` organisation. Another
+         *     organisation's run, an unknown run and a run id that is not a UUID all answer the same 404, byte for byte: the database's row-level security hides the
+         *     other organisation's run, and the answer does not tell the three apart. 503 when the scenario store is not configured or cannot be used; every other
+         *     route is unaffected. No result is served here: a run's results are published as datasets. Declared grain area_hourly, the coarsest: the answer carries
+         *     no station data. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
+         */
+        get: operations["getScenarioRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1057,6 +1083,24 @@ export interface components {
             /** @description INTERNAL ONLY. Absent from a member response. */
             tierNotesSha256?: string;
             contractVersion: string;
+        };
+        ScenarioRun: {
+            /** Format: uuid */
+            run_id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** @description The hash of the run's scenario specification, as the write half recorded it. */
+            spec_hash: string;
+            /**
+             * Format: date-time
+             * @description When the run was submitted, ISO 8601 in UTC.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the status last changed, ISO 8601 in UTC.
+             */
+            updated_at: string;
         };
         Unit: {
             /** @example AREA_A/S01 */
@@ -2346,6 +2390,32 @@ export interface operations {
                     "application/json": components["schemas"]["KeyNumbers"];
                 };
             };
+        };
+    };
+    getScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID. */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRun"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
 }

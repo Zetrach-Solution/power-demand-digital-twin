@@ -8,6 +8,8 @@ Environment (the Control Plane's names; `build_app()` reads them and a missing o
     PGDT_PUB_DSN_INTERNAL   internal view, connects as pub_api_internal; optional (without it an internal request fails when it is made)
     PGDT_PUB_DSN_LOG        the access log, connects as pub_log_w (insert only into metadata.access_log); REQUIRED: every request is written to the log and a
                             request whose row cannot be written is refused, so an API started without it would answer nothing. Different from the two above
+    PGDT_PUB_DSN_SCENARIO   the scenario runs, connects as pub_scenario_w (dt/api/store.py, `ScenarioRuns`); optional: read on the scenario route's first
+                            request, and without it, or with a DSN of another role, that route answers 503 and every other route is unaffected
     PGDT_ISSUER             the token issuer, <GATEWAY_ORIGIN>/auth/realms/pgdt exactly; a token whose `iss` differs is refused
     PGDT_JWKS_URL           optional; default <PGDT_ISSUER>/protocol/openid-connect/certs (reachable through the origin)
     PGDT_JWKS_CA            optional; a CA file the key fetch trusts (the dry-run stack's Caddy uses its own CA)
@@ -72,7 +74,10 @@ def build_app(
     query = store.pg_query(env, connect=connect)
     pub = store.PubStore(query, contract_version())
     app = api_app.create_app(
-        pub, resolve=tokens.resolver(verifier), log=store.pg_access_log(env, connect=connect)
+        pub,
+        resolve=tokens.resolver(verifier),
+        log=store.pg_access_log(env, connect=connect),
+        scenario_runs=lambda: store.ScenarioRuns(env, connect=connect),
     )
     # Request metrics over OTLP; nothing at all unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
     telemetry.instrument(app, env)

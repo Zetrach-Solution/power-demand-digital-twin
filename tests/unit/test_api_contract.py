@@ -60,14 +60,17 @@ def _gaps(route):
     database, and its words in the contract."""
     extra = route.openapi_extra or {}
     reads, internal = extra.get(api.READS_KEY) or [], extra.get(api.READS_INTERNAL_KEY) or []
+    scoped = extra.get(api.READS_ORGANISATION_KEY) or []
     op = SPEC["paths"].get(re.sub(r"[{]key:path[}]", "{key}", route.path), {}).get("get", {})
     gaps = []
-    if not (reads or extra.get(api.READS_FILES_KEY)):
+    if not (reads or extra.get(api.READS_FILES_KEY) or scoped):
         gaps.append("no reads declared")
     elif any(not api.PUBLICATION_TABLE.fullmatch(str(t)) for t in reads):
         gaps.append("reads outside pub and metadata")
     if any(not api.INTERNAL_TABLE.fullmatch(str(t)) for t in internal):
         gaps.append("internal reads outside pub_internal")
+    if any(not api.ORGANISATION_TABLE.fullmatch(str(t)) for t in scoped):   # schema scenario, read only in the organisation-scoped form
+        gaps.append("organisation-scoped reads outside scenario")
     if not op.get("description"):
         gaps.append("no description in the contract")
     if not route.endpoint.__module__.startswith("dt.api.routes."):

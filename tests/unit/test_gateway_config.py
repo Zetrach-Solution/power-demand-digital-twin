@@ -247,6 +247,19 @@ def test_the_realm_placeholder_is_the_one_compose_passes_to_keycloak():
     assert re.search(r"^\s+GATEWAY_ORIGIN: \$\{GATEWAY_ORIGIN\}", compose, re.M)
 
 
+def test_organisations_are_on_and_the_clients_that_get_the_apis_tokens_carry_the_organization_scope():
+    """#1123 slice 1b-read: the API reads the caller's organisation from the access token's `organization` claim. The API's client is bearer-only, so the
+    tokens it reads are those the web clients get: each carries Keycloak's `organization` client scope, beside the realm's default scopes it keeps
+    (`basic` carries `sub`, which the access log needs)."""
+    realm = load_realm()
+    assert realm["organizationsEnabled"] is True
+    staging = json.loads((GW / "realm-pgdt.staging.json").read_text(encoding="utf-8"))
+    clients = [c for c in realm["clients"] + staging["clients"] if c["clientId"] in ("pgdt-web", "pgdt-web-dev")]
+    assert len(clients) == 2
+    for c in clients:
+        assert set(c["defaultClientScopes"]) == {"web-origins", "acr", "profile", "roles", "basic", "email", "organization"}, c["clientId"]
+
+
 LITERAL_SECRET = re.compile(r"(?im)^[^#\n]*\b[A-Z_]*(?:PASSWORD|SECRET|TOKEN)[A-Z_]*[ \t]*[:=][ \t]*[\"']?(?![\"']?\$|[\"']?\s*$|[\"']?[A-Za-z_ ]*\([^)]*\))([^\s\"'#]{6,})")
 
 
