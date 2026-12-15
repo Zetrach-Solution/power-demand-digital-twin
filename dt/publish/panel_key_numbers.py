@@ -99,7 +99,7 @@ def load(root):
 # ── the private data root ──
 # The panel and the H0 scorer's micro_accuracy.csv (validation_entries counts its rows) live in the private data root, outside Git (the public
 # repository plan, pull request 2; PRIVATE in governance/data_files.py). gen_key_numbers --check on a checkout without them compares every
-# other figure and names, on its last line, the ones it did not compare, so that the PASS of the generator's --check (that line) never hides
+# other figure and names, on its last line, the ones it did not compare, so that contract C15's PASS (which shows that line) never hides
 # the skip; generating key_numbers.json without them still stops.
 MICRO_ACCURACY = pathlib.Path("artifacts") / "validation" / "h0" / "micro_accuracy.csv"
 

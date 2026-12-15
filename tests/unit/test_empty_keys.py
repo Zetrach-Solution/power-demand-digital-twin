@@ -85,7 +85,7 @@ def test_the_check_catches_each_planted_fault(holds):
 
 def test_the_runner_section_keeps_its_data_checks_and_runs_no_self_test():
     src = (ek.ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    sec = src[src.index("# C14 "):src.index("# C33 ")]
+    sec = src[src.index("# C14 "):src.index("# C15 ")]
     assert "_ek.collect(" in sec and "_ek.problems(_ek_found, _ek_ledger)" in sec
     assert "_EK_MIN_REGISTER" in sec and "_EK_MIN_ROSTER" in sec
     assert "self_test(" not in sec

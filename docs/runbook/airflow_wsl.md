@@ -217,7 +217,7 @@ role cannot create a schema, so the first prod run needs it); (3) the clone take
 `pgdt_dbt` by hand once, which builds the whole project into `dbt_prod`; (5) the Lead applies
 `db/migrate_062_input_coverage_from_dbt_prod.sql`, which refuses until `dbt_prod.input_coverage` exists, is fresh and is the
 same model as `dbt_dev`'s (migrate_062 reads only the build of `input_coverage`, which `dbt_build` made). Between (3) and (5) the readers still read `dbt_dev`, which the DAG no longer refreshes: a flow load
-there leaves the generator's `--check` (`dt/publish/gen_key_numbers.py`) red until (5). Reversal: `db/rollback/062_*` first, then the code, then `db/rollback/061_*`.
+there leaves C15 red until (5). Reversal: `db/rollback/062_*` first, then the code, then `db/rollback/061_*`.
 
 **A run a load started builds what reads the loaded sources.** Its schedule is any update of `public_data.flow_measured`,
 `public_data.census_mesh_1km` or `public_data.climate_mesh_1km` (`DBT_FEEDS` of `orchestration/pgdt_loaders.py`), and its
@@ -227,7 +227,7 @@ whole project and runs every test. The kind is read from the run id Airflow give
 other value, an asset-triggered one or an empty one, builds the selection, so a run never builds the whole project by surprise.
 
 **A load run by hand starts nothing.** Only a loader task in Airflow records an asset event. After a load run outside Airflow,
-`public_data.input_coverage` is stale (`dt/publish/gen_key_numbers.py --check` says so) until you trigger `pgdt_dbt` by hand.
+`public_data.input_coverage` is stale (contract C15 says so) until you trigger `pgdt_dbt` by hand.
 
 To run the whole project by hand, in the UI: **Dags → pgdt_dbt → Trigger**. Or:
 

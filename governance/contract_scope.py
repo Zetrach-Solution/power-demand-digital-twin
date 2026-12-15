@@ -1,6 +1,6 @@
 """The contracts fast tier: which database contracts a change can affect. Used by `check_contracts.py --changed-from BASE`.
 
-The database contracts (C1, C14, C33, C34, C37, C42) check what the database holds against what the repository says. A pull request does not write the database,
+The database contracts (C1, C14, C15, C33, C34, C37, C42) check what the database holds against what the repository says. A pull request does not write the database,
 so it can change their answer only through the repository files they read or the code that defines them. A change that touches nothing but the places in
 SKIP_DB_PREFIXES (the web front end, documents, the orchestration scripts, the tests, the workflows, the gateway configuration) cannot, and its database contracts are
 reported as skipped and counted, not run. Anything else, a change that cannot be listed, or no change at all runs every contract. A change to a file that pins the
@@ -18,15 +18,16 @@ import re
 import subprocess
 import tomllib
 
-DB_CONTRACTS = frozenset({"C1", "C14", "C33", "C34", "C37", "C42"})
-# A change confined to these cannot change a database contract.
+DB_CONTRACTS = frozenset({"C1", "C14", "C15", "C33", "C34", "C37", "C42"})
+# A change confined to these cannot change a database contract. docs/key_numbers.json is read by C15, so it is not in.
 SKIP_DB_PREFIXES = ("web/", "docs/", "orchestration/", "tests/", ".github/", "conf/gateway/")      # not conf/: conf/model and conf/run are the engine's own configuration
+SKIP_DB_EXCEPT = ("docs/key_numbers.json",)
 SKIP_DB_FILES = frozenset({"governance/as_app.py", "governance/verify.py", "governance/contract_scope.py", "governance/contracts_lock.py"})
 # The files that pin the libraries every contract and every engine run on. A change to one can change any contract's answer, so it runs the database contracts, and so the
 # database job, whatever else it touches, even if a safe place above listed it. tests/unit/test_lock_change_gates.py drops each from this rule and checks that is caught.
 DEPENDENCY_FILES = frozenset({"requirements_lock.txt", "pyproject.toml"})
-# The files that define or are what the database job checks (docs/key_numbers.json: the generator's --check). A change to one runs the job whatever else it touches.
-DB_JOB_GATE_FILES = frozenset({".github/workflows/gates.yml", "governance/check_contracts.py", "governance/contract_scope.py", "governance/golden.py", "docs/key_numbers.json"})
+# The files that define what the database job checks. A change to one of them runs the database job whatever else it touches (db_job_needed).
+DB_JOB_GATE_FILES = frozenset({".github/workflows/gates.yml", "governance/check_contracts.py", "governance/contract_scope.py", "governance/golden.py"})
 HEADING = re.compile(r"^# (C\d+[a-z]?)(?=[  ])", re.M)
 # The line that closes the last section. What follows it in the runner (timings, summary, the exit status) is in no section, so no cut can blank it. HEADING does not match it.
 END_MARKER = re.compile(r"^# end of contracts\b", re.M)
@@ -44,7 +45,7 @@ def db_contracts_needed(paths):
             return True
         if p in SKIP_DB_FILES:
             continue
-        if p.startswith(SKIP_DB_PREFIXES):
+        if p.startswith(SKIP_DB_PREFIXES) and p not in SKIP_DB_EXCEPT:
             continue
         return True
     return False
@@ -126,7 +127,7 @@ def dependencies(src, secs):
 # answer-key members). A code pull request does not write the database, so it cannot change their answer; they re-check an unchanged database (several minutes
 # together on the development host, two full scans of the measured flows: RUNBOOK, "Contracts that check database state").
 # They are not run for a pull request in CI. They run in full where the database can have changed: verify.py after a write and the slots' runs, post-merge verify,
-# and the daily 05:00 run of the pgdt_verify job (gates.yml runs on pull requests and by hand only).
+# and the daily 05:00 run of the pgdt_verify job (gates.yml runs on pull requests and by hand only). C15 stays on every pull request.
 STATE_CONTRACTS = frozenset({"C1", "C33", "C34"})
 
 

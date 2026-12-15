@@ -53,13 +53,13 @@ def test_no_kept_section_of_a_cut_reads_a_name_that_only_a_cut_section_defines()
         assert rc == 0, (skip, out)
     root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
     assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
-    planted = SRC.replace(root_line, "\n#").replace("\n# C33 ", root_line + "\n# C33 ", 1)       # the fault of 2026-11-24, planted: C14's section defines it
-    rc, out = _undefined_names(cs.cut(planted, ["C14"], state_ids=["C14"], state_label="x"))      # the check can see the failure it is there for
+    planted = SRC.replace(root_line, "\n#").replace("\n# C33 ", root_line + "\n# C33 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
+    rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
 
 
 def test_c27_the_repositorys_own_contract_count_matches_the_runner():
-    # Contract C27 (2026-08-05): README and CLAUDE.md once said "25 contracts" when there were 29. key_numbers.json guards the published figures (the generator's --check), but nothing
+    # Contract C27 (2026-08-05): README and CLAUDE.md once said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but nothing
     # guarded the numbers the repository states about itself. The count is the runner's sections, one contract each (contract_scope.sections), so no cut moves it.
     n = len(cs.sections(SRC))
     found = []
@@ -309,12 +309,6 @@ def test_db_job_needed_runs_the_job_for_a_path_a_database_contract_reads_or_a_fi
     for gate in sorted(cs.DB_JOB_GATE_FILES):
         assert cs.db_job_needed([gate]), gate                                                   # contract_scope.py is not in db_contracts_needed's rule, but it defines the job
     assert cs.db_job_needed([]) and cs.db_job_needed(None)
-
-
-def test_a_change_to_the_published_figures_alone_runs_the_database_job_but_cuts_the_contracts():
-    # No contract reads docs/key_numbers.json since C15 left the runner (#492); the generator's --check in the database job does, so the job still runs for it.
-    assert cs.db_job_needed(["docs/key_numbers.json"]) and cs.db_job_needed(["web/src/a.tsx", "docs/key_numbers.json"])
-    assert not cs.db_contracts_needed(["docs/key_numbers.json"])
 
 
 def test_the_needs_db_job_command_answers_true_in_doubt():

@@ -3,7 +3,7 @@
 
     python dt/ingest/coverage_refresh.py --check    # exit 0 when the stored summary is fresh, 1 (and the reason) when it is stale, 2 when it cannot be read
 
-input_coverage is stored: the freshness figures of the key numbers (the generator's --check) read it instead of scanning every loaded row on every run. A stored summary that
+input_coverage is stored: the freshness figures of the key numbers (contract C15) read it instead of scanning every loaded row on every run. A stored summary that
 went stale would let a wrong figure pass, so it carries `refreshed_at`, and it is stale when that is older than the newest successful public_data.flow_measured batch
 in metadata.raw_ingestion (or when it holds no row at all). `stale()` is that test. The rows are dbt's (dbt/models/input_coverage.sql, a materialized view in dbt_prod, the prod target's schema, migrate_062),
 and `refreshed_at` is the time of the build that made them. The rebuild is Airflow's: the DAG pgdt_dbt builds the model after each flow load that Airflow runs

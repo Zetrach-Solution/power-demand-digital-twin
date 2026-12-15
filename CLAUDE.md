@@ -14,7 +14,7 @@ DT_DB_CONTAINER=pgdt-db python governance/verify.py --handover   # taking over: 
 DT_DB_CONTAINER=pgdt-db python governance/verify.py              # day to day, about a minute
 ```
 
-`verify.py` covers the environment, 6 contracts, the unit tests, the published figures and a live engine run.
+`verify.py` covers the environment, 7 contracts, the unit tests, the published figures and a live engine run.
 Contract C27, a unit test, checks that count against the runner: if they disagree, fix the document, not the
 contract.
 **Everything must be green before you start work**; fix a failure before taking on anything new.
@@ -51,7 +51,7 @@ were green at its merged head (charter §9); if any did not, hold and ask the le
 2. **Published figures come only from `docs/key_numbers.json`.** Never type a number into a
    slide, a document, the paper or the map. Generate with `dt/publish/gen_key_numbers.py`.
 3. **Run the contracts after touching the data layer**: `governance/check_contracts.py`,
-   6 of them, from the answer-key firewall to the mesh allocation.
+   7 of them, from the answer-key firewall to the mesh allocation.
 4. **Look at it.** After changing the map or a document, open it and look.
 5. **Derived quantities are computed and recorded, never configured.** `LF_REAL` and
    `PLOAD_SCALE` come from the data on every run, never from a config file or a commit message.

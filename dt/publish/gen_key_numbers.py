@@ -325,7 +325,7 @@ if CHECK:
         sys.exit(1)
     print(
         "PASS: key_numbers.json agrees with the database" + _panel.not_compared_suffix(NOT_COMPARED)
-    )  # the generator's --check shows this last line
+    )  # C15 shows this last line
     sys.exit(0)
 
 OUT.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
