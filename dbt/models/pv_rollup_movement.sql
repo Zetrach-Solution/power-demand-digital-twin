@@ -1,4 +1,4 @@
--- How much PV capacity the area-weighted roll-up puts on a different substation than the register allocation (one mesh, one substation,
+-- How much certified PV capacity the area-weighted roll-up puts on a different substation than the register allocation (one mesh, one substation,
 -- canonical.mesh_substation_allocation) did, one row per class of 1 km mesh: straddling (its 500 m children have different main substations); not
 -- straddling, in three kinds; or not in the register allocation. The same SQL as step 4 of db/migrate_031_grid_pv_capacity.sql (there is no Python builder;
 -- the table was made by that migration). The one writer of these rows: grid.pv_rollup_movement is a view over this model as the prod target builds it
