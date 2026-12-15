@@ -1,0 +1,123 @@
+# Constants of the estimator.
+#
+# The sections and entries follow the parameter table of the manuscript (Appendix A, "Constants of
+# the estimator") one to one, in the same order. Each entry gives the value used and, in the comment,
+# its origin as the table states it. Values marked "calibration area" were set once on the ground
+# truth of the Tokyo area and are the same in all ten service areas; `calibrate` recomputes them and
+# reports any difference, but the estimator only ever reads them from here.
+#
+# The last section, [implementation], holds the few numbers the computation needs that the table
+# does not list. They are definitions of how a stated rule is evaluated, not additional rules.
+
+# ---------------------------------------------------------------------------------------------
+[substation_list]
+# Upstream substation: secondary voltage >= 66 kV, or capacity > 150 MW.
+# Origin: largest listed distribution substation in Tokyo, 85 MVA.
+upstream_secondary_kv = ["500", "275", "220", "187", "154", "110", "77", "66"]
+upstream_capacity_mw = 150.0
+# Extra-high-voltage supply point: secondary voltage 22 or 33 kV only. Origin: definition.
+# A row whose secondary voltage names 22 or 33 kV and no distribution voltage is a supply point.
+ehv_supply_secondary_kv_pattern = "22|33"
+distribution_voltage_pattern = '6\.6|6kV|3\.3|3kV|低圧|以下'
+# Switching and intermediate stations are excluded by name. Origin: definition.
+excluded_name_pattern = "中間|開閉"
+# Supply-area cell size: 1 km grid, each cell to one substation. Origin: national grid of the census.
+cell_size_km = 1.0
+# Residential PV band: below 10 kW. Origin: registry size band (the registry files are split there).
+residential_pv_band_kw = 10.0
+
+# ---------------------------------------------------------------------------------------------
+[balance]
+# Minimum mean residual: 0.5 MW. Origin: physical, smaller balances are not substations.
+min_mean_residual_mw = 0.5
+# Sign flip: annual mean residual < -0.5 MW. Origin: reversed metering convention.
+sign_flip_mean_residual_mw = -0.5
+# Class 1 interval on q_i = mean residual / level: [0.6, 1.4]. Origin: calibration area.
+class1_ratio = [0.6, 1.4]
+# Lines to generating plants, interconnections, ties and directly supplied customers are excluded
+# by name. Origin: definition.
+generator_pattern = "水力|火力|原子力|地熱|風力|発電|変換所|太陽光|ソーラー|需要家"
+tie_pattern = "連絡|連系"
+
+# ---------------------------------------------------------------------------------------------
+[level]
+# Load-factor model, Eq. (lambda): ln lambda_g = b0 + b1 ln(h/C) + b2 ln(e/n).
+# 1,126 substations, R^2 = 0.314. Origin: calibration area.
+beta0 = -3.2506544063924974
+beta1 = 0.27055932833752633
+beta2 = 0.23330289811054242
+fit_substations = 1126
+r_squared = 0.31363481332286625
+# PV hosting bound: PV capacity <= C_i; excess to the nearest substations with room.
+# Origin: physical, transformer capacity. (A rule, no number.)
+# Covariate ranges: ln(h/C) in [-3.64, 7.20], ln(e/n) in [1.48, 4.53]. Origin: range of the fitting
+# sample.
+ln_households_per_capacity_range = [-3.6375861597263857, 7.198203259622881]
+ln_employees_per_establishment_range = [1.4766784225881595, 4.526028351383349]
+# Residential PV capacity factor phi: 0.148. Origin: the estimator's own PV series.
+residential_pv_capacity_factor = 0.148
+# Calibration-area load factor Lambda_T: 0.350. Origin: metered total over listed capacity.
+# Used at four decimals, 23,031 MW / 65,780 MW = 0.35012 rounded to 0.3501.
+calibration_area_load_factor = 0.3501
+# Area index, Eq. (lambdaarea): 0.0406 (manufacturing share), 0.2320 (ln h/C), -0.1619 (PV per
+# capacity). Origin: calibration area. Fitted on the 1,126 substations with the registered PV
+# capacity before the hosting bound (`calibrate`, area_index_registry_pv).
+area_index_manufacturing_share = 0.04057840182632549
+area_index_ln_households_per_capacity = 0.2319568043999095
+area_index_pv_per_capacity = -0.16188766072921798
+# Area load factors Lambda_k: 0.306 to 0.350. Origin: Eq. (lambdaarea); computed, not set here.
+# Circuit level, acceptance: F/(C lambda) in [0.6, 1.4]; modelled level > 0.5 MW.
+# Origin: as the class interval.
+circuit_ratio = [0.6, 1.4]
+circuit_min_model_level_mw = 0.5
+# Circuit share: substation capacity over summed capacity on the circuit. Origin: published
+# capacities. (A rule, no number.)
+
+# ---------------------------------------------------------------------------------------------
+[shape]
+# Reference pool: mean residual / level in [0.5, 2]; mean gross > 0.5 MW; midday dip <= 15 %.
+# Origin: calibration area.
+reference_ratio = [0.5, 2.0]
+reference_min_mean_gross_mw = 0.5
+reference_max_midday_dip = 0.15
+# Midday and shoulder hours: 11-14 h against 9, 10, 15 and 16 h. Origin: definition.
+midday_hours = [11, 12, 13, 14]
+shoulder_hours = [9, 10, 15, 16]
+# Sign condition (references and Class 1): residual negative in <= 1 % of covered hours.
+# Origin: physical, customer demand is not negative.
+max_negative_share = 0.01
+# Number of references: 5. Origin: calibration area.
+references = 5
+# Weight: 1 / (delta_ij + 0.1). Origin: assumption.
+weight_offset = 0.1
+
+# ---------------------------------------------------------------------------------------------
+[pv]
+# Visible share of PV capacity (below 2 MW): 0.50 (Tohoku) to 0.96 (Okinawa); Tokyo 0.84.
+# Origin: PV registry by size band. Computed per area from the registry; not set here.
+# Commercial weight w_com: solved per area, clipped to [0, 1]. Origin: PV registry by size band.
+commercial_weight_range = [0.0, 1.0]
+# Performance coefficients: monthly, per area. Origin: operators' published PV output. They are
+# applied upstream of the estimator, in the area PV output potential it reads (INPUTS.md).
+
+# ---------------------------------------------------------------------------------------------
+[implementation]
+# How the stated rules are evaluated. None of these is a separate rule of the method.
+#
+# "Hours in which the area's balances are measured": an hour in which more than half of the area's
+# balance substations carry a residual larger than 0.1 MW in magnitude.
+covered_hour_min_abs_residual_mw = 0.1
+covered_hour_min_share = 0.5
+# The PV feature of the reference search is registered PV capacity over a notional capacity,
+# level / 0.4, clipped to [0, 3]; the standardization removes the scale, the clip bounds outliers.
+reference_pv_feature_level_to_capacity = 0.4
+reference_pv_feature_max = 3.0
+# A reference search needs a pool; an area with fewer references than this is an input error.
+min_reference_pool = 10
+# Measured circuit levels: the 66 kV circuits of the Tokyo system records. A circuit metered at both
+# of its ends is valued from both: over the hours both ends carry more than 0.5 MW, if there are at
+# least 200 such hours and the two signs agree in more than half of them, the load is the difference
+# of the two ends, otherwise their sum.
+circuit_voltage_scope = "66kV"
+two_end_live_mw = 0.5
+two_end_min_live_hours = 200
