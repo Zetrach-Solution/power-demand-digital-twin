@@ -11,7 +11,7 @@ ideographs, halfwidth katakana) sits on an allowed line, and the number of marke
     the fences included; only a bare closing fence closes it. Those lines are allowed by rule and not counted.
 The rule is absolute (the project lead's ruling before publication): no unmarked character in any file, and marking makes allowed characters
 visible, it never hides new ones. MARKED names every listed file, so a change to one selects this test (governance/contract_scope.py). A file
-leaves MARKED with its line in the exclude list; a count is lowered when its characters go, and raised only by a reviewed change to this file
+leaves MARKED with its line in the exclude list (a listed file that is gone is skipped until then: agents cannot edit that list, #962); a count is lowered when its characters go, and raised only by a reviewed change to this file
 (governance/policies/roles.yaml: tier full). The test is written without a CJK character: samples are built from code points.
 """
 import re
@@ -249,6 +249,8 @@ def test_the_table_names_exactly_the_listed_files():
 
 @pytest.mark.parametrize("path", LISTED)
 def test_a_listed_file_has_no_unmarked_cjk_and_no_more_marked_cjk_than_its_count(path):
+    if not (ROOT / path).is_file():         # gone: its exclude line is stale, test_precommit_hooks warns, and the Lead prunes it with its count
+        pytest.skip(f"{path} is gone: its exclude line is stale")
     bad, marked = classify((ROOT / path).read_text(encoding="utf-8", errors="replace"), path)
     assert not bad, f"{path}: unmarked Japanese or Chinese on lines {bad[:20]}: compose it in English, or mark an allowed line (`cjk-ok: <class>`)"
     assert marked <= MARKED.get(path, 0), f"{path}: {marked} marked CJK characters, {MARKED.get(path, 0)} allowed: marking never makes room for new ones"

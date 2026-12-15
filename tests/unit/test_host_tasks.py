@@ -649,7 +649,7 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
     assert {name: t["enabled"] for name, t in d[ht.SVC_HOST_SECTION].items()} == {
         "warehouse backup": True, "Airflow database backup": True, "off-site copy": True, "warehouse PITR full": False,
         "warehouse PITR differential": False, "warehouse PITR incremental": False, "warehouse PITR check": False, "restore drill": False,
-        "Airflow database restic backup": False, "restic check": False}
+        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
@@ -701,6 +701,10 @@ def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_con
         assert f'"{name}"' in reader.read_text(encoding="utf-8"), name
     for text in (pub, ping):
         assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", *readers}
+    # #468: the site listens only on its bind address, so the probe connects there with the origin's name (as staging_deploy's probe does)
+    assert 'PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec ' in ping
+    assert '"PGDT_MEMBERS_CONNECT"' in readers["PGDT_MEMBERS_ORIGIN"].read_text(encoding="utf-8")
+    assert "PGDT_MEMBERS_SITE_ADDRESS" in (ROOT / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
 
 
 def test_the_prd_restore_drill_runs_both_drills_against_the_production_containers_monthly_and_is_written_disabled():
@@ -748,6 +752,77 @@ def test_the_prd_off_site_restore_drill_downloads_the_recent_copies_with_rclone_
     restore_drill = (ROOT / "db" / "pub" / "restore_drill.py").read_text(encoding="utf-8")
     assert "paths.setting(akc.DIR_SETTING)" in restore_drill and "paths.setting(ap.DIR_SETTING)" in restore_drill   # the folders the drills read
     assert "OnCalendar=Sun *-*-08..14 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
+
+
+def _svc_offsite_check():
+    units = ht.user_host_units(ht.load(DECLARED), "svc")
+    return units["pgdt-offsite-check.service"][1], units["pgdt-offsite-check.timer"][1]
+
+
+def test_the_svc_off_site_copy_check_downloads_the_recent_warehouse_and_airflow_copies_and_opens_each_newest_with_the_key():
+    """#486: the kinds pgdt-svc copies off site come back from the remote and open with the key. rclone sync reads the remote and writes
+    only the unit's cache folder (so it holds in the append-only mode); 7zz t then opens the newest copy of each kind. Written disabled
+    until the Lead has run it once by hand; the second Saturday keeps it off the restic drill (first Saturday) and the Sunday units."""
+    d = ht.load(DECLARED)
+    entry = d[ht.SVC_HOST_SECTION]["off-site copy check"]
+    assert entry["enabled"] is False and entry["healthchecks"] == []
+    assert "pgdt-offsite-check.timer" not in ht.enabled_host_timers(d, "svc")
+    service, timer = _svc_offsite_check()
+    runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
+    assert len(runs) == 4
+    for kind, run in zip(("warehouse", "airflow"), runs[:2], strict=True):
+        assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and " exec rclone --config " in run, kind
+        for setting in ("PGDT_RCLONE_CONFIG_FILE", "PGDT_OFFSITE_REMOTE", "PGDT_OFFSITE_FOLDER"):
+            assert f"pgdt_setting {setting})" in run and f":?{setting} is not set}}" in run, (kind, setting)   # an unset setting stops the run
+        assert run.count("rclone ") == 1 and 'is not set}" sync "$${r:?' in run, kind            # one rclone command, sync from the remote
+        assert run.endswith(f'/{kind}" %C/pgdt-offsite-check/{kind} --max-age 3d --delete-excluded\''), kind
+    for kind, run in zip(("warehouse", "airflow"), runs[2:], strict=True):
+        assert f"%C/pgdt-offsite-check/{kind}/*.7z" in run and run.count("7zz ") == 1 and "7zz t " in run, kind
+        assert " -p" not in run and "BACKUP_ENCRYPT_PASSWORD=" in run, kind                     # the key on 7-Zip's standard input only
+    assert ht.unit_scripts(service) == [] and ht.unit_environment(service) == ["DOCKER_HOST"]     # every svc unit's; the settings from host.env
+    assert "CacheDirectory=pgdt-offsite-check\n" in service and "Type=oneshot\n" in service and "Wants=network-online.target\n" in service
+    assert "OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
+    assert "pgdt-offsite-check.service pgdt-offsite-check.timer" in (ROOT / "orchestration" / "host" / "install_user_env.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the unit's shell runs on the Linux host")
+@pytest.mark.parametrize("case", ["newest", "none", "bad key", "no key file"])
+def test_the_svc_off_site_copy_check_opens_the_newest_copy_with_the_key_on_standard_input_and_fails_by_name(tmp_path, case):
+    """The open test's shell as systemd hands it to bash ($$ is $, %C the cache folder), run against a stand-in 7zz that records its
+    arguments and standard input: the newest archive by its stamp, the key trimmed as the backups' .env reader trims it, and a failure
+    for an empty folder (7zz never called), a key 7-Zip refuses, or no key file."""
+    run = [ln.split("=", 1)[1] for ln in _svc_offsite_check()[0].splitlines() if ln.startswith("ExecStart=")][2]
+    assert run.startswith("/bin/bash -c '") and run.endswith("'")
+    cache, fake, seen = tmp_path / "cache", tmp_path / "bin", tmp_path / "seen"
+    script = run[len("/bin/bash -c '"):-1].replace("$$", "$").replace("%C", str(cache))
+    (cache / "pgdt-offsite-check" / "warehouse").mkdir(parents=True)
+    fake.mkdir()
+    seen.mkdir()
+    (fake / "7zz").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{seen}/args"\ncat > "{seen}/stdin"\n[ "$(cat "{seen}/stdin")" = "s3cret key" ]\n',
+                              encoding="utf-8")
+    (fake / "7zz").chmod(0o755)
+    env_file = tmp_path / "lab.env"
+    env_file.write_bytes(b"POSTGRES_DB=lab_database\r\n" + (b"BACKUP_ENCRYPT_PASSWORD=  wrong  \r\n" if case == "bad key" else
+                                                             b"BACKUP_ENCRYPT_PASSWORD=  s3cret key \r\n"))
+    if case != "none":
+        for stamp in ("20261212_020000", "20261213_020000"):
+            (cache / "pgdt-offsite-check" / "warehouse" / f"lab_database_{stamp}.7z").write_bytes(b"7z")
+    env = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path), "PGDT_HOST_ENV": str(tmp_path / "absent.env")}
+    if case != "no key file":
+        env["PGDT_BACKUP_ENV_FILE"] = str(env_file)
+    r = subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    if case == "newest":
+        assert r.returncode == 0, r.stderr
+        assert (seen / "args").read_text().splitlines() == ["t", str(cache / "pgdt-offsite-check" / "warehouse" / "lab_database_20261213_020000.7z")]
+        assert (seen / "stdin").read_text() == "s3cret key\n"
+        return
+    assert r.returncode != 0
+    if case == "bad key":
+        assert (seen / "stdin").read_text() == "wrong\n"
+    else:
+        assert not (seen / "args").exists()
+        assert ("warehouse: no copy of the last 3 days came back from the remote" in r.stdout if case == "none"
+                else "PGDT_BACKUP_ENV_FILE is not set" in r.stderr)
 
 
 def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows_and_the_landing_folder_in_order():

@@ -717,6 +717,83 @@ svc_host_timers:
 
         [Install]
         WantedBy=timers.target
+  restic restore drill:
+    schedule: monthly, the first Saturday 06:00 Tokyo time, Persistent=true
+    command: db/pub/restore_drill.py --restic airflow (decision 0071), the clone ~/pgdt/repo's copy; the newest restic snapshot of Airflow's metadata database restored by restic dump into its throwaway pgdt_airflow_drill and counted against the running pgdt_airflow_db read-only; written, disabled until the Lead has run it once by hand (RUNBOOK, "restic for the small stores")
+    healthchecks: []
+    enabled: false
+    # The pilot's restore test, which until now was a run by hand each month: a backup nobody has restored is not a backup, and decision
+    # 0071 retires the Airflow 7-Zip dump after two clean monthly drills. Its journal is the record (recovery time, recovery point, rows per
+    # table). Saturday, not Sunday: the restic check (Sunday 05:00) may hold the repository for its 6 hours, and the warehouse drill takes the
+    # first Sunday. 06:00 follows the night's restic backup (03:45, 30-minute limit) and the off-site copy (04:00). No Nice= or idle I/O
+    # class: the time measured is the time a recovery would take. No Healthchecks check, as the restic units above: a failed drill ends the
+    # unit failed (`systemctl --user --failed`).
+    units:
+      pgdt-airflow-restic-drill.service: |
+        [Unit]
+        Description=PGDT monthly restore drill of the newest restic snapshot of Airflow's metadata database (reads ~/pgdt/backups/restic; writes only its throwaway pgdt_airflow_drill)
+        After=docker.service pgdt-airflow-db.service
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow
+        TimeoutStartSec=1h
+      pgdt-airflow-restic-drill.timer: |
+        [Unit]
+        Description=PGDT monthly restore drill of Airflow's metadata database from restic, the first Saturday 06:00 Tokyo time
+
+        [Timer]
+        OnCalendar=Sat *-*-01..07 06:00:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=1min
+
+        [Install]
+        WantedBy=timers.target
+  off-site copy check:
+    schedule: monthly, the second Saturday 06:00 Tokyo time, Persistent=true
+    command: rclone sync of the off-site copy's warehouse and airflow folders (the host settings PGDT_RCLONE_CONFIG_FILE, PGDT_OFFSITE_REMOTE, PGDT_OFFSITE_FOLDER), the archives of the last 3 days, into the unit's cache folder; then 7zz t of the newest downloaded archive of each kind with the backups' key (the host setting PGDT_BACKUP_ENV_FILE) on 7-Zip's standard input; written, disabled until the Lead has run it once by hand (RUNBOOK, "Off-site copy (OneDrive)", "The off-site copy check of pgdt-svc")
+    healthchecks: []
+    enabled: false
+    # #486: the kinds this account copies off site, warehouse and airflow, come back from the remote and open with the key. pgdt-prd's
+    # off-site restore drill restores its two kinds; no drill restores a warehouse or Airflow 7-Zip archive yet, so this check proves what
+    # the tools prove without new code: rclone checks each download against the remote's own hash and only reads the remote (it holds in
+    # the append-only mode), and `7zz t` decrypts every member with the key from the .env and checks its CRC, as the backup's own test does
+    # before an archive is kept. The key goes to 7-Zip on its standard input (no terminal in a unit), never on a command line. A kind with no
+    # copy of the last 3 days fails the unit by name, which `systemctl --user --failed` shows. The second Saturday keeps it off the restic
+    # drill of the first Saturday and the restic check of Sunday; 06:00 follows the night's off-site copy (04:00). No Healthchecks check, as
+    # the restic units above.
+    units:
+      pgdt-offsite-check.service: |
+        [Unit]
+        Description=PGDT monthly check of the off-site copy: the newest warehouse and Airflow archives downloaded from the remote and opened with the key (reads the remote; writes only its cache folder)
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        CacheDirectory=pgdt-offsite-check
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/warehouse" %C/pgdt-offsite-check/warehouse --max-age 3d --delete-excluded'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/airflow" %C/pgdt-offsite-check/airflow --max-age 3d --delete-excluded'
+        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/warehouse/*.7z; [ -f "$$1" ] || { echo "warehouse: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
+        ExecStart=/bin/bash -c 'set -o pipefail; . conf/deploy/host_env.sh; e="$$(pgdt_setting PGDT_BACKUP_ENV_FILE)"; : "$${e:?PGDT_BACKUP_ENV_FILE is not set}"; set -- %C/pgdt-offsite-check/airflow/*.7z; [ -f "$$1" ] || { echo "airflow: no copy of the last 3 days came back from the remote"; exit 1; }; sed -n "s/^[[:space:]]*BACKUP_ENCRYPT_PASSWORD=[[:space:]]*//p" "$$e" | sed "s/[[:space:]]*$$//" | 7zz t "$${@: -1}"'
+        Nice=10
+        IOSchedulingClass=idle
+        TimeoutStartSec=2h
+      pgdt-offsite-check.timer: |
+        [Unit]
+        Description=PGDT monthly check of the off-site copy, the second Saturday 06:00 Tokyo time
+
+        [Timer]
+        OnCalendar=Sat *-*-08..14 06:00:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=1min
+
+        [Install]
+        WantedBy=timers.target
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
@@ -1135,9 +1212,12 @@ prd_host_timers:
         WantedBy=timers.target
   availability ping:
     schedule: every PT5M
-    command: orchestration/availability_ping.py, the clone ~/pgdt/repo's copy, against the members' origin (the host setting PGDT_MEMBERS_SITE_ORIGIN) and the container pgdt_pub_prd; written, disabled until the checks of its own exist
+    command: orchestration/availability_ping.py, the clone ~/pgdt/repo's copy, against the members' origin (the host setting PGDT_MEMBERS_SITE_ORIGIN), connected to the site's bind address (PGDT_MEMBERS_SITE_ADDRESS), and the container pgdt_pub_prd; written, disabled until the checks of its own exist
     healthchecks: []
     enabled: false
+    # The site listens only on its bind address, port 8443 (nothing on the loopback), and the origin's host name may resolve to another address on
+    # the host itself, so the probe connects to PGDT_MEMBERS_SITE_ADDRESS with the origin's name for TLS and Host, as the deploy's probe does
+    # (staging_deploy.py, Profile.probe_connect). An address unset leaves PGDT_MEMBERS_CONNECT empty, and the probe asks the name as it resolves.
     units:
       pgdt-prd-availability-ping.service: |
         [Unit]
@@ -1148,7 +1228,7 @@ prd_host_timers:
         WorkingDirectory=%h/pgdt/repo
         Environment=DOCKER_HOST=unix://%t/docker.sock
         Environment=DT_PUB_CONTAINER=pgdt_pub_prd
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; PGDT_MEMBERS_ORIGIN="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)" exec %h/pgdt/repo/.venv/bin/python orchestration/availability_ping.py'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; PGDT_MEMBERS_ORIGIN="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)" PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec %h/pgdt/repo/.venv/bin/python orchestration/availability_ping.py'
         TimeoutStartSec=2min
       pgdt-prd-availability-ping.timer: |
         [Unit]

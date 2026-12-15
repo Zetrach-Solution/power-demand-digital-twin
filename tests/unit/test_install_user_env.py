@@ -802,10 +802,11 @@ def _svc_exec(unit):
 
 
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
-RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check")   # decision 0071's pilot: written disabled, no Healthchecks check (the free plan's 20 are in use)
+RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
+UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
 WRITTEN_DISABLED = ("warehouse PITR full", "warehouse PITR differential", "warehouse PITR incremental", "warehouse PITR check", "restore drill",
-                    "Airflow database restic backup", "restic check")
-# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome) and the two restic units
+                    "Airflow database restic backup", "restic check", "restic restore drill", "off-site copy check")
+# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
 PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
 
 
@@ -828,7 +829,9 @@ def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_writt
                         "pgdt-warehouse-pitr-diff.timer": ["Sun,Mon..Fri *-*-* 00:30:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-incr.timer": ["*-*-* 08:30:00 Asia/Tokyo", "*-*-* 14:30:00 Asia/Tokyo", "Sun,Mon..Fri *-*-* 20:30:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-check.timer": ["*-*-* *:20:00 Asia/Tokyo"],
-                        "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"]}
+                        "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
+                        "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"],
+                        "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"]}
 
 
 OBSERVABILITY = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")   # decision 0058's native binaries: no Docker
@@ -865,6 +868,9 @@ def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_th
     drill = SVC_UNITS["pgdt-restore-drill.service"]
     assert _svc_exec("pgdt-restore-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db"
     assert ht.unit_scripts(drill) == ["orchestration/liveness_ping.py", "db/pub/restore_drill.py"] and "TimeoutStartSec=8h\n" in drill and "Nice=" not in drill   # the time measured is a recovery's
+    restic_drill = SVC_UNITS["pgdt-airflow-restic-drill.service"]                             # restic's own dump, no wrapper of its own
+    assert _svc_exec("pgdt-airflow-restic-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --restic airflow"
+    assert ht.unit_scripts(restic_drill) == ["db/pub/restore_drill.py"] and "Nice=" not in restic_drill
 
 
 # Issue #740: every backup unit, the pgBackRest check unit and the drill unit of pgdt-svc ping their own Healthchecks check for the whole run,
@@ -881,7 +887,7 @@ def test_each_svc_unit_pings_exactly_its_own_check_and_no_two_units_share_one():
     ping = re.compile(r"orchestration/liveness_ping\.py\s+([\w-]+)")
     for unit, check in SVC_PINGS.items():
         assert set(ping.findall(SVC_UNITS[unit])) == {check}, unit                                # every ping line of the unit names its check
-    for stem in (*PITR[:3], *RESTIC):                                                             # the per-run backups and the restic units ping nothing
+    for stem in (*PITR[:3], *UNPINGED):                                                           # the per-run backups, the restic units and the off-site check ping nothing
         text = SVC_UNITS[stem + ".service"]
         assert "liveness_ping" not in text and "ExecStartPre" not in text and "ExecStopPost" not in text, stem
 
@@ -928,7 +934,7 @@ def test_the_pitr_check_unit_runs_pgbackrest_check_when_the_full_backup_is_not_r
 
 def test_each_svc_backup_unit_pings_start_then_success_or_fail_by_its_result_and_never_fails_on_the_ping():
     entries = {u: entry for entry in DECLARED[ht.SVC_HOST_SECTION].values() for u in entry["units"]}
-    per_run = {f"{stem}.service" for stem in (*PITR[:3], *RESTIC)}
+    per_run = {f"{stem}.service" for stem in (*PITR[:3], *UNPINGED)}
     assert set(SVC_PINGS) == {u for u in SVC_UNITS if u.endswith(".service") and u in entries} - per_run   # every other timer's service
     py, script = "%h/pgdt/repo/.venv/bin/python", "orchestration/liveness_ping.py"
     for unit, check in SVC_PINGS.items():

@@ -131,9 +131,9 @@ def test_the_target_is_pinned_and_nothing_can_unlock_writes(dag):
 def test_the_callers_environment_does_not_reach_the_pins(monkeypatch):
     monkeypatch.delenv("PGDT_REPO", raising=False)
     monkeypatch.delenv("PGDT_PYTHON", raising=False)
-    monkeypatch.setenv("DT_DSN", "host=localhost port=55432 dbname=lab_database")
+    monkeypatch.setenv("DT_DSN", "host=localhost port=15432 dbname=lab_database")
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    monkeypatch.setenv("DT_DB_CONTAINER", "frozen_baseline")
+    monkeypatch.setenv("DT_DB_CONTAINER", "another_container")
     # a file bash would run before each task, where DT_DSN could be exported again
     monkeypatch.setenv("BASH_ENV", "/home/someone/.re_export_dsn.sh")
     _, tasks = _load(monkeypatch)

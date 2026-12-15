@@ -91,6 +91,17 @@ no builder is run by hand any more. The same manual run refreshes the PV roll-up
 substation crosswalk or the register allocation. The internal grid page and contract C35's dbt tests read the roll-up; no estimate reads the grid
 relations. Trigger it when no estimate is running: a refresh of `dbt_prod.substation_pv` holds it while it runs, and an engine read waits.
 
+**The PV allocation's inputs are reloaded in place, never dropped.** The three models are materialized views, so the database
+records that they depend on `public_data.fit_b_city`, `public_data.admin_boundaries`, the two census mesh tables,
+`staging.fit_city_xwalk` and `canonical.mesh_grid`. A load that drops and recreates one of them (`DROP TABLE`, pandas
+`if_exists="replace"`, `ogr2ogr -overwrite`) fails, or with CASCADE silently drops the models and the views the readers use.
+Load into the existing table: `TRUNCATE` or `DELETE` and `INSERT` in one transaction, an upsert, or ogr2ogr's `-append`. The census
+and grid loaders in this repository upsert; the loaders of `fit_b_city` and `admin_boundaries` are not here, so read one before it
+runs. **A new feed-in-tariff month moves the served PV.**
+`fit_pv_city_solar` takes the latest `data_month` of `public_data.fit_b_city`, so the next manual `pgdt_dbt` run after a load
+of a new month, whatever it was triggered for, moves `public_data.pv_mesh_1km` (the lens and the map) and `canonical.substation_pv`.
+Load a new month only when that change is meant, and record it in the issue of the load.
+
 Step 2 is the one that gets skipped. The decision layer and validation read `canonical`,
 not `lab_data`, so skipping it leaves them showing one thing and the tables another.
 The dbt test `dbt/tests/demand_equals_the_estimate.sql` compares the two row by row: it fails when `canonical.demand` is missing
@@ -752,6 +763,36 @@ Record the run in the table of "Restore drills on ESI" as the drill `off-site`. 
 on "off-site restore drill" and adds `pgdt-prd-offsite-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run
 enables it.
 
+**The off-site copy check of pgdt-svc** (#486). The kinds `pgdt-svc` copies, `warehouse` and `airflow`, have no restore drill for
+their 7-Zip archives yet (the warehouse's is "The lab_database restore drill", by hand). The unit `pgdt-offsite-check` of `pgdt-svc`
+(`conf/deploy/host_tasks.yaml`, svc_host_timers "off-site copy check"; the second Saturday of each month at 06:00, a week after the
+restic drill of the first) proves what the tools prove without new code:
+
+1. `rclone sync` of `<PGDT_OFFSITE_REMOTE>:<PGDT_OFFSITE_FOLDER>/warehouse` and `.../airflow`, the archives of the last 3 days
+   (`--max-age 3d`), into `~/.cache/pgdt-offsite-check/<kind>`, exactly as the production drill above: each download checked against
+   the remote's own hash, the remote only read (so it holds in the append-only mode), an unset setting stops the unit before rclone runs;
+2. `7zz t` of the newest archive of each kind (by the stamp in its name), the key `BACKUP_ENCRYPT_PASSWORD` of the `.env` that
+   `PGDT_BACKUP_ENV_FILE` names on 7-Zip's standard input, never on a command line: every member is decrypted and its CRC checked, the
+   test the backup itself runs before it keeps an archive. A kind with no copy of the last 3 days fails the unit with the line
+   `<kind>: no copy of the last 3 days came back from the remote`; a key 7-Zip refuses fails it too.
+
+It is not a restore: it proves the copy came back whole and opens with the key, not that `pg_restore` accepts the dump. The cache
+folder keeps the last run's download (about one warehouse archive) until the next run replaces it.
+
+**The Lead's first run, as `pgdt-svc`** (`sudo -iu pgdt-svc`, then `export XDG_RUNTIME_DIR=/run/user/$(id -u)`), after one clean night
+of `pgdt-offsite-backup`:
+
+```bash
+cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role svc   # writes the unit, disabled
+systemctl --user start pgdt-offsite-check.service                          # download, then 7zz t of each kind's newest copy
+journalctl --user -u pgdt-offsite-check.service -n 60 --no-pager           # each kind's 7-Zip test ends `Everything is Ok`
+```
+
+Then the restore test of one downloaded copy, by hand, as "The lab_database restore drill" does it, from the archive in
+`~/.cache/pgdt-offsite-check/airflow` (the small one) into a labelled throwaway, never over the running database; record both runs in
+the table of "Restore drills on ESI" as the drill `off-site svc`. After a clean run, one pull request sets `enabled: true` on "off-site
+copy check" and adds `pgdt-offsite-check.timer` to `ROLE_TIMERS[svc]` of `install_user_env.sh`, whose next run enables it.
+
 ## Contracts that check database state are not run for a pull request (2026-11-04)
 
 In CI, for a pull request (`GITHUB_EVENT_NAME=pull_request`), `check_contracts.py` cuts C1, C33 and C34 (`contract_scope.STATE_CONTRACTS`); `--skip-state` does the same by hand.
@@ -1066,7 +1107,7 @@ below is sized for that and is revised when it changes.
 |---|---|---|---|---|
 | 1 | **Availability.** The members' site (8443) serves its login page and `GET /api/v1/copy` with status 200. | The probe below, every deploy and every promotion; between them `availability_ping.py` every 5 minutes, alerting through Healthchecks: the members' site's `/healthz`, the API's `GET /api/v1/copy` through the site, `docker info`, and `pg_isready` in `pgdt_pub`. The login page is seen only by the probe below. | 99.0% of 10-minute watchdog intervals | 7.2 hours |
 | 2 | **Latency.** `GET /api/v1/copy` through the gateway (the cheapest call that goes browser, gateway, API, database). | The latency sample below, run at every promotion and by hand. | p95 at most 250 ms | 5% of requests slower than 250 ms by definition of a p95 |
-| 3 | **Data freshness.** The newest nightly archive of `lab_database` and of `pgdt_pub` is under 26 hours old, whole and encrypted. This bounds how much published data a restore can lose. | `governance/check_backup_fresh.py`, run by `verify.py` and, by design, by the watchdog every 10 minutes (`PGDT_DatabaseWatchdog`, declared in `conf/deploy/host_tasks.yaml`). | 99.0% of watchdog runs find the backups fresh | 7.2 hours |
+| 3 | **Data freshness.** Every night a new archive of `lab_database` (the warehouse of record) and of `pgdt_pub_prd` (the served publication database) is written, whole and encrypted. This bounds how much published data a restore can lose. | Two Healthchecks checks, one per backup: `warehouse-backup-svc` (the ESI timer `pgdt-warehouse-backup`, `db/archive_warehouse.py`) and `pub-backup-prd` (the timer `pgdt-prd-pub-backup`, `db/pub/archive_pub.py`). Each unit pings success only when its writer's own judge passed on the new archive (`check_backup_fresh.assess_files`: encrypted, not shrunken) and `/fail` otherwise; a check is down on a `/fail` or when no success arrives within its period plus grace (`infra/terraform/healthchecks/main.tf`). `tests/unit/test_runbook_slo.py` holds this cell to those files. | Both checks up 99.0% of the time | 7.2 hours |
 
 **Measured on 2026-11-24, 100 requests each, from the host.** `GET /api/v1/copy` through the gateway: members' site (8443, by its LAN address) p50 36 ms, p95 61 ms, max 224 ms,
 100 of 100 answered 200; staging (18443) p50 31 ms, p95 134 ms, max 217 ms, 100 of 100. The APIs' own `/healthz`: api_lan (8001) p95 5 ms, api_demo (8010) p95 9 ms, 100 of 100. The target of
@@ -1082,7 +1123,10 @@ below is sized for that and is revised when it changes.
   the wrong account, 13 hours when Docker Desktop's engine stopped; 2026-11-26: about 10 hours when Docker Desktop stopped before 02:00, with no alert). **One such event is
   more than four times the whole 30-day budget**, which is the honest size of the risk of a single host and is what the objective is there to show.
 - *Latency* is measured by sample, not continuously, for the same reason.
-- *Freshness* is the one the watchdog already measures. It is the age of the backups, which bounds the recovery point (up to 24 hours, 02:00 for `lab_database` and 02:50 for `pgdt_pub`),
+- *Freshness* is measured by the two backup checks' state on Healthchecks, and the budget is counted from their down time (each check's flips in the Healthchecks API). No
+  script measures it on a schedule: the watchdog does not run `governance/check_backup_fresh.py`, `verify.py` runs it only when a person runs `verify.py`, and on Linux it is
+  not applicable there unless `PGDT_PITR_CONTAINER` is set. The hourly pgBackRest check (`warehouse-pitr-check-svc`), which would read the warehouse's age continuously, is
+  written disabled. It is the age of the backups, which bounds the recovery point (up to 24 hours, 02:00 for `lab_database` and 02:50 for `pgdt_pub_prd`),
   not the age of the figures a member reads. The age of the last publication run as the member sees it is not an objective yet: it needs the API to report it.
 
 **The probe and the sample** (read-only; the address is the members' site on the LAN; use `https://localhost:18443` with `--resolve localhost:18443:127.0.0.1` for staging):
@@ -2244,7 +2288,8 @@ or, once it is certain nothing mounts it and its content is wanted, pass `--reus
 **The rollback window.** For 14 days after the cut-over the Windows members' site is kept as it is: no change to it, its volumes kept,
 and no invitation on either host, since an account made on one would be missing on the other. The way back for the move is to point
 the members back to the Windows site. After 14 days with the service levels met ("Service levels"), the Lead retires the Windows
-members' site; removing its volumes is a one-way door.
+members' site; removing its volumes is a one-way door. The cut-over itself, from the parallel run through the switch to the way back,
+and the project lead's open decisions for it, are the sheet [`docs/runbook/members_site_cutover.md`](docs/runbook/members_site_cutover.md).
 
 **The cut-over is not done** (#468) until the four `-prd` checks, `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd`,
 `pgdt-offsite-backup-prd` and `pgdt-check-results-prd`, exist in Healthchecks and each has pinged once: the deletes and the second
@@ -2950,6 +2995,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-restore-drill.timer`, the first Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db`, a monthly restore to the end of the archive into `pgdt_wh_drill` | written disabled until the Lead has run it once |
 | `pgdt-airflow-db-restic.timer` 03:45 | `db/archive_warehouse.py restic airflow`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("restic for the small stores", below) |
 | `pgdt-restic-check.timer`, Sunday 05:00 | `db/archive_warehouse.py restic check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written disabled, enabled with the backup above |
+| `pgdt-airflow-restic-drill.timer`, the first Saturday 06:00 | `db/pub/restore_drill.py --restic airflow`: the newest snapshot restored into `pgdt_airflow_drill` and counted against `pgdt_airflow_db`; no Healthchecks ping | written disabled, enabled after the first drill by hand ("restic for the small stores", below) |
 
 **What an administrator does, once**: the account, then the lines `install_user_env.sh --role svc --check` prints (subordinate ids,
 linger).
@@ -3006,6 +3052,7 @@ data: it is **not** an off-site copy.
 |---|---|---|---|
 | `pgdt-svc` | `pgdt-airflow-db-restic` 03:45 | `db/archive_warehouse.py restic airflow`, log `~/pgdt/logs/restic_airflow.log` | 30 min |
 | `pgdt-svc` | `pgdt-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 6 h |
+| `pgdt-svc` | `pgdt-airflow-restic-drill` the first Saturday 06:00 | `db/pub/restore_drill.py --restic airflow`, its journal the record | 1 h; on Saturday, clear of the Sunday check's 6 h |
 | `pgdt-prd` | `pgdt-prd-keycloak-restic` 02:05 | `db/archive_warehouse.py restic keycloak`, log `~/pgdt/logs/restic_keycloak.log` | 15 min |
 | `pgdt-prd` | `pgdt-prd-pub-restic` 02:30 | `db/archive_warehouse.py restic pub`, log `~/pgdt/logs/restic_pub.log` | 2 h |
 | `pgdt-prd` | `pgdt-prd-restic-check` Sunday 05:00 | `db/archive_warehouse.py restic check`, log `~/pgdt/logs/restic_check.log` | 50 min, so the repository is free for the 06:00 drill |
@@ -3022,7 +3069,7 @@ cd ~/pgdt/repo
 .venv/bin/python db/archive_warehouse.py restic snapshots airflow             # time, id and bytes read of each snapshot, newest last
 .venv/bin/python governance/check_backup_fresh.py --restic airflow            # exit 0: the newest snapshot is under 26 h old
 .venv/bin/python db/pub/restore_drill.py --restic airflow                     # the drill, below; its last line says `clean`
-systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer   # after the drill ended clean
+systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer pgdt-airflow-restic-drill.timer   # after the drill ended clean
 ```
 
 **On `pgdt-prd`**, the same, with its two kinds, once the clone is at a release with this change (`checkout --target clone --role prd`,
@@ -3053,7 +3100,7 @@ in read-only sessions), prints the recovery time and the recovery point, and rem
 A missing table or more rows in the copy fails; fewer rows is a note, since Airflow writes all the time. `--restic keycloak` and
 `--restic pub` do the same against `pgdt-prd-kcdb` and `pgdt_pub_prd`, in the 7-Zip drills' copies `pgdt_kc_drill` and `pgdt_pub_drill`;
 `pub`'s copy gets `db/pub/grants.yml`'s roles before `pg_restore` (no password), and only its four schemas are counted. On `pgdt-svc`
-run the drill by hand once a month; on `pgdt-prd` the monthly drill unit runs both ("Restore drills on ESI"). Record two clean runs of
+`pgdt-airflow-restic-drill` runs it on the first Saturday of each month; on `pgdt-prd` the monthly drill unit runs both ("Restore drills on ESI"). Record two clean runs of
 a store in the follow-up issue that retires its 7-Zip timer.
 
 **A restore by hand**, never over the running database. Into a new throwaway, then look at it with the Lead before anything replaces

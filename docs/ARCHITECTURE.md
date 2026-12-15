@@ -46,12 +46,12 @@ Where each box of the container and deployment views is drawn from:
 | Airflow | `orchestration/dags/pgdt_verify.py`, `pgdt_check_results.py`, `pgdt_dbt.py`, `pgdt_pipeline.py`; `orchestration/wsl/airflow_env.sh` |
 | dbt | `dbt/dbt_project.yml`, `dbt/profiles.yml`, `dbt/models/`; builds as the role `dbt_runner` (`db/migrate_030_dbt_dev_schema_and_role.sql`) |
 | Marquez | `orchestration/lineage/docker-compose.yml`, `orchestration/lineage_datasets.py` |
-| MLflow | `orchestration/wsl/mlflow_env.sh`, `orchestration/weekly_compare.py`, `orchestration/scoring_service.py`, `dt/engine/mlflow_registry.py` |
+| MLflow | `orchestration/wsl/mlflow_env.sh`, `orchestration/scoring_service.py`, `dt/engine/mlflow_registry.py` |
 | Self-hosted runners, staging site | `.github/workflows/*.yml`, `conf/deploy/staging_deploy.py`, `conf/gateway/compose.lan.yaml` with `env/staging.env` (stack `pgdt_staging`), `orchestration/register_deploy_runner.ps1` |
 | Host jobs | `governance/elevated_tasks.ps1`, `db/archive_warehouse.py` (the warehouse backup; the task still runs lab_database's `backup.ps1` until it is switched, RUNBOOK "The nightly backup"), `db/pub/archive_pub.py`, `governance/check_backup_fresh.py`, `orchestration/liveness_ping.py`, `orchestration/availability_ping.py`; RUNBOOK "The long-lived services" and "The outside dead-man switch" |
 | Watchdog | `governance/watchdog.py`, which pings its two Healthchecks checks (the databases, the exposure) through `orchestration/liveness_ping.py`, run every 10 minutes by the task `PGDT_DatabaseWatchdog`, registered on 2026-11-27 (RUNBOOK, "The database watchdog") |
 | Public data sources | the download URLs in `dt/ingest/fetch_*.py` and `ingest_*.py` |
-| Healthchecks.io, Linear | `infra/terraform/healthchecks` (the checks, as OpenTofu resources; where an alert goes is set on Healthchecks), `orchestration/liveness_ping.py` (the one ping function), `orchestration/post_to_linear.py` |
+| Healthchecks.io, Linear | `infra/terraform/healthchecks` (the checks, as OpenTofu resources; where an alert goes is set on Healthchecks), `orchestration/liveness_ping.py` (the one ping function) |
 
 Two rules shape everything:
 

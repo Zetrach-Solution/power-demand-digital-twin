@@ -148,6 +148,19 @@ def test_the_two_dashboards_read_only_the_store_and_the_api_panels_leave_out_the
                     assert series in recorded, series                                               # a recorded series rules.yaml makes
 
 
+def test_every_selector_that_judges_the_members_api_selects_production():
+    """The members' objectives are production's: staging's telemetry must neither be recorded, page nor show on the SLO dashboard."""
+    selector = re.compile(r"(?<![\w:])(http_server_request_duration_seconds_(?:count|bucket)|pgdt:[\w:]+)(\{[^}]*\})?")
+    [group] = [g for g in RULES["groups"] if g["name"] == "pgdt-slo-members"]
+    exprs = [r["expr"] for r in group["rules"]]
+    exprs += [t["expr"] for p in DASHBOARDS["members-api.json"]["panels"] for t in p["targets"] if "ALERTS{" not in t["expr"]]
+    for expr in exprs:
+        found = selector.findall(expr)
+        assert found, expr
+        for name, matchers in found:
+            assert 'deployment_environment_name="production"' in matchers, (name, expr)
+
+
 def test_the_grafana_unit_runs_the_pinned_binary_with_the_repositorys_configuration_and_reads_its_secrets_into_its_environment():
     run = _exec_start("pgdt-grafana.service")
     assert '"$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"' in run and "exit 1" in run

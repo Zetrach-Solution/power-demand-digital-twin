@@ -30,10 +30,11 @@ export function canStepDay(cursor: number, [from, to]: readonly [number, number]
 
 /**
  * Moves the cursor one day back or forward through the time window's own state. The store's setter keeps the cursor inside the window, so a step that would cross an end
- * stops at it; at the end itself nothing moves.
+ * stops at it; at the end itself nothing moves. A step pauses a running play loop, so the cursor stays on the hour the step chose.
  */
 export function stepDay(direction: -1 | 1): void {
-  const { cursor, timeWindow, setCursor } = useGrid.getState();
+  const { cursor, timeWindow, playing, setCursor, setPlaying } = useGrid.getState();
+  if (playing) setPlaying(false);
   if (canStepDay(cursor, timeWindow, direction)) setCursor(cursor + direction * DAY_HOURS);
 }
 

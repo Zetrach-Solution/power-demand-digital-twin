@@ -65,7 +65,8 @@ tests:
   # The members' API. production: 1 request a second on /v1/stations and 1 error a second there, all between 250 and 500 ms, beside
   # 10 a second on /healthz and on /v1/export/frames, all errors, which the rules leave out (counted in, the error ratio would be 21/22,
   # not 0.5). The /healthz requests are fast and the exports slow: either one counted in would move the p95 out of (0.25, 0.5).
-  # staging: 19 requests in the hour, every one an error, and all under 250 ms.
+  # staging: 1 request a second on /v1/stations, every one an error and all between 250 and 500 ms, which would page and open a ticket
+  # if the rules judged it; they select production alone, so staging is neither recorded nor alerted on.
   - interval: 1m
     input_series:
       - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
@@ -101,17 +102,17 @@ tests:
       - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="+Inf"}'
         values: '0+0x11 600000+600000x58'
       - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", http_response_status_code="500"}'
-        values: '0+0x51 1+1x18'
+        values: '0+0x11 60+60x58'
       - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.1"}'
         values: '0+0x70'
       - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.25"}'
-        values: '0+0x11 60+60x58'
+        values: '0+0x70'
       - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.5"}'
         values: '0+0x11 60+60x58'
       - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="+Inf"}'
         values: '0+0x11 60+60x58'
     promql_expr_test:
-      - expr: 'round(pgdt:http_server_requests:rate5m{deployment_environment_name="production"}, 0.001)'
+      - expr: 'round(pgdt:http_server_requests:rate5m, 0.001)'               # no staging series: it is never recorded
         eval_time: 70m
         exp_samples:
           - labels: '{job="pgdt-api", deployment_environment_name="production"}'
@@ -121,31 +122,29 @@ tests:
         exp_samples:
           - labels: 'pgdt:http_server_requests:increase1h{job="pgdt-api", deployment_environment_name="production"}'
             value: 7080
-          - labels: 'pgdt:http_server_requests:increase1h{job="pgdt-api", deployment_environment_name="staging"}'
-            value: 19
-      - expr: 'pgdt:http_server_errors:ratio_rate5m{deployment_environment_name="production"}'
+      - expr: 'pgdt:http_server_errors:ratio_rate5m'
         eval_time: 70m
         exp_samples:
           - labels: 'pgdt:http_server_errors:ratio_rate5m{job="pgdt-api", deployment_environment_name="production"}'
             value: 0.5
-      - expr: 'pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"}'
+      - expr: 'pgdt:http_server_errors:ratio_rate1h'
         eval_time: 70m
         exp_samples:
           - labels: 'pgdt:http_server_errors:ratio_rate1h{job="pgdt-api", deployment_environment_name="production"}'
             value: 0.5
-      - expr: '(pgdt:http_server_request_duration_seconds:p95_rate5m{deployment_environment_name="production"} > 0.25) < bool 0.5'
+      - expr: '(pgdt:http_server_request_duration_seconds:p95_rate5m > 0.25) < bool 0.5'
         eval_time: 70m
         exp_samples:
           - labels: '{job="pgdt-api", deployment_environment_name="production"}'
             value: 1
     alert_rule_test:
-      - eval_time: 70m                      # staging: 19 requests in the hour, all errors, stays silent
+      - eval_time: 70m                      # staging: every request an error, 3,540 in the hour, stays silent
         alertname: PgdtMembersApiErrorBudgetFastBurn
         exp_alerts:
           - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
             exp_annotations:
               summary: "pgdt-api (production) spends its 30-day error budget at 14.4 times the sustainable rate"
-      - eval_time: 70m                      # staging: a p95 of 242.5 ms stays silent
+      - eval_time: 70m                      # staging: a p95 of 487.5 ms stays silent
         alertname: PgdtMembersApiSlow
         exp_alerts:
           - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: ticket, team: grid, service: pgdt-api}

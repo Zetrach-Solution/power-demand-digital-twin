@@ -208,6 +208,24 @@ def test_run_plan_cuts_the_state_contracts_by_the_runners_arguments_and_the_chan
     assert skip == cs.plan(SRC, changed, state=cs.state_off(["x"] + args, env), fast=False)[0]
 
 
+@pytest.mark.parametrize("diff, runs", [(["docs/decisions/0052.md"], False), (["dt/db/client.py"], True)])
+def test_a_push_run_with_skip_state_lists_its_merge_against_the_previous_head_and_cuts_by_it(monkeypatch, tmp_path, diff, runs):
+    """The runner's own path on a push (#371): run_plan with the runner's arguments lists the change through change_base and git, nothing stubbed but git."""
+    before = "5" * 40
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"before": before, "after": "6" * 40}), encoding="utf-8")
+    seen = []
+
+    class Done:
+        returncode, stdout = 0, "\n".join(diff) + "\n"
+    monkeypatch.setattr(cs.subprocess, "run", lambda args, **kw: seen.append(args) or Done())
+    env = {"GITHUB_EVENT_NAME": "push", "GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": str(event)}
+    skip, why = cs.run_plan(SRC, ["check_contracts.py", "--skip-state"], env, tmp_path)
+    assert seen == [["git", "diff", "--name-only", "--no-renames", before]]
+    assert runs == STATE.isdisjoint(skip) and set(skip) <= STATE
+    assert cs.run_plan(SRC, ["check_contracts.py"], env, tmp_path)[0] == [] and len(seen) == 1     # the same push without the flag: nothing cut, nothing listed
+
+
 def test_verify_sets_the_flag_for_the_contracts_it_runs():
     verify = (REPO / "governance" / "verify.py").read_text(encoding="utf-8")
     assert '"PGDT_CONTRACTS_FULL": "1"' in verify

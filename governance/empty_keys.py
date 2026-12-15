@@ -24,8 +24,8 @@ The two sides are exactly what the engine reads, keyed by a stable id:
 Every empty key must be listed in governance/empty_key_ledger.txt. The ledger is a
 ratchet, like C21's: a row may leave it, never join it, and a listed row
 that is gone or no longer empty fails until its line is deleted. Contract C14 runs
-this and holds the ledger's size and the row counts to limits written in
-check_contracts.py. The faults it must catch are planted in tests/unit/test_empty_keys.py.
+this and holds the row counts to floors written in check_contracts.py. The faults it
+must catch, and the ledger's pinned size, are in tests/unit/test_empty_keys.py.
 """
 import pathlib
 import sys
