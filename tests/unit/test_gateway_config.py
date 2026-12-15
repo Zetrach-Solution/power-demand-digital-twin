@@ -432,7 +432,8 @@ def problems_rate_limit(t):
         out.append(f"zone api_write does not count the write methods alone: {sorted(methods)}")
     if not line(write_match, r"path /api/v1/scenarios /api/v1/scenarios/\*"):
         out.append("zone api_write does not cover /api/v1/scenarios and everything under it")
-    for var, (name, zone) in zip(RATE_ZONES, (("api_public", public), ("api_read", read), ("api_write", write))):
+    for var, zone in {"PUBLIC": public, "READ": read, "WRITE": write}.items():
+        name = RATE_ZONES[var]
         if not (line(zone, rf"window \{{\$GATEWAY_RATE_{var}_WINDOW\}}") and line(zone, rf"events \{{\$GATEWAY_RATE_{var}_EVENTS\}}")):
             out.append(f"zone {name} does not take its window and events from GATEWAY_RATE_{var}_WINDOW and GATEWAY_RATE_{var}_EVENTS")
     return out
