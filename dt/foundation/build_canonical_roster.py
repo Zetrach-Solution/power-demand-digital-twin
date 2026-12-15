@@ -134,7 +134,41 @@ COLS = (
     "equip_mw,opcap_mw,aki_mw,lon,lat,src_roster,src_v_pri,src_v_sec,src_capacity,src_coord,"
     "legacy_sid,layer,source_doc,doc_date,src_aki,roster_no,national_id"
 ).split(",")
-ROSTER_AREAS = "('TEPCO','KANSAI','CHUGOKU','HOKKAIDO','SHIKOKU','TOHOKU','KYUSHU','HOKURIKU','CHUBU','OKINAWA')"
+ROSTER_AREAS = (
+    "TEPCO",
+    "KANSAI",
+    "CHUGOKU",
+    "HOKKAIDO",
+    "SHIKOKU",
+    "TOHOKU",
+    "KYUSHU",
+    "HOKURIKU",
+    "CHUBU",
+    "OKINAWA",
+)
+# The statements that take a value, bound by dt.db.bind; COVERAGE_SQL's {} is one src_* column of COLS, composed as an identifier.
+MASTER_SQL = (
+    "SELECT station_id,station_name,coalesce(lon::text,''),coalesce(lat::text,''),"
+    "CASE node_type WHEN 'haihen' THEN 0 ELSE 1 END FROM lab_data.substation_master "
+    "WHERE utility=%s AND node_type IN ('haihen','intermediate') ORDER BY station_id COLLATE \"C\""
+)
+COUNT_SQL = "SELECT count(*) FROM canonical.haihen_roster WHERE utility=%s"
+COVERAGE_SQL = "SELECT utility, count(*) FILTER (WHERE coalesce({},'')<>'')||'/'||count(*) FROM canonical.haihen_roster GROUP BY utility ORDER BY utility"
+# A station of the professor's list added to the TEPCO master; {geom} is ST_SetSRID(ST_MakePoint(%s,%s),4326), or NULL without coordinates.
+TEPCO_FILL_SQL = """INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,pref,source,attrs)
+          VALUES('TEPCO',%s,%s,%s,%s,%s,%s,%s,{geom},%s,'haihen_list',%s::jsonb)"""
+
+
+def tepco_fill_insert(sid, name, node_type, is22, op, lon, lat, pref, attrs):
+    """The INSERT of one station of the professor's list into the TEPCO master, its values bound."""
+    if lon is not None:
+        geom, at = _db.sql.SQL("ST_SetSRID(ST_MakePoint(%s,%s),4326)"), [lon, lat]
+    else:
+        geom, at = _db.sql.SQL("NULL"), []
+    return _db.bind(
+        _db.sql.SQL(TEPCO_FILL_SQL).format(geom=geom),
+        [sid, name, node_type, 22 if is22 else 6.6, op or None, lon, lat, *at, pref or None, attrs],
+    )
 
 
 def _allowed():
@@ -169,9 +203,11 @@ def copy_rows(rows):
     _allowed()
     cols = ",".join(COLS)
     script = (
-        "BEGIN;\n"
-        f"DELETE FROM canonical.haihen_roster WHERE utility IN {ROSTER_AREAS};\n"
-        f"COPY canonical.haihen_roster({cols}) FROM STDIN WITH (FORMAT csv, DELIMITER E'\\t', NULL '');\n"
+        _db.bind(
+            "BEGIN;\nDELETE FROM canonical.haihen_roster WHERE utility = ANY(%s);\n",
+            [list(ROSTER_AREAS)],
+        )
+        + f"COPY canonical.haihen_roster({cols}) FROM STDIN WITH (FORMAT csv, DELIMITER E'\\t', NULL '');\n"
         + buf.getvalue()
         + "\\.\nCOMMIT;\n"
     )
@@ -191,11 +227,7 @@ def order_master(rows, u, reg_sids):
 
 
 def master_rows(u, reg_sids):
-    rows = psql(
-        "SELECT station_id,station_name,coalesce(lon::text,''),coalesce(lat::text,''),"
-        "CASE node_type WHEN 'haihen' THEN 0 ELSE 1 END FROM lab_data.substation_master "
-        f"WHERE utility='{u}' AND node_type IN ('haihen','intermediate') ORDER BY station_id COLLATE \"C\""
-    )
+    rows = psql(_db.bind(MASTER_SQL, [u]))
     return [
         r[:4]
         for r in order_master([(r[0], r[1], r[2], r[3], int(r[4])) for r in rows], u, reg_sids)
@@ -572,7 +604,6 @@ def main():
         )
         # Into the master (for the map and the caliber flag). attrs.source=haihen_list keeps it out of the main loop;
         # ax_voltage_class sets its caliber apart
-        esc = lambda s: str(s).replace("'", "''")
         # cjk-ok-begin: data
         at = json.dumps(
             {
@@ -583,12 +614,8 @@ def main():
         )
         # cjk-ok-end
         nt = "intermediate" if is_mid else "haihen"
-        lonv = str(lon) if lon is not None else "NULL"
-        latv = str(lat) if lat is not None else "NULL"
-        geomv = f"ST_SetSRID(ST_MakePoint({lon},{lat}),4326)" if lon is not None else "NULL"
-        # cjk-ok-begin: data   (a source column header read inside the statement)
-        write(f"""INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,pref,source,attrs)
-          VALUES('TEPCO','{esc(sid)}','{esc(r["変電所名"].strip())}','{nt}',{22 if is22 else 6.6},{op if op else "NULL"},{lonv},{latv},{geomv},{("'" + esc(pref) + "'") if pref else "NULL"},'haihen_list','{esc(at)}'::jsonb)""")
+        # cjk-ok-begin: data   (a source column header read for the statement)
+        write(tepco_fill_insert(sid, r["変電所名"].strip(), nt, is22, op, lon, lat, pref, at))
         # cjk-ok-end
         n_sup += 1
         n22 += int(is22)
@@ -1422,7 +1449,7 @@ def main():
         ("OKINAWA", n_ok),
     ):
         n = (
-            int(psql(f"SELECT count(*) FROM canonical.haihen_roster WHERE utility='{u}'")[0][0])
+            int(psql(_db.bind(COUNT_SQL, [u]))[0][0])
             if LIVE
             else sum(1 for x in rows_out if x[0] == u)
         )
@@ -1431,9 +1458,7 @@ def main():
     print("  coverage of per-attribute sources:")
     for col in ("src_v_pri", "src_v_sec", "src_capacity", "src_coord"):
         if LIVE:
-            r = psql(
-                f"SELECT utility, count(*) FILTER (WHERE coalesce({col},'')<>'')||'/'||count(*) FROM canonical.haihen_roster GROUP BY utility ORDER BY utility"
-            )
+            r = psql(_db.bind(_db.sql.SQL(COVERAGE_SQL).format(_db.sql.Identifier(col))))
         else:
             ci = COLS.index(col)
             r = [

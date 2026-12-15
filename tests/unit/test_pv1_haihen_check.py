@@ -30,10 +30,12 @@ def test_hokuriku_is_frozen_by_pin_and_totals_not_compared_row_by_row():
     pin = re.search(r'HOKURIKU_PIN = \{\s*"rows": (\d+),\s*"sha256": "([0-9a-f]+)",?\s*\}', txt)
     assert pin and pin.group(1) == "174" and len(pin.group(2)) == 64
     # The row comparison leaves the frozen area out on both sides.
-    assert 'x["utility"] != FROZEN' in txt and "utility <> '{FROZEN}'" in txt
+    assert 'x["utility"] != FROZEN' in txt and "utility <> %s" in txt
     # The frozen rows are checked by their pin, and the rebuilt area totals against the stored ones.
     assert "pin_problems(_frozen_rows(), HOKURIKU_PIN)" in txt
-    assert "totals]" in txt and "sum({c})::text" in txt
+    assert "totals]" in txt and "sum({})::text" in txt
+    # FROZEN is bound into the three statements that name it (#345, slice 6a), never formatted in.
+    assert txt.count("[FROZEN],") == 3
     # The pin is taken in byte order of station_id, so it does not depend on the server's collation.
     assert 'ORDER BY station_id COLLATE \\"C\\"' in txt
 

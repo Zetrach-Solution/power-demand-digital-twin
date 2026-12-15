@@ -279,13 +279,16 @@ def rebuild():
         f"{len(pts)} weather points, {len(gp)} (area, point) groups",
         flush=True,
     )
-    need = ",".join(str(c) for c in sorted(gp["cite"].unique()))
+    need = [int(c) for c in sorted(gp["cite"].unique())]
     rows = []
     for y, m in MONTHS:
         nxt = f"{y + 1}-01-01" if m == 12 else f"{y}-{m + 1:02d}-01"
         df = _frame(
-            f"SELECT cite, to_char(datetime,'YYYY-MM-DD HH24:MI:SS'), tmp_k, dswrf FROM public_data.msm_weather "
-            f"WHERE datetime>='{y}-{m:02d}-01' AND datetime<'{nxt}' AND cite IN ({need}) ORDER BY cite, datetime",
+            _db.bind(
+                "SELECT cite, to_char(datetime,'YYYY-MM-DD HH24:MI:SS'), tmp_k, dswrf FROM public_data.msm_weather "
+                "WHERE datetime>=%s AND datetime<%s AND cite = ANY(%s) ORDER BY cite, datetime",
+                [f"{y}-{m:02d}-01", nxt, need],
+            ),
             ["cite", "dt", "tmp_k", "dswrf"],
         )
         df["tmp_c"] = df["tmp_k"] - 273.15
@@ -320,12 +323,16 @@ def rebuild():
 
 
 def table_csv():
+    # The table is TABLE, spelled out as one literal; the fiscal year is bound.
     p = _db.psql(
         [
             "-tAc",
-            f"COPY (SELECT utility, to_char(ts,'YYYY-MM-DD HH24:MI:SS'), "
-            f"to_char(pv_potential_mw,'FM999999990.0') FROM {TABLE} WHERE fy='{FY}' "
-            f"ORDER BY utility, ts) TO STDOUT WITH CSV",
+            _db.bind(
+                "COPY (SELECT utility, to_char(ts,'YYYY-MM-DD HH24:MI:SS'), "
+                "to_char(pv_potential_mw,'FM999999990.0') FROM lab_data.pv_regional_gen WHERE fy=%s "
+                "ORDER BY utility, ts) TO STDOUT WITH CSV",
+                [FY],
+            ),
         ],
         capture_output=True,
     )
@@ -367,16 +374,19 @@ def apply(rows):
         f"{u},{ts},{v:.1f},{FY}\n" for u, ts, v in sorted(rows, key=lambda r: (r[0], r[1]))
     )
     # The table is spelled out rather than taken from TABLE, so the write-direction
-    # contract (C23) sees what this writes.
-    sql = (
-        f"BEGIN;\nDELETE FROM lab_data.pv_regional_gen WHERE fy='{FY}';\n"
-        f"COPY lab_data.pv_regional_gen(utility, ts, pv_potential_mw, fy) FROM STDIN WITH (FORMAT csv);\n"
-        + body
-        + "\\.\n"
-        f"INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES "
-        f"('compute_pv_regional_fy2024.py', '{TABLE}', 'rebuilt {len(rows)} values ({FY})', "
-        f"'zero-fit JIS PV from FIT municipal capacity and MSM weather (IWA-83)');\nCOMMIT;\n"
+    # contract (C23) sees what this writes. The values around the COPY data are bound.
+    head = _db.bind(
+        "BEGIN;\nDELETE FROM lab_data.pv_regional_gen WHERE fy=%s;\n"
+        "COPY lab_data.pv_regional_gen(utility, ts, pv_potential_mw, fy) FROM STDIN WITH (FORMAT csv);\n",
+        [FY],
     )
+    log = _db.bind(
+        "INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES "
+        "('compute_pv_regional_fy2024.py', %s, %s, "
+        "'zero-fit JIS PV from FIT municipal capacity and MSM weather (IWA-83)');\nCOMMIT;\n",
+        [TABLE, f"rebuilt {len(rows)} values ({FY})"],
+    )
+    sql = head + body + "\\.\n" + log
     p = _db.psql(
         ["-v", "ON_ERROR_STOP=1", "-q"], input=sql.encode("utf-8"), strict=True, capture_output=True
     )
