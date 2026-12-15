@@ -54,6 +54,7 @@ from dt import paths  # noqa: E402  (standard library only)
 BACKUP_SETTING = "DT_BACKUP_DIR"                       # the host setting that names the warehouse backup's folder
 MAX_AGE = dt.timedelta(hours=26)
 MIN_RATIO = 0.8
+SEALED_MAX_AGE = dt.timedelta(hours=52)  # kept for Control Plane's 0029 probe, which imports it; goes when that probe retires
 PITR_SETTING = "PGDT_PITR_CONTAINER"                # the host setting that names the container whose pgBackRest repository is judged (Linux)
 PGBACKREST_STANZA = "pgdt-warehouse"               # the warehouse's stanza (decision 0062; db/dev_database.py PITR_STANZA)
 FULL_MAX_AGE = dt.timedelta(days=8)                # the newest full: weekly on Saturday, plus a day of slack

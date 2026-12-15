@@ -321,3 +321,6 @@ def test_the_restic_option_takes_over_and_without_it_nothing_changes(monkeypatch
     assert c.main(argv=["--restic"]) == 1 and len(seen) == 2
     assert c.main(argv=[]) == 2 and len(seen) == 2                                               # as before: not applicable
     capsys.readouterr()
+
+def test_the_sealed_bound_stays_for_the_0029_probe():
+    assert c.SEALED_MAX_AGE == dt.timedelta(hours=52)  # Control Plane's 0029 probe imports this name
