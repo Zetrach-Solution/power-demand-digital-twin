@@ -339,6 +339,7 @@ around the metrics.
 | (no single Japanese source term) | experiment brief | The ticket that states an improvement candidate before its first run: the claim, the mechanism, the headroom, the one change, the decision rule and the budget (template `docs/charter/templates/experiment-brief.md`). The tracker label it carries is `type` › `hypothesis` |
 | (no single Japanese source term) | methodology authority | Whoever the project charter (§3) names to rule on methodology: interval calibration, the two `norm2` implementations, regenerating the published runs, scenario methods and the sealed set of truth stations. A ruling becomes a decision record |
 | 非公開の内部ファイル | internal source files | Files the project holds that no public source publishes, such as the coordinates of most TEPCO substations. Their provenance is stated as it stands: where it is still being established, the text says so |
+| 内部の配変リスト | internal substation list | The register's sources row for the internal source files: the coordinates of most TEPCO substations. Not a public source, so it carries no link and no terms; its publisher cell says the provenance is still being established |
 
 ## Operations and delivery
 

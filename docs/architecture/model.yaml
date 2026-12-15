@@ -1285,12 +1285,14 @@ names:
        stage: 2, note: "a deny-list, not a name: the old names stay in it, beside pgdt-db and pgdt_db; the names a host gives the warehouse join it at run time (vendor_refuse)"}
     - {name: "the warehouse container's name in the Healthchecks description of watchdog-databases (infra/terraform/healthchecks)", kind: text,
        target: "the warehouse database", stage: 2, ratchet: false, note: "the description is synced to Healthchecks: it now names pgdt-db"}
-    - {name: '"Lab list", "The laboratory", "Signed-in members and the lab"', kind: member-facing copy, target: open, stage: 1,
+    - {name: '"Signed-in members and the lab"', kind: member-facing copy, target: open, stage: 1,
        decide: "a glossary term first, then its own copy pull request (served text; the pinned copy counts move)"}
     - {name: "the lab, the lab database, lab schemas, lab stack (prose)", kind: prose, target: "the warehouse database, the warehouse schemas, the database stack", stage: 1}
   unchanged:
     names:
       - {name: "the host's Windows account domain", kind: host, why: "not PGDT's (the ruling)"}
+      - {name: '"Lab list" (the key of a /v1/register-sources row)', kind: API key,
+         why: "a required field of the API's rows that a signed-in caller can depend on; the row's visible cells read Internal substation list (#1125)"}
       - {name: IWA-NNN, kind: issue key, why: "Linear keys in history; renamed only by changing the Linear team key"}
       - {name: "lab_database_history, _pre_migrate_069, _pre_migrate_070, _wsl (folders under the Windows backup root)", kind: folder,
          why: "historical archives that retention retires; a renamed folder would fall out of its retention denial"}

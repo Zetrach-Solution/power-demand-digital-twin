@@ -1,6 +1,6 @@
 {
   "source": "docs/product/copy/register-sources.md",
-  "sourceSha256": "87ea76a66e4e78dd598940dab6b85f49bb12333efdc7830b3651a68bd600fda6",
+  "sourceSha256": "83914f2ab5e2ce412271ddc722636efaa333766b095474b2460ff345038c580c",
   "rows": [
     {
       "key": "Hokkaido",
@@ -1048,17 +1048,17 @@
       "pageUrl": null,
       "termsUrl": null,
       "en": {
-        "source": "The laboratory's own substation files (not public)",
+        "source": "Internal substation list (not public)",
         "links": [],
-        "publisher": "The laboratory",
+        "publisher": "Internal source files whose provenance is still being established",
         "provides": "Coordinates, for most TEPCO substations",
         "terms": "Not a public source; no terms apply",
         "dateRead": "—"
       },
       "ja": {
-        "source": "研究室独自の配変ファイル(非公開)",
+        "source": "内部の配変リスト(非公開)",
         "links": [],
-        "publisher": "研究室",
+        "publisher": "非公開の内部ファイル(出所を確認中)",
         "provides": "東京エリアの大半の配変の座標",
         "terms": "公開された情報源ではないため、適用される利用条件はありません",
         "dateRead": "—"

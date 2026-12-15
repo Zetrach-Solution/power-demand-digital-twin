@@ -8,7 +8,7 @@
 # page's loader. `year` is the vintage of the file we hold, as the register writes it;
 # where the register writes none, it is `not recorded`: nothing is inferred. `consent` is where the request for the publisher's consent stands, and
 # it is not one constant: the ten utilities' terms need prior consent, and for them it is `Not requested` (the freshness page, decision D52, says
-# the same); a publisher whose terms the register records as open needs none (`Not needed: open terms`, or the licence); the laboratory's own files
+# the same); a publisher whose terms the register records as open needs none (`Not needed: open terms`, or the licence); the internal source files
 # are not a public source (`Not applicable`); where no terms were found it is `Unknown`. None of this grants anything.
 #
 # Lineage (`built_from`) was read from the migrations that build the table (db/migrate_026, 027, 031, 033) and, for the two tables that have no
@@ -69,8 +69,8 @@ publishers:
     year: "not recorded"
     consent: "Not needed: open licence (ODbL)"
   lab_files:
-    name: "The laboratory"
-    source: "The laboratory's own substation files (not public)"
+    name: "Internal source files whose provenance is still being established"
+    source: "Internal substation list (not public)"
     page: "none: not a public source"
     terms: "none: not a public source, no terms apply"
     terms_read: "not applicable"

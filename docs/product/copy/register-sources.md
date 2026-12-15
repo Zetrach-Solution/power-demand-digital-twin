@@ -65,7 +65,7 @@ capacities are built. Both are on the same company site, under the same site-wid
 | [GSI Tiles, pale map](https://maps.gsi.go.jp/development/ichiran.html) · [terms](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) | Geospatial Information Authority of Japan (GSI) | The basemap of a build that has no basemap file, which the viewer's browser loads from GSI's tile server, with the VMAP0 shoreline at small scales. The served map does not draw it | GSI content terms of use, which apply the Public Data License, version 1.0 (PDL 1.0). Name the source as "GSI" or "GSI Tiles", and link the tile list page when the tiles are loaded live; loading them live needs no application. Say so when content is edited, and do not present it as made by GSI. Small-scale tiles also need the VMAP0 shoreline credit | 2026-11-11 |
 | [GSI optimal vector tiles](https://github.com/gsi-cyberjapan/optimal_bvmap) · [terms](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) | Geospatial Information Authority of Japan (GSI) | The place names drawn above the estimated service areas, an optional layer that the viewer's browser loads from GSI's server; data as of 1 July 2026 | GSI content terms of use, as the row above. Name the source as GSI asks, "GSI optimal vector tiles". GSI publishes the tiles as a trial: they are not a basic survey product, GSI accepts no liability for loss from their use, and their address and content may change | 2026-11-11 |
 | [Noto Sans JP glyph files](https://github.com/gsi-cyberjapan/optimal_bvmap/tree/main/glyphs) · [licence](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE) | The Noto fonts project; the glyph files as packaged in GSI's optimal_bvmap repository | Some of the place names' characters, from glyph files this site serves; the browser draws the rest. Both are in the site's own typeface | GSI's repository names no licence for the glyph files. The typeface, Noto Sans JP, is published under the SIL Open Font License, version 1.1 | 2026-11-11 |
-| The laboratory's own substation files (not public) | The laboratory | Coordinates, for most TEPCO substations | Not a public source; no terms apply | — |
+| Internal substation list (not public) | Internal source files whose provenance is still being established | Coordinates, for most TEPCO substations | Not a public source; no terms apply | — |
 | A third party's published web map, not named or linked here because no terms were found | A third party | Coordinates, for most of the register's substations, and line routes | No terms found | — |
 
 JA UI copy (the Japanese cells, composed with the glossary's terms; link text in brackets):
@@ -168,8 +168,8 @@ Noto Sans JP glyphs, Source: [Noto Sans JPのグリフファイル]・[ライセ
 Noto Sans JP glyphs, Publisher: Notoフォントのプロジェクト(国土地理院のoptimal_bvmapリポジトリに収録されたグリフファイル)
 Noto Sans JP glyphs, What it provides: 地名の文字の一部(本サイトのサーバから配信するグリフファイル)。残りの文字はブラウザが描きます。どちらもこのサイトの書体です。
 Noto Sans JP glyphs, Terms: 国土地理院のリポジトリにはグリフファイルのライセンスの明示がありません。字体のNoto Sans JPはSIL Open Font License 第1.1版で公開されています。
-Lab list, Source: 研究室独自の配変ファイル(非公開)
-Lab list, Publisher: 研究室
+Lab list, Source: 内部の配変リスト(非公開)
+Lab list, Publisher: 非公開の内部ファイル(出所を確認中)
 Lab list, What it provides: 東京エリアの大半の配変の座標
 Lab list, Terms: 公開された情報源ではないため、適用される利用条件はありません
 Third-party map, Source: 第三者が公開しているウェブ地図(利用条件が見つからないため、名称とリンクは載せていません)

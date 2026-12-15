@@ -71,7 +71,7 @@ MARKERS = {
     "GSI pale map tiles": (0, "pale map"),
     "GSI vector tiles": (0, "optimal vector tiles"),
     "Noto Sans JP glyphs": (0, "noto sans jp"),
-    "Lab list": (0, "laboratory"),
+    "Lab list": (0, "internal substation list"),
     "Third-party map": (0, "third party"),
 }
 CELLS = ("Source", "Publisher", "What it provides", "Terms", "Date read")
