@@ -18,7 +18,7 @@ def _run_q(monkeypatch, extra):
         seen["cmd"] = cmd
         return types.SimpleNamespace(returncode=0, stdout=b"1\n", stderr=b"")
 
-    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_NO_DB": False, "_DB_CONTAINER": "c", "_dbc": types.SimpleNamespace(user=lambda: "u", dsn=lambda: None, DEFAULT_DB="d")}
+    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_DB_CONTAINER": "c", "_dbc": types.SimpleNamespace(user=lambda: "u", dsn=lambda: None, DEFAULT_DB="d")}
     if extra is None:
         monkeypatch.delenv("PGDT_CONTRACT_PGOPTIONS", raising=False)
     else:
@@ -60,7 +60,7 @@ def test_with_a_dsn_q_goes_through_dt_db_with_the_same_session_options(monkeypat
         raise AssertionError("docker must not be called on the DSN route")
 
     dbc = types.SimpleNamespace(user=lambda: "u", dsn=lambda: "host=localhost dbname=lab_database user=r", psql=fake_psql)
-    ns = {"subprocess": types.SimpleNamespace(run=no_docker), "_NO_DB": False, "_DB_CONTAINER": "c", "_dbc": dbc}
+    ns = {"subprocess": types.SimpleNamespace(run=no_docker), "_DB_CONTAINER": "c", "_dbc": dbc}
     monkeypatch.setenv("PGDT_CONTRACT_PGOPTIONS", "-c statement_timeout=900000")
     exec(Q_SRC, ns)
     assert ns["q"]("SELECT 1") == [["1", "2"]]
@@ -81,7 +81,7 @@ def test_params_are_bound_by_dt_db_and_without_them_the_sql_is_as_written(monkey
         return types.SimpleNamespace(returncode=0, stdout=b"1\n", stderr=b"")
 
     dbc = types.SimpleNamespace(user=lambda: "u", dsn=lambda: None, DEFAULT_DB="d", _statement=client._statement)
-    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_NO_DB": False, "_DB_CONTAINER": "c", "_dbc": dbc}
+    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_DB_CONTAINER": "c", "_dbc": dbc}
     monkeypatch.delenv("PGDT_CONTRACT_PGOPTIONS", raising=False)
     exec(Q_SRC, ns)
     ns["q"]("SELECT 1 WHERE s <> ALL(%s) AND left(s, %s) <> %s", (["a'b", "c"], 3, "pg_"))

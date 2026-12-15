@@ -485,7 +485,6 @@ repos:
             governance/undeclared_tables_baseline\.txt$|
             governance/verify\.py$|
             orchestration/dags/pgdt_dbt\.py$|
-            orchestration/with_db_lock\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/snapshots/api_routes\.json$|
@@ -832,7 +831,6 @@ repos:
             orchestration/post_to_linear\.py$|
             orchestration/scoring_service\.py$|
             orchestration/weekly_compare\.py$|
-            orchestration/with_db_lock\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/test_api_route_snapshot\.py$|
@@ -844,16 +842,6 @@ repos:
         entry: >-
           bash -c 'for v in $(compgen -v); do case "$v" in PGDT_CPUS) ;; DT_DB*|DT_DSN*|PG*) unset "$v" ;; esac; done;
           exec python -m pytest tests -q -p no:cacheprovider --changed-from "${PRE_COMMIT_FROM_REF:-origin/main}" ${PGDT_CPUS:+-n "$PGDT_CPUS"}' --
-        language: system
-        stages: [manual]
-        pass_filenames: false
-        always_run: true
-        require_serial: true
-      - id: contracts-no-db
-        name: contracts that read no database
-        entry: >-
-          bash -c 'for v in $(compgen -v); do case "$v" in PGDT_CPUS) ;; DT_DB*|DT_DSN*|PG*) unset "$v" ;; esac; done;
-          exec python governance/check_contracts.py --no-db' --
         language: system
         stages: [manual]
         pass_filenames: false

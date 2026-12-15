@@ -48,7 +48,7 @@ def test_the_database_job_runs_on_the_database_runners_and_checks_its_role():
     assert job["steps"][0]["with"]["fetch-depth"] == 0 and job["timeout-minutes"] == 120
     run = "\n".join(str(s.get("run", "")) for s in job["steps"])
     assert "uv sync --frozen --project dbt" in run and "governance/golden.py --check" in run
-    assert 'mode=(--db-only)' in run and 'mode=(--skip-state)' in run
+    assert 'mode=(--skip-state)' in run
 
 
 def test_the_database_password_is_masked_right_after_the_route_check_and_never_printed():

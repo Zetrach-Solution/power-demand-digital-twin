@@ -52,7 +52,7 @@ def test_a_section_that_a_kept_section_reads_from_is_kept_too_so_no_name_is_unde
 
 def test_the_launcher_is_in_front_of_the_lock_and_runs_the_cut_source_once():
     head = SRC.split("# Contracts lock, two slots", 1)[0]
-    assert '("--changed-from" in sys.argv or _STATE_OFF or _NO_DB or _DB_ONLY) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
+    assert '("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
 
 
 STATE = {"C1", "C33", "C34"}                      # C30 left the runner for dbt (#945)
@@ -92,7 +92,7 @@ def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_d
 
 def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
     header = SRC[:SRC.index("# C1 ")]
-    assert "_m028 = False if _NO_DB else q(" in header and "_PENDING = " in header and "_fy" not in header.split("print(", 1)[1]
+    assert "_m028 = q(" in header and "_PENDING = " in header and "_fy" not in header.split("print(", 1)[1]
     assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C14 ")]
 
 
@@ -187,15 +187,15 @@ def test_the_change_is_listed_against_changed_from_or_else_change_base_and_only_
     assert cs.run_paths(["x"], pr, tmp_path) is None                                    # git failed: cannot be listed
     n = len(seen)
     shell = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "main"}            # a base to list against, but not CI: no state cut
-    assert cs.run_plan(SRC, ["x", "--db-only"], shell, tmp_path)[0] == cs.plan(SRC, None, tier="db-only")[0] and len(seen) == n   # no state cut, no fast tier: not listed
+    assert cs.run_plan(SRC, ["x"], shell, tmp_path)[0] == cs.plan(SRC, None)[0] == [] and len(seen) == n   # no state cut, no fast tier: not listed
 
 
 @pytest.mark.parametrize("args, event, changed, runs", [  # (the runner's arguments, the event, the changed files, do the state contracts run)
-    (["--db-only"], "pull_request", ["governance/check_contracts.py"], True),              # the runner itself
-    (["--db-only"], "pull_request", ["governance/flow_year.py", "web/src/App.tsx"], True),   # a module a state section imports
-    (["--db-only"], "pull_request", ["web/src/App.tsx", "docs/product/x.md"], False),       # the front end and documents only: cut
-    (["--db-only"], "pull_request", ["dt/api/app.py"], False),                              # a database contract's input, not a state contract's
-    (["--db-only"], "pull_request", None, True),                                             # the change cannot be listed: they run
+    ([], "pull_request", ["governance/check_contracts.py"], True),              # the runner itself
+    ([], "pull_request", ["governance/flow_year.py", "web/src/App.tsx"], True),   # a module a state section imports
+    ([], "pull_request", ["web/src/App.tsx", "docs/product/x.md"], False),       # the front end and documents only: cut
+    ([], "pull_request", ["dt/api/app.py"], False),                              # a database contract's input, not a state contract's
+    ([], "pull_request", None, True),                                             # the change cannot be listed: they run
     (["--skip-state"], "push", ["docs/decisions/0052.md"], False),                           # a merge that touches none of their inputs
     (["--skip-state"], "push", ["dt/db/client.py"], True),
     ([], "workflow_dispatch", ["docs/x.md"], True),                                          # a manual run runs every contract
@@ -205,7 +205,7 @@ def test_run_plan_cuts_the_state_contracts_by_the_runners_arguments_and_the_chan
     env = {"GITHUB_EVENT_NAME": event, "GITHUB_ACTIONS": "true", "GITHUB_BASE_REF": "main"}
     skip, _ = cs.run_plan(SRC, ["check_contracts.py"] + args, env)
     assert runs == (not STATE <= set(skip))
-    assert skip == cs.plan(SRC, changed, state=cs.state_off(["x"] + args, env), fast=False, tier="db-only" if "--db-only" in args else None)[0]
+    assert skip == cs.plan(SRC, changed, state=cs.state_off(["x"] + args, env), fast=False)[0]
 
 
 def test_verify_sets_the_flag_for_the_contracts_it_runs():
@@ -281,15 +281,12 @@ def test_a_cut_of_every_section_still_runs_the_summary_and_exits_1_on_a_recorded
 
 
 def test_every_cut_the_runner_makes_leaves_its_closing_code_whole():
-    """The database tier (the case that hid the failures), the no-database tier, the state cut, the fast tier and instrument()."""
+    """The state cut, the fast tier, a cut of every section and instrument()."""
     end = cs.end_line(SRC)
     assert SRC.count(chr(10) + "# end of contracts") == 1 and max(b for _, _, b in cs.sections(SRC)) == end - 1
     tail = _closing_code()
     assert 'print(f"\\npassed {len(PASSES)} / failed {len(FAILS)}"' in tail and "sys.exit(1)" in tail and "_total = sum(s for _, s in TIMES)" in tail
-    no_db, _ = cs.plan(SRC, None, fast=False, tier="no-db")
-    assert cs.sections(SRC)[-1][0] in no_db                                                  # the no-database tier cuts the last section
-    cuts = [cs.plan(SRC, None, fast=False, tier="db-only")[0], no_db,sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0],
-            [cid for cid, _, _ in cs.sections(SRC)]]
+    cuts = [sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0], [cid for cid, _, _ in cs.sections(SRC)]]    # the last: the last section is cut too
     for skip in cuts:
         assert cs.cut(SRC, skip, state_ids=skip, state_label="x").endswith(chr(10) + tail), skip
     assert cs.instrument(SRC).endswith(chr(10) + tail)

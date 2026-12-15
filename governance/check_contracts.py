@@ -8,8 +8,6 @@ Usage:
   python governance/check_contracts.py          # every contract (exit 1 on a failure)
   python governance/check_contracts.py --quiet  # failures only
   python governance/check_contracts.py --changed-from BASE   # fast tier: skip the database contracts the change since BASE cannot affect (governance/contract_scope.py)
-  python governance/check_contracts.py --no-db   # the contracts that read no database (the unit job, no database; fails closed if one tries)
-  python governance/check_contracts.py --db-only # the contracts that read the database (the database job on a pull request)
 Run it right after touching the data layer, before a commit and before building the explorer.
 """
 import pathlib as _pl
@@ -18,17 +16,16 @@ import subprocess
 import sys
 
 # The argument guard comes before anything that waits for a slot or reads the database: an unknown flag (--help included) used to run every contract (three roles were bitten).
-_USAGE = "usage: python governance/check_contracts.py [--quiet] [--skip-state] [--changed-from BASE] [--no-db | --db-only]"
+_USAGE = "usage: python governance/check_contracts.py [--quiet] [--skip-state] [--changed-from BASE]"
 if any(a in ("-h", "--help") for a in sys.argv[1:]):
     print(_USAGE + "\n  --quiet            print only failures and the summary\n  --skip-state       cut the database-state contracts (what a pull request in CI does)\n"
           "  --changed-from BASE  cut the database contracts a change against BASE cannot affect\n"
-          "  --no-db            only the contracts that read no database (the unit job)\n  --db-only          only the contracts that read the database (the database job)\n"
           "With no flag: every contract, as the nightly run does.")
     sys.exit(0)
 _args = sys.argv[1:]
-_bad = [a for i, a in enumerate(_args) if a not in ("--quiet", "--skip-state", "--changed-from", "--no-db", "--db-only") and not (i > 0 and _args[i - 1] == "--changed-from")]
-if _bad or (_args and _args[-1] == "--changed-from") or ("--no-db" in _args and "--db-only" in _args):
-    print(f"check_contracts: unknown or incomplete argument(s): {' '.join(_bad) or ('--no-db and --db-only together' if '--db-only' in _args and '--no-db' in _args else '--changed-from needs a value')}\n{_USAGE}", file=sys.stderr)
+_bad = [a for i, a in enumerate(_args) if a not in ("--quiet", "--skip-state", "--changed-from") and not (i > 0 and _args[i - 1] == "--changed-from")]
+if _bad or (_args and _args[-1] == "--changed-from"):
+    print(f"check_contracts: unknown or incomplete argument(s): {' '.join(_bad) or '--changed-from needs a value'}\n{_USAGE}", file=sys.stderr)
     sys.exit(2)
 sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))
 from dt.db import (
@@ -50,20 +47,7 @@ sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
 import contract_scope as _cs0
 
 _STATE_OFF = _cs0.state_off(sys.argv, _ev)
-# The two tiers of the gates workflow. `--no-db` (the unit job, which has no database) runs only the contracts that read none: every section of this file that is not in
-# contract_scope.DB_CONTRACTS, derived and never listed. It fails closed: a contract in that set that tries to read the database raises, it is not skipped (q() raises, and a
-# process-wide audit hook refuses to start psql or docker). `--db-only` (the database job) runs the other half, so the two jobs together run every contract once.
-_NO_DB = "--no-db" in sys.argv
-_DB_ONLY = "--db-only" in sys.argv
-if _NO_DB:
-    def _no_db_hook(event, args):
-        if event == "subprocess.Popen":
-            _argv = args[1] if isinstance(args[1], (list, tuple)) else str(args[1]).replace('"', "").split()   # Windows audits the command line as one string
-            _names = {str(x).replace(chr(92), "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") for x in ([args[0]] + list(_argv[:1]))}
-            if _names & {"psql", "docker", "pg_dump", "pg_restore"}:
-                raise RuntimeError("no-database tier: a contract in the no-database set started " + " ".join(map(str, _argv))[:80] + "; it reads the database, so it is not in this tier")
-    sys.addaudithook(_no_db_hook)
-if ("--changed-from" in sys.argv or _STATE_OFF or _NO_DB or _DB_ONLY) and "_FAST_TIER" not in globals():
+if ("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals():
     sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
     import contract_scope as _cs
     _src = _pl.Path(__file__).read_text(encoding="utf-8")
@@ -71,9 +55,8 @@ if ("--changed-from" in sys.argv or _STATE_OFF or _NO_DB or _DB_ONLY) and "_FAST
     _skip, _why = _cs.run_plan(_src, sys.argv, _ev, _pl.Path(__file__).resolve().parent.parent)
     print(f"fast tier: {len(_skip)} contract(s) skipped ({_why})" + (": " + " ".join(_skip) if _skip else ""), flush=True)
     if _skip:
-        _tier_ids = _skip if (_NO_DB or _DB_ONLY) else (_cs.STATE_CONTRACTS if "database state" in _why else ())
-        _tier_label = ("not run in this job: the unit job runs the contracts that read no database, the database job runs those that do" if (_NO_DB or _DB_ONLY)
-                       else "database state, not run for a merge to main that touches none of its inputs: it runs when the database is written and daily on main"
+        _tier_ids = _cs.STATE_CONTRACTS if "database state" in _why else ()
+        _tier_label = ("database state, not run for a merge to main that touches none of its inputs: it runs when the database is written and daily on main"
                        if _ev.get("GITHUB_EVENT_NAME") == "push" else "database state, not run on a pull request: it runs when the database is written and daily on main")
         exec(compile(_cs.cut(_src, _skip, state_ids=_tier_ids, state_label=_tier_label), __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "_FAST_TIER": _skip})
         sys.exit(0)
@@ -110,8 +93,7 @@ sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
 import contracts_lock as _cl
 
 try:
-    # The no-database tier uses no database and no shared state, so it takes no slot: a unit job must not queue behind database runs on the same machine.
-    _RUN_LOCK = None if _NO_DB else _cl.acquire(wait_s=_cl.default_wait())
+    _RUN_LOCK = _cl.acquire(wait_s=_cl.default_wait())
 except _cl.Held as _e:
     sys.exit(f"[contracts] not started: {_e}")
 
@@ -160,8 +142,6 @@ TIMES = []
 _PGO = "-c max_parallel_workers_per_gather=0 -c default_transaction_read_only=on"   # the checks only read: the session says so, so a second run beside this one cannot write either
 
 def q(sql, params=None):
-    if _NO_DB:
-        raise RuntimeError("no-database tier: a contract in the no-database set queried the database; it is not in this tier")
     # values are bound by dt.db's own binding (psycopg's client-side adaptation), never formatted into the SQL (#345); params=None: sql as written
     if params is not None:
         sql = _dbc._statement(sql, params)
@@ -190,7 +170,7 @@ def check(name, ok, detail=""):
 print("=== System contracts ===")
 
 # Read by C33 (decision 0020).
-_m028 = False if _NO_DB else q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '028'")[0][0] == "1"      # read only by C33, which the no-database tier cuts
+_m028 = q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '028'")[0][0] == "1"      # read only by C33
 _PENDING = "migrate_028 is not applied yet: PENDING, this contract bites from the window (decision 0020)"
 
 # C1 The estimation input view holds what it is defined to hold: no device of the registered evaluation set and no undeclared or held year.

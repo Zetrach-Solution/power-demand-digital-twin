@@ -7,7 +7,7 @@ reported as skipped and counted, not run. Anything else, a change that cannot be
 libraries (DEPENDENCY_FILES) always runs them: every contract computes its answer with those libraries, and that rule outranks the safe places. The whole set runs nightly on main
 and before a release (the nightly job gives no --changed-from), so database drift is still found, by main's own run and not by an unrelated pull request.
 
-The file-only contracts always run. The skipped sections are cut out of the runner's source with line numbers kept; a section that a kept section reads a variable
+The skipped sections are cut out of the runner's source with line numbers kept; a section that a kept section reads a variable
 from is kept too (found by reading the source, not listed by hand), so a skip can never leave a name undefined.
 """
 import ast
@@ -58,11 +58,6 @@ def db_job_needed(paths):
         return True
     changed = {str(p).replace(chr(92), "/").removeprefix("./") for p in paths}
     return bool(changed & DB_JOB_GATE_FILES) or db_contracts_needed(paths)
-
-
-def no_db_ids(src):
-    """The contracts that read no database: every section of the runner that is not in DB_CONTRACTS. Derived, never listed: the two sets partition the sections."""
-    return [cid for cid, _, _ in sections(src) if cid not in DB_CONTRACTS]
 
 
 def end_line(src):
@@ -381,7 +376,7 @@ def change_base(env):
     return before if _SHA.fullmatch(before) and before.strip("0") else ""
 
 
-def plan(src, paths, state=False, fast=True, root=None, tier=None):
+def plan(src, paths, state=False, fast=True, root=None):
     """(skipped ids, reason). The sections to cut, after keeping every section a kept one reads from: the state contracts when `state` (a pull request in CI) and the change does not
     touch a state contract itself (its section in the runner, a module it calls: state_inputs) or cannot be listed; and the database contracts a change of `paths` cannot affect
     when `fast`. ([], reason) means run everything."""
@@ -400,12 +395,6 @@ def plan(src, paths, state=False, fast=True, root=None, tier=None):
     if fast and paths is not None and not db_contracts_needed(paths):
         skip |= {cid for cid, _, _ in secs if cid in DB_CONTRACTS}
         why.append("the change touches only paths no database contract reads")
-    if tier == "no-db":
-        skip |= {cid for cid, _, _ in secs if cid in DB_CONTRACTS}
-        why.append("the no-database tier: the contracts that read the database run in the database job")
-    elif tier == "db-only":
-        skip |= set(no_db_ids(src))
-        why.append("the database tier: the contracts that read no database ran in the unit job")
     if not skip:
         return [], "; ".join(why) or "the change touches paths a database contract can read, or could not be listed: every contract runs"
     changed_ = True
@@ -438,8 +427,7 @@ def run_plan(src, argv, env, root=None):
     """plan() for a check_contracts.py run with these arguments in this environment: the one rule the runner cuts by.
     The change is listed only when a cut needs it (the state cut or the fast tier)."""
     state, fast = state_off(argv, env), "--changed-from" in argv
-    tier = "no-db" if "--no-db" in argv else "db-only" if "--db-only" in argv else None
-    return plan(src, run_paths(argv, env, root) if (state or fast) else None, state=state, fast=fast, root=root, tier=tier)
+    return plan(src, run_paths(argv, env, root) if (state or fast) else None, state=state, fast=fast, root=root)
 
 
 def cut(src, skip, label="fast tier", state_ids=(), state_label="database state, not run on a pull request: it runs when the database is written and daily on main"):
