@@ -171,5 +171,5 @@ def test_gen_key_numbers_takes_its_skip_and_its_pass_line_from_these_functions_a
     assert last.endswith("+ _panel.not_compared_suffix(NOT_COMPARED) ) # C15 shows this last line sys.exit(0)")
     assert text.count("NOT_COMPARED") == 4                          # named in the comment, set, compared, printed: nothing else skips
     contracts = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c15 = contracts[contracts.index("# C15 "):contracts.index("# C21 ")]
+    c15 = contracts[contracts.index("# C15 "):contracts.index("# C33 ")]
     assert '_tail[-1] if _tail' in c15

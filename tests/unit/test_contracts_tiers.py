@@ -53,7 +53,7 @@ def test_no_kept_section_of_a_cut_reads_a_name_that_only_a_cut_section_defines()
         assert rc == 0, (skip, out)
     root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
     assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
-    planted = SRC.replace(root_line, "\n#").replace("\n# C21 ", root_line + "\n# C21 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
+    planted = SRC.replace(root_line, "\n#").replace("\n# C33 ", root_line + "\n# C33 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
     rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
 
@@ -132,7 +132,7 @@ def test_the_unit_checks_run_pre_commit_beside_pytest_and_neither_hides_the_othe
     assert 'wait "$hpid" || hooks=$?' in run and "|| tests=$?" in run                         # bash -e does not stop at the first
     assert run.rstrip().endswith('[ "$hooks" = 0 ] && [ "$tests" = 0 ]')
     assert 'cat "$RUNNER_TEMP/precommit.log"' in run                                          # pre-commit's log whole
-    assert job["steps"][0]["with"]["fetch-depth"] == 0                                            # contract C21 reads the history
+    assert job["steps"][0]["with"]["fetch-depth"] == 0                                            # contract C21's repository half reads the history (tests/unit/test_provenance_archive.py)
 
 
 def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_repository_whatever_the_change():

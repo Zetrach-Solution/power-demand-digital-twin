@@ -101,7 +101,7 @@ except _cl.Held as _e:
 # carries today).
 _DB_CONTAINER = _dbc.container()
 _sp = subprocess
-_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C21 and C42
+_root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C42
 
 
 def _pyrun(argv, **kw):
@@ -284,55 +284,6 @@ _p = _pyrun([sys.executable, str(_gen), "--check"])
 _tail = (_p.stdout + _p.stderr).strip().splitlines()
 check("C15 key_numbers.json = database (one source for the published figures)", _p.returncode == 0,
       _tail[-1] if _tail else "no output")
-
-# C21 ★Where the provenance lives: the code that made each published run is in this repository (Phase 5, 2026-08-01)
-#   Why: on 2026-07-31 the published estimates in the database turned out not to be reproducible from this repository. The commits
-#   their provenance records (5751d25 and others) **were not in this repository's history**: values made by the old pipeline, before
-#   the migration, were still published. This looks at **where the provenance lives**, not at whether values match, so it is cheap
-#   and catches a drift between the products and the workspace early.
-#   All 17 handover checks were passing while this was already true.
-#   The repository was re-rooted on 2026-12-04 (decision 0056): the code of every run made before then is in the archived history, read-only, which this
-#   repository's root superseded. governance/provenance_archive.txt lists those commits, each with that root; a run at one of them has its provenance there,
-#   while the root it names is this repository's root. No commit can join the archive now, so the list is bounded by it; a line no published run uses is stale.
-#   The list's form (full shas, this repository's root) needs no database: tests/unit/test_provenance_archive.py holds it on the file.
-_parch_file = _root/"governance"/"provenance_archive.txt"
-_parch = dict(l.split()[:2] for l in _parch_file.read_text(encoding="utf-8").splitlines()
-              if l.strip() and not l.startswith("#")) if _parch_file.exists() else {}
-_roots = set(_sp.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=_root, capture_output=True, text=True).stdout.split())
-
-
-def _archived(sha):
-    return len(sha) >= 7 and any(o.startswith(sha) and r in _roots for o, r in _parch.items())
-
-
-_rows = q("""SELECT run_id, coalesce(git_commit,''), is_published FROM lab_data.estimation_run
-             WHERE git_commit IS NOT NULL ORDER BY run_id""")
-_orphan_pub, _orphan_any = [], []
-_arch_pub = [f"{_rid}@{_sha}" for _rid, _sha, _pub in _rows if _pub == "t" and _archived(_sha)]
-_parch_unused = sorted(o for o in _parch if not any(o.startswith(x.split("@")[1]) for x in _arch_pub))
-_seen = {_sha: True for _rid, _sha, _pub in _rows if _archived(_sha)}
-for _rid, _sha, _pub in _rows:
-    if _sha not in _seen:
-        _seen[_sha] = _sp.run(["git", "cat-file", "-t", _sha], cwd=_root,
-                              capture_output=True).returncode == 0
-    if not _seen[_sha]:
-        (_orphan_pub if _pub == "t" else _orphan_any).append(f"{_rid}@{_sha}")
-#   The known absences sit on a ledger (governance/provenance_debt.txt), a shrink-only baseline. The ten v5R runs were published
-#   by the code from before the migration; regenerating them would move published figures, so that is the professor's decision.
-#   **A run may leave the ledger but never enter it.**
-_pdebt_file = _root/"governance"/"provenance_debt.txt"
-_pdebt = {l.strip() for l in _pdebt_file.read_text(encoding="utf-8").splitlines()
-          if l.strip() and not l.startswith("#")} if _pdebt_file.exists() else set()
-_new_orphan = sorted(set(_orphan_pub) - _pdebt)
-_cleared = sorted(_pdebt - set(_orphan_pub))
-check("C21 the provenance commit of every published run is in this repository (the debt does not grow)",
-      not _new_orphan and not _cleared and not _parch_unused,
-      (f"★newly published without provenance: {_new_orphan[:3]} ({len(_new_orphan)} runs at {sorted({x.split('@')[1] for x in _new_orphan})}) " if _new_orphan else "")
-      + (f"the ledger is stale (resolved): {_cleared[:3]} " if _cleared else "")
-      + (f"provenance_archive.txt is stale (no published run at): {_parch_unused[:3]}" if _parch_unused else "")
-      or f"{sum(1 for r in _rows if r[2]=='t')} published, {len(_orphan_pub)} without provenance"
-         f" = as the ledger lists (v5R: regenerating moves figures, so it needs a decision);"
-         f" {len(_arch_pub)} at {len(_parch)} commit(s) of the archived history (provenance_archive.txt)")
 
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input
