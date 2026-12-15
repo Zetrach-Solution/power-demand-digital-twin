@@ -65,7 +65,7 @@ SELECT :'problems' = '' AND :register_rows > 0 AS passed,
 \gset
 \if :passed
 -- The copy's own mark, set only here and only on devdb's copy (marks_copy, above): a session on this database reads
--- current_setting('pgdt.copy', true) = 'development' (db/dev_database.py, COPY_SETTING). Contract C43 sets aside its baseline lines of a
+-- current_setting('pgdt.copy', true) = 'development' (db/dev_database.py, COPY_SETTING). C43's dbt test sets aside its baseline lines of a
 -- withheld schema only on a server that carries it; the warehouse never does, on Windows or as the record on ESI.
 \if :marks_copy
 ALTER DATABASE :"db" SET pgdt.copy TO 'development';
