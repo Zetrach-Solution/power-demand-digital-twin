@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { create } from "zustand";
 import type { MapHandle } from "@/components/MapView";
 
@@ -24,7 +24,7 @@ export const useMapCommand = create<Slim>((set) => ({
 }));
 
 /** Runs the commands written after this map mounted on its handle. */
-export function useRunMapCommands(handle: MutableRefObject<MapHandle | null>) {
+export function useRunMapCommands(handle: RefObject<MapHandle | null>) {
   const cmd = useMapCommand((s) => s.cmd);
   const seen = useRef(useMapCommand.getState().n);
   useEffect(() => {

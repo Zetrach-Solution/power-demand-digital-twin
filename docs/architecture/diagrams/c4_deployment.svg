@@ -26,10 +26,10 @@
 <rect x="1210" y="790" width="360" height="100" rx="0" fill="#FFFFFF" stroke="#16304F" stroke-width="1.25"/>
 <rect x="190" y="240" width="120" height="40" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <text x="250.0" y="258.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Web app</text>
-<text x="250.0" y="271.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 18]</text>
+<text x="250.0" y="271.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 19]</text>
 <rect x="190" y="430" width="120" height="40" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <text x="250.0" y="448.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Web app</text>
-<text x="250.0" y="461.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 18]</text>
+<text x="250.0" y="461.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: React 19]</text>
 <rect x="180" y="640" width="140" height="40" rx="8" fill="#999999" stroke="#7F7F7F" stroke-width="1"/>
 <text x="250.0" y="658.3" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Healthchecks.io</text>
 <text x="250.0" y="671.6" font-size="10" fill="#E3ECF5" text-anchor="middle">[Software System]</text>
