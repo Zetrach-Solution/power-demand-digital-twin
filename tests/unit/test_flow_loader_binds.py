@@ -254,7 +254,7 @@ def test_a_do_block_refuses_a_utility_that_could_close_its_body():
 def test_a_name_that_is_not_plain_is_refused():
     for name in ("public_data.flow_measured; DROP", 'public_data."x"', "Public.x", "a.b.c", ""):
         with pytest.raises(ValueError):
-            fr._name(name)
+            fr.plain_name(name)
     with pytest.raises(ValueError):
         fr.superseded_batches_sql("tso_flow_tepco_fy2024", 1, "TEPCO", meta_schema="metadata; DROP")
 

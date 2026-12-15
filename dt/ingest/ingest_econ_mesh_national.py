@@ -50,6 +50,23 @@ def clean(s):
     return unicodedata.normalize("NFKC", s).replace(" ", "").strip()
 
 
+def insert_sql(rows):
+    """One INSERT of up to 1,000 cells, each a VALUES tuple already bound by dt.db.bind."""
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.econ_census_mesh_1km(mesh_1km,emp_total,emp_manu,estab_total) VALUES {rows} "
+            "ON CONFLICT (mesh_1km) DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_econ_mesh_national.py','public_data.econ_census_mesh_1km',%s,
+ %s);"""
+
+
 def main():
     """The load: everything this script did at import. Importing it now does none of it (Zetrach-Solution/power-grid-dt-history#979)."""
     RAW = ROOT / "data/estat_econ_mesh/national"
@@ -126,16 +143,9 @@ COMMENT ON TABLE public_data.econ_census_mesh_1km IS
             for k, x in enumerate((e, mn, es)):
                 if x is not None:
                     a[k] = (a[k] or 0) + x
-        vals = [
-            f"('{m1}',{a[0] if a[0] is not None else 'NULL'},{a[1] if a[1] is not None else 'NULL'},{a[2] if a[2] is not None else 'NULL'})"
-            for m1, a in agg.items()
-        ]
+        vals = [_db.bind("(%s,%s,%s,%s)", [m1, *a]) for m1, a in agg.items()]
         for i in range(0, len(vals), 1000):
-            pexec(
-                "INSERT INTO public_data.econ_census_mesh_1km(mesh_1km,emp_total,emp_manu,estab_total) VALUES "
-                + ",".join(vals[i : i + 1000])
-                + " ON CONFLICT (mesh_1km) DO NOTHING;"
-            )
+            pexec(insert_sql(vals[i : i + 1000]))
         total_rows += len(vals)
         if (k + 1) % 20 == 0:
             print(
@@ -150,9 +160,16 @@ COMMENT ON TABLE public_data.econ_census_mesh_1km IS
     print(
         "   reference: 2021 Economic Census for Business Activity, national employees about 57.79 million, manufacturing about 8.86 million"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_econ_mesh_national.py','public_data.econ_census_mesh_1km','national Economic Census 1 km mesh loaded, {tot[0]} cells',
- 'e-Stat statistical GIS T000918 (header confirmed). Employees {tot[1]} checked against the final figure. Map modes extended nationally (2026-07-10)');""")
+    pexec(
+        _db.bind(
+            CORRECTION_SQL,
+            [
+                f"national Economic Census 1 km mesh loaded, {tot[0]} cells",
+                f"e-Stat statistical GIS T000918 (header confirmed). Employees {tot[1]} checked against the final "
+                "figure. Map modes extended nationally (2026-07-10)",
+            ],
+        )
+    )
 
 
 if __name__ == "__main__":

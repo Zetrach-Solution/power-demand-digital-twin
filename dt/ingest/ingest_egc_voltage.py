@@ -36,6 +36,15 @@ AREA = {
 # the total-sales block (former regulated retailers plus new entrants): extra-high voltage = col 15,
 # high voltage = col 16, low voltage total = col 17
 COLS = {"extra_high": 15, "high": 16, "low": 17}
+DELETE_MONTH_SQL = "DELETE FROM public_data.area_demand_by_voltage WHERE year_month=%s;"
+SALES_MW_SQL = (
+    "SELECT coalesce(sum(demand_gwh),0)*1000/%s FROM public_data.area_demand_by_voltage "
+    "WHERE utility=%s AND year_month=%s"
+)
+OCCTO_MW_SQL = (
+    "SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand "
+    "WHERE area_code=%s AND ts>=%s AND ts<%s::date+interval '1 month'"
+)
 
 
 def main():
@@ -60,7 +69,7 @@ def main():
             a, input=stdin.encode("utf-8") if stdin else None, strict=True, capture_output=True
         )
 
-    db(f"DELETE FROM public_data.area_demand_by_voltage WHERE year_month='{ym}';")
+    db(_db.bind(DELETE_MONTH_SQL, [ym]))
     # cjk-ok-begin: data
     tsv = "\n".join("\t".join([u, ym, cls, str(g), "EGC電力取引の状況"]) for u, ym2, cls, g in rows)
     # cjk-ok-end
@@ -103,17 +112,8 @@ def main():
         )
 
     for u in ["HOKKAIDO", "TOHOKU", "TEPCO", "KANSAI", "KYUSHU"]:
-        tot = float(
-            q(
-                f"SELECT coalesce(sum(demand_gwh),0)*1000/{H} FROM public_data.area_demand_by_voltage WHERE utility='{u}' AND year_month='{ym}'"
-            )
-        )
-        occ = float(
-            q(
-                f"SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={OCC[u]} AND ts>='{ym}' AND ts<'{ym[:8]}01'::date+interval '1 month'"
-            )
-            or 0
-        )
+        tot = float(q(_db.bind(SALES_MW_SQL, [H, u, ym])))
+        occ = float(q(_db.bind(OCCTO_MW_SQL, [OCC[u], ym, ym[:8] + "01"])) or 0)
         print(
             f"  {u:9} sales total={tot:6.0f}MW  OCCTO demand={occ:6.0f}MW  ratio={tot / occ:.2f}"
             if occ

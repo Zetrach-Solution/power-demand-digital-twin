@@ -154,7 +154,8 @@ def test_the_batch_insert_goes_on_stdin_not_the_command_line():
     """A long -c command can pass Windows' command-line limit (fit_area_tables, 2026-10-29)."""
     src = pathlib.Path(j.__file__).read_text(encoding="utf-8")
     load = src[src.index("    for name in left:"):src.index('if __name__ == "__main__":')]
-    assert "INSERT INTO metadata.raw_ingestion" in load and "db.text(" not in load
+    assert "RAW_INGESTION_SQL" in load and "db.text(" not in load
+    assert j.RAW_INGESTION_SQL.startswith("INSERT INTO metadata.raw_ingestion")
 
 
 def test_the_catalogue_row_states_the_terms_the_source_and_the_link_rule():
@@ -216,10 +217,10 @@ def test_a_known_slot_of_the_pinned_file_lands_on_its_areas():
 
 def test_the_catalogue_row_quotes_every_value_so_an_apostrophe_cannot_end_a_string():
     """The notes once sat in the SQL as a hand-written literal with "area's" in it, which ends the string (Validator,
-    Zetrach-Solution/power-grid-dt-history#932). Every value now goes through _q; the VALUES list must split into exactly its sixteen SQL literals."""
+    Zetrach-Solution/power-grid-dt-history#932). Every value is now bound (dt.db.bind); the VALUES list must split into exactly its sixteen SQL literals."""
     import re
     sql = j.catalogue_sql([2024, 2023], 2, "2026-10-27")
-    assert "'" in j.NOTES and j._q(j.NOTES) in sql
+    assert "'" in j.NOTES and "'" + j.NOTES.replace("'", "''") + "'" in sql
     values = sql[sql.index("VALUES(") + len("VALUES("):sql.index(")\nON CONFLICT")]
     literals = re.findall(r"'(?:[^']|'')*'", values)
     assert len(literals) == 16 and re.fullmatch(r"(?:'(?:[^']|'')*', )*'(?:[^']|'')*'", values)

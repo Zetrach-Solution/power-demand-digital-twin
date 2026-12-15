@@ -53,10 +53,67 @@ def q(sql):
         raise RuntimeError(p.stderr.decode("utf-8","replace")[:400])
     return [l.split("|") for l in p.stdout.decode("utf-8","replace").strip().splitlines() if l.strip()]
 
+# The rebuild's statements. Every value is bound (dt.db.bind); a statement that holds the projection takes it, already bound,
+# by psycopg.sql composition (`with_projection`), so nothing is formatted into SQL by hand (#345).
+LOG_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason)
+          VALUES ('sync_canonical.py',%s,%s,%s)"""
+PROJECTION_SQL = """FROM lab_data.estimated_demand_fy2024 e
+              JOIN (SELECT DISTINCT ON (utility,key) utility,key,src_name FROM validation.station_key_map
+                    WHERE kind='master' ORDER BY utility,key,src_name) k
+                ON k.utility=e.utility AND k.key=e.station_id
+              JOIN lab_data.substation_master m ON m.utility=e.utility AND m.station_id=k.src_name
+              WHERE e.utility=%s AND e.run_id=%s
+                AND e.ts>=%s AND e.ts<(%s::date+7)"""
+NODES_SQL = "SELECT DISTINCT m.utility||':'||m.station_id {projection}"
+NODE_FILL_SQL = """INSERT INTO canonical.node(node_id, utility, name, voltage_kv, role, lat, lon, geom,
+                opcap_mva, coord_source, coord_source_canon, grain)
+              SELECT DISTINCT m.utility||':'||m.station_id, m.utility, m.station_name, m.voltage_kv, 'leaf',
+                     m.lat, m.lon, m.geom, m.opcap_mva, m.crs_source, m.crs_source, 'dist_66_77kV'
+              {projection}
+                AND NOT EXISTS (SELECT 1 FROM canonical.node n WHERE n.node_id=m.utility||':'||m.station_id)"""
+DEMAND_SQL = """INSERT INTO canonical.demand(node_id, run_id, ts, demand_mw, method, confidence, valid_tier)
+              SELECT m.utility||':'||m.station_id, e.run_id, e.ts, e.demand_net_mw, 'stage2_pvaware_v6.2',
+                     CASE e.src WHEN 'z1' THEN 'high' WHEN 'z1s' THEN 'med' ELSE 'low' END, 'T3_proxy'
+              {projection}
+              ON CONFLICT DO NOTHING"""
+TIER_SQL = """UPDATE canonical.demand d SET valid_tier =
+           CASE WHEN d.node_id = ANY(ARRAY[{t1}]::text[]) THEN 'T1_measured'
+                WHEN split_part(d.node_id,':',1) IN ('TOHOKU','HOKKAIDO') THEN 'T2_aggregate'
+                ELSE 'T3_proxy' END"""
+T1_FILL_SQL = """INSERT INTO canonical.demand(node_id, run_id, ts, demand_mw, method, confidence, valid_tier)
+            SELECT %s||station_id, run_id, ts, demand_net_mw, 'stage2_pvaware', 'measured_truth_available', 'T1_measured'
+            FROM lab_data.estimated_demand_fy2024
+            WHERE utility=%s AND station_id=%s AND run_id = %s
+              AND ts>='2024-08-01' AND ts<'2024-08-08'
+            ON CONFLICT DO NOTHING"""
+KEY_MAP_SQL = """INSERT INTO validation.station_key_map(kind, utility, src_name, key)
+              SELECT 'master',%s,%s,%s
+              WHERE EXISTS (SELECT 1 FROM canonical.demand WHERE node_id=%s AND valid_tier='T1_measured')
+              ON CONFLICT DO NOTHING"""
+
+
 def log(target, action, reason):
     """The audit row, as a statement of the rebuild's one transaction."""
-    return f"""INSERT INTO canonical.correction_log(actor,target,action,reason)
-          VALUES ('sync_canonical.py','{target}','{action}','{reason.replace("'","''")}')"""
+    return _db.bind(LOG_SQL, [target, action, reason])
+
+def projection(util, run_id, week_start):
+    """The representative-week slice of one area's champion run, bound."""
+    return _db.bind(PROJECTION_SQL, [util, run_id, week_start, week_start])
+
+def with_projection(template, projection_sql):
+    """`template` with the bound projection in its {projection} place."""
+    return _db.sql.SQL(template).format(projection=_db.sql.SQL(projection_sql)).as_string()
+
+def tier_sql(t1_nodes):
+    """valid_tier derived once: the T1 nodes as an array of bound literals, in sorted order."""
+    t1 = _db.sql.SQL(",").join(_db.sql.Literal(x) for x in sorted(t1_nodes))
+    return _db.sql.SQL(TIER_SQL).format(t1=t1).as_string()
+
+def t1_fill_sql(util, key, run_id):
+    return _db.bind(T1_FILL_SQL, [f"{util}:", util, key, run_id])
+
+def key_map_sql(util, name, key):
+    return _db.bind(KEY_MAP_SQL, [util, name, key, f"{util}:{name}"])
 
 def t1_stations(path):
     """{(utility, norm2 key)} of the stations val_daily_fy2024.json measures (mq == 'station'); raises, naming the restore, when it cannot."""
@@ -98,33 +155,16 @@ def main():
     REP_WEEK = {"HOKKAIDO": "2025-02-03"}          # a summer week by default; a winter week only for the area that peaks in winter.
     REP_DEFAULT = "2024-08-01"
 
-    def projection(U):
-        w0 = REP_WEEK.get(U, REP_DEFAULT)
-        return f"""FROM lab_data.estimated_demand_fy2024 e
-              JOIN (SELECT DISTINCT ON (utility,key) utility,key,src_name FROM validation.station_key_map
-                    WHERE kind='master' ORDER BY utility,key,src_name) k
-                ON k.utility=e.utility AND k.key=e.station_id
-              JOIN lab_data.substation_master m ON m.utility=e.utility AND m.station_id=k.src_name
-              WHERE e.utility='{U}' AND e.run_id='{CHAMP[U]}'
-                AND e.ts>='{w0}' AND e.ts<('{w0}'::date+7)"""
+    proj = {U: projection(U, CHAMP[U], REP_WEEK.get(U, REP_DEFAULT)) for U in UTILITIES}
 
     # The nodes the projection writes, read before the write: the T1 match and the fill below need them.
-    nodes = q(" UNION ".join(f"SELECT DISTINCT m.utility||':'||m.station_id {projection(U)}" for U in UTILITIES))
+    nodes = q(" UNION ".join(with_projection(NODES_SQL, proj[U]) for U in UTILITIES))
     node_set = {n[0] for n in nodes}
     w = ["DELETE FROM canonical.demand"]
     for U in UTILITIES:
         # fill in nodes (stations v6.2 estimates that canonical.node lacks)
-        w.append(f"""INSERT INTO canonical.node(node_id, utility, name, voltage_kv, role, lat, lon, geom,
-                opcap_mva, coord_source, coord_source_canon, grain)
-              SELECT DISTINCT m.utility||':'||m.station_id, m.utility, m.station_name, m.voltage_kv, 'leaf',
-                     m.lat, m.lon, m.geom, m.opcap_mva, m.crs_source, m.crs_source, 'dist_66_77kV'
-              {projection(U)}
-                AND NOT EXISTS (SELECT 1 FROM canonical.node n WHERE n.node_id=m.utility||':'||m.station_id)""")
-        w.append(f"""INSERT INTO canonical.demand(node_id, run_id, ts, demand_mw, method, confidence, valid_tier)
-              SELECT m.utility||':'||m.station_id, e.run_id, e.ts, e.demand_net_mw, 'stage2_pvaware_v6.2',
-                     CASE e.src WHEN 'z1' THEN 'high' WHEN 'z1s' THEN 'med' ELSE 'low' END, 'T3_proxy'
-              {projection(U)}
-              ON CONFLICT DO NOTHING""")
+        w.append(with_projection(NODE_FILL_SQL, proj[U]))
+        w.append(with_projection(DEMAND_SQL, proj[U]))
     w.append(log("canonical.demand", f"rebuild from v6.2 ({len(node_set)} nodes)",
         "旧混年度射影(caplf/旧engine)を廃止しstage2_pvaware単一射影へ。node_id=utility:master_sidに統一"))  # cjk-ok: data
 
@@ -144,24 +184,14 @@ def main():
     fallback = {n for n in node_set if len(pt := n.split(":", 1)) == 2 and (pt[0], _norm2(pt[1])) in t1}
     match |= fallback
     # One session now, so no scratch table: the T1 set is an array literal (staging._t1_tmp stood here while every q() was its own session).
-    vals = ",".join("'" + x.replace("'", "''") + "'" for x in sorted(match))
-    w.append(f"""UPDATE canonical.demand d SET valid_tier =
-           CASE WHEN d.node_id = ANY(ARRAY[{vals}]::text[]) THEN 'T1_measured'
-                WHEN split_part(d.node_id,':',1) IN ('TOHOKU','HOKKAIDO') THEN 'T2_aggregate'
-                ELSE 'T3_proxy' END""")
+    w.append(tier_sql(match))
     # (2b) fill: a val T1 station with no canonical node (a station added by the coverage fix, for one) -> project its representative week from the fy2024 table
     #   have = only nodes that exist in canonical (through the key_map bridge or norm2). key_map maps names; it is no evidence that a node exists.
     have = {(u, key) for u, src, key in kmap if f"{u}:{src}" in node_set}
     have |= {(pt[0], _norm2(pt[1])) for n in node_set if len(pt := n.split(":", 1)) == 2}
     missing = sorted(t1 - have)
     for u, key in missing:
-        kq = key.replace("'", "''")
-        w.append(f"""INSERT INTO canonical.demand(node_id, run_id, ts, demand_mw, method, confidence, valid_tier)
-            SELECT '{u}:'||station_id, run_id, ts, demand_net_mw, 'stage2_pvaware', 'measured_truth_available', 'T1_measured'
-            FROM lab_data.estimated_demand_fy2024
-            WHERE utility='{u}' AND station_id='{kq}' AND run_id = '{CHAMP[u]}'
-              AND ts>='2024-08-01' AND ts<'2024-08-08'
-            ON CONFLICT DO NOTHING""")
+        w.append(t1_fill_sql(u, key, CHAMP[u]))
     if missing:
         w.append(log("canonical.demand", f"T1補完投影 {len(missing)}局", "被覆修正(2026-07-18·座標なし局)の新収録T1局をcanonicalへ"))  # cjk-ok: data
     # (2c) complete the key_map (master) bridge: a canonical T1 node with no master mapping, or only a mapping under another code
@@ -172,13 +202,10 @@ def main():
     n_km = 0
     for o in orph:
         pt = o.split(":", 1)
-        u2, nm2 = pt[0], pt[1].replace("'", "''")
+        u2 = pt[0]
         key2 = _norm2(pt[1])
         if (u2, key2) not in t1: continue
-        w.append(f"""INSERT INTO validation.station_key_map(kind, utility, src_name, key)
-              SELECT 'master','{u2}','{nm2}','{key2.replace("'","''")}'
-              WHERE EXISTS (SELECT 1 FROM canonical.demand WHERE node_id='{u2}:{nm2}' AND valid_tier='T1_measured')
-              ON CONFLICT DO NOTHING""")
+        w.append(key_map_sql(u2, pt[1], key2))
         n_km += 1
     if n_km:
         w.append(log("validation.station_key_map", f"master橋補完 {n_km}行", "契約JOIN可視化(canonical T1 node名→key)"))  # cjk-ok: data

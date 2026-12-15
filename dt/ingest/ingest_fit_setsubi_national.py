@@ -62,6 +62,23 @@ def cell(row, i):
     return row[i] if i < len(row) else None
 
 
+def insert_sql(rows):
+    """One INSERT of up to 1,000 facilities, each a VALUES tuple already bound by dt.db.bind."""
+    return (
+        _db.sql.SQL(
+            "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES {rows} "
+            "ON CONFLICT (setsubi_id) DO NOTHING;"
+        )
+        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
+        .as_string()
+    )
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_fit_setsubi_national.py','public_data.fit_setsubi_pv',%s,
+ 'fit-portal.go.jp/publicinfo, 47 prefectures, street address and output kW. The base for method C, commercial PV geocoded by street address (2026-07-10)');"""
+
+
 def main():
     RAW.mkdir(parents=True, exist_ok=True)
     # cjk-ok-begin: data
@@ -125,21 +142,14 @@ COMMENT ON TABLE public_data.fit_setsubi_pv IS
                 pkw = float(str(pvtot).replace(",", "")) if pvtot not in (None, "", "-") else None
             except Exception:
                 pkw = None
-            a = str(addr).replace("'", "''").strip() if addr else ""
+            a = str(addr).strip() if addr else ""
             nds = str(nd).strip() if nd else ""
             if not a:
                 continue
-            vals.append(
-                f"('{str(sid).strip()}',{seq},{okw if okw is not None else 'NULL'},{pkw if pkw is not None else 'NULL'},'{a}','{nds}')"
-            )
+            vals.append(_db.bind("(%s,%s,%s,%s,%s,%s)", [str(sid).strip(), seq, okw, pkw, a, nds]))
         wb.close()
         for i in range(0, len(vals), 1000):
-            pexec(
-                "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES "
-                + ",".join(vals[i : i + 1000])
-                + " ON CONFLICT (setsubi_id) DO NOTHING;",
-                "ins",
-            )
+            pexec(insert_sql(vals[i : i + 1000]), "ins")
         n_pv_total += len(vals)
         print(f"  [{seq:02d}] solar {len(vals):,} rows ({n_pv_total:,} so far)")
 
@@ -149,9 +159,7 @@ COMMENT ON TABLE public_data.fit_setsubi_pv IS
     print(
         f"[done] {int(tot[0]):,} facilities, total output {int(float(tot[1])):,}MW / 10 kW and above {tot[2]} / under 10 kW {tot[3]}"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_fit_setsubi_national.py','public_data.fit_setsubi_pv','FIT facility rows (solar) loaded, {tot[0]} rows',
- 'fit-portal.go.jp/publicinfo, 47 prefectures, street address and output kW. The base for method C, commercial PV geocoded by street address (2026-07-10)');""")
+    pexec(_db.bind(CORRECTION_SQL, [f"FIT facility rows (solar) loaded, {tot[0]} rows"]))
     print("OK")
 
 

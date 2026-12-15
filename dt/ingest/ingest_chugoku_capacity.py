@@ -24,6 +24,8 @@ from dt import db as _db
 from dt.foundation.build_capacity_crosswalk import norm  # shares the master side's normalisation
 
 KML = str(pathlib.Path(__file__).resolve().parents[2] / "data" / "matsuo_live" / "chugoku.kml")
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+        ('ingest_chugoku_capacity.py','haihen_capacity(CHUGOKU)',%s,'Chugoku-layout KML reloaded (matched by name)')"""
 
 
 # Chugoku KML names are heavily decorated: <volt>kV_Chugoku_<prefecture>_<core> substation_<code>
@@ -137,8 +139,7 @@ def main():
     nu = sum(1 for r in rows if r[6])
     db("""CREATE TABLE IF NOT EXISTS canonical.correction_log(
          id bigserial PRIMARY KEY, at timestamptz DEFAULT now(), actor text, target text, action text, reason text);""")
-    db(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-        ('ingest_chugoku_capacity.py','haihen_capacity(CHUGOKU)','reload {len(rows)} rows','Chugoku-layout KML reloaded (matched by name)')""")
+    db(_db.bind(CORRECTION_SQL, [f"reload {len(rows)} rows"]))
     print(
         f"CHUGOKU placemark denominator={len(pms)} matched to master={matched} loaded={len(rows)} with operating capacity={nu}  "
         f"{(out.stdout + out.stderr).decode('utf-8', 'replace').strip().splitlines()[-1]}"
