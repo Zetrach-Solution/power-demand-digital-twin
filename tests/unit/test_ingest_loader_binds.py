@@ -17,6 +17,7 @@ import re
 import pytest
 
 from dt import db
+from dt.db.client import ESTIMATES_SCHEMA as E  # named once: the naming registry retires it
 from dt.ingest import coverage_refresh as cov
 from dt.ingest import etl_msm_gpv as msm
 from dt.ingest import fit_area_tables as fat
@@ -417,7 +418,7 @@ def _at(code, layer, secs):
 
 
 def old_matched_update(sid, at, opcap):
-    return f"""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{at}'::jsonb,
+    return f"""UPDATE {E}.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{at}'::jsonb,
       opcap_mva={opcap if opcap > 0 else "opcap_mva"}, source=coalesce(source,'')||'+kansai_official'
       WHERE utility='KANSAI' AND station_id='{sid}';"""
 
@@ -425,14 +426,14 @@ def old_matched_update(sid, at, opcap):
 def old_official_only_insert(sid, name, opcap, k, at):
     lonlat = f"{k[0]},{k[1]}" if k else "NULL,NULL"
     geom = f"ST_SetSRID(ST_MakePoint({k[0]},{k[1]}),4326)" if k else "NULL"
-    return f"""INSERT INTO lab_data.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,source,attrs)
+    return f"""INSERT INTO {E}.substation_master(utility,station_id,station_name,node_type,voltage_kv,opcap_mva,lon,lat,geom,source,attrs)
       VALUES('KANSAI','{sid}','{name}{SUBSTATION}','haihen',6.6,{opcap or "NULL"},{lonlat},{geom},'kansai_official_roster','{at}'::jsonb)
       ON CONFLICT DO NOTHING;"""
 
 
 def old_outside_flag(sids):
     ids = "','".join(sids)
-    return f"""UPDATE lab_data.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{{"official_layer":"official{OUTSIDE}"}}'::jsonb
+    return f"""UPDATE {E}.substation_master SET attrs=coalesce(attrs,'{{}}')::jsonb||'{{"official_layer":"official{OUTSIDE}"}}'::jsonb
       WHERE utility='KANSAI' AND station_id IN ('{ids}');"""
 
 
@@ -453,10 +454,10 @@ def test_the_kansai_apply_statements_bind_to_the_old_text():
 
 
 def test_a_station_id_with_an_apostrophe_is_bound_and_was_injectable():
-    sids = ["KANSAI_0001", "x'); DELETE FROM lab_data.substation_master; --"]
+    sids = ["KANSAI_0001", "x'); DELETE FROM canonical.node; --"]
     old, new = old_outside_flag(sids), kansai.outside_flag_sql(sids)
-    assert new != old and "'); DELETE FROM lab_data.substation_master; --'" in old
-    assert "'x''); DELETE FROM lab_data.substation_master; --'" in new
+    assert new != old and "'); DELETE FROM canonical.node; --'" in old
+    assert "'x''); DELETE FROM canonical.node; --'" in new
 
 
 # ---- ingest_official_syscapa ----------------------------------------------------------------------------------------

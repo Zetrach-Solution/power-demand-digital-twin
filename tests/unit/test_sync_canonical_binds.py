@@ -10,6 +10,8 @@ import pathlib
 
 import pytest
 
+from dt.db.client import ESTIMATES_SCHEMA as E  # named once: the naming registry retires it
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("sync_canonical_under_test", ROOT / "pipelines" / "sync_canonical.py")
 sc = importlib.util.module_from_spec(_spec)
@@ -31,11 +33,11 @@ def old_log(target, action, reason):
 
 def old_projection(U):
     w0 = REP_WEEK.get(U, REP_DEFAULT)
-    return f"""FROM lab_data.estimated_demand_fy2024 e
+    return f"""FROM {E}.estimated_demand_fy2024 e
               JOIN (SELECT DISTINCT ON (utility,key) utility,key,src_name FROM validation.station_key_map
                     WHERE kind='master' ORDER BY utility,key,src_name) k
                 ON k.utility=e.utility AND k.key=e.station_id
-              JOIN lab_data.substation_master m ON m.utility=e.utility AND m.station_id=k.src_name
+              JOIN {E}.substation_master m ON m.utility=e.utility AND m.station_id=k.src_name
               WHERE e.utility='{U}' AND e.run_id='{CHAMP[U]}'
                 AND e.ts>='{w0}' AND e.ts<('{w0}'::date+7)"""
 
@@ -69,7 +71,7 @@ def old_t1_fill(u, key):
     kq = key.replace("'", "''")
     return f"""INSERT INTO canonical.demand(node_id, run_id, ts, demand_mw, method, confidence, valid_tier)
             SELECT '{u}:'||station_id, run_id, ts, demand_net_mw, 'stage2_pvaware', 'measured_truth_available', 'T1_measured'
-            FROM lab_data.estimated_demand_fy2024
+            FROM {E}.estimated_demand_fy2024
             WHERE utility='{u}' AND station_id='{kq}' AND run_id = '{CHAMP[u]}'
               AND ts>='2024-08-01' AND ts<'2024-08-08'
             ON CONFLICT DO NOTHING"""
