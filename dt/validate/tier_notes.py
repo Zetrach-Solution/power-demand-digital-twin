@@ -42,23 +42,8 @@ TOKYO_NOTE = {
     "en": "Calibration area: calibrated against measurements, not a blind estimate. A comparison with measurements here is not independent of the calibration.",
     "ja": "標定区域:実測で標定済み。盲検の推計ではありません。ここでの実測との照合は標定から独立していません。",  # cjk-ok: ja-ui
 }
-# cjk-ok-begin: ja-ui
-_RELOAD = {
-    "KANSAI": ("2026-10-13", "2026年10月13日"),
-    "CHUBU": ("2026-10-13", "2026年10月13日"),
-    "HOKURIKU": ("2026-10-14", "2026年10月14日"),
-}  # ledger window log
-# cjk-ok-end
-
-
-def _asof(en_date, ja_date):
-    return {
-        "en": f"This area was reloaded on {en_date} and has not been scored again (D48). Counts and scores for this area describe the data before the reload.",
-        "ja": f"このエリアは{ja_date}にデータを再投入し、その後は再採点していません(D48)。このエリアの件数と採点結果は再投入前のデータに基づきます。",  # cjk-ok: ja-ui
-    }
-
-
-ASOF = {u: _asof(*d) for u, d in _RELOAD.items()}
+# No area carries an as-of note: every area's counts and scores describe its current data (the scorer run of 2026-11-07 scored Kansai, Chubu and Hokuriku
+# again after their reloads). The card shows an area's note only when the file names one (dt/publish/station_card.py).
 NOT_AVAILABLE = {
     "en": "Series not available: this substation's name matches another substation's, and the one series stored under that name belongs to the larger one.",
     "ja": "系列なし:この配変は他の配変と名称が一致し、その名称で保存されている系列は容量の大きい側のものです。",  # cjk-ok: ja-ui
@@ -216,7 +201,7 @@ def document(stations, per_area):
             ),
         },
         "version": 1,
-        "areas": {u: {"as_of_note": v} for u, v in ASOF.items()},
+        "areas": {},
         "tier_words": {k or "none": v for k, v in TIER_WORDS.items()},
         "stations": dict(sorted(stations.items())),
     }
