@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.core import disclosure_rules as rules  # noqa: E402
 from dt.publish import product_text  # noqa: E402
 
@@ -97,17 +98,17 @@ def stray_of(have, rows):
 
 
 def script(run_id, rows, commit):
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE pc_in (key text, lang text, text text NOT NULL, PRIMARY KEY (key, lang)) ON COMMIT DROP;\n"
-        f"COPY pc_in ({', '.join(COLUMNS)}) FROM STDIN;\n" + roster_loader.copy_block(rows, COLUMNS) + "\\.\n"
-        f"INSERT INTO pub.product_copy (run_id, {', '.join(COLUMNS)}) SELECT '{run_id}', {', '.join(COLUMNS)} FROM pc_in\n"
-        " ON CONFLICT (run_id, key, lang) DO UPDATE SET text = EXCLUDED.text;\n"
-        + readback_sql(run_id) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY pc_in (key, lang, text) FROM STDIN;\n", roster_loader.copy_block(rows, COLUMNS), "\\.\n",
+        db.bind("INSERT INTO pub.product_copy (run_id, key, lang, text) SELECT %s, key, lang, text FROM pc_in\n"
+                " ON CONFLICT (run_id, key, lang) DO UPDATE SET text = EXCLUDED.text;\n", [run_id]),
+        readback_sql(run_id), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def readback_sql(run_id):
-    return f"SELECT 'stored' || chr(9) || key || chr(9) || lang || chr(9) || text FROM pub.product_copy WHERE run_id = '{run_id}' ORDER BY key COLLATE \"C\", lang;\n"
+    return db.bind("SELECT 'stored' || chr(9) || key || chr(9) || lang || chr(9) || text FROM pub.product_copy WHERE run_id = %s ORDER BY key COLLATE \"C\", lang;\n", [run_id])
 
 
 def stored_of(output):
@@ -145,13 +146,13 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        apply_pub.psql(name, data=f"BEGIN;\nDELETE FROM pub.product_copy WHERE run_id = '{run}';\nCOMMIT;\n".encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.product_copy WHERE run_id = %s;\nCOMMIT;\n", [run]).encode())
         print(f"run {run}: the product copy removed")
         return 0
     rows, rows_of_files, held, order, copy_commit = expected_rows(args.copy_dir)          # the files' rows and exactly the four reserved ones
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    have = {tuple(line.split(TAB)) for line in apply_pub.psql(name, f"SELECT key || chr(9) || lang FROM pub.product_copy WHERE run_id = '{run}'").splitlines() if TAB in line}
+    have = {tuple(line.split(TAB)) for line in apply_pub.psql(name, "SELECT key || chr(9) || lang FROM pub.product_copy WHERE run_id = %s", params=[run]).splitlines() if TAB in line}
     stray = stray_of(have, rows)
     if stray:
         sys.exit(f"pub.product_copy already holds {len(stray)} rows of this run that the files do not give, first {stray[0][0]!r} ({stray[0][1]}); remove them with --rollback first")

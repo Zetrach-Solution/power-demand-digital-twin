@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import lens, lens_geometry, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 
@@ -100,26 +101,26 @@ def script(run_id, prepared, commit):
     out.append(BACKSLASH + ".\n")
     rows = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(defs.items())]
     out.append("COPY ld_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(rows, ("name", "value", "unit")) + BACKSLASH + ".\n")
-    out.append(f"INSERT INTO pub.lens_unit (run_id, {', '.join(UNIT_COLUMNS)}) SELECT '{run_id}', {', '.join(UNIT_COLUMNS)} FROM lu_in;\n"
-               f"INSERT INTO pub.lens_frame (run_id, lens, variable, frame) SELECT '{run_id}', lens, variable, frame FROM lf_in;\n"
-               f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM ld_in\n"
-               " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n")
-    expected = ", ".join(f"('{n}', '{v}', {len(f)}, '{hashlib.md5(f).hexdigest()}')" for (n, v), f in sorted(frames.items()))
-    out.append(
+    out.append(db.bind(f"INSERT INTO pub.lens_unit (run_id, {', '.join(UNIT_COLUMNS)}) SELECT %(run)s, {', '.join(UNIT_COLUMNS)} FROM lu_in;\n"  # noqa: S608 (UNIT_COLUMNS)
+                       "INSERT INTO pub.lens_frame (run_id, lens, variable, frame) SELECT %(run)s, lens, variable, frame FROM lf_in;\n"
+                       "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM ld_in\n"
+                       " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n", {"run": run_id}))
+    expected = db.sql.SQL(", ").join(db.sql.SQL("({}, {}, {}, {})").format(n, v, len(f), hashlib.md5(f).hexdigest()) for (n, v), f in sorted(frames.items()))
+    out.append(db.bind(db.sql.SQL(
         "DO $check$ DECLARE n integer; BEGIN\n"
-        f"  SELECT count(*) INTO n FROM (VALUES {expected}) e(lens, variable, len, md5) JOIN pub.lens_frame p ON p.run_id = '{run_id}' AND p.lens = e.lens AND p.variable = e.variable\n"
+        "  SELECT count(*) INTO n FROM (VALUES {expected}) e(lens, variable, len, md5) JOIN pub.lens_frame p ON p.run_id = {run} AND p.lens = e.lens AND p.variable = e.variable\n"
         "   WHERE length(p.frame) = e.len AND md5(p.frame) = e.md5;\n"
-        f"  IF n <> {len(frames)} THEN RAISE EXCEPTION 'a lens frame read back differs from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM lu_in i JOIN pub.lens_unit u ON u.run_id = '{run_id}' AND u.lens = i.lens AND u.unit_index = i.unit_index AND u.unit_key = i.unit_key\n"
+        "  IF n <> {frames} THEN RAISE EXCEPTION 'a lens frame read back differs from the build'; END IF;\n"
+        "  SELECT count(*) INTO n FROM lu_in i JOIN pub.lens_unit u ON u.run_id = {run} AND u.lens = i.lens AND u.unit_index = i.unit_index AND u.unit_key = i.unit_key\n"
         "   AND u.grain IS NOT DISTINCT FROM i.grain AND u.coverage_demand IS NOT DISTINCT FROM i.coverage_demand AND u.coverage_pv IS NOT DISTINCT FROM i.coverage_pv\n"
         "   AND u.geometry IS NOT DISTINCT FROM i.geometry;\n"
-        f"  IF n <> {len(units)} OR (SELECT count(*) FROM pub.lens_unit WHERE run_id = '{run_id}') <> {len(units)} THEN RAISE EXCEPTION 'the lens units read back differ from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM ld_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
+        "  IF n <> {units} OR (SELECT count(*) FROM pub.lens_unit WHERE run_id = {run}) <> {units} THEN RAISE EXCEPTION 'the lens units read back differ from the build'; END IF;\n"
+        "  SELECT count(*) INTO n FROM ld_in i JOIN metadata.build_definition d ON d.run_id = {run} AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
         "  IF n <> (SELECT count(*) FROM ld_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
         "END $check$;\n"
-        f"SELECT 'loaded' || chr(9) || (SELECT count(*) FROM pub.lens_unit WHERE run_id = '{run_id}') || chr(9) || (SELECT count(*) FROM pub.lens_frame WHERE run_id = '{run_id}');\n"
-        + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    return "".join(out)
+        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM pub.lens_unit WHERE run_id = {run}) || chr(9) || (SELECT count(*) FROM pub.lens_frame WHERE run_id = {run});\n"
+    ).format(expected=expected, run=run_id, frames=len(frames), units=len(units))))
+    return "".join(out) + ("COMMIT;\n" if commit else "ROLLBACK;\n")
 
 
 def loaded(output):
@@ -130,8 +131,8 @@ def loaded(output):
     return None
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def main(argv=None):
@@ -153,9 +154,8 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        names = ", ".join("'" + n + "'" for n in definition_names())
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.lens_frame WHERE run_id = '{run}';\nDELETE FROM pub.lens_unit WHERE run_id = '{run}';\n"
-                                   f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({names});\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.lens_frame WHERE run_id = %(run)s;\nDELETE FROM pub.lens_unit WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM metadata.build_definition WHERE run_id = %(run)s AND name = ANY(%(names)s);\nCOMMIT;\n", {"run": run, "names": list(definition_names())}).encode())
         print(f"run {run}: the lens units, frames and definitions removed")
         return 0
     if not (args.export and args.tier_notes and args.inputs and args.geometry):
@@ -166,14 +166,14 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    roster = keys_of(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run}'")
+    roster = keys_of(name, "SELECT station_key FROM pub.station WHERE run_id = %s", [run])
     if roster != set(notes["stations"]):
         sys.exit(f"pub.station holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     stored = {}
-    for line in apply_pub.psql(name, f"SELECT station_key || chr(9) || md5(gross) || chr(9) || md5(pv) || chr(9) || md5(net) FROM pub.station_series WHERE run_id = '{run}'").splitlines():
+    for line in apply_pub.psql(name, "SELECT station_key || chr(9) || md5(gross) || chr(9) || md5(pv) || chr(9) || md5(net) FROM pub.station_series WHERE run_id = %s", params=[run]).splitlines():
         if line:
             k, *m = line.split(TAB)
             stored[k] = m

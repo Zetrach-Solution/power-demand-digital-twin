@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import build_record  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -39,36 +40,35 @@ OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # t
 
 def script(run_id, info, definitions, areas, commit):
     ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE ar_in (utility text PRIMARY KEY, name_en text, name_ja text, north_south smallint) ON COMMIT DROP;\n"
-        "COPY bd_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(definitions, ("name", "value", "unit")) + "\\.\n"
-        "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n" + roster_loader.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")) + "\\.\n"
-        f"INSERT INTO metadata.build_info ({', '.join(ic)}, built_at) VALUES ("
-        + ", ".join("'" + info[c] + "'" for c in ic) + ", now()) ON CONFLICT (run_id) DO NOTHING;\n"
-        f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM bd_in\n"
-        " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        f"INSERT INTO pub.area (run_id, utility, name_en, name_ja, north_south) SELECT '{run_id}', utility, name_en, name_ja, north_south FROM ar_in\n"
-        " ON CONFLICT (run_id, utility) DO UPDATE SET name_en = EXCLUDED.name_en, name_ja = EXCLUDED.name_ja, north_south = EXCLUDED.north_south;\n"
-        + readback_sql(run_id, with_join=True) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY bd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(definitions, ("name", "value", "unit")), "\\.\n"
+        "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n", roster_loader.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")), "\\.\n",
+        db.bind("INSERT INTO metadata.build_info (run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256, built_at) VALUES ("
+                "%s, %s, %s, %s, %s, now()) ON CONFLICT (run_id) DO NOTHING;\n", [info[c] for c in ic]),
+        db.bind("INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM bd_in\n"
+                " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
+                "INSERT INTO pub.area (run_id, utility, name_en, name_ja, north_south) SELECT %(run)s, utility, name_en, name_ja, north_south FROM ar_in\n"
+                " ON CONFLICT (run_id, utility) DO UPDATE SET name_en = EXCLUDED.name_en, name_ja = EXCLUDED.name_ja, north_south = EXCLUDED.north_south;\n", {"run": run_id}),
+        readback_sql(run_id, with_join=True), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
-def readback_sql(run_id, with_join):
+def readback_sql(run_id, with_join, names=()):
     """The three tables as tab-separated lines, in a fixed order. The definitions are those the run is writing (the join on the temporary table); after the
     commit the temporary table is gone, so the committed read-back takes the names it is given."""
-    tab = "chr(9)"
-    info = (f"SELECT 'info' || {tab} || concat_ws({tab}, run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
-            f" WHERE run_id = '{run_id}';\n")
+    info = ("SELECT 'info' || chr(9) || concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
+            " WHERE run_id = %(run)s;\n")
     if with_join:
-        definition = (f"SELECT 'definition' || {tab} || concat_ws({tab}, d.name, d.value, coalesce(d.unit, '\\N')) FROM metadata.build_definition d JOIN bd_in USING (name)"
-                      f" WHERE d.run_id = '{run_id}' ORDER BY d.name COLLATE \"C\";\n")
+        definition = ("SELECT 'definition' || chr(9) || concat_ws(chr(9), d.name, d.value, coalesce(d.unit, '\\N')) FROM metadata.build_definition d JOIN bd_in USING (name)"
+                      " WHERE d.run_id = %(run)s ORDER BY d.name COLLATE \"C\";\n")
     else:
-        definition = (f"SELECT 'definition' || {tab} || concat_ws({tab}, name, value, coalesce(unit, '\\N')) FROM metadata.build_definition"
-                      f" WHERE run_id = '{run_id}' AND name = ANY(%NAMES%) ORDER BY name COLLATE \"C\";\n")
-    area = (f"SELECT 'area' || {tab} || concat_ws({tab}, utility, name_en, name_ja, north_south::text) FROM pub.area WHERE run_id = '{run_id}'"
+        definition = ("SELECT 'definition' || chr(9) || concat_ws(chr(9), name, value, coalesce(unit, '\\N')) FROM metadata.build_definition"
+                      " WHERE run_id = %(run)s AND name = ANY(%(names)s::text[]) ORDER BY name COLLATE \"C\";\n")
+    area = ("SELECT 'area' || chr(9) || concat_ws(chr(9), utility, name_en, name_ja, north_south::text) FROM pub.area WHERE run_id = %(run)s"
             " ORDER BY north_south;\n")
-    return info + definition + area
+    return db.bind("".join((info, definition, area)), {"run": run_id, "names": list(names)})
 
 
 def expected_lines(info, definitions, areas):
@@ -83,8 +83,7 @@ def lines_of(output):
 
 
 def committed_lines(name, run_id, definitions):
-    names = "ARRAY[" + ", ".join("'" + d["name"] + "'" for d in definitions) + "]::text[]"
-    return lines_of(apply_pub.psql(name, readback_sql(run_id, with_join=False).replace("%NAMES%", names)))
+    return lines_of(apply_pub.psql(name, readback_sql(run_id, with_join=False, names=[d["name"] for d in definitions])))
 
 
 def compare(got, want):
@@ -99,13 +98,13 @@ def compare(got, want):
 
 
 def existing_info(name, run_id):
-    row = apply_pub.psql(name, f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run_id}'").strip()
+    row = apply_pub.psql(name, "SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = %s", params=[run_id]).strip()
     return row or None
 
 
 def existing_definitions(name, run_id):
     """{name: line} of the definitions the run already holds, as `name<TAB>value<TAB>unit` lines."""
-    out = apply_pub.psql(name, f"SELECT concat_ws(chr(9), name, value, coalesce(unit, '{chr(92)}N')) FROM metadata.build_definition WHERE run_id = '{run_id}' ORDER BY name COLLATE \"C\"")
+    out = apply_pub.psql(name, "SELECT concat_ws(chr(9), name, value, coalesce(unit, '\\N')) FROM metadata.build_definition WHERE run_id = %s ORDER BY name COLLATE \"C\"", params=[run_id])
     return {line.split(TAB)[0]: line for line in out.splitlines() if line}
 
 
@@ -138,11 +137,11 @@ def main(argv=None):
     if args.rollback:
         tables = [t.split(TAB) for t in apply_pub.psql(name, "SELECT table_schema || chr(9) || table_name FROM information_schema.columns WHERE column_name = 'run_id'"
                                                           " AND table_schema IN ('pub', 'pub_internal') AND table_name <> 'area' ORDER BY 1").splitlines() if t]
-        busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'").strip() != "0"]
+        busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, db.bind(db.sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(db.sql.Identifier(s, t)), [run])).strip() != "0"]
         if busy:
             sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.area WHERE run_id = '{run}';\nDELETE FROM metadata.build_definition WHERE run_id = '{run}';\n"
-                                   f"DELETE FROM metadata.build_info WHERE run_id = '{run}';\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.area WHERE run_id = %(run)s;\nDELETE FROM metadata.build_definition WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
         print(f"run {run}: the build record removed (build_info, build_definition, area)")
         return 0
     if not (args.values and args.tier_notes):
@@ -155,7 +154,7 @@ def main(argv=None):
     tier_sha, key_sha = file_digests(args.tier_notes, args.key_numbers)
     info = build_record.info(run, args.main_sha or build_record.head_sha(), args.estimate_version, tier_sha, key_sha)
     wanted = {a["utility"] for a in areas}
-    stray = sorted({u for u in apply_pub.psql(name, f"SELECT utility FROM pub.area WHERE run_id = '{run}'").split() if u} - wanted)
+    stray = sorted({u for u in apply_pub.psql(name, "SELECT utility FROM pub.area WHERE run_id = %s", params=[run]).split() if u} - wanted)
     if stray:
         sys.exit(f"pub.area holds {len(stray)} areas of this run that are not among the ten, first {stray[0]!r}; remove them with --rollback first")
     have = existing_info(name, run)

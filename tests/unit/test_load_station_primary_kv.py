@@ -14,6 +14,8 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 import apply_pub  # noqa: E402
 import load_station_primary_kv as loader  # noqa: E402
 
+from dt.db import bind  # noqa: E402
+
 KEYS = ["A/1", "A/2", "A/3", "B/1"]
 LINES = [{"key": "A/1", "pri_kv": "66kV"}, {"key": "A/2", "pri_kv": "110kV/66kV"}, {"key": "A/3", "pri_kv": "\u4e0d\u660e"}, {"key": "B/1", "pri_kv": "22kV"}]
 EXPECTED = {"A/1": 66, "A/2": None, "A/3": None, "B/1": 22}
@@ -38,7 +40,8 @@ class Recorder:
                 out[key] = None if value == chr(92) + "N" else int(value)
         return out
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         self.sent.append((name, sql, data))
         if sql is not None and "primary_kv IS NOT NULL" in sql:
             return self.left + "\n"
@@ -152,8 +155,8 @@ def test_a_rehearsal_that_reads_back_other_than_the_rule_stops_before_the_commit
     rec = Recorder()
     original = rec.__call__
 
-    def tampered(name, sql=None, data=None, single_transaction=False):
-        out = original(name, sql, data, single_transaction)
+    def tampered(name, sql=None, data=None, single_transaction=False, params=None):
+        out = original(name, sql, data, single_transaction, params)
         return out.replace("readback\tA/2\tNULL", "readback\tA/2\t66")                        # the secondary-for-primary failure: a null that became a number
     monkeypatch.setattr(apply_pub, "psql", tampered)
     with pytest.raises(SystemExit, match="rehearsal read back"):

@@ -113,7 +113,7 @@ import restic_store  # noqa: E402  (db/restic_store.py: the small stores' restic
 import yaml  # noqa: E402
 from archive_warehouse import Failure  # noqa: E402
 
-from dt import paths  # noqa: E402
+from dt import db, paths  # noqa: E402
 
 DRILL = "pgdt_pub_drill"
 KC_DRILL = "pgdt_kc_drill"
@@ -213,13 +213,12 @@ def open_archive(seven, password, archive, stage, members=()):
 
 
 def tables(container):
-    names = ", ".join("'" + s + "'" for s in SCHEMAS)
-    out = psql_in(container, f"SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname IN ({names}) ORDER BY 1")
+    out = psql_in(container, db.bind("SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname = ANY(%s) ORDER BY 1", [list(SCHEMAS)]))
     return [t for t in out.splitlines() if t]
 
 
 def count(container, table):
-    return int(psql_in(container, f"SELECT count(*) FROM {table}").strip())
+    return int(psql_in(container, db.bind(db.sql.SQL("SELECT count(*) FROM {}").format(db.sql.Identifier(*table.split("."))))).strip())
 
 
 def newest_archive(folder, pattern=ap.ARCHIVE):

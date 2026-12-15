@@ -60,7 +60,7 @@ def check(ro, internal, env=os.environ):
         if conn is None:
             out.append(("NOT CHECKED", table, "needs PGDT_PUB_DSN_INTERNAL"))
             continue
-        n = one(conn, f"SELECT count(*) FROM {table} WHERE run_id = %s", (run,))[0][0]
+        n = one(conn, f"SELECT count(*) FROM {table} WHERE run_id = %s", (run,))[0][0]  # noqa: S608 (FILL_1_TABLES)
         out.append(("OK" if n else "MISSING", table, f"{n} rows" if n else f"no rows for {run}: load it (db/pub/load_*.py), then re-run the Validator's acceptance"))
     have = {r[0] for r in one(ro, "SELECT name FROM metadata.build_definition WHERE run_id = %s", (run,))}
     for name in DEFINITIONS:
