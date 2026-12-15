@@ -45,6 +45,48 @@ def q(sql):
     return [ln.split("\t") for ln in r.stdout.decode("utf-8").strip().split("\n") if ln]
 
 
+COLS = [
+    "paddy",
+    "agri",
+    "forest",
+    "waste",
+    "building",
+    "road",
+    "rail",
+    "other",
+    "water",
+    "beach",
+    "sea",
+    "golf",
+]
+
+
+def row_sql(mesh, counts):
+    """One cell's VALUES tuple, bound: the mesh code, its 100 m cell count, and the count of each class in COLS order."""
+    return _db.bind(
+        "(" + ",".join(["%s"] * (len(COLS) + 2)) + ")",
+        [mesh, sum(counts.values()), *(counts.get(c, 0) for c in COLS)],
+    )
+
+
+def insert_sql(rows):
+    """One INSERT of up to 2,000 cells, each already bound by row_sql; the column names come from COLS."""
+    sql = _db.sql
+    return (
+        sql.SQL("INSERT INTO public_data.landuse_mesh_1km({cols}) VALUES {rows} ON CONFLICT DO NOTHING;")
+        .format(
+            cols=sql.SQL(",").join(sql.SQL(c) for c in ("mesh_1km", "n100", *COLS)),
+            rows=sql.SQL(",").join(sql.SQL(v) for v in rows),
+        )
+        .as_string()
+    )
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_landuse_mesh_national.py','public_data.landuse_mesh_1km',%s,
+ 'National Land Numerical Information L03-b-16. The building-land share is the demand-density proxy (2026-07-10)');"""
+
+
 def main():
     """The load: everything this script did at import. Importing it now does none of it (Zetrach-Solution/power-grid-dt-history#979)."""
     RAW = ROOT / "data/ksj/L03b"
@@ -63,20 +105,6 @@ def main():
         "1500": "sea",
         "1600": "golf",
     }
-    COLS = [
-        "paddy",
-        "agri",
-        "forest",
-        "waste",
-        "building",
-        "road",
-        "rail",
-        "other",
-        "water",
-        "beach",
-        "sea",
-        "golf",
-    ]
     S = requests.Session()
     S.headers["User-Agent"] = "Mozilla/5.0 (research)"
     page = S.get("https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L03-b.html", timeout=60).text
@@ -123,18 +151,9 @@ CREATE TABLE public_data.landuse_mesh_1km(mesh_1km text PRIMARY KEY, n100 int, {
 COMMENT ON TABLE public_data.landuse_mesh_1km IS
  'The 2016 land-use mesh rolled up to 1 km (counts of 100 m cells). building = building land, the demand-density proxy. ingest_landuse_mesh_national.py';""")
     # cjk-ok-end
-    vals = []
-    for m, d in agg.items():
-        n = sum(d.values())
-        vals.append("('" + m + "'," + str(n) + "," + ",".join(str(d.get(c, 0)) for c in COLS) + ")")
-    colnames = "mesh_1km,n100," + ",".join(COLS)
+    vals = [row_sql(m, d) for m, d in agg.items()]
     for i in range(0, len(vals), 2000):
-        pexec(
-            f"INSERT INTO public_data.landuse_mesh_1km({colnames}) VALUES "
-            + ",".join(vals[i : i + 2000])
-            + " ON CONFLICT DO NOTHING;",
-            "ins",
-        )
+        pexec(insert_sql(vals[i : i + 2000]), "ins")
     r = q("""SELECT count(*), round(avg(100.0*building/nullif(n100,0)),1),
   (SELECT count(*) FROM public_data.landuse_mesh_1km WHERE building>0) FROM public_data.landuse_mesh_1km""")[
         0
@@ -142,9 +161,7 @@ COMMENT ON TABLE public_data.landuse_mesh_1km IS
     print(
         f"[done] cells={int(r[0]):,} / mean building-land share={r[1]}% / cells with buildings={r[2]}"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_landuse_mesh_national.py','public_data.landuse_mesh_1km','land-use mesh loaded, cells: {r[0]}',
- 'National Land Numerical Information L03-b-16. The building-land share is the demand-density proxy (2026-07-10)');""")
+    pexec(_db.bind(CORRECTION_SQL, [f"land-use mesh loaded, cells: {r[0]}"]))
     print("OK")
 
 

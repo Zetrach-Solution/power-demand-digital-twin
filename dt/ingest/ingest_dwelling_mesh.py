@@ -67,6 +67,19 @@ def iv(x):
     return 0 if x in ("", "*", "-", "X") else int(float(x))
 
 
+def insert_sql(rows):
+    """One INSERT of up to 1,000 cells, each a VALUES tuple already bound by dt.db.bind."""
+    return _db.sql.SQL(
+        "INSERT INTO public_data.census_dwelling_mesh_1km(mesh_1km,detached_hh,total_hh) VALUES {rows} "
+        "ON CONFLICT (mesh_1km) DO UPDATE SET detached_hh=EXCLUDED.detached_hh, total_hh=EXCLUDED.total_hh;"
+    ).format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows)).as_string()
+
+
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_dwelling_mesh.py','public_data.census_dwelling_mesh_1km',%s,
+ 'e-Stat statistical GIS T001198 (250 m to 1 km, columns confirmed by probing). Proxy for apportioning residential PV by detached houses. Feedback from the professor, 2026-07-13');"""
+
+
 def main():
     """The load: everything this script did at import. Importing it now does none of it (Zetrach-Solution/power-grid-dt-history#979)."""
     RAW = ROOT / "data/estat_dwelling_mesh"
@@ -139,13 +152,12 @@ COMMENT ON TABLE public_data.census_dwelling_mesh_1km IS
             agg[m1][0] += iv(row[i_det])
             if i_tot is not None and len(row) > i_tot:
                 agg[m1][1] += iv(row[i_tot])
-        vals = [f"('{m}',{d},{t if i_tot is not None else 'NULL'})" for m, (d, t) in agg.items()]
+        vals = [
+            _db.bind("(%s,%s,%s)", [m, d, t if i_tot is not None else None])
+            for m, (d, t) in agg.items()
+        ]
         for i in range(0, len(vals), 1000):
-            pexec(
-                "INSERT INTO public_data.census_dwelling_mesh_1km(mesh_1km,detached_hh,total_hh) VALUES "
-                + ",".join(vals[i : i + 1000])
-                + " ON CONFLICT (mesh_1km) DO UPDATE SET detached_hh=EXCLUDED.detached_hh, total_hh=EXCLUDED.total_hh;"
-            )
+            pexec(insert_sql(vals[i : i + 1000]))
         total_1km += len(vals)
         if (k + 1) % 20 == 0:
             print(
@@ -165,9 +177,7 @@ COMMENT ON TABLE public_data.census_dwelling_mesh_1km IS
     print(
         f"[acceptance] detached / all households = {chk[0]}% (should agree with the national detached share of about 53%)"
     )
-    pexec(f"""INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_dwelling_mesh.py','public_data.census_dwelling_mesh_1km','dwelling type (detached) 1 km mesh loaded, {tot[0]} cells',
- 'e-Stat statistical GIS T001198 (250 m to 1 km, columns confirmed by probing). Proxy for apportioning residential PV by detached houses. Feedback from the professor, 2026-07-13');""")
+    pexec(_db.bind(CORRECTION_SQL, [f"dwelling type (detached) 1 km mesh loaded, {tot[0]} cells"]))
 
 
 if __name__ == "__main__":
