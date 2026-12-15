@@ -409,7 +409,7 @@ user_host_services:
         WantedBy=default.target
       pgdt-stg-api.service: |
         [Unit]
-        Description=PGDT staging: the API of the served release, on the network pgdt-stg only, reading its publication database as pub_api_ro, pub_api_internal and pub_log_w
+        Description=PGDT staging: the API of the served release, on the network pgdt-stg only, reading its publication database as pub_api_ro, pub_api_internal, pub_log_w and pub_scenario_w
         After=docker.service pgdt-stg-pubdb.service
         Wants=pgdt-stg-pubdb.service
 
@@ -420,7 +420,7 @@ user_host_services:
         EnvironmentFile=%h/pgdt/staging/current.env
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-stg > /dev/null 2>&1 || %h/bin/docker network create pgdt-stg'
         ExecStartPre=-%h/bin/docker rm --force pgdt-stg-api
-        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-api --network pgdt-stg --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_ISSUER=https://localhost:18443/auth/realms/pgdt --env PGDT_AUDIT_PATH= --env PGDT_EXPORT_DIR= --env OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 --env OTEL_SERVICE_NAME=pgdt-api --env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging,pgdt.audience=members "$$PGDT_API_IMAGE"'
+        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD" PGDT_PUB_DSN_SCENARIO="host=pub-db port=5432 dbname=pgdt_pub user=pub_scenario_w password=$$PUB_SCENARIO_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-api --network pgdt-stg --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_PUB_DSN_SCENARIO --env PGDT_ISSUER=https://localhost:18443/auth/realms/pgdt --env PGDT_AUDIT_PATH= --env PGDT_EXPORT_DIR= --env OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 --env OTEL_SERVICE_NAME=pgdt-api --env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=staging,pgdt.audience=members "$$PGDT_API_IMAGE"'
         ExecStop=%h/bin/docker stop --time 30 pgdt-stg-api
         Restart=on-failure
         RestartSec=30
@@ -1697,7 +1697,7 @@ prd_host_services:
         WantedBy=default.target
       pgdt-prd-api.service: |
         [Unit]
-        Description=PGDT production: the API of the served release, on the network pgdt-prd only, reading its publication database as pub_api_ro, pub_api_internal and pub_log_w
+        Description=PGDT production: the API of the served release, on the network pgdt-prd only, reading its publication database as pub_api_ro, pub_api_internal, pub_log_w and pub_scenario_w
         After=docker.service pgdt-prd-pubdb.service
         Wants=pgdt-prd-pubdb.service
 
@@ -1708,7 +1708,7 @@ prd_host_services:
         EnvironmentFile=%h/pgdt/production/current.env
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-prd > /dev/null 2>&1 || %h/bin/docker network create pgdt-prd'
         ExecStartPre=-%h/bin/docker rm --force pgdt-prd-api
-        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/production.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-prd-api --network pgdt-prd --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_ISSUER="$$PGDT_PRD_ORIGIN"/auth/realms/pgdt --env PGDT_JWKS_URL=http://keycloak:8080/auth/realms/pgdt/protocol/openid-connect/certs --env PGDT_AUDIT_PATH=/audit/series_export.jsonl --env PGDT_EXPORT_DIR=/exports --env OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 --env OTEL_SERVICE_NAME=pgdt-api --env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,pgdt.audience=members --volume pgdt-prd-audit:/audit --volume pgdt-prd-exports:/exports "$$PGDT_API_IMAGE"'
+        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/production.sops.env 'export PGDT_PUB_DSN_RO="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_ro password=$$PUB_API_RO_PASSWORD" PGDT_PUB_DSN_INTERNAL="host=pub-db port=5432 dbname=pgdt_pub user=pub_api_internal password=$$PUB_API_INTERNAL_PASSWORD" PGDT_PUB_DSN_LOG="host=pub-db port=5432 dbname=pgdt_pub user=pub_log_w password=$$PUB_LOG_W_PASSWORD" PGDT_PUB_DSN_SCENARIO="host=pub-db port=5432 dbname=pgdt_pub user=pub_scenario_w password=$$PUB_SCENARIO_W_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-prd-api --network pgdt-prd --network-alias api --env PGDT_PUB_DSN_RO --env PGDT_PUB_DSN_INTERNAL --env PGDT_PUB_DSN_LOG --env PGDT_PUB_DSN_SCENARIO --env PGDT_ISSUER="$$PGDT_PRD_ORIGIN"/auth/realms/pgdt --env PGDT_JWKS_URL=http://keycloak:8080/auth/realms/pgdt/protocol/openid-connect/certs --env PGDT_AUDIT_PATH=/audit/series_export.jsonl --env PGDT_EXPORT_DIR=/exports --env OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318 --env OTEL_SERVICE_NAME=pgdt-api --env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,pgdt.audience=members --volume pgdt-prd-audit:/audit --volume pgdt-prd-exports:/exports "$$PGDT_API_IMAGE"'
         ExecStop=%h/bin/docker stop --time 30 pgdt-prd-api
         Restart=on-failure
         RestartSec=30
