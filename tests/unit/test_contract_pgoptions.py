@@ -5,6 +5,8 @@ The module runs its contracts on import, so q() is cut out of the source and run
 import pathlib
 import types
 
+from dt.db import client
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SRC = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
 Q_SRC = SRC[SRC.index("_PGO = "):SRC.index("def check(")]
@@ -18,7 +20,7 @@ def _run_q(monkeypatch, extra):
         seen["cmd"] = cmd
         return types.SimpleNamespace(returncode=0, stdout=b"1\n", stderr=b"")
 
-    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_DB_CONTAINER": "c", "_dbc": types.SimpleNamespace(user=lambda: "u", dsn=lambda: None, DEFAULT_DB="d")}
+    ns = {"subprocess": types.SimpleNamespace(run=fake_run), "_DB_CONTAINER": "c", "_dbc": types.SimpleNamespace(user=lambda: "u", dsn=lambda: None, DEFAULT_DB="d", _statement=client._statement)}
     if extra is None:
         monkeypatch.delenv("PGDT_CONTRACT_PGOPTIONS", raising=False)
     else:
@@ -59,7 +61,7 @@ def test_with_a_dsn_q_goes_through_dt_db_with_the_same_session_options(monkeypat
     def no_docker(cmd, **kw):
         raise AssertionError("docker must not be called on the DSN route")
 
-    dbc = types.SimpleNamespace(user=lambda: "u", dsn=lambda: "host=localhost dbname=lab_database user=r", psql=fake_psql)
+    dbc = types.SimpleNamespace(user=lambda: "u", dsn=lambda: "host=localhost dbname=lab_database user=r", psql=fake_psql, _statement=client._statement)
     ns = {"subprocess": types.SimpleNamespace(run=no_docker), "_DB_CONTAINER": "c", "_dbc": dbc}
     monkeypatch.setenv("PGDT_CONTRACT_PGOPTIONS", "-c statement_timeout=900000")
     exec(Q_SRC, ns)
@@ -72,7 +74,6 @@ def test_params_are_bound_by_dt_db_and_without_them_the_sql_is_as_written(monkey
     """q(sql, params): the values go through dt.db's own binding (#345) and psql receives the bound statement; no params, no parsing."""
     import sys
     sys.path.insert(0, str(REPO))
-    from dt.db import client
 
     seen = []
 

@@ -79,7 +79,7 @@ def test_platform_reads_the_run_registry_and_cannot_promote():
 
 def test_the_stray_write_query_exempts_only_insert_on_the_appends():
     sql = stray_writes_sql(EST)
-    allowed = ", ".join(f"'{t}'" for t in APPENDS[EST])
+    allowed = "<> ALL('{" + ",".join(APPENDS[EST]) + "}'::text[])"        # one bound array (#345)
     assert sql.count(allowed) == 1
     assert sql.index("'INSERT')") < sql.index(allowed) < sql.index("'UPDATE')")
     assert "has_any_column_privilege" in sql
@@ -87,7 +87,7 @@ def test_the_stray_write_query_exempts_only_insert_on_the_appends():
 
 
 def test_the_stray_write_query_for_a_role_without_appends_exempts_nothing():
-    assert "NOT IN ('')" in stray_writes_sql(PLAT)
+    assert "<> ALL('{}'::text[])" in stray_writes_sql(PLAT)
 
 
 def test_estimation_is_refused_writes_to_the_estimate_and_outside_its_schema():

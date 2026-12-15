@@ -80,6 +80,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from dt.db import sql as _sql  # noqa: E402  psycopg.sql: names and fragments composed, never formatted into the SQL (#345)
 
 ENGINE = ROOT / "dt" / "engine" / "estimate" / "v6_5" / "engine.py"
 READERS = ("covariates", "roster_levels", "residuals", "pv_profile")   # everything compute_region reads
@@ -229,13 +230,10 @@ def refusals(sql):
     return out
 
 
-
 def fingerprint_sql(i, phase, sql):
     """One row: phase|i|rows|sum of the first 64 bits of each row's md5, whatever the row order."""
-    body = sql.strip().rstrip(";")
-    return (f"SELECT '{phase}', {i}, count(*), "
-            f"coalesce(sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) "
-            f"FROM ({body}) q;")
+    return _sql.SQL("SELECT {}, {}, count(*), coalesce(sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) FROM ({}) q;").format(
+        _sql.Literal(phase), _sql.Literal(i), _sql.SQL(sql.strip().rstrip(";"))).as_string()
 
 
 def script(queries, migration_sql):
@@ -347,8 +345,7 @@ PLANTED = """UPDATE public_data.census_mesh_1km SET households = coalesce(househ
                     ORDER BY c.mesh_1km FOR UPDATE OF c SKIP LOCKED LIMIT 1)"""
 # A table nothing reads, created and filled.
 _SELFTEST_TABLE = "pgdt_iwa138_selftest_" + uuid.uuid4().hex[:8]
-UNRELATED = (f"CREATE TABLE staging.{_SELFTEST_TABLE} (x int);"
-             f"INSERT INTO staging.{_SELFTEST_TABLE} VALUES (1)")
+UNRELATED = _sql.SQL("CREATE TABLE {t} (x int);INSERT INTO {t} VALUES (1)").format(t=_sql.Identifier("staging", _SELFTEST_TABLE)).as_string()
 
 
 def self_test():

@@ -144,21 +144,21 @@ def collect(rule=DEFAULT_RULE):
     # The columns are real (4 bytes) and sum(real) adds in 4-byte arithmetic, so its result depends on the
     # order the plan reads rows in (a copy or a changed plan moves it by up to 1.5%) and is off from the exact
     # sum. The cast goes inside sum() so the sum is exact and the same under every plan.
-    rows = q(f"""SELECT utility, count(*), count(DISTINCT station_id),
+    rows = q(_dbc.bind("""SELECT utility, count(*), count(DISTINCT station_id),
                         round(sum(demand_net_mw::numeric),2),
                         round(sum(demand_gross_mw::numeric),2),
                         round(sum(pv_mw::numeric),2)
                  FROM lab_data.estimated_demand
-                 WHERE fiscal_year=2024 AND run_id LIKE '{RUN_PREFIX}%'
-                 GROUP BY 1 ORDER BY 1""")
+                 WHERE fiscal_year=2024 AND run_id LIKE %s
+                 GROUP BY 1 ORDER BY 1""", [RUN_PREFIX + "%"]))
     snap["regions"] = {r[0]: {"rows": int(r[1]), "stations": int(r[2]),
                               "net": float(r[3]), "gross": float(r[4]), "pv": float(r[5])}
                        for r in rows}
 
-    rows = q(f"""SELECT src, count(DISTINCT utility||':'||station_id)
+    rows = q(_dbc.bind("""SELECT src, count(DISTINCT utility||':'||station_id)
                  FROM lab_data.estimated_demand
-                 WHERE fiscal_year=2024 AND run_id LIKE '{RUN_PREFIX}%'
-                 GROUP BY 1 ORDER BY 1""")
+                 WHERE fiscal_year=2024 AND run_id LIKE %s
+                 GROUP BY 1 ORDER BY 1""", [RUN_PREFIX + "%"]))
     snap["src_layers"] = {r[0]: int(r[1]) for r in rows}
 
     rows = q("""SELECT valid_tier, count(DISTINCT node_id) FROM canonical.demand

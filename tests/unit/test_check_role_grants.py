@@ -108,11 +108,11 @@ def test_a_probe_is_judged_by_its_expectation(expect, rc, out, ok):
 
 
 def test_the_engines_probes_take_its_identity_and_are_skipped_only_while_it_is_absent():
-    engine = [(what, sql) for what, _, sql in c.PROBES if sql.startswith(f"SET ROLE {ENGINE}; ")]
+    engine = [(what, sql) for what, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
     assert len(engine) == len(c.ROLE_PROBES[ENGINE]) and all(what.startswith("engine ") for what, _ in engine)
     for _, sql in engine:
         assert c.engine_absent(sql, present=False) and not c.engine_absent(sql, present=True)
-    others = [sql for _, _, sql in c.PROBES if not sql.startswith(f"SET ROLE {ENGINE}; ")]
+    others = [sql for _, _, sql in c.PROBES if not sql.startswith(c.as_role(ENGINE, ""))]
     assert others and not any(c.engine_absent(sql, present=False) for sql in others)      # the other roles' probes are never skipped for it
 
 
@@ -121,7 +121,7 @@ def _fake_run(tables, total, visible):
     def run(sql):
         if "relrowsecurity" in sql:
             return 0, " ".join(tables)
-        t = sql.rstrip(";").split(" FROM ")[-1]
+        t = sql.rstrip(";").split(" FROM ")[-1].replace('"', "")      # the table is a quoted identifier (#345)
         return 0, str(visible[t] if sql.startswith("SET ROLE") else total[t])
     return run
 
@@ -154,8 +154,7 @@ def test_the_table_list_is_limited_to_the_schemas_the_role_reads():
     seen = []
     c.hidden_rows(lambda sql: (seen.append(sql), (0, ""))[1], EST, READS[EST])
     assert "relrowsecurity" in seen[0]
-    for s in READS[EST]:
-        assert f"'{s}'" in seen[0]
+    assert "n.nspname::text = ANY('{" + ",".join(READS[EST]) + "}'::text[])" in seen[0]       # one bound array (#345)
 
 
 def test_the_policy_query_accepts_membership_and_public_and_binds_its_schemas():
@@ -207,9 +206,9 @@ def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_
     for kind, owner, acl in (("schema", "nspowner", "nspacl"), ("relation", "relowner", "relacl"), ("column", "c.relowner", "a.attacl"),
                              ("routine", "proowner", "proacl")):
         assert re.search(rf"SELECT '{kind} ' \|\| .+, {owner}, {acl}\s", sql), kind
-    roles = ", ".join(f"'{r}'::regrole" for r in LAYERS)                # an unknown role is an error, never an empty answer
-    assert sql.count(f"x.grantee IN ({roles})") == 1 and sql.count("aclexplode(") == 1
-    assert sql.count("::regrole") == len(LAYERS) + 1 and "{" not in sql     # every login of LAYERS and no other: the grantees come from it
+    roles = "'{" + ",".join(LAYERS) + "}'::regrole[]"                  # an unknown role is an error, never an empty answer; one bound array (#345)
+    assert sql.count(f"x.grantee = ANY({roles})") == 1 and sql.count("aclexplode(") == 1
+    assert sql.count("::regrole") == 2 and sql.count("{") == 1              # every login of LAYERS and no other: the grantees come from it
     assert "x.grantee <> o.owner" in sql                                # an owner's rights are not grants
     assert "string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n')" in sql      # one per line: a routine's name has spaces
 
@@ -370,7 +369,7 @@ def test_with_exp_estimation_every_probe_runs():
 def test_the_grid_and_engine_skips_are_unchanged():
     grid = [sql for _, _, sql in c.PROBES if "grid." in sql]
     assert grid and all(c.skip_reason(sql, False, True) == "the grid schema is not applied yet: migrate_026/027" for sql in grid)
-    engine = [sql for _, _, sql in c.PROBES if sql.startswith(f"SET ROLE {ENGINE}; ")]
+    engine = [sql for _, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
     assert all(c.skip_reason(sql, True, True, engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
 
 

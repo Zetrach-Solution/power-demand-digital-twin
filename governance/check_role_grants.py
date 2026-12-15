@@ -70,6 +70,8 @@ from role_probes import (  # noqa: E402
 )
 from role_probes import PROBES as ROLE_PROBES
 
+from dt import db as _db  # noqa: E402  values bound by _db.bind, names composed by _db.sql (psycopg.sql), never formatted into the SQL (#345)
+
 # Decision 0003: estimation reads these four schemas, nothing withheld. A sealed
 # set, if one is ruled, is withheld row by row, so it does not appear here.
 READ_SCHEMAS = READS[EST]
@@ -106,16 +108,15 @@ def hidden_rows(run, role, schemas):
     substation_master read as empty to both roles on 2026-09-11 (IWA-86).
     Returns ([(table, visible, total), ...] for each mismatch, tables checked).
     """
-    inlist = "(" + ", ".join(f"'{s}'" for s in schemas) + ")"
-    rc, out = run(f"""SELECT coalesce(string_agg(n.nspname||'.'||c.relname, ' '
+    rc, out = run(_db.bind("""SELECT coalesce(string_agg(n.nspname||'.'||c.relname, ' '
                                               ORDER BY n.nspname, c.relname), '')
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relrowsecurity AND c.relkind IN ('r','p') AND n.nspname IN {inlist};""")
+        WHERE c.relrowsecurity AND c.relkind IN ('r','p') AND n.nspname::text = ANY(%s::text[]);""", [list(schemas)]))
     tables = out.split() if rc == 0 else []
     bad = []
     for t in tables:
-        rc1, total = run(f"SELECT count(*) FROM {t};")
-        rc2, seen = run(f"SET ROLE {role}; SELECT count(*) FROM {t};")
+        rc1, total = run(_db.sql.SQL("SELECT count(*) FROM {};").format(_db.sql.Identifier(*t.split(".", 1))).as_string())
+        rc2, seen = run(as_role(role, _db.sql.SQL("SELECT count(*) FROM {};").format(_db.sql.Identifier(*t.split(".", 1))).as_string()))
         if rc1 or rc2 or total != seen:
             bad.append((t, seen if rc2 == 0 else "error", total if rc1 == 0 else "error"))
     return bad, len(tables)
@@ -136,8 +137,8 @@ def layer_coverage(run, report):
 def login_coverage(run, report):
     """False, the stop, when the roles of migrate_018 are missing, cannot log in or are superusers; else reports each login role of
     pg_authid in neither LAYERS nor DIRECT_HOLDERS (decision 0065) and returns True. `run(sql)` runs as the superuser."""
-    rc, out = run(f"""SELECT string_agg(rolname||':login='||rolcanlogin||',super='||rolsuper||',password='||(rolpassword IS NOT NULL),
-                      ' ' ORDER BY rolname) FROM pg_authid WHERE rolcanlogin OR rolname IN ('{EST}','{PLAT}');""")
+    rc, out = run(_db.bind("""SELECT string_agg(rolname||':login='||rolcanlogin||',super='||rolsuper||',password='||(rolpassword IS NOT NULL),
+                      ' ' ORDER BY rolname) FROM pg_authid WHERE rolcanlogin OR rolname IN (%s,%s);""", [EST, PLAT]))
     if not report(rc == 0 and all(f" {r}:login=true,super=false" in f" {out}" for r in (EST, PLAT)),
                   "both roles exist, can log in, are not superusers", out or "no such roles"):
         return False
@@ -146,15 +147,17 @@ def login_coverage(run, report):
     return True
 
 
+def as_role(role, stmt):      # `stmt` taken as `role`: SET ROLE with the role composed as an identifier (#345)
+    return _db.sql.SQL("SET ROLE {}; {}").format(_db.sql.Identifier(role), _db.sql.SQL(stmt)).as_string()
+
+
 # Each role's own probes, taken as that role; then the two that need both roles.
-PROBES = [(f"{SHORT[role]} {what}", expect, f"SET ROLE {role}; {sql}")
+PROBES = [(f"{SHORT[role]} {what}", expect, as_role(role, sql))
           for role in (EST, PLAT, ENGINE) for what, expect, sql in ROLE_PROBES[role]] + [
     ("platform sees a table estimation created", "ok",
-     f"SET ROLE {EST}; CREATE TABLE exp_estimation._probe(x int); RESET ROLE; "
-     f"SET ROLE {PLAT}; SELECT * FROM exp_estimation._probe;"),
+     as_role(EST, "CREATE TABLE exp_estimation._probe(x int); RESET ROLE; ") + as_role(PLAT, "SELECT * FROM exp_estimation._probe;")),
     ("estimation sees a table platform created in public_data", "ok",
-     f"SET ROLE {PLAT}; CREATE TABLE public_data._probe(x int); RESET ROLE; "
-     f"SET ROLE {EST}; SELECT * FROM public_data._probe;"),
+     as_role(PLAT, "CREATE TABLE public_data._probe(x int); RESET ROLE; ") + as_role(EST, "SELECT * FROM public_data._probe;")),
 ]
 
 
@@ -211,7 +214,6 @@ def run(sql):
 
     -q keeps psql from echoing command tags; the filter catches any that still arrive, so that BEGIN and ROLLBACK never read as query results.
     """
-    from dt import db as _db
     p = _db.psql(["-q", "-v", "ON_ERROR_STOP=1", "-tAc", wrapped(sql)], capture_output=True)
     out = (p.stdout + p.stderr).decode("utf-8", "replace")
     out = "\n".join(l for l in out.splitlines()
@@ -246,7 +248,7 @@ def judge(report, what, expect, rc, out):
 
 def engine_absent(sql, present):
     """True for a probe that takes pgdt_engine's identity while the role does not exist yet (migrate_080 not applied): skipped, never passed."""
-    return not present and f"SET ROLE {ENGINE};" in sql
+    return not present and as_role(ENGINE, "") in sql
 
 
 def skip_reason(sql, grid_present, exp_present, engine_present=True):
@@ -267,7 +269,6 @@ def summary(fails):
 
 def agent_main():
     role = preflight()
-    from dt import db as _db
     report, fails = reporter()
 
     print(f"=== {role}, route {_db.describe()['route']}")
@@ -318,11 +319,10 @@ def superuser_main(container):
         return 1
 
     print("=== coverage (has_table_privilege over every table)")
-    rel = "c.relkind IN ('r','p','v','m','f')"
-    rc, out = run(f"""SELECT coalesce(string_agg(n.nspname||'.'||c.relname, ' ' ORDER BY 1), '')
+    rc, out = run(_db.bind("""SELECT coalesce(string_agg(n.nspname||'.'||c.relname, ' ' ORDER BY 1), '')
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE {rel} AND n.nspname IN {READ_SCHEMAS}
-          AND NOT has_table_privilege('{EST}', c.oid, 'SELECT');""")
+        WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname::text = ANY(%s::text[])
+          AND NOT has_table_privilege(%s, c.oid, 'SELECT');""", [list(READ_SCHEMAS), EST]))
     denied = set(out.split()) if rc == 0 else None
     report(denied == set(), "estimation reads everything in " + ", ".join(READ_SCHEMAS)
            + ", nothing withheld (decision 0003)", "" if denied == set() else f"denied={sorted(denied or [])}")
@@ -368,7 +368,7 @@ def superuser_main(container):
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relkind IN ('r','p') AND n.nspname = 'validation';""")
     for t in out.split():
-        rc2, out2 = run(f"SET ROLE {EST}; SELECT count(*) FROM (SELECT 1 FROM {t} LIMIT 1) s;")
+        rc2, out2 = run(as_role(EST, _db.sql.SQL("SELECT count(*) FROM (SELECT 1 FROM {} LIMIT 1) s;").format(_db.sql.Identifier(*t.split(".", 1))).as_string()))
         report(rc2 == 0, f"estimation reads {t}", "" if rc2 == 0 else out2.splitlines()[-1][:160])
 
     print("=== the default docker-exec session (dt/db without DT_DB_SUPERUSER)")
