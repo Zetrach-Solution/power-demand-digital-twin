@@ -42,25 +42,16 @@ On 2026-12-15, in the Lead session, the project lead said, paraphrased:
 The strongest argument against, raised by two of the research reports, is that a platform is more than one yearly whitebox model needs.
 The planned forecasting, machine-learning and what-if engines answer it; the footprint is kept to what they need (point 1).
 
-**The evidence for the first model.** The manuscript's evaluator computes eight load-weighted median metrics over the metered Tokyo
-substations, reverse-flow episodes removed. On the same 1,214 metered TEPCO substations, FY2024, it scores the clean-room implementation of
-the manuscript's engine and production estimate-0.6.5 as follows. TEPCO is the calibration area of both engines, where truth may be read to
-score (CLAUDE.md discipline 1), so these scores are in-sample for both. They are evidence for this record, not published figures:
-`docs/key_numbers.json` changes only in phase 3.
+**The evidence for the first model.** The manuscript's evaluator, now the evaluation harness (`dt/validate/evaluation_harness.py`,
+issue #1100), computes eight load-weighted median metrics over the calibration area's metered substations, reverse-flow episodes removed.
+On the same substations and FY2024, the clean-room implementation of the manuscript's estimator scores better than production
+estimate-0.6.5 on every one of the eight KPIs. TEPCO is the calibration area of both engines, where truth may be read to score (CLAUDE.md
+discipline 1), so both scores are in-sample. estimate-0.6.5 also has no PV hosting bound: a share of TEPCO substations carry more
+certified PV than their transformer capacity. The manuscript's estimator bounds PV by transformer capacity and passes the excess to the
+nearest substations with room.
 
-| metric | manuscript engine | estimate-0.6.5 |
-|---|---:|---:|
-| hourly error rate, % | 15.94 | 19.98 |
-| monthly error rate, % | 12.52 | 18.12 |
-| annual error rate, % | 12.35 | 16.53 |
-| peak error rate, % | 12.52 | 15.76 |
-| hourly absolute error, MW | 2.70 | 3.63 |
-| annual absolute error, MW | 2.12 | 2.94 |
-| peak absolute error, MW | 3.78 | 5.11 |
-| correlation | 0.827 | 0.785 |
-
-estimate-0.6.5 also has no PV hosting bound: 105 of 1,354 TEPCO substations have more certified PV than transformer capacity, the largest
-6.1 times. The manuscript's engine bounds PV by transformer capacity and passes the excess to the nearest substations with room.
+The figures are not typed here (discipline 2), and the measured flows behind them stay private. They are in the Lead's evaluation record
+(private), and phase 2's onboarding logs them as an MLflow evaluation run. `docs/key_numbers.json` changes only in phase 3.
 
 The project lead also ruled that the estimate's KPIs are the manuscript's eight metrics and that CV-RMSE is retired as a KPI (issue #1100).
 That ruling is #1100's; this record uses the eight metrics in the promotion gate.
@@ -97,8 +88,7 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
      is called directly; the deprecated Astronomer MLflow provider is not used.
    - Each model family has two DAGs. The **calibration pipeline**: the dbt features, data checks, `fit`, scoring, the gate of point 4 on
      the recorded metrics, an optional human approval (`ApprovalOperator`), registration. The **batch inference pipeline**: scheduled on
-     the dbt features' Assets and the registry's Asset, it loads `@champion`, runs `predict` area by area (about 52 million rows nationally),
-     loads the results with `COPY` and checks them.
+     the dbt features' Assets and the registry's Asset, it loads `@champion`, runs `predict` area by area, loads the results with `COPY` and checks them.
    - Outputs are immutable: every output row carries the run id and the model version. Consumers read through a view that names the
      champion's run; the publication layer is derived from the warehouse, never written separately.
 3. **A model's inputs are dbt models with enforced contracts and reproducible by content.**
@@ -107,15 +97,15 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
    - Inputs are append-only and keyed by run. A reference table that changes in place is a dbt snapshot.
    - Each run logs a full-content SQL hash of each input, the git sha and the dbt manifest's hash. `mlflow.data` digests hash only the
      first 10,000 rows, so they are not the reproducibility record. A release run also logs a Parquet export of its inputs.
-4. **Promotion is gated by the scorer on a registered protocol and approved by the project lead.**
+4. **Promotion is gated by the evaluation harness on a registered protocol and approved by the project lead.**
    - The protocol is the scoring half of the retired hold-out contract (decision 0036; its §5.5 and §6). Selection (structure,
      parameters, thresholds, stopping) uses grouped, time-blocked development folds only. The sealed hold-out is scored once per frozen
      candidate, and every scoring is recorded in its ledger (split, engine, version, time, metrics); a candidate changed after a hold-out
      score has made that set a development set for its lineage. The Validator registers the split before any candidate is scored with it.
    - TEPCO is the calibration area, where truth may be read to score (CLAUDE.md discipline 1); a TEPCO score of an engine calibrated
      there is in-sample and is reported as such.
-   - The scoring is the project's scorer, `dt/validate`, extended with the eight KPIs, and its figures are logged with
-     `mlflow.log_metrics`. The gate is `mlflow.validate_evaluation_results` with a `MetricThreshold` per metric.
+   - The scoring is the evaluation harness, `dt/validate/evaluation_harness.py` (#1100), the same code for every engine; its figures are
+     logged with `mlflow.log_metrics`. The gate is `mlflow.validate_evaluation_results` with a `MetricThreshold` per metric.
    - One primary metric, the hourly error rate. The other seven KPIs are guardrail metrics, each with a tolerance against the champion.
      Each figure carries a bootstrap confidence interval over stations. The KPIs are reported per area and per stratum (measurement
      layer, capacity tercile, season), never as one pooled figure alone. The tolerances and the bootstrap are fixed in phase 2's pull
@@ -123,7 +113,7 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
    - A challenger that passes is promoted in a `data-platform-X.Y.Z` release that the project lead approves for production
      (`promote.yml`, its `production` environment's reviewer). The promotion service account moves `@champion`, writes the
      `lab_data.champion` projection and repoints the consumers' view. The release's changelog entry names the model, its version, its
-     baseline (the previous champion's version) and the scorer's figures (decision 0026 point 5).
+     baseline (the previous champion's version) and the harness's figures (decision 0026 point 5).
    - Rollback moves `@champion` back and repoints the view to the previous version's run, whose outputs are still in place. The previous
      champion stays runnable for one release: its image digest stays in GHCR and its version is not archived before the next release.
 5. **Monitoring stays on the existing stack.** dbt tests gate the inputs; output checks and the KPI tables live in PostgreSQL; Grafana
@@ -140,16 +130,15 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
      that the platform hosts what-if simulation. Its other reason stands: Japan publishes no feeder topology and no distribution
      impedances, so the network tier waits for network data, and its pull request states which data and line types it runs on.
 7. **The first model onboarded is the manuscript's engine, from its clean-room implementation.**
-   - The clean-room repository (`SubstationLoadEngine`, on the Lead's host at `D:\SubstationLoadEngine`) is written to the manuscript's
-     specification: its Method, Data and Evaluation sections and its parameter table. On the 5,948 substations both cover, it agrees with
-     the manuscript's published estimate at a median per-station correlation of the hourly series of 0.999999 (its `docs/REPORT.md`, which
-     lists every known difference).
+   - The clean-room implementation (`SubstationLoadEngine`, a repository the Lead holds) is written to the manuscript's specification: its
+     Method, Data and Evaluation sections and its parameter table. It reproduces the manuscript's published estimate; the agreement and
+     every known difference are in the Lead's evaluation record (private).
    - That repository is the rebuild decision 0037 asks for. It is restructured as an estimator with the scikit-learn estimator API: `fit`
      is the calibration (the constants, in the calibration area) and `predict` is batch inference (the national hourly estimate, from
      public inputs only). Feature preparation is a module separate from the estimator. Evaluation and validation are steps of the pipelines
      of point 2, not methods of the estimator. Nothing is copied from the Paper A workspace.
-   - Whether the package lives in this repository or a repository of its own is phase 2's choice, made by its owner. It is named for the
-     method, never for a version, and the name enters `docs/GLOSSARY.md` before it enters code (decisions 0026, 0037 point 2).
+   - The package lives in this repository as `packages/substation-load/` (point 9). It is named for the method, never for a version
+     (decisions 0026, 0037 point 2), and the name is in `docs/GLOSSARY.md`.
    - Its pull request declares its engine class (decision 0036).
 8. **Model risk management.** Each production model is governed by the three elements of model risk management in the Federal Reserve's
    SR 26-2 and the OCC's Bulletin 2026-13, which superseded SR 11-7 in April 2026: conceptual soundness, ongoing monitoring (point 5) and
@@ -157,6 +146,10 @@ That ruling is #1100's; this record uses the eight metrics in the promotion gate
    card (`docs/MODEL_CARD.md` for the estimate, decision 0069 point 2). Uncertainty is quantified now by a parameter bootstrap
    (OpenTURNS where it helps); conformal intervals (MAPIE) wait for a machine-learning model, and a calibration of them on truth outside the
    calibration area is declared on its card.
+9. **Each model package is owned by the estimation role.** A model's package lives under `packages/<model>/`, and its owner is the
+   estimation role. Once this decision merges, `governance/policies/roles.yaml` gains the line
+   `packages/substation-load/: {owner: estimation, tier: full}` for the first package, so the project lead approves that grant through this
+   record; the pull request that adds the line cites this point.
 
 ### Phases
 
@@ -166,7 +159,7 @@ Each phase is a set of pull requests.
 |---|---|---|
 | 0 | this record | the project lead's, given 2026-12-15 |
 | 1 | the MLflow server on ESI: its unit on `pgdt-svc` (a unit file, decision 0079), its database and role, its artifact directory, basic authentication with its service accounts, the Keycloak sign-in, the OpenLineage route to Marquez, and restic backups of the database and the directory (decision 0071) | none; the Lead's host steps |
-| 2 | the manuscript's engine as an estimator package, a pyfunc with its signature, an image, dbt input contracts, the calibration and batch inference DAGs; the scorer's eight KPIs, the registered split and ledger, the tolerances and the bootstrap; a shadow run beside estimate-0.6.5 as `@challenger` | none |
+| 2 | the manuscript's engine as an estimator package, a pyfunc with its signature, an image, dbt input contracts, the calibration and batch inference DAGs; the harness's runs of both engines, the registered split and ledger, the tolerances and the bootstrap; a shadow run beside estimate-0.6.5 as `@challenger` | none |
 | 3 | the alias switch (`@champion` to the manuscript's engine) and the KPI swap in `docs/key_numbers.json`, in one data-platform release | the project lead's, for each |
 | 4 | estimate-0.6.5 retired, with the homegrown pieces listed below | none |
 | 5 | what-if, first tier; the first machine-learning model, and drift monitoring revisited with it | none |
@@ -179,7 +172,7 @@ Each piece is deleted in the pull request that lands its replacement, at the lat
 |---|---|---|
 | `pgdt-mlflow.service` of `pgdt-svc` (`conf/deploy/host_tasks.yaml`, `svc_host_services`; written and never enabled) and the scripts only it runs, `orchestration/wsl/start_mlflow.sh`, `stop_mlflow.sh`, `status_mlflow.sh`, `check_mlflow_listener.sh`, `mlflow_env.sh` | a tracking server on a SQLite store; the WSL system unit of the same name already left with 0070 point 4 | phase 1's server unit lands |
 | `dt/engine/mlflow_registry.py` and `tests/unit/test_engine_mlflow.py` | mirrors the registry's YAML into MLflow; no caller but its tests | the first model version is registered from a logged pyfunc (phase 2) |
-| `orchestration/scoring_service.py` and `tests/unit/test_scoring_service.py` | the research lane's scorer: CV-RMSE on TEPCO, logged to MLflow by hand | `dt/validate` scores estimate-0.6.5 and the manuscript's engine on the eight KPIs in the shadow run (phase 2) |
+| `orchestration/scoring_service.py` and `tests/unit/test_scoring_service.py` | the research lane's scorer: CV-RMSE on TEPCO, logged to MLflow by hand | the evaluation harness scores estimate-0.6.5 and the manuscript's engine on the eight KPIs in the shadow run (phase 2) |
 | the run fingerprint and reproduce records of `dt/registry/` (`fingerprint.py`, `reproduce.py`, `run_record.py`, `runs.py`, `derived.py`), where MLflow supersedes them | a run's code, parameters, input state (row counts and latest rows) and derived quantities, in its own records | every engine run is an MLflow run carrying the git sha, the parameters, the inputs' full-content hashes, the dbt manifest hash and the derived quantities (discipline 5), and the published figures' provenance (`dt/publish/build_record.py`, `gen_key_numbers.py`) reads the champion's MLflow run. The records of earlier runs stay as history; their tables are append-only |
 | the engine registry and interface of 0034: `conf/model/engines/`, `dt/engine/registry.py`, `dt/engine/interface.py`; `lab_data.champion` as a source | resolve the champion for persist and `governance/engine_equivalence.py` | no caller resolves an engine through them (phase 4); the table stays a projection while anything reads it |
 | estimate-0.6.5: `dt/engine/estimate/v6_5`, `conf/model/v6_5.yaml`, its calibration artifact | the production estimate | the manuscript's engine is `@champion` in a production release and the one-release window of point 4 has passed. The tag `estimate-0.6.5` stays |
@@ -191,7 +184,7 @@ This is the ordinary open-source MLOps stack of 2026 for batch models on one hos
 lock and promoted by digest, separate training and batch inference pipelines on the workflow scheduler, enforced transformation-layer
 contracts and data tests at the model's input (dbt; the Thoughtworks Technology Radar, volume 35, places data contracts in Adopt), a
 registered evaluation protocol with a sealed hold-out, and human approval as the production gate. Every part is bought; what stays ours is
-each model's code and the eight KPI functions in the scorer.
+each model's code and the eight KPI functions of the evaluation harness.
 
 Held for now:
 
@@ -240,9 +233,8 @@ Ruled out:
 - The project lead's approval of 2026-12-15 in the Lead session; issue #1100 (the KPIs).
 - Five research reports and a red-team review of 2026-12-15 (registry and tracking, orchestration, grid digital twins, evaluation and
   monitoring, red team), summarised with their primary sources in the Lead's state folder (`model_platform_research_2026-12-15.md`).
-- The scores above: the clean-room repository's `evaluate` (the manuscript's eight metrics), run on each engine's FY2024 output. Run on
-  the manuscript's published estimate, it reproduces the eight published values to 4e-16 (its `docs/REPORT.md`).
-- The PV hosting bound: the clean-room repository's `supply_areas.py` and its per-area `pv_bound.csv`.
+- The evaluation figures and the PV hosting bound's counts: the Lead's evaluation record (private), and the MLflow evaluation run that
+  phase 2's onboarding logs. The harness is held to the manuscript's evaluator by `tests/unit/test_evaluation_harness.py`.
 - The hold-out contract's last text: `docs/HOLDOUT_CONTRACT.md` at the parent of `9f5fc2f3d` (removed by issue #727, decision 0069).
 - MLflow documentation (Model Registry aliases, models from code, model signatures, `mlflow.validate_evaluation_results`, basic
   authentication, `mlflow db upgrade`); Apache Airflow 3 (`@task.docker`, `@task.external_python`, Assets, the OpenLineage provider);
