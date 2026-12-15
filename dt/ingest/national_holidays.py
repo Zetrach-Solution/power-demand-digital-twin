@@ -248,12 +248,12 @@ def destination_options():
 
 def postgres_credentials(fields):
     """dlt's postgres credentials from libpq's fields of the session's DSN (dt.db.client.dsn_fields). The fields dlt names itself are
-    mapped; any other (sslmode, connect_timeout, ...) goes in `query`, which dlt hands back to libpq. No DSN (the docker route): stop,
-    since dlt connects over the network and the docker route has no address."""
+    mapped; any other (sslmode, connect_timeout, ...) goes in `query`, which dlt hands back to libpq. No DSN (dt/db's container
+    route, which has no network address): stop, since dlt connects over the network."""
     if not fields:
         raise SystemExit(
             "[holidays] --load writes through dlt's postgres destination, which needs the session's DSN (DT_DSN, or a role's DSN file); "
-            "the docker route has none"
+            "dt/db's container route has none"
         )
     named = {"dbname": "database", "user": "username", "password": "password", "host": "host"}
     missing = [k for k in ("dbname", "user", "host") if not fields.get(k)]
