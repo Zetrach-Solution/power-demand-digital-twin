@@ -39,8 +39,6 @@ COMMENT ON ROLE pi_admin      IS 'PI/管理者: 全層への全権限。専有�
 GRANT USAGE ON SCHEMA public_data TO student_ro, researcher_rw, pi_admin;
 -- Research tier: every role (what students see is narrowed by RLS below)
 GRANT USAGE ON SCHEMA lab_data     TO student_ro, researcher_rw, pi_admin;
--- Proprietary tier: not granted to students, so the whole schema is invisible to them
-GRANT USAGE ON SCHEMA proprietary  TO researcher_rw, pi_admin;
 -- DT tier: every role (serving)
 GRANT USAGE ON SCHEMA digital_twin TO student_ro, researcher_rw, pi_admin;
 -- Metadata tier: every role (anyone can look up the data dictionary)
@@ -56,9 +54,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public_data TO rese
 -- lab_data: students read (rows limited by RLS), researchers and above write
 GRANT SELECT                         ON ALL TABLES IN SCHEMA lab_data    TO student_ro;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA lab_data    TO researcher_rw, pi_admin;
-
--- proprietary: researchers and above only (students have no USAGE, so they cannot reach it)
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA proprietary TO researcher_rw, pi_admin;
 
 -- digital_twin: everyone reads
 GRANT SELECT                         ON ALL TABLES IN SCHEMA digital_twin TO student_ro, researcher_rw, pi_admin;
@@ -81,9 +76,6 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA lab_data
 ALTER DEFAULT PRIVILEGES IN SCHEMA lab_data
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO researcher_rw, pi_admin;
 
-ALTER DEFAULT PRIVILEGES IN SCHEMA proprietary
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO researcher_rw, pi_admin;
-
 ALTER DEFAULT PRIVILEGES IN SCHEMA digital_twin
   GRANT SELECT ON TABLES TO student_ro, researcher_rw, pi_admin;
 
@@ -93,13 +85,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA metadata
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO researcher_rw, pi_admin;
 
 -- Sequences (serial and identity columns): usage for researchers and above as well
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public_data, lab_data, proprietary, metadata
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public_data, lab_data, metadata
   TO researcher_rw, pi_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public_data
   GRANT USAGE ON SEQUENCES TO researcher_rw, pi_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA lab_data
-  GRANT USAGE ON SEQUENCES TO researcher_rw, pi_admin;
-ALTER DEFAULT PRIVILEGES IN SCHEMA proprietary
   GRANT USAGE ON SEQUENCES TO researcher_rw, pi_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA metadata
   GRANT USAGE ON SEQUENCES TO researcher_rw, pi_admin;
