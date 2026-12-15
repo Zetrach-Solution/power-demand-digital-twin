@@ -111,21 +111,24 @@
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
     dbt_prod) and nowhere else, so no custom schema can send a model to canonical. A test's default custom schema (dbt_test__audit,
     used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
-    builds nothing (var ci_target): its schema is named and never created, and a test that would store its failures is refused. -#}
+    builds nothing (var ci_target): its schema is named and never created, and a test that would store its failures is refused.
+    One custom schema is admitted: the elementary package's own models (dbt_project.yml, models.elementary) land in the target's schema with the
+    suffix _elementary (dbt's default naming of a custom schema), so its run history never mixes with the models production reads. -#}
 {% macro generate_schema_name(custom_schema_name, node) -%}
   {%- set schemas = var('target_schemas') -%}
-  {%- if custom_schema_name is not none and node.resource_type != 'test' -%}
+  {%- set is_elementary = custom_schema_name == 'elementary' and node.package_name == 'elementary' and node.resource_type != 'test' -%}
+  {%- if custom_schema_name is not none and node.resource_type != 'test' and not is_elementary -%}
     {{ exceptions.raise_compiler_error("custom schema '" ~ custom_schema_name ~ "' on " ~ node.name ~ ": a model writes only its target's schema") }}
   {%- endif -%}
   {%- if target.name == 'ci' -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the ci target never stores failures; it writes nothing") }}
     {%- endif -%}
-    {{ var('ci_target').schema }}
+    {{ var('ci_target').schema }}{{ '_elementary' if is_elementary else '' }}
   {%- else -%}
     {%- if target.name not in schemas -%}
       {{ exceptions.raise_compiler_error("target '" ~ target.name ~ "' has no schema in var target_schemas") }}
     {%- endif -%}
-    {{ schemas[target.name] }}
+    {{ schemas[target.name] }}{{ '_elementary' if is_elementary else '' }}
   {%- endif -%}
 {%- endmacro %}

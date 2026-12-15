@@ -108,6 +108,12 @@ The dbt test `dbt/tests/demand_equals_the_estimate.sql` compares the two row by 
 a row of `lab_data.estimated_demand_fy2024`'s representative week for the ten champion runs, holds an extra row, or differs in a
 value. So run step 2 every time step 1 has run, and trigger `pgdt_dbt` after it.
 
+**Freshness and elementary in dbt** (#1115). Source freshness is `dbt source freshness`, the `source_freshness` task of `pgdt_dbt`, on every
+source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). `orchestration/freshness.py` checks no age: it draws the
+freshness page and the years file. elementary (`dbt/packages.yml`) is installed but off: its models (in `dbt_dev_elementary` and
+`dbt_prod_elementary`) and its five tests (`schema_changes` and `volume_anomalies`, severity warn) share one switch, `models.elementary.+enabled`
+in `dbt/dbt_project.yml`. It is turned on after a Platform migration creates those two schemas, since neither dbt login may create a schema.
+
 Full national run: roughly 25–40 minutes, ~55 million rows.
 
 Step 4b rewrites the claims accounts from their templates (`docs/product/claims/*.tpl.md`, the product manager's) and the

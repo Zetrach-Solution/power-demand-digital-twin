@@ -641,7 +641,7 @@ def test_the_parse_placeholders_meet_the_guard_in_a_parse_and_a_run_against_them
         _render_guard(port=5432, execute=False)                                                             # the old placeholder: the parse C43 met
 
 
-def _schema_for(target_name, custom=None, resource_type="model", store_failures=None, store_failures_as=None):
+def _schema_for(target_name, custom=None, resource_type="model", store_failures=None, store_failures_as=None, package="pgdt"):
     """Render macros/guards.sql's generate_schema_name() for one node, as dbt calls it when it parses (with the node's config already built)."""
     import jinja2
 
@@ -651,7 +651,7 @@ def _schema_for(target_name, custom=None, resource_type="model", store_failures=
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     template = jinja2.Environment().from_string(_text("macros/guards.sql") + "{{ generate_schema_name(custom, node) }}")
     return template.render(target=types.SimpleNamespace(name=target_name, schema="ignored"), var=lambda key: pins[key], custom=custom,
-                           node=types.SimpleNamespace(name="substation_pv", resource_type=resource_type,
+                           node=types.SimpleNamespace(name="substation_pv", resource_type=resource_type, package_name=package,
                                                       config=types.SimpleNamespace(store_failures=store_failures, store_failures_as=store_failures_as)),
                            exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error)).strip()
 
@@ -663,6 +663,19 @@ def test_the_schema_of_every_node_is_its_targets_and_no_model_names_its_own():
         _schema_for("prod", custom="canonical")
     with pytest.raises(_Refused, match="target 'staging' has no schema"):
         _schema_for("staging")
+
+
+def test_the_one_custom_schema_is_elementarys_own_beside_the_targets():
+    """#1115: the elementary package's models land in <target schema>_elementary; the name alone admits nothing for another package or a model of ours."""
+    assert _schema_for("dev", custom="elementary", package="elementary") == "dbt_dev_elementary"
+    assert _schema_for("prod", custom="elementary", package="elementary") == "dbt_prod_elementary"
+    assert _schema_for("ci", custom="elementary", package="elementary") == "dbt_ci_elementary"       # never created: the ci target builds nothing
+    assert _schema_for("prod", custom="elementary", package="elementary", resource_type="test") == "dbt_prod"
+    for package in ("pgdt", "dbt_utils"):
+        with pytest.raises(_Refused, match="a model writes only its target's schema"):
+            _schema_for("prod", custom="elementary", package=package)
+    with pytest.raises(_Refused, match="a model writes only its target's schema"):
+        _schema_for("prod", custom="canonical", package="elementary")
 
 
 # --- the ci target: dbt's tests in the gates workflow's database job, on the development copy, as the read-only role --------------------------------
@@ -893,13 +906,53 @@ ONE_COLUMN_KEYS = {
 }
 
 
+def _dbt_lock_hash(pinned):
+    """package-lock.yml's sha1_hash as dbt-core 1.12 computes it (dbt/task/deps.py, _create_sha1_hash) for hub packages: the sorted JSON of each
+    package's spec, with its defaults and the entry as written. Measured against the lock `dbt deps` wrote for dbt_utils alone (#753)."""
+    import hashlib
+    import json
+    specs = sorted(json.dumps({"package": p["package"], "version": str(p["version"]), "install_prerelease": False,
+                               "unrendered": {"package": p["package"], "version": str(p["version"])}}, sort_keys=True) for p in pinned)
+    return hashlib.sha1("\n".join(specs).encode("utf-8")).hexdigest()
+
+
+def test_the_lock_hash_is_the_one_dbt_deps_wrote_for_dbt_utils_alone():
+    """The hash function above, against the lock of commit d6260ab, which `dbt deps` wrote (#753)."""
+    assert _dbt_lock_hash([{"package": "dbt-labs/dbt_utils", "version": "1.3.0"}]) == "226ae69cdfbc9367e2aa2c472b01f99dbce11de0"
+
+
+def _elementary_tests():
+    """(model, test name, body) of every elementary test on a model."""
+    return [(m["name"], name, body) for m in _models() for t in m.get("data_tests") or [] for name, body in t.items() if name.startswith("elementary.")]
+
+
+def test_elementary_is_one_switch_off_until_its_schemas_exist_and_each_test_names_its_harm():
+    """#1115: elementary's models in their own schema, and at most six of its tests, each with the harm it prevents in a comment above it. The models
+    and the tests share one switch, off until a migration creates dbt_dev_elementary and dbt_prod_elementary (neither dbt login may create a schema)."""
+    project = yaml.safe_load(_text("dbt_project.yml"))
+    assert project["models"]["elementary"] == {"+schema": "elementary", "+enabled": False}
+    assert "require_explicit_package_overrides_for_builtin_materializations" not in project["flags"]     # set when the switch turns on
+    tests = _elementary_tests()
+    assert 0 < len(tests) <= 6
+    assert {name for _m, name, _b in tests} == {"elementary.schema_changes", "elementary.volume_anomalies"}
+    for model, name, body in tests:
+        assert body["config"] == {"enabled": project["models"]["elementary"]["+enabled"], "severity": "warn"}, (model, name)
+        assert body["description"].strip(), (model, name)
+    for path in _model_files():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for i, line in enumerate(lines):
+            if line.strip().startswith("- elementary."):
+                assert "Harm prevented:" in "\n".join(lines[max(0, i - 3):i]), (path.name, i + 1)
+
+
 def test_dbt_utils_is_locked_and_holds_each_model_key_that_a_singular_test_held():
     """decision 0059: dbt_utils at one exact version, the lock naming the same one; its key test on each model, with a description; no singular key test left."""
     pinned = yaml.safe_load(_text("packages.yml"))["packages"]
     locked = yaml.safe_load(_text("package-lock.yml"))
-    assert [p["package"] for p in pinned] == ["dbt-labs/dbt_utils"] and re.fullmatch(r"\d+\.\d+\.\d+", str(pinned[0]["version"]))
+    assert [p["package"] for p in pinned] == ["dbt-labs/dbt_utils", "elementary-data/elementary"]
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+", str(p["version"])) for p in pinned)
     assert [(p["package"], str(p["version"])) for p in locked["packages"]] == [(p["package"], str(p["version"])) for p in pinned]
-    assert re.fullmatch(r"[0-9a-f]{40}", locked["sha1_hash"])
+    assert locked["sha1_hash"] == _dbt_lock_hash(pinned)                 # what `dbt deps` compares: a stale hash makes it resolve again and rewrite the lock
     assert "dbt_packages/" in _text(".gitignore").splitlines()
     keys = {}
     for m in _models():
@@ -1407,7 +1460,8 @@ def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_
         "arguments": {"combination_of_columns": ["utility", "station_id"]},
         "description": "(utility, station_id) is the primary key the hand-built table declares; any row returned is a duplicate."}}
     covers = model["data_tests"][1]["dbt_utils.equality"]                                    # the same stations as the allocation, both ways
-    assert len(model["data_tests"]) == 2 and covers["name"] == "substation_pv_covers_allocation"
+    assert list(model["data_tests"][2]) == ["elementary.volume_anomalies"]                      # the row count over builds (#1115)
+    assert len(model["data_tests"]) == 3 and covers["name"] == "substation_pv_covers_allocation"
     assert covers["arguments"] == {"compare_model": "source('canonical', 'mesh_substation_allocation')", "compare_columns": ["utility", "station_id"]}
     declared = next(t for s in yaml.safe_load(_text("models/sources.yml"))["sources"] if s["name"] == "canonical"
                     for t in s["tables"] if t["name"] == "substation_pv")

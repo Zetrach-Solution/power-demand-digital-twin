@@ -20,6 +20,11 @@ models:
           arguments:
             combination_of_columns: [utility, station_id]
           description: "(utility, station_id) is the key, the register's primary key; any row returned is a key held by more than one row."
+      # Harm prevented: a change of the register's columns under this view is found only when the contract stops a build; this test records
+      # which column changed and when, in elementary's history beside the run. Off with elementary (dbt_project.yml).
+      - elementary.schema_changes:
+          description: "The view's columns and their types against the last run (elementary): warns when a column is added, dropped or changes its type."
+          config: {enabled: false, severity: warn}
     columns:
       - name: utility
         description: "The utility area, as an upper-case code (TEPCO, KANSAI and the rest)."
@@ -131,6 +136,16 @@ models:
           arguments:
             combination_of_columns: [utility, equipment_id, hour]
           description: "(utility, equipment_id, hour) is the key: the engine stops on a series with two values in one hour. Any row returned is a key held by more than one row."
+      # Harm prevented: a change of the flow records' columns under this view (a loader renames or retypes one) is found only when the contract
+      # stops a build; this test records which column changed and when, in elementary's history beside the run. Off with elementary (dbt_project.yml).
+      - elementary.schema_changes:
+          description: "The view's columns and their types against the last run (elementary): warns when a column is added, dropped or changes its type."
+          config: {enabled: false, severity: warn}
+      # Harm prevented: a flow load that dropped an area or a part of the year leaves the engine estimating from fewer series; the key and the
+      # not-empty tests pass on any non-empty subset. Off with elementary (dbt_project.yml).
+      - elementary.volume_anomalies:
+          description: "The row count of the engine's flow input against its own history of runs (elementary): warns when a run holds far fewer or far more hourly flow rows than the runs before it."
+          config: {enabled: false, severity: warn}
     columns:
       - name: utility
         description: "The utility area that published the series, as an upper-case code; the engine reads one area at a time."

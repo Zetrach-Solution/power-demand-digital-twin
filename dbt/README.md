@@ -22,7 +22,7 @@ use became a view over the model. That strangler phase is over: no hand-built ta
 | `macros/scaffold.sql` | `scaffold_model` and `scaffold_source`: the starting files of a new model or a new declared source, printed for pasting (below, "Adding a model or a source") |
 | `grants.yml` | the database role's privileges, kept equal to `sources.yml` by a unit test |
 | `pyproject.toml`, `uv.lock` | dbt's own environment: dbt-core and dbt-postgres, pinned exactly (the versions are in `pyproject.toml`) |
-| `packages.yml`, `package-lock.yml` | dbt's packages: `dbt-labs/dbt_utils` (decision 0059), at one exact version, locked. Its `unique_combination_of_columns` is the key test of the models that carry it in `models/schema.yml`, on the key the table each replaced declared. `dbt deps` installs the lock into `dbt_packages/` (ignored) |
+| `packages.yml`, `package-lock.yml` | dbt's packages: `dbt-labs/dbt_utils` and `elementary-data/elementary` (decision 0059), each at one exact version, locked. dbt_utils' `unique_combination_of_columns` is the key test of the models that carry it in `models/schema.yml`, on the key the table each replaced declared. elementary's models go to `<target schema>_elementary`, the one custom schema `guards.sql` admits; they and its tests are off until a Platform migration creates those schemas (`dbt_project.yml`, `models.elementary`). `dbt deps` installs the lock into `dbt_packages/` (ignored) |
 
 dbt has its own environment because `dbt-adapters` needs `protobuf<7` and the engine's
 `requirements_lock.txt` has protobuf 7. The engine environment does not move for a tool.
