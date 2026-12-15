@@ -24,8 +24,16 @@ description = "Hourly net flow, total demand and PV for distribution substations
 license = "LicenseRef-PolyForm-Shield-1.0.0"   # PEP 639; PolyForm Shield has no SPDX id, so a LicenseRef; the text is LICENSE, and setuptools adds LICENSE and NOTICE to the metadata by default
 requires-python = ">=3.12"
 
+# The package roots: the repository itself (dt) and the substation load estimator, packages/substation-load/src, a package with its own
+# uv project, lock and image (packages/substation-load/pyproject.toml). Listing its source here makes `-e .` install it too, so the
+# repository's tests and tools import `substation_load` from source with no second install and no second dependency list: its
+# dependencies are in requirements_lock.txt at the same versions as its own uv.lock.
 [tool.setuptools.packages.find]
-include = ["dt", "dt.*"]
+where = [".", "packages/substation-load/src"]
+include = ["dt", "dt.*", "substation_load", "substation_load.*"]
+
+[tool.setuptools.package-data]
+substation_load = ["constants.toml"]
 
 # Lint and format: plain ruff, configured here and nowhere else. CI (gates.yml, the unit job), the agent job's pre-commit manual stage and the pre-commit hooks run
 #   python -m ruff check .
@@ -48,7 +56,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_scenarios"]
+known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_scenarios", "substation_load"]
 
 # `eccodes` is imported only through dt/core/eccodes_import.py, which imports psycopg first (a Linux loader crash otherwise: rc 139 at exit).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
@@ -93,7 +101,7 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_s
 "governance/engine_equivalence.py" = ["B905"]
 "governance/migration_engine_reads.py" = ["I001"]
 
-# What ruff format holds: dt/ whole, orchestration/dags/ and tests/unit/srcnorm.py. Everything else is excluded below; a path leaves this list in the
+# What ruff format holds: dt/ whole, packages/, orchestration/dags/ and tests/unit/srcnorm.py. Everything else is excluded below; a path leaves this list in the
 # pull request that formats it, and that formatting commit goes into .git-blame-ignore-revs (git config blame.ignoreRevsFile .git-blame-ignore-revs).
 [tool.ruff.format]
 exclude = [
@@ -105,12 +113,15 @@ exclude = [
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",
     "tests/unit/node_required.py", "tests/unit/product_text_fixture.py",
     "*.md", "*.ipynb", "*.pyi",   # Python sources only: ruff also formats the code blocks of Markdown
+    # The substation load estimator's evaluator stays byte for byte as imported until it moves to the platform's evaluation harness.
+    "packages/substation-load/src/substation_load/evaluate.py",
 ]
 # A `*` in these patterns also matches `/` (orchestration/*.py would take orchestration/dags/ with it), hence the files named one by one.
 
 # Type checking (decision 0037 point 4): plain `python -m mypy`, over the `files` of [tool.mypy] below. mypy is pure Python (pyright downloads a Node
-# binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/, and the scenario engine's
-# package (packages/scenario-engine/src, decision 0081, in the strict set): it type-checks them and is
+# binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/, the scenario engine's
+# package (packages/scenario-engine/src, decision 0081, in the strict set) and the substation load engine's (packages/substation-load/src,
+# decision 0080): it type-checks them and is
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
 # code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), and dt.db imports nothing else of dt (db-leaf).
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
@@ -181,7 +192,7 @@ warn_unused_ignores = true
 # an import that resolves but fails when it runs (a missing system library, an error at import time) is caught only by a test that imports it.
 # import-not-found on a package the lock pins (pyiceberg and rfc8785 ship py.typed, #1154) means the venv is behind the lock: reinstall from
 # requirements_lock.txt (CLAUDE.md, "Before you start"); an override here would hide that drift.
-files = ["dt", "pipelines", "packages/scenario-engine/src"]
+files = ["dt", "pipelines", "packages/scenario-engine/src", "packages/substation-load/src"]
 # dt/ingest/fetch_flow_sources.py puts governance/ on sys.path and imports check_flow_sources from it.
 mypy_path = "governance"
 
@@ -198,6 +209,12 @@ disallow_incomplete_defs = true
 module = ["eccodes.*", "geopandas.*", "openpyxl.*", "pandas.*", "pyarrow.*", "scipy.*", "shapely.*", "sklearn.*", "yaml.*"]
 follow_untyped_imports = true
 follow_imports = "skip"
+
+# The substation load estimator's evaluator, kept byte for byte as imported until it moves to the platform's evaluation harness: its two
+# unannotated empty lists are the only errors it raises.
+[[tool.mypy.overrides]]
+module = ["substation_load.evaluate"]
+disable_error_code = ["var-annotated"]
 
 # The legacy set, the modules with type errors on 2026-12-14 (#876): only their imports are held. The bodies of their unannotated functions
 # are not checked, and the error codes their other code raises today are off; the import codes (import-not-found, import-untyped and, but in
@@ -240,7 +257,7 @@ disable_error_code = ["arg-type", "assignment", "attr-defined", "call-overload",
 # workflow artifact. It is measured and reported, never a gate: there is no fail_under here and none on the command line. Code a test runs in a
 # subprocess is not measured, so the numbers undercount. coverage.py groups by file only; the per-package table of 2026-11-24 was dropped (#876).
 [tool.coverage.run]
-source = ["dt", "pipelines", "governance", "orchestration"]
+source = ["dt", "pipelines", "governance", "orchestration", "substation_load"]
 branch = true
 relative_files = true
 omit = ["tests/*", "archive/*", "*/archive/*"]

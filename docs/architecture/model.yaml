@@ -861,6 +861,9 @@ concerns:
     allow:
       - path: dbt/uv.lock
         why: "dbt's own locked environment, dbt/.venv (CLAUDE.md; dbt's tests of the contracts run with it)"
+      - path: packages/substation-load/uv.lock
+        extends: dbt/uv.lock
+        why: "the substation load estimator's own locked environment and image (packages/substation-load/Dockerfile); its direct pins equal requirements_lock.txt's (tests/unit/test_substation_load_model.py)"
       - path: orchestration/wsl/airflow_lineage_requirements.txt
         second: untracked
         why: "an unhashed requirements list for Airflow's lineage provider"
