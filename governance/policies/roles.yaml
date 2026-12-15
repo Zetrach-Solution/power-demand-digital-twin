@@ -146,6 +146,7 @@ paths:
   conf/run/:         {owner: platform, decide: "run settings"}
   conf/lake/:        {owner: platform, decide: "the lake services of decision 0060 on development"}
   conf/observability/: {owner: platform, decide: "the metrics store and its collectors of decision 0058 (concern telemetry)"}
+  packages/scenario-engine/: {owner: platform}   # decision 0081: the scenario spec, the modification-type contract and the modification types (#1138)
   artifacts/flow_fy2024_manifest.csv: {owner: platform, decide: "flow data manifest"}
   requirements_lock.txt: {owner: platform, tier: full}      # the only source of dependency truth
   pyproject.toml:    {owner: platform, tier: full}   # ruff's per-file-ignores (S608) are a ratchet: an added path lets SQL built by string formatting through, so it gets a full review (#878)
