@@ -4,17 +4,71 @@
 installed in the entry-point group `pddt.scenarios` (`pddt_scenarios.contract`), built once when this module is imported.
 `spec_json_schema()` is its JSON Schema: the one schema of a scenario, which the Airflow Param schema of `scenario_run` and the API's
 request body both use. `spec_hash()` is its identity: the SHA-256 of its RFC 8785 canonical JSON.
+
+The input bounds and the per-run cost cap (decision 0081 point 6) are declared in `pddt_scenarios.limits` and re-exported here; the models
+apply them, so validating through `ScenarioSpec` is the one check. `run_cost()` is a spec's cost: its distinct stations times its
+modifications.
 """
 
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING, Annotated, Any, Union
+from typing import TYPE_CHECKING, Annotated, Any, Self, Union
 
 import rfc8785
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from pddt_scenarios.contract import DISCRIMINATOR, modification_types
+from pddt_scenarios.limits import (
+    ALIAS_MAX,
+    MODEL_NAME_MAX,
+    MODEL_NAME_PATTERN,
+    MODIFICATIONS_MAX,
+    PARAMETER_NAME_MAX,
+    PARAMETER_NAME_PATTERN,
+    PARAMETER_TEXT_MAX,
+    PARAMETERS_MAX,
+    RUN_COST_MAX,
+    SIZE_KW_MAX,
+    SPEC_JSON_BYTES_MAX,
+    STATION_ID_MAX,
+    STATION_ID_PATTERN,
+    STATIONS_ROUNDED_UP,
+    TRANSFORMER_KVA_LARGEST,
+)
+
+__all__ = [
+    "ALIAS_MAX",
+    "I_JSON_INT",
+    "MODEL_NAME_MAX",
+    "MODEL_NAME_PATTERN",
+    "MODIFICATIONS_MAX",
+    "PARAMETERS_MAX",
+    "PARAMETER_NAME_MAX",
+    "PARAMETER_NAME_PATTERN",
+    "PARAMETER_TEXT_MAX",
+    "RUN_COST_MAX",
+    "SIZE_KW_MAX",
+    "SPEC_JSON_BYTES_MAX",
+    "STATIONS_ROUNDED_UP",
+    "STATION_ID_MAX",
+    "STATION_ID_PATTERN",
+    "TRANSFORMER_KVA_LARGEST",
+    "BaseCaseRef",
+    "Modification",
+    "ScenarioSpec",
+    "canonical_json",
+    "run_cost",
+    "spec_hash",
+    "spec_json_schema",
+]
 
 _FROZEN = ConfigDict(extra="forbid", frozen=True)
 
@@ -28,10 +82,14 @@ class BaseCaseRef(BaseModel):
     model_config = _FROZEN
 
     model_name: str = Field(
-        min_length=1, description="The registered estimate model's name in the MLflow registry."
+        min_length=1,
+        max_length=MODEL_NAME_MAX,
+        pattern=MODEL_NAME_PATTERN,
+        description="The registered estimate model's name in the MLflow registry.",
     )
     alias: str = Field(
         default="champion",
+        max_length=ALIAS_MAX,
         pattern=r"^[A-Za-z0-9_-]+$",
         description="The MLflow alias resolved to a version and run when the run starts: models:/<model_name>@<alias>.",
     )
@@ -65,6 +123,17 @@ else:
     Modification = _modification_union()
 
 
+ParameterName = Annotated[
+    str, StringConstraints(max_length=PARAMETER_NAME_MAX, pattern=PARAMETER_NAME_PATTERN)
+]
+ParameterValue = (
+    Annotated[str, Field(max_length=PARAMETER_TEXT_MAX)]
+    | int
+    | Annotated[float, Field(allow_inf_nan=False)]
+    | bool
+)
+
+
 class ScenarioSpec(BaseModel):
     """A scenario: the base case it changes, its modifications in the order they apply, and its parameters."""
 
@@ -73,10 +142,18 @@ class ScenarioSpec(BaseModel):
     base_case: BaseCaseRef
     modifications: list[Modification] = Field(
         default_factory=list,
+        max_length=MODIFICATIONS_MAX,
         description="The modifications, applied in this order. An empty list is the empty scenario delta: the base case itself.",
     )
-    parameters: dict[str, str | int | float | bool] = Field(
-        default_factory=dict, description="The run's parameters, by name."
+    parameters: dict[ParameterName, ParameterValue] = Field(
+        default_factory=dict,
+        max_length=PARAMETERS_MAX,
+        description="The run's parameters, by name.",
+        # pydantic writes a key's pattern as patternProperties, which a JSON Schema validator does not apply to the names themselves:
+        # propertyNames carries the pattern too, so a client refuses the names the model refuses.
+        json_schema_extra={
+            "propertyNames": {"maxLength": PARAMETER_NAME_MAX, "pattern": PARAMETER_NAME_PATTERN}
+        },
     )
 
     @field_validator("parameters")
@@ -90,6 +167,26 @@ class ScenarioSpec(BaseModel):
                     f"parameter {name!r}: an integer of magnitude beyond 2**53 - 1 has no canonical JSON (RFC 8785)"
                 )
         return value
+
+    @model_validator(mode="after")
+    def _within_the_cost_cap(self) -> Self:
+        cost = run_cost(self)
+        if cost > RUN_COST_MAX:
+            raise ValueError(
+                f"the run's cost, {_stations(self)} stations times {len(self.modifications)} modifications = {cost}, "
+                f"is over the cap of {RUN_COST_MAX} per run (pddt_scenarios.limits.RUN_COST_MAX)"
+            )
+        return self
+
+
+def _stations(spec: ScenarioSpec) -> int:
+    return len({getattr(m, "station_id", None) for m in spec.modifications})
+
+
+def run_cost(spec: ScenarioSpec) -> int:
+    """The spec's cost (decision 0081 point 6): its distinct stations times its modifications, the two numbers the run row stores. The
+    empty spec costs 0. `ScenarioSpec` refuses a spec whose cost is over `RUN_COST_MAX`."""
+    return _stations(spec) * len(spec.modifications)
 
 
 def spec_json_schema() -> dict[str, Any]:

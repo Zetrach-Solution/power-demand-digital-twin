@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pddt_scenarios.base_case import BaseCase, Delta
 from pddt_scenarios.contract import ModificationType
+from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
 
 
 class AddPV(BaseModel):
@@ -33,9 +34,15 @@ class AddPV(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     type: Literal["add_pv"] = "add_pv"
-    station_id: str = Field(min_length=1, description="The station the PV is added at.")
+    station_id: str = Field(
+        min_length=1,
+        max_length=STATION_ID_MAX,
+        pattern=STATION_ID_PATTERN,
+        description="The station the PV is added at.",
+    )
     size_kw: float = Field(
         ge=0,
+        le=SIZE_KW_MAX,
         allow_inf_nan=False,
         description="The added PV's highest hourly output in the year, in kW; 0 adds nothing.",
     )

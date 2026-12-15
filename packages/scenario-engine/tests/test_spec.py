@@ -7,8 +7,8 @@ import json
 
 import pytest
 from hypothesis import given
-from hypothesis import strategies as st
 from pydantic import ValidationError
+from strategies import specs
 
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.spec import (
@@ -17,33 +17,6 @@ from pddt_scenarios.spec import (
     canonical_json,
     spec_hash,
     spec_json_schema,
-)
-
-_names = st.text(
-    alphabet=st.characters(codec="utf-8", exclude_categories=["Cs"]), min_size=1, max_size=12
-)
-_params = st.dictionaries(
-    _names,
-    st.one_of(
-        st.booleans(),
-        st.integers(-(2**53) + 1, 2**53 - 1),
-        st.floats(allow_nan=False, allow_infinity=False),
-        _names,
-    ),
-    max_size=4,
-)
-specs = st.builds(
-    ScenarioSpec,
-    base_case=st.builds(BaseCaseRef, model_name=_names, weather_year=st.integers(1940, 2100)),
-    modifications=st.lists(
-        st.builds(
-            AddPV,
-            station_id=_names,
-            size_kw=st.floats(0, 1e6, allow_nan=False, allow_infinity=False),
-        ),
-        max_size=4,
-    ),
-    parameters=_params,
 )
 
 
