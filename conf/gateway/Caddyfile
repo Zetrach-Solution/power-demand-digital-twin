@@ -33,15 +33,18 @@ https://{$GATEWAY_HOST}:8443 {
 	handle @public_api {
 		# Rate limits (#1131; caddy-ratelimit, built into the image): a request over a zone's limit is answered 429 with Retry-After and never reaches the API.
 		# With no token there is no subject, so the public documents are limited per client address. The windows and limits come from the env file (env.template).
-		rate_limit {
-			zone api_public {
-				key {client_ip}
-				window {$GATEWAY_RATE_PUBLIC_WINDOW}
-				events {$GATEWAY_RATE_PUBLIC_EVENTS}
+		# rate_limit is a third-party directive with no place in Caddy's directive order, so it may appear only inside a route: one route, the steps in the order written.
+		route {
+			rate_limit {
+				zone api_public {
+					key {client_ip}
+					window {$GATEWAY_RATE_PUBLIC_WINDOW}
+					events {$GATEWAY_RATE_PUBLIC_EVENTS}
+				}
 			}
+			uri strip_prefix /api
+			reverse_proxy {$GATEWAY_API_UPSTREAM}
 		}
-		uri strip_prefix /api
-		reverse_proxy {$GATEWAY_API_UPSTREAM}
 	}
 
 	# The API: a request with no bearer token never reaches it. The API validates the token itself (signature, issuer, audience);

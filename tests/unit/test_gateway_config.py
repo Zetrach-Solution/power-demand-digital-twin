@@ -402,12 +402,21 @@ def problems_rate_limit(t):
     pub, api = caddy_block(t, "handle @public_api"), caddy_block(t, "handle @api")
     if pub is None or api is None:
         return ["the public handle or the /api handle is missing: nothing to limit"]
-    public = caddy_block(caddy_block(pub, "rate_limit"), "zone api_public")
+    # rate_limit and jwtauth have no place in Caddy's directive order: outside a route the Caddyfile does not adapt, and the gateway does not start.
+    pub_route = caddy_block(pub, "route")
+    if pub_route is None:
+        return out + ["the public steps are not in one route: rate_limit has no directive order, so the Caddyfile would not adapt"]
+    at = [pub_route.find(s) for s in ("rate_limit {", "uri strip_prefix /api", "reverse_proxy {$GATEWAY_API_UPSTREAM}")]
+    if -1 in at or at != sorted(at):
+        out.append("the public route does not limit, strip the prefix and proxy, in that order")
+    public = caddy_block(caddy_block(pub_route, "rate_limit"), "zone api_public")
     if not line(public, r"key \{client_ip\}"):
         out.append("the public documents are not limited per client address (zone api_public keyed by {client_ip})")
     route = caddy_block(api, "route")
     if route is None:
         return out + ["the /api steps are not in one route: Caddy would sort them and limit before the token is verified"]
+    if t.count("rate_limit {") != pub_route.count("rate_limit {") + route.count("rate_limit {"):
+        out.append("a rate_limit sits outside the public and /api routes: it has no directive order, so the Caddyfile would not adapt")
     at = [route.find(s) for s in ("respond @anonymous", "jwtauth {", "rate_limit {", "uri strip_prefix /api", "reverse_proxy {$GATEWAY_API_UPSTREAM}")]
     if -1 in at or at != sorted(at):
         out.append("the /api route does not refuse the anonymous request, verify the token, limit, strip the prefix and proxy, in that order")
@@ -446,9 +455,13 @@ def test_the_committed_caddyfile_limits_every_route_to_the_api():
 def test_the_rate_limit_checks_bite():
     base = load_caddy()
     bad = {
-        "public_unlimited": re.sub(r"\t\trate_limit \{\n.*?\n\t\t\}\n", "", base, count=1, flags=re.S),
+        "public_unlimited": re.sub(r"\t\t\trate_limit \{\n.*?\n\t\t\t\}\n", "", base, count=1, flags=re.S),
         "public_static_key": base.replace("key {client_ip}", "key static"),
-        "no_route": base.replace("\t\troute {\n", "\t\t{\n", 1),
+        "public_no_route": base.replace("\t\troute {\n\t\t\trate_limit {", "\t\t{\n\t\t\trate_limit {", 1),
+        "public_limit_after_proxy": base.replace("\t\t\turi strip_prefix /api\n\t\t\treverse_proxy {$GATEWAY_API_UPSTREAM}\n",
+                                                 "\t\t\treverse_proxy {$GATEWAY_API_UPSTREAM}\n\t\t\turi strip_prefix /api\n", 1),
+        "limit_outside_route": base.replace("\thandle /basemap/* {\n", "\thandle /basemap/* {\n\t\trate_limit {\n\t\t\tzone x {\n\t\t\t}\n\t\t}\n", 1),
+        "no_route": base.replace("\t\troute {\n\t\t\t@anonymous", "\t\t{\n\t\t\t@anonymous", 1),
         "limit_before_verify": base.replace("\t\t\tjwtauth {", "\t\t\tjwtauth_moved {").replace("\t\t\turi strip_prefix /api  ", "\t\t\tjwtauth {\n\t\t\t}\n\t\t\turi strip_prefix /api  "),
         "unverified": base.replace("\t\t\t\tjwk_url ", "\t\t\t\tskip_verification\n\t\t\t\tjwk_url "),
         "other_realm": base.replace("realms/pgdt/protocol/openid-connect/certs", "realms/master/protocol/openid-connect/certs"),
@@ -463,7 +476,8 @@ def test_the_rate_limit_checks_bite():
         "literal_limit": base.replace("events {$GATEWAY_RATE_WRITE_EVENTS}", "events 1000"),
         "swapped_settings": base.replace("window {$GATEWAY_RATE_READ_WINDOW}", "window {$GATEWAY_RATE_WRITE_WINDOW}", 1),
     }
-    wants = {"public_unlimited": "per client address", "public_static_key": "per client address", "no_route": "one route", "limit_before_verify": "in that order",
+    wants = {"public_unlimited": "per client address", "public_static_key": "per client address", "public_no_route": "public steps are not in one route",
+             "public_limit_after_proxy": "public route does not limit", "limit_outside_route": "outside the public and /api routes", "no_route": "/api steps are not in one route", "limit_before_verify": "in that order",
              "unverified": "signature", "other_realm": "signature", "no_audience": "audience", "claims": "sub, then azp", "read_by_header": "api_read is not keyed",
              "write_by_address": "api_write is not keyed", "read_narrowed": "every authenticated", "write_counts_reads": "write methods alone",
              "write_misses_put": "write methods alone", "write_elsewhere": "/api/v1/scenarios", "literal_limit": "GATEWAY_RATE_WRITE_EVENTS",
