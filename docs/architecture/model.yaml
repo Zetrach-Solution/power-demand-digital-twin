@@ -369,6 +369,7 @@ relations:
   exports_policy: {from: api_exports, to: api_policy, verb: "Checks limits, records each file", protocol: call}
   store_builders: {from: api_store, to: api_builders, verb: Renders export rows, protocol: call}
   store_member_view: {from: api_store, to: pub_db, verb: Reads the member view, protocol: SQL as pub_api_ro}
+  store_scenario_runs: {from: api_store, to: pub_db, verb: "Reads its organisation's scenario runs", protocol: SQL as pub_scenario_w}
   store_internal_view: {from: api_store, to: pub_db, verb: Reads the internal view, protocol: SQL as pub_api_internal}
   store_access_log: {from: api_store, to: pub_db, verb: Inserts access log rows, protocol: SQL as pub_log_w}
   builders_files: {from: api_builders, to: export_dir, verb: Writes the dataset files, protocol: file}

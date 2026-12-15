@@ -4039,7 +4039,13 @@ The Lead's host steps, in this order:
    Without them the migration stops before it changes anything, and names them.
 2. **The migration**: the release step's `migrate` ("Migrations through Flyway").
 3. **The password**: `PUB_SCENARIO_W_PASSWORD` in `production.sops.env` (and `staging.sops.env`), set with `ALTER ROLE pub_scenario_w PASSWORD ...`
-   over stdin, as for the other login roles. The API reads the role's DSN from `PGDT_PUB_DSN_SCENARIO`.
+   over stdin, as for the other login roles. The API reads the role's DSN from `PGDT_PUB_DSN_SCENARIO`, which the staging and production API
+   units build from it (`conf/deploy/host_tasks.yaml`); redeploy the API afterwards.
+4. **The organisations in the live realms**: `GET /v1/scenarios/runs/{run_id}` takes the caller's organisation from the access token's
+   `organization` claim (Keycloak Organizations), exactly one per token. `start --import-realm` does not change a realm that exists, so on each
+   live realm (staging, production), in the admin console: Realm settings, turn Organizations on; Organizations, create each organisation and
+   add its members; Clients, `pgdt-web` (and `pgdt-web-dev` on staging), Client scopes, add `organization` as Default. The realm files say the
+   same for a new realm. Until then the route answers 403 (no organisation in the token) or 503 (no DSN): it fails closed.
 
 The schema `scenario` is one of the publication database's backed-up schemas (`db/pub/archive_pub.py` `SCHEMAS`, which the restore check, the
 restore drill and the restic profile and drill take too), so a restore brings back the table, its policies, its grants and its rows with the
