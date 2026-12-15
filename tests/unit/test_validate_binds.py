@@ -29,6 +29,7 @@ import validate_scorer_fixture as F  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.db import bind  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  (the estimates schema, named once: the naming registry retires its spelling)
 from dt.validate import apply_h0_registry as A  # noqa: E402
 from dt.validate import publish_capture as pc  # noqa: E402
 from dt.validate import station_scores as S  # noqa: E402
@@ -76,7 +77,7 @@ OLD_TEPCO_TRUTH = """SELECT station_norm, to_char(ts,'YYYY-MM-DD HH24:00'), flow
 def old_estimate(U, keys, run_clause):
     ks = "','".join(pd.Index(keys).str.replace("'", "''"))
     return f"""SELECT station_id, to_char(ts,'YYYY-MM-DD HH24:00'), demand_net_mw
-                  FROM lab_data.estimated_demand
+                  FROM {E}.estimated_demand
                   WHERE fiscal_year = 2024 AND utility='{U}' AND {run_clause} AND station_id IN ('{ks}')"""
 
 
@@ -204,21 +205,21 @@ def test_the_scorer_on_the_fixture_gives_what_main_gave(monkeypatch, U):
 
 # ── dt/validate/h0_rescore.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def old_published_runs():
-    return f"""SELECT utility, run_id, git_commit FROM lab_data.estimation_run
+    return f"""SELECT utility, run_id, git_commit FROM {E}.estimation_run
                    WHERE is_published AND run_id LIKE '{RUN_PREFIX}%' ORDER BY utility"""
 
 
 def old_z_layers(run_id):
-    return f"""SELECT station_id, src FROM lab_data.estimated_demand
+    return f"""SELECT station_id, src FROM {E}.estimated_demand
                 WHERE fiscal_year = 2024 AND run_id='{run_id}' AND ts='2024-04-01 00:00:00' ORDER BY 1"""
 
 
 def old_monthly_blind(U, run_id):
     return [
         f"""SELECT to_char(ts,'YYYY-MM-DD HH24:00'), sum(demand_net_mw), count(*)
-                  FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND run_id='{run_id}'
+                  FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND run_id='{run_id}'
                   GROUP BY 1 ORDER BY 1""",
-        f"""SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand
+        f"""SELECT count(DISTINCT station_id) FROM {E}.estimated_demand
                        WHERE fiscal_year = 2024 AND run_id='{run_id}'""",
         f"""SELECT year_month::text, sum(demand_gwh) FROM public_data.area_demand_by_voltage
                   WHERE utility='{U}' AND voltage_class IN ('high','low')
@@ -232,7 +233,7 @@ def h0(monkeypatch):
     """h0_rescore, imported with dt.db.frame faked (it binds through `from dt.db import frame`)."""
     fake = Frames(
         [
-            ("lab_data.estimation_run", [(u, RUN_PREFIX + u.lower(), "c") for u in UTILITIES]),
+            (f"{E}.estimation_run", [(u, RUN_PREFIX + u.lower(), "c") for u in UTILITIES]),
             ("sum(demand_net_mw), count(*)", [("2024-04-01 00:00", "1", "1")]),
             ("count(DISTINCT station_id)", [("1",)]),
         ]
@@ -267,7 +268,7 @@ def _old_lit(s):
 
 def old_read_registry():
     cols = ", ".join(f"coalesce(metrics->>'{k}', '')" for k in A.KEYS)
-    return f"SELECT run_id, utility, {cols} FROM lab_data.estimation_run " f"WHERE {_old_published()} ORDER BY run_id"
+    return f"SELECT run_id, utility, {cols} FROM {E}.estimation_run " f"WHERE {_old_published()} ORDER BY run_id"
 
 
 def old_apply_sql(entries):
@@ -287,11 +288,11 @@ def old_apply_sql(entries):
     return f"""DO $apply$
 DECLARE n_rows int; n_set int;
 BEGIN
-  SELECT count(*) INTO n_rows FROM lab_data.estimation_run WHERE {_old_published()};
+  SELECT count(*) INTO n_rows FROM {E}.estimation_run WHERE {_old_published()};
   IF n_rows <> {n_rows} THEN
     RAISE EXCEPTION 'expected {n_rows} published rows, found %; nothing written', n_rows;
   END IF;
-  UPDATE lab_data.estimation_run AS r
+  UPDATE {E}.estimation_run AS r
      SET metrics = r.metrics || v.new
     FROM (VALUES
         {pairs}) AS v(run_id, old, new)
@@ -303,7 +304,7 @@ BEGIN
   END IF;
 END
 $apply$;
-SELECT count(*) FROM lab_data.estimation_run AS r
+SELECT count(*) FROM {E}.estimation_run AS r
   JOIN (VALUES
         {news}) AS v(run_id, new) ON r.run_id = v.run_id
  WHERE r.metrics @> v.new""".replace("%%", "%")
@@ -354,17 +355,17 @@ def old_coverage(u, prefs, occ, H=8760.0, Y0="2024-04-01", Y1="2025-04-01"):
         f"SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={occ} AND ts>='{Y0}' AND ts<'{Y1}'",
         f"SELECT coalesce(round(avg(pv_actual_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={occ} AND ts>='{Y0}' AND ts<'{Y1}'",
         f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_net_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
+        FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
         GROUP BY station_id) t""",
         f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(demand_gross_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
+        FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
         GROUP BY station_id) t""",
         f"""SELECT coalesce(round(sum(m)),0) FROM (SELECT avg(pv_mw) m
-        FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
+        FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}' AND run_id LIKE 'stage2_pvaware%'
         GROUP BY station_id) t""",
-        f"SELECT count(DISTINCT station_id) FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}'",
+        f"SELECT count(DISTINCT station_id) FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}'",
         f"""SELECT coalesce(round(avg(greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0),0))),0)
-        FROM lab_data.pv_regional_gen p
+        FROM {E}.pv_regional_gen p
         LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
         WHERE p.utility='{u}' AND p.ts>='{Y0}' AND p.ts<'{Y1}'""",
     ]
@@ -399,7 +400,7 @@ def test_coverage_reconcile_binds_its_values_and_lists_as_arrays_on_purpose(monk
 
 # ── dt/validate/publish_capture.py ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def old_update(u, capture, champion):
-    return f"""UPDATE lab_data.estimation_run SET t2_capture_pct={int(capture)}
+    return f"""UPDATE {E}.estimation_run SET t2_capture_pct={int(capture)}
               WHERE utility='{u}' AND (run_id = '{champion}' OR run_id LIKE 'v5r_reconciled_fy2024_%')"""
 
 
@@ -421,7 +422,7 @@ def test_publish_capture_binds_the_capture_utility_and_runs_with_the_same_text()
 # ── dt/validate/t2_capture.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def old_est_mean(utility):
     return (
-        f"SELECT avg(s) FROM (SELECT ts, sum(demand_mw) s FROM lab_data.estimated_demand "
+        f"SELECT avg(s) FROM (SELECT ts, sum(demand_mw) s FROM {E}.estimated_demand "
         f"WHERE utility='{utility}' AND run_id NOT LIKE '%\\_winter' GROUP BY ts) t"
     )
 
@@ -475,7 +476,7 @@ def old_stage2(U):
     return [
         f"""SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
                        greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0), 0)
-                FROM lab_data.pv_regional_gen p
+                FROM {E}.pv_regional_gen p
                 LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
                 WHERE p.utility='{U}' AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
         f"""SELECT coalesce(m.station_name, m.station_id),
@@ -486,13 +487,13 @@ def old_stage2(U):
            sum(a.weight*(coalesce(e.emp_total,0)-coalesce(e.emp_manu,0))
                ORDER BY a.station_id::text COLLATE "C", a.mesh_code::text COLLATE "C", a.weight) tert
       FROM canonical.mesh_substation_allocation a
-      JOIN lab_data.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
+      JOIN {E}.substation_master m ON m.utility=a.utility AND m.station_id=a.station_id
       LEFT JOIN public_data.census_mesh_1km c ON c.mesh_1km=a.mesh_code
       LEFT JOIN public_data.econ_census_mesh_1km e ON e.mesh_1km=a.mesh_code
       WHERE a.utility='{U}' GROUP BY 1
       ORDER BY coalesce(m.station_name, m.station_id) COLLATE "C" """,
         f"""SELECT coalesce(m.station_name, m.station_id), m.station_id, coalesce(p.pv_total_kw,0)/1000.0
-      FROM canonical.substation_pv p JOIN lab_data.substation_master m
+      FROM canonical.substation_pv p JOIN {E}.substation_master m
         ON m.utility=p.utility AND m.station_id=p.station_id WHERE p.utility='{U}'
       ORDER BY coalesce(m.station_name, m.station_id) COLLATE "C", m.station_id COLLATE "C" """,
         f"""SELECT name, national_id, coalesce(equip_mw,0) emw, coalesce(opcap_mw,0) omw,
