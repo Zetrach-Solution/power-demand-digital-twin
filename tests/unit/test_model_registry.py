@@ -1,0 +1,210 @@
+"""Registering a logged pyfunc as a model version at @challenger (#1177, decision 0080): a temporary SQLite store, a toy models-from-code
+pyfunc, nothing else."""
+
+import textwrap
+
+import pandas as pd
+import pytest
+
+mlflow = pytest.importorskip("mlflow")
+from mlflow import MlflowClient  # noqa: E402
+from mlflow.models import infer_signature  # noqa: E402
+
+from dt.registry import model_registry as R  # noqa: E402
+
+DIGEST = "sha256:" + "ab" * 32
+SHA = "0123456789abcdef0123456789abcdef01234567"
+TOY = textwrap.dedent(
+    """
+    import mlflow
+
+
+    class Toy(mlflow.pyfunc.PythonModel):
+        def predict(self, context, model_input, params=None):
+            return model_input[["x"]].rename(columns={"x": "y"}) * (params or {}).get("scale", 1.0)
+
+
+    mlflow.models.set_model(Toy())
+    """
+)
+
+
+@pytest.fixture()
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv(
+        "MLFLOW_DISABLE_TELEMETRY", "true"
+    )  # nothing leaves the host from a unit test
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    mlflow.set_tracking_uri(uri)
+    mlflow.set_registry_uri(uri)
+    exp = mlflow.create_experiment("toy", artifact_location=(tmp_path / "artifacts").as_uri())
+    return tmp_path, exp, MlflowClient(tracking_uri=uri, registry_uri=uri)
+
+
+def log_toy(tmp_path, exp, *, git_sha=SHA):
+    code = tmp_path / "toy_model.py"
+    code.write_text(TOY)
+    frame = pd.DataFrame({"x": [1.0, 2.0]})
+    signature = infer_signature(frame, frame.rename(columns={"x": "y"}), params={"scale": 1.0})
+    with mlflow.start_run(experiment_id=exp) as run:
+        info = mlflow.pyfunc.log_model(
+            name="model", python_model=str(code), signature=signature, input_example=frame
+        )
+        if git_sha:
+            mlflow.set_tag(R.GIT_TAG, git_sha)
+    if (
+        not git_sha and R.GIT_TAG in mlflow.get_run(run.info.run_id).data.tags
+    ):  # MLflow tags the commit itself inside a checkout
+        MlflowClient().delete_tag(run.info.run_id, R.GIT_TAG)
+    return info
+
+
+def test_a_logged_pyfunc_is_registered_at_challenger(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    assert info.signature.params is not None and info.signature.outputs is not None
+    v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert v.tags["git_sha"] == SHA and v.tags["image_digest"] == DIGEST
+    model = client.get_registered_model("toy")
+    assert model.tags["engine_class"] == "R"
+    assert model.aliases == {"challenger": v.version} or model.aliases == {
+        "challenger": int(v.version)
+    }
+    assert client.get_model_version_by_alias("toy", "challenger").version == v.version
+    out = mlflow.pyfunc.load_model("models:/toy@challenger").predict(
+        pd.DataFrame({"x": [1.0, 2.0]}), params={"scale": 2.0}
+    )
+    assert list(out["y"]) == [2.0, 4.0]
+
+
+def test_a_second_register_creates_no_version(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    first = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    again = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert again.version == first.version
+    assert len(client.search_model_versions("name = 'toy'")) == 1
+    second = R.register(
+        log_toy(tmp_path, exp).model_uri,
+        "toy",
+        engine_class="R",
+        image_digest=DIGEST,
+        client=client,
+    )
+    assert int(second.version) == int(first.version) + 1
+    assert R.resolve("toy", "challenger", client=client)[0] == int(second.version)
+
+
+def test_resolve_agrees_with_the_alias(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    version, run_id, model_id = R.resolve("toy", "challenger", client=client)
+    assert (version, run_id, model_id) == (int(v.version), info.run_id, info.model_id)
+    by_alias = client.get_model_version_by_alias("toy", "challenger")
+    assert (version, run_id) == (int(by_alias.version), by_alias.run_id)
+    assert R.resolve("toy", "challenger") == (
+        version,
+        run_id,
+        model_id,
+    )  # the client of MLFLOW_TRACKING_URI
+
+
+def test_an_engine_class_mismatch_is_refused(store):
+    tmp_path, exp, client = store
+    R.register(
+        log_toy(tmp_path, exp).model_uri,
+        "toy",
+        engine_class="R",
+        image_digest=DIGEST,
+        client=client,
+    )
+    with pytest.raises(ValueError, match="engine_class"):
+        R.register(
+            log_toy(tmp_path, exp).model_uri,
+            "toy",
+            engine_class="W",
+            image_digest=DIGEST,
+            client=client,
+        )
+    assert len(client.search_model_versions("name = 'toy'")) == 1
+
+
+def test_a_run_without_its_git_sha_is_refused(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp, git_sha=None)
+    with pytest.raises(ValueError, match=R.GIT_TAG):
+        R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert client.search_registered_models() == []
+
+
+@pytest.mark.parametrize(
+    "digest", ["unknown", "", "sha256:abc", "sha256:" + "AB" * 32, DIGEST + "0"]
+)
+def test_a_bad_image_digest_is_refused(store, digest):
+    tmp_path, exp, client = store
+    with pytest.raises(ValueError, match="image_digest"):
+        R.register(
+            log_toy(tmp_path, exp).model_uri,
+            "toy",
+            engine_class="R",
+            image_digest=digest,
+            client=client,
+        )
+    assert client.search_registered_models() == []
+
+
+def test_champion_is_never_set_here(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    with pytest.raises(ValueError, match="champion"):
+        R.register(
+            info.model_uri,
+            "toy",
+            engine_class="R",
+            image_digest=DIGEST,
+            alias="champion",
+            client=client,
+        )
+    v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    with pytest.raises(ValueError, match="champion"):
+        R.set_alias("toy", "champion", v.version, client=client)
+    assert "champion" not in client.get_registered_model("toy").aliases
+
+
+def test_main_registers_and_resolves(store, capsys):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    assert (
+        R.main(
+            [
+                "register",
+                info.model_uri,
+                "--name",
+                "toy",
+                "--engine-class",
+                "R",
+                "--image-digest",
+                DIGEST,
+            ]
+        )
+        == 0
+    )
+    assert R.main(["resolve", "toy", "--alias", "challenger"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith("1 ")
+    assert (
+        R.main(
+            [
+                "register",
+                info.model_uri,
+                "--name",
+                "toy",
+                "--engine-class",
+                "R",
+                "--image-digest",
+                "unknown",
+            ]
+        )
+        == 2
+    )
