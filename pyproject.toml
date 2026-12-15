@@ -188,6 +188,8 @@ warn_unused_ignores = true
 # (import-not-found), and `from m import name` with no such name is one (attr-defined). With tests/unit/test_dynamic_imports.py (the string
 # literals of import_module and __import__, which mypy does not read) this replaced governance/check_imports.py (#876). Neither runs an import:
 # an import that resolves but fails when it runs (a missing system library, an error at import time) is caught only by a test that imports it.
+# import-not-found on a package the lock pins (pyiceberg and rfc8785 ship py.typed, #1154) means the venv is behind the lock: reinstall from
+# requirements_lock.txt (CLAUDE.md, "Before you start"); an override here would hide that drift.
 files = ["dt", "pipelines", "packages/scenario-engine/src"]
 # dt/ingest/fetch_flow_sources.py puts governance/ on sys.path and imports check_flow_sources from it.
 mypy_path = "governance"
