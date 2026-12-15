@@ -5,5 +5,7 @@ A scenario is a base case plus a scenario delta. The modules:
 - `base_case`: the hourly frame per station a modification reads (`BaseCase`) and what it returns (`Delta`);
 - `contract`: the modification-type contract and its discovery through the entry-point group `pddt.scenarios`;
 - `spec`: the scenario spec (`ScenarioSpec`), its JSON Schema and its identity (`spec_hash`);
-- `d1_added_pv`: D1, added PV.
+- `engine`: `run(base_case, spec)`, a whole spec's modifications composed in order into one scenario delta;
+- `d1_added_pv`: D1, added PV;
+- `d2_added_load`: D2, added load.
 """

@@ -1,0 +1,64 @@
+"""The scenario engine's composition (decision 0081 point 1): run a whole scenario spec on one station's base case.
+
+Composition rule. The modifications apply in the spec's order, each to the base case as modified by the ones before it:
+
+    frame_0 = base case
+    delta_i = apply(frame_i, modification_i)
+    frame_{i+1} = frame_i + delta_i
+
+and the scenario's delta is the sum of the modifications' deltas, hour by hour, so the base case plus it is the last frame. An empty list
+gives the empty delta, and a list of one gives that modification's delta exactly.
+
+The order matters because D1 curtails last in, first out (`d1_added_pv`): an added PV is curtailed against the frame it is given, which
+holds what was added before it and nothing added after it, as a connection's curtailment terms are set against what is already connected.
+A load listed before a PV absorbs part of the PV's output, so that PV is curtailed less; the same load listed after it finds the PV's
+curtailment already set and changes nothing of it. Two PVs: the later one is curtailed first. Load is never curtailed, so a spec of loads
+alone gives the same scenario in any order.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
+from pddt_scenarios.contract import DISCRIMINATOR, apply_modification
+from pddt_scenarios.spec import ScenarioSpec
+
+CURTAILED = "curtailed_energy_kwh"
+"""The KPI a modification type that curtails reports its curtailed energy under, in kWh."""
+
+
+def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
+    """The scenario delta of `spec` at the base case's station: its modifications composed in order (the module's composition rule).
+
+    The caller resolves the spec's base case reference to `base_case`; this function reads only its modifications. Each modification
+    must be for the base case's station: a modification type refuses another station with ValueError.
+
+    The delta's KPIs, at scenario level:
+
+    - `reverse_flow_hours_base`, `reverse_flow_hours`, `overload_hours_base`, `overload_hours`, `overload_energy_kwh_base`,
+      `overload_energy_kwh`: the flow KPIs (`base_case.flow_kpis`) of the base case and of the scenario's last frame;
+    - `curtailed_energy_kwh`: the modifications' curtailed energy summed, in kWh (0 when none curtails);
+
+    and each modification's own KPIs, named `<position>.<type>.<kpi>`, the position counted from 0: `0.add_pv.curtailed_energy_kwh`.
+    """
+    frame = base_case
+    total = Delta.empty(base_case)
+    kpis: dict[str, float] = {}
+    curtailed = 0.0
+    for position, modification in enumerate(spec.modifications):
+        delta = apply_modification(frame, modification)
+        frame = apply_delta(frame, delta)
+        total = Delta(
+            base_case.station_id,
+            total.net_flow_kw + delta.net_flow_kw,
+            total.demand_kw + delta.demand_kw,
+            total.pv_kw + delta.pv_kw,
+        )
+        name = getattr(modification, DISCRIMINATOR)
+        kpis |= {f"{position}.{name}.{k}": v for k, v in delta.kpis.items()}
+        curtailed += delta.kpis.get(CURTAILED, 0.0)
+
+    before, after = flow_kpis(base_case), flow_kpis(frame)
+    scenario = {f"{k}_base": v for k, v in before.items()} | after | {CURTAILED: curtailed}
+    return replace(total, kpis=scenario | kpis)
