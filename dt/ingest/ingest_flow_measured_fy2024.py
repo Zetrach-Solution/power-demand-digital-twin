@@ -27,8 +27,9 @@ from dt.ingest import flow_reload
 from dt.ingest import flow_source_hash as _fsh
 
 
-def psql(sql, capture=True):
-    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", sql], capture_output=True)
+def psql(sql, params=None):
+    """Run one statement; `params` are bound into it by dt.db.bind (a sequence for %s, a mapping for %(name)s)."""
+    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", _db.bind(sql, params)], capture_output=True)
     if p.returncode:
         print("SQL ERR:", p.stderr.decode("utf-8", "replace")[:400])
         sys.exit(1)
@@ -674,6 +675,77 @@ def scope_of(fn):
 # '~$rule_79.xlsm') are not data and must never be picked up by a widened glob.
 _EXCEL_LOCKFILE = re.compile(r"^~\$")
 
+# The load's statements. Every value is bound (dt.db.bind through psql() above), never formatted into the text (#345);
+# for the values a load passes, the bound text is the text the loader wrote before (tests/unit/test_flow_loader_binds.py).
+# cjk-ok-begin: data
+COLUMN_CATALOG_SQL = """INSERT INTO metadata.column_catalog(schema_name,table_name,column_name,description,unit,source,updated_at)
+      VALUES('public_data','flow_measured',%s,%s,%s,'TSO系統情報公開',now())"""
+# cjk-ok-end
+SOURCE_CATALOG_SQL = """INSERT INTO metadata.source_catalog
+      (source_id,dataset_name,provider,tier,category,official_url,download_url,license,data_period,
+       original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
+      VALUES(%(sid)s,%(dataset)s,%(provider)s,'public','flow',
+        %(official_url)s,%(download_url)s,%(licence)s,%(period)s,
+        %(format)s,%(file_name)s,%(local_path)s,%(n_bytes)s,%(encoding)s,
+        %(download_date)s,'ingest_flow_measured_fy2024',
+        'Source values kept as published (no estimation, no interpolation). From the live past-data and by-year pages (energia alone from the Wayback original). Every file''s full sha256 is in raw_ingestion.notes and checked against data/MANIFEST.yaml')
+      ON CONFLICT (source_id) DO UPDATE SET download_url=EXCLUDED.download_url, license=EXCLUDED.license, notes=EXCLUDED.notes,
+        registered_at=now()"""
+RAW_INGESTION_SQL = """INSERT INTO metadata.raw_ingestion
+      (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
+      VALUES (%(sid)s,'public_data','flow_measured',
+        %(spec)s::jsonb,
+        'dt/ingest/ingest_flow_measured_fy2024.py',%(git)s,'partial','ingest_flow_measured_fy2024',
+        %(notes)s) RETURNING ingestion_id"""
+N_DEVICES_SQL = "SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+N_ROWS_SQL = "SELECT count(*) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+N_NULL_SQL = "SELECT count(*) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s AND flow_mw IS NULL"
+
+
+def source_catalog_statement(
+    *,
+    sid,
+    util,
+    fy,
+    provider,
+    official_url,
+    download_url,
+    licence,
+    formats,
+    n_files,
+    tag,
+    local_path,
+    n_bytes,
+    file_format,
+    download_date,
+):
+    """(query, params) of the source's metadata.source_catalog row."""
+    return SOURCE_CATALOG_SQL, {
+        "sid": sid,
+        "dataset": f"{util} power-flow actuals (lines and transformers) FY{fy}",
+        "provider": provider,
+        "official_url": official_url,
+        "download_url": download_url,
+        "licence": licence,
+        "period": f"FY{fy} ({fy}-04〜{fy + 1}-03)",
+        "format": formats,
+        "file_name": f"{n_files} files ({tag})",
+        "local_path": local_path,
+        "n_bytes": int(n_bytes),
+        "encoding": "shift_jis" if file_format == "csv" else "xlsx",
+        "download_date": str(download_date or "2026-07-16"),
+    }
+
+
+def raw_ingestion_statement(*, sid, spec, git, fy, shas):
+    """(query, params) of the load's batch in metadata.raw_ingestion, status 'partial'."""
+    return RAW_INGESTION_SQL, {
+        "sid": sid,
+        "spec": json.dumps(spec, ensure_ascii=False),
+        "git": git,
+        "notes": f"FY{fy} power-flow actuals, each utility's past data, sha256={shas}",
+    }
+
 
 def main():
     """The load: everything that reads sys.argv, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
@@ -749,7 +821,7 @@ def main():
                 check=True,
             )
         _missing = [
-            v for v in REBUILT_VIEWS if psql(f"SELECT to_regclass('{v}') IS NOT NULL") != "t"
+            v for v in REBUILT_VIEWS if psql("SELECT to_regclass(%s) IS NOT NULL", [v]) != "t"
         ]
         if _missing:
             sys.exit(f"[fy2024] the schema rebuild did not restore {_missing}")
@@ -775,19 +847,27 @@ def main():
             off_url, dl_url = _block["official_page"], _block["download_base"]
         sid = f"tso_flow_{ul}_fy{FY}"
         # the publisher's terms as declared (page, read time, sha256, clause), never a string of the loader's own
-        lic = _decl.licence(_decl.load(), util).replace("'", "''")
+        lic = _decl.licence(_decl.load(), util)
         tot_bytes = sum(os.path.getsize(fp) for fp in files)
         fmt_display = "/".join(sorted({os.path.splitext(fp)[1].lstrip(".") for fp in files})) or fmt
-        psql(f"""INSERT INTO metadata.source_catalog
-      (source_id,dataset_name,provider,tier,category,official_url,download_url,license,data_period,
-       original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
-      VALUES('{sid}','{util} power-flow actuals (lines and transformers) FY{FY}','{prov}','public','flow',
-        '{off_url}','{dl_url}','{lic}','FY{FY} ({FY}-04〜{FY + 1}-03)',
-        '{fmt_display}','{len(files)} files ({tag})','{reldir}',{tot_bytes},'{"shift_jis" if fmt == "csv" else "xlsx"}',
-        '{_ddate or "2026-07-16"}','ingest_flow_measured_fy2024',
-        'Source values kept as published (no estimation, no interpolation). From the live past-data and by-year pages (energia alone from the Wayback original). Every file''s full sha256 is in raw_ingestion.notes and checked against data/MANIFEST.yaml')
-      ON CONFLICT (source_id) DO UPDATE SET download_url=EXCLUDED.download_url, license=EXCLUDED.license, notes=EXCLUDED.notes,
-        registered_at=now()""")
+        psql(
+            *source_catalog_statement(
+                sid=sid,
+                util=util,
+                fy=FY,
+                provider=prov,
+                official_url=off_url,
+                download_url=dl_url,
+                licence=lic,
+                formats=fmt_display,
+                n_files=len(files),
+                tag=tag,
+                local_path=reldir,
+                n_bytes=tot_bytes,
+                file_format=fmt,
+                download_date=_ddate,
+            )
+        )
         # record the batch (raw_ingestion): the old batch is deleted inside the reload's transaction, after it succeeds
         shas = ";".join(f"{os.path.basename(fp)}:{file_sha[fp]}" for fp in files)
         spec = {
@@ -804,12 +884,7 @@ def main():
             spec["date_corrections"] = [
                 {k: e[k] for k in _decl.CORRECTION_FIELDS} for e in _corr.values()
             ]
-        bid_raw = psql(f"""INSERT INTO metadata.raw_ingestion
-      (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
-      VALUES ('{sid}','public_data','flow_measured',
-        '{json.dumps(spec, ensure_ascii=False).replace(chr(39), chr(39) + chr(39))}'::jsonb,
-        'dt/ingest/ingest_flow_measured_fy2024.py','{GIT}','partial','ingest_flow_measured_fy2024',
-        'FY{FY} power-flow actuals, each utility''s past data, sha256={shas}') RETURNING ingestion_id""")
+        bid_raw = psql(*raw_ingestion_statement(sid=sid, spec=spec, git=GIT, fy=FY, shas=shas))
         bid = re.search(r"\d+", bid_raw).group()
         flow_reload.track_batch(
             psql, bid
@@ -888,15 +963,9 @@ def main():
         print(
             f"    reloaded FY{years}; {n_flag} flagged (fiscal_year, equipment_id) pairs carried and verified"
         )
-        n_eq = psql(
-            f"SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-        )
-        n_row = psql(
-            f"SELECT count(*) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-        )
-        n_null = psql(
-            f"SELECT count(*) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY} AND flow_mw IS NULL"
-        )
+        n_eq = psql(N_DEVICES_SQL, [util, FY])
+        n_row = psql(N_ROWS_SQL, [util, FY])
+        n_null = psql(N_NULL_SQL, [util, FY])
         print(
             f"  [{util}] batch#{bid} devices {n_eq} x rows {int(n_row):,} ({len(files)} files) missing NULL={n_null}"
         )
@@ -930,11 +999,7 @@ def main():
         "DELETE FROM metadata.column_catalog WHERE schema_name='public_data' AND table_name='flow_measured'"
     )
     for _i, (cn, _dt, desc) in enumerate(cols):
-        # cjk-ok-begin: data
-        d = desc.replace("'", "''")
-        psql(f"""INSERT INTO metadata.column_catalog(schema_name,table_name,column_name,description,unit,source,updated_at)
-      VALUES('public_data','flow_measured','{cn}','{d}','{"MW" if cn == "flow_mw" else ""}','TSO系統情報公開',now())""")
-        # cjk-ok-end
+        psql(COLUMN_CATALOG_SQL, [cn, desc, "MW" if cn == "flow_mw" else ""])
     # the catalog row is left untouched if it exists: deleting and reinserting it would silently drop any column
     # added to it later (decision 0020's usage field, for one), and nothing here changes what it says
     # cjk-ok-begin: data

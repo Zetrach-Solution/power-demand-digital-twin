@@ -34,12 +34,73 @@ from dt.ingest import flow_reload
 from dt.ingest import flow_source_hash as _fsh
 
 
-def psql(sql):
-    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", sql], capture_output=True)
+def psql(sql, params=None):
+    """Run one statement; `params` are bound into it by dt.db.bind (a sequence for %s, a mapping for %(name)s)."""
+    p = _db.psql(["-v", "ON_ERROR_STOP=1", "-tAc", _db.bind(sql, params)], capture_output=True)
     if p.returncode:
         print("SQL ERR:", p.stderr.decode("utf-8", "replace")[:400])
         sys.exit(1)
     return p.stdout.decode("utf-8", "replace").strip()
+
+
+# The load's statements. Every value is bound (dt.db.bind through psql() above), never formatted into the text (#345);
+# for the values a load passes, the bound text is the text the loader wrote before (tests/unit/test_flow_loader_binds.py).
+# cjk-ok-begin: data
+SOURCE_CATALOG_SQL = """INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
+        license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
+      VALUES(%(sid)s,%(dataset)s,%(provider)s,'public','flow',%(official_url)s,%(licence)s,
+        %(period)s,'csv',%(file_name)s,%(local_path)s,%(n_bytes)s,'shift_jis',
+        %(download_date)s,'ingest_flow_measured_rest','raw values as published, nothing estimated; parsed by label; the raw parse repairs the identity defect of the old utility_flow (same-name collisions)')
+      ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()"""
+# cjk-ok-end
+RAW_INGESTION_SQL = """INSERT INTO metadata.raw_ingestion
+      (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
+      VALUES(%(sid)s,'public_data','flow_measured',%(spec)s::jsonb,
+        'dt/ingest/ingest_flow_measured_rest.py',%(git)s,'partial','ingest_flow_measured_rest',
+        %(notes)s) RETURNING ingestion_id"""
+N_ROWS_SQL = "SELECT count(*) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+N_DEVICES_SQL = "SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
+
+
+def source_catalog_statement(
+    *,
+    sid,
+    util,
+    fy,
+    provider,
+    official_url,
+    licence,
+    n_files,
+    tag,
+    local_path,
+    n_bytes,
+    download_date,
+):
+    """(query, params) of the source's metadata.source_catalog row."""
+    # cjk-ok-begin: data
+    return SOURCE_CATALOG_SQL, {
+        "sid": sid,
+        "dataset": f"{util}送配電 潮流実績 FY{fy}",
+        "provider": provider,
+        "official_url": official_url,
+        "licence": licence,
+        "period": f"FY{fy} ({fy}-04〜{fy + 1}-03)",
+        "file_name": f"{n_files}ファイル({tag})",
+        "local_path": local_path,
+        "n_bytes": int(n_bytes),
+        "download_date": str(download_date or "2026-07-16"),
+    }
+    # cjk-ok-end
+
+
+def raw_ingestion_statement(*, sid, spec, git, fy):
+    """(query, params) of the load's batch in metadata.raw_ingestion, status 'partial'."""
+    return RAW_INGESTION_SQL, {
+        "sid": sid,
+        "spec": json.dumps(spec, ensure_ascii=False),
+        "git": git,
+        "notes": f"FY{fy} flow, raw parse",
+    }
 
 
 def fy_of(ts):
@@ -547,16 +608,23 @@ def main():
         ul = util.lower()
         sid = f"tso_flow_{ul}_fy{FY}"
         # the publisher's terms as declared (page, read time, sha256, clause), never a string of the loader's own
-        lic = _decl.licence(_decl.load(), util).replace("'", "''")
+        lic = _decl.licence(_decl.load(), util)
         tot = sum(os.path.getsize(f) for f in files)
-        # cjk-ok-begin: data
-        psql(f"""INSERT INTO metadata.source_catalog(source_id,dataset_name,provider,tier,category,official_url,
-        license,data_period,original_format,file_name,local_path,file_size_bytes,encoding,download_date,registered_by,notes)
-      VALUES('{sid}','{util}送配電 潮流実績 FY{FY}','{prov}','public','flow','{url}','{lic}',
-        'FY{FY} ({FY}-04〜{FY + 1}-03)','csv','{len(files)}ファイル({tag})','{local_dir}',{tot},'shift_jis',
-        '{_ddate or "2026-07-16"}','ingest_flow_measured_rest','raw values as published, nothing estimated; parsed by label; the raw parse repairs the identity defect of the old utility_flow (same-name collisions)')
-      ON CONFLICT (source_id) DO UPDATE SET license=EXCLUDED.license, notes=EXCLUDED.notes, registered_at=now()""")
-        # cjk-ok-end
+        psql(
+            *source_catalog_statement(
+                sid=sid,
+                util=util,
+                fy=FY,
+                provider=prov,
+                official_url=url,
+                licence=lic,
+                n_files=len(files),
+                tag=tag,
+                local_path=local_dir,
+                n_bytes=tot,
+                download_date=_ddate,
+            )
+        )
         # an archive's members read for this year are recorded with the batch; each row's source file is the archive itself,
         # whose sha256 the manifest vouches for
         _members = {
@@ -582,11 +650,7 @@ def main():
             ]
         bid = re.search(
             r"\d+",
-            psql(f"""INSERT INTO metadata.raw_ingestion
-      (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
-      VALUES('{sid}','public_data','flow_measured','{json.dumps(spec, ensure_ascii=False).replace(chr(39), chr(39) * 2)}'::jsonb,
-        'dt/ingest/ingest_flow_measured_rest.py','{GIT}','partial','ingest_flow_measured_rest',
-        'FY{FY} flow, raw parse') RETURNING ingestion_id"""),
+            psql(*raw_ingestion_statement(sid=sid, spec=spec, git=GIT, fy=FY)),
         ).group()
         flow_reload.track_batch(
             psql, bid
@@ -644,12 +708,8 @@ def main():
         print(
             f"    reloaded FY{years}; {n_flag} flagged (fiscal_year, equipment_id) pairs carried and verified"
         )
-        n = psql(
-            f"SELECT count(*) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-        )
-        ne = psql(
-            f"SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility='{util}' AND fiscal_year={FY}"
-        )
+        n = psql(N_ROWS_SQL, [util, FY])
+        ne = psql(N_DEVICES_SQL, [util, FY])
         print(
             f"  [{util}] batch#{bid} devices={ne} x rows={int(n):,} ({len(files)} files){f' duplicates removed: {nd}' if nd else ''}"
         )

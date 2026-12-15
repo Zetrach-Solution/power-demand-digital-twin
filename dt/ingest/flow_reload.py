@@ -46,6 +46,12 @@ is missing. The check sits inside the reload's transaction, so no loader can ski
 change between the check and the rows. It reads that a declaration exists, never which devices it
 names. FY2024 is exempt and its script is unchanged: its membership was written by migrate_028
 before the per-year declaration existed.
+
+Values are bound, never formatted into the SQL (#345): the utility, the source id, the batch id, the source files and
+their sha256 and the messages go in as psycopg binds them (`dt.db.bind`), which is the text the old f-strings wrote for
+every value the loaders pass. A name (schema, table, leaf) is composed with psycopg.sql (`dt.db.sql`) from parts checked
+as plain lower-case names (`_name`), so it stays unquoted, as before. The script still runs through psql on stdin
+(`run_reload`): the COPY's inline data is psql's, and it is never bound.
 """
 
 import atexit
@@ -53,6 +59,7 @@ import csv
 import io
 import re
 
+from dt.db import bind, sql
 from dt.ingest.flow_declaration import LEGACY_YEAR
 
 SCHEMA = "public_data"
@@ -87,6 +94,27 @@ def _check(util, years, schema):
 _FILE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 TRUTH_YEAR = "validation.flow_truth_year"  # the Validator's per-year declaration (written by the Validator, never a loader)
+_NAME = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
+
+
+def _name(name):
+    """A table or schema name, `name` or `schema.name`, as a psycopg.sql composition. Only plain lower-case parts pass,
+    so the name needs no quoting and is written as the statements always wrote it."""
+    if not isinstance(name, str) or not _NAME.fullmatch(name):
+        raise ValueError(f"flow_reload: {name!r} is not a plain lower-case name")
+    return sql.SQL(".").join(sql.SQL(part) for part in name.split("."))
+
+
+def _plain_util(util):
+    """Refuse a utility that is not an upper-case code. Inside a DO block's dollar-quoted body a bound literal is
+    still text that could close the body, so the blocks take only a plain code, as _check does."""
+    if not isinstance(util, str) or not re.fullmatch(r"[A-Z]+", util):
+        raise ValueError(f"flow_reload: {util!r} is not an upper-case utility code")
+
+
+def _ints(values):
+    """A comma-separated list of integers, each a psycopg literal (the digits), for an ARRAY[...] or an IN (...)."""
+    return sql.SQL(",").join(sql.Literal(int(v)) for v in values)
 
 
 def declared_year_sql(util, years, declaration=TRUTH_YEAR):
@@ -94,22 +122,33 @@ def declared_year_sql(util, years, declaration=TRUTH_YEAR):
     `years`; empty when `years` is empty."""
     if not years:
         return ""
+    _plain_util(util)
     if not re.fullmatch(r"[a-z_]+\.[a-z_]+", declaration):
         raise ValueError(f"flow_reload: {declaration!r} is not a plain schema.table name")
-    arr = ",".join(str(int(y)) for y in sorted(set(years)))
-    return f"""DO $declared$
+    query = sql.SQL("""DO $declared$
 DECLARE missing text;
 BEGIN
-  IF to_regclass('{declaration}') IS NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: {declaration} does not exist, so no year other than FY{LEGACY_YEAR} is declared by the Validator; nothing loaded';
+  IF to_regclass(%(declaration)s) IS NULL THEN
+    RAISE EXCEPTION %(absent)s;
   END IF;
-  SELECT string_agg(y::text, ', ' ORDER BY y) INTO missing FROM unnest(ARRAY[{arr}]) AS y
-   WHERE NOT EXISTS (SELECT 1 FROM {declaration} d WHERE d.utility = '{util}' AND d.fiscal_year = y);
+  SELECT string_agg(y::text, ', ' ORDER BY y) INTO missing FROM unnest(ARRAY[{years}]) AS y
+   WHERE NOT EXISTS (SELECT 1 FROM {declaration} d WHERE d.utility = %(util)s AND d.fiscal_year = y);
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: fiscal year % has no row in {declaration} (the Validator has not declared its answer key); nothing loaded', missing;
+    RAISE EXCEPTION %(undeclared)s, missing;
   END IF;
 END $declared$;
-"""
+""").format(years=_ints(sorted(set(years))), declaration=_name(declaration))
+    return bind(
+        query,
+        {
+            "declaration": declaration,
+            "util": util,
+            "absent": f"flow reload of {util}: {declaration} does not exist, so no year other than "
+            f"FY{LEGACY_YEAR} is declared by the Validator; nothing loaded",
+            "undeclared": f"flow reload of {util}: fiscal year % has no row in {declaration} "
+            "(the Validator has not declared its answer key); nothing loaded",
+        },
+    )
 
 
 def spill_plan(fiscal_year, rows):
@@ -178,24 +217,29 @@ def require_sql(util, years, schema=SCHEMA):
     CREATE on the schema."""
     ys = _check(util, years, schema)
     needed = [f"{schema}.flow_measured_{util.lower()}"] + [leaf(util, y, schema) for y in ys]
-    arr = ",".join(f"'{n}'" for n in needed)
-    return f"""DO $require$
+    query = sql.SQL("""DO $require$
 DECLARE missing text;
 BEGIN
-  SELECT string_agg(n, ', ') INTO missing FROM unnest(ARRAY[{arr}]) AS n WHERE to_regclass(n) IS NULL;
+  SELECT string_agg(n, ', ') INTO missing FROM unnest(ARRAY[{names}]) AS n WHERE to_regclass(n) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: these partitions do not exist: %; apply db/migrate_074_flow_measured_partitions.sql first; nothing loaded', missing;
+    RAISE EXCEPTION %s, missing;
   END IF;
-END $require$;"""
+END $require$;""").format(names=sql.SQL(",").join(sql.Placeholder() for _ in needed))
+    message = (
+        f"flow reload of {util}: these partitions do not exist: %; "
+        "apply db/migrate_074_flow_measured_partitions.sql first; nothing loaded"
+    )
+    return bind(query, [*needed, message])  # the names, then the message
 
 
 def flagged_query(util, years, schema=SCHEMA):
     """Flagged (fiscal_year, equipment_id) pairs now, for the caller to carry into the new rows."""
-    ys = ",".join(str(y) for y in _check(util, years, schema))
-    return (
-        f"SELECT DISTINCT fiscal_year, equipment_id FROM {schema}.flow_measured "
-        f"WHERE utility = '{util}' AND fiscal_year IN ({ys}) AND is_lt_truth ORDER BY 1, 2"
-    )
+    ys = _check(util, years, schema)
+    query = sql.SQL(
+        "SELECT DISTINCT fiscal_year, equipment_id FROM {table} "
+        "WHERE utility = %s AND fiscal_year IN ({years}) AND is_lt_truth ORDER BY 1, 2"
+    ).format(table=_name(f"{schema}.flow_measured"), years=_ints(ys))
+    return bind(query, [util])
 
 
 def rows_to_csv(rows, flagged):
@@ -215,23 +259,25 @@ def superseded_batches_sql(source_id, new_batch_id, util, schema=SCHEMA, meta_sc
     left their load_batch_id pointing at a deleted batch. A batch some remaining row still names stays."""
     if not re.fullmatch(r"[a-z0-9_]+", source_id):
         raise ValueError(f"flow_reload: {source_id!r} is not a plain source id")
-    return (
-        f"DELETE FROM {meta_schema}.raw_ingestion r WHERE r.source_id = '{source_id}' "
-        f"AND r.ingestion_id <> {int(new_batch_id)} "
-        f"AND NOT EXISTS (SELECT 1 FROM {schema}.flow_measured m WHERE m.utility = '{util}' "
-        f"AND m.load_batch_id = r.ingestion_id);"
-    )
+    query = sql.SQL(
+        "DELETE FROM {batches} r WHERE r.source_id = %(source_id)s "
+        "AND r.ingestion_id <> %(batch)s "
+        "AND NOT EXISTS (SELECT 1 FROM {flows} m WHERE m.utility = %(util)s "
+        "AND m.load_batch_id = r.ingestion_id);"
+    ).format(batches=_name(f"{meta_schema}.raw_ingestion"), flows=_name(f"{schema}.flow_measured"))
+    return bind(query, {"source_id": source_id, "batch": int(new_batch_id), "util": util})
 
 
 def batch_finish_sql(batch_id, util, schema=SCHEMA, meta_schema="metadata"):
     """Mark the loader's batch 'success' with the number of rows it loaded, inside the reload's own
     transaction. It used to be a separate call after the reload committed, so a process that died in between
     would have left a committed load marked 'partial' (and then 'failed' by the exit handler)."""
-    return (
-        f"UPDATE {meta_schema}.raw_ingestion SET rows_loaded = (SELECT count(*) FROM {schema}.flow_measured m "
-        f"WHERE m.utility = '{util}' AND m.load_batch_id = {int(batch_id)}), status = 'success' "
-        f"WHERE ingestion_id = {int(batch_id)};"
-    )
+    query = sql.SQL(
+        "UPDATE {batches} SET rows_loaded = (SELECT count(*) FROM {flows} m "
+        "WHERE m.utility = %(util)s AND m.load_batch_id = %(batch)s), status = 'success' "
+        "WHERE ingestion_id = %(batch)s;"
+    ).format(batches=_name(f"{meta_schema}.raw_ingestion"), flows=_name(f"{schema}.flow_measured"))
+    return bind(query, {"util": util, "batch": int(batch_id)})
 
 
 def finish_sql(source_id, batch_id, util, schema=SCHEMA, meta_schema="metadata"):
@@ -253,26 +299,32 @@ def own_year_sql(util, fiscal_year, schema=SCHEMA, meta_schema="metadata"):
     fiscal_year = int(fiscal_year)
     if not re.fullmatch(r"[a-z_]+", meta_schema):
         raise ValueError(f"flow_reload: {meta_schema!r} is not a plain schema name")
-    lf, own = leaf(util, fiscal_year, schema), f"tso_flow_{util.lower()}_fy{fiscal_year}"
-    mine = (
-        f"EXISTS (SELECT 1 FROM {meta_schema}.raw_ingestion r "
-        f"WHERE r.ingestion_id = m.load_batch_id AND r.source_id = '{own}')"
-    )
-    digest = (
-        f"SELECT count(*) AS n, md5(coalesce(string_agg(m::text, chr(10) ORDER BY m.equipment_id, m.ts), '')) AS h "
-        f"FROM {lf} m WHERE m.utility = '{util}' AND NOT {mine}"
-    )
-    replace = (
-        f"CREATE TEMP TABLE _others_before ON COMMIT DROP AS {digest};\n"
-        f"DELETE FROM {lf} m WHERE m.utility = '{util}' AND {mine};"
-    )
-    check = f"""DO $others$
+    _plain_util(util)
+    lf, own = _name(leaf(util, fiscal_year, schema)), f"tso_flow_{util.lower()}_fy{fiscal_year}"
+    mine = sql.SQL(
+        "EXISTS (SELECT 1 FROM {batches} r "
+        "WHERE r.ingestion_id = m.load_batch_id AND r.source_id = %(own)s)"
+    ).format(batches=_name(f"{meta_schema}.raw_ingestion"))
+    digest = sql.SQL(
+        "SELECT count(*) AS n, md5(coalesce(string_agg(m::text, chr(10) ORDER BY m.equipment_id, m.ts), '')) AS h "
+        "FROM {leaf} m WHERE m.utility = %(util)s AND NOT {mine}"
+    ).format(leaf=lf, mine=mine)
+    params = {
+        "util": util,
+        "own": own,
+        "changed": f"flow reload of {util}: rows of other loads in the FY{fiscal_year} leaf changed; rolled back",
+    }
+    replace = sql.SQL(
+        "CREATE TEMP TABLE _others_before ON COMMIT DROP AS {digest};\n"
+        "DELETE FROM {leaf} m WHERE m.utility = %(util)s AND {mine};"
+    ).format(digest=digest, leaf=lf, mine=mine)
+    check = sql.SQL("""DO $others$
 BEGIN
   IF (SELECT (n, h) FROM ({digest}) a) IS DISTINCT FROM (SELECT (n, h) FROM _others_before) THEN
-    RAISE EXCEPTION 'flow reload of {util}: rows of other loads in the FY{fiscal_year} leaf changed; rolled back';
+    RAISE EXCEPTION %(changed)s;
   END IF;
-END $others$;"""
-    return replace, check
+END $others$;""").format(digest=digest)
+    return bind(replace, params), bind(check, params)
 
 
 def build_script(
@@ -304,47 +356,86 @@ def build_script(
                 f"flow_reload: spill files {files} are empty or not plain (name, sha256) pairs"
             )
     ys = _check(util, [fiscal_year] + [int(y) for y in spill], schema)
-    ylist = ",".join(str(y) for y in ys)
+    flows, years = _name(f"{schema}.flow_measured"), _ints(ys)
     guard = (
         declared_year_sql(util, [y for y in ys if y != LEGACY_YEAR], declaration)
         if fiscal_year != LEGACY_YEAR
         else ""
     )
     spill_sql = "".join(
-        f"\nDELETE FROM {leaf(util, int(y), schema)} WHERE utility = '{util}' AND (source_file, source_sha256) IN ("
-        + ", ".join(f"('{n}', '{h}')" for n, h in files)
-        + ");"
+        bind(
+            sql.SQL(
+                "\nDELETE FROM {leaf} WHERE utility = %s AND (source_file, source_sha256) IN ({pairs});"
+            ).format(
+                leaf=_name(leaf(util, int(y), schema)),
+                pairs=sql.SQL(", ").join(sql.SQL("(%s, %s)") for _ in files),
+            ),
+            [util, *(v for n, h in files for v in (n, h))],
+        )
         for y, files in sorted(spill.items())
     )
     if fiscal_year == LEGACY_YEAR:
-        replace_sql, others_check = f"TRUNCATE {leaf(util, fiscal_year, schema)};", ""
+        replace_sql = bind(
+            sql.SQL("TRUNCATE {leaf};").format(leaf=_name(leaf(util, fiscal_year, schema)))
+        )
+        others_check = ""
     else:
         replace_sql, others_check = own_year_sql(util, fiscal_year, schema, meta_schema)
-    body = f"""{guard}{require_sql(util, ys, schema)}
+    params = {
+        "util": util,
+        "changed": f"flow reload of {util}: the is_lt_truth set changed (% lost, % gained); rolled back",
+    }
+    capture = bind(
+        sql.SQL("""
 CREATE TEMP TABLE _flagged ON COMMIT DROP AS
-  SELECT DISTINCT fiscal_year, equipment_id FROM {schema}.flow_measured
-   WHERE utility = '{util}' AND fiscal_year IN ({ylist}) AND is_lt_truth;
-{replace_sql}{spill_sql}
-COPY {schema}.flow_measured ({COPY_COLUMNS}) FROM STDIN WITH (FORMAT csv, NULL '');
-{csv_text}\\.
+  SELECT DISTINCT fiscal_year, equipment_id FROM {flows}
+   WHERE utility = %(util)s AND fiscal_year IN ({years}) AND is_lt_truth;
+""").format(flows=flows, years=years),
+        params,
+    )
+    copy = bind(
+        sql.SQL("\nCOPY {flows} ({columns}) FROM STDIN WITH (FORMAT csv, NULL '');\n").format(
+            flows=flows, columns=sql.SQL(COPY_COLUMNS)
+        )
+    )
+    verify = bind(
+        sql.SQL("""\\.
 DO $verify$
 DECLARE lost bigint; gained bigint;
 BEGIN
   SELECT count(*) INTO lost FROM _flagged f
-   WHERE NOT EXISTS (SELECT 1 FROM {schema}.flow_measured m
-                      WHERE m.utility = '{util}' AND m.fiscal_year = f.fiscal_year
+   WHERE NOT EXISTS (SELECT 1 FROM {flows} m
+                      WHERE m.utility = %(util)s AND m.fiscal_year = f.fiscal_year
                         AND m.equipment_id = f.equipment_id AND m.is_lt_truth);
-  SELECT count(*) INTO gained FROM (SELECT DISTINCT fiscal_year, equipment_id FROM {schema}.flow_measured
-                                     WHERE utility = '{util}' AND fiscal_year IN ({ylist}) AND is_lt_truth) n
+  SELECT count(*) INTO gained FROM (SELECT DISTINCT fiscal_year, equipment_id FROM {flows}
+                                     WHERE utility = %(util)s AND fiscal_year IN ({years}) AND is_lt_truth) n
    WHERE NOT EXISTS (SELECT 1 FROM _flagged f WHERE f.fiscal_year = n.fiscal_year AND f.equipment_id = n.equipment_id);
   IF lost > 0 OR gained > 0 THEN
-    RAISE EXCEPTION 'flow reload of {util}: the is_lt_truth set changed (% lost, % gained); rolled back', lost, gained;
+    RAISE EXCEPTION %(changed)s, lost, gained;
   END IF;
 END $verify$;
-{others_check}
-{after_sql}
-"""
-    return f"BEGIN;\n{body}COMMIT;\n" if transaction else body
+""").format(flows=flows, years=years),
+        params,
+    )
+    # Each statement is bound on its own and the script is their text joined: the COPY's inline data (csv_text) is
+    # psql's to read, never parsed for placeholders, and nor is after_sql, which its own builder bound.
+    body = "".join(
+        [
+            guard,
+            require_sql(util, ys, schema),
+            capture,
+            replace_sql,
+            spill_sql,
+            copy,
+            csv_text,
+            verify,
+            others_check,
+            "\n",
+            after_sql,
+            "\n",
+        ]
+    )
+    return "BEGIN;\n" + body + "COMMIT;\n" if transaction else body
 
 
 def outside_the_year(fiscal_year, rows):
@@ -480,7 +571,10 @@ def _mark_open_batches_failed():
     for bid, psql in list(_open_batches.items()):
         try:
             psql(
-                f"UPDATE metadata.raw_ingestion SET status = 'failed' WHERE ingestion_id = {bid} AND status = 'partial'"
+                bind(
+                    "UPDATE metadata.raw_ingestion SET status = 'failed' WHERE ingestion_id = %s AND status = 'partial'",
+                    [bid],
+                )
             )
         except (
             BaseException
