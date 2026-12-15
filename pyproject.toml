@@ -48,7 +48,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["dt", "governance", "tests", "orchestration", "db"]
+known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_scenarios"]
 
 # `eccodes` is imported only through dt/core/eccodes_import.py, which imports psycopg first (a Linux loader crash otherwise: rc 139 at exit).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
@@ -118,7 +118,8 @@ exclude = [
 # A `*` in these patterns also matches `/` (orchestration/*.py would take orchestration/dags/ with it), hence the files named one by one.
 
 # Type checking (decision 0037 point 4): plain `python -m mypy`, over the `files` of [tool.mypy] below. mypy is pure Python (pyright downloads a Node
-# binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/: it type-checks them and is
+# binary at first run, which a CI runner without network would fail on). It covers every module of dt/ and pipelines/, and the scenario engine's
+# package (packages/scenario-engine/src, decision 0081, in the strict set): it type-checks them and is
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
 # code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), and dt.db imports nothing else of dt (db-leaf).
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
@@ -187,13 +188,13 @@ warn_unused_ignores = true
 # (import-not-found), and `from m import name` with no such name is one (attr-defined). With tests/unit/test_dynamic_imports.py (the string
 # literals of import_module and __import__, which mypy does not read) this replaced governance/check_imports.py (#876). Neither runs an import:
 # an import that resolves but fails when it runs (a missing system library, an error at import time) is caught only by a test that imports it.
-files = ["dt", "pipelines"]
+files = ["dt", "pipelines", "packages/scenario-engine/src"]
 # dt/ingest/fetch_flow_sources.py puts governance/ on sys.path and imports check_flow_sources from it.
 mypy_path = "governance"
 
 # The strict set: checked with disallow_untyped_defs and disallow_incomplete_defs, and a new module there is written to pass them.
 [[tool.mypy.overrides]]
-module = ["dt.api", "dt.api.*", "dt.db", "dt.db.*", "dt.registry", "dt.registry.*"]
+module = ["dt.api", "dt.api.*", "dt.db", "dt.db.*", "dt.registry", "dt.registry.*", "pddt_scenarios", "pddt_scenarios.*"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
