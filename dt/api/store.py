@@ -16,6 +16,7 @@ import logging
 import os
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Protocol, cast
 
@@ -63,6 +64,18 @@ LOG_COLUMNS = frozenset({"subject", "response_bytes"})  # added by migrate_pub_0
 LOG_PATH_MAX = (
     2048  # a path is what the caller typed: the row keeps its start, not all of a very long one
 )
+# The scenario write path (decision 0081 point 6; migrate_pub_202612152201): one insert-and-read role, row-level security keyed on the transaction's
+# organisation. Every value is bound; the organisation reaches the policies only through set_config(..., true), which ends with the transaction.
+SCENARIO_ENV, SCENARIO_ROLE = "PGDT_PUB_DSN_SCENARIO", "pub_scenario_w"
+SCENARIO_OPEN_RUNS_MAX = 3  # the quota: an organisation's runs still queued or running at once
+SCENARIO_SET_ORGANISATION = "SELECT set_config('pddt.organisation', %s, true)"
+SCENARIO_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))"  # one organisation's submits, one at a time: the count and the insert agree
+SCENARIO_OPEN_RUNS = "SELECT count(*) AS n FROM scenario.scenario_run WHERE organisation = %s AND status IN ('queued', 'running')"
+SCENARIO_INSERT = (
+    "INSERT INTO scenario.scenario_run (spec_hash, spec_json, organisation, subject, stations, modifications) "
+    "VALUES (%s, %s::jsonb, %s, %s, %s, %s) RETURNING run_id, status, spec_hash, created_at, updated_at"
+)
+SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
 
 # A row is one database row, column name to value (psycopg's dict_row); the values are whatever the columns hold.
 Row = dict[str, Any]
@@ -157,6 +170,115 @@ def pg_access_log(
                         raise
 
     return log
+
+
+class QuotaSpent(Exception):
+    """The organisation already has its quota of runs queued or running; nothing was written (the write route answers 429)."""
+
+
+class ScenarioRuns:
+    """The scenario write path's store: submits a run and reads a run's status, as the role pub_scenario_w (DSN from PGDT_PUB_DSN_SCENARIO).
+
+    The connection is asked `current_user` when it is opened and refused unless it is pub_scenario_w, so a swapped DSN cannot write as a role that reads
+    the read models. Each call is one transaction: `set_config('pddt.organisation', <organisation>, true)` first, so row-level security shows and
+    accepts the caller's organisation's rows alone (migrate_pub_202612152201); a submit then takes the organisation's transaction-scoped advisory lock,
+    counts its open runs against the quota and inserts. Every value is bound. One connection is kept; a call that fails closes it, and the next call
+    opens a new one (a failed submit is not retried: its insert may have committed). `connect` is injectable."""
+
+    def __init__(
+        self,
+        env: Mapping[str, str] = os.environ,
+        connect: Callable[[str], Any] | None = None,
+        open_runs_max: int = SCENARIO_OPEN_RUNS_MAX,
+    ) -> None:
+        if connect is None:
+            import psycopg
+            from psycopg.rows import dict_row
+
+            def connect(dsn: str) -> Any:
+                return psycopg.connect(
+                    dsn,
+                    row_factory=dict_row,
+                    autocommit=True,  # each call opens its own transaction (conn.transaction())
+                    connect_timeout=5,
+                    options="-c statement_timeout=5000",
+                )
+
+        self.env, self.connect, self.open_runs_max = env, connect, open_runs_max
+        self._conn: Any = None
+        self._lock = threading.Lock()
+
+    def _opened(self) -> Any:
+        if self._conn is None:
+            dsn = self.env.get(SCENARIO_ENV)
+            if not dsn:
+                raise RuntimeError(f"{SCENARIO_ENV} is not set")
+            conn = self.connect(dsn)
+            try:
+                who = conn.execute("SELECT current_user AS who").fetchall()[0]["who"]
+                if who != SCENARIO_ROLE:
+                    raise RuntimeError(
+                        f"{SCENARIO_ENV} connects as {who}, not {SCENARIO_ROLE}; refusing to write scenario runs"
+                    )
+            except BaseException:
+                conn.close()
+                raise
+            self._conn = conn
+        return self._conn
+
+    def _as_organisation(self, organisation: str, work: Callable[[Any], Any]) -> Any:
+        """`work(conn)` in one transaction whose pddt.organisation is `organisation`."""
+        if not isinstance(organisation, str) or not organisation:
+            raise ValueError("an organisation is required")
+        with self._lock:
+            conn = self._opened()
+            try:
+                with conn.transaction():
+                    conn.execute(SCENARIO_SET_ORGANISATION, (organisation,))
+                    return work(conn)
+            except QuotaSpent:  # the transaction rolled back cleanly; the connection stays
+                raise
+            except BaseException:
+                self._conn = None
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                raise
+
+    def submit(
+        self,
+        organisation: str,
+        subject: str,
+        spec_hash: str,
+        spec_json: str,
+        stations: int,
+        modifications: int,
+    ) -> Row:
+        """Insert one queued run and return its run_id, status, spec_hash, created_at and updated_at. Raises QuotaSpent when the organisation already has
+        `open_runs_max` runs queued or running."""
+
+        def work(conn: Any) -> Row:
+            conn.execute(SCENARIO_LOCK, (organisation,))
+            open_runs = conn.execute(SCENARIO_OPEN_RUNS, (organisation,)).fetchall()[0]["n"]
+            if open_runs >= self.open_runs_max:
+                raise QuotaSpent(f"{open_runs} runs queued or running; the quota is {self.open_runs_max}")
+            values = (spec_hash, spec_json, organisation, subject, stations, modifications)
+            return cast(Row, conn.execute(SCENARIO_INSERT, values).fetchall()[0])
+
+        return cast(Row, self._as_organisation(organisation, work))
+
+    def status(self, organisation: str, run_id: str) -> Row | None:
+        """The run's run_id, status, spec_hash, created_at and updated_at, or None: for a run id that is not a UUID, an unknown run, and another
+        organisation's run alike (row-level security hides it)."""
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+        rows = self._as_organisation(
+            organisation, lambda conn: list(conn.execute(SCENARIO_READ, (key,)).fetchall())
+        )
+        return cast(Row, rows[0]) if rows else None
 
 
 def pg_query(

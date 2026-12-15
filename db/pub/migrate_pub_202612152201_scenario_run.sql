@@ -19,8 +19,8 @@
 -- backup's content: both cover the schemas pub, pub_internal, metadata and tenancy only (db/pub/archive_pub.py SCHEMAS).
 --
 -- Who runs it. Flyway, as pgdt_migrator (db/flyway/migrate.py --target pub), which creates the role (CREATEROLE) and the rest as pub_owner.
--- Two privileges on the database are the database owner's to give, and this file stops, naming them, when they are missing (the host step,
--- RUNBOOK.md "Scenario runs: the write role"):
+-- Two privileges on the database are the database owner's to give, and this file stops, naming them, when they are missing. db/flyway/handover_pub.sql
+-- gives them; a pgdt_pub handed over before it did needs them once from the superuser (RUNBOOK.md, "The scenario write role"):
 --   GRANT CREATE ON DATABASE pgdt_pub TO pub_owner;                       -- pub_owner creates the schema scenario
 --   GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;    -- pub_owner grants CONNECT to pub_scenario_w (pub_owner cannot log in)
 --

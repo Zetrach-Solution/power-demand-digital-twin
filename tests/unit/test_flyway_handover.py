@@ -165,6 +165,8 @@ def test_pub_grants_pub_owner_instead_of_moving_owners_and_says_why():
     flat = _flat(PUB)
     assert "GRANT pub_owner TO pgdt_migrator WITH INHERIT TRUE, SET TRUE;" in flat
     assert "GRANT CONNECT ON DATABASE pgdt_pub TO pgdt_migrator;" in flat
+    # a migration that adds a schema or a login role (migrate_pub_202612152201) needs these two of the database owner
+    assert "GRANT CREATE ON DATABASE pgdt_pub TO pub_owner;" in flat and "GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;" in flat
     assert "OWNER TO pgdt_migrator" not in code                                        # nothing is given to the migration role itself
     assert "Why it grants pub_owner instead of moving owners." in PUB
     assert "dbt_runner" not in code

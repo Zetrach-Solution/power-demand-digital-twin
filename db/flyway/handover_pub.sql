@@ -7,7 +7,8 @@
 -- database but pgdt_pub. It is not a migration: Flyway never reads db/flyway/.
 --
 -- The schemas it hands over: every schema a pub migration creates objects in, read from the files: pub, pub_internal, metadata and tenancy, all four
--- made by migrate_pub_001 (pub_002 to pub_012 create only in them). pgdt_pub holds no proprietary, dbt_dev, dbt_prod or exp_estimation schema
+-- made by migrate_pub_001 (pub_002 to pub_012 create only in them; a schema a later migration creates, such as scenario, is pub_owner's from the
+-- start and needs no handing over). pgdt_pub holds no proprietary, dbt_dev, dbt_prod or exp_estimation schema
 -- (migrate_pub_001 refuses a database with a schema of the warehouse), and the closing assertions check that it still does not.
 --
 -- Why it grants pub_owner instead of moving owners. migrate_pub_001 creates the four schemas AUTHORIZATION pub_owner, and every pub migration that
@@ -23,7 +24,8 @@
 --   2. stops if a SECURITY DEFINER function a superuser owns is in those schemas (a new owner would change the rights it runs with);
 --   3. gives a superuser's objects in the four schemas (schemas, relations, routines, types) to pub_owner, each named in a NOTICE;
 --   4. copies every pg_default_acl entry of the superuser in those schemas to pgdt_migrator (Flyway's history table is pgdt_migrator's own);
---   5. grants pub_owner to pgdt_migrator WITH INHERIT TRUE, SET TRUE, and CONNECT on pgdt_pub (migrate_pub_001 revoked it from PUBLIC). No
+--   5. grants pub_owner to pgdt_migrator WITH INHERIT TRUE, SET TRUE, and CONNECT on pgdt_pub (migrate_pub_001 revoked it from PUBLIC); grants
+--      pub_owner CREATE on pgdt_pub and CONNECT WITH GRANT OPTION, which a migration that adds a schema or a login role needs. No
 --      dbt_runner (pgdt_pub has none) and no pg_control_system(): no pub migration and no step of db/flyway/migrate.py for pub calls it;
 --   6. asserts the result: the role's attributes and its one membership; no schema, relation, routine or type in those schemas is owned by a
 --      superuser; every view there answers SELECT * ... LIMIT 0 as each API role that reads it (pgdt_pub has no pgdt_ci_ro), and as pgdt_migrator
@@ -162,9 +164,12 @@ BEGIN
   END LOOP;
 END $$;
 
--- 6. pub_owner's rights and its SET ROLE, and the connection
+-- 6. pub_owner's rights and its SET ROLE, and the connection. A database privilege is its owner's to give, so the superuser also lets pub_owner create a
+--    schema and grant CONNECT to a login role a migration creates (migrate_pub_202612152201: the schema scenario and pub_scenario_w); pub_owner cannot log in.
 GRANT pub_owner TO pgdt_migrator WITH INHERIT TRUE, SET TRUE;
 GRANT CONNECT ON DATABASE pgdt_pub TO pgdt_migrator;
+GRANT CREATE ON DATABASE pgdt_pub TO pub_owner;
+GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;
 
 -- 7. the assertions
 DO $$
@@ -187,6 +192,9 @@ BEGIN
   END IF;
   IF NOT has_database_privilege('pgdt_migrator', 'pgdt_pub', 'CONNECT') THEN
     RAISE EXCEPTION 'handover_pub: pgdt_migrator cannot connect to pgdt_pub';
+  END IF;
+  IF NOT (has_database_privilege('pub_owner', 'pgdt_pub', 'CREATE') AND has_database_privilege('pub_owner', 'pgdt_pub', 'CONNECT WITH GRANT OPTION')) THEN
+    RAISE EXCEPTION 'handover_pub: pub_owner cannot create a schema in pgdt_pub or grant CONNECT on it';
   END IF;
 
   -- nothing in the listed schemas is owned by a superuser

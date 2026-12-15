@@ -3960,6 +3960,28 @@ with the release's flags, and a second `migrate` that must apply nothing. It the
 keeps its old rows and shows the new `pub_NNN` versions. The copy is a fresh server of the archive's image, so there is no `pg_hba.conf`
 step. A failure is a `FAIL:` line naming the step, and the copy is removed either way. The drill's timer never passes the flag.
 
+### The scenario write role (pub_scenario_w, migrate_pub_202612152201)
+
+The API's scenario write path (decision 0081 point 6) stores each submitted run in `scenario.scenario_run` of pgdt_pub as the login role
+`pub_scenario_w`: CONNECT, USAGE on the schema `scenario`, SELECT and INSERT on that one table, nothing else (`db/pub/grants.yml`).
+Row-level security is enabled and forced. The role reads and inserts only the rows whose `organisation` is the transaction's setting
+`pddt.organisation`, which `dt/api/store.py` (`ScenarioRuns`) sets with `set_config(..., true)` in each request's one transaction. A missing
+setting matches no row. The store refuses a connection whose `current_user` is not `pub_scenario_w`. It holds at most
+`SCENARIO_OPEN_RUNS_MAX` queued or running runs per organisation, counted under the organisation's transaction-scoped advisory lock.
+
+The Lead's host steps, in this order:
+
+1. **The database owner's two grants**, once per pgdt_pub that was handed over before `handover_pub.sql` gave them, as the superuser:
+   `GRANT CREATE ON DATABASE pgdt_pub TO pub_owner; GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION;`.
+   Without them the migration stops before it changes anything, and names them.
+2. **The migration**: the release step's `migrate` ("Migrations through Flyway").
+3. **The password**: `PUB_SCENARIO_W_PASSWORD` in `production.sops.env` (and `staging.sops.env`), set with `ALTER ROLE pub_scenario_w PASSWORD ...`
+   over stdin, as for the other login roles. The API reads the role's DSN from `PGDT_PUB_DSN_SCENARIO`.
+
+The schema `scenario` is not in the publication database's backup or in the release snapshot: both cover `pub`, `pub_internal`, `metadata` and
+`tenancy` only. After a restore, Flyway's history still records this migration while the schema is absent: run the migration's statements by hand
+on the restored copy until the backup covers the schema.
+
 ## Things that cost someone an afternoon
 
 - A single non-TEPCO area cannot be estimated alone. TEPCO is the calibration
