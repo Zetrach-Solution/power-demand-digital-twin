@@ -123,12 +123,14 @@
 <path d="M960.0,650.0 L951.0,654.0 L951.0,646.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1050,430 L1050,500" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M1050.0,500.0 L1046.0,491.0 L1054.0,491.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1140,320 L1270,320" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1270.0,320.0 L1261.0,324.0 L1261.0,316.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1140,365 L1270,365" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1270.0,365.0 L1261.0,369.0 L1261.0,361.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M1140,410 L1270,410" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
-<path d="M1270.0,410.0 L1261.0,414.0 L1261.0,406.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1140,312 L1270,312" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1270.0,312.0 L1261.0,316.0 L1261.0,308.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1140,350 L1270,350" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1270.0,350.0 L1261.0,354.0 L1261.0,346.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1140,388 L1270,388" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1270.0,388.0 L1261.0,392.0 L1261.0,384.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1140,426 L1270,426" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1270.0,426.0 L1261.0,430.0 L1261.0,422.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1140,545 L1270,545" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M1270.0,545.0 L1261.0,549.0 L1261.0,541.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1140,690 L1270,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
@@ -137,23 +139,23 @@
 <path d="M836.0,827.0 L827.0,831.0 L827.0,823.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
 <text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">One middleware stands in front of every route; the API reaches pgdt_pub only through three roles</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, components of the API container (FastAPI, dt/api), the members&#x27; boundary; routes grouped by feature · as of 2026-11-26</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, components of the API container (FastAPI, dt/api), the members&#x27; boundary; routes grouped by feature · as of 2026-12-15</text>
 <text x="312.0" y="760.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">API [Container: FastAPI, dt/api]</text>
 <text x="342.0" y="151.7" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">Every request: the token is verified, the</text>
 <text x="342.0" y="165.4" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">audience set, the route run, what a member</text>
 <text x="342.0" y="179.2" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">may not see removed, and the request logged.</text>
 <text x="342.0" y="192.9" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">A request whose log row cannot be written is</text>
 <text x="342.0" y="206.7" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">refused.</text>
-<rect x="90.975" y="260.5" width="108.05" height="29.0" fill="#FFFFFF"/>
+<rect x="90.979296875" y="260.5" width="108.04140625" height="29.0" fill="#FFFFFF"/>
 <text x="145.0" y="272.2" font-size="10" fill="#2B3640" text-anchor="middle">Calls /api/v1/*</text>
 <text x="145.0" y="284.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS, bearer token]</text>
-<rect x="258.75" y="360.5" width="72.5" height="29.0" fill="#FFFFFF"/>
+<rect x="258.76796875" y="360.5" width="72.4640625" height="29.0" fill="#FFFFFF"/>
 <text x="295.0" y="372.2" font-size="10" fill="#2B3640" text-anchor="middle">Forwards /v1/*</text>
 <text x="295.0" y="384.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP]</text>
-<rect x="417.379296875" y="470.5" width="85.24140625" height="29.0" fill="#FFFFFF"/>
+<rect x="417.6421875" y="470.5" width="84.715625" height="29.0" fill="#FFFFFF"/>
 <text x="460.0" y="482.2" font-size="10" fill="#2B3640" text-anchor="middle">Verifies the token</text>
 <text x="460.0" y="494.7" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
-<rect x="258.51015625" y="574.25" width="72.9796875" height="41.5" fill="#FFFFFF"/>
+<rect x="259.144140625" y="574.25" width="71.71171875" height="41.5" fill="#FFFFFF"/>
 <text x="295.0" y="586.0" font-size="10" fill="#2B3640" text-anchor="middle">Gets signing</text>
 <text x="295.0" y="598.5" font-size="10" fill="#2B3640" text-anchor="middle">keys</text>
 <text x="295.0" y="611.0" font-size="10" fill="#4A6380" text-anchor="middle">[HTTP, JWKS]</text>
@@ -163,26 +165,30 @@
 <rect x="890" y="290" width="40" height="30" fill="#FFFFFF"/>
 <text x="910.0" y="302.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads</text>
 <text x="910.0" y="314.7" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
-<rect x="869.325" y="629.25" width="81.35" height="41.5" fill="#FFFFFF"/>
+<rect x="869.314453125" y="629.25" width="81.37109375" height="41.5" fill="#FFFFFF"/>
 <text x="910.0" y="641.0" font-size="10" fill="#2B3640" text-anchor="middle">Checks limits,</text>
 <text x="910.0" y="653.5" font-size="10" fill="#2B3640" text-anchor="middle">records each file</text>
 <text x="910.0" y="666.0" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
-<rect x="999.875" y="450.5" width="100.25" height="29.0" fill="#FFFFFF"/>
+<rect x="999.868359375" y="450.5" width="100.26328125" height="29.0" fill="#FFFFFF"/>
 <text x="1050.0" y="462.2" font-size="10" fill="#2B3640" text-anchor="middle">Renders export rows</text>
 <text x="1050.0" y="474.7" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
-<rect x="1147.1" y="305.5" width="115.8" height="29.0" fill="#FFFFFF"/>
-<text x="1205.0" y="317.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the member view</text>
-<text x="1205.0" y="329.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_api_ro]</text>
-<rect x="1143.227734375" y="350.5" width="123.54453125" height="29.0" fill="#FFFFFF"/>
-<text x="1205.0" y="362.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the internal view</text>
-<text x="1205.0" y="374.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_api_internal]</text>
-<rect x="1149.025" y="395.5" width="111.95" height="29.0" fill="#FFFFFF"/>
-<text x="1205.0" y="407.2" font-size="10" fill="#2B3640" text-anchor="middle">Inserts access log rows</text>
-<text x="1205.0" y="419.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_log_w]</text>
-<rect x="1150.4015625" y="530.5" width="109.196875" height="29.0" fill="#FFFFFF"/>
+<rect x="1147.0875" y="297.5" width="115.825" height="29.0" fill="#FFFFFF"/>
+<text x="1205.0" y="309.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the member view</text>
+<text x="1205.0" y="321.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_api_ro]</text>
+<rect x="1143.366796875" y="335.5" width="123.26640625" height="29.0" fill="#FFFFFF"/>
+<text x="1205.0" y="347.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the internal view</text>
+<text x="1205.0" y="359.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_api_internal]</text>
+<rect x="1149.036328125" y="373.5" width="111.92734375" height="29.0" fill="#FFFFFF"/>
+<text x="1205.0" y="385.2" font-size="10" fill="#2B3640" text-anchor="middle">Inserts access log rows</text>
+<text x="1205.0" y="397.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_log_w]</text>
+<rect x="1143.928515625" y="405.25" width="122.14296875" height="41.5" fill="#FFFFFF"/>
+<text x="1205.0" y="417.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads its organisation&#x27;s</text>
+<text x="1205.0" y="429.5" font-size="10" fill="#2B3640" text-anchor="middle">scenario runs</text>
+<text x="1205.0" y="442.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL as pub_scenario_w]</text>
+<rect x="1150.513671875" y="530.5" width="108.97265625" height="29.0" fill="#FFFFFF"/>
 <text x="1205.0" y="542.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes the dataset files</text>
 <text x="1205.0" y="554.7" font-size="10" fill="#4A6380" text-anchor="middle">[file]</text>
-<rect x="1151.575" y="675.5" width="106.85" height="29.0" fill="#FFFFFF"/>
+<rect x="1151.51640625" y="675.5" width="106.9671875" height="29.0" fill="#FFFFFF"/>
 <text x="1205.0" y="687.2" font-size="10" fill="#2B3640" text-anchor="middle">Appends the audit line</text>
 <text x="1205.0" y="699.7" font-size="10" fill="#4A6380" text-anchor="middle">[JSONL]</text>
 <text x="1272.0" y="141.7" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">Not shown: the dbt manifest the catalogue reads</text>
@@ -203,7 +209,7 @@
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 3: components</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
-<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.1 · 2026-11-26</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.2 · 2026-12-15</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: PDDT Lead</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
