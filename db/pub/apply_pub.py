@@ -114,4 +114,3 @@ def applied(name, read_only=None):
 def schemas(name, read_only=None):
     """The names of the schemas the database holds (pg_namespace), for a tool that asks which of its schemas the source has, as `applied` reads the ledger."""
     return set(psql(name, "SELECT nspname FROM pg_namespace", read_only=read_only).split())
-

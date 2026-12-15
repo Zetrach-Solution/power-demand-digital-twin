@@ -121,11 +121,8 @@ def to_delete(names, keep=KEEP):
 
 
 def sha256_of(path):
-    h = hashlib.sha256()
     with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def preflight(container, seven, password_file, folder):
@@ -147,9 +144,7 @@ def preflight(container, seven, password_file, folder):
 
 
 def dump_to(container, target):
-    args = ["docker", "exec", container, "pg_dump", "-U", apply_pub.ADMIN, "-d", apply_pub.DATABASE, "-Fc", "-Z", "6"]
-    for s in SCHEMAS:
-        args += ["-n", s]
+    args = ["docker", "exec", container, "pg_dump", "-U", apply_pub.ADMIN, "-d", apply_pub.DATABASE, "-Fc", "-Z", "6", *(a for s in SCHEMAS for a in ("-n", s))]
     with open(target, "wb") as f:
         run(args, 1800, "pg_dump", stdout=f)
     if target.stat().st_size == 0:
