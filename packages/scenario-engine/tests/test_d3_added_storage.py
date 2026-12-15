@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from strategies import DAYS, base_cases, tile_day
 
@@ -22,8 +22,12 @@ _storages = st.builds(
     duration_h=_duration,
     round_trip_efficiency=_efficiency,
 )
+# The dispatch walks a year of hours over as many bands as the frame has depths below the power: an example can take longer than
+# Hypothesis's default deadline of 200 ms, which would fail a correct example.
+_no_deadline = settings(deadline=None)
 
 
+@_no_deadline
 @given(base_cases(), _storages)
 def test_the_store_stays_within_its_power_and_energy_limits_in_every_hour(
     base: BaseCase, spec: AddStorage
@@ -45,6 +49,7 @@ def test_the_store_stays_within_its_power_and_energy_limits_in_every_hour(
     assert kpis["energy_capacity_kwh"] == capacity
 
 
+@_no_deadline
 @given(base_cases(), _storages)
 def test_the_store_charges_only_from_export_and_discharges_only_into_load_without_pv(
     base: BaseCase, spec: AddStorage
@@ -58,6 +63,7 @@ def test_the_store_charges_only_from_export_and_discharges_only_into_load_withou
     assert np.all(scenario[flow < 0] >= 0)
 
 
+@_no_deadline
 @given(base_cases(), _storages)
 def test_storage_alone_never_raises_reverse_flow_or_overload_hours(
     base: BaseCase, spec: AddStorage
@@ -81,31 +87,36 @@ def _station() -> BaseCase:
 
 def test_one_daily_cycle_by_hand():
     # Net flow 20, -10, -60, -10, 20 kW in hours 10 to 14 and 40 kW in the other hours. Storage of 30 kW for 2 hours: 60 kWh, at a
-    # round-trip efficiency of 0.8. Hours 0 to 9 have no PV and import, but the store is empty. Hour 10 imports with PV: nothing.
-    # Hour 11 charges min(30, 10, 60 / 0.8) = 10 kW, storing 8 kWh; hour 12 charges min(30, 60, 52 / 0.8) = 30 kW, storing 24 kWh, 32 in
-    # all; hour 13 charges 10 kW, 40 kWh in all. Hour 14 imports with PV: nothing. Hour 15, no PV, imports 40 kW: discharges 30 kW,
-    # leaving 10 kWh; hour 16 discharges those 10 kWh. Each day the store ends empty, so every day is the same.
-    # Charged 50 kWh a day, 50 * 365 = 18,250 kWh; discharged 40 kWh a day, 14,600 kWh. Reverse flow: hours 11 to 13 in the base case,
-    # 3 * 365 = 1,095 hours; hour 12 alone after, at -30 kW, 365 hours.
+    # round-trip efficiency of 0.8. The flow's depths below 30 kW are 10 kW (the export of hours 11 and 13), so the layers form two bands:
+    # 0 to 10 kW (10 kW, 20 kWh) and 10 to 30 kW (20 kW, 40 kWh). Hours 0 to 9 have no PV and import, but the store is empty. Hour 10
+    # imports with PV: nothing. Hour 11 exports 10 kW, which reaches the first band only: it charges 10 kW, storing 8 kWh. Hour 12 exports
+    # 60 kW: both bands charge at full power, 30 kW, storing 24 kWh, 32 in all (the first band holds 16 of its 20 kWh). Hour 13 exports
+    # 10 kW: the first band fills with its last 4 kWh, charging 5 kW; the second band has room but the export does not reach it, where a
+    # greedy store would charge 10 kW. 36 kWh in all. Hour 14 imports with PV: nothing. Hour 15, no PV, imports 40 kW, deeper than both
+    # bands: the first discharges 10 kW, the second its 16 kWh, 26 kW in all, leaving 10 kWh; hour 16 discharges those 10 kWh.
+    # Each day the store ends empty, so every day is the same.
+    # Charged 45 kWh a day, 45 * 365 = 16,425 kWh; discharged 36 kWh a day, 13,140 kWh. Reverse flow: hours 11 to 13 in the base case,
+    # 3 * 365 = 1,095 hours; hours 12 and 13 after, at -30 and -5 kW, 730 hours.
     base = _station()
     spec = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.8)
     flow, soc = dispatch(base, spec)
-    assert flow[:24] == pytest.approx([0] * 11 + [10, 30, 10, 0, -30, -10] + [0] * 7)
-    assert soc[:24] == pytest.approx([0] * 11 + [8, 32, 40, 40, 10, 0] + [0] * 7)
+    assert flow[:24] == pytest.approx([0] * 11 + [10, 30, 5, 0, -26, -10] + [0] * 7)
+    assert soc[:24] == pytest.approx([0] * 11 + [8, 32, 36, 36, 10, 0] + [0] * 7)
     kpis = apply(base, spec).kpis
-    assert kpis["charged_energy_kwh"] == pytest.approx(18_250)
-    assert kpis["discharged_energy_kwh"] == pytest.approx(14_600)
+    assert kpis["charged_energy_kwh"] == pytest.approx(16_425)
+    assert kpis["discharged_energy_kwh"] == pytest.approx(13_140)
     assert kpis["energy_capacity_kwh"] == 60
     assert kpis["reverse_flow_hours_base"] == 1_095
-    assert kpis["reverse_flow_hours"] == 365
+    assert kpis["reverse_flow_hours"] == 730
     scenario = apply_delta(base, apply(base, spec))
-    assert scenario.net_flow_kw[10:17] == pytest.approx([20, 0, -30, 0, 20, 10, 30])
+    assert scenario.net_flow_kw[10:17] == pytest.approx([20, 0, -30, -5, 20, 14, 30])
     assert np.array_equal(scenario.pv_kw, base.pv_kw)
     assert np.array_equal(scenario.demand_kw, base.demand_kw)
 
 
 def test_a_full_store_charges_no_more_by_hand():
-    # 30 kW for 1 hour, 30 kWh, efficiency 1: hour 11 charges 10 kW, hour 12 fills the remaining 20 kWh, hour 13 finds the store full.
+    # 30 kW for 1 hour, 30 kWh, efficiency 1, in two bands, 0 to 10 kW and 10 to 30 kW: hour 11 fills the first band with 10 kWh, hour 12
+    # fills the second with 20 kWh and finds the first full, hour 13 finds the store full. Hour 15 imports 40 kW and empties both.
     flow, soc = dispatch(_station(), AddStorage(station_id="S1", power_kw=30, duration_h=1))
     assert flow[10:17] == pytest.approx([0, 10, 20, 0, 0, -30, 0])
     assert soc[10:17] == pytest.approx([0, 10, 30, 30, 30, 0, 0])
