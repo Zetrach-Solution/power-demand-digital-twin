@@ -151,6 +151,65 @@ tests:
             exp_annotations:
               summary: "pgdt-api (production) p95 is 487.5ms, over 250 ms"
 
+  # The members' site's probes: the API probe fails from 0m on and pages once that has lasted 5 minutes; the site's /healthz probe fails
+  # for 4 minutes (2m to 5m) and never pages. The recorded success is the lower of the two.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-members", instance="https://192.0.2.10:8443/api/v1/copy", probe="members-api"}'
+        values: '0+0x10'
+      - series: 'probe_success{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site"}'
+        values: '1+0x1 0+0x3 1+0x5'
+    promql_expr_test:
+      - expr: 'pgdt:members_site_probe:success'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'pgdt:members_site_probe:success{job="blackbox-members"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 4m                       # pending: under the `for` of 5m
+        alertname: PgdtMembersSiteDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PgdtMembersSiteDown
+        exp_alerts:
+          - exp_labels: {job: blackbox-members, instance: "https://192.0.2.10:8443/api/v1/copy", probe: members-api, severity: page, team: grid, service: members-site}
+            exp_annotations:
+              summary: "the members' site probe members-api has not answered 200 for 5 minutes"
+      - eval_time: 8m
+        alertname: PgdtMembersSiteUnseen
+        exp_alerts: []
+
+  # Objective 1 over 30 days: both probes answer every minute but one, at 25m, so of the ten or eleven 10-minute intervals the test has
+  # seen at 100m, one is bad (about 0.9).
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-members", instance="https://192.0.2.10:8443/api/v1/copy", probe="members-api"}'
+        values: '1+0x24 0 1+0x75'
+      - series: 'probe_success{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site"}'
+        values: '1+0x100'
+    promql_expr_test:
+      - expr: 'round(10 * pgdt:members_site_availability:ratio_30d)'
+        eval_time: 100m
+        exp_samples:
+          - labels: '{job="blackbox-members"}'
+            value: 9
+
+  # PgdtMembersSiteUnseen: the store probes nothing (no targets file); a ticket once that has lasted 15 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="otelcol", instance="127.0.0.1:18888"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PgdtMembersSiteUnseen
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PgdtMembersSiteUnseen
+        exp_alerts:
+          - exp_labels: {job: blackbox-members, severity: ticket, team: data-platform, service: members-site}
+            exp_annotations:
+              summary: "the metrics store has probed the members' site for none of the last 15 minutes"
+
   # PgdtVerifyDown: down for 5 minutes, then up again; it keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves.
   - interval: 1m
     input_series:

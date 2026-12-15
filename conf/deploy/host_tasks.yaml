@@ -67,20 +67,6 @@ tasks:
     #   '${PGDT_OPS_CHECKOUT}', and host_tasks.py OPS_WRAPPED_SCRIPTS retires with it.
 
 
-  PGDT_LivenessPing:
-    purpose: Probes the members' site, its API, the Docker engine and pgdt_pub every 5 minutes and pings the outside dead-man switch with each result (orchestration/availability_ping.py)
-    enabled: true
-    triggers: [every PT5M]
-    account: operator
-    logon_type: InteractiveToken
-    run_level: LeastPrivilege
-    time_limit: PT2M
-    actions:
-      - command: '${PGDT_JOBS_CHECKOUT}\.venv\Scripts\pythonw.exe'
-        arguments: '"${PGDT_JOBS_CHECKOUT}\orchestration\availability_ping.py"'
-        working_directory: '${PGDT_JOBS_CHECKOUT}'
-    healthchecks: [members-site, members-api, docker-engine, pub-database]
-
   PGDT_DatabaseWatchdog:
     purpose: Runs governance/watchdog.py every 10 minutes, logged on or not (both databases and the exposure), one Healthchecks check each
     enabled: true
@@ -94,8 +80,8 @@ tasks:
         arguments: '"${PGDT_JOBS_CHECKOUT}\governance\watchdog.py"'
         working_directory: '${PGDT_JOBS_CHECKOUT}'
     healthchecks: [watchdog-databases, watchdog-exposure]
-    # Registered on 2026-11-27 (RUNBOOK, "The database watchdog"). The engine's check is docker-engine (PGDT_LivenessPing) and the warehouse backup's
-    #   is warehouse-backup (the job); the watchdog pings neither, so each has one check.
+    # Registered on 2026-11-27 (RUNBOOK, "The database watchdog"). The warehouse backup's check is warehouse-backup-svc (the job); the watchdog
+    #   does not ping it, so it has one check.
 
   # ---- start at logon
   PGDT_StartLabStack:
@@ -947,6 +933,40 @@ svc_host_timers:
 
         [Install]
         WantedBy=timers.target
+  alerting dead-man:
+    schedule: every 5 minutes on the clock
+    command: curl of the metrics store's and the alert router's /-/ready on the loopback with the store's login (client.password beside the host setting PGDT_PROMETHEUS_WEB_CONFIG's file, sent as a header on curl's standard input); the Healthchecks start and end pings in the unit; written, disabled until the Lead has applied the check alerting-svc and copied its URL file (RUNBOOK, "Observability on ESI (decision 0058)")
+    healthchecks: [alerting-svc]
+    enabled: false
+    # #1117: every alert of the store, the blackbox exporter's probes of the members' site among them, reaches a person through Prometheus,
+    # Alertmanager and this host. When the host, the account's user manager or either of the two is down, no alert can say so; this unit is
+    # the one outside view of that path, the dead-man switch of the alerting itself: Healthchecks alarms when its success ping stops. The
+    # password reaches curl as an Authorization header on its standard input, never on its command line.
+    units:
+      pgdt-alerting-deadman.service: |
+        [Unit]
+        Description=PGDT dead-man of the alerting path: the metrics store and the alert router answer /-/ready (reads only; pings alerting-svc)
+        After=pgdt-prometheus.service pgdt-alertmanager.service
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc start
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; secret="$$(dirname "$$web")/client.password"; if [ -z "$$web" ] || [ ! -f "$$secret" ]; then echo "pgdt-alerting-deadman: no client.password beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names" >&2; exit 1; fi; auth="$$(printf "pgdt:%%s" "$$(head -n 1 "$$secret")" | base64 -w 0)"; for port in 19090 19093; do printf "Authorization: Basic %%s\n" "$$auth" | curl -fsS -o /dev/null --max-time 10 -H @- "http://127.0.0.1:$$port/-/ready" || exit 1; done'
+        ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py alerting-svc fail; fi; exit 0'
+        TimeoutStartSec=1min
+      pgdt-alerting-deadman.timer: |
+        [Unit]
+        Description=PGDT dead-man of the alerting path, every 5 minutes
+
+        [Timer]
+        OnCalendar=*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:00 Asia/Tokyo
+        Persistent=true
+        AccuracySec=10s
+
+        [Install]
+        WantedBy=timers.target
 
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
@@ -1245,6 +1265,34 @@ svc_host_services:
 
         [Install]
         WantedBy=default.target
+  probe exporter:
+    command: docker run of the Prometheus blackbox exporter, the image the host setting PGDT_BLACKBOX_IMAGE pins by digest, with conf/observability/blackbox.yml, on 127.0.0.1:19115 behind the metrics store's login; the store's scrape job blackbox-members has it probe the members' site every minute (#1117); written, enabled by hand
+    # The probe of RUNBOOK "Service levels" objective 1 from outside the production account: the targets are a file of the host beside the
+    # store's web config (conf/observability/blackbox.targets.template.yml), since the site's address and name are host settings. The store's
+    # web config file is mounted read-only as the exporter's own, so the one login guards it too; --user 0:0 is the account itself under
+    # rootless Docker, the one user that can read that 0600 file. It reads nothing else and needs no capability. A missing file or image
+    # stops the start. RUNBOOK, "Observability on ESI (decision 0058)".
+    units:
+      pgdt-blackbox.service: |
+        [Unit]
+        Description=PGDT probe exporter: the Prometheus blackbox exporter on 127.0.0.1:19115 behind the store's login, probing the members' site (#1117)
+        After=docker.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=-%h/bin/docker rm --force pgdt-blackbox
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; image="$$(pgdt_setting PGDT_BLACKBOX_IMAGE)"; if [ ! -f "$$web" ] || [ -z "$$image" ]; then echo "pgdt-blackbox: the host settings PGDT_PROMETHEUS_WEB_CONFIG and PGDT_BLACKBOX_IMAGE must name a file and an image" >&2; exit 1; fi; exec %h/bin/docker run --pull never --rm --name pgdt-blackbox --user 0:0 --cap-drop ALL --security-opt no-new-privileges --publish 127.0.0.1:19115:9115 --volume %h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro --volume "$$web":/etc/blackbox_exporter/web-config.yml:ro "$$image" --config.file=/etc/blackbox_exporter/config.yml --web.config.file=/etc/blackbox_exporter/web-config.yml'
+        ExecReload=%h/bin/docker kill --signal HUP pgdt-blackbox
+        ExecStop=%h/bin/docker stop --time 30 pgdt-blackbox
+        MemoryMax=64M
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStopSec=60
+
+        [Install]
+        WantedBy=default.target
   deploy runner:
     command: actions/runner's runsvc.sh from ~/actions-runner, the GitHub Actions runner registered under this account with the label pgdt-svc (decision 0073); it takes promote.yml's deploy-svc job alone; written, enabled by hand after registration
     # The runner reaches GitHub outbound only (HTTPS long poll); nothing listens. That poll, with GitHub's 24-hour queue for a job no runner
@@ -1281,9 +1329,8 @@ svc_host_services:
 # and rclone that of ~/.local/bin (install_user_env.sh --role prd), on the PATH environment.d gives the account's systemd. This account's host
 # env file sets PGDT_OFFSITE_KINDS=pub,keycloak and a PGDT_OFFSITE_FOLDER of its own, so each kind keeps one writer in each folder. Each
 # backup, the off-site copy and the check results unit pings its own Healthchecks check from the unit (ExecStartPre, then ExecStopPost by
-# $SERVICE_RESULT), its URL file read from the folder the host setting PGDT_HEALTHCHECKS_DIR names. The availability ping is written disabled until the
-# checks of its own exist (infra/terraform/healthchecks); until then the Windows task PGDT_LivenessPing probes the members' origin.
-# The monthly restore drill is written disabled until the Lead has run it once by hand.
+# $SERVICE_RESULT), its URL file read from the folder the host setting PGDT_HEALTHCHECKS_DIR names. The members' site is probed from outside
+# this account, by pgdt-svc's blackbox exporter (svc_host_services, probe exporter). The monthly restore drill is written disabled until the Lead has run it once by hand.
 prd_host_timers:
   Keycloak backup:
     schedule: daily 01:45 Tokyo time, Persistent=true
@@ -1420,37 +1467,6 @@ prd_host_timers:
         OnCalendar=*-*-* 04:30:00 Asia/Tokyo
         Persistent=true
         AccuracySec=10s
-
-        [Install]
-        WantedBy=timers.target
-  availability ping:
-    schedule: every PT5M
-    command: orchestration/availability_ping.py, the clone ~/pgdt/repo's copy, against the members' origin (the host setting PGDT_MEMBERS_SITE_ORIGIN), connected to the site's bind address (PGDT_MEMBERS_SITE_ADDRESS), and the container pgdt_pub_prd; written, disabled until the checks of its own exist
-    healthchecks: []
-    enabled: false
-    # The site listens only on its bind address, port 8443 (nothing on the loopback), and the origin's host name may resolve to another address on
-    # the host itself, so the probe connects to PGDT_MEMBERS_SITE_ADDRESS with the origin's name for TLS and Host, as the deploy's probe does
-    # (staging_deploy.py, Profile.probe_connect). An address unset leaves PGDT_MEMBERS_CONNECT empty, and the probe asks the name as it resolves.
-    units:
-      pgdt-prd-availability-ping.service: |
-        [Unit]
-        Description=PGDT production availability probe of the members' site, its API, Docker and pgdt_pub_prd (orchestration/availability_ping.py)
-
-        [Service]
-        Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
-        Environment=DOCKER_HOST=unix://%t/docker.sock
-        Environment=DT_PUB_CONTAINER=pgdt_pub_prd
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; PGDT_MEMBERS_ORIGIN="$$(pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)" PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec %h/pgdt/repo/.venv/bin/python orchestration/availability_ping.py'
-        TimeoutStartSec=2min
-      pgdt-prd-availability-ping.timer: |
-        [Unit]
-        Description=PGDT production availability probe, every 5 minutes
-
-        [Timer]
-        OnBootSec=1min
-        OnUnitActiveSec=5min
-        AccuracySec=5s
 
         [Install]
         WantedBy=timers.target

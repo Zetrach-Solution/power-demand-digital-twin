@@ -57,10 +57,8 @@ TAG = re.compile(r"^(grid|data-platform)-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1
 ANY_PRODUCT_TAG = re.compile(r"^(grid|data-platform|estimate)-([0-9]+)\.([0-9]+)\.([0-9]+)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 RUN_LOG = re.compile(r"/actions/runs/([0-9]+)(?:/attempts/([0-9]+))?/?$")     # a status's log_url: the run, and the attempt, that wrote it
-# The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only). API_PROBE_PATH is the API's unauthenticated path; the
-# five-minute probe (orchestration/availability_ping.py, check members-api) asks it too, and staging_deploy.py asks PROBE_PATHS on staging. The site's
-# address is a fact of the host, never written in the repository: the host setting MEMBERS_SITE_SETTING gives it (conf/deploy/host.env.template, read by
-# dt/paths.py). Unset, there is no probe, so no grid finish is recorded as a success.
+# The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only); staging_deploy.py asks PROBE_PATHS on staging. The site's
+# address is the host setting MEMBERS_SITE_SETTING (conf/deploy/host.env.template, read by dt/paths.py). Unset, there is no probe, so no grid success.
 MEMBERS_SITE_SETTING, MEMBERS_PORT = "PGDT_MEMBERS_SITE_ADDRESS", 8443
 API_PROBE_PATH = "/api/v1/copy"
 PROBE_PATHS = (API_PROBE_PATH, "/auth/realms/pgdt/protocol/openid-connect/auth?client_id=pgdt-web")
@@ -69,7 +67,7 @@ API = "https://api.github.com"
 PER_PAGE = 100
 MAX_PAGES = 20
 HERE = pathlib.Path(__file__).resolve().parent
-PROBES = HERE.parents[1] / "orchestration" / "availability_ping.py"      # the one probe module (the concern service_probes)
+PROBES = HERE.parents[1] / "orchestration" / "http_probe.py"      # the deploy-time HTTP probe module
 HOST_PATHS = HERE.parents[1] / "dt" / "paths.py"
 # What the members' stack runs (compose.lan.yaml: the API, and the proxy with the web build); pgdt-pubdb is not part of it. Only grid deploys these images.
 IMAGES = ("pgdt-api", "pgdt-web")

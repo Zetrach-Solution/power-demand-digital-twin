@@ -66,6 +66,29 @@ groups:
         annotations:
           summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) p95 is {{ $value | humanizeDuration }}, over 250 ms"
 
+  # The members' site from outside its account (#1117): the blackbox exporter's two probes of the job blackbox-members (blackbox.yml),
+  # /healthz and /api/v1/copy through the site, every minute; they replace orchestration/availability_ping.py's five-minute probe. Objective 1
+  # of RUNBOOK "Service levels" keeps its definition: the share of 10-minute intervals in 30 days (aligned to the clock) in which every probe
+  # answered 200, at least 99.0 %. An interval with no probe at all is not counted; PgdtMembersSiteUnseen and PgdtTargetDown say so instead.
+  - name: pgdt-availability-members
+    rules:
+      - record: pgdt:members_site_probe:success
+        expr: min by (job) (probe_success{job="blackbox-members"})
+      - record: pgdt:members_site_availability:ratio_30d
+        expr: avg_over_time((min_over_time(pgdt:members_site_probe:success[10m]))[30d:10m])
+      - alert: PgdtMembersSiteDown
+        expr: probe_success{job="blackbox-members"} == 0
+        for: 5m                        # five failed probes in a row: no later than the old five-minute probe's next run
+        labels: {severity: page, team: grid, service: members-site}
+        annotations:
+          summary: "the members' site probe {{ $labels.probe }} has not answered 200 for 5 minutes"
+      - alert: PgdtMembersSiteUnseen
+        expr: absent(probe_success{job="blackbox-members"})
+        for: 15m                       # the old probe's period plus grace: silence alarms as it did on Healthchecks
+        labels: {severity: ticket, team: data-platform, service: members-site}
+        annotations:
+          summary: "the metrics store has probed the members' site for none of the last 15 minutes"
+
   # A red production check (decision 0076): its state as Healthchecks judges it (hc_check_up, scraped by the job healthchecks of
   # healthchecks.scrape.yml), so the check keeps its one pinger. Down is a /fail ping or a ping later than the check's grace; unseen is a
   # store that has read no state of the check for 30 minutes, so a broken scrape opens an issue too.

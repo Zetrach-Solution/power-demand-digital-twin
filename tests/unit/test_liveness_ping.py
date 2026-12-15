@@ -134,15 +134,15 @@ def test_start_and_fail_signals_go_to_their_own_path_and_nothing_else_does(tmp_p
 
 
 def test_a_body_makes_the_ping_a_post_that_carries_it_cut_to_its_limit(tmp_path):
-    st = state_with(tmp_path, "docker-engine", URL)
+    st = state_with(tmp_path, "watchdog-databases", URL)
     seen = []
 
     @contextlib.contextmanager
     def opener(req, timeout):
         seen.append((req.full_url, req.get_method(), req.data))
         yield types.SimpleNamespace(status=200)
-    assert lp.ping("docker-engine", st, opener=opener, signal="fail", body="docker info exit 1") == "ok"
-    assert lp.ping("docker-engine", st, opener=opener, body="x" * 500) == "ok"
+    assert lp.ping("watchdog-databases", st, opener=opener, signal="fail", body="docker info exit 1") == "ok"
+    assert lp.ping("watchdog-databases", st, opener=opener, body="x" * 500) == "ok"
     assert seen[0] == (f"{URL}/fail", "POST", b"docker info exit 1") and seen[1][1:] == ("POST", b"x" * lp.BODY_MAX)
 
 
@@ -194,7 +194,7 @@ def mutant(old, new):
 @pytest.mark.parametrize("old,new", [
     ('NAMES = ("verify", "pub-backup-prd",\n'
      '         "keycloak-backup-prd", "retention",\n'
-     '         "members-site", "docker-engine", "members-api", "pub-database", "watchdog-databases", "watchdog-exposure",\n'
+     '         "alerting-svc", "watchdog-databases", "watchdog-exposure",\n'
      '         "check-results", "offsite-backup-prd",\n'
      '         "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",\n'
      '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")',

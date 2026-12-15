@@ -1,0 +1,13 @@
+# The members' site's probe targets (#1117), for the store's scrape job blackbox-members (prometheus.yml, file_sd_configs). Copied once by
+# the operator, never into a git repository, to blackbox.targets.yml beside the file the host setting PGDT_PROMETHEUS_WEB_CONFIG names,
+# with the site's bind address (the host setting PGDT_MEMBERS_SITE_ADDRESS) and the host name of its origin (PGDT_MEMBERS_SITE_ORIGIN) in
+# place of the two placeholders. The store reads the file again when it changes. While it is missing, no probe runs and the rule
+# PgdtMembersSiteUnseen fires. RUNBOOK, "Observability on ESI (decision 0058)".
+- targets: ['https://REPLACE-site-address:8443/healthz']
+  labels:
+    __param_hostname: REPLACE-members-site-host
+    probe: members-site
+- targets: ['https://REPLACE-site-address:8443/api/v1/copy']
+  labels:
+    __param_hostname: REPLACE-members-site-host
+    probe: members-api

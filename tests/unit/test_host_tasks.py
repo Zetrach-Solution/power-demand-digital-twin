@@ -49,7 +49,7 @@ def value(name):
 
 def test_the_declared_file_loads_and_every_task_is_in_scope():
     d = ht.load(DECLARED)
-    assert len(d["tasks"]) >= 6
+    assert len(d["tasks"]) >= 5
     assert not any(n.endswith("Orchestration") for n in d["tasks"])            # the WSL Airflow's logon task is retired (decision 0070)
     assert all(any(n.startswith(p) for p in d["scope"]) for n in d["tasks"])
     assert set(d["accounts"]) == {"operator"}
@@ -81,18 +81,17 @@ def test_every_task_that_runs_this_repositorys_code_runs_it_from_the_jobs_checko
         assert "PGDT_MAIN_CHECKOUT" not in used, f"{name} runs code from the main checkout, which moves with every merge"
         if ht.JOBS_SETTING in used:
             on_jobs.add(name)
-    assert {"PGDT_LivenessPing", "PGDT_DatabaseWatchdog"} <= on_jobs
+    assert "PGDT_DatabaseWatchdog" in on_jobs
     text = DECLARED.read_text(encoding="utf-8")
     assert "${PGDT_MAIN_CHECKOUT}" not in text, "a task or a target comment still names the main checkout"
 
 
 def test_the_smoke_import_covers_every_script_the_jobs_run():
     scripts = ht.job_scripts(ROOT)
-    assert {"orchestration/availability_ping.py", "governance/watchdog.py"} <= set(scripts), scripts
-    # No Windows task runs liveness_ping.py itself; the scripts above import it, so their import loads it. No Windows task runs a backup.
+    assert "governance/watchdog.py" in scripts and "orchestration/availability_ping.py" not in scripts, scripts   # retired (#1117)
+    # No Windows task runs liveness_ping.py itself; the script above imports it, so its import loads it. No Windows task runs a backup.
     assert "orchestration/liveness_ping.py" not in scripts and "db/archive_warehouse.py" not in scripts
-    assert all("import liveness_ping" in (ROOT / s).read_text(encoding="utf-8")
-               for s in ("orchestration/availability_ping.py", "governance/watchdog.py"))
+    assert "import liveness_ping" in (ROOT / "governance" / "watchdog.py").read_text(encoding="utf-8")
     for s in scripts:
         source = (ROOT / s).read_text(encoding="utf-8")
         assert 'if __name__ == "__main__":' in source, f"{s}: importing it would run it"
@@ -101,7 +100,8 @@ def test_the_smoke_import_covers_every_script_the_jobs_run():
 def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pending():
     d = ht.load(DECLARED)
     checks = ht.check_names()
-    assert {"warehouse-backup-svc", "pub-backup-prd", "members-site"} <= checks and "warehouse-backup" not in checks
+    assert {"warehouse-backup-svc", "pub-backup-prd", "alerting-svc"} <= checks and "warehouse-backup" not in checks
+    assert not {"members-site", "members-api", "docker-engine", "pub-database"} & checks           # retired with the blackbox exporter (#1117)
     assert not {"warehouse-backup-wsl", "t0", "seal-backups"} & checks                     # retired with the Windows exit (#744)
     # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
     assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
@@ -131,9 +131,10 @@ def test_the_database_watchdog_runs_through_pythonw_so_no_console_window_opens()
 
 def test_the_tasks_the_review_names_are_declared_and_the_ones_to_change_say_so():
     d = ht.load(DECLARED)
-    for name in ("PGDT_Retention", "PGDT_LivenessPing", "PGDT_Svc_ApiLan"):
+    for name in ("PGDT_Retention", "PGDT_Svc_ApiLan"):
         assert name in d["tasks"], name
-    for name in ("PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup", "PGDT_SealBackups"):   # retired (#744)
+    for name in ("PGDT_LivenessPing",                                                                  # retired with the blackbox exporter (#1117)
+                 "PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup", "PGDT_SealBackups"):   # retired (#744)
         assert name not in d["tasks"], name
     text = DECLARED.read_text(encoding="utf-8")
     for wrapped in ("pw_retention.cmd",):
@@ -163,7 +164,7 @@ def test_retention_runs_pgdt_ops_from_the_ops_checkout_in_the_jobs_checkouts_ven
     assert "$hs['PGDT_OPS_CHECKOUT'] = Get-HostSetting 'PGDT_OPS_CHECKOUT'" in out
     assert "if (-not (Test-Path (Join-Path $hs['PGDT_OPS_CHECKOUT'] '.git')))" in out
     assert out.index("the ops checkout is missing") < out.index("Register-ScheduledTask -TaskName 'PGDT_Retention'")
-    other = ht.render(d, ["PGDT_LivenessPing"])
+    other = ht.render(d, ["PGDT_DatabaseWatchdog"])
     assert "the ops checkout is missing" not in other and "PGDT_OPS_CHECKOUT" not in other
 
 
@@ -381,12 +382,11 @@ def test_the_live_tasks_as_declared_compare_the_same_and_other_tasks_are_left_al
                      "same           PGDT_StartLabStack", "same           PGDT_SystemSample"]
 
 
-def test_the_declared_windows_task_runs_the_availability_probe_only():
-    """PGDT_LivenessPing runs availability_ping.py alone: a live one that still pings the retired host check t0 is a difference."""
-    lines, _ = ht.compare(ht.load(DECLARED), ht.live_tasks(_tasks_doc(AVAILABILITY)), lambda n: VALUES.get(n, f"[{n}]"))
-    assert "same           PGDT_LivenessPing" in lines, [line for line in lines if "PGDT_LivenessPing" in line]
-    lines, _ = ht.compare(ht.load(DECLARED), ht.live_tasks(_tasks_doc(PING)), lambda n: VALUES.get(n, f"[{n}]"))
-    assert any(line.startswith("differs        PGDT_LivenessPing: actions") for line in lines), lines
+def test_the_retired_availability_task_is_a_difference_while_it_is_still_registered():
+    """#1117: the blackbox exporter replaced availability_ping.py, so a PGDT_LivenessPing still registered on the host is live only, for the
+    Lead to unregister; no declared task runs liveness_ping.py itself."""
+    lines, same = ht.compare(ht.load(DECLARED), ht.live_tasks(_tasks_doc(AVAILABILITY)), lambda n: VALUES.get(n, f"[{n}]"))
+    assert not same and any(line.startswith("live only      PGDT_LivenessPing") for line in lines), lines
     d = ht.load(DECLARED)
     assert "liveness_ping.py" not in " ".join(a.get("arguments", "") for t in d["tasks"].values() for a in t["actions"])
 
@@ -680,13 +680,14 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
     assert {name: t["enabled"] for name, t in d[ht.SVC_HOST_SECTION].items()} == {
         "warehouse backup": True, "Airflow database backup": True, "off-site copy": True, "warehouse PITR full": False,
         "warehouse PITR differential": False, "warehouse PITR incremental": False, "warehouse PITR check": False, "restore drill": False,
-        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False}
+        "Airflow database restic backup": False, "restic check": False, "restic restore drill": False, "off-site copy check": False,
+        "alerting dead-man": False}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
 def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_services(monkeypatch, capsys):
     """The production account pgdt-prd (to-do E21b), read by install_user_env.sh --role prd as the other accounts' are: user_host_timers, then
-    prd_host_timers (the Keycloak, publication and off-site backups enabled, the availability ping and the restore drill written disabled), then
+    prd_host_timers (the Keycloak, publication and off-site backups enabled, the restore drill written disabled), then
     prd_host_services.
     Every one of its own units is named pgdt-prd-*, so no unit of another account's role is installed or replaced by it."""
     d = ht.load(DECLARED)
@@ -704,7 +705,7 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_
     assert ht.enabled_host_timers(d, "prd") == ht.enabled_host_timers(d, "user") + ["pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer",
                                                                                    "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer"]
     assert {name: t["enabled"] for name, t in d[ht.PRD_HOST_SECTION].items()} == {
-        "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True, "availability ping": False,
+        "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True,
         "restore drill": False, "off-site restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False,
         "publication restic backup": False, "restic check": False}
     for name, at in (("Keycloak backup", "01:45"), ("publication backup", "02:50"), ("off-site copy", "04:00")):
@@ -718,24 +719,18 @@ def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_con
     kc = units["pgdt-prd-keycloak-backup.service"][1]
     pub = units["pgdt-prd-pub-backup.service"][1]
     off = units["pgdt-prd-offsite-backup.service"][1]
-    ping = units["pgdt-prd-availability-ping.service"][1]
     assert "db/archive_keycloak.py prd --log %h/pgdt/logs/archive_keycloak.log" in kc and "--healthcheck" not in kc
     assert "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in pub and "--name pgdt_pub_prd " in units["pgdt-prd-pubdb.service"][1]
     assert "db/archive_warehouse.py offsite --log %h/pgdt/logs/archive_offsite.log" in off
-    assert "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in ping and "orchestration/availability_ping.py" in ping
-    for text in (kc, pub, off, ping):
+    for text in (kc, pub, off):
         for script in ht.unit_scripts(text):
             assert (ROOT / script).is_file(), script
         assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in text
-    readers = {"DT_PUB_CONTAINER": ROOT / "db" / "pub" / "apply_pub.py", "PGDT_MEMBERS_ORIGIN": ROOT / "orchestration" / "availability_ping.py"}
+    readers = {"DT_PUB_CONTAINER": ROOT / "db" / "pub" / "apply_pub.py"}
     for name, reader in readers.items():                                                     # each name a unit sets is one the code reads
         assert f'"{name}"' in reader.read_text(encoding="utf-8"), name
-    for text in (pub, ping):
-        assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", *readers}
-    # #468: the site listens only on its bind address, so the probe connects there with the origin's name (as staging_deploy's probe does)
-    assert 'PGDT_MEMBERS_CONNECT="$$(pgdt_setting PGDT_MEMBERS_SITE_ADDRESS)" exec ' in ping
-    assert '"PGDT_MEMBERS_CONNECT"' in readers["PGDT_MEMBERS_ORIGIN"].read_text(encoding="utf-8")
-    assert "PGDT_MEMBERS_SITE_ADDRESS" in (ROOT / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
+    assert set(ht.unit_environment(pub)) <= {"DOCKER_HOST", *readers}
+    assert "pgdt-prd-availability-ping.service" not in units                                 # retired with the blackbox exporter (#1117)
 
 
 def test_the_prd_restore_drill_runs_both_drills_against_the_production_containers_monthly_and_is_written_disabled():
@@ -960,7 +955,8 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
     store = ["pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service"]
-    assert list(svc)[-6:] == store + ["pgdt-alert-github.service", "pgdt-alertmanager.service",     # then the alert containers (decision 0076)
+    assert list(svc)[-7:] == store + ["pgdt-alert-github.service", "pgdt-alertmanager.service",     # then the alert containers (decision 0076)
+                                      "pgdt-blackbox.service",                                       # the probe exporter (#1117)
                                       "pgdt-svc-runner.service"]                                     # and the deploy runner (0073)
     for role in ("user", "prd"):
         assert not set(store) & set(ht.user_host_units(d, role)), role
