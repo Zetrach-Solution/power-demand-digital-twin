@@ -362,6 +362,7 @@ around the metrics.
 | (no single Japanese source term) | operating margin | The share of a constraint's rating at which curtailment starts. UK Power Networks' curtailment assessment uses 90 percent of the rating by default; D1 applies it to a substation's operating capacity (運用容量) |
 | (no single Japanese source term) | reverse-flow hours | Of a scenario: the hours in the year whose scenario net flow is below zero, that is, export towards the higher voltage. Reported beside the base case's count, as a delta |
 | (no single Japanese source term) | curtailed energy | Of a scenario that adds generation: the energy above the operating margin summed over the hours, taken from the added generation first because it is last in (last in, first out), capped by what it produces in each hour. A screening figure, not a utility's curtailment estimate or limit |
+| (no single Japanese source term) | metamorphic property | A relation that must hold between the results of two related runs when the exact result is unknown, such as "a larger added PV never lowers curtailed energy". Each modification type states its own, and every type also keeps the empty-delta identity: an empty scenario delta reproduces the base case exactly (decision 0081). Checked by property-based tests, which generate many inputs and assert the relation on each. Not an accuracy score |
 
 ## Operations and delivery
 

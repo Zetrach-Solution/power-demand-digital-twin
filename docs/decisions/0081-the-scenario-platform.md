@@ -44,7 +44,13 @@ as an enterprise planning digital twin.
      it carries a pointer to its parent version. Registering the same spec twice returns the same version. The registry is append-only.
      Specs the team maintains are files in git, registered through the same path as a member's.
    - A scenario result is the delta and its KPIs against the base case, keyed by (scenario version, run, station, hour).
-     Invariants are tests of every modification type: an empty modification reproduces the base case, and a larger addition never lowers the energy curtailed.
+   - Each modification type states its own metamorphic property, checked by property-based tests that compare two runs differing
+     in that one modification, the scenario's other modifications held fixed:
+     - every type: an empty scenario delta reproduces the base case exactly;
+     - add PV (D1): a larger addition never lowers curtailed energy or reverse-flow hours;
+     - add load: a larger addition never raises curtailed energy;
+     - add storage: a larger addition never raises curtailed energy, and the storage stays within its energy and power limits in every hour;
+     - swap the weather year: no size property; swapping to the base case's own weather year reproduces the base case exactly.
    - The scenario engine is not an estimate engine: it does not implement `BaseEngine` of `dt/engine/interface.py`, whose `fit` takes no
      data. Engine class W (decision 0036) is the scenario engine's tag in MLflow.
 2. **Scenario results go to Apache Iceberg tables with a REST catalog** (0045, 0060).
@@ -144,7 +150,8 @@ tenancy, Microsoft's Async Request-Reply pattern for long requests. What stays o
   retires when dbt builds the same headroom rows from the scenario job's output, compared row for row by the loader's existing read-back.
 - **No Celery or Ray.** The `async_jobs` concern of `docs/architecture/model.yaml` names the Airflow REST API v2 and Async Request-Reply;
   the ROADMAP's Ray mention goes.
-- A new kind of what-if is a pull request that adds a modification type, its tests (the two invariants) and its glossary row.
+- A new kind of what-if is a pull request that adds a modification type, property-based tests of its own stated metamorphic property
+  and of the empty-delta identity, and its glossary row.
 - The API gains its first write routes, which makes the gateway, Keycloak organisations, row-level security and the audit record part of
   its acceptance; the API's OpenAPI version moves with them.
 - Members' scenario results are kept for the retention period only, and the retention is stated to members.
