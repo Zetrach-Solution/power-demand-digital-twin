@@ -58,8 +58,8 @@ z2's correlation stops here** (it has the lowest marginal value). The one path l
 ## Decided not to build
 
 - **An AC power-flow engine for distribution**: the networks are radial and their impedances are not published. A
-  demand twin does not need one. Reopened for what-if scenarios by decision 0080 (point 6): pandapower, behind the
-  pyfunc contract; the impedances are still not published
+  demand twin does not need one. Reopened for what-if scenarios by decision 0080 (point 6): a network tier (pandapower)
+  waits for network data, since no feeder topology or impedance is published; the first tier is substation-level headroom
 - **Merging v5 and v5R**: two products is the right structure. Merging them would damage academic credibility and
   operational usability at the same time
 - **Real-time processing**: updates follow the data's own calendar (fiscal year, month). Nobody needs real time
