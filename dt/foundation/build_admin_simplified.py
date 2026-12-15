@@ -99,26 +99,37 @@ def simplify(name, sql, keys, pct):
     return fc
 
 
-def load(table, cols, fc, keycols):
+# The two tables written, with their key columns: the only names the statements below take.
+SIMPLIFIED = {
+    "canonical.admin_city_simplified": ("pref_name", "city_name"),
+    "canonical.admin_pref_simplified": ("pref_name",),
+}
+# One row of the INSERT: the key columns, then the GeoJSON made a valid MultiPolygon. Every value is bound (dt.db.bind).
+GEOM_ROW = (
+    ", ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s),4326)),3)))"
+)
+
+
+def load(table, fc):
+    keycols = SIMPLIFIED[table]
     coldef = ",".join(f"{c} text" for c in keycols) + ", geom geometry(MultiPolygon,4326)"
     pexec(f"DROP TABLE IF EXISTS {table}; CREATE TABLE {table}({coldef});")
-    vals = []
-    for f in fc["features"]:
-        p = f["properties"]
-        g = json.dumps(f["geometry"], separators=(",", ":")).replace("'", "''")
-        kv = ",".join("'" + str(p.get(k, "")).replace("'", "''") + "'" for k in keycols)
-        vals.append(
-            f"({kv}, ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON('{g}'),4326)),3)))"
-        )
+    vals = [
+        [str(f["properties"].get(k, "")) for k in keycols]
+        + [json.dumps(f["geometry"], separators=(",", ":"))]
+        for f in fc["features"]
+    ]
+    insert = f"INSERT INTO {table}({','.join(keycols)},geom) VALUES {{}};"  # noqa: S608 (SIMPLIFIED)
+    row = _db.sql.SQL("(" + ",".join(["%s"] * len(keycols)) + GEOM_ROW)
     for i in range(0, len(vals), 300):
+        batch = vals[i : i + 300]
+        rows = _db.sql.SQL(",").join([row] * len(batch))
         pexec(
-            f"INSERT INTO {table}({','.join(keycols)},geom) VALUES "
-            + ",".join(vals[i : i + 300])
-            + ";",
+            _db.bind(_db.sql.SQL(insert).format(rows), [v for r in batch for v in r]),
             "load",
         )
     pexec(f"CREATE INDEX ON {table} USING gist(geom);")
-    n = psql(f"SELECT count(*), round(avg(ST_NPoints(geom))) FROM {table}")[0]
+    n = psql(f"SELECT count(*), round(avg(ST_NPoints(geom))) FROM {table}")[0]  # noqa: S608 (SIMPLIFIED)
     print(f"[{table}] {n[0]} rows / mean vertices {n[1]}")
 
 
@@ -133,7 +144,7 @@ city_fc = simplify(
     ["pref_name", "city_name"],
     "2%",
 )
-load("canonical.admin_city_simplified", None, city_fc, ["pref_name", "city_name"])
+load("canonical.admin_city_simplified", city_fc)
 
 # Prefectures
 pref_fc = simplify(
@@ -145,5 +156,5 @@ pref_fc = simplify(
     ["pref_name"],
     "1%",
 )
-load("canonical.admin_pref_simplified", None, pref_fc, ["pref_name"])
+load("canonical.admin_pref_simplified", pref_fc)
 print("OK")

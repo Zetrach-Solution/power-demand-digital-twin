@@ -47,10 +47,24 @@ NAME = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
 READ = "SET default_transaction_read_only = on; SET statement_timeout = '600s';\n"
 
 
+def _table(name):
+    """A table name checked by NAME (schema.table or table) as a psycopg.sql identifier, quoted."""
+    return db.sql.Identifier(*name.split("."))
+
+
+def _tables(schema, prefix):
+    """The two tables write_sql replaces, as identifiers: (allocation, unallocated)."""
+    return (
+        db.sql.Identifier(schema, f"{prefix}mesh_substation_allocation"),
+        db.sql.Identifier(schema, f"{prefix}mesh_allocation_unallocated"),
+    )
+
+
 def frame(sql, cols):
+    """The rows of `sql`, a str or a psycopg.sql composition (rendered by dt.db.bind), as a frame of text."""
     r = db.psql(
         ["-AtF", "\t", "-v", "ON_ERROR_STOP=1"],
-        input=(READ + sql).encode("utf-8"),
+        input=(READ + db.bind(sql)).encode("utf-8"),
         capture_output=True,
     )
     if r.returncode:
@@ -79,8 +93,10 @@ def read_stations(master=MASTER):
     if not NAME.fullmatch(master):
         raise SystemExit(f"[STOP] not a table name: {master!r}")
     s = frame(
-        f"""SELECT utility, station_id, coalesce(station_name, ''), ST_Y(geom), ST_X(geom) FROM {master}
-      WHERE node_type = 'haihen' AND geom IS NOT NULL ORDER BY utility COLLATE "C", station_id COLLATE "C" """,
+        db.sql.SQL(
+            """SELECT utility, station_id, coalesce(station_name, ''), ST_Y(geom), ST_X(geom) FROM {}
+      WHERE node_type = 'haihen' AND geom IS NOT NULL ORDER BY utility COLLATE "C", station_id COLLATE "C" """
+        ).format(_table(master)),
         ["utility", "station_id", "station_name", "lat", "lon"],
     )
     s[["lat", "lon"]] = s[["lat", "lon"]].astype(float)
@@ -185,6 +201,48 @@ def summary(allocated, un, meshes, census):
     print(un.reason.value_counts().to_string())
 
 
+# write_sql's script in three parts around its two COPY blocks. {alloc}, {un} and {master} are identifiers (psycopg.sql), %s a bound value.
+_ALLOCATION_SQL = """\\set ON_ERROR_STOP on
+BEGIN;
+DROP TABLE IF EXISTS {alloc};
+CREATE TABLE {alloc}(
+  mesh_code text PRIMARY KEY, utility text NOT NULL, station_id text NOT NULL,
+  weight double precision DEFAULT 1.0, method text NOT NULL, version text DEFAULT %s, dist_km numeric);
+COPY {alloc}(mesh_code, utility, station_id, method) FROM STDIN WITH (FORMAT csv);
+"""
+_UNALLOCATED_SQL = """UPDATE {alloc} a
+   SET dist_km = round((ST_Distance(ST_Centroid(g.geom)::geography, m.geom::geography) / 1000.0)::numeric, 2)
+  FROM canonical.mesh_grid g, {master} m
+ WHERE g.mesh_1km = a.mesh_code AND m.utility = a.utility AND m.station_id = a.station_id;
+CREATE INDEX ON {alloc}(utility, station_id);
+COMMENT ON TABLE {alloc} IS
+ '1 km land mesh to distribution substation: nearest station of a utility serving the mesh''s prefecture and connected to it through the land grid (dt/foundation/area_allocation.py, #1240). Meshes with none are in mesh_allocation_unallocated.';
+DROP TABLE IF EXISTS {un};
+CREATE TABLE {un}(
+  mesh_code text PRIMARY KEY, pref_code text, utilities text, households numeric NOT NULL, employees numeric NOT NULL,
+  nearest_utility text, nearest_station text, nearest_km numeric, reason text NOT NULL);
+COPY {un}(mesh_code, pref_code, utilities, households, employees, nearest_utility, nearest_station, reason) FROM STDIN WITH (FORMAT csv);
+"""
+_UNALLOCATED_END_SQL = """UPDATE {un} a
+   SET nearest_km = round((ST_Distance(ST_Centroid(g.geom)::geography, m.geom::geography) / 1000.0)::numeric, 2)
+  FROM canonical.mesh_grid g, {master} m
+ WHERE g.mesh_1km = a.mesh_code AND m.utility = a.nearest_utility AND m.station_id = a.nearest_station;
+COMMENT ON TABLE {un} IS
+ 'Land meshes with no station of their own utility area connected through the land grid, or with no municipality (#1240). With mesh_substation_allocation they cover every mesh of canonical.mesh_grid.';
+COMMENT ON COLUMN {un}.utilities IS
+ %s;
+"""
+_UTILITIES_COMMENT = (
+    "The utilities serving the mesh's prefecture, comma-separated. Null exactly when no municipality covers the mesh "
+    f"(reason '{aa.REASON_NO_PREFECTURE}'), as pref_code is: there is no prefecture to serve, which is not an empty list."
+)
+_LOG_SQL = (
+    "INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES ('build_mesh_allocation_v2.py', "
+    "'canonical.mesh_substation_allocation', %s, "
+    "'#1240: a mesh goes only to a station of its own area connected through the land grid');\n"
+)
+
+
 def write_sql(schema, allocated, un, prefix="", master=MASTER):
     """The one transaction that replaces {schema}.{prefix}mesh_substation_allocation and {schema}.{prefix}mesh_allocation_unallocated."""
     if (
@@ -197,10 +255,8 @@ def write_sql(schema, allocated, un, prefix="", master=MASTER):
         )
     if schema == "canonical" and (prefix or master != MASTER):
         raise SystemExit("[STOP] canonical takes the real table names and the real register only")
-    alloc_t, un_t = (
-        f"{schema}.{prefix}mesh_substation_allocation",
-        f"{schema}.{prefix}mesh_allocation_unallocated",
-    )
+    alloc_t, un_t = _tables(schema, prefix)
+    names = {"alloc": alloc_t, "un": un_t, "master": _table(master)}
     a = io.StringIO()
     # COPY ... FORMAT csv takes one newline style throughout; pandas writes os.linesep (CR LF on Windows) unless told (2026-11-10, a failed scratch build).
     allocated[["mesh_code", "utility", "station_id", "method"]].to_csv(
@@ -220,45 +276,29 @@ def write_sql(schema, allocated, un, prefix="", master=MASTER):
         ]
     ].to_csv(u, index=False, header=False, lineterminator="\n")
     log = (
-        (
-            f"INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES ('build_mesh_allocation_v2.py', "
-            f"'canonical.mesh_substation_allocation', 'rebuilt within utility areas: {len(allocated)} allocated, {len(un)} unallocated', "
-            f"'#1240: a mesh goes only to a station of its own area connected through the land grid');\n"
+        db.bind(
+            _LOG_SQL,
+            [f"rebuilt within utility areas: {len(allocated)} allocated, {len(un)} unallocated"],
         )
         if schema == "canonical"
         else ""
     )
-    sql = f"""\\set ON_ERROR_STOP on
-BEGIN;
-DROP TABLE IF EXISTS {alloc_t};
-CREATE TABLE {alloc_t}(
-  mesh_code text PRIMARY KEY, utility text NOT NULL, station_id text NOT NULL,
-  weight double precision DEFAULT 1.0, method text NOT NULL, version text DEFAULT '{VERSION}', dist_km numeric);
-COPY {alloc_t}(mesh_code, utility, station_id, method) FROM STDIN WITH (FORMAT csv);
-{a.getvalue()}\\.
-UPDATE {alloc_t} a
-   SET dist_km = round((ST_Distance(ST_Centroid(g.geom)::geography, m.geom::geography) / 1000.0)::numeric, 2)
-  FROM canonical.mesh_grid g, {master} m
- WHERE g.mesh_1km = a.mesh_code AND m.utility = a.utility AND m.station_id = a.station_id;
-CREATE INDEX ON {alloc_t}(utility, station_id);
-COMMENT ON TABLE {alloc_t} IS
- '1 km land mesh to distribution substation: nearest station of a utility serving the mesh''s prefecture and connected to it through the land grid (dt/foundation/area_allocation.py, #1240). Meshes with none are in mesh_allocation_unallocated.';
-DROP TABLE IF EXISTS {un_t};
-CREATE TABLE {un_t}(
-  mesh_code text PRIMARY KEY, pref_code text, utilities text, households numeric NOT NULL, employees numeric NOT NULL,
-  nearest_utility text, nearest_station text, nearest_km numeric, reason text NOT NULL);
-COPY {un_t}(mesh_code, pref_code, utilities, households, employees, nearest_utility, nearest_station, reason) FROM STDIN WITH (FORMAT csv);
-{u.getvalue()}\\.
-UPDATE {un_t} a
-   SET nearest_km = round((ST_Distance(ST_Centroid(g.geom)::geography, m.geom::geography) / 1000.0)::numeric, 2)
-  FROM canonical.mesh_grid g, {master} m
- WHERE g.mesh_1km = a.mesh_code AND m.utility = a.nearest_utility AND m.station_id = a.nearest_station;
-COMMENT ON TABLE {un_t} IS
- 'Land meshes with no station of their own utility area connected through the land grid, or with no municipality (#1240). With mesh_substation_allocation they cover every mesh of canonical.mesh_grid.';
-COMMENT ON COLUMN {un_t}.utilities IS
- 'The utilities serving the mesh''s prefecture, comma-separated. Null exactly when no municipality covers the mesh (reason ''{aa.REASON_NO_PREFECTURE}''), as pref_code is: there is no prefecture to serve, which is not an empty list.';
-{log}COMMIT;
-"""
+
+    def part(template, params=None):
+        return db.bind(db.sql.SQL(template).format(**names), params)
+
+    # The statements are composed and bound; the COPY rows go between them as plain text, so nothing parses their data.
+    sql = (
+        part(_ALLOCATION_SQL, [VERSION])
+        + a.getvalue()
+        + "\\.\n"
+        + part(_UNALLOCATED_SQL)
+        + u.getvalue()
+        + "\\.\n"
+        + part(_UNALLOCATED_END_SQL, [_UTILITIES_COMMENT])
+        + log
+        + "COMMIT;\n"
+    )
     problems = copy_problems(sql)
     if problems:
         raise SystemExit(
@@ -336,12 +376,17 @@ def run_sql(sql):
 
 
 def read_back(schema, prefix=""):
+    alloc_t, un_t = _tables(schema, prefix)
     a = frame(
-        f'SELECT mesh_code, utility, station_id FROM {schema}.{prefix}mesh_substation_allocation ORDER BY mesh_code COLLATE "C"',
+        db.sql.SQL(
+            'SELECT mesh_code, utility, station_id FROM {} ORDER BY mesh_code COLLATE "C"'
+        ).format(alloc_t),
         ["mesh_code", "utility", "station_id"],
     )
     u = frame(
-        f'SELECT mesh_code, reason, households, employees FROM {schema}.{prefix}mesh_allocation_unallocated ORDER BY mesh_code COLLATE "C"',
+        db.sql.SQL(
+            'SELECT mesh_code, reason, households, employees FROM {} ORDER BY mesh_code COLLATE "C"'
+        ).format(un_t),
         ["mesh_code", "reason", "households", "employees"],
     )
     u[["households", "employees"]] = u[["households", "employees"]].astype(float)

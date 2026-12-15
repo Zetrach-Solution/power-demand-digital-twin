@@ -51,7 +51,9 @@ def regions(schema):
     meshes = bm.read_meshes()
     comp = aa.components(meshes.mesh_code)
     alloc = bm.frame(
-        f'SELECT mesh_code, utility, station_id FROM {schema}.mesh_substation_allocation ORDER BY mesh_code COLLATE "C"',
+        db.sql.SQL(
+            'SELECT mesh_code, utility, station_id FROM {}.mesh_substation_allocation ORDER BY mesh_code COLLATE "C"'
+        ).format(db.sql.Identifier(schema)),
         ["mesh_code", "utility", "station_id"],
     )
     m = meshes[meshes.mesh_code.isin(alloc.mesh_code)].copy()
@@ -98,35 +100,58 @@ def write(schema, mclass, elig):
         a, index=False, header=False, lineterminator="\n"
     )  # one newline style for COPY, whatever the host's os.linesep
     elig.to_csv(b, index=False, header=False, lineterminator="\n")
-    s = schema
+
+    def compose(template):
+        """`template` with its names as psycopg.sql identifiers: {s}, the schema from the command line, and {master}, the register."""
+        return db.bind(db.sql.SQL(template).format(**names(schema)))
+
     t0 = time.time()
+    # The statements are composed; the COPY rows go between them as plain text, so nothing parses their data.
     pexec(
-        f"""SET max_parallel_workers_per_gather=0;
+        compose(_CLASSES_SQL)
+        + a.getvalue()
+        + "\\.\n"
+        + compose(_ELIGIBLE_SQL)
+        + b.getvalue()
+        + "\\.\n"
+        + compose(_REGIONS_SQL),
+        "regions",
+    )
+    print(f"    regions and their land {time.time() - t0:.0f}s")
+    t0 = time.time()
+    pexec(compose(_CELLS_SQL), "cells")
+    print(f"    cells and clip {time.time() - t0:.0f}s")
+
+
+def names(schema):
+    """The names write()'s templates take, as psycopg.sql identifiers: {s} the schema, {master} the register the seeds come from
+    (build_mesh_allocation_v2.MASTER, the one the allocation read)."""
+    return {"s": db.sql.Identifier(schema), "master": db.sql.Identifier(*bm.MASTER.split("."))}
+
+
+# write()'s two scripts; {s} and {master} are identifiers (psycopg.sql, names()). The first takes the two COPY blocks after _CLASSES_SQL and
+# _ELIGIBLE_SQL.
+_CLASSES_SQL = """SET max_parallel_workers_per_gather=0;
 DROP TABLE IF EXISTS {s}._vclass, {s}._velig, {s}._vregion, {s}._vland, {s}._vcells;
 CREATE TABLE {s}._vclass(mesh_code text PRIMARY KEY, class_id int NOT NULL);
 COPY {s}._vclass FROM STDIN WITH (FORMAT csv);
-{a.getvalue()}\\.
-CREATE TABLE {s}._velig(class_id int NOT NULL, utility text NOT NULL, station_id text NOT NULL);
+"""
+_ELIGIBLE_SQL = """CREATE TABLE {s}._velig(class_id int NOT NULL, utility text NOT NULL, station_id text NOT NULL);
 COPY {s}._velig FROM STDIN WITH (FORMAT csv);
-{b.getvalue()}\\.
-CREATE TABLE {s}._vregion AS
+"""
+_REGIONS_SQL = """CREATE TABLE {s}._vregion AS
   SELECT c.class_id, ST_UnaryUnion(ST_Collect(g.geom)) AS geom
     FROM {s}._vclass c JOIN canonical.mesh_grid g ON g.mesh_1km = c.mesh_code GROUP BY c.class_id;
 CREATE TABLE {s}._vland AS
   SELECT r.class_id, ST_Subdivide(ST_CollectionExtract(ST_MakeValid(ST_Intersection(r.geom, l.geom)), 3), 128) AS geom
     FROM {s}._vregion r JOIN (SELECT ST_Subdivide(ST_MakeValid(geom), 128) AS geom FROM canonical.japan_land) l ON ST_Intersects(r.geom, l.geom);
 CREATE INDEX ON {s}._vland USING gist(geom);
-CREATE INDEX ON {s}._vland(class_id);""",
-        "regions",
-    )
-    print(f"    regions and their land {time.time() - t0:.0f}s")
-    t0 = time.time()
-    pexec(
-        f"""SET max_parallel_workers_per_gather=0;
+CREATE INDEX ON {s}._vland(class_id);"""
+_CELLS_SQL = """SET max_parallel_workers_per_gather=0;
 CREATE TABLE {s}._vcells AS
   WITH pts AS (
     SELECT e.class_id, e.utility, e.station_id, m.geom FROM {s}._velig e
-      JOIN lab_data.substation_master m ON m.utility = e.utility AND m.station_id = e.station_id),
+      JOIN {master} m ON m.utility = e.utility AND m.station_id = e.station_id),
   one AS (SELECT class_id FROM pts GROUP BY class_id HAVING count(*) = 1),
   many AS (
     SELECT p.class_id, (ST_Dump(ST_VoronoiPolygons(ST_Collect(p.geom), 0.0,
@@ -146,10 +171,7 @@ CREATE TABLE {s}.substation_voronoi AS
 CREATE INDEX ON {s}.substation_voronoi USING gist(geom);
 DROP TABLE {s}._vclass, {s}._velig, {s}._vregion, {s}._vland, {s}._vcells;
 COMMENT ON TABLE {s}.substation_voronoi IS
- 'Estimated service areas: Voronoi cells of the station points per region (land-grid component x prefecture set), clipped to the region and to canonical.japan_land, so no cell crosses a utility area or the sea beyond reach (#1240). build_substation_voronoi.py';""",
-        "cells",
-    )
-    print(f"    cells and clip {time.time() - t0:.0f}s")
+ 'Estimated service areas: Voronoi cells of the station points per region (land-grid component x prefecture set), clipped to the region and to canonical.japan_land, so no cell crosses a utility area or the sea beyond reach (#1240). build_substation_voronoi.py';"""
 
 
 def main():
@@ -173,8 +195,10 @@ def main():
         return 0
     write(args.schema, mclass, elig)
     r = bm.frame(
-        f"""SELECT count(*), count(*) FILTER (WHERE NOT ST_IsEmpty(geom)), round(sum(ST_Area(geom::geography)) / 1e6)
-                     FROM {args.schema}.substation_voronoi""",
+        db.sql.SQL(
+            """SELECT count(*), count(*) FILTER (WHERE NOT ST_IsEmpty(geom)), round(sum(ST_Area(geom::geography)) / 1e6)
+                     FROM {}.substation_voronoi"""
+        ).format(db.sql.Identifier(args.schema)),
         ["n", "nonempty", "km2"],
     )
     print(f"[done] service areas {r.n[0]}, non-empty {r.nonempty[0]}, land {r.km2[0]} km2")

@@ -278,7 +278,7 @@ def _stored_from_db(table, columns):
     from dt import db as _db
 
     return _db.frame(
-        f"SELECT mesh_1km, {', '.join(columns)} FROM public_data.{table}",
+        f"SELECT mesh_1km, {', '.join(columns)} FROM public_data.{table}",  # noqa: S608 (table and columns from main()'s fixed pairs)
         ["mesh_1km", *columns],
         num=columns,
     )
@@ -364,10 +364,15 @@ def apply_script(tables, report):
         out.append(f"COPY grid.{t} ({', '.join(cols)}) FROM STDIN WITH (FORMAT csv);")
         out.append(_csv_block(tables[t], cols).rstrip("\n"))
         out.append("\\.")
+    from dt import db as _db
+
     items = {**{f"rows_{t.split('_')[1]}": float(len(tables[t])) for t in APPLY_TABLES}, **report}
     for item, value in items.items():
         out.append(
-            f"INSERT INTO grid.feature_report (item, value) VALUES ('{item}', {float(value)!r});"
+            _db.bind(
+                "INSERT INTO grid.feature_report (item, value) VALUES (%s, %s);",
+                [item, float(value)],
+            )
         )
     out.append(_INVARIANTS_SQL)
     out.append(
@@ -422,7 +427,7 @@ def _census_climate_from_db():
         num=CENSUS_COLS,
     )
     climate = _db.frame(
-        "SELECT mesh_1km, " + ", ".join(CLIMATE_COLS) + " FROM public_data.climate_mesh_1km",
+        "SELECT mesh_1km, " + ", ".join(CLIMATE_COLS) + " FROM public_data.climate_mesh_1km",  # noqa: S608 (CLIMATE_COLS)
         ["mesh_1km", *CLIMATE_COLS],
         num=CLIMATE_COLS,
     )

@@ -235,7 +235,7 @@ def test_a_mesh_without_a_municipality_fits_the_residual_table():
     sql = bm.write_sql("canonical", alloc, un)
     assert bm.copy_problems(sql) == []
     assert "utilities text NOT NULL" not in sql and "utilities text," in sql
-    assert "COMMENT ON COLUMN canonical.mesh_allocation_unallocated.utilities" in sql
+    assert 'COMMENT ON COLUMN "canonical"."mesh_allocation_unallocated".utilities' in sql  # the table an identifier (psycopg.sql), #345
 
 
 def test_the_copy_check_reads_the_ddl_and_bites():

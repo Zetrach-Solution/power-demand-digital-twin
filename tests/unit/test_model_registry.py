@@ -36,10 +36,14 @@ def store(tmp_path, monkeypatch):
     )  # nothing leaves the host from a unit test
     uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    monkeypatch.setenv("MLFLOW_REGISTRY_URI", uri)  # set_registry_uri writes it too; monkeypatch removes it after the test
     mlflow.set_tracking_uri(uri)
     mlflow.set_registry_uri(uri)
     exp = mlflow.create_experiment("toy", artifact_location=(tmp_path / "artifacts").as_uri())
-    return tmp_path, exp, MlflowClient(tracking_uri=uri, registry_uri=uri)
+    yield tmp_path, exp, MlflowClient(tracking_uri=uri, registry_uri=uri)
+    # MLflow holds the registry URI in a module global. Left set, a later test on the same worker that sets only its tracking URI
+    # registers into this test's store, where "toy" may already exist (test_promotion_gate, PR #1203's unit job).
+    mlflow.set_registry_uri(None)
 
 
 def log_toy(tmp_path, exp, *, git_sha=SHA):

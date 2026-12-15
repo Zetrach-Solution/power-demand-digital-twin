@@ -132,21 +132,21 @@ _DWELLING_DESCRIPTION = (
 )
 
 
-def apply_script(rebuilt_lu, rebuilt_dw):
-    """The one transaction that rebuilds both tables. Any failed statement or check stops it with nothing written."""
-    lu_csv = _csv(rebuilt_lu, ["mesh_1km", *LANDUSE_COLUMNS])
-    dw_csv = _csv(rebuilt_dw, ["mesh_1km", "total_hh"])
-    checks_before = f"""
+# apply_script's parts. The names in them are this module's LANDUSE, DWELLING and LANDUSE_COLUMNS; the COPY rows go between the parts
+# as plain text, and the two values of the catalog rows are bound (_RECORD_SQL), so nothing else enters the SQL.
+_BEFORE_SQL = f"""
 CREATE TEMP TABLE _before ON COMMIT DROP AS
   SELECT md5(string_agg(mesh_1km || ':' || coalesce(detached_hh::text, 'NULL'), ',' ORDER BY mesh_1km)) AS h, count(*) AS n
     FROM {DWELLING};
 CREATE TEMP TABLE _lu (mesh_1km text PRIMARY KEY, {_LU_DDL}) ON COMMIT DROP;
 COPY _lu (mesh_1km, {", ".join(LANDUSE_COLUMNS)}) FROM STDIN WITH (FORMAT csv);
-{lu_csv}
+"""  # noqa: S608 (DWELLING, LANDUSE_COLUMNS)
+_DWELLING_COPY_SQL = """
 \\.
 CREATE TEMP TABLE _dw (mesh_1km text PRIMARY KEY, total_hh int) ON COMMIT DROP;
 COPY _dw (mesh_1km, total_hh) FROM STDIN WITH (FORMAT csv);
-{dw_csv}
+"""
+_CHECKS_BEFORE_SQL = f"""
 \\.
 DO $$
 DECLARE bad bigint;
@@ -161,12 +161,12 @@ BEGIN
   SELECT count(*) INTO bad FROM {DWELLING} WHERE total_hh IS NOT NULL;
   IF bad > 0 THEN RAISE EXCEPTION 'rebuild: total_hh is already filled on % rows; refusing to overwrite', bad; END IF;
 END $$;
-"""
-    writes = f"""
+"""  # noqa: S608 (LANDUSE, DWELLING, LANDUSE_COLUMNS)
+_WRITES_SQL = f"""
 UPDATE {LANDUSE} l SET {_LU_SET} FROM _lu s WHERE l.mesh_1km = s.mesh_1km;
 UPDATE {DWELLING} d SET total_hh = s.total_hh FROM _dw s WHERE d.mesh_1km = s.mesh_1km;
-"""
-    checks_after = f"""
+"""  # noqa: S608 (LANDUSE, DWELLING, LANDUSE_COLUMNS)
+_CHECKS_AFTER_SQL = f"""
 DO $$
 DECLARE bad bigint; b record; a_h text; a_n bigint;
 BEGIN
@@ -181,27 +181,49 @@ BEGIN
   IF bad > 0 THEN RAISE EXCEPTION 'rebuild: % total_hh values differ from the rebuilt ones', bad; END IF;
   RAISE NOTICE 'rebuild: detached_hh checksum % unchanged over % rows', a_h, a_n;
 END $$;
-INSERT INTO metadata.table_catalog (schema_name, table_name, description, source, sensitivity, owner, usage)
-VALUES ('public_data', 'landuse_mesh_1km', '{_LANDUSE_DESCRIPTION}', 'rebuild_mesh_1km', 'public', 'platform', 'reference'),
-       ('public_data', 'census_dwelling_mesh_1km', '{_DWELLING_DESCRIPTION}', 'rebuild_mesh_1km', 'public', 'platform', 'reference')
+"""  # noqa: S608 (LANDUSE, DWELLING)
+# The two catalog rows and the two correction_log rows: the descriptions and the two targets bound (dt.db.bind).
+_RECORD_SQL = """INSERT INTO metadata.table_catalog (schema_name, table_name, description, source, sensitivity, owner, usage)
+VALUES ('public_data', 'landuse_mesh_1km', %s, 'rebuild_mesh_1km', 'public', 'platform', 'reference'),
+       ('public_data', 'census_dwelling_mesh_1km', %s, 'rebuild_mesh_1km', 'public', 'platform', 'reference')
 ON CONFLICT (schema_name, table_name) DO UPDATE SET description = EXCLUDED.description, usage = EXCLUDED.usage, updated_at = now();
 INSERT INTO canonical.correction_log (actor, target, action, reason) VALUES
-  ('dt/grid/rebuild_mesh_1km.py', '{LANDUSE}', 'counts rebuilt from the raw files (were exactly doubled)', 'D28, IWA-154: n100 was 200 on every row; stored / rebuilt 2.0000 on all differing values'),
-  ('dt/grid/rebuild_mesh_1km.py', '{DWELLING}', 'total_hh filled from the raw files; detached_hh unchanged (checksum proved)', 'D28, IWA-154: total_hh was NULL on every row (the ingest searched for a label the files do not have)');
+  ('dt/grid/rebuild_mesh_1km.py', %s, 'counts rebuilt from the raw files (were exactly doubled)', 'D28, IWA-154: n100 was 200 on every row; stored / rebuilt 2.0000 on all differing values'),
+  ('dt/grid/rebuild_mesh_1km.py', %s, 'total_hh filled from the raw files; detached_hh unchanged (checksum proved)', 'D28, IWA-154: total_hh was NULL on every row (the ingest searched for a label the files do not have)');
 """
-    return ("BEGIN;\n" + checks_before + writes + checks_after + "COMMIT;\n").encode("utf-8")
+
+
+def apply_script(rebuilt_lu, rebuilt_dw):
+    """The one transaction that rebuilds both tables. Any failed statement or check stops it with nothing written."""
+    from dt import db as _db
+
+    lu_csv = _csv(rebuilt_lu, ["mesh_1km", *LANDUSE_COLUMNS])
+    dw_csv = _csv(rebuilt_dw, ["mesh_1km", "total_hh"])
+    record = _db.bind(_RECORD_SQL, [_LANDUSE_DESCRIPTION, _DWELLING_DESCRIPTION, LANDUSE, DWELLING])
+    return (
+        "BEGIN;\n"
+        + _BEFORE_SQL
+        + lu_csv
+        + _DWELLING_COPY_SQL
+        + dw_csv
+        + _CHECKS_BEFORE_SQL
+        + _WRITES_SQL
+        + _CHECKS_AFTER_SQL
+        + record
+        + "COMMIT;\n"
+    ).encode("utf-8")
 
 
 def _stored_from_db():
     from dt import db as _db
 
     lu = _db.frame(
-        f"SELECT mesh_1km, {', '.join(LANDUSE_COLUMNS)} FROM {LANDUSE}",
+        f"SELECT mesh_1km, {', '.join(LANDUSE_COLUMNS)} FROM {LANDUSE}",  # noqa: S608 (LANDUSE, LANDUSE_COLUMNS)
         ["mesh_1km", *LANDUSE_COLUMNS],
         num=LANDUSE_COLUMNS,
     )
     dw = _db.frame(
-        f"SELECT mesh_1km, detached_hh, total_hh FROM {DWELLING}",
+        f"SELECT mesh_1km, detached_hh, total_hh FROM {DWELLING}",  # noqa: S608 (DWELLING)
         ["mesh_1km", "detached_hh", "total_hh"],
         num=["detached_hh", "total_hh"],
     )
