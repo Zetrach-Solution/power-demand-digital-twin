@@ -367,7 +367,6 @@ repos:
             db/init/demo_data\.sql$|
             db/pub/archive_pub\.py$|
             db/pub/build_values\.sql$|
-            db/pub/generate_pub_003\.py$|
             db/pub/grants\.yml$|
             db/pub/make_snapshot\.py$|
             db/pub/service_area_input\.sql$|
@@ -716,7 +715,6 @@ repos:
             db/archive_keycloak\.py$|
             db/archive_warehouse\.py$|
             db/pub/archive_pub\.py$|
-            db/pub/generate_pub_003\.py$|
             db/pub/hash_fill1\.py$|
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
