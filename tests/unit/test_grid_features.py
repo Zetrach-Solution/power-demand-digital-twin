@@ -262,7 +262,7 @@ def test_the_loader_writes_only_to_the_warehouse_or_a_pgdt_throwaway_never_a_dsn
 
 
 def test_the_loader_writes_as_the_ingest_login_never_the_superuser_or_another_role(raw, capsys):
-    # migrate_086: pgdt_ingest holds INSERT and TRUNCATE on the five tables, and pgdt_platform, dt/db's default, uses them (decision 0065)
+    # migrate_202612152200: pgdt_ingest holds INSERT and TRUNCATE on the five tables, and pgdt_platform, dt/db's default, uses them (decision 0065)
     spy, taken = _Spy(), []
     base = {"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt_grid"}
     for env in ({**base, "DT_DB_SUPERUSER": "1"}, {**base, "DT_DB_SUPERUSER": "0"}, {**base, "DT_DB_ROLE": "pgdt_estimation"},
@@ -270,7 +270,7 @@ def test_the_loader_writes_as_the_ingest_login_never_the_superuser_or_another_ro
         assert _apply(raw, spy, env=env, lock=lambda: taken.append("lock")) == 3, env
     assert spy.scripts == [] and taken == []                              # refused before the lock, before any read
     out = capsys.readouterr().out
-    assert "never as the superuser" in out and "DT_DB_ROLE=pgdt_estimation" in out and "migrate_086" in out
+    assert "never as the superuser" in out and "DT_DB_ROLE=pgdt_estimation" in out and "migrate_202612152200" in out
     for ok in (base, {**base, "DT_DB_ROLE": "pgdt_platform"}, {**base, "DT_DB_ROLE": "", "DT_DB_SUPERUSER": ""}):
         assert _apply(raw, spy, env=ok) == 0, ok
     assert gf.check_write_role({}) is None and gf.WRITE_ROLE == "pgdt_platform"

@@ -1,4 +1,4 @@
-"""migrate_086 (the grid feature load writes through the ingest layer: pgdt_ingest may empty and fill the five tables of migrate_032, so
+"""migrate_202612152200 (the grid feature load writes through the ingest layer: pgdt_ingest may empty and fill the five tables of migrate_032, so
 dt/grid/features.py --apply runs as pgdt_platform and never as the superuser; #1020, #479): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep
@@ -17,7 +17,7 @@ from role_probes import LAYERS  # noqa: E402
 
 from dt.grid import features as gf  # noqa: E402
 
-FILE = REPO / "db" / "migrate_086_ingest_grid_feature_load.sql"
+FILE = REPO / "db" / "migrate_202612152200_ingest_grid_feature_load.sql"
 SQL = FILE.read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 WINDOWS_ID = "7652183840304943142"         # the retired Windows server: no new migration is pinned to it
@@ -40,9 +40,9 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_no_other_file_claims_the_number_and_it_follows_085():
+def test_no_other_file_claims_the_version_and_it_sorts_after_every_applied_one():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(86) == 1 and 85 in numbers
+    assert numbers.count(202612152200) == 1 and max(n for n in numbers if n != 202612152200) < 202612152200
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
@@ -113,4 +113,4 @@ def test_the_loader_no_longer_asks_for_the_superuser():
     assert gf.check_write_role({"DT_DB_SUPERUSER": "1"}) and gf.check_write_role({"DT_DB_ROLE": "pgdt_estimation"})
     assert gf.check_write_role({}) is None and gf.check_write_role({"DT_DB_ROLE": "pgdt_platform"}) is None
     text = (REPO / "dt" / "grid" / "features.py").read_text(encoding="utf-8")
-    assert "DT_DB_SUPERUSER=1 python" not in text and "migrate_086" in text
+    assert "DT_DB_SUPERUSER=1 python" not in text and "migrate_202612152200" in text

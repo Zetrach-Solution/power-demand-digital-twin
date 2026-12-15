@@ -3514,7 +3514,7 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 
 | Layer role | Member | Holds |
 |---|---|---|
-| `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer; the grid feature load's INSERT and TRUNCATE (migrate_086: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
+| `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer; the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
 | `pgdt_read` | `pgdt_ci_ro` | what migrate_072 granted the read-only role |
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |

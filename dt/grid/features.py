@@ -41,7 +41,7 @@ and rolls back on any failure:
 Only cells in the registry (`grid.cell_500m`) are loaded; what falls outside it, and 1 km meshes with no registry
 child, are counted in `grid.feature_report`, never dropped silently. It needs ALLOW_DB_WRITE=1, takes the database lock,
 and writes as `pgdt_platform`, dt/db's default role, through the ingest layer's `pgdt_ingest` (INSERT and TRUNCATE on the five
-tables, migrate_086; decision 0065). It refuses the superuser (`DT_DB_SUPERUSER=1`) and any other `DT_DB_ROLE`.
+tables, migrate_202612152200; decision 0065). It refuses the superuser (`DT_DB_SUPERUSER=1`) and any other `DT_DB_ROLE`.
 The target is named: `DT_DB_CONTAINER` must be set explicitly (a rehearsal names its throwaway, the window names
 the warehouse container, pgdt-db or the name it carries today); an unset variable is a refusal, not a default, and the run prints the target before it reads anything.
 """
@@ -463,17 +463,17 @@ def _geometry_stop(a):
 
 
 THROWAWAY_NAME = re.compile(r"pgdt_[a-z0-9_]+")
-WRITE_ROLE = "pgdt_platform"  # the ingest layer's login; pgdt_ingest holds the writes (migrate_086)
+WRITE_ROLE = "pgdt_platform"  # the ingest layer's login; pgdt_ingest holds the writes (migrate_202612152200)
 
 
 def check_write_role(env):
     """Why this process may not write as the role it would connect as, or None. The load runs as WRITE_ROLE, dt/db's default: never the
-    superuser (`DT_DB_SUPERUSER=1`) and never another `DT_DB_ROLE`, whose writes are not the ingest layer's (decision 0065, migrate_086)."""
+    superuser (`DT_DB_SUPERUSER=1`) and never another `DT_DB_ROLE`, whose writes are not the ingest layer's (decision 0065, migrate_202612152200)."""
     if env.get("DT_DB_SUPERUSER"):
-        return f"DT_DB_SUPERUSER is set: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_086), never as the superuser; unset it"
+        return f"DT_DB_SUPERUSER is set: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_202612152200), never as the superuser; unset it"
     role = env.get("DT_DB_ROLE") or WRITE_ROLE
     if role != WRITE_ROLE:
-        return f"DT_DB_ROLE={role}: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_086); unset DT_DB_ROLE"
+        return f"DT_DB_ROLE={role}: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_202612152200); unset DT_DB_ROLE"
     return None
 
 
