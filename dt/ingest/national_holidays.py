@@ -144,6 +144,11 @@ RELATIONS = (
     f"{STAGING_SCHEMA}.{TABLE_NAME}",
     f"{STAGING_SCHEMA}._dlt_version",
 )
+# What the loader's role must hold on each, checked before any write: dlt reads and appends to all of them, and empties the table and its staging
+# copy with TRUNCATE (insert-from-staging). The grant of TRUNCATE on the table is not migrate_202612152330's, which refuses to run without it.
+TRUNCATED = (TABLE, f"{STAGING_SCHEMA}.{TABLE_NAME}")
+PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")]
+PRIVILEGES += [(r, "TRUNCATE") for r in TRUNCATED]
 # The columns dlt writes, with the types migrate_042 gave them. loaded_at is not here: the table's default fills it. The last two are
 # dlt's own row columns (the load and the row), added by migrate_202612152330.
 COLUMNS = {
@@ -182,6 +187,10 @@ RAW_INGESTION_SQL = (
     "%s, 'partial', 'national_holidays', %s) RETURNING ingestion_id"
 )
 MISSING_SQL = "SELECT coalesce(string_agg(t, ', '), '') FROM unnest(%s::text[]) t WHERE to_regclass(t) IS NULL"
+UNPRIVILEGED_SQL = (
+    "SELECT coalesce(string_agg(t || ' ' || p, ', '), '') FROM unnest(%s::text[], %s::text[]) AS g(t, p) "
+    "WHERE NOT has_table_privilege(t, p)"
+)
 LANDED_SQL = "SELECT count(*) FROM public_data.national_holiday WHERE _dlt_load_id = %s"
 BATCH_DONE_SQL = (
     "UPDATE metadata.raw_ingestion SET rows_loaded = %s, status = 'success', notes = notes || ' ' || %s "
@@ -332,6 +341,24 @@ def run(data, destination, pipelines_dir):
     return load_id
 
 
+def preflight(query):
+    """Stop before any write unless every relation of the load exists and the session's role holds PRIVILEGES on them. `query` is
+    dt.db.text. Without TRUNCATE on the table, dlt would fail only at its copy from staging, after the catalogue and batch rows, its
+    staging copy and its state were written."""
+    missing = query(MISSING_SQL, params=[list(RELATIONS)]).strip()
+    if missing:
+        raise SystemExit(
+            f"[holidays] missing: {missing}; they arrive with Platform's migrations (migrate_042, migrate_202612152330), never from this loader"
+        )
+    relations = [r for r, _ in PRIVILEGES]
+    privileges = [p for _, p in PRIVILEGES]
+    lacking = query(UNPRIVILEGED_SQL, params=[relations, privileges]).strip()
+    if lacking:
+        raise SystemExit(
+            f"[holidays] the session's role does not hold: {lacking}; dlt's load runs them, and a grant is Platform's, by migration"
+        )
+
+
 def main(argv=None):
     """`--check` (the default) parses and classifies the pinned file and prints the counts, with no database.
     `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1, over the session's DSN."""
@@ -372,11 +399,7 @@ def main(argv=None):
     from dt.db import lock
 
     lock.acquire_for_process("national_holidays")
-    missing = db.text(MISSING_SQL, params=[list(RELATIONS)]).strip()
-    if missing:
-        raise SystemExit(
-            f"[holidays] missing: {missing}; they arrive with Platform's migrations (migrate_042, migrate_202612152330), never from this loader"
-        )
+    preflight(db.text)
     retrieved = retrieval_date(root)
     db.psql(
         ["-v", "ON_ERROR_STOP=1", "-q"],

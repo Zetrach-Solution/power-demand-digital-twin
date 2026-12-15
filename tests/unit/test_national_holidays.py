@@ -127,6 +127,50 @@ def test_the_load_replaces_through_a_staging_copy_in_the_scratch_schema():
                                  "staging.national_holiday", "staging._dlt_version"}
 
 
+def test_the_role_must_hold_truncate_on_the_table_and_its_staging_copy_and_select_and_insert_on_every_relation():
+    held = {}
+    for r, p in nh.PRIVILEGES:
+        held.setdefault(r, set()).add(p)
+    assert set(held) == set(nh.RELATIONS)
+    for r in nh.RELATIONS:
+        extra = {"TRUNCATE"} if r in (nh.TABLE, "staging.national_holiday") else set()
+        assert held[r] == {"SELECT", "INSERT"} | extra, r
+
+
+def _query(missing="", lacking=""):
+    calls = []
+
+    def query(sql, params=None):
+        calls.append((sql, params))
+        return {nh.MISSING_SQL: missing, nh.UNPRIVILEGED_SQL: lacking}[sql]
+
+    return query, calls
+
+
+def test_the_preflight_refuses_a_role_without_truncate_before_any_write():
+    query, calls = _query(lacking="public_data.national_holiday TRUNCATE")
+    with pytest.raises(SystemExit, match="does not hold: public_data.national_holiday TRUNCATE"):
+        nh.preflight(query)
+    assert [sql for sql, _ in calls] == [nh.MISSING_SQL, nh.UNPRIVILEGED_SQL]   # reads only
+    relations, privileges = calls[1][1]
+    assert list(zip(relations, privileges)) == list(nh.PRIVILEGES)
+    assert "has_table_privilege(t, p)" in nh.UNPRIVILEGED_SQL                   # the session's own role, the one dlt connects as
+
+
+def test_the_preflight_refuses_a_missing_relation_and_passes_when_all_is_held():
+    query, _ = _query(missing="staging._dlt_version")
+    with pytest.raises(SystemExit, match="missing: staging._dlt_version"):
+        nh.preflight(query)
+    query, calls = _query()
+    assert nh.preflight(query) is None and len(calls) == 2
+
+
+def test_main_runs_the_preflight_before_its_first_write():
+    text = (ROOT / "dt" / "ingest" / "national_holidays.py").read_text(encoding="utf-8")
+    body = text[text.index("def main(") :]
+    assert body.index("preflight(db.text)") < body.index("catalogue_sql(") < body.index("RAW_INGESTION_SQL")
+
+
 def test_the_postgres_credentials_are_dt_dbs_dsn_as_fields(monkeypatch):
     from dt.db import client
     monkeypatch.delenv("DT_DB_ROLE", raising=False)
