@@ -178,7 +178,7 @@ def _run(args, steps):
             if apply_pub.applied(THROWAWAY) != apply_pub.applied(source):
                 sys.exit("the restored copy records other migrations than the source")
             grants = ("SELECT grantee || '|' || table_schema || '.' || table_name || '|' || privilege_type FROM information_schema.role_table_grants "
-                      "WHERE grantee LIKE 'pub%' ORDER BY 1")
+                      "WHERE grantee LIKE 'pub%' AND table_schema IN ('pub', 'pub_internal', 'metadata', 'tenancy') ORDER BY 1")  # the dumped schemas
             if sorted(psql_in(THROWAWAY, grants).splitlines()) != sorted(psql_in(source, grants).splitlines()):
                 sys.exit("the restored copy grants the pub roles other table privileges than the source")
             print("4. the restored copy records the source's migrations and gives every pub role the source's table privileges")

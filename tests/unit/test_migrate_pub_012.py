@@ -25,7 +25,8 @@ FLAT = " ".join(CODE.split())
 
 def test_it_is_the_next_migration_and_runs_only_in_pgdt_pub_first():
     assert apply_pub.version_of(FILE) == "pub_012"
-    assert [apply_pub.version_of(p) for p in apply_pub.files()][-1] == "pub_012"
+    versions = [apply_pub.version_of(p) for p in apply_pub.files()]
+    assert versions[versions.index("pub_012") - 1] == "pub_011"                 # the next one after pub_011 (timestamp versions follow it)
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 300] and "refuses to run in database" in CODE[first : first + 300]
