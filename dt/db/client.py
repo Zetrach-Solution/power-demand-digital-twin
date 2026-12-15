@@ -30,7 +30,8 @@ psql client; it is on the driver again (#345), and what keeps the routes in step
 that no value is converted: every cell is the bytes the server sent (libpq's text
 result, NULL as empty), joined with `|`, and a command prints its tag where psql
 prints one (`_render`). frame() reads `COPY ... TO STDOUT WITH CSV`, the server's
-own CSV, on both routes.
+own CSV, on both routes, and copy_from_csv() feeds `COPY ... FROM STDIN WITH CSV` the
+file's bytes on both, answering with the tag psql prints (`COPY n`).
 
 The docker route still runs psql inside the container: the login roles of migrate_018
 have no password, so nothing outside the container can connect as them, and giving
@@ -509,15 +510,16 @@ def _tuples(res: "PGresult") -> bytes:
     )
 
 
-def _render(conn: "PGconn") -> tuple[int, bytes, bytes]:
+def _render(conn: "PGconn", source: "IO[bytes] | None" = None) -> tuple[int, bytes, bytes]:
     """(return code, stdout bytes, stderr bytes) for the statement just sent on `conn`, as `psql -tA -c` gives them.
 
     psql 15 and later print every result of a multi-statement command (SHOW_ALL_RESULTS). Rows as `_tuples`; the
     command tag on a line of its own for a statement without rows, and after the rows of INSERT, UPDATE, DELETE or
     MERGE ... RETURNING; nothing for an empty statement. COPY ... TO STDOUT prints its data and no tag (psql does not
-    print the tag to the stream the data went to). COPY ... FROM STDIN is not fed here: it is ended with an error, so
-    it fails (copy_from_csv and psql() are the routes for inline data). Any error makes the return code 1 and its
-    message, libpq's text as psql prints it, the stderr."""
+    print the tag to the stream the data went to). COPY ... FROM STDIN reads `source` to its end, as psql reads its
+    stdin, and prints its tag; with no `source` (text, rows, frame) it is ended with an error, so it fails
+    (copy_from_csv and psql() are the routes for inline data). Any error makes the return code 1 and its message,
+    libpq's text as psql prints it, the stderr."""
     from psycopg import pq
 
     st = pq.ExecStatus
@@ -543,6 +545,10 @@ def _render(conn: "PGconn") -> tuple[int, bytes, bytes]:
                 if nbytes < 0:
                     break
                 out += bytes(data)
+        elif s == st.COPY_IN and source is not None:
+            while chunk := source.read(1 << 20):
+                conn.put_copy_data(chunk)
+            conn.put_copy_end()
         elif s == st.COPY_IN:
             conn.put_copy_end(b"dt.db feeds no COPY FROM STDIN here; use copy_from_csv() or psql()")
         else:
@@ -553,13 +559,17 @@ def _render(conn: "PGconn") -> tuple[int, bytes, bytes]:
 
 
 def _driver_run(
-    command: str, options: str | None = None, **defaults: str | None
+    command: str,
+    options: str | None = None,
+    source: "IO[bytes] | None" = None,
+    **defaults: str | None,
 ) -> tuple[int, bytes, bytes]:
     """(return code, stdout bytes, stderr bytes) of `psql -tA -c command`, reproduced through the driver on DT_DSN.
 
     One simple-protocol query, as `psql -c` sends it: several statements run in one implicit transaction and an error
     rolls back all of them. `options` reaches the server as libpq's `options` (what PGOPTIONS was to the client); the
-    session autocommits, as psql's does. A connection that fails gives return code 2, as psql exits with."""
+    session autocommits, as psql's does. `source` is what psql would read on stdin: the data of a COPY ... FROM STDIN
+    (`_render`). A connection that fails gives return code 2, as psql exits with."""
     import psycopg
 
     conn = _connect(_conninfo(options=options, **defaults))
@@ -570,7 +580,7 @@ def _driver_run(
             conn.send_query(command.encode("utf-8"))
         except psycopg.Error as e:
             return 2, b"", (conn.error_message or str(e).encode("utf-8"))
-        return _render(conn)
+        return _render(conn, source)
     finally:
         conn.finish()
 
@@ -705,15 +715,17 @@ def execute(sql: Query, *, params: Params = None) -> str:
 
 
 def copy_from_csv(table_and_columns: Query, path: "str | os.PathLike[str]") -> str:
-    """Bulk load a CSV file into a table.
+    """Bulk load a CSV file into a table; the answer is psql's, the tag `COPY n`, on both routes.
 
     Kept separate from `execute` because it is the only path that moves millions of
-    rows, and because the docker route needs the file on stdin rather than in the
-    statement.
+    rows, and because the file goes as COPY data, never in the statement: on stdin
+    to psql in the container, or through the driver on DT_DSN (`_driver_run`), in
+    one statement that loads every row or none. A failure stops the program with
+    the server's message on both routes (`_fail`).
 
     `table_and_columns` is a psycopg.sql composition, for example
     `sql.SQL("{} ({})").format(sql.Identifier("schema", "table"), sql.SQL(", ").join(map(sql.Identifier, columns)))`,
-    or, as the existing callers pass it, a str of SQL the caller wrote (`schema.table(a, b)`), used as it is.
+    or a str of SQL the caller wrote (`schema.table(a, b)`), used as it is.
     """
     from psycopg import sql as _sql
 
@@ -722,29 +734,16 @@ def copy_from_csv(table_and_columns: Query, path: "str | os.PathLike[str]") -> s
         if isinstance(table_and_columns, _sql.Composable)
         else _sql.SQL(table_and_columns)
     )
-    statement = _sql.SQL("COPY {} FROM STDIN WITH CSV").format(target)
-    target_dsn = dsn()
-    if target_dsn:
-        import psycopg
-
-        with psycopg.connect(target_dsn) as conn, conn.cursor() as cur:
-            with (
-                open(path, "rb") as fh,
-                cur.copy(statement) as cp,
-            ):
-                while True:
-                    b = fh.read(1 << 20)
-                    if not b:
-                        break
-                    cp.write(b)
-            conn.commit()
-        return ""
-    command = statement.as_string()
+    command = _sql.SQL("COPY {} FROM STDIN WITH CSV").format(target).as_string()
     with open(path, "rb") as fh:
-        p = _via_docker(["-c", command], stdin=fh)
-    if p.returncode:
-        _fail(command, p.stderr.decode("utf-8", "replace"))
-    return p.stdout.decode("utf-8", "replace").strip()
+        if dsn():
+            rc, stdout, stderr = _driver_run(command, source=fh)
+        else:
+            p = _via_docker(["-c", command], stdin=fh)
+            rc, stdout, stderr = p.returncode, p.stdout, p.stderr
+    if rc:
+        _fail(command, stderr.decode("utf-8", "replace"))
+    return stdout.decode("utf-8", "replace").strip()
 
 
 def describe() -> dict[str, str | None]:
