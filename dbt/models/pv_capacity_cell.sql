@@ -1,4 +1,4 @@
--- PV capacity on the 500 m grid (kW): each 1 km mesh's capacity divided equally among its 500 m children in grid.cell_500m (areal weighting,
+-- Certified PV capacity on the 500 m grid (kW): each 1 km mesh's capacity divided equally among its 500 m children in grid.cell_500m (areal weighting,
 -- homogeneous inside the mesh). Residential from public_data.pv_mesh_1km, commercial from public_data.pv_com_mesh_1km.
 -- The same SQL as the INSERT of db/migrate_031_grid_pv_capacity.sql (step 1; there is no Python builder, the table was made by that migration).
 -- The one writer of these rows: grid.pv_capacity_cell is a view over this model as the prod target builds it (migrate_067), which found the two equal on

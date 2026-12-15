@@ -1,4 +1,4 @@
--- PV capacity (kW) rolled up from the 500 m cells to each substation's service area by overlap area, normalised by the cell's covered share so a
+-- Certified PV capacity (kW) rolled up from the 500 m cells to each substation's service area by overlap area, normalised by the cell's covered share so a
 -- cell's value is conserved. The headroom's PV input. The same SQL as the INSERT of db/migrate_031_grid_pv_capacity.sql (step 2; there is no Python
 -- builder), reading the dbt-built cells (pv_capacity_cell) instead of grid.pv_capacity_cell. The one writer of these rows: grid.substation_pv_area_weighted
 -- is a view over this model as the prod target builds it (migrate_067). Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt).
