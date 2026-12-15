@@ -4,6 +4,9 @@ The row carries what docs/product/copy/headroom.md asks of every export row: the
 claim id, the caveat and the basis marker. A member file has no run id (decision 0033: a member is never shown one); an internal file adds it. There is no validation tier, no
 engine layer, no reason code and no answer-key field in either, because the rows are built from the member-readable tables (schema pub) and these columns only.
 
+The column names are the same in every language. A Japanese file says its `area`, `kind` and `basis` values in Japanese, each from the copy row the page shows for that
+value (WORD_ROWS, AREA_ROW); the English file keeps the stored values (the area code, the kind, the basis marker as stored).
+
 This is a byte route: the middleware does not run member disclosure over a body that is not JSON, so what the file holds is decided here and in `PubStore.headroom_export`,
 and tests/unit/test_api_export.py reads the header of both files against the hidden names.
 """
@@ -35,6 +38,19 @@ NOTE_ROW = {
     False: "Download, file note, member",
     True: "Download, file note",
 }  # the copy row for a member file, and the one for an internal file (which names the run)
+WORD_ROWS = {
+    "kind": {
+        "reverse": "headroom.Headroom, side, reverse flow",
+        "load": "headroom.Headroom, side, load",
+    },
+    "basis": {
+        "built on a published flow": "headroom.Basis marker, published flow",
+        "model estimate": "headroom.Basis marker, model estimate",
+    },
+}  # column -> stored value -> the copy row that says it in a file that is not in English; the English file keeps the stored values
+AREA_ROW = (
+    "workbench-controls.Map, area label, {}"  # the area's name, as the map's area labels say it
+)
 BOM = chr(
     0xFEFF
 )  # the file holds Japanese station names; a spreadsheet opens UTF-8 correctly only with it
@@ -64,8 +80,27 @@ def file_note(template: str, built: str, as_of: str, run: str | None) -> str:
     return out
 
 
+def word_keys(kind: str, rows: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """{(column, stored value): copy row key} for the values of the `area`, `kind` and `basis` columns the file will hold. An unknown kind or basis value fails
+    loudly, so a value never reaches a Japanese file untranslated."""
+    out = {("kind", kind): WORD_ROWS["kind"][kind]}
+    for r in rows:
+        out[("area", r["utility"])] = AREA_ROW.format(r["utility"])
+        if r["basis"] is not None:
+            if r["basis"] not in WORD_ROWS["basis"]:
+                raise ValueError(f"no copy row says the basis value {r['basis']!r}")
+            out[("basis", r["basis"])] = WORD_ROWS["basis"][r["basis"]]
+    return out
+
+
 def render(found: dict[str, Any], internal: bool) -> bytes:
-    """The file as bytes (UTF-8 with a byte order mark). `found` is PubStore.headroom_export's answer."""
+    """The file as bytes (UTF-8 with a byte order mark). `found` is PubStore.headroom_export's answer; its `words` ({(column, stored value): text}, or None for
+    the English file) put the area, kind and basis values in the file's language. The column names never change."""
+    words = found.get("words")
+
+    def say(column: str, value: str | None) -> str | None:
+        return value if words is None or value is None else words[(column, value)]
+
     columns = INTERNAL_COLUMNS if internal else MEMBER_COLUMNS
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
@@ -77,8 +112,8 @@ def render(found: dict[str, Any], internal: bool) -> bytes:
         values = [
             r["station_key"],
             r["name"],
-            r["utility"],
-            found["kind"],
+            say("area", r["utility"]),
+            say("kind", found["kind"]),
             r["reached90"],
             r["capacity_mw"],
             r["capacity_source"],
@@ -86,7 +121,7 @@ def render(found: dict[str, Any], internal: bool) -> bytes:
             found["built"],
             r["as_of"].isoformat(),
             r["claim_id"],
-            r["basis"],
+            say("basis", r["basis"]),
             caveat,
         ]
         if internal:
