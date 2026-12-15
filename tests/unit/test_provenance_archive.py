@@ -1,7 +1,7 @@
 """Contract C21, the repository half: the commit of every published run is in this repository, in the archived history, or on the debt ledger (#492).
 
 The warehouse half is the dbt test dbt/tests/contracts/c21_published_runs_are_the_committed_list_at_a_commit.sql: it holds the published runs of the run
-register, read through canonical.v_published_run_commit (migrate_089), equal to the committed list in dbt/dbt_project.yml (var c21_published_run_commits).
+register, read through canonical.v_published_run_commit (migrate_086), equal to the committed list in dbt/dbt_project.yml (var c21_published_run_commits).
 This file proves that each commit of that list is somewhere we hold:
   * a commit of this repository (`git cat-file -e <sha>^{commit}`; the unit job checks out the whole history);
   * a commit of the archived history from before the re-root of 2026-12-04 (decision 0056), listed in governance/provenance_archive.txt with this

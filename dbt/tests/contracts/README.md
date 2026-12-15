@@ -129,7 +129,7 @@ One part of C14 has no test here, so the runner's C14 holds it alone:
 
 The code that made each published run is somewhere the project holds: this repository, the archived history from before the re-root of 2026-12-04
 (decision 0056), or the debt ledger of runs whose code exists nowhere. The check has two halves. This test is the warehouse half: it reads the view
-`canonical.v_published_run_commit` (migrate_089: `run_id` and `git_commit` of the rows of the run register whose `is_published` is true) and holds it
+`canonical.v_published_run_commit` (migrate_086: `run_id` and `git_commit` of the rows of the run register whose `is_published` is true) and holds it
 equal to the committed list `c21_published_run_commits` in `dbt/dbt_project.yml`. The repository half, that each commit of that list resolves in git, is on
 `governance/provenance_archive.txt` under this repository's root, or belongs to a run on `governance/provenance_debt.txt`, is
 `tests/unit/test_provenance_archive.py`, which reads the same list. A commit is a lowercase hexadecimal object name of 7 to 40 characters: the register

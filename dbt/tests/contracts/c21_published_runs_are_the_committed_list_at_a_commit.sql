@@ -5,8 +5,8 @@
 -- is a debt we have written down. Why it exists: on 2026-07-31 the published estimates named commits that were in no repository of ours.
 -- A commit is a lowercase hexadecimal object name of 7 to 40 characters: the run register keeps the abbreviated name git printed when the run was
 -- made (the ten runs of record name 1d94c52, artifacts/validation/h0/run_manifest.json), so a full name alone would fail every published run.
--- The runs are read through the view v_published_run_commit (migrate_089: run_id and git_commit of the published rows of the run register), so an
--- unpublished run never reaches this test; that filter is pinned by the migration and tests/unit/test_migrate_089.py. This test and that unit test
+-- The runs are read through the view v_published_run_commit (migrate_086: run_id and git_commit of the published rows of the run register), so an
+-- unpublished run never reaches this test; that filter is pinned by the migration and tests/unit/test_migrate_086.py. This test and that unit test
 -- are C21's only form (#492).
 -- The same predicate judges inline VALUES rows first, as strangler_tolerance_selftest.sql does, so a predicate that stops biting fails the test: a
 -- NULL commit, a name with a letter beyond f, one of 6 characters, one in upper case and one of 41 are each one violation; an abbreviated and a full

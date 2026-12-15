@@ -40,7 +40,7 @@ vars:
   # equal). macros/guards.sql lets it run `dbt test` alone, never storing failures.
   ci_target: {schema: dbt_ci, role: pgdt_ci_ro, command: test, copy_setting: pgdt.copy, copy_value: development}
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
-  # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
+  # view canonical.v_published_run_commit (migrate_086) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
   # withdrawing one, changes this list in the same pull request. Each commit is quoted: an all-digit or digit-e-digit name would read as a number.
   c21_published_run_commits:

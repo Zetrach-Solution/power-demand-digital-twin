@@ -416,10 +416,10 @@ sources:
   - name: canonical_provenance
     schema: canonical
     description: "Read only. dbt never writes this schema. The published runs and the commit each was made at, which only the contract test of tests/contracts reads (C21): a view a migration made so that dbt_runner reads two columns of the published rows of the run register and nothing more of it."
-    meta: {grant_migration: "089"}
+    meta: {grant_migration: "086"}
     tables:
       - name: v_published_run_commit
-        description: "The rows of the run register, lab_data.estimation_run, whose published flag is true, with two of their columns: the run and its commit, not the flag, parameters, metrics or notes. A view the database owner holds (migrate_089); dbt_runner reads this view and has no access to the register itself (dbt/grants.yml, views_by_migration)."
+        description: "The rows of the run register, lab_data.estimation_run, whose published flag is true, with two of their columns: the run and its commit, not the flag, parameters, metrics or notes. A view the database owner holds (migrate_086); dbt_runner reads this view and has no access to the register itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: run_id
             description: "The run's identifier."

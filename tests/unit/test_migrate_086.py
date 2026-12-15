@@ -1,4 +1,4 @@
-"""migrate_089 (pgdt_transform may read the published runs and the commit each was made at through canonical.v_published_run_commit, for the dbt test of
+"""migrate_086 (pgdt_transform may read the published runs and the commit each was made at through canonical.v_published_run_commit, for the dbt test of
 contract C21, and the read layer pgdt_read, the CI login's one role, may read that view): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep the
@@ -21,7 +21,7 @@ import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
 
-FILE = REPO / "db" / "migrate_089_dbt_published_run_commit.sql"
+FILE = REPO / "db" / "migrate_086_dbt_published_run_commit.sql"
 SQL = FILE.read_text(encoding="utf-8")
 GRANTS = yaml.safe_load((REPO / "dbt" / "grants.yml").read_text(encoding="utf-8"))
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
@@ -46,9 +46,9 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_no_other_file_claims_the_number_and_it_follows_every_earlier_one():
-    # 086 to 088 are taken by open pull requests (#1026, #1004), so 089 is the next free number; none above it may exist yet
+    # migrations are numbered in merge order (outOfOrder = false); this one merges first, so the open #1026 and #1004 renumber above it
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(89) == 1 and 85 in numbers and max(numbers) == 89
+    assert numbers.count(86) == 1 and 85 in numbers and max(numbers) == 86
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
@@ -82,11 +82,11 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     assert code.index("CREATE VIEW") < code.index("GRANT SELECT")
 
 
-def test_grants_yml_declares_the_view_under_089_and_nothing_else():
-    assert GRANTS["select_by_migration"]["089"] == [VIEW]
-    assert GRANTS["views_by_migration"]["089"] == {VIEW: {"from": BEHIND, "columns": COLUMNS, "where": WHERE}}
-    assert "089" not in (GRANTS.get("usage_by_migration") or {}) and "089" not in (GRANTS.get("policies_by_migration") or {})
-    assert "089" not in (GRANTS.get("no_access_opened_by_migration") or {}).values()
+def test_grants_yml_declares_the_view_under_086_and_nothing_else():
+    assert GRANTS["select_by_migration"]["086"] == [VIEW]
+    assert GRANTS["views_by_migration"]["086"] == {VIEW: {"from": BEHIND, "columns": COLUMNS, "where": WHERE}}
+    assert "086" not in (GRANTS.get("usage_by_migration") or {}) and "086" not in (GRANTS.get("policies_by_migration") or {})
+    assert "086" not in (GRANTS.get("no_access_opened_by_migration") or {}).values()
 
 
 def test_it_grants_select_on_the_view_to_the_two_layer_roles_and_no_membership():
@@ -188,7 +188,7 @@ def test_the_text_assertion_refuses_a_changed_definition(widened):
 def test_the_assertions_check_the_declared_relations_of_canonical():
     code = _code(SQL)
     declared = sorted({t for t in GRANTS["select"] if t.startswith("canonical.")}
-                      | {t for m, rels in GRANTS["select_by_migration"].items() if m <= "089" for t in rels if t.startswith("canonical.")})
+                      | {t for m, rels in GRANTS["select_by_migration"].items() if m <= "086" for t in rels if t.startswith("canonical.")})
     blocks = re.findall(r"n.nspname = 'canonical' AND c.relkind.*?SELECT'[)]\s+AND [(]n.nspname, c.relname[)] NOT IN [(]VALUES(.*?)[)];", code, re.S)
     assert len(blocks) == 1
     assert sorted(re.findall(r"[(]'canonical', '([a-z_0-9]+)'[)]", blocks[0])) == [t.split(".")[1] for t in declared]
@@ -196,10 +196,10 @@ def test_the_assertions_check_the_declared_relations_of_canonical():
     assert "(VALUES ('validation'), ('proprietary'))" in code and "CASE WHEN to_regnamespace(w.s) IS NULL THEN false" in code   # proprietary may not exist (#552)
 
 
-def test_the_source_rides_089_and_the_contract_test_reads_it():
+def test_the_source_rides_086_and_the_contract_test_reads_it():
     inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
     (owning,) = [s for s in inputs if s["name"] == "canonical_provenance"]
-    assert owning["schema"] == "canonical" and owning["meta"] == {"grant_migration": "089"}
+    assert owning["schema"] == "canonical" and owning["meta"] == {"grant_migration": "086"}
     assert {t["name"]: [c["name"] for c in t.get("columns") or []] for t in owning["tables"]} == {"v_published_run_commit": COLUMNS}
     text = (REPO / "dbt" / "tests" / "contracts" / CONTRACT_TEST).read_text(encoding="utf-8")
     assert "source('canonical_provenance', 'v_published_run_commit')" in text
