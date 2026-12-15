@@ -49,7 +49,7 @@ It must not:
   `docs/key_numbers.json` (discipline 2);
 - change copy. Text comes from `docs/product/copy/` and the claims files, which are the
   product manager's and the claims route's. A missing string is asked for, not invented;
-- write to any database, or start, stop or redeploy a served port (8765, 8766, 8767).
+- write to any database, or start, stop or redeploy any served port (today 8765 and 8767).
   Deploys go through the operator under the release sequence;
 - bind any of its own dev or test servers beyond 127.0.0.1. The tailnet listeners are the
   operator's. It must not add a third-party service, tracker, font host or analytics;
