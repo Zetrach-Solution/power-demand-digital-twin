@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import register_municipality, service_areas, station_roster  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -97,32 +98,31 @@ def read_tier_notes(path):
 
 
 def sql_text(run_id, stations, internals, commit):
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, capacity_mw real, capacity_source text,"
         " rank_eligible_member boolean, reverse_eligible boolean) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE si_in (station_key text PRIMARY KEY, validation_tier text, layer text, series_basis text, ineligible_reason text,"
         " rank_eligible_strict boolean, load_eligible boolean) ON COMMIT DROP;\n"
-        f"COPY st_in ({', '.join(STATION_COLUMNS)}) FROM STDIN;\n" + copy_block(stations, STATION_COLUMNS) + "\\.\n"
-        f"COPY si_in ({', '.join(INTERNAL_COLUMNS)}) FROM STDIN;\n" + copy_block(internals, INTERNAL_COLUMNS) + "\\.\n"
-        f"INSERT INTO pub.station (run_id, {', '.join(STATION_COLUMNS)}) SELECT '{run_id}', {', '.join(STATION_COLUMNS)} FROM st_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET utility = EXCLUDED.utility, name = EXCLUDED.name, municipality = EXCLUDED.municipality, municipality_code = EXCLUDED.municipality_code,"
-        " capacity_mw = EXCLUDED.capacity_mw, capacity_source = EXCLUDED.capacity_source, rank_eligible_member = EXCLUDED.rank_eligible_member,"
-        " reverse_eligible = EXCLUDED.reverse_eligible;\n"
-        f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(INTERNAL_COLUMNS)}) SELECT '{run_id}', {', '.join(INTERNAL_COLUMNS)} FROM si_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
-        " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible;\n"
-        + readback_sql(run_id) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        f"COPY st_in ({', '.join(STATION_COLUMNS)}) FROM STDIN;\n", copy_block(stations, STATION_COLUMNS), "\\.\n"
+        f"COPY si_in ({', '.join(INTERNAL_COLUMNS)}) FROM STDIN;\n", copy_block(internals, INTERNAL_COLUMNS), "\\.\n",
+        db.bind(f"INSERT INTO pub.station (run_id, {', '.join(STATION_COLUMNS)}) SELECT %(run)s, {', '.join(STATION_COLUMNS)} FROM st_in\n"  # noqa: S608 (STATION_COLUMNS, INTERNAL_COLUMNS)
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET utility = EXCLUDED.utility, name = EXCLUDED.name, municipality = EXCLUDED.municipality, municipality_code = EXCLUDED.municipality_code,"
+                " capacity_mw = EXCLUDED.capacity_mw, capacity_source = EXCLUDED.capacity_source, rank_eligible_member = EXCLUDED.rank_eligible_member,"
+                " reverse_eligible = EXCLUDED.reverse_eligible;\n"
+                f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(INTERNAL_COLUMNS)}) SELECT %(run)s, {', '.join(INTERNAL_COLUMNS)} FROM si_in\n"
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
+                " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible;\n", {"run": run_id}),
+        readback_sql(run_id), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def readback_sql(run_id):
-    tab = "chr(9)"
-    station = (f"SELECT 'station' || {tab} || concat_ws({tab}, station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'), coalesce(capacity_mw::text, '\\N'),"
-               f" coalesce(capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n")
-    internal = (f"SELECT 'internal' || {tab} || concat_ws({tab}, station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
-                f" coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text) FROM pub_internal.station_internal WHERE run_id = '{run_id}'"
-                " ORDER BY station_key COLLATE \"C\";\n")
-    return station + internal
+    return db.bind("SELECT 'station' || chr(9) || concat_ws(chr(9), station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'),"
+                   " coalesce(capacity_mw::text, '\\N'), coalesce(capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station"
+                   " WHERE run_id = %(run)s ORDER BY station_key COLLATE \"C\";\n"
+                   "SELECT 'internal' || chr(9) || concat_ws(chr(9), station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
+                   " coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text) FROM pub_internal.station_internal WHERE run_id = %(run)s"
+                   " ORDER BY station_key COLLATE \"C\";\n", {"run": run_id})
 
 
 def expected_lines(stations, internals):
@@ -170,9 +170,9 @@ def compare(got, want):
 
 
 def run_state(name, run_id):
-    run = apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run_id}'").strip()
-    areas = apply_pub.psql(name, f"SELECT utility FROM pub.area WHERE run_id = '{run_id}' ORDER BY utility COLLATE \"C\"").split()
-    have = [k for k in apply_pub.psql(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\"").splitlines() if k]
+    run = apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run_id]).strip()
+    areas = apply_pub.psql(name, "SELECT utility FROM pub.area WHERE run_id = %s ORDER BY utility COLLATE \"C\"", params=[run_id]).split()
+    have = [k for k in apply_pub.psql(name, "SELECT station_key FROM pub.station WHERE run_id = %s ORDER BY station_key COLLATE \"C\"", params=[run_id]).splitlines() if k]
     return run == "1", areas, have
 
 
@@ -196,10 +196,10 @@ def main(argv=None):
     run = args.run_id
     if args.rollback:
         busy = [f"{schema}.{table}" for schema, table in DEPENDENTS
-                if apply_pub.psql(name, f"SELECT count(*) FROM {schema}.{table} WHERE run_id = '{run}'").strip() != "0"]
+                if apply_pub.psql(name, f"SELECT count(*) FROM {schema}.{table} WHERE run_id = %s", params=[run]).strip() != "0"]  # noqa: S608 (DEPENDENTS)
         if busy:
             sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub_internal.station_internal WHERE run_id = '{run}';\nDELETE FROM pub.station WHERE run_id = '{run}';\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub_internal.station_internal WHERE run_id = %(run)s;\nDELETE FROM pub.station WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
         print(f"run {run}: the roster removed from pub.station and pub_internal.station_internal")
         return 0
     if not (args.facts and args.tier_notes and args.municipality):

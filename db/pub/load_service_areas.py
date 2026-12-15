@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import service_areas  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -40,29 +41,29 @@ def script(run_id, rows, definitions, commit):
     areas = [{**r, "geometry": json.dumps(r["geometry"], separators=(",", ":"))} for r in rows]
     defs = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(definitions.items())]
     columns = ", ".join(AREA_COLUMNS)
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE sa_in (station_key text PRIMARY KEY, geometry jsonb NOT NULL, label_lon double precision, label_lat double precision,"
         " frame_col integer NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE sd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        f"COPY sa_in ({columns}) FROM STDIN;\n" + roster_loader.copy_block(areas, AREA_COLUMNS) + "\\.\n"
-        "COPY sd_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
-        f"INSERT INTO pub.service_area (run_id, {columns}) SELECT '{run_id}', {columns} FROM sa_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET geometry = EXCLUDED.geometry, label_lon = EXCLUDED.label_lon,"
-        " label_lat = EXCLUDED.label_lat, frame_col = EXCLUDED.frame_col;\n"
-        f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM sd_in\n"
-        " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        "DO $check$ DECLARE bad text; n integer; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM sa_in i\n"
-        f"   LEFT JOIN pub.service_area s ON s.run_id = '{run_id}' AND s.station_key = i.station_key\n"
-        "   WHERE s.station_key IS NULL OR s.geometry <> i.geometry OR s.frame_col IS DISTINCT FROM i.frame_col\n"
-        "      OR s.label_lon IS DISTINCT FROM i.label_lon OR s.label_lat IS DISTINCT FROM i.label_lat;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'read-back differs from the build for: %', left(bad, 400); END IF;\n"
-        f"  SELECT count(*) INTO n FROM sd_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value"
-        " AND d.unit IS NOT DISTINCT FROM i.unit;\n"
+        f"COPY sa_in ({columns}) FROM STDIN;\n", roster_loader.copy_block(areas, AREA_COLUMNS), "\\.\n"
+        "COPY sd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(defs, ("name", "value", "unit")), "\\.\n",
+        db.bind(f"INSERT INTO pub.service_area (run_id, {columns}) SELECT %(run)s, {columns} FROM sa_in\n"  # noqa: S608 (AREA_COLUMNS)
+                " ON CONFLICT (run_id, station_key) DO UPDATE SET geometry = EXCLUDED.geometry, label_lon = EXCLUDED.label_lon,"
+                " label_lat = EXCLUDED.label_lat, frame_col = EXCLUDED.frame_col;\n"
+                "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM sd_in\n"
+                " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
+                "DO $check$ DECLARE bad text; n integer; BEGIN\n"
+                "  SELECT string_agg(i.station_key, ', ') INTO bad FROM sa_in i\n"
+                "   LEFT JOIN pub.service_area s ON s.run_id = %(run)s AND s.station_key = i.station_key\n"
+                "   WHERE s.station_key IS NULL OR s.geometry <> i.geometry OR s.frame_col IS DISTINCT FROM i.frame_col\n"
+                "      OR s.label_lon IS DISTINCT FROM i.label_lon OR s.label_lat IS DISTINCT FROM i.label_lat;\n"
+                "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'read-back differs from the build for: %%', left(bad, 400); END IF;\n"
+                "  SELECT count(*) INTO n FROM sd_in i JOIN metadata.build_definition d ON d.run_id = %(run)s AND d.name = i.name AND d.value = i.value"
+                " AND d.unit IS NOT DISTINCT FROM i.unit;\n", {"run": run_id}),
         "  IF n <> (SELECT count(*) FROM sd_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
         "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM sa_in) || chr(9) || (SELECT count(*) FROM sd_in);\n" + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM sa_in) || chr(9) || (SELECT count(*) FROM sd_in);\n", "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def loaded(output):
@@ -74,20 +75,20 @@ def loaded(output):
     return None
 
 
-def count(name, sql):
-    return apply_pub.psql(name, sql).strip()
+def count(name, sql, params=None):
+    return apply_pub.psql(name, sql, params=params).strip()
 
 
 def rebuilt_hash(name, run):
     """(the content hash of the body the API would serve from the COMMITTED rows, the hash the run recorded, the number of rows). The geometry comes back from the table as text, the
     definitions as the table holds them, and the body is built by the API's own function (service_areas.collection), so a stored value that differs from the build's changes the hash."""
-    text = apply_pub.psql(name, f"SELECT station_key || chr(9) || frame_col || chr(9) || geometry::text FROM pub.service_area WHERE run_id = '{run}' ORDER BY frame_col")
+    text = apply_pub.psql(name, "SELECT station_key || chr(9) || frame_col || chr(9) || geometry::text FROM pub.service_area WHERE run_id = %s ORDER BY frame_col", params=[run])
     rows = []
     for line in text.splitlines():
         parts = line.split(chr(9), 2)
         if len(parts) == 3:
             rows.append({"frame_col": int(parts[1]), "geometry": json.loads(parts[2])})
-    held = apply_pub.psql(name, f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name LIKE 'service{chr(92)}_area{chr(92)}_%'")
+    held = apply_pub.psql(name, "SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = %s AND name LIKE 'service\\_area\\_%%'", params=[run])
     defs = dict(line.split(chr(9), 1) for line in held.splitlines() if chr(9) in line)
     return service_areas.content_hash(service_areas.collection(rows, defs)), defs.get("service_area_content_hash"), len(rows)
 
@@ -108,27 +109,27 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        busy = [f"{s}.{t}" for s, t in LATER if count(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'") != "0"]
+        busy = [f"{s}.{t}" for s, t in LATER if count(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = %s", [run]) != "0"]  # noqa: S608 (LATER)
         if busy:
             sys.exit("refusing the rollback: later tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.service_area WHERE run_id = '{run}';\n"
-                                   f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name LIKE 'service{chr(92)}_area{chr(92)}_%';\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.service_area WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM metadata.build_definition WHERE run_id = %(run)s AND name LIKE 'service\\_area\\_%%';\nCOMMIT;\n", {"run": run}).encode())
         print(f"run {run}: the service areas and their build definitions removed")
         return 0
     if not args.input:
         sys.exit("--input is required")
     geo, units = service_areas.parse_input(pathlib.Path(args.input).read_text(encoding="utf-8").splitlines())
     keys = {u["key"] for u in units}
-    if count(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'") != "1":
+    if count(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", [run]) != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    roster = {k for k in apply_pub.psql(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run}'").splitlines() if k}
+    roster = {k for k in apply_pub.psql(name, "SELECT station_key FROM pub.station WHERE run_id = %s", params=[run]).splitlines() if k}
     if roster != keys:
         sys.exit(f"pub.station holds {len(roster)} stations of run {run} and the input {len(keys)}: load the roster first, from the same register")
     rows, definitions = service_areas.build(geo, units, TOLERANCE_DEG)
     unplaced = sum(1 for r in rows if r["geometry"] is None)
     if unplaced != int(definitions["service_area_unplaced"][0]):
         sys.exit(f"stop: {unplaced} units have no geometry, but the build records service_area_unplaced = {definitions['service_area_unplaced'][0]}")
-    stray = sorted({k for k in apply_pub.psql(name, f"SELECT station_key FROM pub.service_area WHERE run_id = '{run}'").splitlines() if k} - keys)
+    stray = sorted({k for k in apply_pub.psql(name, "SELECT station_key FROM pub.service_area WHERE run_id = %s", params=[run]).splitlines() if k} - keys)
     if stray:
         sys.exit(f"pub.service_area already holds {len(stray)} stations of this run that are not in the input, first {stray[0]!r}; remove them with --rollback first")
     want = (len(rows), len(definitions))
@@ -141,8 +142,8 @@ def main(argv=None):
         print("dry run: nothing was written. Add --apply (with ALLOW_DB_WRITE=1) to commit.")
         return 0
     got = loaded(apply_pub.psql(name, data=script(run, rows, definitions, commit=True).encode("utf-8")))
-    total = count(name, f"SELECT count(*) FROM pub.service_area WHERE run_id = '{run}'")
-    defs = count(name, f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name LIKE 'service{chr(92)}_area{chr(92)}_%'")
+    total = count(name, "SELECT count(*) FROM pub.service_area WHERE run_id = %s", [run])
+    defs = count(name, "SELECT count(*) FROM metadata.build_definition WHERE run_id = %s AND name LIKE 'service\\_area\\_%%'", [run])
     if got != want or total != str(len(rows)) or defs != str(len(definitions)):
         sys.exit(f"COMMITTED, but the run holds {total} service areas and {defs} definitions for {want}: run --rollback and look")
     rebuilt, recorded, stored = rebuilt_hash(name, run)

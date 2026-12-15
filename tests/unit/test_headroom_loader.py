@@ -26,6 +26,7 @@ import apply_pub  # noqa: E402
 import load_headroom as loader  # noqa: E402
 from test_station_series import block, export  # noqa: E402,F401  (the fake export fixture)
 
+from dt.db import bind  # noqa: E402
 from dt.publish import headroom  # noqa: E402
 
 HOURS = headroom.HOURS
@@ -57,7 +58,8 @@ class Db:
         self.series = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] if series is None else list(series)
         self.defs, self.stray, self.counts, self.scripts = dict(DEFS if defs is None else defs), stray or {}, counts or {}, []
 
-    def __call__(self, name, sql=None, data=None, single_transaction=False):
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             text = data.decode("utf-8")
             self.scripts.append(text)
@@ -472,4 +474,4 @@ def test_the_rollback_also_removes_the_maps_scale_and_gridlines_from_the_build_d
     monkeypatch.setattr(apply_pub, "psql", db)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = db.scripts
-    assert "DELETE FROM metadata.build_definition WHERE run_id = 'r1' AND name IN ('headroom_map_scale_mw', 'headroom_gridlines_mw');" in script
+    assert "DELETE FROM metadata.build_definition WHERE run_id = 'r1' AND name = ANY('{headroom_map_scale_mw,headroom_gridlines_mw}');" in script

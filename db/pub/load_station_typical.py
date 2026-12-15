@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 from dt.publish import station_series, station_typical  # noqa: E402
 
@@ -49,26 +50,25 @@ def chunk_script(run_id, series_chunk, commit, rows=None):
     flat = [{"station_key": r["key"], "month": r["month"], "daytype": r["daytype"], "net": array_text(r["net"]), "gross": array_text(r["gross"]), "pv": array_text(r["pv"])}
             for r in rows]
     columns = ("station_key", "month", "daytype", "net", "gross", "pv")
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE ty_in (station_key text, month smallint, daytype text, net real[], gross real[], pv real[], PRIMARY KEY (station_key, month, daytype)) ON COMMIT DROP;\n"
-        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n" + roster_loader.copy_block(flat, columns) + "\\.\n"
-        f"INSERT INTO pub.station_typical (run_id, {', '.join(columns)}) SELECT '{run_id}', {', '.join(columns)} FROM ty_in\n"
-        " ON CONFLICT (run_id, station_key, month, daytype) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        "  SELECT string_agg(i.station_key || '/' || i.month || '/' || i.daytype, ', ') INTO bad FROM ty_in i\n"
-        f"   LEFT JOIN pub.station_typical t ON t.run_id = '{run_id}' AND t.station_key = i.station_key AND t.month = i.month AND t.daytype = i.daytype\n"
+        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n", roster_loader.copy_block(flat, columns), "\\.\n",
+        db.bind(f"INSERT INTO pub.station_typical (run_id, {', '.join(columns)}) SELECT %(run)s, {', '.join(columns)} FROM ty_in\n"  # noqa: S608 (columns)
+                " ON CONFLICT (run_id, station_key, month, daytype) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
+                "DO $check$ DECLARE bad text; BEGIN\n"
+                "  SELECT string_agg(i.station_key || '/' || i.month || '/' || i.daytype, ', ') INTO bad FROM ty_in i\n"
+                "   LEFT JOIN pub.station_typical t ON t.run_id = %(run)s AND t.station_key = i.station_key AND t.month = i.month AND t.daytype = i.daytype\n", {"run": run_id}),
         "   WHERE t.station_key IS NULL OR t.net <> i.net OR t.gross <> i.gross OR t.pv <> i.pv;\n"
         "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %', left(bad, 400); END IF;\n"
         "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM ty_in;\n" + stored_sql(run_id, sorted({r["key"] for r in rows})) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "SELECT 'loaded' || chr(9) || count(*) FROM ty_in;\n", stored_sql(run_id, sorted({r["key"] for r in rows})), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def stored_sql(run_id, keys):
     """One `stored` line per row of the stations: the three arrays as the table holds them, read after the writes."""
-    quoted = ", ".join("'" + k.replace("'", "''") + "'" for k in keys)
-    return ("SELECT 'stored' || chr(9) || station_key || chr(9) || month || chr(9) || daytype || chr(9) || net::text || chr(9) || gross::text || chr(9) || pv::text\n"
-            f" FROM pub.station_typical WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\", month, daytype;\n")
+    return db.bind("SELECT 'stored' || chr(9) || station_key || chr(9) || month || chr(9) || daytype || chr(9) || net::text || chr(9) || gross::text || chr(9) || pv::text\n"
+                   " FROM pub.station_typical WHERE run_id = %s AND station_key = ANY(%s) ORDER BY station_key COLLATE \"C\", month, daytype;\n", [run_id, list(keys)])
 
 
 def mismatches(rows, output):
@@ -91,8 +91,8 @@ def chunks(rows, size):
     return [rows[i:i + size] for i in range(0, len(rows), size)]
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def main(argv=None):
@@ -115,7 +115,7 @@ def main(argv=None):
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
-        apply_pub.psql(name, data=f"BEGIN;\nDELETE FROM pub.station_typical WHERE run_id = '{run}';\nCOMMIT;\n".encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_typical WHERE run_id = %s;\nCOMMIT;\n", [run]).encode())
         print(f"run {run}: the typical days removed")
         return 0
     if not (args.export and args.tier_notes):
@@ -126,19 +126,19 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
-    roster = keys_of(name, f"SELECT station_key FROM pub.station WHERE run_id = '{run}'")
+    roster = keys_of(name, "SELECT station_key FROM pub.station WHERE run_id = %s", [run])
     if roster != set(notes["stations"]):
         sys.exit(f"pub.station holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     planned = {r["key"] for r in series}
     if planned != set(sc.typical_keys(notes)):
         sys.exit("stop: the stations with a series are not the stations that get an embedded typical day (station_card.typical_keys)")
-    loaded = keys_of(name, f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'")
+    loaded = keys_of(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", [run])
     if loaded != planned:
         sys.exit(f"pub.station_series holds {len(loaded)} stations of run {run} and the plan {len(planned)}: load the series first, from the same export")
-    stray = sorted(keys_of(name, f"SELECT DISTINCT station_key FROM pub.station_typical WHERE run_id = '{run}'") - planned)
+    stray = sorted(keys_of(name, "SELECT DISTINCT station_key FROM pub.station_typical WHERE run_id = %s", [run]) - planned)
     if stray:
         sys.exit(f"pub.station_typical already holds {len(stray)} stations of this run that are not in the plan, first {stray[0]!r}; remove them with --rollback first")
     parts = chunks(series, args.chunk)
@@ -164,7 +164,7 @@ def main(argv=None):
         if bad:
             sys.exit(f"chunk {number} COMMITTED, but what the database holds differs from the files for {len(bad)} rows, first {bad[0]!r}. Chunks 1 to {number} are committed: run --rollback and look")
         print(f"  chunk {number} of {len(parts)}: {len(part)} stations committed")
-    total = apply_pub.psql(name, f"SELECT count(*) FROM pub.station_typical WHERE run_id = '{run}'").strip()
+    total = apply_pub.psql(name, "SELECT count(*) FROM pub.station_typical WHERE run_id = %s", params=[run]).strip()
     if total != str(len(series) * ROWS_PER_STATION):
         sys.exit(f"COMMITTED, but the run holds {total} rows for {len(series) * ROWS_PER_STATION} planned: run --rollback and look")
     print(f"run {run}: committed {total} typical-day rows, each chunk read back against the files")

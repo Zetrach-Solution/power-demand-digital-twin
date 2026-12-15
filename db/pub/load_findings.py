@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
+from dt import db  # noqa: E402
 from dt.api import disclose  # noqa: E402
 from dt.publish import findings, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
@@ -100,21 +101,21 @@ def as_json(body):
 
 def table_script(run_id, table, bodies, commit):
     rows = [{"key": k, "body": as_json(bodies[k])} for k in KEYS]
-    return (
+    return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE fd_in (key text PRIMARY KEY, body jsonb) ON COMMIT DROP;\n"
-        "COPY fd_in (key, body) FROM STDIN;\n" + roster_loader.copy_block(rows, ("key", "body")) + "\\.\n"
-        f"INSERT INTO {table} (run_id, key, body) SELECT '{run_id}', key, body FROM fd_in ON CONFLICT (run_id, key) DO UPDATE SET body = EXCLUDED.body;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        f"  SELECT string_agg(i.key, ', ') INTO bad FROM fd_in i LEFT JOIN {table} t ON t.run_id = '{run_id}' AND t.key = i.key WHERE t.key IS NULL OR t.body <> i.body;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %', bad; END IF;\n"
-        "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM fd_in;\n" + stored_sql(run_id, table) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+        "COPY fd_in (key, body) FROM STDIN;\n", roster_loader.copy_block(rows, ("key", "body")), "\\.\n",
+        db.bind(f"INSERT INTO {table} (run_id, key, body) SELECT %(run)s, key, body FROM fd_in ON CONFLICT (run_id, key) DO UPDATE SET body = EXCLUDED.body;\n"  # noqa: S608 (TABLES)
+                "DO $check$ DECLARE bad text; BEGIN\n"
+                f"  SELECT string_agg(i.key, ', ') INTO bad FROM fd_in i LEFT JOIN {table} t ON t.run_id = %(run)s AND t.key = i.key WHERE t.key IS NULL OR t.body <> i.body;\n"
+                "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %%', bad; END IF;\n"
+                "END $check$;\n", {"run": run_id}),
+        "SELECT 'loaded' || chr(9) || count(*) FROM fd_in;\n", stored_sql(run_id, table), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def stored_sql(run_id, table):
-    names = ", ".join("'" + k + "'" for k in KEYS)
-    return f"SELECT 'stored' || chr(9) || key || chr(9) || body::text FROM {table} WHERE run_id = '{run_id}' AND key IN ({names}) ORDER BY key COLLATE \"C\";\n"
+    return db.bind(f"SELECT 'stored' || chr(9) || key || chr(9) || body::text FROM {table} WHERE run_id = %s AND key = ANY(%s) ORDER BY key COLLATE \"C\";\n",  # noqa: S608 (TABLES)
+                   [run_id, list(KEYS)])
 
 
 def mismatches(bodies, output):
@@ -131,14 +132,14 @@ def mismatches(bodies, output):
     return bad
 
 
-def keys_of(name, sql):
-    return {k for k in apply_pub.psql(name, sql).splitlines() if k}
+def keys_of(name, sql, params=None):
+    return {k for k in apply_pub.psql(name, sql, params=params).splitlines() if k}
 
 
 def read_roster(name, run):
     """[{key, area, member, strict}] from the roster the roster loader wrote."""
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || s.rank_eligible_member::int || chr(9) || i.rank_eligible_strict::int\n"
-                          f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'")
+                          " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     out = []
     for line in text.splitlines():
         p = line.split(chr(9))
@@ -163,10 +164,9 @@ def main(argv=None):
     if args.apply or args.rollback:
         apply_pub.refuse_if_sealed(args.run_id)
     name, run = apply_pub.container(), args.run_id
-    names = ", ".join("'" + k + "'" for k in KEYS)
     if args.rollback:
-        apply_pub.psql(name, data=(f"BEGIN;\nDELETE FROM pub.finding WHERE run_id = '{run}' AND key IN ({names});\n"
-                                   f"DELETE FROM pub_internal.finding WHERE run_id = '{run}' AND key IN ({names});\nCOMMIT;\n").encode())
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.finding WHERE run_id = %(run)s AND key = ANY(%(keys)s);\n"
+                                          "DELETE FROM pub_internal.finding WHERE run_id = %(run)s AND key = ANY(%(keys)s);\nCOMMIT;\n", {"run": run, "keys": list(KEYS)}).encode())
         print(f"run {run}: the findings removed from both tables")
         return 0
     if not (args.export and args.tier_notes):
@@ -177,18 +177,18 @@ def main(argv=None):
     if hashlib.sha256(notes_path.read_bytes()).hexdigest() != manifest.get("tier_notes_sha256"):
         sys.exit("stop: these tier notes are not the ones the export was built with (sha256 differs)")
     notes = sc.load_notes(notes_path)
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: load the build record first")
     roster = read_roster(name, run)
     if {r["key"] for r in roster} != set(notes["stations"]):
         sys.exit(f"the roster holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
-    d = parse_definitions(apply_pub.psql(name, f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({', '.join(chr(39) + n + chr(39) for n in DEFINITIONS)})"))
-    area_order = [a for a in apply_pub.psql(name, f"SELECT utility FROM pub.area WHERE run_id = '{run}' ORDER BY north_south, utility COLLATE \"C\"").splitlines() if a]
+    d = parse_definitions(apply_pub.psql(name, "SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s)", params=[run, list(DEFINITIONS)]))
+    area_order = [a for a in apply_pub.psql(name, "SELECT utility FROM pub.area WHERE run_id = %s ORDER BY north_south, utility COLLATE \"C\"", params=[run]).splitlines() if a]
     if not area_order:
         sys.exit(f"pub.area holds no area for run {run}: load the areas first")
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     planned = {r["key"]: r for r in series}
-    if keys_of(name, f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'") != set(planned):
+    if keys_of(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", [run]) != set(planned):
         sys.exit(f"pub.station_series does not hold exactly the planned stations of run {run}: load the series first, from the same export")
     stations = []
     for r in sorted(roster, key=lambda r: r["key"].encode("utf-8")):
