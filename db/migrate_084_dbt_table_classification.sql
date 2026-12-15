@@ -121,6 +121,7 @@ DO $$
 DECLARE
   bad text;
   def text;
+  path_before text := current_setting('search_path');
   owner_seen boolean;
   seen boolean;
 BEGIN
@@ -134,7 +135,12 @@ BEGIN
   IF bad IS DISTINCT FROM 'schema_name,table_name,sensitivity,usage' THEN
     RAISE EXCEPTION 'migrate_084: canonical.v_table_classification has the columns %, not schema_name,table_name,sensitivity,usage', bad;
   END IF;
+  -- pg_get_viewdef leaves out the schema of a relation on the search_path, and Flyway sets the path to its defaultSchema, metadata
+  -- (db/flyway/warehouse.toml): the 0.6.11 deploy stopped here on `FROM table_catalog`. Deparse with pg_catalog alone on the path, so
+  -- every relation is schema-qualified and the regular expression pins the schema; then put the path back.
+  PERFORM set_config('search_path', 'pg_catalog', true);
   def := btrim(regexp_replace(pg_get_viewdef('canonical.v_table_classification'::regclass), '[[:space:]]+', ' ', 'g'));
+  PERFORM set_config('search_path', path_before, true);
   IF def !~ $re$^SELECT (table_catalog\.)?"?schema_name"?, (table_catalog\.)?"?table_name"?, (table_catalog\.)?"?sensitivity"?, (table_catalog\.)?"?usage"? FROM metadata\.table_catalog;\Z$re$ THEN
     RAISE EXCEPTION 'migrate_084: canonical.v_table_classification is not "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog": %', def;
   END IF;

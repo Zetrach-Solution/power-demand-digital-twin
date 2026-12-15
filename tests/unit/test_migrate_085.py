@@ -201,3 +201,10 @@ def test_the_source_rides_085_and_the_contract_test_reads_it():
     text = (REPO / "dbt" / "tests" / "contracts" / CONTRACT_TEST).read_text(encoding="utf-8")
     assert "source('canonical_flow', 'v_flow_secondary_voltage')" in text
     assert "flow_measured" not in re.sub(r"--[^\n]*", "", text)                                # the table only through the view
+
+def test_the_view_text_is_deparsed_with_every_schema_named():
+    # Flyway's search_path (its defaultSchema) would otherwise drop the schema from the text the regular expression pins.
+    code = _code(SQL)
+    pin, deparse, back = (code.index("set_config('search_path', 'pg_catalog', true)"), code.index("pg_get_viewdef("),
+                          code.index("set_config('search_path', path_before, true)"))
+    assert pin < deparse < back
