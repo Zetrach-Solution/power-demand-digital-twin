@@ -261,6 +261,22 @@ def test_the_loader_writes_only_to_the_warehouse_or_a_pgdt_throwaway_never_a_dsn
     assert "DT_DSN is set" in out and f"neither the warehouse container ({retired_names.live('pgdt-db')}) nor a pgdt_ throwaway" in out    # the live name until B6
 
 
+def test_the_loader_writes_as_the_ingest_login_never_the_superuser_or_another_role(raw, capsys):
+    # migrate_202612152200: pgdt_ingest holds INSERT and TRUNCATE on the five tables, and pgdt_platform, dt/db's default, uses them (decision 0065)
+    spy, taken = _Spy(), []
+    base = {"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt_grid"}
+    for env in ({**base, "DT_DB_SUPERUSER": "1"}, {**base, "DT_DB_SUPERUSER": "0"}, {**base, "DT_DB_ROLE": "pgdt_estimation"},
+                {**base, "DT_DB_ROLE": "pgdt_engine"}, {**base, "DT_DB_ROLE": "pgdt_ci_ro"}):
+        assert _apply(raw, spy, env=env, lock=lambda: taken.append("lock")) == 3, env
+    assert spy.scripts == [] and taken == []                              # refused before the lock, before any read
+    out = capsys.readouterr().out
+    assert "never as the superuser" in out and "DT_DB_ROLE=pgdt_estimation" in out and "migrate_202612152200" in out
+    for ok in (base, {**base, "DT_DB_ROLE": "pgdt_platform"}, {**base, "DT_DB_ROLE": "", "DT_DB_SUPERUSER": ""}):
+        assert _apply(raw, spy, env=ok) == 0, ok
+    assert gf.check_write_role({}) is None and gf.WRITE_ROLE == "pgdt_platform"
+    assert "DT_DB_SUPERUSER=1" not in gf.__doc__.split("Two checks")[0]   # the usage line no longer asks for the superuser
+
+
 def test_check_write_target_is_a_pure_answer():
     assert gf.check_write_target({"DT_DB_CONTAINER": "pgdt-db"}) is None
     assert gf.check_write_target({"DT_DB_CONTAINER": "pgdt_x1"}) is None

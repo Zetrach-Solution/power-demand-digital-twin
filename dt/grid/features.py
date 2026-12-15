@@ -8,7 +8,7 @@ the 500 m cells exactly (`dt/grid/aggregate.py`). This module rebuilds those 500
 disk (no download, no network) and checks them. `--check` writes nothing: no database row, no file.
 
     python dt/grid/features.py --check                 read-only: rebuild and compare, write nothing
-    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 DT_DB_SUPERUSER=1 python dt/grid/features.py --apply
+    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 python dt/grid/features.py --apply
                                                                   a window step: load grid.feature_* (migrate_032)
 
 Two checks, in this order:
@@ -40,7 +40,8 @@ and rolls back on any failure:
 
 Only cells in the registry (`grid.cell_500m`) are loaded; what falls outside it, and 1 km meshes with no registry
 child, are counted in `grid.feature_report`, never dropped silently. It needs ALLOW_DB_WRITE=1, takes the database lock,
-and writes as the superuser (`DT_DB_SUPERUSER=1`, logged) because the agent roles have SELECT only on these tables.
+and writes as `pgdt_platform`, dt/db's default role, through the ingest layer's `pgdt_ingest` (INSERT and TRUNCATE on the five
+tables, migrate_202612152200; decision 0065). It refuses the superuser (`DT_DB_SUPERUSER=1`) and any other `DT_DB_ROLE`.
 The target is named: `DT_DB_CONTAINER` must be set explicitly (a rehearsal names its throwaway, the window names
 the warehouse container, pgdt-db or the name it carries today); an unset variable is a refusal, not a default, and the run prints the target before it reads anything.
 """
@@ -462,6 +463,19 @@ def _geometry_stop(a):
 
 
 THROWAWAY_NAME = re.compile(r"pgdt_[a-z0-9_]+")
+# The ingest layer's login; pgdt_ingest holds the writes (migrate_202612152200).
+WRITE_ROLE = "pgdt_platform"
+
+
+def check_write_role(env):
+    """Why this process may not write as the role it would connect as, or None. The load runs as WRITE_ROLE, dt/db's default: never the
+    superuser (`DT_DB_SUPERUSER=1`) and never another `DT_DB_ROLE`, whose writes are not the ingest layer's (decision 0065, migrate_202612152200)."""
+    if env.get("DT_DB_SUPERUSER"):
+        return f"DT_DB_SUPERUSER is set: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_202612152200), never as the superuser; unset it"
+    role = env.get("DT_DB_ROLE") or WRITE_ROLE
+    if role != WRITE_ROLE:
+        return f"DT_DB_ROLE={role}: the load writes as {WRITE_ROLE} through pgdt_ingest (migrate_202612152200); unset DT_DB_ROLE"
+    return None
 
 
 def check_write_target(env):
@@ -471,7 +485,7 @@ def check_write_target(env):
     follows to whatever server it names, whatever the container says; and any other name. The warehouse answers to its pgdt name and to the name the host setting PGDT_DB_CONTAINER_NAME gives it, resolved as
     dt/db's client.container() resolves DT_DB_CONTAINER (retired_names.live); each setting is read from `env` first, then from the host's
     settings (dt/paths.py). The throwaway rules of db/rehearsal/lib.sh (label, no network) are the rehearsal scripts' job; this is the
-    superuser loader's own list of what it will ever write to."""
+    loader's own list of what it will ever write to."""
     from dt.db import retired_names
 
     def host(setting):
@@ -516,11 +530,9 @@ def do_apply(a, registry_loader, source_loader, writer, lock=None, environ=None)
     """The loading run. Returns an exit code; nothing is written before every step before the COPY has passed."""
     env = os.environ if environ is None else environ
     if env.get("ALLOW_DB_WRITE") != "1":
-        print(
-            "refused: --apply writes the database; set ALLOW_DB_WRITE=1 (and DT_DB_SUPERUSER=1) for a released window."
-        )
+        print("refused: --apply writes the database; set ALLOW_DB_WRITE=1 for a released window.")
         return 3
-    why = check_write_target(env)
+    why = check_write_role(env) or check_write_target(env)
     if why:
         print("refused: " + why + ".")
         return 3
