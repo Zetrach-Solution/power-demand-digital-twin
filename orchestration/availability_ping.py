@@ -8,8 +8,9 @@ Healthchecks alerts at once on a `/fail`, and after the check's period plus grac
 program stops running. It runs every 5 minutes as the action of the scheduled task `PGDT_LivenessPing` (RUNBOOK, "The outside dead-man switch").
 
   members-site   check pgdt-members-site.  GET <origin>/healthz answers 200 within 10 s. The origin is the setting PGDT_MEMBERS_ORIGIN (`https://<host>:<port>`, no
-                 path); without it the probe counts as down. The site's certificate is the LAN one: it is verified against the PEM file PGDT_MEMBERS_CA names when
-                 that is set, and not verified otherwise, for this probe only (as `conf/gateway/check_gateway.py --insecure` and `promote.probe_members` do).
+                 path); without it the probe counts as down. PGDT_MEMBERS_CONNECT, when set, is the address the connection is made to, the origin's host
+                 kept for TLS and Host (curl --resolve): the production account's unit sets it to the site's bind address, PGDT_MEMBERS_SITE_ADDRESS.
+                 The certificate is verified against the PEM file PGDT_MEMBERS_CA names when set, and not otherwise (as `promote.probe_members` does).
                  On the members' site `/healthz` is not routed to the API: the proxy answers it from the web application's fallback, so a 200 says the engine,
                  the gateway's proxy and its web files are up, not the API or the publication database.
   members-api    check pgdt-members-api.  GET <origin><API_PROBE_PATH> answers 200 within 10 s, with the same origin and certificate rule. The path is
@@ -26,8 +27,7 @@ pub-database), written from the output of `infra/terraform/healthchecks` and rea
 missing is reported `no url file` and nothing is sent for it. A reason holds a status code, an exit code, an exception's class or the word timeout: never a URL,
 a header or a command's output.
 
-It prints one line per check, `<check>: up|down (<reason>), ping <ok|failed|no url file>`, and exits 0 only when all four services are up and all four pings
-went out.
+It prints one line per check, `<check>: up|down (<reason>), ping <ok|failed|no url file>`; exit 0 only when all four are up and all four pings went out.
 
 It is also the one probe module (the concern service_probes). Every HTTP service probe of the repository asks a URL for its status through `http_status`, and
 a probe that needs several URLs to answer 200 calls `probe_urls`. Each caller keeps its own URLs, timeout, User-Agent and reasons:
@@ -46,6 +46,7 @@ import ssl
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -148,7 +149,7 @@ def probe_urls(urls, timeout, user_agent, fetch=None, connect=None):
 
 def probe_path(path, env=None, fetch=None):
     """(up, reason) for GET <PGDT_MEMBERS_ORIGIN><path>: up when it answers 200 within HTTP_TIMEOUT s. fetch(request, timeout) is urlopen with the
-    probe's TLS context unless a test gives its own. Never raises."""
+    probe's TLS context, made to PGDT_MEMBERS_CONNECT when that names an address (connecting_opener), unless a test gives its own. Never raises."""
     env = os.environ if env is None else env
     origin = members_origin(env)
     if not origin:
@@ -158,9 +159,9 @@ def probe_path(path, env=None, fetch=None):
             ctx = tls_context(env)
         except (OSError, ssl.SSLError):
             return False, "PGDT_MEMBERS_CA unreadable"
-
-        def fetch(req, timeout):
-            return urllib.request.urlopen(req, context=ctx, timeout=timeout)
+        address = (env.get("PGDT_MEMBERS_CONNECT") or "").strip()
+        fetch = (connecting_opener({urllib.parse.urlsplit(origin).hostname: address}, ctx).open if address
+                 else lambda req, timeout: urllib.request.urlopen(req, context=ctx, timeout=timeout))
     try:
         status = http_status(origin + path, fetch, HTTP_TIMEOUT, "pgdt-availability")
     except Exception as e:  # noqa: BLE001  (a refused connection, the TLS handshake, the DNS: each one means the site did not answer)
