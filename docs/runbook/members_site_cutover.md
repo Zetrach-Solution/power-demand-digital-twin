@@ -81,10 +81,14 @@ Within the rollback window, when the ESI site misses its service levels in a way
 removes a volume.
 
 ```bash
-# 1. as pgdt-prd on ESI: stop serving, so no member signs in on ESI while the members are pointed back
-systemctl --user stop pgdt-prd-web.service
-# 2. which accounts changed on ESI since the switch (they will not exist on Windows): names only, never a credential
-#    the live rows of pgdt-prd-kcdb against the export of phase 2, step 2, with conf/gateway/keycloak_users.py
+# as pgdt-prd on ESI (sudo -iu pgdt-prd), with the environment of RUNBOOK "Production on ESI":
+export XDG_RUNTIME_DIR=/run/user/$(id -u) && export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+# 1. stop serving, so no member signs in on ESI while the members are pointed back; disabled, because a stopped but
+#    enabled unit starts again at the host's next boot
+systemctl --user disable --now pgdt-prd-web.service
+# 2. which accounts changed on ESI since the switch: the live rows of pgdt-prd-kcdb against the export of phase 2, step 2
+#    (the file the Lead keeps outside every repository); exit 0 is no difference, each DIFF: line names one account, never a credential
+docker exec pgdt-prd-kcdb psql -U keycloak -d keycloak -At -F'|' -c "select u.username, u.enabled, count(c.id) from user_entity u join realm r on r.id = u.realm_id left join credential c on c.user_id = u.id where r.name = 'pgdt' group by u.username, u.enabled" | python3 ~/pgdt/repo/conf/gateway/keycloak_users.py <the export of phase 2, step 2>
 ```
 
 ```powershell
@@ -92,11 +96,20 @@ systemctl --user stop pgdt-prd-web.service
 docker start pgdt_gateway_lan-keycloak-1 pgdt_gateway_lan-api-1 pgdt_gateway_lan-caddy-1
 ```
 
+Step 2 compares each account's existence, enabled flag and number of credentials (the query is `ACCOUNTS_SQL` of
+`conf/gateway/release_up.sh`). A password changed on ESI keeps the credential count, so step 2 does not name that account.
+
+Until the cut-over starts again at phase 1, the Lead runs no `staging_deploy.py bundle`, `rollback` or `rebuild` with
+`--environment production`: each one restarts `pgdt-prd-web` even when it is disabled, and ESI would serve again while the members
+are pointed at Windows. A release problem on ESI in that time is fixed before phase 1, not by a deploy.
+
 4. Point the members back by the reverse of D1, then the Service levels probe against the Windows site's address.
 5. The Healthchecks move of phase 2, step 5 is not undone: the WSL timers still back up the Windows site, unwatched, until the Lead
    restores the three `-wsl` checks or the cut-over is tried again. Say so in the issue.
-6. Each account step 2 named is told what changed (a password set on ESI, for example, is the old one again). Then the cause is
-   found and fixed, and the cut-over starts again at phase 1.
+6. Each account step 2 named is told what changed. Because step 2 cannot see a password changed on ESI, the message that a password
+   set on ESI is the old one again goes to every member who could have signed in on ESI since the switch. Then the cause is found
+   and fixed, and the cut-over starts again at phase 1, with `systemctl --user enable --now pgdt-prd-web.service` as its first
+   command.
 
 ## Phase 3: the rollback window and the retirement
 
