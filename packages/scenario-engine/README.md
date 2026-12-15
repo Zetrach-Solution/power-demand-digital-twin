@@ -1,8 +1,8 @@
 # pddt-scenario-engine
 
 The scenario platform's spec, modification-type contract and modification types (decision 0081,
-`docs/decisions/0081-the-scenario-platform.md`). Import name: `pddt_scenarios`. A pure Python package: no Airflow, MLflow or API, and
-Iceberg only behind the optional `lake` extra.
+`docs/decisions/0081-the-scenario-platform.md`). Import name: `pddt_scenarios`. A pure Python package: no Airflow or API, Iceberg only
+behind the optional `lake` extra, and MLflow only behind the optional `tracking` extra.
 
 - `ScenarioSpec` (`pddt_scenarios.spec`): a base case (a registered model through its MLflow alias, `champion` by default, and a weather
   year), an ordered list of modifications (a discriminated union on `type` over the installed modification types) and parameters.
@@ -25,7 +25,7 @@ A new modification type is a module with its model and `apply`, an entry point i
 (the empty-delta identity), property-based tests of its own metamorphic property, and its glossary row.
 
 ```bash
-uv pip install -p .venv/bin/python -r requirements_lock.txt                        # pydantic, numpy, rfc8785, Hypothesis, pytest; PyIceberg, SQLAlchemy
+uv pip install -p .venv/bin/python -r requirements_lock.txt                        # pydantic, numpy, rfc8785, Hypothesis, pytest; PyIceberg, SQLAlchemy, MLflow
 uv pip install -p .venv/bin/python -e packages/scenario-engine --no-deps
 .venv/bin/python -m pytest -q packages/scenario-engine
 ```
@@ -57,3 +57,26 @@ the one-station-per-run check of `write_result` read before they write: two writ
 
 The tests run on PyIceberg's `SqlCatalog` over SQLite in a temporary folder and reach no network and no database server. On ESI the same
 functions take the Polaris REST catalog (#459). Snapshot expiry and retention are not set here (decision 0081 point 6).
+
+## Scenario runs in MLflow
+
+`pddt_scenarios.tracking`, behind the extra `tracking` (MLflow 3.18.1, in the lock), makes each scenario run an MLflow run (decision 0081
+point 4) in the experiment `scenario-engine`, which carries the tag `engine_class=W` (point 1):
+
+- `resolve_base_case(ref, client)` resolves the spec's `models:/<name>@<alias>` to one model version with one registry call,
+  `get_model_version_by_alias`, when the run starts, and returns a frozen `ResolvedBaseCase` (model name, alias, version, source run id,
+  logged model id where there is one, weather year). An unknown model or alias raises ValueError naming the model URI.
+- `scenario_run(spec, version=..., run_id=..., resolved=..., dag_run_id=None)`, a context manager, starts the run, named after the run's
+  id in `scenario.scenario_run`. It logs the params `scenario_version` (the spec hash), `base_model_name`, `base_alias`, `base_version`,
+  `weather_year`, `modifications` and `modification_types` (in order); the tags `dag_run_id`, `scenario_version`, `scenario_run_id`,
+  `base_run_id` and `base_model_id`; the spec as `spec.json` (`mlflow.log_dict`); and the base case's logged model as a model input.
+- `ResolvedBaseCase.from_run(run)` reads the resolution back from a logged run, so a rerun of the same scenario version reads the same
+  model version after the alias has moved.
+- `log_snapshots({table: snapshot_id})` logs each Iceberg table read or written as a dataset input: a `MetaDataset` named after the table,
+  with the snapshot id as its digest and a source of type `iceberg` naming the table and snapshot (MLflow has no Iceberg source of its own).
+- `log_summary(deltas)` logs `stations`, the sum over the stations of each scenario-level KPI of `engine.run`, and `<kpi>_change`, the
+  sum of a KPI minus the sum of its `<kpi>_base` (as `reverse_flow_hours_change`). Each value is computed from the deltas.
+
+MLflow is readable by every signed-in MLflow user (RUNBOOK, "MLflow on ESI"), so a run carries neither the member's organisation nor
+subject: the organisation stays in `scenario_version` and `scenario.scenario_run`, and the run's `mlflow.user` tag is the engine's name.
+The tests run MLflow's tracking store and registry on SQLite in a temporary folder.

@@ -8,5 +8,7 @@ A scenario is a base case plus a scenario delta. The modules:
 - `engine`: `run(base_case, spec)`, a whole spec's modifications composed in order into one scenario delta;
 - `d1_added_pv`: D1, added PV;
 - `d2_added_load`: D2, added load;
-- `d3_added_storage`: D3, added storage.
+- `d3_added_storage`: D3, added storage;
+- `lake`: scenario results as Apache Iceberg tables (extra `lake`);
+- `tracking`: each scenario run as an MLflow run (extra `tracking`).
 """
