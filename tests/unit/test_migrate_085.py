@@ -165,6 +165,7 @@ def _view_regex():
     "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
     "SELECT flow_measured.utility, flow_measured.fiscal_year, flow_measured.equipment_id, flow_measured.equipment_type FROM public_data.flow_measured "
     "WHERE (flow_measured.voltage_kv_sec IS NOT NULL);",
+    "SELECT utility, fiscal_year, equipment_id, equipment_type FROM flow_measured WHERE (voltage_kv_sec IS NOT NULL);",   # public_data on the search_path
 ])
 def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     assert _view_regex().search(deparsed)
@@ -177,6 +178,7 @@ def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured JOIN validation.flow_truth_membership USING (utility) "
     "WHERE (voltage_kv_sec IS NOT NULL);",
     "SELECT utility, fiscal_year, equipment_id FROM public_data.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
+    "SELECT utility, fiscal_year, equipment_id, equipment_type FROM validation.flow_measured WHERE (voltage_kv_sec IS NOT NULL);",
 ])
 def test_the_text_assertion_refuses_a_changed_definition(widened):
     assert not _view_regex().search(widened)

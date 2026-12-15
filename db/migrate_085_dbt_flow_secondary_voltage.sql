@@ -130,7 +130,7 @@ BEGIN
     RAISE EXCEPTION 'migrate_085: canonical.v_flow_secondary_voltage has the columns %, not utility,fiscal_year,equipment_id,equipment_type', bad;
   END IF;
   def := btrim(regexp_replace(pg_get_viewdef('canonical.v_flow_secondary_voltage'::regclass), '[[:space:]]+', ' ', 'g'));
-  IF def !~ $re$^SELECT (flow_measured\.)?"?utility"?, (flow_measured\.)?"?fiscal_year"?, (flow_measured\.)?"?equipment_id"?, (flow_measured\.)?"?equipment_type"? FROM public_data\.flow_measured WHERE \((flow_measured\.)?"?voltage_kv_sec"? IS NOT NULL\);\Z$re$ THEN
+  IF def !~ $re$^SELECT (flow_measured\.)?"?utility"?, (flow_measured\.)?"?fiscal_year"?, (flow_measured\.)?"?equipment_id"?, (flow_measured\.)?"?equipment_type"? FROM (public_data\.)?flow_measured WHERE \((flow_measured\.)?"?voltage_kv_sec"? IS NOT NULL\);\Z$re$ THEN
     RAISE EXCEPTION 'migrate_085: canonical.v_flow_secondary_voltage is not "SELECT utility, fiscal_year, equipment_id, equipment_type FROM public_data.flow_measured WHERE voltage_kv_sec IS NOT NULL": %', def;
   END IF;
   IF NOT coalesce((SELECT 'security_barrier=true' = ANY (c.reloptions) FROM pg_class c WHERE c.oid = 'canonical.v_flow_secondary_voltage'::regclass), false) THEN

@@ -134,8 +134,10 @@ BEGIN
   IF bad IS DISTINCT FROM 'schema_name,table_name,sensitivity,usage' THEN
     RAISE EXCEPTION 'migrate_084: canonical.v_table_classification has the columns %, not schema_name,table_name,sensitivity,usage', bad;
   END IF;
+  -- pg_get_viewdef leaves out a schema on the search_path, and Flyway sets it to its defaultSchema, metadata (db/flyway/warehouse.toml):
+  -- under Flyway the view reads `FROM table_catalog`, under psql `FROM metadata.table_catalog` (the 0.6.11 deploy, 2026-12-15).
   def := btrim(regexp_replace(pg_get_viewdef('canonical.v_table_classification'::regclass), '[[:space:]]+', ' ', 'g'));
-  IF def !~ $re$^SELECT (table_catalog\.)?"?schema_name"?, (table_catalog\.)?"?table_name"?, (table_catalog\.)?"?sensitivity"?, (table_catalog\.)?"?usage"? FROM metadata\.table_catalog;\Z$re$ THEN
+  IF def !~ $re$^SELECT (table_catalog\.)?"?schema_name"?, (table_catalog\.)?"?table_name"?, (table_catalog\.)?"?sensitivity"?, (table_catalog\.)?"?usage"? FROM (metadata\.)?table_catalog;\Z$re$ THEN
     RAISE EXCEPTION 'migrate_084: canonical.v_table_classification is not "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog": %', def;
   END IF;
   IF NOT coalesce((SELECT 'security_barrier=true' = ANY (c.reloptions) FROM pg_class c WHERE c.oid = 'canonical.v_table_classification'::regclass), false) THEN

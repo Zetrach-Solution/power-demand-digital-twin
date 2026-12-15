@@ -153,6 +153,7 @@ def _view_regex():
 @pytest.mark.parametrize("deparsed", [
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog;",
     "SELECT table_catalog.schema_name, table_catalog.table_name, table_catalog.sensitivity, table_catalog.usage FROM metadata.table_catalog;",
+    "SELECT schema_name, table_name, sensitivity, usage FROM table_catalog;",          # under Flyway: metadata, its defaultSchema, is on the search_path
 ])
 def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     assert _view_regex().search(deparsed)
@@ -163,6 +164,7 @@ def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(deparsed):
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog WHERE (sensitivity = 'public'::text);",
     "SELECT schema_name, table_name, sensitivity, usage FROM metadata.table_catalog JOIN validation.station_key_map ON true;",
     "SELECT schema_name, table_name, sensitivity FROM metadata.table_catalog;",
+    "SELECT schema_name, table_name, sensitivity, usage FROM validation.table_catalog;",
 ])
 def test_the_text_assertion_refuses_a_changed_definition(widened):
     assert not _view_regex().search(widened)
