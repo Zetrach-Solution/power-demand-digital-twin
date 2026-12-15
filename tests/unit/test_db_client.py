@@ -204,6 +204,7 @@ def client_pq():
 class FakeConn:
     def __init__(self, results, status=None, error=b""):
         self.results, self.copy, self.sent, self.copy_end, self.finished = list(results), [], [], [], False
+        self.copied = []                                                    # what put_copy_data was given, chunk by chunk
         self.status = client_pq().ConnStatus.OK if status is None else status
         self.error_message = error
 
@@ -222,9 +223,14 @@ class FakeConn:
         assert async_ == 0
         return (len(self.copy[0]), memoryview(self.copy.pop(0))) if self.copy else (-1, b"")
 
+    def put_copy_data(self, data):
+        self.copied.append(bytes(data))
+        return 1
+
     def put_copy_end(self, error=None):
         self.copy_end.append(error)
-        self.results.insert(0, FakeResult(client_pq().ExecStatus.FATAL_ERROR, error=b"ERROR:  COPY from stdin failed: " + error + b"\n"))
+        if error is not None:                                               # libpq ends the copy with an error; the server answers with one
+            self.results.insert(0, FakeResult(client_pq().ExecStatus.FATAL_ERROR, error=b"ERROR:  COPY from stdin failed: " + error + b"\n"))
         return 1
 
     def finish(self):
@@ -454,6 +460,63 @@ def test_copy_from_csv_takes_a_composed_target_or_the_callers_own_text(recorded,
     client.copy_from_csv(sql.SQL("{} ({})").format(sql.Identifier("s", "t"), sql.SQL(", ").join(map(sql.Identifier, ["a", "b"]))), f)
     assert recorded[0][0][-2:] == ["-c", "COPY t(a, b) FROM STDIN WITH CSV"]
     assert recorded[1][0][-2:] == ["-c", 'COPY "s"."t" ("a", "b") FROM STDIN WITH CSV']
+
+
+# copy_from_csv on the DSN route: the driver feeds the file as COPY data, and the answer is psql's on both routes, the tag
+# `COPY n`; a failure stops with the server's message, as text() does (#345).
+
+def test_copy_from_csv_on_the_dsn_route_feeds_the_whole_file_through_the_driver_and_answers_as_psql(monkeypatch, tmp_path):
+    pq = client_pq()
+    seen = _driver_session(monkeypatch, FakeResult(pq.ExecStatus.COPY_IN), FakeResult(pq.ExecStatus.COMMAND_OK, tag=b"COPY 2"))
+    f = tmp_path / "x.csv"
+    data = ("0101," + "x" * (1 << 20) + "\n0102,\n").encode("utf-8")      # longer than one read, so it goes in two chunks
+    f.write_bytes(data)
+    assert client.copy_from_csv("t(a, b)", f) == "COPY 2"
+    (conninfo, conn), = seen
+    assert conninfo == DSN and conn.sent == [b"COPY t(a, b) FROM STDIN WITH CSV"]
+    assert b"".join(conn.copied) == data and len(conn.copied) == 2
+    assert conn.copy_end == [None] and conn.finished
+
+
+def test_copy_from_csv_answers_the_same_on_the_docker_route(monkeypatch, tmp_path):
+    monkeypatch.setenv("DT_DB_CONTAINER", "pgdt-db")
+    monkeypatch.setattr(client.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, b"COPY 2\n", b""))
+    f = tmp_path / "x.csv"
+    f.write_text("1,2\n3,4\n", encoding="utf-8")
+    assert client.copy_from_csv("t(a, b)", f) == "COPY 2"
+
+
+def test_copy_from_csv_on_the_dsn_route_stops_with_the_servers_message_and_sends_no_data_to_a_failed_statement(monkeypatch, tmp_path):
+    pq = client_pq()
+    seen = _driver_session(monkeypatch, FakeResult(pq.ExecStatus.FATAL_ERROR, error=b'ERROR:  relation "t" does not exist\n'))
+    f = tmp_path / "x.csv"
+    f.write_text("1,2\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        client.copy_from_csv("t(a, b)", f)
+    assert 'relation "t" does not exist' in str(e.value.code) and "sql: COPY t(a, b) FROM STDIN WITH CSV" in str(e.value.code)
+    (_, conn), = seen
+    assert conn.copied == [] and conn.copy_end == [] and conn.finished
+
+
+def test_copy_from_csv_on_the_dsn_route_stops_when_the_server_rejects_the_data(monkeypatch, tmp_path):
+    pq = client_pq()
+    _driver_session(monkeypatch, FakeResult(pq.ExecStatus.COPY_IN),
+                    FakeResult(pq.ExecStatus.FATAL_ERROR, error=b'ERROR:  invalid input syntax for type integer: "x"\nCONTEXT:  COPY t, line 2\n'))
+    f = tmp_path / "x.csv"
+    f.write_text("1,2\nx,4\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        client.copy_from_csv("t(a, b)", f)
+    assert "invalid input syntax" in str(e.value.code) and "COPY t, line 2" in str(e.value.code)
+
+
+def test_text_still_refuses_to_feed_a_copy_from_stdin_on_the_dsn_route(monkeypatch):
+    pq = client_pq()
+    seen = _driver_session(monkeypatch, FakeResult(pq.ExecStatus.COPY_IN))
+    with pytest.raises(SystemExit) as e:
+        client.text("COPY t FROM STDIN")
+    assert "COPY from stdin failed" in str(e.value.code)
+    (_, conn), = seen
+    assert conn.copied == [] and conn.copy_end[0].startswith(b"dt.db feeds no COPY FROM STDIN")
 
 
 # The psql() escape hatch is the psql client on both routes (#345 lists its callers). On the DSN route a non-ASCII -c
