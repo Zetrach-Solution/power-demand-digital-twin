@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from dt.db import bind
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "pipelines" / "persist_stage2_fy2024.py"
 # The write pattern of contract C23, so "writes" here means what the contract means.
@@ -46,7 +48,8 @@ class FakeDB:
             self.log.append(("SQL", c))
         return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    def text(self, sql):
+    def text(self, sql, params=None):
+        sql = sql if params is None else bind(sql, params)     # as dt.db binds: the statement the server receives
         if "current_user" in sql:
             return "pgdt_estimation"
         if "count(*)" in sql:
@@ -258,7 +261,11 @@ def test_the_record_params_round_trip_through_the_ascii_literal(persist):
     params = persist.build_params("TEPCO", persist.PUBLISHED_TABLE)
     sql = persist.slot_sql(row, 7, params, "abcdef1234")
     assert sql.isascii()
-    literal = re.search(r"'((?:[^']|'')*)'::jsonb", sql).group(1).replace("''", "'")
+    # The JSON holds backslashes (its \uXXXX escapes), so the bound literal is an E'' string with each backslash doubled (#345 slice 2):
+    # other text than the hand-quoted '...' it replaced, the same value.
+    m = re.search(r"( E)?'((?:[^']|'')*)'::jsonb", sql)
+    assert m.group(1) == " E"
+    literal = m.group(2).replace("''", "'").replace("\\\\", "\\")
     back = json.loads(literal)
     assert back["sector_curve_source"] == tricky
     assert back == json.loads(json.dumps({**params, "registration": 7, "z1_stations": 1,
@@ -289,7 +296,8 @@ def test_a_trial_table_of_another_shape_is_refused(persist):
     """The shape-drift refusal (review S5 of Zetrach-Solution/power-grid-dt-history#27): an exp_estimation table whose columns
     no longer match the published table stops the run before any row is written."""
     class Drifted(FakeDB):
-        def text(self, sql):
+        def text(self, sql, params=None):
+            sql = sql if params is None else bind(sql, params)
             if "information_schema.columns" in sql and "'exp_estimation'" in sql:
                 return "run_id text"
             return super().text(sql)

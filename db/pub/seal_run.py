@@ -31,42 +31,41 @@ sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
 import hash_fill1  # noqa: E402
 
+from dt import db  # noqa: E402  (db.bind: a statement of a script sent on stdin is bound as apply_pub.psql binds a -c statement)
 from dt.core import seal  # noqa: E402
 
 
 def sealed(name, run):
-    return apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{seal.SEAL_NAME}' AND value = '{run}'").strip() != "0"
+    return apply_pub.psql(name, "SELECT count(*) FROM metadata.build_definition WHERE run_id = %s AND name = %s AND value = %s", params=[run, seal.SEAL_NAME, run]).strip() != "0"
 
 
 def resolves(name, run):
     """Whether the API's own query (dt/api/store.KNOWN_RUN) finds the run: the check that the seal does what the store reads."""
     from dt.api import store
-    sql = store.KNOWN_RUN.replace("%s", f"'{run}'")
-    return apply_pub.psql(name, sql).strip() == run
+    return apply_pub.psql(name, store.KNOWN_RUN, params=[run]).strip() == run
 
 
 HISTORY_PREFIX = "seal_history_"
 REASON = re.compile(r"[A-Za-z0-9 .,;:()#/_+-]{10,300}")            # plain text with the pull requests (#290) in it; no quote, no backslash, no line break
 
 
-def history_count(name, run):
-    return int(apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name LIKE '{HISTORY_PREFIX.replace('_', chr(92) + '_')}%'").strip() or 0)
+def history_count(name, run):        # the LIKE pattern is HISTORY_PREFIX with its underscores escaped, here and below (tests/unit/test_seal_run.py holds it); %% is a percent sign
+    return int(apply_pub.psql(name, "SELECT count(*) FROM metadata.build_definition WHERE run_id = %s AND name LIKE 'seal\\_history\\_%%'", params=[run]).strip() or 0)
 
 
 def history_insert(run, event, reason):
     """The statement that adds the next `seal_history_<n>` row: 'rollback' or 'seal', the UTC minute, and the reason. n counts the run's earlier rows, in the same statement."""
     if event not in ("rollback", "seal") or not REASON.fullmatch(reason or ""):
         sys.exit(f"stop: the reason must be 10 to 300 characters of letters, digits, spaces and . , ; : ( ) # / _ + - (the pull requests in it), not {reason!r}")
-    like = HISTORY_PREFIX.replace("_", chr(92) + "_")
-    return (f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run}', '{HISTORY_PREFIX}' || (count(*) + 1), "
-            f"'{event} ' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') || ': {reason}', NULL "
-            f"FROM metadata.build_definition WHERE run_id = '{run}' AND name LIKE '{like}%'")
+    return db.bind("INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %s, %s || (count(*) + 1), "
+                   "%s || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') || %s, NULL "
+                   "FROM metadata.build_definition WHERE run_id = %s AND name LIKE 'seal\\_history\\_%%'", [run, HISTORY_PREFIX, f"{event} ", f": {reason}", run])
 
 
 def rows_missing(name, run):
     missing = []
     for table in seal.FILL_1_TABLES:
-        if apply_pub.psql(name, f"SELECT count(*) FROM {table} WHERE run_id = '{run}'").strip() in ("", "0"):
+        if apply_pub.psql(name, f"SELECT count(*) FROM {table} WHERE run_id = %s", params=[run]).strip() in ("", "0"):  # noqa: S608 (seal.FILL_1_TABLES)
             missing.append(table)
     return missing
 
@@ -76,8 +75,8 @@ REQUIRED_DEFINITIONS = ("headroom_map_scale_mw", "headroom_gridlines_mw", "legen
 
 
 def definitions_missing(name, run):
-    names = ", ".join("'" + n + "'" for n in REQUIRED_DEFINITIONS)
-    have = set(apply_pub.psql(name, f"SELECT name FROM metadata.build_definition WHERE run_id = '{run}' AND name IN ({names})").split())
+    marks = ", ".join(["%s"] * len(REQUIRED_DEFINITIONS))
+    have = set(apply_pub.psql(name, f"SELECT name FROM metadata.build_definition WHERE run_id = %s AND name IN ({marks})", params=[run, *REQUIRED_DEFINITIONS]).split())  # noqa: S608 (placeholders only)
     return [n for n in REQUIRED_DEFINITIONS if n not in have]
 
 
@@ -111,8 +110,8 @@ def main(argv=None):
         out = pathlib.Path(args.snapshot)
         if out.exists():
             sys.exit(f"{out} exists: a snapshot is never overwritten; name a new file")
-        script = (f"BEGIN;\nDELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{seal.SEAL_NAME}' AND value = '{run}';\n"
-                  f"{history_insert(run, 'rollback', args.reason)};\nCOMMIT;\n")        # validates the reason before anything is written
+        delete = db.bind("DELETE FROM metadata.build_definition WHERE run_id = %s AND name = %s AND value = %s", [run, seal.SEAL_NAME, run])
+        script = f"BEGIN;\n{delete};\n{history_insert(run, 'rollback', args.reason)};\nCOMMIT;\n"        # validates the reason before anything is written
         out.write_text(json.dumps(hash_fill1.snapshot(name, run), indent=1, sort_keys=True), encoding="utf-8")
         print(f"run {run}: snapshot of the sealed run written to {out}")
         apply_pub.psql(name, data=script.encode("utf-8"))
@@ -132,7 +131,7 @@ def main(argv=None):
     problems = seal.check_acceptance(doc, run)
     if problems:
         sys.exit("not sealed. The acceptance file is refused:\n  " + "\n  ".join(problems))
-    if apply_pub.psql(name, f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'").strip() != "1":
+    if apply_pub.psql(name, "SELECT count(*) FROM metadata.build_info WHERE run_id = %s", params=[run]).strip() != "1":
         sys.exit(f"run {run} is not in metadata.build_info: there is nothing to seal")
     if sealed(name, run):
         sys.exit(f"run {run} is already sealed")
@@ -161,13 +160,13 @@ def main(argv=None):
     if not args.apply:
         print(f"dry run: run {run} would be sealed (stage {doc['stage']}, GO recorded at {doc['go']!r}); nothing was written. Add --apply (with ALLOW_DB_WRITE=1) to seal it.")
         return 0
-    insert = f"INSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES ('{run}', '{seal.SEAL_NAME}', '{run}', NULL)"
+    insert, seal_row = "INSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES (%s, %s, %s, NULL)", [run, seal.SEAL_NAME, run]
     if history_count(name, run) or args.reason:
         if not args.reason:
             sys.exit(f"run {run} has been unsealed before: --reason is required to say why it is sealed again")
-        apply_pub.psql(name, data=f"BEGIN;\n{insert};\n{history_insert(run, 'seal', args.reason)};\nCOMMIT;\n".encode())
+        apply_pub.psql(name, data=f"BEGIN;\n{db.bind(insert, seal_row)};\n{history_insert(run, 'seal', args.reason)};\nCOMMIT;\n".encode())
     else:
-        apply_pub.psql(name, insert)
+        apply_pub.psql(name, insert, params=seal_row)
     if not sealed(name, run) or not resolves(name, run):
         sys.exit(f"COMMITTED, but run {run} does not read back as sealed and resolvable: run --rollback and look")
     print(f"run {run}: sealed (stage {doc['stage']}); the API now serves it")

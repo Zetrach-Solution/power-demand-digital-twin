@@ -92,9 +92,3 @@ def test_a_dirty_tree_is_refused_unless_allowed():
     assert runs.check_code(dirty, allow_dirty=False)
     assert runs.check_code(dirty, allow_dirty=True) is None
     assert runs.check_code(dict(dirty, dirty=False, diff_sha256=None), allow_dirty=False) is None
-
-
-def test_sql_literals_quote_and_type():
-    assert runs.lit("O'Neill") == "'O''Neill'"
-    assert runs.lit(None) == "NULL" and runs.lit(True) == "true" and runs.lit(3) == "3"
-    assert runs.lit({"b": 1, "a": "x'y"}) == "'{\"a\":\"x''y\",\"b\":1}'::jsonb"

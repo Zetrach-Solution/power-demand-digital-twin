@@ -39,6 +39,9 @@ import types
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, cast
 
+# The binding dt/db uses on its own routes: register() and promote() send their statements through psql -c, so they bind here.
+from dt.db import bind
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXACT_MAX_ROWS = 2_000_000  # above this a table is recorded by row count only
 # Tables whose coarse digest is taken over ONE fiscal year when the run names one. The estimation input is a view over every
@@ -56,19 +59,6 @@ def canonical_json(obj: object) -> str:
 
 def sha256_text(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
-
-
-def lit(v: object) -> str:
-    """A SQL literal. Strings are quoted by doubling; standard_conforming_strings is on."""
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, (dict, list)):
-        return lit(canonical_json(v)) + "::jsonb"
-    return "'" + str(v).replace("'", "''") + "'"
 
 
 def data_digest(inputs: Iterable[Mapping[str, Any]]) -> str:
@@ -207,13 +197,16 @@ def collect_inputs(
             "digest": f"sha256:{mf['model_sha256']}",
         }
     )
+    # `t` is a name of fingerprint.ENGINE_TABLES, a fixed table of that module: it is the identifier of the statements below that carry
+    # `noqa: S608`, and every value is bound.
     for t in fingerprint.ENGINE_TABLES:
         row: dict[str, Any] = {"kind": "table", "name": t, "digest": None}
         if fiscal_year is not None and t in FISCAL_YEAR_SCOPED:
             fy = int(fiscal_year)
-            if db.text(f"SELECT to_regclass({lit(t)}) IS NOT NULL") == "t":
+            if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[t]) == "t":
                 r = db.rows(
-                    f"SELECT count(*), max(ts)::text, max(ingested_at)::text FROM {t} WHERE fiscal_year = {fy}"
+                    f"SELECT count(*), max(ts)::text, max(ingested_at)::text FROM {t} WHERE fiscal_year = %s",  # noqa: S608 (ENGINE_TABLES)
+                    params=[fy],
                 )[0]
                 row["rows"], row["latest"], row["loaded_at"] = int(r[0]), r[1] or None, r[2] or None
                 row["digest"] = (
@@ -221,27 +214,35 @@ def collect_inputs(
                 )
             inputs.append(row)
             continue
-        if db.text(f"SELECT to_regclass({lit(t)}) IS NOT NULL") == "t":
-            n = int(db.text(f"SELECT count(*) FROM {t}"))
+        if db.text("SELECT to_regclass(%s) IS NOT NULL", params=[t]) == "t":
+            n = int(db.text(f"SELECT count(*) FROM {t}"))  # noqa: S608 (ENGINE_TABLES)
             row["rows"] = n
             last = _latest_load(t, db)
             if last:
                 row["source_id"], row["loaded_at"] = last
             if n <= EXACT_MAX_ROWS:
-                row["digest"] = "md5:" + db.text(
-                    f"SELECT md5(coalesce(string_agg(x::text, E'\\n' ORDER BY x::text), '')) FROM {t} x"
+                md5 = db.text(
+                    f"SELECT md5(coalesce(string_agg(x::text, E'\\n' ORDER BY x::text), '')) FROM {t} x"  # noqa: S608 (ENGINE_TABLES)
                 )
+                row["digest"] = f"md5:{md5}"
             else:
                 # Too large to hash per run (public_data.flow_estimation_input is a
                 # 94-million-row view). Row count, the latest timestamp and the latest
                 # load of the tables beneath it still move when a source is reloaded.
                 has_ts = (
-                    db.text(f"""SELECT count(*) FROM information_schema.columns
-                                     WHERE table_schema = {lit(t.split(".")[0])}
-                                       AND table_name = {lit(t.split(".")[1])} AND column_name = 'ts'""")
+                    db.text(
+                        """SELECT count(*) FROM information_schema.columns
+                                     WHERE table_schema = %s
+                                       AND table_name = %s AND column_name = 'ts'""",
+                        params=t.split(".", 1),
+                    )
                     == "1"
                 )
-                row["latest"] = db.text(f"SELECT max(ts)::text FROM {t}") if has_ts else None
+                row["latest"] = (
+                    db.text(f"SELECT max(ts)::text FROM {t}")  # noqa: S608 (ENGINE_TABLES)
+                    if has_ts
+                    else None
+                )
                 loads = [x for x in (_latest_load(b, db) for b in _base_tables(t, db)) if x]
                 loaded = max((x[1] for x in loads), default=None)
                 row["digest"] = f"coarse:rows={n},latest={row['latest']},loaded={loaded}"
@@ -257,19 +258,25 @@ def _latest_load(table: str, db: Any) -> tuple[str, str] | None:
     register a run without the metadata schema (IWA-79).
     """
     s, t = table.split(".", 1)
-    r = db.rows(f"""SELECT source_id, loaded_at::text FROM lab_data.latest_ingestion
-                    WHERE target_schema = {lit(s)} AND target_table = {lit(t)}
-                    ORDER BY loaded_at DESC, source_id LIMIT 1""")
+    r = db.rows(
+        """SELECT source_id, loaded_at::text FROM lab_data.latest_ingestion
+                    WHERE target_schema = %s AND target_table = %s
+                    ORDER BY loaded_at DESC, source_id LIMIT 1""",
+        params=[s, t],
+    )
     return (r[0][0], r[0][1]) if r else None
 
 
 def _base_tables(relation: str, db: Any) -> list[str]:
     """The tables a view reads; a table is its own base."""
-    r = db.rows(f"""SELECT DISTINCT n.nspname || '.' || c.relname
+    r = db.rows(
+        """SELECT DISTINCT n.nspname || '.' || c.relname
                     FROM pg_rewrite w JOIN pg_depend d ON d.objid = w.oid
                     JOIN pg_class c ON c.oid = d.refobjid JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE w.ev_class = {lit(relation)}::regclass AND c.oid <> w.ev_class
-                      AND c.relkind IN ('r', 'p') ORDER BY 1""")
+                    WHERE w.ev_class = %s::regclass AND c.oid <> w.ev_class
+                      AND c.relkind IN ('r', 'p') ORDER BY 1""",
+        params=[relation],
+    )
     return [x[0] for x in r] or [relation]
 
 
@@ -335,14 +342,20 @@ def latest(run_id: str | None, db: Any = None) -> dict[str, Any] | None:
     db = db or _db()
     if not run_id or not present(db):
         return None
-    r = db.text(f"""SELECT row_to_json(r) FROM (
-                      SELECT * FROM lab_data.run_registration WHERE run_id = {lit(run_id)}
-                      ORDER BY reg_id DESC LIMIT 1) r""")
+    r = db.text(
+        """SELECT row_to_json(r) FROM (
+                      SELECT * FROM lab_data.run_registration WHERE run_id = %s
+                      ORDER BY reg_id DESC LIMIT 1) r""",
+        params=[run_id],
+    )
     if not r:
         return None
     reg = json.loads(r)
-    ins = db.text(f"""SELECT coalesce(json_agg(i ORDER BY kind, name), '[]') FROM lab_data.run_input i
-                      WHERE reg_id = {reg["reg_id"]}""")
+    ins = db.text(
+        """SELECT coalesce(json_agg(i ORDER BY kind, name), '[]') FROM lab_data.run_input i
+                      WHERE reg_id = %s""",
+        params=[reg["reg_id"]],
+    )
     reg["inputs"] = json.loads(ins)
     return reg
 
@@ -397,32 +410,47 @@ def register(
         model_version=model_version,
         model_sha256=mf["model_sha256"],
         params_sha256=sha256_text(canonical_json(params)),
-        params=params,
+        params=canonical_json(params),
         parent_run_id=parent_run_id,
         parent_reg_id=parent["reg_id"] if parent else None,
         data_digest=data_digest(inputs),
         input_change=accept_input_change if changes else None,
-        derived=derived.values(model_version),
+        derived=canonical_json(derived.values(model_version)),
     )
-    values = ", ".join(
-        "("
-        + ", ".join(
-            lit(i.get(k))
-            for k in ("kind", "name", "digest", "rows", "latest", "source_id", "loaded_at")
-        )
-        + ")"
-        for i in inputs
+    sql, values = registration_sql(reg_cols, inputs)
+    p = db.psql(
+        ["-q", "-tA", "-v", "ON_ERROR_STOP=1", "-c", bind(sql, values)],
+        strict=True,
+        capture_output=True,
     )
+    return int(p.stdout.decode().strip())
+
+
+# The columns of lab_data.run_registration that are jsonb: their value is bound as canonical JSON text and cast.
+JSONB_COLUMNS = ("params", "derived")
+INPUT_COLUMNS = ("kind", "name", "digest", "rows", "latest", "source_id", "loaded_at")
+
+
+def registration_sql(
+    reg_cols: Mapping[str, Any], inputs: Sequence[Mapping[str, Any]]
+) -> tuple[str, list[Any]]:
+    """(statement, values) of one registration and its inputs: every value is a `%s` placeholder, bound by dt.db.bind.
+
+    The column names are the keys of `reg_cols`, which register() writes in code, and INPUT_COLUMNS; nothing from a caller
+    reaches the statement's text but placeholders, one row of them per input."""
+    cols = ", ".join(reg_cols)
+    marks = ", ".join("%s::jsonb" if c in JSONB_COLUMNS else "%s" for c in reg_cols)
+    rows = ", ".join(["(" + ", ".join(["%s"] * len(INPUT_COLUMNS)) + ")"] * len(inputs))
     sql = (
-        f"WITH r AS (INSERT INTO lab_data.run_registration ({', '.join(reg_cols)}) "
-        f"VALUES ({', '.join(lit(v) for v in reg_cols.values())}) RETURNING reg_id), "
+        f"WITH r AS (INSERT INTO lab_data.run_registration ({cols}) "  # noqa: S608 (columns of register(); placeholders only)
+        f"VALUES ({marks}) RETURNING reg_id), "
         f"i AS (INSERT INTO lab_data.run_input (reg_id, kind, name, digest, rows, latest, source_id, loaded_at) "
         f"SELECT r.reg_id, v.kind, v.name, v.digest, v.rows::bigint, v.latest, v.source_id, v.loaded_at::timestamptz "
-        f"FROM r, (VALUES {values}) AS v(kind, name, digest, rows, latest, source_id, loaded_at) RETURNING 1) "
+        f"FROM r, (VALUES {rows}) AS v(kind, name, digest, rows, latest, source_id, loaded_at) RETURNING 1) "
         f"SELECT reg_id FROM r, (SELECT count(*) FROM i) n;"
     )
-    p = db.psql(["-q", "-tA", "-v", "ON_ERROR_STOP=1", "-c", sql], strict=True, capture_output=True)
-    return int(p.stdout.decode().strip())
+    values = list(reg_cols.values()) + [i.get(k) for i in inputs for k in INPUT_COLUMNS]
+    return sql, values
 
 
 def promote(
@@ -433,14 +461,18 @@ def promote(
     reg = latest(run_id, db)
     if reg is None:
         sys.exit(f"[runs] {run_id} has no registration; only a registered run can be champion.")
-    sql = (
-        f"BEGIN; UPDATE lab_data.champion SET retired_at = now() "
-        f"WHERE utility = {lit(utility)} AND retired_at IS NULL; "
-        f"INSERT INTO lab_data.champion (utility, run_id, reg_id, reason, decision_ref) "
-        f"VALUES ({lit(utility)}, {lit(run_id)}, {reg['reg_id']}, {lit(reason)}, {lit(decision_ref)}); COMMIT;"
-    )
+    sql = bind(PROMOTE_SQL, [utility, utility, run_id, reg["reg_id"], reason, decision_ref])
     db.psql(["-q", "-v", "ON_ERROR_STOP=1", "-c", sql], strict=True, capture_output=True)
     return reg["reg_id"]
+
+
+# promote(): retire the area's champion and insert the new one, in one transaction (psql -c runs it as one).
+PROMOTE_SQL = (
+    "BEGIN; UPDATE lab_data.champion SET retired_at = now() "
+    "WHERE utility = %s AND retired_at IS NULL; "
+    "INSERT INTO lab_data.champion (utility, run_id, reg_id, reason, decision_ref) "
+    "VALUES (%s, %s, %s, %s, %s); COMMIT;"
+)
 
 
 # ── the trail ────────────────────────────────────────────────────────────────
@@ -450,8 +482,11 @@ def trail_run(run_id: str, db: Any = None) -> list[str]:
     """Lines describing one run's code, model and data, or exactly what is missing."""
     db = db or _db()
     out = [f"run {run_id}"]
-    er = db.text(f"""SELECT row_to_json(e) FROM (SELECT utility, git_commit, engine, created_at::text,
-                       is_published FROM lab_data.estimation_run WHERE run_id = {lit(run_id)}) e""")
+    er = db.text(
+        """SELECT row_to_json(e) FROM (SELECT utility, git_commit, engine, created_at::text,
+                       is_published FROM lab_data.estimation_run WHERE run_id = %s) e""",
+        params=[run_id],
+    )
     er = json.loads(er) if er else None
     if er:
         out.append(
@@ -489,8 +524,11 @@ def trail_run(run_id: str, db: Any = None) -> list[str]:
         for i in c["inputs"]:
             if i["digest"] is None:
                 missing.append(f"input {i['kind']} {i['name']} was absent when registered")
-        champ = db.text(f"""SELECT coalesce(json_agg(c), '[]') FROM lab_data.champion c
-                            WHERE utility = {lit(reg["utility"])} AND retired_at IS NULL""")
+        champ = db.text(
+            """SELECT coalesce(json_agg(c), '[]') FROM lab_data.champion c
+                            WHERE utility = %s AND retired_at IS NULL""",
+            params=[reg["utility"]],
+        )
         champ = json.loads(champ)
         if champ:
             ch = champ[0]

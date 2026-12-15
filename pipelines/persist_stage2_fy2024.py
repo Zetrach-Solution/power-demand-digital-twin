@@ -59,6 +59,7 @@ while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 sys.path.insert(0, str(_R))
 from dt import config as _cfg  # noqa: E402
+from dt.db import bind as _bind  # noqa: E402
 from dt.engine import registry as _engines  # noqa: E402
 from dt.registry import runs as _runs  # noqa: E402
 
@@ -99,14 +100,14 @@ TRIAL_INDEX = ("CREATE INDEX IF NOT EXISTS estimated_demand_run_idx "
 SLOT_SQL = """INSERT INTO lab_data.estimation_run
   (run_id, utility, method, period_start, period_end, params, git_commit, created_by, created_at,
    is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record)
-  VALUES ({run_id}, {utility}, 'stage2_pvaware_unified', {start}, {end}, {params}, {commit},
-          current_user, now(), false, {notes}, '{{}}'::jsonb, 'fullyear', {fy}, NULL,
-          {engine}, 'capacity_structuralLF_sectorcurve', {persist_record})
+  VALUES (%(run_id)s, %(utility)s, 'stage2_pvaware_unified', %(start)s, %(end)s, %(params)s::jsonb, %(commit)s,
+          current_user, now(), false, %(notes)s, '{}'::jsonb, 'fullyear', %(fy)s, NULL,
+          %(engine)s, 'capacity_structuralLF_sectorcurve', %(persist_record)s::jsonb)
   ON CONFLICT (run_id) DO UPDATE SET
     params = EXCLUDED.params, git_commit = EXCLUDED.git_commit, created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at, notes = EXCLUDED.notes, engine = EXCLUDED.engine,
     level_method = EXCLUDED.level_method, persist_record = EXCLUDED.persist_record,
-    metrics = CASE WHEN lab_data.estimation_run.metrics = '{{}}'::jsonb THEN '{{}}'::jsonb
+    metrics = CASE WHEN lab_data.estimation_run.metrics = '{}'::jsonb THEN '{}'::jsonb
                    ELSE jsonb_build_object('superseded', lab_data.estimation_run.metrics,
                                            'superseded_at', now()::text,
                                            'reason', 'rows replaced by a re-run of persist; '
@@ -185,9 +186,9 @@ def _exec(db, sql):
 
 def _columns(db, table):
     s, t = table.split(".")
-    return db.text(f"""SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
+    return db.text("""SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
                        FROM information_schema.columns
-                       WHERE table_schema = {_runs.lit(s)} AND table_name = {_runs.lit(t)}""")
+                       WHERE table_schema = %s AND table_name = %s""", params=[s, t])
 
 
 def prepare_trial_table(db):
@@ -200,8 +201,8 @@ def prepare_trial_table(db):
 
 
 def champion(utility, db):
-    r = db.text(f"SELECT run_id FROM lab_data.champion "
-                f"WHERE utility = {_runs.lit(utility)} AND retired_at IS NULL")
+    r = db.text("SELECT run_id FROM lab_data.champion "
+                "WHERE utility = %s AND retired_at IS NULL", params=[utility])
     return r or None
 
 
@@ -254,7 +255,7 @@ def write_rows(u, run_id, r, table, db, scratch, record=None, pending=None):
     row = dict(utility=u, run_id=run_id, stations=n, rows=expected, z1=int((src == "z1").sum()),
                net_mw=round(float(net.mean(axis=1).sum())), gross_mw=round(float(gross.mean(axis=1).sum())),
                pv_mw=round(float(pv.mean(axis=1).sum())), f_src=r["f_src"])
-    where = f"utility = {_runs.lit(u)} AND fiscal_year = {FY} AND run_id = {_runs.lit(run_id)}"
+    where = _bind("utility = %s AND fiscal_year = %s AND run_id = %s", [u, FY, run_id])
     # One transaction (IWA-131): psql -1 wraps the DELETE, the load, the row-count check and,
     # for a published run, the run record. A failure anywhere leaves the previous rows and the
     # previous record in place. The load reads the CSV from psql's stdin.
@@ -281,18 +282,18 @@ def write_rows(u, run_id, r, table, db, scratch, record=None, pending=None):
 
 def slot_sql(row, reg_id, params, commit):
     """The published run record. Metrics are left to the validator, and retired on a re-run. `row["record"]` is the persist record: what the rows contain (migrate_056)."""
-    L = _runs.lit
     slot = {**params, "registration": reg_id, "z1_stations": row["z1"], "sector_curve_source": row["f_src"]}
-    persist_record = L(json.dumps(row["record"], sort_keys=True, ensure_ascii=True, separators=(",", ":"))) + "::jsonb"
+    persist_record = json.dumps(row["record"], sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     notes = ("FY2024 full year, hourly; net flow, total demand and PV; one engine for every area; "
              "no examiner statistic in the estimate. Scores are attached by the validator's scorer.")
     # The record is a later -c in write_rows' psql call, so its SQL must be ASCII (see the
     # comment there). JSON's \uXXXX escapes keep it so, and jsonb decodes them: the stored
-    # value is the same as before.
-    params_sql = L(json.dumps(slot, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)) + "::jsonb"
-    return SLOT_SQL.format(run_id=L(row["run_id"]), utility=L(row["utility"]),
-                           start=L(str(IDX[0].date())), end=L(str(IDX[-1].date())), params=params_sql,
-                           commit=L((commit or "")[:7]), notes=L(notes), fy=L(f"FY{FY}"), engine=L(ENGINE_ID), persist_record=persist_record)
+    # value is the same as before. A JSON text with a backslash in it (an escape) is bound as
+    # an E'' string with the backslash doubled: other text, the same value.
+    params_json = json.dumps(slot, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)
+    return _bind(SLOT_SQL, dict(run_id=row["run_id"], utility=row["utility"],
+                                start=str(IDX[0].date()), end=str(IDX[-1].date()), params=params_json,
+                                commit=(commit or "")[:7], notes=notes, fy=f"FY{FY}", engine=ENGINE_ID, persist_record=persist_record))
 
 
 def write_summary(rows, published, scratch):

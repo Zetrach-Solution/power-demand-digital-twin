@@ -68,7 +68,7 @@ def refuse_if_sealed(run, name=None):
     rolls back, so a load into a sealed run is refused. Unseal first with `seal_run.py --rollback`, which also takes the run out of service. A dry run may read a sealed run."""
     if not seal.RUN_ID.fullmatch(str(run)):
         sys.exit(f"refusing run id {run!r}: letters, digits, dot, underscore and hyphen only, 1 to 64 characters")
-    count = psql(name or container(), f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{seal.SEAL_NAME}' AND value = '{run}'").strip()
+    count = psql(name or container(), "SELECT count(*) FROM metadata.build_definition WHERE run_id = %s AND name = %s AND value = %s", params=[run, seal.SEAL_NAME, run]).strip()
     if count != "0":
         sys.exit(f"run {run} is sealed: it is the run the API serves, and a sealed run does not change. Unseal it first (seal_run.py --rollback), which takes it out of service, "
                  "then load, then seal again after the acceptance.")
