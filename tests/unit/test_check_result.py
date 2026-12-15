@@ -203,7 +203,7 @@ def test_the_loader_refuses_without_the_write_opt_in_and_never_reaches_the_datab
         ("at logon, delay PT1M", None),
         ("at logon of any user", None),
         ("at startup", None),
-        ("daily 02:50, Persistent=true (a missed run starts when the account's systemd next runs)", "P1D"),   # a WSL timer's schedule
+        ("daily 02:50, Persistent=true (a missed run starts when the account's systemd next runs)", "P1D"),   # prose after the phrase is not read
         ("every 5 minutes", None),                                     # not the grammar: unknown, never a guess
         ("every PT0S", None),
     ],
@@ -239,8 +239,6 @@ def test_the_interval_comes_from_the_enabled_task_that_runs_the_producer_with_th
     assert cr.schedule_of("dt/publish/freshness_rows.py", {"tasks": {"T": task()}}) == (None, None)
     two = {"tasks": {"A": task(triggers=("daily 04:10",)), "B": task(triggers=("at logon", "every PT6H"))}}
     assert cr.schedule_of("db/pub/restore_check.py", two) == ("PT6H", "B")                                       # the most frequent run sets it
-    timer = {"wsl_timers": {"freshness twin": {"schedule": "daily 05:00, Persistent=true", "command": "dt/publish/freshness_rows.py --results-jsonl f.jsonl"}}}
-    assert cr.schedule_of("dt/publish/freshness_rows.py", timer) == ("P1D", "freshness twin")
 
 
 def test_the_expected_checks_are_what_each_producer_writes_on_a_whole_run_ordered_like_the_rows(tmp_path):

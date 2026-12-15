@@ -795,7 +795,7 @@ def test_the_disk_budget_fails_over_the_budget_and_passes_under_it(tmp_path):
 # ---- the data platform account pgdt-svc (to-do E13): svc_host_timers and svc_host_services, installed by --role svc
 
 COMPOSE = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
-BACKUPS = {"pgdt-warehouse-backup.service": "pgdt-warehouse-backup-wsl.service", "pgdt-offsite-backup.service": "pgdt-offsite-backup-wsl.service"}
+BACKUPS = {"pgdt-warehouse-backup.service": [], "pgdt-offsite-backup.service": ["offsite"]}     # db/archive_warehouse.py's arguments
 
 
 def _svc_exec(unit):
@@ -811,15 +811,11 @@ WRITTEN_DISABLED = ("warehouse PITR full", "warehouse PITR differential", "wareh
 PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
 
 
-def test_the_svc_backups_are_enabled_at_the_wsl_timers_times_and_the_pitr_timers_and_the_drill_are_written_disabled():
+def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_written_disabled():
     # To-do E13's cut-over: the three backups of record run here; the pgBackRest timers (decision 0062) and the monthly restore drill are written
-    # disabled, for the Lead. Both WSL twins stay enabled: the warehouse one backs up the frozen Windows copy, and the off-site copies split
-    # the kinds by host. The Airflow database backup has no WSL twin.
-    wsl_entries = {u: entry for entry in DECLARED["wsl_timers"].values() for u in entry["units"]}
+    # disabled, for the Lead.
     for name, entry in DECLARED[ht.SVC_HOST_SECTION].items():
         assert entry["enabled"] is (name not in WRITTEN_DISABLED) and len(entry["healthchecks"]) == (0 if name in PER_RUN else 1), name
-    assert {twin: wsl_entries[twin]["enabled"] for twin in BACKUPS.values()} == {
-        "pgdt-warehouse-backup-wsl.service": True, "pgdt-offsite-backup-wsl.service": True}
     calendar = {}
     for unit in sorted(SVC_TIMERS):
         parsed = _sections(SVC_UNITS[unit])
@@ -837,10 +833,6 @@ def test_the_svc_backups_are_enabled_at_the_wsl_timers_times_and_the_pitr_timers
                         "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
                         "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"],
                         "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"]}
-    wsl = {u: text for u, (_, text) in ht.units(DECLARED).items()}
-    for svc, twin in BACKUPS.items():                                                        # each at its WSL twin's time
-        twin_timer = dict(_sections(wsl[twin.replace(".service", ".timer")])["Timer"])["OnCalendar"]
-        assert calendar[svc.replace(".service", ".timer")] == [twin_timer], svc
 
 
 OBSERVABILITY = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")   # decision 0058's native binaries: no Docker
@@ -856,9 +848,7 @@ def test_every_svc_unit_reaches_the_accounts_rootless_docker_and_names_no_placeh
             assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", "PGDT_HOME"}, unit          # a host setting comes from the host env file
 
 
-def test_the_svc_backups_run_their_wsl_twins_commands_from_the_clone_with_the_log_in_the_logs_folder():
-    wsl = {u: text for u, (_, text) in ht.units(DECLARED).items()}
-
+def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_the_logs_folder():
     def args(run):
         words = run.split()
         out, skip = [], False
@@ -871,10 +861,9 @@ def test_the_svc_backups_run_their_wsl_twins_commands_from_the_clone_with_the_lo
                 out.append(w)
         return out
 
-    for svc, twin in BACKUPS.items():
+    for svc, arguments in BACKUPS.items():
         run = _svc_exec(svc)
-        twin_run = next(v for k, v in _sections(wsl[twin])["Service"] if k == "ExecStart")
-        assert args(run) == args(twin_run), svc                                                  # the same program and arguments
+        assert args(run) == ["%h/pgdt/repo/.venv/bin/python", "db/archive_warehouse.py", *arguments], svc
         assert re.search(r"--log %h/pgdt/logs/archive_\w+\.log$", run) and "--healthcheck" not in run, svc
         assert ht.unit_scripts(SVC_UNITS[svc]) == ["orchestration/liveness_ping.py", "db/archive_warehouse.py"] and (REPO / "db" / "archive_warehouse.py").is_file()
     drill = SVC_UNITS["pgdt-restore-drill.service"]
@@ -960,7 +949,6 @@ def test_each_svc_backup_unit_pings_start_then_success_or_fail_by_its_result_and
                         f"else {py} {script} {check} fail; fi; exit 0'"], unit                      # by the result; the ping never fails the unit
         keys = [k for k, _ in service]
         assert keys.index("ExecStartPre") < keys.index("ExecStart") < keys.index("ExecStopPost"), unit
-    assert "pgdt-pub-backup-wsl.service" in {u for u, _ in ht.units(DECLARED).items()}            # the pattern they follow
 
 
 def test_the_svc_pitr_units_exec_pgbackrest_in_the_warehouse_container_as_postgres_niced_and_check_then_judges_freshness():

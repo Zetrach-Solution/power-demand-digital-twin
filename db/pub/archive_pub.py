@@ -214,7 +214,7 @@ def main(argv=None):
     except Failure as e:                                       # the working copy could not be made private or removed, or 7-Zip failed
         stop(str(e))
     try:
-        judge(folder, ARCHIVE)                                 # a non-zero exit: the ping wrapper and the WSL unit send fail, never success
+        judge(folder, ARCHIVE)                                 # a non-zero exit: the unit sends fail, never success
     except Failure as e:
         stop(f"{e}; the archive {final.name} stays in place, the retention did not run")
     removed = to_delete([p.name for p in folder.iterdir()], args.keep)

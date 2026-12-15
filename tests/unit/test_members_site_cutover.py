@@ -42,13 +42,19 @@ def _prd_units():
     return names
 
 
-def _liveness_names():
+def _liveness_module():
     spec = importlib.util.spec_from_file_location(
         "pgdt_liveness_ping", REPO / "orchestration" / "liveness_ping.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return set(mod.NAMES) | set(mod.WSL_UNTIL_EXIT) | set(mod.RETIRED)
+    return mod
+
+
+def _liveness_names():
+    """Every check liveness_ping.py pings: NAMES, which holds the WSL checks of the transition backups (WSL_UNTIL_EXIT) while they stand. A retired
+    check is in no table there (#744), so a sheet that still names one fails here."""
+    return set(_liveness_module().NAMES)
 
 
 def _prose(text):
@@ -154,6 +160,14 @@ def test_every_check_the_sheet_names_is_one_liveness_ping_knows():
         "check-results-prd",
     }
     assert unknown_checks(SHEET, _liveness_names()) == []
+
+
+def test_the_sheet_names_each_check_of_the_transition_backups_while_they_stand():
+    """The WSL checks that watch the backups of the Windows site (liveness_ping.WSL_UNTIL_EXIT) stay through the rollback window, and the
+    sheet says when they go: each is named by its full name, so a renamed or retired one fails the check above."""
+    kept = set(_liveness_module().WSL_UNTIL_EXIT)
+    assert kept and kept <= _liveness_names()
+    assert set(CHECK.findall(SHEET)) >= kept
 
 
 def test_every_file_the_sheet_names_exists():

@@ -5,6 +5,7 @@ import sys
 import types
 
 import pytest
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "orchestration"))
@@ -38,7 +39,7 @@ def state_with(tmp_path, name, text):
     return tmp_path
 
 
-@pytest.mark.parametrize("name", ["t0", "verify", "check-results"])
+@pytest.mark.parametrize("name", ["retention", "verify", "check-results"])
 def test_each_check_pings_its_own_url_file(tmp_path, name):
     o = opener_with()
     assert lp.ping(name, state_with(tmp_path, name, URL + "\n"), opener=o) == "ok" and o.seen == [(URL, 10)]
@@ -81,7 +82,7 @@ def test_with_no_state_folder_the_url_is_read_from_the_accounts_folder_named_by_
     assert lp.url_file("warehouse-pitr-check-svc") == folder / "warehouse-pitr-check-svc.url" and asked == ["PGDT_HEALTHCHECKS_DIR"]
     o = opener_with()
     assert lp.ping("warehouse-pitr-check-svc", opener=o, signal="start") == "ok" and o.seen == [(URL + "/start", 10)]
-    # a state folder, where there is one, comes first: the WSL and Windows accounts keep reading theirs
+    # a state folder, where there is one, comes first: the Windows account keeps reading its own
     assert lp.url_file("verify", state=tmp_path) == tmp_path / "secrets" / "healthchecks_verify.url"
     monkeypatch.setattr(lp, "_host_setting", lambda name: None)
     assert lp.url_file("warehouse-pitr-check-svc") is None
@@ -159,23 +160,25 @@ def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
     assert DECLARED | set(lp.WSL_UNTIL_EXIT) == set(lp.NAMES), sorted((DECLARED | set(lp.WSL_UNTIL_EXIT)) ^ set(lp.NAMES))
 
 
-def test_the_live_wsl_backups_keep_pinging_their_checks_until_the_windows_exit(tmp_path):
-    """#809: the WSL timers of the publication backup, the Keycloak backup and the off-site copy back up the serving site until #468 or
-    #744, so their checks are still pinged (a failed backup must still alarm), outside the declared checks, whose 20 slots the -prd checks
-    wait to take."""
+def test_the_transition_backups_keep_pinging_their_checks_until_468s_rollback_window_ends(tmp_path):
+    """The review of #1031: the WSL timers of the publication backup, the Keycloak backup and the off-site copy back up the stores the
+    members' site serves until the #468 cut-over plus its rollback window, so their checks are still pinged (a failed backup of the
+    serving stores must alarm), outside the declared checks, and each is pinged by exactly one declared WSL unit."""
     assert set(lp.WSL_UNTIL_EXIT) == {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"}
-    assert not set(lp.WSL_UNTIL_EXIT) & (DECLARED | set(lp.RETIRED))
+    assert not set(lp.WSL_UNTIL_EXIT) & DECLARED
+    declared = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))
+    texts = [text for timer in declared["wsl_timers"].values() for unit, text in timer["units"].items() if unit.endswith(".service")]
     for name in lp.WSL_UNTIL_EXIT:
+        assert sum(f" {name}" in text for text in texts) == 1, name
         o = opener_with()
         assert lp.ping(name, state_with(tmp_path, name, URL), opener=o, signal="start") == "ok" and len(o.reqs) == 1
 
 
-def test_a_retired_check_is_answered_failed_without_a_call(tmp_path):
-    """A frozen WSL unit still passes a retired key (#740): it is in no table, and its ping never reaches the network, even with a
-    URL file."""
-    assert set(lp.RETIRED) == {"warehouse-backup-wsl"}
-    assert not set(lp.RETIRED) & (set(lp.NAMES) | DECLARED)
-    for name in lp.RETIRED:
+def test_a_name_no_check_has_is_answered_failed_without_a_call(tmp_path):
+    """The retired WSL checks (the warehouse backup's and the host check t0, #744): a unit that still passed one would never reach the
+    network, even with a URL file."""
+    for name in ("warehouse-backup-wsl", "t0", "seal-backups"):
+        assert name not in lp.NAMES
         o = opener_with()
         assert lp.ping(name, state_with(tmp_path, name, URL), opener=o, signal="start") == "failed" and o.reqs == []
 
@@ -189,13 +192,13 @@ def mutant(old, new):
 
 
 @pytest.mark.parametrize("old,new", [
-    ('NAMES = ("t0", "verify", "pub-backup-prd", "seal-backups",\n'
+    ('NAMES = ("verify", "pub-backup-prd",\n'
      '         "keycloak-backup-prd", "retention",\n'
      '         "members-site", "docker-engine", "members-api", "pub-database", "watchdog-databases", "watchdog-exposure",\n'
      '         "check-results", "offsite-backup-prd",\n'
      '         "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",\n'
      '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")',
-     'NAMES = ("t0",)'),
+     'NAMES = ("retention",)'),
     ('if not url.startswith("https://"):', 'if not url:'),
     ('return "ok" if 200 <= r.status < 300 else "failed"', 'return "ok"'),
 ])
@@ -206,141 +209,3 @@ def test_each_mutant_fails_a_test(tmp_path, old, new):
            or m.ping("verify", state_with(tmp_path, "verify", URL), opener=opener_with(status=500)) != "failed"
            or m.ping("verify", state_with(tmp_path, "verify", URL), opener=opener_with()) != "ok")
     assert bad
-
-
-# ---- the disks, judged by the host check t0
-
-GiB = 2 ** 30
-# Two fake filesystems: folder -> (device, mount point). The names are made up; no path of a host is written here.
-FS = {"/srv/backup": (1, "/srv"), "/srv/backup/pub": (1, "/srv"), "/data/state": (2, "/data")}
-
-
-def usage_of(sizes, boom=None):
-    """A shutil.disk_usage stand-in: mount point -> (used, free) in GiB; total is used + free + 5 % kept for root, as ext4 keeps it."""
-    def usage(folder):
-        where = FS[folder][1]
-        if boom and where in boom:
-            raise boom[where]
-        used, free = sizes[where]
-        return types.SimpleNamespace(total=int((used + free) * 1.05 * GiB), used=int(used * GiB), free=int(free * GiB))
-    return usage
-
-
-def stat_of(boom=None):
-    def stat(folder):
-        if boom and folder in boom:
-            raise boom[folder]
-        if folder not in FS:
-            raise FileNotFoundError(folder)
-        return types.SimpleNamespace(st_dev=FS[folder][0])
-    return stat
-
-
-def report(sizes, boom=None, stat_boom=None, folders=(("DT_BACKUP_DIR", "/srv/backup"), ("PGDT_STATE_DIR", "/data/state"))):
-    return lp.disk_report(list(folders), usage=usage_of(sizes, boom), stat=stat_of(stat_boom), mount=lambda f: FS[f][1])
-
-
-def test_the_thresholds_are_80_and_90():
-    assert (lp.DISK_WARN_PERCENT, lp.DISK_FAIL_PERCENT) == (80, 90)
-
-
-def test_the_folders_are_the_checkout_the_state_folder_and_each_set_host_setting():
-    said = {"DT_BACKUP_DIR": "/srv/backup", "PGDT_DAG_STATE_DIR": "/data/state"}
-    out = lp.written_folders(setting=said.get, environ={"PGDT_STATE_DIR": "/data/state"})
-    assert out == [("checkout", str(lp.REPO)), ("PGDT_STATE_DIR", "/data/state"), ("DT_BACKUP_DIR", "/srv/backup"),
-                   ("PGDT_DAG_STATE_DIR", "/data/state")]
-    assert lp.written_folders(setting=lambda name: None, environ={}) == [("checkout", str(lp.REPO))]
-
-
-def test_every_disk_setting_is_a_host_setting_of_the_template():
-    names = (ROOT / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
-    assert all(f"\n{n}=" in names for n in lp.DISK_SETTINGS)
-
-
-def test_disks_under_the_warning_line_are_ok():
-    assert report({"/srv": (79.9, 20.1), "/data": (10, 90)}) == ("ok", [], [])
-
-
-@pytest.mark.parametrize("used,free,said", [(80, 20, "80%"), (89.99, 10.01, "89%")])
-def test_from_80_up_to_just_under_90_a_disk_warns_with_its_figure_rounded_down(used, free, said):
-    assert report({"/srv": (used, free), "/data": (1, 99)}) == ("warn", [f"/srv {said} used (warn at 80%)"], [])
-
-
-def test_at_90_a_disk_fails_and_the_failing_one_is_named_before_the_warning_one():
-    assert report({"/srv": (10, 90), "/data": (84, 16)}) == ("warn", ["/data 84% used (warn at 80%)"], [])
-    assert report({"/srv": (97, 3), "/data": (84, 16)}) == ("fail", ["/srv 97% used (fail at 90%)", "/data 84% used (warn at 80%)"], [])
-
-
-def test_the_room_is_used_plus_available_so_the_space_kept_for_root_does_not_hide_a_full_disk():
-    """90 used and 10 available is 90 % in df's Use% though the total, with root's 5 %, would say 85.7 %."""
-    assert report({"/srv": (90, 10), "/data": (1, 99)})[:2] == ("fail", ["/srv 90% used (fail at 90%)"])
-
-
-def test_two_folders_on_one_filesystem_are_judged_once():
-    folders = (("DT_BACKUP_DIR", "/srv/backup"), ("DT_PUB_BACKUP_DIR", "/srv/backup/pub"))
-    assert report({"/srv": (95, 5)}, folders=folders) == ("fail", ["/srv 95% used (fail at 90%)"], [])
-
-
-def test_a_folder_that_is_not_there_is_skipped_and_listed_by_its_setting():
-    assert report({"/data": (1, 99)}, folders=(("DT_KEYCLOAK_BACKUP_DIR", "/gone"), ("PGDT_STATE_DIR", "/data/state"))) == (
-        "ok", [], ["DT_KEYCLOAK_BACKUP_DIR"])
-
-
-def test_a_disk_whose_size_cannot_be_read_warns_and_never_raises():
-    assert report({"/data": (1, 99)}, boom={"/srv": PermissionError("denied")}) == ("warn", ["/srv unreadable (PermissionError; warn)"], [])
-    assert report({"/srv": (0, 0), "/data": (1, 99)}) == ("warn", ["/srv reports no size (warn)"], [])
-    assert report({"/data": (1, 99)}, stat_boom={"/srv/backup": PermissionError("denied")}) == (
-        "warn", ["DT_BACKUP_DIR unreadable (PermissionError; warn)"], [])
-
-
-def test_unreadable_host_settings_warn_and_never_raise(monkeypatch):
-    def broken(setting=None, environ=None):
-        raise PermissionError("host.env")
-    monkeypatch.setattr(lp, "written_folders", broken)
-    assert lp.disk_report() == ("warn", ["host settings unreadable (PermissionError; warn)"], [])
-
-
-def test_the_mount_point_is_the_folder_or_its_nearest_parent_that_is_one(tmp_path):
-    root = lp.mount_point(tmp_path)
-    assert pathlib.Path(tmp_path).resolve().is_relative_to(pathlib.Path(root).resolve()) and lp.mount_point(root) == root
-
-
-def run_t0(monkeypatch, tmp_path, judged, argv=("t0",)):
-    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "t0", URL)))
-    seen = []
-
-    @contextlib.contextmanager
-    def opener(req, timeout):
-        seen.append((req.full_url, req.get_method(), req.data))
-        yield types.SimpleNamespace(status=200)
-    monkeypatch.setattr(lp.ping, "__defaults__", (None, opener, "", "", None))
-    calls = []
-    code = lp.main(list(argv), report=lambda: calls.append(1) or judged)
-    return code, seen, calls
-
-
-def test_t0_with_room_on_every_disk_sends_a_plain_success_ping(monkeypatch, tmp_path, capsys):
-    code, seen, _ = run_t0(monkeypatch, tmp_path, ("ok", [], ["PGDT_RELEASE_DIR"]))
-    assert code == 0 and seen == [(URL, "GET", None)]
-    assert capsys.readouterr().out.splitlines() == ["ping t0: ok", "disks: ok; not there: PGDT_RELEASE_DIR"]
-
-
-def test_t0_with_a_disk_past_80_sends_a_success_ping_whose_body_names_it(monkeypatch, tmp_path, capsys):
-    code, seen, _ = run_t0(monkeypatch, tmp_path, ("warn", ["/data 84% used (warn at 80%)"], []))
-    assert code == 0 and seen == [(URL, "POST", b"/data 84% used (warn at 80%)")]
-    assert capsys.readouterr().out.splitlines()[1] == "disks: warn; /data 84% used (warn at 80%)"
-
-
-def test_t0_with_a_disk_past_90_sends_a_fail_ping_naming_drive_and_percent_and_exits_1(monkeypatch, tmp_path, capsys):
-    code, seen, _ = run_t0(monkeypatch, tmp_path, ("fail", ["/srv 93% used (fail at 90%)", "/data 81% used (warn at 80%)"], []))
-    assert code == 1 and seen == [(f"{URL}/fail", "POST", b"/srv 93% used (fail at 90%); /data 81% used (warn at 80%)")]
-    out = capsys.readouterr().out
-    assert out.splitlines()[0] == "ping t0: ok" and "secret-uuid" not in out
-
-
-def test_only_a_plain_t0_judges_the_disks(monkeypatch, tmp_path, capsys):
-    code, seen, calls = run_t0(monkeypatch, tmp_path, ("fail", ["/srv 99% used (fail at 90%)"], []), argv=("t0", "start"))
-    assert (code, calls, seen) == (0, [], [(f"{URL}/start", "GET", None)])
-    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "verify", URL)))
-    assert lp.main(["verify"], report=lambda: pytest.fail("verify must not judge the disks")) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "ping verify: ok"

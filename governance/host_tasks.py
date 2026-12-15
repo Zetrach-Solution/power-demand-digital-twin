@@ -6,9 +6,6 @@ PowerShell that would register a task as declared. The shape is governance/runne
     python -I governance/host_tasks.py compare --file tasks.xml                   # the same, from a saved `schtasks /query /xml ONE` (or one task's export)
     python -I governance/host_tasks.py render PGDT_Retention                      # prints the Register-ScheduledTask commands for one task
     python -I governance/host_tasks.py render --all                               # ... or for every declared task
-    python -I governance/host_tasks.py render pgdt-pub-backup-wsl.service         # prints one WSL unit's text as it is to be installed
-    python -I governance/host_tasks.py render --units                             # prints the bash that installs every WSL unit (run in WSL)
-    python -I governance/host_tasks.py render --system-units                      # ... the same units, and the services, as the service account's system units
     python -I governance/host_tasks.py checkout --to <commit>                     # moves the jobs checkout to a merged commit, with its venv and a smoke import
     python -I governance/host_tasks.py checkout --back                            # undoes the last recorded move (jobs and ops checkouts)
     python -I governance/host_tasks.py checkout --show                            # where the jobs checkout is, and the recorded moves (read-only)
@@ -32,34 +29,12 @@ compare     Reads the output of `schtasks /query /xml ONE` (the root `Tasks`, on
             An account is SYSTEM, LOCAL SERVICE or NETWORK SERVICE by its well-known identifier; any other account is a role of the file's
             `accounts` (the repository holds no account identifier), and compare checks that every task of one role runs as one live account and
             that two roles are two accounts.
-            When the file declares WSL units (wsl_timers: units), it then compares each with the file installed in the WSL account's
-            ~/.config/systemd/user, read through that account's home as Windows reads it (the host setting PGDT_WSL_HOME; off Windows, the home
-            folder): the text, with its placeholders resolved from that account's settings, must be the same byte for byte, and a timer must be
-            linked in timers.target.wants exactly when it is declared enabled. A pgdt- unit installed but not declared is `live only`. It reads
-            files only and never calls wsl; a home it cannot read, or a unit placeholder with no value, exits 2.
-            When a task declares installed_files (a script it runs from outside every checkout, such as PGDT_SealBackups's two guardrail
-            scripts under Program Files), it compares each installed file with its repository copy, the source of truth: the bytes must be
-            the same, carriage returns and a byte order mark included. A file that is not there is `declared only`; one that is there but
-            cannot be read, or a placeholder of its path with no value, exits 2.
 render      Prints, for one declared task or all of them, the PowerShell that saves the live task's XML and then registers the task as declared
             (`Register-ScheduledTask ... -Force`). Placeholders become PowerShell expressions resolved when the Lead runs it, in the main checkout:
             a host setting through dt/paths.py, a Windows variable or PGDT_STATE_DIR through $env:. It never runs PowerShell itself. The
             settings compare does not read are fixed: a new run is ignored while one runs, a missed run starts when the host is next
             available, and the battery is ignored. A task that names the jobs checkout is not registered while that checkout has no venv,
             and one that names the ops checkout is not registered while there is no clone there.
-            For a WSL unit's file name it prints that unit's text, its placeholders resolved, ready to be written to the unit's file; with
-            --units, the bash that saves each installed unit beside it and writes the declared text, then reloads the account's systemd. It
-            enables, disables, starts and stops nothing.
-            With --system-units, the bash (for sudo, in Ubuntu) that installs the system form of the same units in
-            /etc/systemd/system, for the runtime's own account pgdt (migration step A4): `%h/pgdt`, the runtime's folder (~/pgdt of
-            the personal account in the user form), becomes that account's home /var/lib/pgdt; each .service gains User=pgdt, Group=pgdt,
-            UMask=0027 (its files readable by the group pgdt, which the personal account joins, and by no one else) and After=docker.service,
-            and one that sets a backup folder of SYSTEM_MOUNTS in an Environment= line gains RequiresMountsFor= that folder: in the system
-            form the folder is a mount (install_dev_prereqs_root.sh --service-account), which systemd then makes before each run, after a
-            restart of the distribution too, and a run whose folder cannot be mounted fails rather than write into the disk image;
-            a .timer is unchanged. Each installed unit is saved first as <unit>.before_<stamp>, systemd reloads, and the script prints its own
-            rollback. It enables, starts and stops nothing. Its placeholders come from the service account's host env file
-            (/var/lib/pgdt/.config/pgdt/host.env, readable by the group pgdt) or --set, never from the account that runs render.
             For a unit's file name of user_host_timers, user_host_services, svc_host_timers, svc_host_services, prd_host_timers or
             prd_host_services (the user-space host: a Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; the svc_ sections are
             the units of the service account pgdt-svc there, to-do E13, the prd_ ones those of the production account pgdt-prd) it prints
@@ -107,9 +82,7 @@ migrate     The release's migration step (decision 0064), run by pgdt-svc after 
 Placeholders. The file writes no path of this host. A path is `${NAME}` plus the rest: NAME is a host setting of conf/deploy/host.env.template
 (resolved by dt/paths.py: the environment, then the host env file), PGDT_STATE_DIR (an environment variable of the account, as the template
 says), or one of Windows's own variables in WINDOWS_VARIABLES (from the environment). `--set NAME=VALUE` gives a value for one run (tests, or a
-comparison from another checkout). In a WSL unit's text a placeholder is a host setting of the WSL account and nothing else: on Windows it is
-read from that account's host env file under PGDT_WSL_HOME (~/.config/pgdt/host.env), never from this account's settings; inside that
-account, through dt/paths.py.
+comparison from another checkout).
 """
 import argparse
 import datetime
@@ -131,7 +104,7 @@ CHECKS_FILE = ROOT / "infra" / "terraform" / "healthchecks" / "main.tf"
 
 NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
 PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-WINDOWS_VARIABLES = frozenset({"SystemRoot", "ProgramFiles", "USERPROFILE"})
+WINDOWS_VARIABLES = frozenset({"SystemRoot", "USERPROFILE"})
 ACCOUNT_VARIABLES = frozenset({"PGDT_STATE_DIR"})
 WELL_KNOWN = {"S-1-5-18": "SYSTEM", "S-1-5-19": "LOCAL SERVICE", "S-1-5-20": "NETWORK SERVICE",
               "SYSTEM": "SYSTEM", "NT AUTHORITY\\SYSTEM": "SYSTEM", "LOCAL SERVICE": "LOCAL SERVICE",
@@ -140,22 +113,17 @@ SERVICE_ACCOUNTS = frozenset({"SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE"})
 LOGON_TYPES = frozenset({"InteractiveToken", "S4U", "ServiceAccount"})            # the ones render can register; a Password logon needs a person
 RUN_LEVELS = frozenset({"LeastPrivilege", "HighestAvailable"})
 DEFAULT_TIME_LIMIT = "PT72H"                                                      # Task Scheduler's default when the XML names none
-TASK_FIELDS = {"purpose", "enabled", "triggers", "account", "logon_type", "run_level", "time_limit", "actions", "healthchecks", "installed_files"}
-INSTALLED_FIELDS = {"installed", "repository"}                                    # one entry of a task's installed_files
+TASK_FIELDS = {"purpose", "enabled", "triggers", "account", "logon_type", "run_level", "time_limit", "actions", "healthchecks"}
 TRIGGER = re.compile(r"^(daily \d\d:\d\d|every PT\w+|at logon|at logon of any user|at startup)(, every PT\w+( for P\w+)?)?(, delay PT\w+)?$")
 ISO_DURATION = re.compile(r"^P(?!$)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
 
-# The systemd user units of the WSL account (wsl_timers: units). A `${NAME}` in a unit's text is a host setting of that account.
-WSL_HOME_SETTING = "PGDT_WSL_HOME"                                                # that account's Linux home as Windows reads it
+# A systemd unit of the user-space host's sections: its entry's fields, its file name, and the lines read from its text.
 TIMER_FIELDS = {"schedule", "command", "healthchecks", "enabled", "units"}
+SERVICE_FIELDS = {"command", "units"}
 UNIT_NAME = re.compile(r"^pgdt-[a-z0-9-]+\.(service|timer)$")
-UNIT_DIR = (".config", "systemd", "user")                                         # under the Linux home
-UNIT_WANTS = "timers.target.wants"                                                # an enabled timer is linked here
-UNIT_HOST_ENV = (".config", "pgdt", "host.env")                                   # dt/paths.py's default host env file, under that home
 UNIT_ENVIRONMENT = re.compile(r"^Environment=(.*)$", re.M)
 UNIT_CALENDAR = re.compile(r"^OnCalendar=(.+)$", re.M)                           # a .timer unit's calendar line
 UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      # a repository script an Exec line runs, by its relative path
-UNIT_END = "PGDT_UNIT_END"                                                        # the heredoc delimiter of render --units
 
 # The systemd user units of the user-space host (user_host_timers and user_host_services: units), installed by orchestration/host/install_user_env.sh.
 # No placeholder. A service of user_host_services runs long, has no timer, and is enabled by hand (RUNBOOK names the step for each).
@@ -173,19 +141,10 @@ PRD_HOST_SERVICES = "prd_host_services"
 HOST_ROLES = {"user": (USER_HOST_SECTION, USER_HOST_SERVICES), "svc": (USER_HOST_SECTION, SVC_HOST_SECTION, SVC_HOST_SERVICES),
               "prd": (USER_HOST_SECTION, PRD_HOST_SECTION, PRD_HOST_SERVICES)}
 HOST_TIMER_SECTIONS = (USER_HOST_SECTION, SVC_HOST_SECTION, PRD_HOST_SECTION)
+# The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
+# Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
+WSL_SECTION = "wsl_timers"
 HOST_SERVICE_SECTIONS = (USER_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES)
-
-# The system form of the same units (render --system-units): the runtime's own account (migration step A4).
-SERVICE_ACCOUNT = "pgdt"
-SERVICE_HOME = "/var/lib/pgdt"                                                    # its home, made by install_dev_prereqs_root.sh --service-account
-SYSTEM_UNIT_DIR = "/etc/systemd/system"
-SERVICE_FIELDS = {"command", "units"}
-RUNTIME_HOME = re.compile(r"%h/pgdt(?![\w.-])")                                  # the runtime's folder in a unit's text: ~/pgdt in the user form
-SYSTEM_ADD = {"Unit": ("After=docker.service",),                                  # the lines the system form adds at the end of a .service's sections
-              "Service": (f"User={SERVICE_ACCOUNT}", f"Group={SERVICE_ACCOUNT}", "UMask=0027")}
-# The host settings that are mounts in the system form: a .service that sets one (Environment=NAME=${NAME}) gains RequiresMountsFor=${NAME}
-# in [Unit]. The same names as BACKUP_SETTINGS of orchestration/wsl/install_dev_prereqs_root.sh, which mounts them.
-SYSTEM_MOUNTS = ("DT_BACKUP_DIR", "DT_PUB_BACKUP_DIR", "DT_KEYCLOAK_BACKUP_DIR")
 
 # The jobs checkout (`checkout`).
 JOBS_SETTING = "PGDT_JOBS_CHECKOUT"
@@ -330,22 +289,14 @@ def load(path=DECLARED):
         hc = task.get("healthchecks", [])
         if not isinstance(hc, list):
             raise ValueError(f"{where}: healthchecks must be a list of file keys of local.checks in infra/terraform/healthchecks/main.tf")
-        for f in task.get("installed_files", []) if isinstance(task.get("installed_files", []), list) else [None]:
-            if not isinstance(f, dict) or set(f) != INSTALLED_FIELDS or not all(isinstance(f[k], str) for k in INSTALLED_FIELDS):
-                raise ValueError(f"{where}: installed_files must be a list, each with `installed` and `repository` and nothing else")
-            if not f["installed"].startswith("${"):
-                raise ValueError(f"{where}: installed file {f['installed']!r} must begin with a placeholder (no path of this host is written here)")
-            rel = pathlib.PurePosixPath(f["repository"])
-            if rel.is_absolute() or ".." in rel.parts or "\\" in f["repository"] or not (ROOT / rel).is_file():
-                raise ValueError(f"{where}: {f['repository']!r} is not a file of this repository (a relative path with forward slashes)")
     for name in doc.get("not_pgdt") or {}:
         if name in tasks:
             raise ValueError(f"{path}: {name} is both a task and not PGDT's")
-    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its six sections). Within a host a name is
-    # one text; the two hosts may each have a unit of one name, which render tells apart by section.
-    seen_units = {"wsl": set(), "user-space": set()}
+    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its six sections, where a name is one
+    # text whichever account installs it).
+    seen_units = {WSL_SECTION: set(), "user-space": set()}
 
-    def check_unit(where, unit, text, host="wsl"):
+    def check_unit(where, unit, text, host="user-space"):
         if not UNIT_NAME.match(str(unit)):
             raise ValueError(f"{where}: unit {unit!r} is not named pgdt-<name>.service or pgdt-<name>.timer")
         if unit in seen_units[host]:
@@ -353,11 +304,12 @@ def load(path=DECLARED):
         seen_units[host].add(unit)
         if not isinstance(text, str) or not text.endswith("\n") or "\r" in text or not text.isascii():
             raise ValueError(f"{where}: the text of {unit} must be ASCII with LF line ends, ending in a line end")
-        foreign = set(PLACEHOLDER.findall(text)) - host_setting_names()
-        if foreign:
-            raise ValueError(f"{where}: {unit} names {sorted(foreign)}, which are not host settings (a unit's placeholder is one of the WSL account)")
+        if host == WSL_SECTION and set(PLACEHOLDER.findall(text)) - host_setting_names():
+            raise ValueError(f"{where}: {unit} names {sorted(set(PLACEHOLDER.findall(text)) - host_setting_names())}, which are not host settings")
+        if host != WSL_SECTION and PLACEHOLDER.search(text):
+            raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
 
-    for section, what in (("wsl_timers", "WSL timer"), (USER_HOST_SECTION, "user-space host timer"), (SVC_HOST_SECTION, "data platform account timer"),
+    for section, what in ((WSL_SECTION, "WSL timer"), (USER_HOST_SECTION, "user-space host timer"), (SVC_HOST_SECTION, "data platform account timer"),
                           (PRD_HOST_SECTION, "production account timer")):
         for name, timer in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
@@ -366,14 +318,12 @@ def load(path=DECLARED):
             if set(timer) - TIMER_FIELDS:
                 raise ValueError(f"{where}: unknown fields {sorted(set(timer) - TIMER_FIELDS)}")
             if not isinstance(timer.get("enabled"), bool):
-                raise ValueError(f"{where}: `enabled` must be true or false (whether its timer is linked in {UNIT_WANTS})")
+                raise ValueError(f"{where}: `enabled` must be true or false (whether the installer enables its timer)")
             units = timer.get("units")
             if not isinstance(units, dict) or not any(str(u).endswith(".timer") for u in units):
                 raise ValueError(f"{where}: `units` must map each unit file name to its text, a .timer among them")
             for unit, text in units.items():
-                check_unit(where, unit, text, "wsl" if section == "wsl_timers" else "user-space")
-                if section in HOST_TIMER_SECTIONS and PLACEHOLDER.search(text):
-                    raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
+                check_unit(where, unit, text, WSL_SECTION if section == WSL_SECTION else "user-space")
     for section, what in ((USER_HOST_SERVICES, "user-space host service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
         for name, service in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
@@ -383,16 +333,14 @@ def load(path=DECLARED):
             if not isinstance(units, dict) or not units or not all(str(u).endswith(".service") for u in units):
                 raise ValueError(f"{where}: `units` must map each .service file name to its text (a long-running service has no timer)")
             for unit, text in units.items():
-                check_unit(where, unit, text, "user-space")
-                if PLACEHOLDER.search(text):
-                    raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
+                check_unit(where, unit, text)
     return {"accounts": accounts, "scope": [str(p) for p in scope], "not_pgdt": dict(doc.get("not_pgdt") or {}), "tasks": tasks,
-            "pending_checks": dict(doc.get("pending_checks") or {}), "wsl_timers": dict(doc.get("wsl_timers") or {}),
+            "pending_checks": dict(doc.get("pending_checks") or {}), WSL_SECTION: dict(doc.get(WSL_SECTION) or {}),
             **{section: dict(doc.get(section) or {}) for section in (*HOST_TIMER_SECTIONS, *HOST_SERVICE_SECTIONS)}}
 
 
 def placeholders(declared):
-    """Every placeholder name the declared tasks and timers use, in their bodies and in the task names and scope prefixes."""
+    """Every placeholder name the declared tasks use, in their bodies and in the task names and scope prefixes."""
     found = set()
     for name in [*declared["tasks"], *(declared.get("scope") or []), *(declared.get("not_pgdt") or {})]:
         found.update(PLACEHOLDER.findall(str(name)))
@@ -407,7 +355,6 @@ def placeholders(declared):
             for v in x:
                 walk(v)
     walk(declared["tasks"])
-    walk(declared["wsl_timers"])
     return found
 
 
@@ -455,12 +402,7 @@ def declared_record(task, value):
                          "working_directory": expand(a.get("working_directory") or "", value)} for a in task["actions"]]}
 
 
-# ---- the WSL units
-
-
-def units(declared):
-    """{unit file name: (timer name, declared text)} of every unit of wsl_timers, in the file's order."""
-    return {u: (name, text) for name, timer in declared["wsl_timers"].items() for u, text in timer["units"].items()}
+# ---- the user-space host's units
 
 
 def user_host_units(declared, role="user"):
@@ -503,229 +445,6 @@ def unit_scripts(text):
         if line.startswith("Exec"):
             found += [s for s in UNIT_SCRIPT.findall(line) if s not in found]
     return found
-
-
-def wsl_home(overrides=None, environ=None, nt=None):
-    """The WSL account's Linux home as this process reads it: --set PGDT_WSL_HOME, else the host setting PGDT_WSL_HOME, else, off Windows
-    (run inside that account), the home folder. Raises Unresolved on Windows when it has no value."""
-    nt = (os.name == "nt") if nt is None else nt
-    named = dict(overrides or {}).get(WSL_HOME_SETTING) or _paths_module().setting(WSL_HOME_SETTING, required=False, environ=environ)
-    if named:
-        return pathlib.Path(named)
-    if not nt:
-        return pathlib.Path.home()
-    raise Unresolved(f"${{{WSL_HOME_SETTING}}} has no value here: set it in the host env file to the WSL account's home as Windows reads it, "
-                     f"or give --set {WSL_HOME_SETTING}=VALUE")
-
-
-def wsl_resolver(overrides=None, environ=None, nt=None):
-    """A function NAME -> value for a unit's placeholders, from the WSL account's settings, never this Windows account's: --set first; then on
-    Windows that account's host env file, read under wsl_home(); off Windows (render run inside that account) dt/paths.py, the environment
-    and then the host env file."""
-    nt = (os.name == "nt") if nt is None else nt
-    overrides = dict(overrides or {})
-    cache = {}
-
-    def value(name):
-        if name in overrides:
-            v = overrides[name]
-        elif nt:
-            if "file" not in cache:
-                f = pathlib.Path(wsl_home(overrides, environ, nt), *UNIT_HOST_ENV)
-                try:
-                    cache["file"] = _paths_module().parse(f.read_text(encoding="utf-8-sig"))
-                except OSError as e:
-                    raise Unresolved(f"the WSL account's host env file {f} cannot be read ({type(e).__name__})") from None
-            v = cache["file"].get(name)
-        else:
-            v = _paths_module().setting(name, required=False, environ=environ)
-        if not v:
-            raise Unresolved(f"${{{name}}} has no value for the WSL account: set it in that account's host env file, or give --set {name}=VALUE")
-        return str(v).rstrip("\\/")
-    return value
-
-
-def render_units(declared, value):
-    """The bash that installs every declared unit as its text says, in the WSL account: each installed file is saved first, then systemd
-    reloads. It enables, disables, starts and stops nothing."""
-    out = ["# Printed by governance/host_tasks.py render --units from conf/deploy/host_tasks.yaml. Nothing has been installed.",
-           "# Run it with bash in the Ubuntu (WSL) account. Each installed unit is saved first as <unit>.before_<stamp> beside it;",
-           "# undo: move the saved file back over the unit and run systemctl --user daemon-reload. No unit is enabled, disabled, started or stopped.",
-           "set -euo pipefail",
-           'dir="$HOME/' + "/".join(UNIT_DIR) + '"',
-           'stamp="$(date +%Y%m%d_%H%M%S)"',
-           'mkdir -p "$dir"']
-    for unit, (timer, text) in units(declared).items():
-        body = expand(text, value)
-        if UNIT_END in body.splitlines():
-            raise ValueError(f"{unit}: its text holds the line {UNIT_END}, the end of the heredoc")
-        out += ["", f"# ---- {unit} ({timer})",
-                f'if [ -e "$dir/{unit}" ]; then cp -p "$dir/{unit}" "$dir/{unit}.before_$stamp"; fi',
-                f"cat > \"$dir/{unit}\" <<'{UNIT_END}'", body.rstrip("\n"), UNIT_END]
-    out += ["", "systemctl --user daemon-reload", "systemctl --user list-timers 'pgdt-*' --no-pager"]
-    return "\n".join(out) + "\n"
-
-
-def system_text(unit, text):
-    """A declared unit's text in the system form: `%h/pgdt` becomes the service account's home (systemd's %h in a system unit is root's,
-    whatever User= says); a .service gains the lines of SYSTEM_ADD at the end of their sections, and RequiresMountsFor= each folder of
-    SYSTEM_MOUNTS it sets at the end of [Unit], each only where it is not there already; a .timer is otherwise unchanged. Raises ValueError
-    for a %h it cannot place, for a .service that names an account of its own and for one that needs a mount but has no [Unit]."""
-    text = RUNTIME_HOME.sub(lambda m: SERVICE_HOME, text)
-    if "%h" in text:
-        raise ValueError(f"{unit}: %h names a folder other than the runtime's (%h/pgdt), which the system form cannot place")
-    if unit.endswith(".timer"):
-        return text
-    if re.search(r"^(User|Group|DynamicUser)=", text, re.M):
-        raise ValueError(f"{unit}: names an account; the system form sets it ({SERVICE_ACCOUNT})")
-    mounts = tuple(f"RequiresMountsFor=${{{n}}}" for n in unit_environment(text) if n in SYSTEM_MOUNTS)
-    if mounts and not re.search(r"^\[Unit\]$", text, re.M):
-        raise ValueError(f"{unit}: sets a backup folder that is a mount in the system form, but has no [Unit] for its RequiresMountsFor=")
-    add = dict(SYSTEM_ADD, Unit=SYSTEM_ADD["Unit"] + mounts)
-    out, section, start = [], None, 0
-
-    def close():
-        if section is None:
-            return
-        extra = [x for x in add.get(section, ()) if x not in out[start:]]
-        at = len(out)
-        while at > start and not out[at - 1].strip():
-            at -= 1                                                              # before the blank lines that end the section
-        out[at:at] = extra
-    for line in text.splitlines():
-        if line.startswith("["):
-            close()
-            section, start = line.strip()[1:-1], len(out)
-        out.append(line)
-    close()
-    return "\n".join(out) + "\n"
-
-
-def service_resolver(overrides=None, home=None):
-    """A function NAME -> value for the system form's placeholders: --set first, then the service account's host env file
-    (<home>/.config/pgdt/host.env), never the settings of the account that runs render. Raises Unresolved when neither has a value."""
-    overrides = dict(overrides or {})
-    cache = {}
-
-    def value(name):
-        if name in overrides:
-            v = overrides[name]
-        else:
-            if "file" not in cache:
-                f = pathlib.PurePosixPath(home or SERVICE_HOME, *UNIT_HOST_ENV)
-                try:
-                    cache["file"] = _paths_module().parse(pathlib.Path(f).read_text(encoding="utf-8-sig"))
-                except OSError as e:
-                    raise Unresolved(f"the service account's host env file {f} cannot be read ({type(e).__name__}): render --system-units "
-                                     f"in Ubuntu, as a member of the group {SERVICE_ACCOUNT}, or give --set {name}=VALUE") from None
-            v = cache["file"].get(name)
-        if not v:
-            raise Unresolved(f"${{{name}}} has no value for the service account {SERVICE_ACCOUNT}: set it in its host env file, or give --set {name}=VALUE")
-        return str(v).rstrip("\\/")
-    return value
-
-
-def render_system_units(declared, value):
-    """The bash, for sudo in Ubuntu, that installs the system form of every unit of wsl_timers in SYSTEM_UNIT_DIR: each installed file is
-    saved first, then systemd reloads and the rollback is printed. It enables, disables, starts and stops nothing."""
-    declared_units = units(declared)
-    out = ["# Printed by governance/host_tasks.py render --system-units from conf/deploy/host_tasks.yaml. Nothing has been installed.",
-           f"# Run it with sudo bash in Ubuntu (WSL), after reading it: it writes the units of the service account {SERVICE_ACCOUNT} to {SYSTEM_UNIT_DIR},",
-           "# saving each installed unit first as <unit>.before_<stamp> beside it, reloads systemd and prints how to undo it.",
-           "# No unit is enabled, disabled, started or stopped.",
-           "set -euo pipefail",
-           f'[ "$(id -u)" = 0 ] || {{ echo "run it with sudo: it writes {SYSTEM_UNIT_DIR}" >&2; exit 1; }}',
-           f'getent passwd {SERVICE_ACCOUNT} > /dev/null || {{ echo "no account {SERVICE_ACCOUNT}: run install_dev_prereqs_root.sh --service-account first" >&2; exit 1; }}',
-           f"dir={SYSTEM_UNIT_DIR}",
-           'stamp="$(date +%Y%m%d_%H%M%S)"']
-    for unit, (entry, text) in declared_units.items():
-        body = expand(system_text(unit, text), value)
-        if UNIT_END in body.splitlines():
-            raise ValueError(f"{unit}: its text holds the line {UNIT_END}, the end of the heredoc")
-        out += ["", f"# ---- {unit} ({entry})",
-                f'if [ -e "$dir/{unit}" ]; then cp -p "$dir/{unit}" "$dir/{unit}.before_$stamp"; fi',
-                f"cat > \"$dir/{unit}\" <<'{UNIT_END}'", body.rstrip("\n"), UNIT_END]
-    out += ["", "systemctl daemon-reload", "systemctl list-timers 'pgdt-*' --all --no-pager",
-            'echo "rollback, as root: each replaced unit back from its saved copy, each new one disabled and removed, then a reload:"',
-            "for u in " + " ".join(declared_units) + "; do",
-            '  if [ -e "$dir/$u.before_$stamp" ]; then echo "  mv $dir/$u.before_$stamp $dir/$u"; else echo "  systemctl disable --now $u; rm $dir/$u"; fi',
-            "done",
-            'echo "  systemctl daemon-reload"']
-    return "\n".join(out) + "\n"
-
-
-def _first_difference(want, got):
-    a, b = want.splitlines(), got.splitlines()
-    differing = [i for i in range(max(len(a), len(b))) if (a[i] if i < len(a) else None) != (b[i] if i < len(b) else None)]
-    if not differing:
-        return "the line ends differ"
-    i = differing[0]
-    return (f"line {i + 1} declared {a[i] if i < len(a) else '(none)'!r}, live {b[i] if i < len(b) else '(none)'!r}"
-            + (f" ({len(differing)} lines differ)" if len(differing) > 1 else ""))
-
-
-def compare_units(declared, home, value):
-    """(lines, same) for the WSL units: each declared unit against the file installed under `home`, its text after the placeholders are
-    resolved and whether its timer is enabled; and each pgdt- unit installed but not declared. Reads files only. Raises Unresolved when
-    the folder cannot be read or a placeholder has no value."""
-    folder = pathlib.Path(home, *UNIT_DIR)
-    try:
-        present = {p.name for p in folder.iterdir()}
-    except OSError as e:
-        raise Unresolved(f"the WSL units cannot be read at {folder} ({type(e).__name__}): is {WSL_HOME_SETTING} that account's home?") from None
-    try:
-        wants = {p.name for p in (folder / UNIT_WANTS).iterdir()} if UNIT_WANTS in present else set()
-    except OSError as e:
-        raise Unresolved(f"{folder / UNIT_WANTS} cannot be read ({type(e).__name__})") from None
-    declared_units = units(declared)
-    wanted = {u: expand(text, value) for u, (_, text) in declared_units.items()}       # every placeholder resolves before anything is said
-    lines, same = [], True
-    for unit, (timer, _) in declared_units.items():
-        if unit not in present:
-            lines.append(f"declared only  unit {unit} (not installed)")
-            same = False
-            continue
-        got = (folder / unit).read_bytes().decode("utf-8", "replace")           # bytes: a carriage return is a difference, not translated away
-        diffs = [] if got == wanted[unit] else [f"text: {_first_difference(wanted[unit], got)}"]
-        if unit.endswith(".timer") and (unit in wants) != declared["wsl_timers"][timer]["enabled"]:
-            diffs.append(f"enabled declared {str(declared['wsl_timers'][timer]['enabled']).lower()}, live {str(unit in wants).lower()}")
-        lines += [f"differs        unit {unit}: {d}" for d in diffs] or [f"same           unit {unit}"]
-        same = same and not diffs
-    for unit in sorted(n for n in present | wants if UNIT_NAME.match(n) and n not in declared_units):
-        lines.append(f"live only      unit {unit} (not in {DECLARED.relative_to(ROOT).as_posix()})")
-        same = False
-    return lines, same
-
-
-def installed_files(declared):
-    """[(task name, installed path with its placeholders, repository path)] for every task's installed_files, in the file's order."""
-    return [(name, f["installed"], f["repository"]) for name, task in declared["tasks"].items() for f in task.get("installed_files") or []]
-
-
-def compare_files(declared, value, root=ROOT):
-    """(lines, same) for the files the tasks run from outside every checkout: each installed file against its repository copy, the
-    source of truth, byte for byte except line ends: CRLF and LF compare the same, since a Windows checkout may write either and
-    PowerShell runs both alike (a byte order mark or any other byte is a difference). Reads files only.
-    Raises Unresolved when a placeholder of a path has no value or an installed file is there but cannot be read."""
-    wanted = [(name, expand(installed, value), rel) for name, installed, rel in installed_files(declared)]   # every placeholder first
-    lines, same = [], True
-    for name, where, rel in wanted:
-        want = pathlib.Path(root, rel).read_bytes().replace(b"\r\n", b"\n")
-        try:
-            got = pathlib.Path(where).read_bytes().replace(b"\r\n", b"\n")
-        except FileNotFoundError:
-            lines.append(f"declared only  file {rel} of {name} (not installed at {where})")
-            same = False
-            continue
-        except OSError as e:
-            raise Unresolved(f"the installed file {where} cannot be read ({type(e).__name__})") from None
-        if got == want:
-            lines.append(f"same           file {rel} of {name}")
-        else:
-            diff = _first_difference(want.decode("utf-8", "replace"), got.decode("utf-8", "replace"))
-            lines.append(f"differs        file {rel} of {name}: installed at {where}, {diff}")
-            same = False
-    return lines, same
 
 
 # ---- the live tasks
@@ -957,7 +676,7 @@ def render(declared, names):
     for n in names:
         if n not in tasks:
             raise KeyError(n)
-    used = sorted({p for n in names for p in placeholders({"tasks": {n: tasks[n]}, "wsl_timers": {}})} - WINDOWS_VARIABLES - ACCOUNT_VARIABLES)
+    used = sorted({p for n in names for p in placeholders({"tasks": {n: tasks[n]}})} - WINDOWS_VARIABLES - ACCOUNT_VARIABLES)
     out = ["# Printed by governance/host_tasks.py render from conf/deploy/host_tasks.yaml. Nothing has been registered.",
            "# The Lead runs it in PowerShell from the main checkout; a SYSTEM task or a HighestAvailable run level needs an elevated shell.",
            "# Each block saves the live task's XML first, then replaces the task (-Force). Undo: Register-ScheduledTask -Xml (Get-Content <saved> -Raw) -TaskName <name> -Force.",
@@ -1530,13 +1249,9 @@ def main(argv=None):
     c.add_argument("--file", help="read the XML from this file instead of standard input")
     c.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="a placeholder's value for this run")
     c.add_argument("--declared", default=str(DECLARED), help=argparse.SUPPRESS)
-    r = sub.add_parser("render", help="print the PowerShell that would register a task as declared, or a WSL unit's text; installs nothing")
-    r.add_argument("task", nargs="?", help="the task name, or a WSL or user-space host unit's file name")
+    r = sub.add_parser("render", help="print the PowerShell that would register a task as declared, or a user-space host unit's text; installs nothing")
+    r.add_argument("task", nargs="?", help="the task name, or a user-space host unit's file name")
     r.add_argument("--all", action="store_true", help="every declared task")
-    r.add_argument("--units", action="store_true", help="the bash that installs every declared WSL unit")
-    r.add_argument("--system-units", action="store_true",
-                   help="the bash (for sudo) that installs those units as the service account's system units")
-    r.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="a unit placeholder's value for this run")
     r.add_argument("--declared", default=str(DECLARED), help=argparse.SUPPRESS)
     k = sub.add_parser("checkout", help="move the jobs checkout (PGDT_JOBS_CHECKOUT) or the ops checkout (PGDT_OPS_CHECKOUT) to a merged "
                                         "commit, or show where it is")
@@ -1558,26 +1273,16 @@ def main(argv=None):
         return checkout_main(a)
     declared = load(a.declared)
     if a.mode == "render":
-        if [bool(a.task), a.all, a.units, a.system_units].count(True) != 1:
-            print("name one task or WSL unit, or --all, --units or --system-units")
+        if bool(a.task) == a.all:
+            print("name one task or unit, or --all")
             return 2
-        declared_units = units(declared)
         if a.task in user_host_units(declared, None):
             print(user_host_units(declared, None)[a.task][1], end="")        # declared with no placeholder: printed as it is
             return 0
         try:
-            if a.system_units:
-                print(render_system_units(declared, service_resolver(dict(x.split("=", 1) for x in a.set if "=" in x))), end="")
-            elif a.units or a.task in declared_units:
-                value = wsl_resolver(dict(x.split("=", 1) for x in a.set if "=" in x))
-                print(render_units(declared, value) if a.units else expand(declared_units[a.task][1], value), end="")
-            else:
-                print(render(declared, sorted(declared["tasks"]) if a.all else [a.task]), end="")
+            print(render(declared, sorted(declared["tasks"]) if a.all else [a.task]), end="")
         except KeyError as e:
-            print(f"{e.args[0]} is not a task, a WSL unit or a user-space host unit of {DECLARED.relative_to(ROOT).as_posix()}")
-            return 2
-        except Unresolved as e:
-            print(f"cannot render: {e}", file=sys.stderr)          # on stderr: the output may be redirected into a unit file
+            print(f"{e.args[0]} is not a task or a user-space host unit of {DECLARED.relative_to(ROOT).as_posix()}")
             return 2
         return 0
     raw = pathlib.Path(a.file).read_bytes() if a.file else sys.stdin.buffer.read()
@@ -1599,27 +1304,8 @@ def main(argv=None):
         print(f"cannot compare: {e}")
         return 2
     lines, same = compare(declared, live, value)
-    what = "tasks"
-    if installed_files(declared):
-        what = "tasks and installed files"
-        try:
-            file_lines, files_same = compare_files(declared, value)
-        except Unresolved as e:
-            print("\n".join(lines))
-            print(f"cannot compare the installed files: {e}")
-            return 2
-        lines, same = lines + file_lines, same and files_same
-    if units(declared):
-        what = what.replace(" and ", ", ") + " and WSL units"
-        try:
-            unit_lines, units_same = compare_units(declared, wsl_home(overrides), wsl_resolver(overrides))
-        except Unresolved as e:
-            print("\n".join(lines))
-            print(f"cannot compare the WSL units: {e}")
-            return 2
-        lines, same = lines + unit_lines, same and units_same
     print("\n".join(lines))
-    print(f"the live {what} are the declared ones" if same else f"the live {what} differ from the declared ones")
+    print("the live tasks are the declared ones" if same else "the live tasks differ from the declared ones")
     return 0 if same else 1
 
 

@@ -729,8 +729,8 @@ def test_judge_is_the_freshness_checks_own_rule_on_the_producers_archives(tmp_pa
 
 def test_a_night_whose_archive_is_cut_short_pings_fail_never_success_and_keeps_both_archives(host, pings):
     an_older_archive(host["folder"], "lab_database_20261130_020000.7z", 10_000)   # the fake's new archive is 3,000 bytes: 30% of it
-    assert w.main(host["args"] + ["--healthcheck", "warehouse-backup-wsl"]) == 1
-    assert pings["calls"][-1][:2] == ("warehouse-backup-wsl", "fail") and "the check of the archive" in pings["calls"][-1][2]
+    assert w.main(host["args"] + ["--healthcheck", "warehouse-backup-svc"]) == 1
+    assert pings["calls"][-1][:2] == ("warehouse-backup-svc", "fail") and "the check of the archive" in pings["calls"][-1][2]
     assert len(list(host["folder"].glob("lab_database_*.7z"))) == 2         # the retention did not run
 
 
