@@ -162,6 +162,7 @@ paths:
 
   # ── estimation scientist (charter §5) ──────────────────────────────────────
   dt/engine/:        {owner: estimation, tier: full}
+  packages/substation-load/: {owner: estimation, tier: full}   # the substation load estimator: its package, lock and image
   dt/calib/:         {owner: estimation, tier: full}
   dt/foundation/:    {owner: estimation, tier: full}
   pipelines/persist_stage2_fy2024.py: {owner: estimation, tier: full}
