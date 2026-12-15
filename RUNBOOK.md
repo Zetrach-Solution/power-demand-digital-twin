@@ -1819,7 +1819,7 @@ need the database run here, on runners labelled `esi-db`: the database job of `g
 `tests/unit/test_runner_labels.py`). The jobs that stay on the Windows host's runners, and why, are listed in the same test
 (`WINDOWS_HOST_JOBS`): the image build, the staging deploy and the production records. The required check `unit tests (no database)` no
 longer waits for the scaler. The few tests that run only on Windows skip themselves on Linux, so no CI job runs them (`full_suite.yml`
-names them). The label `esi` is retired: no workflow selects it and `.github/runners.yaml` declares no runner with it.
+names them). The label `esi` is retired: no workflow selects it, `.github/runners.yaml` declares no runner with it, and the scaler does not serve it.
 
 **One unit job** (2026-12-09): the required check `unit tests (no database)` is the single job `unit` of `gates.yml`, on a GitHub-hosted
 runner. It sets the Python environment up once (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`,
@@ -1861,23 +1861,18 @@ again.
 | user unit `pgdt-runner-scaler.service` | `conf/deploy/host_tasks.yaml`, `user_host_services` | the scaler, restarted on failure; written by `install_user_env.sh`, enabled by hand (below) |
 | GitHub App `pgdt-runners` | key `~/.config/pgdt/runner-app.pem`, mode 0600 | organisation self-hosted runners (write) and actions (read); the scaler names the key by path and openssl signs with it |
 
-**What a poll does.** The host's unit runs the scaler for the label `esi-db` alone (`--label esi-db` on `ExecStart` in
-`conf/deploy/host_tasks.yaml`). Each poll stops a container of that label older than 6 hours; it deletes a registered pool runner (name
-`pgdt-esi-db-...`) that is offline and has no running container; it reads the queued jobs of `Zetrach-Solution/power-grid-digital-twin`
-that a runner of the label can take (labels within `self-hosted`, `linux`, `x64` and the label, and the label among them), and starts
-min(queued - idle, cap - running) runners, where idle is the label's running containers whose runner has no job yet and the cap is
-`--max-database-runners` (6 on the host), within `--max-runners`. Each container gets 6 CPUs, 16 GB of memory and 4096 processes, the
-agent sandbox's capabilities (NET_ADMIN and NET_RAW, for the egress allowlist; IPv6 off), the labels `pgdt.runner-pool=<label>` and
+**What a poll does.** The scaler serves the label `esi-db` alone (`--label esi-db` on `ExecStart` in `conf/deploy/host_tasks.yaml`,
+the only value `--label` takes and its default). Each poll stops a pool container older than 6 hours; it deletes a registered pool runner
+(one that carries `esi-db` and whose name begins `pgdt-esi-db-`) that is offline and has no running container; it reads the queued jobs
+of `Zetrach-Solution/power-grid-digital-twin` that a pool runner can take (labels within `self-hosted`, `linux`, `x64` and `esi-db`, and
+`esi-db` among them), and starts min(queued - idle, cap - running) runners, where idle is the running containers whose runner has no job
+yet and the cap is `--max-database-runners` (6 on the host). Each container gets 6 CPUs, 16 GB of memory and 4096 processes, the
+agent sandbox's capabilities (NET_ADMIN and NET_RAW, for the egress allowlist; IPv6 off), the labels `pgdt.runner-pool=esi-db` and
 `pgdt.runner-pool.started=<Unix seconds>`, no Docker socket, no checkout, and no secret but its own JIT configuration, which reaches it in
-an environment variable, never on a command line. Every runner mounts the scaler's copy of GitHub's `/meta` read-only (below); what a
-runner labelled `esi-db` gets besides is below. Each action is one line in the unit's journal; no line carries the key, the JWT, a
-token, a JIT configuration or anything of the database's files. The flags (`--max-runners`, `--max-database-runners`, `--max-age`,
-`--cpus`, `--memory`, `--label` once per label, `--database-credentials`, `--state`, `--repositories`, `--runner-group-id`) change these
-for one run.
-
-The scaler still serves the retired label `esi` when it is started without `--label` (its default is both labels) or with `--label esi`,
-and keeps `--warm-runners` (idle `esi` containers ahead of the queue; never `esi-db`). No workflow selects `esi` since 2026-12-09, so
-neither starts anything the unit needs; that half of `orchestration/runners/scaler.py` and its tests are left for a change of their own.
+an environment variable, never on a command line. Every runner mounts the scaler's copy of GitHub's `/meta` read-only (below), and the
+database's network and files ("The database job's runners", below). Each action is one line in the unit's journal; no line carries the
+key, the JWT, a token, a JIT configuration or anything of the database's files. The flags (`--max-database-runners`, `--max-age`,
+`--cpus`, `--memory`, `--database-credentials`, `--state`, `--repositories`, `--runner-group-id`) change these for one run.
 
 **GitHub's addresses come from the scaler.** Each container's egress allowlist needs GitHub's `/meta` (its address ranges and the
 names a runner reaches). Read without a token, `/meta` counts against GitHub's limit of 60 requests an hour for one address, which every
@@ -1955,7 +1950,7 @@ To install it after a pull request that changes the unit: `python -I ~/pgdt/repo
 `systemctl --user start pgdt-docker-hygiene.service` for a first run now.
 
 **Stop it.** `systemctl --user disable --now pgdt-runner-scaler.service`: no runner starts after that, and each running container
-finishes its job and exits. To end them at once as well: `docker ps -q --filter label=pgdt.runner-pool | xargs -r docker stop` (both labels).
+finishes its job and exits. To end them at once as well: `docker ps -q --filter label=pgdt.runner-pool | xargs -r docker stop`.
 The runners they leave registered and offline are deleted by the scaler's next run, or under Settings, Actions, Runners.
 
 ### The database job's runners (label esi-db, 2026-12-03)
@@ -1980,7 +1975,7 @@ a new migration, in the same pull request. A refusal that still happens (`too ma
 dbt retries its connection (`retries` of the `ci` target). Open for the Lead: the gates' database job has no retry step of its own
 (a workflow change), and PgBouncer in front of `pgdt-dev-db` is not set up.
 
-At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`), within the pool's sixteen. The role's connection
+At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`). The role's connection
 limit above (24) leaves a quarter of headroom over six runners. There is no merge queue (decision 0068) and the database job runs on request
 only, so the six serve that job and the database agent jobs, whose `work` takes one each. One is started only for the database job itself: a
 queued job of `.github/workflows/gates.yml` named `contracts, golden, imports (needs the database)`, or for the job `work` of
@@ -2027,19 +2022,18 @@ the unit's journal only. No alert path reaches the scaler today: the dead-man sw
 needs a check of its own, its URL file under a state folder the ESI account does not have, and a period, none of which exists for the
 scaler. Until one is added, the waiting required check on the pull request is the signal, and `journalctl` says why.
 
-**A job queued with no runner (2026-12-06).** Symptom: a job labelled `esi` or `esi-db` stays `queued` for many minutes while the scaler's
-`poll` lines say `queued=0` for its label (on 2026-12-06 a database job of a gates run waited 30 minutes after the scaler had started one
+**A job queued with no runner (2026-12-06).** Symptom: a job labelled `esi-db` stays `queued` for many minutes while the scaler's
+`poll` lines say `queued=0` (on 2026-12-06 a database job of a gates run waited 30 minutes after the scaler had started one
 runner for it, and that runner took another job). A queued job that never gets a runner looks like a healthy queue. Remedy by hand:
 cancel the run, then rerun the failed jobs; a new runner starts within a minute. The scaler now guards against it: it also reads the
 newest page of runs that are not completed, whatever the status filters list, and a job queued longer than `--stale-minutes` (default
-10) while no runner of its label is online and idle is logged `stale job=<id>` and gets one more runner. The change reaches the host only
+10) while no pool runner is online and idle is logged `stale job=<id>` and gets one more runner. The change reaches the host only
 when the scaler's checkout there moves (#476); until then, use the manual remedy and look for `stale` in the journal afterwards.
 
 **Enable it, once, on the ESI account.** The copy must be live first ("Development database on ESI"). The pull request that moves the
 job runs its own database job before it merges, and its `gates.yml` already asks for `esi-db`, which the unit's scaler (main's code)
-does not serve. The branch's scaler serves it instead, for both labels, while the unit is stopped: two scalers side by side would each
-delete what they take for their own offline runners, and main's code takes every `pgdt-esi-*` runner, the database runners among them,
-for its own. While the unit is stopped and the trial runs in the foreground, the trial scaler is the only one.
+does not serve. The branch's scaler serves it instead while the unit is stopped: two scalers side by side would each delete what they
+take for their own offline runners. While the unit is stopped and the trial runs in the foreground, the trial scaler is the only one.
 
 ```bash
 git -C ~/pgdt/repo fetch origin <branch> && git -C ~/pgdt/repo worktree add --detach ~/pgdt/trial-db-job FETCH_HEAD
@@ -2048,23 +2042,22 @@ python3 db/archive_warehouse.py devdb runner-files                  # ~/.config/
 stat -c '%a %n' ~/.config/pgdt/dev-db ~/.config/pgdt/dev-db/runner ~/.config/pgdt/dev-db/runner/*   # 700, 755, 644, 644
 db="$(sed -n 's/.*dbname=\([^ ]*\).*/\1/p' ~/.config/pgdt/dev-db/ci_dsn)"
 docker exec pgdt-dev-db psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -c "ALTER DATABASE \"$db\" SET pgdt.copy TO 'development'"   # the copy's mark, once for the copy restored before it (a restore sets it since)
-docker buildx build --load --target runner -t pgdt-runner -f .devcontainer/Dockerfile .     # psql and the new entrypoint; serves both labels
+docker buildx build --load --target runner -t pgdt-runner -f .devcontainer/Dockerfile .     # psql and the new entrypoint
 docker run --rm --entrypoint psql pgdt-runner --version             # the client is there
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
-python3 -s -E -m orchestration.runners --once --dry-run --docker ~/bin/docker   # both labels; no refuse-start line
+python3 -s -E -m orchestration.runners --once --dry-run --docker ~/bin/docker   # no refuse-start line
 systemctl --user stop pgdt-runner-scaler.service                    # main's scaler stops: the running containers finish their jobs
-python3 -s -E -m orchestration.runners --docker ~/bin/docker        # both labels, the branch's code; Ctrl-C once the pull request's database job has started
+python3 -s -E -m orchestration.runners --docker ~/bin/docker        # the branch's code; Ctrl-C once the pull request's database job has started
 docker ps --filter label=pgdt.runner-pool=esi-db                    # wait until none is left whose runner has not connected: main's code would delete it
 systemctl --user start pgdt-runner-scaler.service                   # main's scaler again
 ```
 
-The new image changes nothing for a runner labelled `esi` (its entrypoint copies a password file only when the mount is there), so the
-unit's scaler goes on serving `esi` with it; until the merge it serves `esi` alone, and the database job of another pull request waits.
-Once the pull request has merged and `~/pgdt/repo` is at the merged commit:
+Until the merge the database job of another pull request waits. Once the pull request has merged and `~/pgdt/repo` is at the merged
+commit:
 
 ```bash
 bash ~/pgdt/repo/orchestration/host/install_user_env.sh             # the unit, now with PGDT_RUNNER_DB_CREDENTIALS
-systemctl --user restart pgdt-runner-scaler.service                 # both labels from now on
+systemctl --user restart pgdt-runner-scaler.service                 # main's code from now on
 cd ~ && git -C ~/pgdt/repo worktree remove ~/pgdt/trial-db-job
 ```
 
@@ -2078,19 +2071,18 @@ docker ps --filter label=pgdt.runner-pool=esi-db                   # at most six
 In the job's log the first step ends with `database answering as pgdt_ci_ro`, and the container's start (`docker logs` of a running
 one) has the line `egress-allowlist: database runner: pgdt-dev-db (...) on TCP 5432 allowed`.
 
-**Undo.** Restart the unit with the label `esi` alone (`ExecStart=... -m orchestration.runners --label esi ...` in a drop-in, `systemctl
---user edit pgdt-runner-scaler.service`), then `docker ps -q --filter label=pgdt.runner-pool=esi-db | xargs -r docker stop` and
+**Undo.** Stop the unit (`systemctl --user disable --now pgdt-runner-scaler.service`), then
+`docker ps -q --filter label=pgdt.runner-pool=esi-db | xargs -r docker stop` and
 `rm -r ~/.config/pgdt/dev-db/runner`. The database job then waits in GitHub's queue until a pull request moves it elsewhere.
 
 **Fork safety.** The scaler starts a runner only for a job of a configured repository, and only when the run's head repository is the
 run's own: a run from a fork's pull request, or one a fork's run chained to, is refused and logged once. That alone limits what the
 scaler counts, not what a started runner takes: GitHub gives a waiting job to any idle runner whose labels match, from any repository
-the runner group allows. So the scaler also reads a refused run's jobs, as data, and holds a pool label (`esi` or `esi-db`) while a
-refused run has a queued job a runner of that label could take (for `esi-db`, any job that label matches, not only the database job):
-it asks for no JIT configuration of that label, stops that label's idle containers, and logs `hold` once for each such job and label;
-a pool container of either label found running a refused run's job is stopped. A hold lasts until the run is cancelled (the remedy:
-cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the held label's other jobs wait meanwhile, and the
-other label goes on. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
+the runner group allows. So the scaler also reads a refused run's jobs, as data, and holds the label `esi-db` while a refused run has a
+queued job a pool runner could take (any job that label matches, not only the database job): it asks for no JIT configuration, stops
+the idle containers, and logs `hold` once for each such job; a pool container found running a refused run's job is stopped. A hold
+lasts until the run is cancelled (the remedy: cancel it in the Actions tab) or GitHub drops the job after 24 hours in the queue; the
+database jobs wait meanwhile. What remains is the moment between a poll and the next (15 s), in which a runner already idle could take a fork's
 job that was just queued; the approval of a fork's runs (the repository's and the organisation's setting, "Require approval for all
 external contributors"; a hand setting, as "GitHub settings as code (OpenTofu)" says) stands before it.
 The runners join the organisation's group `esi` (id 3, made 2026-12-02 through the runner App): its visibility is `selected`, with this
