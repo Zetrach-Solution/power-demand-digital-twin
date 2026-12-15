@@ -60,8 +60,17 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     assert first < code.index("SET LOCAL lock_timeout = '10s';") < change
     for message in ("these roles do not exist", "is not an inheriting member of pgdt_ingest", "public_data.national_holiday does not exist",
                     "cannot add its columns", "cannot create in public_data and staging", "these relations exist already",
-                    "already has a column _dlt_load_id or _dlt_id"):
+                    "already has a column _dlt_load_id or _dlt_id", "on public_data.national_holiday, which dlt''s copy from staging runs"):
         assert code.index(message) < change, message
+
+
+def test_it_refuses_to_run_unless_pgdt_ingest_already_holds_what_dlts_copy_runs_on_the_table():
+    pre = _code(SQL.split("-- 1. the preconditions")[1].split("-- 2. ")[0])
+    assert "unnest(ARRAY['SELECT', 'INSERT', 'TRUNCATE']) p" in pre
+    assert "WHERE NOT has_table_privilege('pgdt_ingest', 'public_data.national_holiday', p);" in pre
+    assert "RAISE NOTICE" not in _code(SQL)                                  # a missing privilege stops the file; it is never only reported
+    tables = {r for r, p in nh.PRIVILEGES if p == "TRUNCATE"}
+    assert tables == {nh.TABLE, "staging.national_holiday"}                 # what the loader checks is what this file requires or grants
 
 
 def test_it_creates_every_relation_the_loader_needs_and_nothing_else():
@@ -130,10 +139,11 @@ def test_the_migration_asserts_the_relations_the_grants_and_the_catalogue_when_i
     for message in ("these relations were not created", "does not have the two nullable text columns",
                     "a grant on a dlt relation is not one this migration makes", "pgdt_ingest does not hold what dlt runs on",
                     "pgdt_platform does not hold SELECT and INSERT, or holds UPDATE or DELETE", "a login role holds a grant on a dlt relation directly",
-                    "a catalogue row of the five relations is missing"):
+                    "a catalogue row of the five relations is missing",
+                    "pgdt_platform does not hold SELECT, INSERT and TRUNCATE on public_data.national_holiday"):
         assert message in code, message
     assert "coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC')" in code                          # PUBLIC counts as someone else
-    assert "has_table_privilege('pgdt_ingest', 'public_data.national_holiday', 'TRUNCATE')" in code   # the closing message
+    assert "has_table_privilege('pgdt_platform', 'public_data.national_holiday', 'TRUNCATE')" in code
 
 
 def test_the_header_and_the_rollback_name_the_reversal():

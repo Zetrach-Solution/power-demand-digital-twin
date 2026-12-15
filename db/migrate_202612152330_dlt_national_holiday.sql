@@ -30,14 +30,16 @@
 --                   SELECT, INSERT, TRUNCATE on staging.national_holiday (dlt empties the copy, fills it, and the copy is read into the table).
 --                   No UPDATE, no DELETE. pgdt_platform, the loader's login, uses them through its inheriting membership (migrate_078).
 --   pgdt_transform  SELECT on the three tables of public_data.
--- dlt's copy into public_data.national_holiday empties the table with TRUNCATE and fills it with INSERT ... SELECT, in one statement batch: the closing
--- message says whether pgdt_ingest holds SELECT, INSERT and TRUNCATE on it, since this file grants nothing there.
+-- dlt's copy into public_data.national_holiday empties the table with TRUNCATE and fills it with INSERT ... SELECT, in one statement batch. This file
+-- grants nothing on that table: pgdt_ingest must already hold SELECT, INSERT and TRUNCATE on it, and the file refuses to run if it does not (a grant of
+-- TRUNCATE there widens the role, and needs the project lead's recorded approval in a migration of its own).
 --
 -- Needs 042 (the table), 078 (pgdt_ingest), 079 (pgdt_transform) and the handover (pgdt_migrator owns public_data, staging, metadata and their tables).
--- It stops at its first statements if a role, the table, the right to alter it or to create in the two schemas is missing, or if a relation it creates
--- already exists. It runs on the warehouse of record and nowhere else, as Flyway's pgdt_migrator (decision 0064). Ends with assertions: the five
--- relations and the two columns are there; each of the five is granted exactly as above and to no one else but its owner (PUBLIC included); the login
--- pgdt_platform may do what pgdt_ingest may and neither updates nor deletes; and no login role holds a direct grant on them.
+-- It stops at its first statements if a role, the table, the right to alter it or to create in the two schemas is missing, if pgdt_ingest lacks SELECT,
+-- INSERT or TRUNCATE on the table, or if a relation it creates already exists. It runs on the warehouse of record and nowhere else, as Flyway's
+-- pgdt_migrator (decision 0064). Ends with assertions: the five relations and the two columns are there; each of the five is granted exactly as above
+-- and to no one else but its owner (PUBLIC included); the login pgdt_platform may do what pgdt_ingest may and neither updates nor deletes; no login
+-- role holds a direct grant on them; and pgdt_platform holds SELECT, INSERT and TRUNCATE on public_data.national_holiday.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
 -- Reversal: db/rollback/202612152330_dlt_national_holiday_before.sql (DROP TABLE of the five, the two columns dropped, the five catalogue rows deleted)
@@ -80,6 +82,12 @@ BEGIN
   IF NOT (has_schema_privilege('pgdt_ingest', 'public_data', 'USAGE') AND has_schema_privilege('pgdt_ingest', 'staging', 'USAGE')
           AND has_schema_privilege('pgdt_transform', 'public_data', 'USAGE')) THEN
     RAISE EXCEPTION 'migrate_202612152330: pgdt_ingest lacks USAGE on public_data or staging, or pgdt_transform on public_data (migrate_078, migrate_079)';
+  END IF;
+  -- dlt's copy from staging empties the table with TRUNCATE and fills it with INSERT ... SELECT; the loader then counts its rows
+  SELECT string_agg(p, ', ') INTO missing FROM unnest(ARRAY['SELECT', 'INSERT', 'TRUNCATE']) p
+   WHERE NOT has_table_privilege('pgdt_ingest', 'public_data.national_holiday', p);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'migrate_202612152330: pgdt_ingest does not hold % on public_data.national_holiday, which dlt''s copy from staging runs; this file grants nothing there (a grant needs the project lead''s approval)', missing;
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['public_data._dlt_loads', 'public_data._dlt_version', 'public_data._dlt_pipeline_state', 'staging.national_holiday',
@@ -244,13 +252,11 @@ BEGIN
                                            ('staging', 'national_holiday'), ('staging', '_dlt_version'))) <> 5 THEN
     RAISE EXCEPTION 'migrate_202612152330: a catalogue row of the five relations is missing';
   END IF;
-END $$;
 
--- 8. the closing message, for the operator: dlt's copy empties public_data.national_holiday with TRUNCATE and fills it with INSERT ... SELECT
-DO $$
-BEGIN
-  RAISE NOTICE 'migrate_202612152330: pgdt_ingest on public_data.national_holiday: SELECT %, INSERT %, TRUNCATE % (dlt''s copy from staging runs all three; this file grants nothing there)',
-    has_table_privilege('pgdt_ingest', 'public_data.national_holiday', 'SELECT'),
-    has_table_privilege('pgdt_ingest', 'public_data.national_holiday', 'INSERT'),
-    has_table_privilege('pgdt_ingest', 'public_data.national_holiday', 'TRUNCATE');
+  -- the table dlt copies into: pgdt_ingest still holds what the copy runs, and the login inherits it
+  IF NOT (has_table_privilege('pgdt_platform', 'public_data.national_holiday', 'SELECT')
+          AND has_table_privilege('pgdt_platform', 'public_data.national_holiday', 'INSERT')
+          AND has_table_privilege('pgdt_platform', 'public_data.national_holiday', 'TRUNCATE')) THEN
+    RAISE EXCEPTION 'migrate_202612152330: pgdt_platform does not hold SELECT, INSERT and TRUNCATE on public_data.national_holiday';
+  END IF;
 END $$;
