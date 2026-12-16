@@ -197,6 +197,30 @@ FAMILIES = {
             ),
         ),
         Family(
+            "municipal_stats",
+            "e-Stat's housing (2023) and manufacturing (2020, 2025) workbooks by municipality",
+            (
+                Loader(
+                    "estat_municipal_stats",
+                    "dt.ingest.estat_municipal_stats:main",
+                    60,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in (
+                            "estat_housing_2023_municipality",
+                            "estat_manufactures_2020_municipality",
+                            "estat_manufacturing_2025_municipality",
+                            "estat_housing_2023_indicator",
+                            "estat_manufactures_2020_indicator",
+                            "estat_manufacturing_2025_indicator",
+                        )
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "fit_area",
             "ANRE's FIT/FIP area tables",
             (

@@ -471,64 +471,68 @@ def postgres_destination():
     )
 
 
-def schema():
-    """dlt's schema with every table already in it, complete: a frozen contract refuses a table new to the schema, and these are the migration's."""
+def schema(pipeline=PIPELINE, columns=None):
+    """dlt's schema with every table already in it, complete: a frozen contract refuses a table new to the schema, and these are the migration's.
+    `columns` ({table: {column: hint}}, COLUMNS by default) names the tables; another e-Stat loader (estat_municipal_stats) passes its own."""
     import dlt
     from dlt.common.schema.utils import new_table
 
-    s = dlt.Schema(PIPELINE)
-    for t in TABLES:
+    columns = COLUMNS if columns is None else columns
+    s = dlt.Schema(pipeline)
+    for t in columns:
         s.update_table(
             new_table(
-                t, write_disposition="replace", columns=list(copy.deepcopy(COLUMNS[t]).values())
+                t, write_disposition="replace", columns=list(copy.deepcopy(columns[t]).values())
             )
         )
     return s
 
 
-def source(data):
+def source(data, pipeline=PIPELINE, columns=None):
     """The dlt source: one resource per table of `data` ({table: rows, or an iterable of lists of rows}), each replaced whole, under a frozen
-    schema contract."""
+    schema contract; the tables are `columns`' (COLUMNS by default) and `data` must hold every one."""
     import dlt
 
-    if set(data) != set(TABLES):
+    columns = COLUMNS if columns is None else columns
+    if set(data) != set(columns):
         raise Refused(
-            f"the load needs every table: missing {sorted(set(TABLES) - set(data))}, unexpected {sorted(set(data) - set(TABLES))}"
+            f"the load needs every table: missing {sorted(set(columns) - set(data))}, unexpected {sorted(set(data) - set(columns))}"
         )
 
     @dlt.source(
-        schema=schema(), schema_contract="freeze"
-    )  # the source's name is its schema's, PIPELINE
-    def estat_econ_census_2021():
+        schema=schema(pipeline, columns), schema_contract="freeze"
+    )  # the source's name is its schema's, `pipeline`
+    def estat_source():
         return [
             dlt.resource(
                 data[t],
                 name=t,
                 table_name=t,
                 write_disposition="replace",
-                columns=copy.deepcopy(COLUMNS[t]),
+                columns=copy.deepcopy(columns[t]),
                 schema_contract="freeze",
             )
-            for t in TABLES
+            for t in columns
         ]
 
-    return estat_econ_census_2021()
+    return estat_source()
 
 
-def run(data, destination, pipelines_dir):
-    """Load `data` ({table: rows}) through dlt and return dlt's load id; dlt's working state goes to `pipelines_dir`, telemetry is off."""
+def run(data, destination, pipelines_dir, pipeline=PIPELINE, columns=None):
+    """Load `data` ({table: rows}) through dlt and return dlt's load id; dlt's working state goes to `pipelines_dir`, telemetry is off. The
+    pipeline and its tables are this module's unless another e-Stat loader names its own."""
     import os
 
     os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
     import dlt
 
-    pipeline = dlt.pipeline(
-        pipeline_name=PIPELINE,
+    p = dlt.pipeline(
+        pipeline_name=pipeline,
         destination=destination,
         dataset_name=DATASET,
         pipelines_dir=str(pipelines_dir),
     )
-    info = pipeline.run(source(data))
+    info = p.run(source(data, pipeline, columns))
     info.raise_on_failed_jobs()
     (load_id,) = info.loads_ids
     return load_id
@@ -694,19 +698,20 @@ def expected_landed(counts):
     return ",".join(f"{t}={counts[t]}" for t in TABLES)
 
 
-def preflight(query):
-    """Stop before any write unless every relation of the load exists and the session's role holds PRIVILEGES on them (`query` is dt.db.text)."""
-    missing = query(MISSING_SQL, params=[list(RELATIONS)]).strip()
+def preflight(query, relations=RELATIONS, privileges=PRIVILEGES, name=PIPELINE):
+    """Stop before any write unless every relation of the load exists and the session's role holds the privileges on them (`query` is
+    dt.db.text); RELATIONS and PRIVILEGES by default, another e-Stat loader's own when it passes them."""
+    missing = query(MISSING_SQL, params=[list(relations)]).strip()
     if missing:
         raise SystemExit(
-            f"[estat_econ_census_2021] missing: {missing}; they arrive with Platform's migrations, never from this loader"
+            f"[{name}] missing: {missing}; they arrive with Platform's migrations, never from this loader"
         )
     lacking = query(
-        UNPRIVILEGED_SQL, params=[[r for r, _ in PRIVILEGES], [p for _, p in PRIVILEGES]]
+        UNPRIVILEGED_SQL, params=[[r for r, _ in privileges], [p for _, p in privileges]]
     ).strip()
     if lacking:
         raise SystemExit(
-            f"[estat_econ_census_2021] the session's role does not hold: {lacking}; a grant is Platform's, by migration"
+            f"[{name}] the session's role does not hold: {lacking}; a grant is Platform's, by migration"
         )
 
 

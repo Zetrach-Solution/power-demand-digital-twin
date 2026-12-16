@@ -21,7 +21,8 @@ ORCH = REPO / "orchestration"
 DAGS = ORCH / "dags"
 # The migrations that write a loader table's cadence: migrate_076 for the tables it found, and the migration that creates a later family's tables.
 CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql",
-                      "migrate_202612161600_estat_econ_census_2021.sql", "migrate_202612161800_ksj_zoning.sql")
+                      "migrate_202612161600_estat_econ_census_2021.sql", "migrate_202612161800_ksj_zoning.sql",
+                      "migrate_202612162000_estat_municipal_stats.sql")
 MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 
