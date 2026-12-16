@@ -192,7 +192,7 @@ scope: `validation`, `information_schema` and `pg_*`, an extension's own objects
 catalogue marks `evaluation_only` or `source` (read through `source('canonical_catalog', 'v_table_classification')`). On the development copy alone (its
 mark, `ci_target`'s `copy_setting` and `copy_value`, is set), a listed line of a schema the copy withholds (`c43_withheld_on_copy`) and lacks is not
 judged gone. The repository half, the publish schema of `db/pub/grants.yml` against the `pgdt_pub` sources, the list's growth against its first
-committed version and every owner a role, is `tests/unit/test_declared_tables.py`, which also runs this test's rendered predicate in DuckDB on planted
+committed version and every owner a role, is `tests/unit/test_c43.py`, which also runs this test's rendered predicate in DuckDB on planted
 catalogues. C43 is not in `governance/check_contracts.py`: this test and that unit test are its only form (#492).
 
 | what holds | test file | fails (returns a row) when |

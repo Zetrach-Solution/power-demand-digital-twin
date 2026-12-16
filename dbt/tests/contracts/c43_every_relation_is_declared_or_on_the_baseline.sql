@@ -13,7 +13,7 @@
 -- The baseline: its warehouse lines, by schema; the schema `estimates` is the schema of source('estimates'). On the development copy alone (the ci target's copy mark is set) a line of a schema the copy
 -- withholds (var c43_withheld_on_copy) and does not have is not judged gone; the warehouse of record, which has no mark, judges every line.
 -- The repository half (the publish schema of db/pub/grants.yml against the pgdt_pub sources, the list's growth against its first committed version,
--- every owner a role) is tests/unit/test_declared_tables.py. This test and that unit test are C43's only form (#492).
+-- every owner a role) is tests/unit/test_c43.py. This test and that unit test are C43's only form (#492).
 -- Returns one row per undeclared relation that is not listed, per listed relation that is now declared, per listed relation gone from the catalogue,
 -- and one when the catalogue or the declarations are empty (the test would be looking at nothing).
 {%- set declared = [] -%}

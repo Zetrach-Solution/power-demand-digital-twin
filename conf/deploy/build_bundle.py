@@ -64,7 +64,7 @@ SECRETISH = re.compile(r"(secret|[.]pem$|[.]key$|password)", re.I)    # a file o
 RELEASE_SETTING = "PGDT_RELEASE_DIR"     # the host setting of the folder that holds the bundles (<it>/TAG) and the glyph cache (<it>/_cache/glyphs)
 # The dataset definitions the API image carries (dt/api/datasets.py, PGDT_DBT_MANIFEST in the image): dbt's manifest of the tagged checkout, cut to the published sources.
 # `dbt parse` renders the profile and never connects, so the connection settings below are placeholders and no database is read. The host and port are the
-# warehouse of record's, the port read from dbt's pin, because the parse renders the on-run-start guard too (governance/declared_tables.py, PARSE_ENV, says why).
+# warehouse of record's, the port read from dbt's pin: a parse renders the on-run-start guard's host, port and target checks, never its server check.
 DATASETS = "dbt/target/datasets.json"
 PARSE_ENV = {"DBT_PROFILES_DIR": ".", "DBT_HOST": "127.0.0.1",
              "DBT_PORT": re.search(r"^\s+pinned_port:\s*(\d+)\s*$", (ROOT / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"), re.M).group(1),
