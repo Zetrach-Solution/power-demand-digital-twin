@@ -117,7 +117,9 @@ class PoliteClient:
             got = {k.lower(): v for k, v in r.headers.items()}.get("content-range", "")
         m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", got.strip())
         if status != 206 or not m:
-            raise RuntimeError(f"{url}: asked for {want}, the reply is HTTP {status} with Content-Range {got!r}")
+            raise RuntimeError(
+                f"{url}: asked for {want}, the reply is HTTP {status} with Content-Range {got!r}"
+            )
         first, last, size = (int(g) for g in m.groups())
         if (stop is not None and first != start) or len(body) != last - first + 1:
             raise RuntimeError(f"{url}: asked for {want}, got {got!r} and {len(body)} bytes")
