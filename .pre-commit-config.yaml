@@ -467,7 +467,6 @@ repos:
             governance/check_backup_fresh\.py$|
             governance/check_contracts\.py$|
             governance/check_role_grants\.py$|
-            governance/declared_tables\.py$|
             governance/empty_key_ledger\.txt$|
             governance/empty_keys\.py$|
             governance/golden\.py$|
@@ -497,7 +496,6 @@ repos:
             tests/unit/test_db_read_only_role\.py$|
             tests/unit/test_db_test_isolation\.py$|
             tests/unit/test_dbt_project\.py$|
-            tests/unit/test_declared_tables\.py$|
             tests/unit/test_dsn_route\.py$|
             tests/unit/test_engine_equivalence\.py$|
             tests/unit/test_fit_area_tables\.py$|
