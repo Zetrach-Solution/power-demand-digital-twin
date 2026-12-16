@@ -1867,6 +1867,7 @@ def _packages_installed(root, timeout=600):
     import os
     import subprocess
     import tempfile
+
     from filelock import FileLock
     exe = _dbt_exe(root)
     assert exe is not None, "dbt/.venv holds no dbt: run `uv sync --frozen` in dbt/ once (it installs dbt/uv.lock)"
