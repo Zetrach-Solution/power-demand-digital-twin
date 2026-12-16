@@ -57,7 +57,8 @@ def test_the_migration_stops_on_a_hold_that_matches_nothing_before_it_switches_a
 
 
 def test_c34_asserts_that_every_hold_matches_a_measured_row():
-    src = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c34 = src[src.index("# C34 "):src.index("# end of contracts")]
-    assert "_h_dangling" in c34 and "NOT EXISTS (SELECT 1 FROM public_data.flow_measured f" in c34
-    assert '_h_dangling == "0"' in c34
+    """C34 is a dbt test that reads labelled data as the read layer since #1230 (dbt/tests/label_contracts/)."""
+    (path,) = (REPO / "dbt" / "tests" / "label_contracts").glob("c34_*.sql")
+    c34 = path.read_text(encoding="utf-8")
+    assert "'a hold matches no measured row'" in c34 and "select 1 from public_data.flow_measured f" in c34
+    assert "f.utility = h.utility and f.fiscal_year = h.fiscal_year and f.equipment_id = h.equipment_id" in c34

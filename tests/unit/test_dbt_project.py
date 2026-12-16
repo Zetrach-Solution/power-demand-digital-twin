@@ -60,7 +60,7 @@ def _models():
 def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target():
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
-    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci"}
+    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci"}
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     assert pins["target_schemas"] == {"dev": "dbt_dev", "prod": "dbt_prod"}       # the guard's pins say the same: the two targets that build
     assert pins["ci_target"]["schema"] == "dbt_ci"                                 # the ci target builds nothing (below)
@@ -118,7 +118,7 @@ def test_the_ci_targets_pins_are_the_read_only_role_and_the_copys_mark_of_their_
 
 def test_the_profile_password_has_dbts_secret_prefix_so_dbt_scrubs_it_from_its_logs():
     for name, out in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items():
-        if name != "ci":                                                # the ci target has none: libpq reads PGPASSFILE (above)
+        if name not in ("ci", "ci_read"):                               # the read-only targets have none: libpq reads PGPASSFILE (above)
             assert "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]  # dbt hides DBT_ENV_SECRET_* values in its own output
 
 
@@ -525,7 +525,8 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
 
     pinned = {"pinned_port": 15432, "pinned_system_identifier": RECORD_ID,
               "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt", "prod_test_dag_id": "pgdt_verify",
-              "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"]}
+              "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"],
+              "ci_read_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_read_target"]}
     pinned.update(pins or {})
 
     def raise_compiler_error(msg):
@@ -728,6 +729,82 @@ def test_the_ci_target_refuses_another_user_or_schema_before_it_connects():
         _render_ci(user="dbt_runner", execute=False)
     with pytest.raises(_Refused, match="the target ci names only dbt_ci"):
         _render_ci(schema="dbt_prod", execute=False)
+
+
+# --- the ci_read target: the tests that read labelled data (contracts C1, C33 and C34, #1230), as the read layer pgdt_read ------------------------------
+
+CI_READ_SESSION = ("pgdt_read", "on", "development")       # current_user after the profile's SET ROLE, transaction_read_only, the copy's mark
+
+
+def _render_ci_read(**kw):
+    return _render_guard(**{"name": "ci_read", "schema": "dbt_ci", "host": "pgdt-dev-db", "port": 5432, "user": "pgdt_ci_ro", "which": "test",
+                            "session": CI_READ_SESSION, "identity": None, **kw})
+
+
+def test_the_ci_read_target_is_the_ci_login_with_the_read_layer_set_as_its_role():
+    """The test identity of the label tests: the ci target's login, host, port and database, and the role pgdt_read set on every connection
+    (dbt-postgres's `role`), never pgdt_transform. Its pins are the ci target's but for the login and the role the session must show."""
+    outputs = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]
+    ci, ci_read = outputs["ci"], outputs["ci_read"]
+    assert ci_read["role"] == "pgdt_read" and "role" not in ci
+    assert {k: v for k, v in ci_read.items() if k != "role"} == ci
+    v = yaml.safe_load(_text("dbt_project.yml"))["vars"]
+    pins, ci_pins = v["ci_read_target"], v["ci_target"]
+    assert pins == {**{k: x for k, x in ci_pins.items() if k != "role"}, "login": ci_pins["role"], "role": "pgdt_read"}
+    assert pins["login"] == ci_read["user"] and pins["role"] == ci_read["role"]
+    grants = yaml.safe_load(_text("grants.yml"))
+    assert pins["role"] != grants["layer_role"] and pins["login"] not in (grants["role"], grants["dev_role"])
+
+
+def test_the_ci_read_target_runs_dbt_test_as_pgdt_read_on_the_copy():
+    _render_ci_read()
+    _render_ci_read(execute=False, session=None)                   # a parse asks the server nothing
+
+
+@pytest.mark.parametrize("session, why", [(("pgdt_ci_ro", "on", "development"), "the ci_read session is pgdt_ci_ro, not pgdt_read"),
+                                          (("pgdt_transform", "on", "development"), "the ci_read session is pgdt_transform, not pgdt_read"),
+                                          (("pgdt_read", "off", "development"), "the ci_read session is not read only"),
+                                          (("pgdt_read", "on", ""), "does not carry the development copy's mark"),
+                                          (None, "the ci_read session did not say who it is; unknown means refuse")])
+def test_the_ci_read_target_refuses_a_session_that_is_not_the_read_layer_read_only_on_the_copy(session, why):
+    """A session whose role was not set (the login itself), or that is the transform role, is refused before the first test."""
+    with pytest.raises(_Refused, match=re.escape(why)):
+        _render_ci_read(session=session)
+
+
+def test_the_ci_read_target_refuses_another_command_user_or_schema_and_stored_failures():
+    for which in ("build", "run", "seed", "compile"):
+        with pytest.raises(_Refused, match=f"the ci_read target runs `dbt test` alone, not `dbt {which}`"):
+            _render_ci_read(which=which, execute=False)
+    with pytest.raises(_Refused, match="the ci_read target connects as pgdt_ci_ro alone, not dbt_runner"):
+        _render_ci_read(user="dbt_runner", execute=False)
+    with pytest.raises(_Refused, match="the target ci_read names only dbt_ci"):
+        _render_ci_read(schema="dbt_prod", execute=False)
+    with pytest.raises(_Refused, match=r"the ci_read target never stores failures \(--store-failures\)"):
+        _render_ci_read(store_failures=True, execute=False)
+    with pytest.raises(_Refused, match="store_failures on substation_pv: the ci_read target never stores failures"):
+        _schema_for("ci_read", resource_type="test", store_failures=True)
+    assert _schema_for("ci_read", resource_type="test") == "dbt_ci"
+
+
+def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
+    """No other target has them, so the production build, the nightly check and the ci target's selection never run them as a role that may not read
+    labels. The folder holds the three contracts, each naming the one it replaces, and reads no ref()."""
+    cfg = yaml.safe_load(_text("dbt_project.yml"))["data_tests"]["pgdt"]["label_contracts"]
+    assert cfg == {"+tags": ["label_tests"], "+enabled": "{{ (target.name == 'ci_read') | as_bool }}"}
+    folder = DBT / "tests" / "label_contracts"
+    tests = sorted(folder.glob("*.sql"))
+    assert [p.stem.split("_", 1)[0] for p in tests] == ["c01", "c33", "c34"]
+    described = {t["name"]: t["description"] for t in yaml.safe_load((folder / "_label_contracts.yml").read_text(encoding="utf-8"))["data_tests"]}
+    readme = (folder / "README.md").read_text(encoding="utf-8")
+    for p, cid in zip(tests, ("C1", "C33", "C34")):
+        text = p.read_text(encoding="utf-8")
+        assert text.startswith(f"-- Contract {cid}:") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
+        assert described[p.stem].startswith(f"Contract {cid}, formerly in governance/check_contracts.py"), p.name
+        assert f"| {cid} | `{p.name}` |" in readme, p.name
+    assert "dbt test --target ci_read --select tag:label_tests" in readme
+    contracts = DBT / "tests" / "contracts"
+    assert not [p for cid in ("c01", "c33", "c34") for p in contracts.glob(f"{cid}_*.sql")]   # not in the folder the ci and prod targets select
 
 
 def test_the_ci_branch_leaves_the_other_targets_pins_as_they_were():

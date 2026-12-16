@@ -138,7 +138,7 @@ def test_finish_writes_a_record_only_for_a_clean_pass_and_removes_the_old_one_ot
 
 def test_failed_state_ids_reads_the_contract_id_from_the_check_name():
     fails = [("C33 flows", "x"), ("C1a part", "y"), ("C15 other", "z"), ("C20 layer", "w")]
-    assert sc.failed_state_ids(fails, cs.STATE_CONTRACTS) == {"C33", "C1"}
+    assert sc.failed_state_ids(fails, frozenset({"C1", "C33", "C34"})) == {"C33", "C1"}
 
 
 def test_the_runner_wires_the_cache_in_and_the_inputs_include_the_runner_itself():
@@ -229,11 +229,13 @@ def test_the_record_a_run_writes_lists_the_runner_and_what_it_imports_and_a_chan
         (tmp_path / f).write_text("x" + chr(10), encoding="utf-8")
 
 
-REUSED_C1 = 'check("C1 (database state, reused'          # what a cut section of the runner says; the launcher's own text also holds the words, so look for the check line
+REUSED_C1 = 'check("C14 (database state, reused'         # what a cut section of the runner says; the launcher's own text also holds the words, so look for the check line
+# The runner has no state contract since #1230 (C1, C33 and C34 are dbt tests), so the launcher is run with C14 planted as one.
 
 
 def _launcher(monkeypatch, tmp_path, record, reuse=True, fp_writes=5):
     """Run the cache launcher block of check_contracts.py with fakes for the database, `compile` and `exec`: returns (the source it chose to run, the globals it ran it with)."""
+    monkeypatch.setattr(cs, "STATE_CONTRACTS", frozenset({"C14"}))
     src = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     start = src.index('if _ev.get("PGDT_CONTRACTS_STATE_CACHE") and _ev.get("PGDT_CONTRACTS_FULL") == "1"')
     block = src[start:src.index("# Contracts lock, two slots")]
