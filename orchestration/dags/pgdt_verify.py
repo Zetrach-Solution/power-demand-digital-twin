@@ -16,7 +16,7 @@ no task moves the clone.
    role permissions, the unit test suite (pytest), published figures and a live engine run.
 4. **ping_alive**: `orchestration/liveness_ping.py verify`, one HTTPS GET to the outside dead-man switch (Healthchecks.io) saying the night finished. It runs only when every
    task before it passed, dbt_contracts included, so a red night sends no ping and the missing ping is the alarm. Nothing but the request leaves the host.
-   The check is `pgdt-verify` of `infra/terraform/healthchecks`, and its URL file is `$PGDT_STATE_DIR/secrets/healthchecks_verify.url`,
+   The check is `pgdt-verify` of `infra/terraform/healthchecks`, and its URL file is the one `liveness_ping.url_file("verify")` names
    in the pinned state folder below; the task prints whether the ping went out, never the URL.
 
 The contracts run once, in the first task, where the UI shows them on their own. `verify.py` is

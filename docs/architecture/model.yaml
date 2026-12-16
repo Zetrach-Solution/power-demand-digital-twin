@@ -6,7 +6,7 @@
 # the containers and published ports of the compose files that define the running stacks, the host jobs that carry a
 # Healthchecks check, the decision statuses, the views listed in diagrams/README.md, and the committed .drawio and .svg files,
 # which must equal a fresh render of this file. Owner: Platform (governance/policies/roles.yaml gives docs/architecture/).
-# The last section, `concerns`, is the concern registry: the one canonical mechanism of each concern, held to the tree by contract C44.
+# The last section, `concerns`, is the concern registry: the one canonical mechanism of each concern, held to the tree by the rules each names.
 #
 # Element fields: name; type (person, system, container, component, infrastructure); scope (internal or external, systems);
 # technology (the [Container: ...] or [Component: ...] text) or tag (the whole bracket text, for elements that are not a C4
@@ -647,17 +647,19 @@ views:
 # change that truly needs a new mechanism updates its concern here and carries a decision record (docs/ARCHITECTURE.md, "Adding a
 # mechanism"). The Lead's subagent briefs take their "extend, never add" list from this section. No view draws it.
 #
-# Contract C44 (governance/concern_registry.py) holds the tree to it and reads no database:
-#   check: auto     C44 scans the tracked files for the concern's signature (SIGNATURES in the helper) and fails on a file outside
-#                   canonical and allow. A concern with `checked_by` is held by that contract instead, with its own allow-list or ledger.
-#   check: manual   no signature is reliable enough to scan for; C44 checks only that every path named here is tracked.
+# Standard tools hold the tree to it (#876, candidate 1; they replaced contract C44 and governance/concern_registry.py):
+#   check: auto     the concern's signature is the rule `enforced_by` names: a pre-commit hook of .pre-commit-config.yaml (`concern-<id>`;
+#                   a pygrep pattern, or a `fail` hook over file names), whose `exclude` holds the concern's canonical and allow entries,
+#                   or ruff's banned-api rule (`TID251:<module>`, pyproject.toml). A file outside them that carries the signature fails.
+#                   A concern with `checked_by` is held by that contract instead, with its own allow-list or ledger.
+#   check: manual   no signature is reliable enough to scan for; kept true by review.
+# tests/unit/test_concern_hooks.py plants a second mechanism for each rule and holds each hook's `exclude` to its concern's entries.
 # Fields: description (one line); canonical (the files, or folders ending in /, of the one mechanism); owns (what it decides); check;
-# checked_by (a contract id); allow (other files that may carry the signature, each with `why`; one with `second` is a known second
-# mechanism, with its issue or "untracked"); elsewhere (second mechanisms no scan here lists: outside this repository, or too many
-# reads to enumerate, each with its issue or "untracked").
-# The ratchet: an entry of canonical or allow that the concern's first committed version did not hold names the decision record that
-# admits it (`decision: "NNNN"`) or the entry of that version it is part of (`extends`); a new entry with `second` always fails; a
-# registered concern is never removed. So the known second mechanisms only shrink.
+# enforced_by (the hooks and rules of an auto concern); checked_by (a contract id); allow (other files that may carry the signature, each
+# with `why`; one with `second` is a known second mechanism, with its issue or "untracked"); elsewhere (second mechanisms no rule here
+# lists: outside this repository, or too many reads to enumerate, each with its issue or "untracked").
+# A new entry of canonical or allow names the decision record that admits it (`decision: "NNNN"`) or the entry it is part of (`extends`),
+# and joins its hook's `exclude` in the same pull request; the reviewer reads both. The known second mechanisms only shrink.
 # `target` (decision 0059, the technology selection; the one source for every tool choice): tool (the chosen tool); ring (adopt, trial,
 # assess or hold, as in a technology radar); replaces (the homegrown files the tool retires, or `none`: a retired file leaves the list in
 # the change that deletes it, and the test holds every named file to the tree); row (the backlog row, free text); why (optional: the reason
@@ -710,6 +712,7 @@ concerns:
       - {path: conf/deploy/systemd/, extends: conf/deploy/host_tasks.yaml}   # decision 0079: the ESI accounts' units as plain unit files, moved out of it role by role
     owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the WSL timers of the transition backups (declared and shape-checked only, until the #468 cut-over plus its rollback window), the user-space host's services (rendered for its installer, orchestration/host/install_user_env.sh) and timers (unit files under conf/deploy/systemd/common/ and <role>/ that it installs as they are), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
     check: auto
+    enforced_by: [concern-scheduling, concern-scheduling-files]
     allow: []
     elsewhere:
       - where: "the ping wrapper layer in the state folder (operator/pingwrap/apply_pingwrap.ps1 rewrites task actions) and the exported task XML kept there"
@@ -735,6 +738,7 @@ concerns:
       - {path: conf/deploy/restic/, decision: "0071"}
     owns: "one encrypted, verified archive per store per night, its off-site copy (db/archive_offsite.py: the newest encrypted archive of each store to the project lead's OneDrive with rclone, the ruling of 2026-12-01, decision 0054), the development database on ESI (db/dev_database.py with its init files db/dev_database_init/, reached only as `archive_warehouse.py devdb`: the warehouse's allowed schemas dumped by archive_warehouse.py's own dump, restored into a checked container on the ESI server), the Windows warehouse's freeze at T0 when the warehouse of record moves to ESI (db/e13_freeze.py, reached only as `archive_warehouse.py freeze`, to-do E13: read-only by default, dbt_runner NOLOGIN, undone exactly), and WAL archiving and point-in-time recovery of the warehouse of record on ESI with pgBackRest (db/pgbackrest/: the image layer and its configuration, decision 0062; the container is swapped by `archive_warehouse.py record upgrade` and put back with --undo; the repository is a local named volume, retention is the tool's own, and the nightly 7-Zip dump stays as the off-site feed), restic for the small stores on resticprofile (conf/deploy/restic/profiles.yaml, decision 0071: one local repository per account, ~/pgdt/backups/restic, one profile per store whose dump is streamed in by stdin-command, the tool's own forget policy and a weekly `check`; its restore drill conf/deploy/restic/drill.sh), and the drill that restores the archives (db/pub/restore_drill.py: the publication database's archive, with --keycloak a Keycloak PostgreSQL archive, with --pgbackrest a point-in-time restore of the warehouse of record, each into a labelled throwaway; db/archive_warehouse.py also takes Airflow's metadata database, the container pgdt_airflow_db); governance/check_backup_fresh.py judges freshness; the gateway Keycloak's backup (db/archive_keycloak.py, admitted by decision 0052), encrypted with the backups' key, nightly for the members' site by pgdt-prd's timer pgdt-prd-keycloak-backup and by hand before a gateway change, both under one retention (decision 0053, amending 0052 point 6)"
     check: auto
+    enforced_by: [concern-backups]
     allow:
       - path: db/pub/make_snapshot.py
         why: "a schema-only snapshot of pgdt_pub for the release bundle (Zetrach-Solution/power-grid-dt-history#1649), not a backup"
@@ -774,6 +778,7 @@ concerns:
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
     owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077), but the always-firing PgdtWatchdog, which Alertmanager delivers to the Healthchecks check alerting-svc as the alerting path's dead-man (#1117); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
     check: auto
+    enforced_by: [concern-alerting, "TID251:smtplib"]
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
         second: untracked
@@ -834,6 +839,7 @@ concerns:
     canonical: [conf/gateway/compose.lan.yaml, docker-compose.yml]
     owns: "the members' site and staging (compose.lan.yaml with one identity file each, decision 0051) and the databases (docker-compose.yml)"
     check: auto
+    enforced_by: [concern-stack-definitions]
     allow:
       - path: conf/gateway/compose.yaml
         why: "the release stack of the identities members and drill, defined in Git and started on no host yet"
@@ -862,6 +868,7 @@ concerns:
     canonical: [requirements_lock.txt]
     owns: "the host and image environment, hashed; the only dependency truth (CLAUDE.md)"
     check: auto
+    enforced_by: [concern-python-envs]
     allow:
       - path: dbt/uv.lock
         why: "dbt's own locked environment, dbt/.venv (CLAUDE.md; dbt's tests of the contracts run with it)"
@@ -900,6 +907,7 @@ concerns:
     canonical: [docs/decisions/]
     owns: "one numbered file per decision, indexed in docs/decisions/README.md"
     check: auto
+    enforced_by: [concern-decision-records]
     allow: []
     elsewhere:
       - where: "pgdt-ops docs/decisions/, which holds 21 records the index here links to (moved in 8a3a1d09), 0023 and 0028 among them"
@@ -961,6 +969,7 @@ concerns:
     canonical: [web/]
     owns: "the national station map: the web application in web/ (MapView and the modules over /api/v1), built to web/dist and served by the gateway; a page builder that draws its own map beside it is a second mechanism"
     check: auto
+    enforced_by: [concern-map-front-end, concern-map-front-end-files]
     allow:
       - path: dt/publish/grid_platform.template.html
         second: untracked
