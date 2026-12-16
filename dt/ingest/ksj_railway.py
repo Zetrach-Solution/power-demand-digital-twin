@@ -559,13 +559,23 @@ def catalogue_params(key, n_bytes, retrieved):
     ]
 
 
-def landed_sql(table):
-    """The count of `table`'s rows that dlt load `%s` wrote, with the table named as an identifier, never formatted in."""
-    from psycopg import sql
+# The rows each table holds from dlt load %(load)s, as 'table=count' pairs in TABLES' order: one statement, the table names written out.
+LANDED_SQL = (
+    "SELECT string_agg(t || '=' || n, ',' ORDER BY o) FROM ("
+    "SELECT 1 o, 'ksj_railway_line' t, count(*) n FROM public_data.ksj_railway_line WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 2, 'ksj_railway_station', count(*) FROM public_data.ksj_railway_station WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 3, 'ksj_station_ridership', count(*) FROM public_data.ksj_station_ridership WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 4, 'ksj_railway_class', count(*) FROM public_data.ksj_railway_class WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 5, 'ksj_institution_type', count(*) FROM public_data.ksj_institution_type WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 6, 'ksj_ridership_duplicate_code', count(*) FROM public_data.ksj_ridership_duplicate_code WHERE _dlt_load_id = %(load)s UNION ALL "
+    "SELECT 7, 'ksj_ridership_data_code', count(*) FROM public_data.ksj_ridership_data_code WHERE _dlt_load_id = %(load)s"
+    ") c"
+)
 
-    return sql.SQL("SELECT count(*) FROM {} WHERE _dlt_load_id = %s").format(
-        sql.Identifier(DATASET, table)
-    )
+
+def expected_landed(data):
+    """What LANDED_SQL answers when every row of `data` ({table: rows}) landed."""
+    return ",".join(f"{t}={len(data[t])}" for t in TABLES)
 
 
 def preflight(query):
@@ -670,12 +680,11 @@ def main(argv=None):
             load_id = run(data, destination, work)
         except Exception as e:  # dlt's PipelineStepFailed, or a refusal
             raise SystemExit(f"[ksj_railway] the load failed: {str(e)[:600]}") from e
-    for t in TABLES:
-        landed = db.text(landed_sql(t), params=[load_id]).strip()
-        if landed != str(len(data[t])):
-            raise SystemExit(
-                f"[ksj_railway] dlt load {load_id}: {landed} rows of {t} landed, {len(data[t])} expected"
-            )
+    landed = db.text(LANDED_SQL, params={"load": load_id}).strip()
+    if landed != expected_landed(data):
+        raise SystemExit(
+            f"[ksj_railway] dlt load {load_id}: landed {landed}, expected {expected_landed(data)}"
+        )
     for t in DATA_TABLES:
         db.execute(BATCH_DONE_SQL, params=[len(data[t]), "dlt_load_id=" + load_id, int(batch[t])])
         flow_reload.batch_succeeded(batch[t])

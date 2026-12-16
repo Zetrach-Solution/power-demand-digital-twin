@@ -238,6 +238,20 @@ def test_the_privileges_checked_before_a_write_are_what_dlt_runs():
     assert {r for r, p in kr.PRIVILEGES if p == "INSERT"} == set(kr.RELATIONS)
 
 
+def test_the_landed_check_counts_every_table_by_its_own_name_and_runs_on_duckdb(tmp_path):
+    import re
+
+    from dt.db import bind
+
+    named = re.findall(r"SELECT \d+(?: o)?, '(\w+)'(?: t)?, count\(\*\)(?: n)? FROM public_data\.(\w+) WHERE", kr.LANDED_SQL)
+    assert [a for a, _ in named] == [b for _, b in named] == list(kr.TABLES)
+    data = _data()
+    load_id = _load(tmp_path, data)
+    with duckdb.connect(str(tmp_path / "warehouse.duckdb"), read_only=True) as c:          # the statement as dt.db binds it
+        (got,) = c.execute(bind(kr.LANDED_SQL, {"load": load_id})).fetchone()
+    assert got == kr.expected_landed(data) and got.startswith("ksj_railway_line=3,")
+
+
 def test_the_catalogue_rows_carry_the_licence_attribution_and_edition():
     from dt.db import bind
 
