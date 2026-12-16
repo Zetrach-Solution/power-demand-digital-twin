@@ -24,9 +24,11 @@
 -- Lock. CREATE VIEW and the grants lock their relations to the end of the transaction, and the assertions read validation.station_key_map;
 -- lock_timeout makes the migration fail, not queue, while a load holds one. Apply it when no load of the bridge or of TEPCO's banks is running.
 --
--- Needs 080 (pgdt_engine and its grants) and the handover (db/flyway/handover_warehouse.sql: pgdt_migrator owns validation and public_data, so it
--- may create the view and grant on the relations). It stops at its first statements if a role, a relation, a column of the bridge or the right to
--- grant is missing, if one of 080's grants is gone, or if the view already exists. It runs on the warehouse of record and nowhere else, as Flyway's
+-- Needs 080 (pgdt_engine and its grants), and pgdt_migrator's right to create in validation and to grant SELECT on
+-- validation.tepco_bank_fy2024_full. db/flyway/handover_warehouse.sql handed public_data to pgdt_migrator but not validation, which the superuser
+-- still owns (migrate_082's header): until a superuser step the project lead approves gives pgdt_migrator that right (validation joins the handover,
+-- or the two grants WITH GRANT OPTION), this file stops at its preconditions and changes nothing. It stops at its first statements if a role, a
+-- relation, a column of the bridge or the right to create or grant is missing, if one of 080's grants is gone, or if the view already exists. It runs on the warehouse of record and nowhere else, as Flyway's
 -- pgdt_migrator (decision 0064). Ends with assertions: (a) what pgdt_engine reads, and in validation only the two relations; (b) it writes nothing
 -- beyond 080's four relations and creates nothing; (c) nothing on proprietary; (d) the view's rows are the bridge's TEPCO truth rows and it is a
 -- security_barrier view owned by pgdt_migrator; (e) pgdt_engine joins no role and no one but the owner and pgdt_engine holds a grant on the view;
@@ -76,7 +78,7 @@ BEGIN
     RAISE EXCEPTION 'migrate_202612170100: validation.v_tepco_truth_key already exists; this migration never replaces a view';
   END IF;
   IF NOT has_schema_privilege(current_user, 'validation', 'CREATE') OR NOT has_schema_privilege(current_user, 'validation', 'USAGE WITH GRANT OPTION') THEN
-    RAISE EXCEPTION 'migrate_202612170100: the running role % cannot create in validation or grant USAGE on it', current_user;
+    RAISE EXCEPTION 'migrate_202612170100: the running role % cannot create in validation or grant USAGE on it (validation was never handed over: the header''s Needs)', current_user;
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['validation.tepco_bank_fy2024_full', 'public_data.area_demand_by_voltage']) t

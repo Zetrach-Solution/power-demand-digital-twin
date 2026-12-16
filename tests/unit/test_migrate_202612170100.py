@@ -151,6 +151,7 @@ def test_the_temporary_objects_are_dropped_at_the_end():
 
 
 def test_the_dag_runs_the_step_as_pgdt_engine():
-    dag = (REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8")
-    assert "LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE=\"{ENGINE_DSN_FILE}\" ' + call(LEVELS_MODULE)" in dag
+    # the command line itself: tests/unit/test_pgdt_pipeline_dag.py
+    dag = " ".join((REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8").split())
+    assert "LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE=\"{ENGINE_DSN_FILE}\" ' + call(" in dag
     assert "migrate_202612170100" in dag

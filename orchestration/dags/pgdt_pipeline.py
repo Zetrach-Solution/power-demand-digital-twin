@@ -211,7 +211,9 @@ NO_ENGINE_DSN = (
 # pgdt_engine over the same DSN file (db/migrate_202612170100: TEPCO's truth through validation.v_tepco_truth_key), and writes no database,
 # so it sets no ALLOW_DB_WRITE.
 LEVELS_MODULE = "dt.calib.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)
-LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ' + call(LEVELS_MODULE)
+LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ' + call(
+    LEVELS_MODULE
+)
 LEVELS_BODY = (
     f'if [ "{ESTIMATE}" != 1 ]; then echo "estimate is false (the default): the level file is not rebuilt"; exit {SKIPPED}; fi; '
     + (LEVELS_AS_ENGINE if ENGINE_DSN_FILE else NO_ENGINE_DSN)
