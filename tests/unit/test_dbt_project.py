@@ -797,7 +797,7 @@ def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
     assert [p.stem.split("_", 1)[0] for p in tests] == ["c01", "c33", "c34"]
     described = {t["name"]: t["description"] for t in yaml.safe_load((folder / "_label_contracts.yml").read_text(encoding="utf-8"))["data_tests"]}
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    for p, cid in zip(tests, ("C1", "C33", "C34")):
+    for p, cid in zip(tests, ("C1", "C33", "C34"), strict=True):
         text = p.read_text(encoding="utf-8")
         assert text.startswith(f"-- Contract {cid}:") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
         assert described[p.stem].startswith(f"Contract {cid}, formerly in governance/check_contracts.py"), p.name
