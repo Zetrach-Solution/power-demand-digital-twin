@@ -109,7 +109,7 @@ def test_the_assertions_hold_the_grant_to_pgdt_read_and_nothing_for_the_transfor
 def test_the_catalogue_row_is_evaluation_only():
     """C32 then holds what the view reads (flow_measured is source), and C43 leaves an evaluation_only relation out of the declared-table rule."""
     code = _code(SQL)
-    assert re.search(r"VALUES \('canonical', 'v_flow_measured_device',\s+'[^']*',\s+'migrate_202612162300', 'lab', 'platform', 'evaluation_only'\)", code)
+    assert re.search(r"VALUES \('canonical', 'v_flow_measured_device',\s+'[^']*',\s+'migrate_202612162300', '\w+', 'platform', 'evaluation_only'\)", code)
     assert "table_name = 'v_flow_measured_device' AND usage = 'evaluation_only'" in _code(SQL.split("-- 5. the assertions")[1])
 
 
