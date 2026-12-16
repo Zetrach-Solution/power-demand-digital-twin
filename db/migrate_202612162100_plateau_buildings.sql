@@ -1,4 +1,4 @@
--- migrate_202612161900: the tables dt/ingest/plateau_buildings.py loads through dlt, PLATEAU's buildings summed on the JIS half mesh (500 m), the usage code lookup and the cities covered, made here so the loader's role creates nothing (#1221)
+-- migrate_202612162100: the tables dt/ingest/plateau_buildings.py loads through dlt, PLATEAU's buildings summed on the JIS half mesh (500 m), the usage code lookup and the cities covered, made here so the loader's role creates nothing (#1221)
 --
 -- Why. PLATEAU (3D City Models, MLIT and the municipalities, PDL-1.0) publishes every building of the cities it covers with its use, height,
 -- storeys and footprint: the strongest public proxy for where commercial and residential load sits. The building-level rows (about 27.5 million)
@@ -20,7 +20,7 @@
 --   metadata.table_catalog, sensitivity public: the three of public_data with usage reference and the cadence `irregular` (PLATEAU adds cities
 --   and editions without a schedule; dt/ingest/cadence.py reads the word), the three of staging with usage source (dbt never reads them, so the
 --   declared-table contract C43 leaves them out by its own rule). The three of public_data are declared as the dbt source plateau
---   (dbt/models/sources_inputs.yml) and pgdt_transform reads them (dbt/grants.yml, select_by_migration "202612161900").
+--   (dbt/models/sources_inputs.yml) and pgdt_transform reads them (dbt/grants.yml, select_by_migration "202612162100").
 --
 -- Grants, to the layer roles (decision 0065), what dlt runs and nothing more:
 --   pgdt_ingest     SELECT, INSERT, TRUNCATE on the six new relations: dlt empties each staging copy and fills it, then empties the table and fills
@@ -36,8 +36,8 @@
 -- pgdt_platform may do what pgdt_ingest may and neither updates nor deletes; no login role holds a direct grant on them; the six catalogue rows are there.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
--- Reversal: db/rollback/202612161900_plateau_buildings_before.sql (DROP TABLE of the six, the six catalogue rows deleted) and Flyway's history row
--- for 202612161900; revert the loader's pull request first, since the loader stops without these relations.
+-- Reversal: db/rollback/202612162100_plateau_buildings_before.sql (DROP TABLE of the six, the six catalogue rows deleted) and Flyway's history row
+-- for 202612162100; revert the loader's pull request first, since the loader stops without these relations.
 
 -- 0. the refusal: only the warehouse of record
 DO $$
@@ -46,7 +46,7 @@ DECLARE
 BEGIN
   SELECT system_identifier::text INTO got FROM pg_control_system();
   IF got IS DISTINCT FROM '7715257019992313899' THEN
-    RAISE EXCEPTION 'migrate_202612161900 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
+    RAISE EXCEPTION 'migrate_202612162100 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
   END IF;
 END $$;
 
@@ -59,30 +59,30 @@ DECLARE
 BEGIN
   SELECT string_agg(r, ', ') INTO missing FROM unnest(ARRAY['pgdt_platform', 'pgdt_ingest', 'pgdt_transform']) r WHERE to_regrole(r) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: these roles do not exist: % (migrate_018, migrate_078, migrate_079)', missing;
+    RAISE EXCEPTION 'migrate_202612162100: these roles do not exist: % (migrate_018, migrate_078, migrate_079)', missing;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.roleid = to_regrole('pgdt_ingest') AND m.member = to_regrole('pgdt_platform') AND m.inherit_option) THEN
-    RAISE EXCEPTION 'migrate_202612161900: pgdt_platform is not an inheriting member of pgdt_ingest (migrate_078 has not been applied)';
+    RAISE EXCEPTION 'migrate_202612162100: pgdt_platform is not an inheriting member of pgdt_ingest (migrate_078 has not been applied)';
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['public_data._dlt_loads', 'public_data._dlt_version', 'public_data._dlt_pipeline_state', 'staging._dlt_version']) t
    WHERE to_regclass(t) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: dlt''s own tables are missing: % (migrate_202612152330)', missing;
+    RAISE EXCEPTION 'migrate_202612162100: dlt''s own tables are missing: % (migrate_202612152330)', missing;
   END IF;
   IF NOT (has_schema_privilege(current_user, 'public_data', 'CREATE') AND has_schema_privilege(current_user, 'staging', 'CREATE')) THEN
-    RAISE EXCEPTION 'migrate_202612161900: the running role % cannot create in public_data and staging', current_user;
+    RAISE EXCEPTION 'migrate_202612162100: the running role % cannot create in public_data and staging', current_user;
   END IF;
   IF NOT (has_schema_privilege('pgdt_ingest', 'public_data', 'USAGE') AND has_schema_privilege('pgdt_ingest', 'staging', 'USAGE')
           AND has_schema_privilege('pgdt_transform', 'public_data', 'USAGE')) THEN
-    RAISE EXCEPTION 'migrate_202612161900: pgdt_ingest lacks USAGE on public_data or staging, or pgdt_transform on public_data (migrate_078, migrate_079)';
+    RAISE EXCEPTION 'migrate_202612162100: pgdt_ingest lacks USAGE on public_data or staging, or pgdt_transform on public_data (migrate_078, migrate_079)';
   END IF;
   SELECT string_agg(s || '.' || t, ', ') INTO missing
     FROM unnest(ARRAY['public_data', 'staging']) s,
          unnest(ARRAY['plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality']) t
    WHERE to_regclass(s || '.' || t) IS NOT NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: these relations exist already (a load that created them itself?): %', missing;
+    RAISE EXCEPTION 'migrate_202612162100: these relations exist already (a load that created them itself?): %', missing;
   END IF;
 END $$;
 
@@ -140,9 +140,9 @@ CREATE TABLE public_data.plateau_municipality (
   _dlt_load_id                         text              NOT NULL,
   _dlt_id                              text              NOT NULL
 );
-COMMENT ON TABLE public_data.plateau_building_mesh500 IS 'PLATEAU buildings (3D City Models, MLIT and the municipalities; PDL-1.0, attribution required) summed on the JIS half mesh (500 m): one row per mesh holding a building of a covered city. A mesh with no row is unknown, not zero: public_data.plateau_municipality lists the cities covered. The buildings themselves are in the lake (bronze.plateau_building). Replaced whole by dlt (dt/ingest/plateau_buildings.py). migrate_202612161900.';
-COMMENT ON TABLE public_data.plateau_building_usage IS 'The usage codes of PLATEAU''s Building_usage code list: the group each is summed in, the code lists'' label and an English label. Replaced whole by dlt. migrate_202612161900.';
-COMMENT ON TABLE public_data.plateau_municipality IS 'The cities PLATEAU covers, as loaded: one row per city code (a designated city under its city code, not its wards''), its edition and zip, and its building counts. Replaced whole by dlt. migrate_202612161900.';
+COMMENT ON TABLE public_data.plateau_building_mesh500 IS 'PLATEAU buildings (3D City Models, MLIT and the municipalities; PDL-1.0, attribution required) summed on the JIS half mesh (500 m): one row per mesh holding a building of a covered city. A mesh with no row is unknown, not zero: public_data.plateau_municipality lists the cities covered. The buildings themselves are in the lake (bronze.plateau_building). Replaced whole by dlt (dt/ingest/plateau_buildings.py). migrate_202612162100.';
+COMMENT ON TABLE public_data.plateau_building_usage IS 'The usage codes of PLATEAU''s Building_usage code list: the group each is summed in, the code lists'' label and an English label. Replaced whole by dlt. migrate_202612162100.';
+COMMENT ON TABLE public_data.plateau_municipality IS 'The cities PLATEAU covers, as loaded: one row per city code (a designated city under its city code, not its wards''), its edition and zip, and its building counts. Replaced whole by dlt. migrate_202612162100.';
 
 -- 3. dlt's staging copies, in the scratch schema: the columns dlt writes, unconstrained
 CREATE TABLE staging.plateau_building_mesh500 (
@@ -221,7 +221,7 @@ GRANT SELECT ON public_data.plateau_building_mesh500, public_data.plateau_buildi
 
 -- 5. the catalogue rows; a table of public_data carries its cadence (dt/ingest/cadence.py), a staging copy none
 INSERT INTO metadata.table_catalog (schema_name, table_name, update_freq, usage, description, source, sensitivity, owner)
-SELECT w.schema_name, w.table_name, w.cadence, w.usage, w.description, 'migrate_202612161900', 'public', 'platform'
+SELECT w.schema_name, w.table_name, w.cadence, w.usage, w.description, 'migrate_202612162100', 'public', 'platform'
   FROM (VALUES
     ('public_data', 'plateau_building_mesh500', 'irregular', 'reference', 'PLATEAU buildings summed on the 500 m half mesh by usage group (MLIT and the municipalities, PDL-1.0, attribution required); a mesh with no row is unknown, not zero'),
     ('public_data', 'plateau_building_usage',   'irregular', 'reference', 'PLATEAU''s building usage codes: group, Japanese and English label'),
@@ -243,7 +243,7 @@ BEGIN
          unnest(ARRAY['plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality']) t
    WHERE to_regclass(s || '.' || t) IS NULL;
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: these relations were not created: %', bad;
+    RAISE EXCEPTION 'migrate_202612162100: these relations were not created: %', bad;
   END IF;
 
   -- each relation's grants: exactly the ones above, and nothing for anyone else but the owner (PUBLIC is grantee 0)
@@ -254,7 +254,7 @@ BEGIN
      AND NOT (a.grantee = to_regrole('pgdt_ingest') AND a.privilege_type IN ('SELECT', 'INSERT', 'TRUNCATE'))
      AND NOT (a.grantee = to_regrole('pgdt_transform') AND n.nspname = 'public_data' AND a.privilege_type = 'SELECT');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: a grant on a PLATEAU relation is not one this migration makes: %', bad;
+    RAISE EXCEPTION 'migrate_202612162100: a grant on a PLATEAU relation is not one this migration makes: %', bad;
   END IF;
 
   -- the login role the loader runs as: what pgdt_ingest holds, and neither update nor delete
@@ -265,7 +265,7 @@ BEGIN
               AND has_table_privilege('pgdt_platform', s || '.' || t, 'TRUNCATE'))
       OR has_table_privilege('pgdt_platform', s || '.' || t, 'UPDATE') OR has_table_privilege('pgdt_platform', s || '.' || t, 'DELETE');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: pgdt_platform does not hold SELECT, INSERT and TRUNCATE, or holds UPDATE or DELETE, on: %', bad;
+    RAISE EXCEPTION 'migrate_202612162100: pgdt_platform does not hold SELECT, INSERT and TRUNCATE, or holds UPDATE or DELETE, on: %', bad;
   END IF;
 
   -- dbt's layer role reads the three of public_data
@@ -273,7 +273,7 @@ BEGIN
     FROM unnest(ARRAY['plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality']) t
    WHERE NOT has_table_privilege('pgdt_transform', 'public_data.' || t, 'SELECT');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: pgdt_transform cannot read: %', bad;
+    RAISE EXCEPTION 'migrate_202612162100: pgdt_transform cannot read: %', bad;
   END IF;
 
   -- no login role holds a direct grant on them: privileges live on the layer roles
@@ -282,16 +282,16 @@ BEGIN
    WHERE n.nspname IN ('public_data', 'staging') AND c.relname IN ('plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality')
      AND c.relkind = 'r' AND a.grantee <> c.relowner AND r.oid = a.grantee AND r.rolcanlogin;
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612161900: a login role holds a grant on a PLATEAU relation directly: %', bad;
+    RAISE EXCEPTION 'migrate_202612162100: a login role holds a grant on a PLATEAU relation directly: %', bad;
   END IF;
 
   -- the six catalogue rows, the three of public_data with their cadence
   IF (SELECT count(*) FROM metadata.table_catalog
        WHERE schema_name IN ('public_data', 'staging') AND table_name IN ('plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality')
-         AND source = 'migrate_202612161900') <> 6
+         AND source = 'migrate_202612162100') <> 6
      OR (SELECT count(*) FROM metadata.table_catalog
           WHERE schema_name = 'public_data' AND table_name IN ('plateau_building_mesh500', 'plateau_building_usage', 'plateau_municipality')
             AND update_freq = 'irregular' AND usage = 'reference') <> 3 THEN
-    RAISE EXCEPTION 'migrate_202612161900: a catalogue row of the six relations is missing, or a table of public_data lacks its cadence';
+    RAISE EXCEPTION 'migrate_202612162100: a catalogue row of the six relations is missing, or a table of public_data lacks its cadence';
   END IF;
 END $$;

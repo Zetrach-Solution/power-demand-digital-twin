@@ -823,7 +823,7 @@ def usage_rows(labels):
 # ---- the load, through dlt -----------------------------------------------------------------------------------------------------------
 # As the ingestion pilot (dt/ingest/national_holidays.py, #1173, decision 0059), the KSJ railway slice (#1217) and the economic census slice
 # (#1219): dlt writes the rows, with no SQL of ours; every table is replaced by insert-from-staging, all or nothing per table; the schema contract
-# is frozen, and Platform's migration (migrate_202612161900) owns the DDL.
+# is frozen, and Platform's migration (migrate_202612162100) owns the DDL.
 DATASET = "public_data"
 STAGING_SCHEMA = "staging"
 REPLACE_STRATEGY = "insert-from-staging"
@@ -894,7 +894,7 @@ COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
         *_DLT,
     ),
 }
-# Every relation the load touches. The four of dlt's own came with the pilot's migrate_202612152330; migrate_202612161900 creates the rest.
+# Every relation the load touches. The four of dlt's own came with the pilot's migrate_202612152330; migrate_202612162100 creates the rest.
 DLT_RELATIONS = (
     f"{DATASET}._dlt_loads",
     f"{DATASET}._dlt_version",

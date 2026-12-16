@@ -4,7 +4,7 @@ through dlt (#1221).
 Loader: dt/ingest/plateau_buildings.py, its callable main with --load, and ALLOW_DB_WRITE=1 on its command alone; it takes the database lock
 itself and replaces each table whole. It reads the lake's building table (bronze.plateau_building, through PyIceberg's own configuration) and the
 catalogue pinned in data/MANIFEST.yaml; reading the cities into the lake (--lake, by HTTP range requests over hours) is the operator's step before.
-The tables' cadence is `irregular` (migrate_202612161900): PLATEAU adds cities and editions without a schedule, so only a manual run loads.
+The tables' cadence is `irregular` (migrate_202612162100): PLATEAU adds cities and editions without a schedule, so only a manual run loads.
 
 The family, its loader and its tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

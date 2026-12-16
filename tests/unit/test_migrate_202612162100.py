@@ -1,4 +1,4 @@
-"""migrate_202612161900 (the PLATEAU tables dt/ingest/plateau_buildings.py loads through dlt, #1221): what needs no database.
+"""migrate_202612162100 (the PLATEAU tables dt/ingest/plateau_buildings.py loads through dlt, #1221): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep
 the file in the form both run, keep the refusal, the lock timeout and the preconditions first, tie the relations it creates and their columns to the
@@ -18,7 +18,7 @@ import migration_engine_reads as mer  # noqa: E402
 
 from dt.ingest import plateau_buildings as pb  # noqa: E402
 
-VERSION = "202612161900"
+VERSION = "202612162100"
 FILE = REPO / "db" / f"migrate_{VERSION}_plateau_buildings.sql"
 SQL = FILE.read_text(encoding="utf-8")
 ROLLBACK = REPO / "db" / "rollback" / f"{VERSION}_plateau_buildings_before.sql"
@@ -63,8 +63,10 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
+    # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request
+    # changes max(numbers) here to the greatest version below its own.
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) > 202612161600
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():

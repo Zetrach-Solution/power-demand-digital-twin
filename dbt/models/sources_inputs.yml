@@ -948,14 +948,14 @@ sources:
         description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2025 table: Japanese and English label, unit and reference period."
         columns: *estat_municipal_lookup_columns
   # PLATEAU buildings (#1221): Project PLATEAU's 3D City Models, loaded by dlt (dt/ingest/plateau_buildings.py), the tables created by
-  # migrate_202612161900. The building-level rows are in the lake (Iceberg, bronze.plateau_building), not here. `attribution` is the licence's required
+  # migrate_202612162100. The building-level rows are in the lake (Iceberg, bronze.plateau_building), not here. `attribution` is the licence's required
   # credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In English: 'Source: "3D City Models (Project PLATEAU)" (MLIT
   # and each local government) (<page>), processed by us'.
   - name: plateau
     schema: public_data
     description: "Read only. dbt never writes this schema. PLATEAU's buildings (3D City Models, MLIT and the municipalities) summed on the JIS half mesh (500 m, 9-digit code), with the usage code lookup and the cities covered; loaded whole by dlt (dt/ingest/plateau_buildings.py) from the lake's building table bronze.plateau_building, which holds every building of the newest edition of each covered city. Coverage is partial: only the cities in plateau_municipality are covered, and a mesh with no row in plateau_building_mesh500 is unknown, never zero. PLATEAU publishes a designated city under its city code (for example 14100), not its wards' codes, which the platform's crosswalks use; the aggregate is keyed by mesh_code, so this does not matter there, and the ward is kept per building in the lake (building_city_code). A product that uses it credits the source with the attribution in meta."
     meta:
-      grant_migration: "202612161900"
+      grant_migration: "202612162100"
       publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT) and each municipality, Project PLATEAU"
       page: "https://www.mlit.go.jp/plateau/open-data/"
       catalogue_url: "https://api.plateau.reearth.io/datacatalog/plateau-datasets"

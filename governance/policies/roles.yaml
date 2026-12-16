@@ -233,7 +233,7 @@ paths:
   tests/fixtures/estat_econ_census_2021/: {owner: data_engineer, tier: routine}   # synthetic e-Stat half-mesh files of tests/unit/test_estat_econ_census_2021.py (#1219)
   tests/unit/test_migrate_202612161800.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612161800 to dt/ingest/ksj_zoning.py's dlt load and aggregate (#1222)
   tests/unit/test_migrate_202612162000.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612162000 to dt/ingest/estat_municipal_stats.py's dlt load (#1226)
-  tests/unit/test_migrate_202612161900.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612161900 to dt/ingest/plateau_buildings.py's dlt load (#1221)
+  tests/unit/test_migrate_202612162100.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612162100 to dt/ingest/plateau_buildings.py's dlt load (#1221)
   tests/fixtures/plateau/:                {owner: data_engineer, tier: routine}   # synthetic PLATEAU bldg GML and code list of tests/unit/test_plateau_buildings.py (#1221)
   tests/unit/test_db_client.py:           {owner: platform, tier: light}
   tests/unit/test_disclosure.py:          {owner: platform, tier: light}
