@@ -2128,7 +2128,7 @@ applied by the Operator; a label it has never adopted is created first, as the i
 (Terraform)"), and its secret `PGDT_AGENTS_KEY_PEM`, the agents App's key. The secret `CLAUDE_CODE_OAUTH_TOKEN`. The agents App's
 permissions on this repository: contents, pull requests, issues and actions write (the dispatcher counts runs with it; `claude.yml`'s
 `database` dispatches `claude_db.yml`, and the Lead dispatches `promote.yml`). Actions write was approved by the project lead on
-2026-12-16 (#1211); every step that mints an agents App token asks only for the permissions that step uses.
+2026-12-16, in their own review https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1211#pullrequestreview-6365756712; every step that mints an agents App token asks only for the permissions that step uses.
 For the revision loop, the reviewer App's key `PGDT_REVIEWER_KEY_PEM` (the review's own) and its pull requests write; the label
 `needs-human` is made by the first cap that adds it (the REST call that adds a label creates one the repository does not have yet).
 
