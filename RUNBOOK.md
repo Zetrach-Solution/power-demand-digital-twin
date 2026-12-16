@@ -819,6 +819,24 @@ A pull request that changes a state contract itself (the runner, the cut, `dt/db
 Measured on 2026-11-04 on this host: the contracts step of a pull request took 293 s in one process (it was 1,132 s in CI, 1,579 s here under load).
 Their own reads, measured on 2026-12-03 on this host against the development warehouse: C1 203 s, C33 87 s, C34 6 s, with results equal to the reads they made before. What is left is two scans of every row: the estimation input read once for C1, C33 and C34 (`docs/DATA_CONTRACT.md` §5.2), and C33's flagged rows. C2 and C30, which read the measured flows too, are dbt tests (`dbt/tests/contracts/c02_*.sql`, `c30_*.sql`), run beside the contracts by `pgdt_verify`'s `dbt_contracts` and by the database job of `gates.yml`; C30 reads the rows with a secondary voltage through the view `canonical.v_flow_secondary_voltage` (migrate_085).
 
+## The tests that read labelled data (#1230)
+
+C1, C33 and C34 read the answer-key membership, the years and rules it is declared under, the holds and the flag on the measured rows. Their dbt form,
+run by a read-only test identity and never the transform role, is the tests of `dbt/tests/label_contracts/` (its README maps each to its predicates),
+tagged `label_tests` and enabled for the target `ci_read` alone:
+
+```bash
+dbt test --target ci_read --select tag:label_tests
+```
+
+`ci_read` logs in as `pgdt_ci_ro` with the connection of the `ci` target and sets the role `pgdt_read`; the guard (`dbt/macros/guards.sql`) holds it to
+`dbt test` as `pgdt_read`, read only, on the development copy. `pgdt_read` reads `validation` and `public_data` (migrate_072, 078) and alone the view
+`canonical.v_flow_measured_device` (migrate_202612162300); `pgdt_transform` and its logins hold nothing on it, and no other target has these tests, so
+neither the production `dbt build` nor `pgdt_verify`'s `dbt_contracts` runs them.
+**Nothing automated runs these tests yet**: the database job of `gates.yml` has no `ci_read` step, and the production host has no `pgdt_ci_ro` login
+for `pgdt_verify`. Until both exist, C1, C33 and C34 stay in `governance/check_contracts.py` as well, run as the section above says; they leave the
+runner only in the change that turns both paths on.
+
 ## The database watchdog
 
 `governance/watchdog.py` runs every 10 minutes from the scheduled task

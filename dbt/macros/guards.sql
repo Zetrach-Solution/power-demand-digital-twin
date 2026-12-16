@@ -19,10 +19,10 @@
     The pins are in dbt_project.yml (not secrets). A deliberate change of server edits them in a pull
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
-    The ci target (var ci_target) is the one exception, and it builds nothing: pgdt_assert_ci_target below. -#}
+    The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below. -#}
 
 {% macro pgdt_assert_safe_target() %}
-  {% if target.name == 'ci' %}
+  {% if target.name in ('ci', 'ci_read') %}
     {{ pgdt_assert_ci_target() }}
   {% else %}
   {% if target.host not in ('127.0.0.1', 'localhost', '::1') %}
@@ -78,32 +78,35 @@
     Checks 1 to 3 and the schema run when dbt parses as well as when the hook runs, so a refused command stops before it connects (measured with
     dbt 1.12.5: every command above exits 2 with this message). A partial parse renders the hook again only when the project, the target or the vars
     changed, not the command, so CI passes --no-partial-parse; the hook itself runs, with checks 1 to 5, before the first test. The role adds its own
-    line under all of it: USAGE and SELECT grants (db/migrate_072_ci_ro_role.sql) and a read-only session. -#}
+    line under all of it: USAGE and SELECT grants (db/migrate_072_ci_ro_role.sql) and a read-only session.
+    The ci_read target (var ci_read_target, #1230) is held the same way, with its own pins: the same login (`login`), and a session whose
+    current_user is the read layer pgdt_read (`role`), which the profile sets on every connection. It runs the tests that read labelled data. -#}
 {% macro pgdt_assert_ci_target() %}
-  {% set ci = var('ci_target') %}
+  {% set ci = var('ci_read_target') if target.name == 'ci_read' else var('ci_target') %}
+  {% set login = ci.login if 'login' in ci else ci.role %}
   {% if flags.WHICH != ci.command %}
-    {{ exceptions.raise_compiler_error("refusing to run: the ci target runs `dbt " ~ ci.command ~ "` alone, not `dbt " ~ flags.WHICH ~ "`") }}
+    {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " target runs `dbt " ~ ci.command ~ "` alone, not `dbt " ~ flags.WHICH ~ "`") }}
   {% endif %}
   {% if flags.STORE_FAILURES %}
-    {{ exceptions.raise_compiler_error("refusing to run: the ci target never stores failures (--store-failures); it writes nothing") }}
+    {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " target never stores failures (--store-failures); it writes nothing") }}
   {% endif %}
-  {% if target.user != ci.role %}
-    {{ exceptions.raise_compiler_error("refusing to run: the ci target connects as " ~ ci.role ~ " alone, not " ~ target.user) }}
+  {% if target.user != login %}
+    {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " target connects as " ~ login ~ " alone, not " ~ target.user) }}
   {% endif %}
   {% if target.schema != ci.schema %}
-    {{ exceptions.raise_compiler_error("refusing to run: target schema is '" ~ target.schema ~ "', the target ci names only " ~ ci.schema) }}
+    {{ exceptions.raise_compiler_error("refusing to run: target schema is '" ~ target.schema ~ "', the target " ~ target.name ~ " names only " ~ ci.schema) }}
   {% endif %}
   {% if execute %}
     {% set got = run_query("select current_user::text, current_setting('transaction_read_only'), coalesce(current_setting('" ~ ci.copy_setting ~ "', true), '')") %}
     {% set row = got.rows[0] if (got is not none and got.rows | length == 1) else none %}
     {% if row is none %}
-      {{ exceptions.raise_compiler_error("refusing to run: the ci session did not say who it is; unknown means refuse") }}
+      {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " session did not say who it is; unknown means refuse") }}
     {% elif row[0] != ci.role %}
-      {{ exceptions.raise_compiler_error("refusing to run: the ci session is " ~ row[0] ~ ", not " ~ ci.role) }}
+      {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " session is " ~ row[0] ~ ", not " ~ ci.role) }}
     {% elif row[1] != 'on' %}
-      {{ exceptions.raise_compiler_error("refusing to run: the ci session is not read only (transaction_read_only is " ~ row[1] ~ ")") }}
+      {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " session is not read only (transaction_read_only is " ~ row[1] ~ ")") }}
     {% elif row[2] != ci.copy_value %}
-      {{ exceptions.raise_compiler_error("refusing to run: the database does not carry the development copy's mark (" ~ ci.copy_setting ~ " = " ~ ci.copy_value ~ "); the ci target reads the copy alone") }}
+      {{ exceptions.raise_compiler_error("refusing to run: the database does not carry the development copy's mark (" ~ ci.copy_setting ~ " = " ~ ci.copy_value ~ "); the " ~ target.name ~ " target reads the copy alone") }}
     {% endif %}
   {% endif %}
 {% endmacro %}
@@ -120,11 +123,11 @@
   {%- if custom_schema_name is not none and node.resource_type != 'test' and not is_elementary -%}
     {{ exceptions.raise_compiler_error("custom schema '" ~ custom_schema_name ~ "' on " ~ node.name ~ ": a model writes only its target's schema") }}
   {%- endif -%}
-  {%- if target.name == 'ci' -%}
+  {%- if target.name in ('ci', 'ci_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
-      {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the ci target never stores failures; it writes nothing") }}
+      {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}
     {%- endif -%}
-    {{ var('ci_target').schema }}{{ '_elementary' if is_elementary else '' }}
+    {{ (var('ci_read_target') if target.name == 'ci_read' else var('ci_target')).schema }}{{ '_elementary' if is_elementary else '' }}
   {%- else -%}
     {%- if target.name not in schemas -%}
       {{ exceptions.raise_compiler_error("target '" ~ target.name ~ "' has no schema in var target_schemas") }}

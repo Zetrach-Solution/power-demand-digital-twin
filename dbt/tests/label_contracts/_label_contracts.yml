@@ -1,0 +1,19 @@
+version: 2
+
+# The descriptions of the tests that read labelled data (README.md beside this file). Each names the contract it is to replace; the runner keeps that
+# contract until a CI step and a nightly path run these tests. dbt_project.yml tags them label_tests and enables them for the ci_read target alone.
+data_tests:
+  - name: c01_the_estimation_input_holds_no_answer_key_device_and_no_undecided_or_held_year
+    description: >-
+      Contract C1, also in governance/check_contracts.py until this test runs in CI and nightly: the estimation input holds no answer-key device and
+      no year that is undeclared or held. Reads labelled data as pgdt_read (target ci_read).
+  - name: c33_the_truth_membership_agrees_with_the_flag_the_rule_and_the_years
+    description: >-
+      Contract C33, also in governance/check_contracts.py until this test runs in CI and nightly: the answer-key membership agrees with the flag and
+      with TEPCO FY2023's rule in both directions, every member has its rule, and the years are declared as their members require. Reads labelled
+      data as pgdt_read (target ci_read).
+  - name: c34_held_devices_are_not_members_do_not_reach_the_input_and_say_why
+    description: >-
+      Contract C34, also in governance/check_contracts.py until this test runs in CI and nightly: devices held out of the estimation input are not
+      answer-key members, do not reach the input, name a measured device, and carry a reason, a decider and a declared year. Reads labelled data as
+      pgdt_read (target ci_read).

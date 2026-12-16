@@ -42,6 +42,9 @@ vars:
   # the session itself says: the role, a read-only transaction and the copy's mark (db/dev_database.py, COPY_SETTING and COPY_VALUE; a unit test holds them
   # equal). macros/guards.sql lets it run `dbt test` alone, never storing failures.
   ci_target: {schema: dbt_ci, role: pgdt_ci_ro, command: test, copy_setting: pgdt.copy, copy_value: development}
+  # The ci_read target (profiles.yml, #1230): the test identity of the tests that read labelled data (tests/label_contracts/, tag label_tests). The ci
+  # target's login and copy, with the read layer pgdt_read set as the session's role, so the session's current_user is pgdt_read; never pgdt_transform.
+  ci_read_target: {schema: dbt_ci, login: pgdt_ci_ro, role: pgdt_read, command: test, copy_setting: pgdt.copy, copy_value: development}
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
   # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
@@ -201,3 +204,12 @@ models:
   elementary:
     +schema: elementary
     +enabled: false
+
+# The tests that read labelled data (#1230: contracts C1, C33 and C34): tagged label_tests, and enabled for the ci_read target alone, so no other target
+# has them: the production `dbt build` of pgdt_dbt, the nightly `dbt test` of pgdt_verify and the ci target's `path:tests/contracts` never run them as a
+# role that may not read labels. They run as `dbt test --target ci_read --select tag:label_tests` (tests/label_contracts/README.md).
+data_tests:
+  pgdt:
+    label_contracts:
+      +tags: ["label_tests"]
+      +enabled: "{{ (target.name == 'ci_read') | as_bool }}"

@@ -72,7 +72,7 @@ def test_the_version_is_a_timestamp_after_every_earlier_migration():
         int(re.match(r"migrate_(\d+)_", p.name).group(1))
         for p in (REPO / "db").glob("migrate_*.sql")
     ]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(n for n in numbers if n < 202612162300)
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
