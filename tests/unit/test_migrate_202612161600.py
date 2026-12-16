@@ -241,7 +241,7 @@ def test_the_staging_model_pivots_the_three_indicators_by_the_loaders_labels():
     sql = (
         REPO / "dbt" / "models" / "staging" / "stg_estat__econ_census_2021_mesh500.sql"
     ).read_text(encoding="utf-8")
-    for column, label in ec.STAGED.items():
+    for column, (_, label) in ec.STAGED.items():
         assert f"filter (where label_en = '{label}') as {column}," in sql, column
         assert f"filter (where label_en = '{label}') as {column}_suppressed" in sql, column
     assert "source('estat_econ_census_2021', 'estat_econ_census_2021_indicator')" in sql

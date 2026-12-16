@@ -233,22 +233,26 @@ LANDED_SQL = (
     ") c"
 )
 
-POP = estat.Slice(
-    name=PIPELINE,
-    stats=STATS,
-    data_tables=DATA_TABLES,
-    lookup=LOOKUP,
-    raw_dir=RAW_DIR,
-    survey_year=SURVEY_YEAR,
-    survey_date=SURVEY_DATE,
-    edition=EDITION,
-    provider="MIC Statistics Bureau (e-Stat)",
-    category="population",
-    attribution=ATTRIBUTION,
-    staged=STAGED,
-    label=label_en,
-    landed_sql=LANDED_SQL,
-)
+
+class POP(estat.Slice):
+    """The 2020 Population Census slice."""
+
+    name = PIPELINE
+    stats = STATS
+    data_tables = DATA_TABLES
+    lookup = LOOKUP
+    tables = TABLES
+    stats_of = STATS_OF
+    raw_dir = RAW_DIR
+    survey_year = SURVEY_YEAR
+    survey_date = SURVEY_DATE
+    edition = EDITION
+    provider = "MIC Statistics Bureau (e-Stat)"
+    category = "population"
+    attribution = ATTRIBUTION
+    staged = STAGED
+    label = label_en
+    landed_sql = LANDED_SQL
 
 
 def main(argv=None):

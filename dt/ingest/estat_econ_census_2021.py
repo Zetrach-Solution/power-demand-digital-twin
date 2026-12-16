@@ -42,7 +42,6 @@ labels, catalogue words) is a Slice. ECON is this one; dt/ingest/estat_pop_censu
 
 import copy
 import csv
-import dataclasses
 import datetime as dt
 import hashlib
 import io
@@ -158,11 +157,11 @@ DIVISIONS = {
     "R": "services, not elsewhere classified",
     "S": "government, except elsewhere classified",
 }
-# The English labels of the three indicators the estimate reads today, which stg_estat__econ_census_2021_mesh500 pivots into columns.
+# The three indicators the estimate reads today, which stg_estat__econ_census_2021_mesh500 pivots into columns: {column: (table, English label)}.
 STAGED = {
-    "establishments": "establishments, all industries",
-    "employees": "employees, all industries",
-    "employees_manufacturing": "employees, industry E (manufacturing)",
+    "establishments": (INDUSTRY, "establishments, all industries"),
+    "employees": (INDUSTRY, "employees, all industries"),
+    "employees_manufacturing": (INDUSTRY, "employees, industry E (manufacturing)"),
 }
 
 
@@ -359,7 +358,7 @@ def lookup_rows(profiles, label=label_en):
 def staged_indicators(lookup, staged=None):
     """{column of the staging model: indicator code} from the lookup rows, for `staged` ({column: (stats_id, English label)}; STAGED of
     T001162 by default); a label missing is left out."""
-    staged = staged or {col: (INDUSTRY, label) for col, label in STAGED.items()}
+    staged = staged or STAGED
     by_label = {
         (r["stats_id"], r["label_en"]): r["indicator_code"] for r in lookup if r["label_en"]
     }
@@ -460,14 +459,16 @@ RELATIONS = relations_of(TABLES)
 PRIVILEGES = privileges_of(TABLES)
 
 
-@dataclasses.dataclass(frozen=True)
 class Slice:
-    """What the helpers need of one e-Stat mesh-statistics slice to read, fetch and load it; everything else is the same for every slice."""
+    """What the helpers need of one e-Stat mesh-statistics slice to read, fetch and load it; everything else is the same for every slice. A
+    slice is a subclass that sets every name below, used as a namespace and never instantiated, so that defining one runs nothing at import."""
 
     name: str  # dlt's pipeline and schema name, the module's name under dt/ingest/, and the loader's name in messages and metadata
     stats: dict  # {stats_id: {table, source_id, dataset_name}}
     data_tables: tuple  # the tables STATS names, written out, in its order
     lookup: str  # the indicator lookup
+    tables: tuple  # data_tables, then lookup
+    stats_of: dict  # {data table: stats_id}
     raw_dir: tuple  # under data/, untracked, pinned in data/MANIFEST.yaml
     survey_year: int
     survey_date: str
@@ -478,14 +479,6 @@ class Slice:
     staged: dict  # {column of the slice's staging model: (stats_id, English label)}
     label: Callable  # the slice's label_en: published Japanese label -> (English label, unit)
     landed_sql: str  # the rows each table holds from dlt load %(load)s, as 'table=count' pairs in the order of `tables`
-
-    @property
-    def tables(self):
-        return self.data_tables + (self.lookup,)
-
-    @property
-    def stats_of(self):
-        return dict(zip(self.data_tables, self.stats, strict=True))
 
 
 def items(table, scanned, batch_id, sl=None):
@@ -884,19 +877,22 @@ def operate(sl, argv=None, codes=None):
     return 0
 
 
-ECON = Slice(
-    name=PIPELINE,
-    stats=STATS,
-    data_tables=DATA_TABLES,
-    lookup=LOOKUP,
-    raw_dir=RAW_DIR,
-    survey_year=SURVEY_YEAR,
-    survey_date=SURVEY_DATE,
-    edition=EDITION,
-    provider="MIC and METI (e-Stat)",
-    category="economy",
-    attribution=ATTRIBUTION,
-    staged={col: (INDUSTRY, label) for col, label in STAGED.items()},
-    label=label_en,
-    landed_sql=LANDED_SQL,
-)
+class ECON(Slice):
+    """The 2021 Economic Census slice."""
+
+    name = PIPELINE
+    stats = STATS
+    data_tables = DATA_TABLES
+    lookup = LOOKUP
+    tables = TABLES
+    stats_of = STATS_OF
+    raw_dir = RAW_DIR
+    survey_year = SURVEY_YEAR
+    survey_date = SURVEY_DATE
+    edition = EDITION
+    provider = "MIC and METI (e-Stat)"
+    category = "economy"
+    attribution = ATTRIBUTION
+    staged = STAGED
+    label = label_en
+    landed_sql = LANDED_SQL
