@@ -29,9 +29,10 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
     assert mer.refusals(SQL) == []
 
 
-def test_the_version_is_a_timestamp_after_every_other_migration():
+def test_the_version_is_a_timestamp_after_every_earlier_migration():
+    # a later timestamp version may follow it (migrate_202612160021); Flyway orders them (tests/unit/test_flyway_config.py)
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) > max(n for n in numbers if n != int(VERSION))
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) > max(n for n in numbers if n < int(VERSION))
 
 
 def test_the_committed_file_is_lf():

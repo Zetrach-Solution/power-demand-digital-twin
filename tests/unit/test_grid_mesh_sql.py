@@ -48,14 +48,28 @@ def live_db(throwaway_db):
         pytest.skip(f"no reachable database: {e}")
 
 
+def _definition(name):
+    """The newest CREATE OR REPLACE FUNCTION grid.<name>(...) statement among migrate_026
+    and the timestamped migrations after it (a later migration redefines a function, as
+    migrate_202612160021 does grid.mesh_code_sql), verbatim."""
+    found = None
+    for path in [MIGRATION, *sorted(MIGRATION.parent.glob("migrate_2*.sql"))]:
+        m = re.search(rf"CREATE OR REPLACE FUNCTION grid\.{name}\(.*?\$\$;",
+                      path.read_text(encoding="utf-8"), re.DOTALL)
+        if m:
+            found = m.group(0)
+    assert found, f"no migration defines grid.{name}()"
+    return found
+
+
 def _function_sql(name):
-    """The exact CREATE OR REPLACE FUNCTION grid.<name>(...) statement, taken verbatim from
-    the migration file and re-homed to pg_temp, so a change to the real function is
-    automatically what this checks."""
-    text = MIGRATION.read_text(encoding="utf-8")
-    m = re.search(rf"CREATE OR REPLACE FUNCTION grid\.{name}\(.*?\$\$;", text, re.DOTALL)
-    assert m, f"migrate_026.sql: could not find grid.{name}()'s CREATE FUNCTION statement"
-    return m.group(0).replace(f"FUNCTION grid.{name}", f"FUNCTION pg_temp.{name}", 1)
+    """grid.<name>()'s current definition, re-homed to pg_temp with every grid function it
+    calls, so a change to the real function is automatically what this checks."""
+    sql = _definition(name)
+    for callee in ("mesh_code_from_index",):
+        if callee != name and f"grid.{callee}(" in sql:
+            sql = _function_sql(callee) + "\n" + sql.replace(f"grid.{callee}(", f"pg_temp.{callee}(")
+    return sql.replace(f"FUNCTION grid.{name}", f"FUNCTION pg_temp.{name}", 1)
 
 
 def _random_points(n, seed=20260924):
@@ -78,7 +92,11 @@ def _run_batches(function_sql, items, select_template, fmt):
 
 
 def test_grid_mesh_code_sql_agrees_with_the_python_module(live_db):
-    points = _random_points(SAMPLE_SIZE)
+    # random points, plus cell edges built by float arithmetic: an edge belongs to the cell
+    # north and east of it in both implementations (#1213)
+    edges = ([((p * 40 + k * 0.5) / 60, 139.3) for p in range(50, 55) for k in range(80)]
+             + [(35.3, u + k * 0.0125) for u in range(122, 146) for k in range(80)])
+    points = _random_points(SAMPLE_SIZE) + edges
     rows = _run_batches(
         _function_sql("mesh_code_sql"), points,
         "SELECT lat, lon, pg_temp.mesh_code_sql(lat, lon) FROM (VALUES {values}) AS t(lat, lon);",

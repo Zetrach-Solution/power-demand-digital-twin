@@ -27,6 +27,12 @@ other level's inputs, so either can be used standalone, and computing all four l
 for a point costs one pass, not four.
 """
 
+import math
+
+# A point within this fraction of a level-4 cell below an edge is on the edge: the
+# float error of computing an edge coordinate (e.g. 139 + 3 * 0.0125) is ~1e-12 of a cell.
+_EPS = 1e-9
+
 # Cell sizes in degrees, indexed by level (1-based); lat in degrees, lon in degrees.
 _LAT_STEP = {1: 40 / 60, 2: 5 / 60, 3: 0.5 / 60, 4: 0.25 / 60}
 _LON_STEP = {1: 1.0, 2: 0.125, 3: 0.0125, 4: 0.00625}
@@ -34,7 +40,8 @@ _LON_STEP = {1: 1.0, 2: 0.125, 3: 0.0125, 4: 0.00625}
 
 def mesh_code(lat, lon, level=4):
     """The JIS mesh code containing (lat, lon) at `level` (1-4), as a string of 4/6/8/9
-    digits. Raises ValueError for a level outside 1-4 or a point outside the mesh's own
+    digits. A point on a cell edge belongs to the cell to its north and east, at every
+    level (`mesh_index`). Raises ValueError for a level outside 1-4 or a point outside the mesh's own
     domain: **both** `lat` and `lon` must produce a level-1 prefix that fits its fixed
     two digits each (`p1` in 0-99, `u1` in 0-99) — a negative or absurdly large `lat`
     (the reviewer's example: -5, from an accidentally swapped argument order) produced
@@ -47,8 +54,10 @@ def mesh_code(lat, lon, level=4):
     if level not in (1, 2, 3, 4):
         raise ValueError(f"mesh_code: level must be 1-4, got {level!r}")
 
-    p1 = int(lat * 60 // 40)
-    u1 = int(lon // 1) - 100
+    i, j = mesh_index(lat, lon)
+    p1, r_lat = divmod(i, 160)
+    u1, r_lon = divmod(j, 160)
+    u1 -= 100
     if not (0 <= p1 <= 99):
         raise ValueError(
             f"mesh_code: lat={lat!r} is outside the mesh's own domain "
@@ -61,32 +70,27 @@ def mesh_code(lat, lon, level=4):
             f"(its level-1 column {u1} does not fit two digits; check "
             "argument order and units — degrees, not radians)"
         )
+    # Integer arithmetic from here on: 20 lattice rows (columns) make a level-2 row
+    # (column), 2 make a level-3 one, and the remainder picks the level-4 half.
     code = f"{p1:02d}{u1:02d}"
-    rem_lat = lat * 60 - p1 * 40  # minutes, 0..40
-    rem_lon = lon - (u1 + 100)  # degrees, 0..1
     if level == 1:
         return code
-
-    p2 = int(rem_lat // 5)
-    u2 = int(rem_lon // 0.125)
-    code += f"{p2}{u2}"
-    rem_lat -= p2 * 5  # minutes, 0..5
-    rem_lon -= u2 * 0.125  # degrees, 0..0.125
+    code += f"{r_lat // 20}{r_lon // 20}"
     if level == 2:
         return code
-
-    p3 = int(rem_lat // 0.5)
-    u3 = int(rem_lon // 0.0125)
-    code += f"{p3}{u3}"
-    rem_lat -= p3 * 0.5  # minutes, 0..0.5
-    rem_lon -= u3 * 0.0125  # degrees, 0..0.0125
+    code += f"{r_lat % 20 // 2}{r_lon % 20 // 2}"
     if level == 3:
         return code
+    return code + str(1 + r_lon % 2 + 2 * (r_lat % 2))  # 1=SW 2=SE 3=NW 4=NE
 
-    half_lon = 0 if rem_lon < 0.00625 else 1
-    half_lat = 0 if rem_lat < 0.25 else 1
-    digit4 = 1 + half_lon + 2 * half_lat  # 1=SW 2=SE 3=NW 4=NE
-    return code + str(digit4)
+
+def mesh_index(lat, lon):
+    """The level-4 lattice cell (i, j) containing (lat, lon): i = floor(lat * 240 + eps),
+    j = floor(lon * 160 + eps), a level-4 cell being 1/240 deg of latitude by 1/160 deg
+    of longitude. One floor per axis, so no float error accumulates across levels, and
+    `eps` (1e-9 of a cell) puts a point lying on a cell edge, up to float rounding, in the
+    cell to its north and east at every level. grid.mesh_code_sql() takes the same rule."""
+    return math.floor(lat * 240 + _EPS), math.floor(lon * 160 + _EPS)
 
 
 def mesh_level(code):
