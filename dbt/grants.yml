@@ -116,6 +116,10 @@ select_by_migration:
     - public_data.ksj_zoning
     - public_data.ksj_zoning_youto
     - public_data.ksj_zoning_mesh500
+  "202612161900":                                 # PLATEAU buildings on the half mesh, the usage lookup and the cities covered, which dlt loads (#1221): the source plateau
+    - public_data.plateau_building_mesh500
+    - public_data.plateau_building_usage
+    - public_data.plateau_municipality
   "202612162000":                                 # e-Stat housing (2023) and manufacturing (2020, 2025) by municipality, dlt loads (#1226): the sources estat_housing_2023, estat_manufactures_2020, estat_manufacturing_2025
     - public_data.estat_housing_2023_municipality
     - public_data.estat_manufactures_2020_municipality
