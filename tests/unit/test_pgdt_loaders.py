@@ -20,7 +20,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 ORCH = REPO / "orchestration"
 DAGS = ORCH / "dags"
 # The migrations that write a loader table's cadence: migrate_076 for the tables it found, and the migration that creates a later family's tables.
-CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql")
+CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql",
+                      "migrate_202612161600_estat_econ_census_2021.sql")
 MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 

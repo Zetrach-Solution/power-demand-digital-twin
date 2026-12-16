@@ -30,9 +30,10 @@ schemas:
       - who: dt.grid.rebuild_mesh_1km
         writes: public_data.census_dwelling_mesh_1km
         why: *d28_rebuild
-    # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays and dt.ingest.ksj_railway write them through dlt's
-    # postgres destination, which C23's scan of SQL text cannot see; listed here because the writes are real. migrate_202612152330 creates them, and
-    # migrate_202612161200 the KSJ tables, so no loader creates a table here.
+    # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays, dt.ingest.ksj_railway and
+    # dt.ingest.estat_econ_census_2021 write them through dlt's postgres destination, which C23's scan of SQL text cannot see; listed here because
+    # the writes are real. migrate_202612152330 creates them, migrate_202612161200 the KSJ tables and migrate_202612161600 the economic census
+    # tables, so no loader creates a table here.
     tool_tables:
       - who: dt.ingest.national_holidays
         writes: [public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
@@ -40,6 +41,9 @@ schemas:
         writes: [public_data.ksj_railway_line, public_data.ksj_railway_station, public_data.ksj_station_ridership, public_data.ksj_railway_class,
                  public_data.ksj_institution_type, public_data.ksj_ridership_duplicate_code, public_data.ksj_ridership_data_code,
                  public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
+      - who: dt.ingest.estat_econ_census_2021
+        writes: [public_data.estat_econ_census_2021_mesh500_industry, public_data.estat_econ_census_2021_mesh500_size,
+                 public_data.estat_econ_census_2021_indicator, public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
 
   lab_data:
     role: core
@@ -141,6 +145,9 @@ schemas:
       - who: dt.ingest.ksj_railway     # its seven staging copies, migrate_202612161200
         writes: [staging.ksj_railway_line, staging.ksj_railway_station, staging.ksj_station_ridership, staging.ksj_railway_class,
                  staging.ksj_institution_type, staging.ksj_ridership_duplicate_code, staging.ksj_ridership_data_code, staging._dlt_version]
+      - who: dt.ingest.estat_econ_census_2021     # its three staging copies, migrate_202612161600
+        writes: [staging.estat_econ_census_2021_mesh500_industry, staging.estat_econ_census_2021_mesh500_size,
+                 staging.estat_econ_census_2021_indicator, staging._dlt_version]
 
   metadata:
     role: registry
