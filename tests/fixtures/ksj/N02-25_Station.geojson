@@ -1,0 +1,138 @@
+{
+ "type": "FeatureCollection",
+ "name": "N02-25_Station",
+ "description": "Synthetic test fixture in the layout of the published KSJ GeoJSON member (attribute codes of the product specification); values made up for the tests, not cut from the file; names are romanised placeholders for the published Japanese text. Source layout: MLIT National Land Numerical Information, CC BY 4.0.",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::6668"
+  }
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "N02_001": "11",
+    "N02_002": "2",
+    "N02_003": "Yamanote Line",
+    "N02_004": "East Japan Railway Company",
+    "N02_005": "Shinjuku",
+    "N02_005c": "003100",
+    "N02_005g": "003100"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.6998,
+      35.6896
+     ],
+     [
+      139.7014,
+      35.6898
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "N02_001": "11",
+    "N02_002": "2",
+    "N02_003": "Yamanote Line",
+    "N02_004": "East Japan Railway Company",
+    "N02_005": "Yoyogi",
+    "N02_005c": "003101",
+    "N02_005g": "003101"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.7012,
+      35.683
+     ],
+     [
+      139.7028,
+      35.6832
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "N02_001": "11",
+    "N02_002": "2",
+    "N02_003": "Chuo Line",
+    "N02_004": "East Japan Railway Company",
+    "N02_005": "Shinjuku",
+    "N02_005c": "003200",
+    "N02_005g": "003100"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.6998,
+      35.6896
+     ],
+     [
+      139.7014,
+      35.6898
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "N02_001": "11",
+    "N02_002": "2",
+    "N02_003": "Chuo Line",
+    "N02_004": "East Japan Railway Company",
+    "N02_005": "Tokyo",
+    "N02_005c": "003201",
+    "N02_005g": "003201"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.7663,
+      35.6812
+     ],
+     [
+      139.7679,
+      35.6814
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "N02_001": "12",
+    "N02_002": "4",
+    "N02_003": "Keio Line",
+    "N02_004": "Keio Corporation",
+    "N02_005": "Shinjuku",
+    "N02_005c": "004500",
+    "N02_005g": "003100"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      139.70080000000002,
+      35.6896
+     ],
+     [
+      139.7024,
+      35.6898
+     ]
+    ]
+   }
+  }
+ ]
+}

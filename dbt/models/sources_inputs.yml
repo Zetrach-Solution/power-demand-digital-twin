@@ -485,7 +485,7 @@ sources:
             description: "Establishments in all industries."
   - name: dlt_state
     schema: public_data
-    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
@@ -494,7 +494,7 @@ sources:
           - name: load_id
             description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
           - name: schema_name
-            description: "The dlt schema the load was made under; national_holidays for the holiday loader."
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
           - name: status
             description: "0 when the load completed. dlt writes the row only then."
           - name: inserted_at
@@ -511,7 +511,7 @@ sources:
           - name: inserted_at
             description: "When dlt stored this version."
           - name: schema_name
-            description: "The dlt schema's name; national_holidays for the holiday loader."
+            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
           - name: version_hash
             description: "The hash that identifies this version of the schema."
           - name: schema
@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -535,3 +535,135 @@ sources:
             description: "The load that stored this state version (_dlt_loads.load_id)."
           - name: _dlt_id
             description: "dlt's id of the row."
+  # KSJ railway (#1217): MLIT's National Land Numerical Information, loaded by dlt (dt/ingest/ksj_railway.py), the tables created by migrate_202612161200.
+  # `attribution` is the item page's required credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In English: 'Source:
+  # "National Land Numerical Information (railway data)" (MLIT) (<page>), processed by us', and 'station ridership data' for the second source.
+  - name: ksj_railway
+    schema: public_data
+    description: "Read only. dbt never writes this schema. Japan's railway network from KSJ N02 (MLIT National Land Numerical Information): the railway sections and the stations on them, with their code lists, loaded whole by dlt (dt/ingest/ksj_railway.py) from the pinned edition. CC BY 4.0: a product that uses it credits the item with the attribution in meta. Coordinates are the file's JGD2011 ones, stored as EPSG:4326 unchanged."
+    meta:
+      grant_migration: "202612161200"
+      publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT), National Land Numerical Information"
+      page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"
+      download_url: "https://nlftp.mlit.go.jp/ksj/gml/data/N02/N02-25/N02-25_GML.zip"
+      edition: "N02-25 (2025)"
+      license: "CC-BY-4.0"
+      license_url: "https://nlftp.mlit.go.jp/ksj/other/agreement_01.html"
+      attribution: "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08\u9244\u9053\u30c7\u30fc\u30bf\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: ksj_railway_line
+        description: "One row per N02 railway section, in the file's order."
+        columns:
+          - name: feature_no
+            description: "The section's position in the published file, from 1. The key, within the pinned edition."
+          - name: railway_class_code
+            description: "The railway class, as the source codes it (ksj_railway_class.code)."
+          - name: institution_type_code
+            description: "The kind of operator, as the source codes it (ksj_institution_type.code)."
+          - name: line_name
+            description: "The line's name, as published."
+          - name: operator_name
+            description: "The operating company's name, as published."
+          - name: geometry
+            description: "The section, a PostGIS LineString in EPSG:4326, longitude first."
+          - name: source_id
+            description: "The metadata.source_catalog id of the file loaded."
+          - name: source_sha256
+            description: "The sha256 of the zip loaded, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_railway_station
+        description: "One row per N02 line-station: a station served by n lines has n rows, which share one station group code. The station is drawn as its platform line."
+        columns:
+          - name: feature_no
+            description: "The line-station's position in the published file, from 1. The key, within the pinned edition."
+          - name: railway_class_code
+            description: "The railway class of the line, as the source codes it (ksj_railway_class.code)."
+          - name: institution_type_code
+            description: "The kind of operator, as the source codes it (ksj_institution_type.code)."
+          - name: line_name
+            description: "The line's name, as published."
+          - name: operator_name
+            description: "The operating company's name, as published."
+          - name: station_name
+            description: "The station's name, as published."
+          - name: station_code
+            description: "The line-station's six-digit code; unique. S12's ridership rows carry the same code."
+          - name: station_group_code
+            description: "The six-digit code shared by the line-stations of one station (a transfer station's lines)."
+          - name: geometry
+            description: "The station's platform line, a PostGIS LineString in EPSG:4326, longitude first."
+          - name: source_id
+            description: "The metadata.source_catalog id of the file loaded."
+          - name: source_sha256
+            description: "The sha256 of the zip loaded, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_railway_class
+        description: "The railway class code list (ordinary railway, tramway, monorail and the rest), the source codes as they are."
+        columns: &ksj_code_list_columns
+          - name: code
+            description: "The source's code. The key."
+          - name: name_ja
+            description: "The code list's Japanese label, verbatim; empty where it is not recorded here."
+          - name: name_en
+            description: "What the code means, in English."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_institution_type
+        description: "The institution type code list (JR Shinkansen, JR conventional line, public, private, third sector), the source codes as they are."
+        columns: *ksj_code_list_columns
+  - name: ksj_station_ridership
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The passengers boarding and alighting at each station per day, by year, from KSJ S12 (MLIT National Land Numerical Information), in long form: one row per station code and year, loaded whole by dlt (dt/ingest/ksj_railway.py). To total ridership, sum only the rows with duplicate_code = 1: a station shared by several operators reports its passengers under each of them, and the code marks the copies. CC BY 4.0: a product that uses it credits the item with the attribution in meta."
+    meta:
+      grant_migration: "202612161200"
+      publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT), National Land Numerical Information"
+      page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html"
+      download_url: "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-24/S12-24_GML.zip"
+      edition: "S12-24 (2024 edition, years 2011 to 2023)"
+      license: "CC-BY-4.0"
+      license_url: "https://nlftp.mlit.go.jp/ksj/other/agreement_01.html"
+      attribution: "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08\u99c5\u5225\u4e57\u964d\u5ba2\u6570\u30c7\u30fc\u30bf\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: ksj_station_ridership
+        description: "One row per station code and year. Sum only duplicate_code = 1 for a total."
+        columns:
+          - name: station_code
+            description: "The line-station's six-digit code, as ksj_railway_station.station_code. With year, the key."
+          - name: year
+            description: "The year of the count."
+          - name: passengers_per_day
+            description: "Passengers boarding and alighting per day, as published; 0 where data_code says no figure is published."
+          - name: duplicate_code
+            description: "1: the row a total counts. Another code: a copy of passengers counted in another row (ksj_ridership_duplicate_code)."
+          - name: data_code
+            description: "Whether a figure is published for the station and year (ksj_ridership_data_code)."
+          - name: source_id
+            description: "The metadata.source_catalog id of the file loaded."
+          - name: source_sha256
+            description: "The sha256 of the zip loaded, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_ridership_duplicate_code
+        description: "S12's duplicate code list, the source codes as they are: 1 marks the row a total counts."
+        columns: *ksj_code_list_columns
+      - name: ksj_ridership_data_code
+        description: "S12's data code list, the source codes as they are: whether a figure is published for the station and year."
+        columns: *ksj_code_list_columns
