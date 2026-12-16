@@ -1,7 +1,7 @@
 {
  "type": "FeatureCollection",
  "name": "S12-24_NumberOfPassengers",
- "description": "Synthetic test fixture in the layout of the published KSJ GeoJSON member (attribute codes of the product specification); values made up for the tests, not cut from the file. Source layout: MLIT National Land Numerical Information, CC BY 4.0.",
+ "description": "Synthetic test fixture in the layout of the published KSJ GeoJSON member (attribute codes of the product specification); values made up for the tests, not cut from the file; names are romanised placeholders for the published Japanese text. Source layout: MLIT National Land Numerical Information, CC BY 4.0.",
  "crs": {
   "type": "name",
   "properties": {
@@ -12,11 +12,11 @@
   {
    "type": "Feature",
    "properties": {
-    "S12_001": "新宿",
+    "S12_001": "Shinjuku",
     "S12_001c": "003100",
     "S12_001g": "003100",
-    "S12_002": "東日本旅客鉄道",
-    "S12_003": "山手線",
+    "S12_002": "East Japan Railway Company",
+    "S12_003": "Yamanote Line",
     "S12_004": 11,
     "S12_005": 2,
     "S12_006": 1,
@@ -89,11 +89,11 @@
   {
    "type": "Feature",
    "properties": {
-    "S12_001": "代々木",
+    "S12_001": "Yoyogi",
     "S12_001c": "003101",
     "S12_001g": "003101",
-    "S12_002": "東日本旅客鉄道",
-    "S12_003": "山手線",
+    "S12_002": "East Japan Railway Company",
+    "S12_003": "Yamanote Line",
     "S12_004": 11,
     "S12_005": 2,
     "S12_006": 1,
@@ -166,11 +166,11 @@
   {
    "type": "Feature",
    "properties": {
-    "S12_001": "新宿",
+    "S12_001": "Shinjuku",
     "S12_001c": "003200",
     "S12_001g": "003100",
-    "S12_002": "東日本旅客鉄道",
-    "S12_003": "中央線",
+    "S12_002": "East Japan Railway Company",
+    "S12_003": "Chuo Line",
     "S12_004": 11,
     "S12_005": 2,
     "S12_006": 2,
@@ -243,11 +243,11 @@
   {
    "type": "Feature",
    "properties": {
-    "S12_001": "東京",
+    "S12_001": "Tokyo",
     "S12_001c": "003201",
     "S12_001g": "003201",
-    "S12_002": "東日本旅客鉄道",
-    "S12_003": "中央線",
+    "S12_002": "East Japan Railway Company",
+    "S12_003": "Chuo Line",
     "S12_004": 11,
     "S12_005": 2,
     "S12_006": 1,
@@ -320,11 +320,11 @@
   {
    "type": "Feature",
    "properties": {
-    "S12_001": "新宿",
+    "S12_001": "Shinjuku",
     "S12_001c": "004500",
     "S12_001g": "003100",
-    "S12_002": "京王電鉄",
-    "S12_003": "京王線",
+    "S12_002": "Keio Corporation",
+    "S12_003": "Keio Line",
     "S12_004": 12,
     "S12_005": 4,
     "S12_006": 1,

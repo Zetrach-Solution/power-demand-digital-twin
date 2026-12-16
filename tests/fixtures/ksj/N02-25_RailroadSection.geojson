@@ -1,7 +1,7 @@
 {
  "type": "FeatureCollection",
  "name": "N02-25_RailroadSection",
- "description": "Synthetic test fixture in the layout of the published KSJ GeoJSON member (attribute codes of the product specification); values made up for the tests, not cut from the file. Source layout: MLIT National Land Numerical Information, CC BY 4.0.",
+ "description": "Synthetic test fixture in the layout of the published KSJ GeoJSON member (attribute codes of the product specification); values made up for the tests, not cut from the file; names are romanised placeholders for the published Japanese text. Source layout: MLIT National Land Numerical Information, CC BY 4.0.",
  "crs": {
   "type": "name",
   "properties": {
@@ -14,8 +14,8 @@
    "properties": {
     "N02_001": "11",
     "N02_002": "2",
-    "N02_003": "山手線",
-    "N02_004": "東日本旅客鉄道"
+    "N02_003": "Yamanote Line",
+    "N02_004": "East Japan Railway Company"
    },
    "geometry": {
     "type": "LineString",
@@ -40,8 +40,8 @@
    "properties": {
     "N02_001": "11",
     "N02_002": "2",
-    "N02_003": "中央線",
-    "N02_004": "東日本旅客鉄道"
+    "N02_003": "Chuo Line",
+    "N02_004": "East Japan Railway Company"
    },
    "geometry": {
     "type": "LineString",
@@ -66,8 +66,8 @@
    "properties": {
     "N02_001": "12",
     "N02_002": "4",
-    "N02_003": "京王線",
-    "N02_004": "京王電鉄"
+    "N02_003": "Keio Line",
+    "N02_004": "Keio Corporation"
    },
    "geometry": {
     "type": "LineString",

@@ -1,7 +1,8 @@
 """dt/ingest/ksj_railway.py: KSJ N02 railway and S12 station ridership, read from the published zips' GeoJSON members and loaded through dlt on
 its duckdb destination in tmp_path: no server, no network.
 
-The fixtures (tests/fixtures/ksj/) are a few synthetic features in the layout of the published GeoJSON members; each test zips them as the
+The fixtures (tests/fixtures/ksj/) are a few synthetic features in the layout of the published GeoJSON members, their names romanised
+placeholders so that no literal CJK character is committed (the language rule); each test zips them as the
 published files are laid out (a UTF-8 folder). What is held: the counts, columns and codes of each table; the geometry is a LineString in
 EPSG:4326, longitude first; the ridership is one row per station and year; a file that differs from the profile is refused and loads nothing;
 every table is replaced whole through a staging copy in `staging`; the frozen schema refuses a new column; and the catalogue row is bound.
