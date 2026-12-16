@@ -63,6 +63,7 @@ from role_probes import (  # noqa: E402
     LAYERS,
     PLAT,
     PROBE,
+    PROPRIETARY_PRESENT_SQL,
     READS,
     needs_exp,
     needs_grid,
@@ -251,12 +252,12 @@ def engine_absent(sql, present):
     return not present and as_role(ENGINE, "") in sql
 
 
-def skip_reason(sql, grid_present, exp_present, engine_present=True):
+def skip_reason(sql, grid_present, exp_present, engine_present=True, proprietary_present=True):
     """Why a probe cannot run on this database, or None when it runs. Both sides print it as SKIP; a skipped probe is never a pass."""
     if needs_grid(sql) and not grid_present:
         return "the grid schema is not applied yet: migrate_026/027"
-    if needs_exp(sql) and not exp_present:
-        return "the schema exp_estimation does not exist on this database"
+    if (needs_exp(sql) and not exp_present) or ("proprietary." in sql and not proprietary_present):
+        return f"the schema {'exp_estimation' if needs_exp(sql) else 'proprietary'} does not exist on this database"
     if engine_absent(sql, engine_present):
         return f"the role {ENGINE} does not exist yet: migrate_080"
     return None
@@ -291,9 +292,9 @@ def agent_main():
         stray = _db.text(stray_writes_sql(role))         # the same query the superuser side runs
         report(stray == "", "writes nothing outside exp_estimation but appending run registrations", stray[:300])
     grid_present = _db.text(GRID_PRESENT_SQL).strip() == "t"
-    exp_present = _db.text(EXP_PRESENT_SQL).strip() == "t"
+    exp_present, proprietary_present = (_db.text(q).strip() == "t" for q in (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL))
     for what, expect, sql in ROLE_PROBES[role]:
-        why = skip_reason(sql, grid_present, exp_present)
+        why = skip_reason(sql, grid_present, exp_present, proprietary_present=proprietary_present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue
@@ -355,10 +356,9 @@ def superuser_main(container):
     print("=== behaviour (each probe inside BEGIN ... ROLLBACK)")
     rcg, outg = run(GRID_PRESENT_SQL)
     grid_present = rcg == 0 and outg.strip() == "t"
-    rcx, outx = run(EXP_PRESENT_SQL)
-    exp_present = rcx == 0 and outx.strip() == "t"
+    exp_present, proprietary_present = ((rc, out.strip()) == (0, "t") for rc, out in map(run, (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL)))
     for what, expect, sql in PROBES:
-        why = skip_reason(sql, grid_present, exp_present, engine_present)
+        why = skip_reason(sql, grid_present, exp_present, engine_present, proprietary_present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue

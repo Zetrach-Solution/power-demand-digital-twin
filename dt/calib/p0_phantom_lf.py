@@ -28,7 +28,8 @@ Usage:
                                              any difference
 
 The Airflow DAG pgdt_pipeline runs the rebuild as its task station_levels, before the estimate, so a host builds
-the estimate's level file itself (#846).
+the estimate's level file itself (#846). It runs as pgdt_engine (db/migrate_202612170100), which reads TEPCO's truth
+keys through the view validation.v_tepco_truth_key and not the whole naming bridge.
 """
 
 import pathlib
@@ -67,9 +68,9 @@ WITH ros AS (
 tr AS (
   SELECT k.key, avg(x.mw) mw FROM (
     SELECT k2.key, tb.ts, sum(tb.flow_mw) mw FROM validation.tepco_bank_fy2024_full tb
-    JOIN validation.station_key_map k2 ON k2.utility='TEPCO' AND k2.kind='truth' AND k2.src_name=tb.station_norm
+    JOIN validation.v_tepco_truth_key k2 ON k2.utility='TEPCO' AND k2.kind='truth' AND k2.src_name=tb.station_norm
     GROUP BY 1,2) x(key,ts,mw)
-  JOIN validation.station_key_map k ON k.key=x.key AND k.utility='TEPCO' AND k.kind='truth'
+  JOIN validation.v_tepco_truth_key k ON k.key=x.key AND k.utility='TEPCO' AND k.kind='truth'
   GROUP BY 1)
 SELECT ros.name, ros.cap, ros.units, ros.sec, ros.pri, tr.mw truth_mw
 FROM ros LEFT JOIN tr ON tr.key = regexp_replace(regexp_replace(ros.name,'変電所|開閉所','','g'),'ヶ','ケ','g')
@@ -84,9 +85,9 @@ lab["key"] = lab["nm"].map(norm2)
 tmap = qdf(
     """SELECT k.key, avg(x.mw) mw FROM (
     SELECT k2.key, tb.ts, sum(tb.flow_mw) mw FROM validation.tepco_bank_fy2024_full tb
-    JOIN validation.station_key_map k2 ON k2.utility='TEPCO' AND k2.kind='truth' AND k2.src_name=tb.station_norm
+    JOIN validation.v_tepco_truth_key k2 ON k2.utility='TEPCO' AND k2.kind='truth' AND k2.src_name=tb.station_norm
     GROUP BY 1,2) x(key,ts,mw)
-  JOIN validation.station_key_map k ON k.key=x.key AND k.utility='TEPCO' AND k.kind='truth' GROUP BY 1 ORDER BY 1""",
+  JOIN validation.v_tepco_truth_key k ON k.key=x.key AND k.utility='TEPCO' AND k.kind='truth' GROUP BY 1 ORDER BY 1""",
     ["key", "mw"],
     ["mw"],
 ).set_index("key")["mw"]

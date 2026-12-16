@@ -375,7 +375,10 @@ def test_an_unset_dsn_setting_makes_key_numbers_alone_refuse_and_name_it(monkeyp
 ROLE_PINS = ("DT_DB_ROLE", "PGDT_ENGINE_DSN_FILE")
 
 
-def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empty(dag, monkeypatch):
+ENGINE_TASKS = ("station_levels", "estimate")                                          # the calibration step and the estimate (#479 slice 1)
+
+
+def test_only_the_level_file_and_the_estimate_run_as_pgdt_engine_and_every_task_pins_the_role_empty(dag, monkeypatch):
     monkeypatch.setenv("DT_DB_ROLE", "pgdt_engine")                                    # inherited from whoever started Airflow: never used
     monkeypatch.setenv("PGDT_ENGINE_DSN_FILE", STAND_IN_ENGINE_DSN_FILE)
     module, tasks = _load(monkeypatch)
@@ -388,9 +391,13 @@ def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empt
         for name in ROLE_PINS:
             assert merged[name] == "" and name in t.kw["env"]["WSLENV"].split(":"), (t.task_id, name)
         cmd = t.kw["bash_command"]
-        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id == "estimate" else 0), t.task_id
-        if t.task_id != "estimate":
+        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id in ENGINE_TASKS else 0), t.task_id
+        if t.task_id not in ENGINE_TASKS:
             assert "pgdt_engine" not in cmd and STAND_IN_ENGINE_DSN_FILE not in cmd, t.task_id
+    cmd = tasks["station_levels"].kw["bash_command"]
+    assert f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{STAND_IN_ENGINE_DSN_FILE}" "{module.PYTHON}" {LEVELS}' in cmd
+    assert "ALLOW_DB_WRITE" not in cmd and "dt.db.lock" not in cmd                    # the step writes no database
+    assert cmd.index(f"exit {module.SKIPPED}") < cmd.index("DT_DB_ROLE=pgdt_engine") and not DSN_LIKE.search(cmd)
     cmd = tasks["estimate"].kw["bash_command"]
     assert (f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{STAND_IN_ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{module.PYTHON}" '
             "pipelines/persist_stage2_fy2024.py") in cmd
@@ -398,7 +405,7 @@ def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empt
     assert not DSN_LIKE.search(cmd)                                                    # the path alone; dt/db reads the file
 
 
-def test_an_unset_engine_setting_makes_the_estimate_alone_refuse_before_the_lock_and_name_it(monkeypatch):
+def test_an_unset_engine_setting_makes_the_level_file_and_the_estimate_alone_refuse_before_the_lock_and_name_it(monkeypatch):
     monkeypatch.delenv("PGDT_ENGINE_DSN_FILE")
     module, tasks = _load(monkeypatch)
     assert not module.REFUSED and module.ENGINE_DSN_FILE == ""
@@ -406,8 +413,11 @@ def test_an_unset_engine_setting_makes_the_estimate_alone_refuse_before_the_lock
     assert "refusing to run" in cmd and "PGDT_ENGINE_DSN_FILE" in cmd and "exit 1" in cmd
     assert "dt.db.lock" not in cmd and "persist_stage2_fy2024.py" not in cmd
     assert cmd.index(f"exit {module.SKIPPED}") < cmd.index("refusing to run")       # a skipped estimate is still skipped
+    cmd = tasks["station_levels"].kw["bash_command"]
+    assert "refusing to run" in cmd and "PGDT_ENGINE_DSN_FILE" in cmd and LEVELS not in cmd
+    assert cmd.index(f"exit {module.SKIPPED}") < cmd.index("refusing to run")       # skipped with the estimate, as before
     for task_id, t in tasks.items():
-        if task_id != "estimate":
+        if task_id not in ENGINE_TASKS:
             assert "PGDT_ENGINE_DSN_FILE" not in t.kw.get("bash_command", ""), task_id
 
 
@@ -430,6 +440,9 @@ def test_the_estimate_runs_persist_as_pgdt_engine_and_the_lock_check_as_the_pinn
     assert r.returncode == 1 and "PGDT_ENGINE_DSN_FILE" in r.stderr and "is not set" in r.stderr and calls == []
     r, calls = _run(monkeypatch, tmp_path, "estimate", stand_in=ENGINE_STAND_IN)
     assert r.returncode == 99 and calls == [], r.stderr                               # estimate false: skipped as before
+    monkeypatch.setenv("PGDT_ENGINE_DSN_FILE", STAND_IN_ENGINE_DSN_FILE)               # the calibration step: the role and its file, no write opt-in
+    r, calls = _run(monkeypatch, tmp_path, "station_levels", estimate=True, stand_in=ENGINE_STAND_IN)
+    assert r.returncode == 0 and calls == [f"DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE={STAND_IN_ENGINE_DSN_FILE} ALLOW_DB_WRITE= {LEVELS}"], r.stderr
 
 
 # --- the run's ids: the DAG run id and the OpenLineage run id, the estimate's alone (decision 0082 point 2, #1241) --------------------------------

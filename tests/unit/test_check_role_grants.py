@@ -373,6 +373,15 @@ def test_the_grid_and_engine_skips_are_unchanged():
     assert all(c.skip_reason(sql, True, True, engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
 
 
+def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_why():
+    for probes in (c.PROBES, c.ROLE_PROBES[ENGINE]):
+        reasons = {what: c.skip_reason(sql, True, True, proprietary_present=False) for what, _, sql in probes}
+        assert {what for what, why in reasons.items() if why} == {what for what in reasons if what.endswith("cannot read proprietary")}
+        assert set(filter(None, reasons.values())) == {"the schema proprietary does not exist on this database"}
+        assert not any(c.skip_reason(sql, True, True) for _, _, sql in probes)
+    assert c.PROPRIETARY_PRESENT_SQL == c.EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")    # the catalogue alone, as below
+
+
 def test_the_exp_estimation_check_reads_only_the_catalogue():
     sql = c.EXP_PRESENT_SQL
     assert "to_regnamespace" not in sql and "to_regclass" not in sql and "information_schema" not in sql
