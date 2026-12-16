@@ -230,7 +230,7 @@ def dataset_definitions():
         cut = datasets.published_manifest(json.loads((folder / "target" / "manifest.json").read_text(encoding="utf-8")))
     except ValueError as e:
         die(f"the dataset definitions do not hold: {e}")
-    (ROOT / DATASETS).write_bytes((json.dumps(cut, indent=1, sort_keys=True) + NL).encode("utf-8"))
+    (ROOT / DATASETS).write_bytes((json.dumps(cut, indent=1) + NL).encode("utf-8"))     # unsorted: a column's place is part of the definition (dbt's yml order)
     log(f"{len(cut['sources'])} published dataset definitions in {DATASETS}")
     return len(cut["sources"])
 
