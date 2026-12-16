@@ -485,7 +485,7 @@ sources:
             description: "Establishments in all industries."
   - name: dlt_state
     schema: public_data
-    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py and dt/ingest/estat_econ_census_2021.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py and dt/ingest/estat_municipal_stats.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
@@ -494,7 +494,7 @@ sources:
           - name: load_id
             description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
           - name: schema_name
-            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
           - name: status
             description: "0 when the load completed. dlt writes the row only then."
           - name: inserted_at
@@ -511,7 +511,7 @@ sources:
           - name: inserted_at
             description: "When dlt stored this version."
           - name: schema_name
-            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
+            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
           - name: version_hash
             description: "The hash that identifies this version of the schema."
           - name: schema
@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -809,3 +809,141 @@ sources:
             description: "How many of the group's polygons lie partly or wholly inside the cell."
           - name: zoning_load_id
             description: "The dlt load of ksj_zoning the row was built from (public_data._dlt_loads.load_id)."
+  # e-Stat statistics by municipality (#1226): housing 2023 and manufacturing 2020 and 2025, e-Stat file downloads loaded by dlt
+  # (dt/ingest/estat_municipal_stats.py), the tables created by migrate_202612162000. `attribution` is each dataset's required credit, verbatim; its
+  # Japanese text is written as YAML escapes (the language rule). In English, in order: 'Source: Statistics Bureau, MIC, "2023 Housing and Land
+  # Survey" (e-Stat), processed by us'; 'Source: METI, "2020 Census of Manufactures" (e-Stat), processed by us'; 'Source: MIC and METI, "2025 Economic
+  # Structure Survey (manufacturing establishments)" (e-Stat), processed by us'.
+  - name: estat_housing_2023
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The 2023 Housing and Land Survey (survey date 2023-10-01), basic tabulation on dwellings and households, by municipality: six e-Stat workbooks (occupancy; structure and construction period; type, structure and storeys; size; energy-saving equipment; buildings) in long form, one row per municipality and indicator, with the indicator lookup; loaded whole by dlt (dt/ingest/estat_municipal_stats.py). A sample survey: the figures are the publisher's estimates, for the municipalities it tabulates. Municipality codes are of the survey's own vintage (2023-10-01), never remapped here; the national and prefecture rows are kept beside the municipalities, so a sum over rows double counts. A value the publisher suppressed is null with suppressed true, never imputed. A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612162000"
+      publisher: "Statistics Bureau, Ministry of Internal Affairs and Communications, via e-Stat"
+      download_url: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>"
+      stat_inf_ids: ["000040209842", "000040209854", "000040209857", "000040209867", "000040209891", "000040209909"]
+      edition: "2023"
+      license: "Government of Japan Standard Terms of Use 2.0 (CC-BY-4.0 compatible)"
+      license_url: "https://www.e-stat.go.jp/terms-of-use"
+      attribution: "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u7d71\u8a08\u5c40\u300c\u4ee4\u548c5\u5e74\u4f4f\u5b85\u30fb\u571f\u5730\u7d71\u8a08\u8abf\u67fb\u300d\uff08e-Stat\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: estat_housing_2023_municipality
+        description: "One row per municipality and indicator of the six workbooks; the indicators are described in estat_housing_2023_indicator."
+        columns:
+          - name: municipality_code
+            description: "The five-digit municipality code, as published (00000 the nation, <nn>000 a prefecture). With indicator_code, the key."
+          - name: municipality_code_vintage
+            description: "The date the municipality codes are of: the survey date, 2023-10-01."
+          - name: reference_period
+            description: "What the figure is as of: the survey date, 2023-10-01."
+          - name: indicator_code
+            description: "<statInfId>_<column>, or <statInfId>_<row class>_<column> for a workbook with more than one row per municipality (estat_housing_2023_indicator.code)."
+          - name: value
+            description: "The published figure, in the indicator's unit; null when suppressed."
+          - name: suppressed
+            description: "True where the publisher suppressed the value (X, or a dash, as the source marks it); the value is then null and is never imputed."
+          - name: mark
+            description: "The publisher's mark of a suppressed cell, as published (read with NFKC); null where the value is published."
+          - name: source_id
+            description: "The metadata.source_catalog id of the dataset loaded."
+          - name: source_sha256
+            description: "The sha256 of the workbook the row came from, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: estat_housing_2023_indicator
+        description: "One row per indicator of the six workbooks: its workbook and column, the published Japanese label, an English label, the unit and the reference period."
+        columns: &estat_municipal_lookup_columns
+          - name: dimension
+            description: "indicator, or (manufacturing only) industry. With code, the key."
+          - name: code
+            description: "The indicator code (as in the data table's indicator_code), or the two-digit industry code (00 for all manufacturing)."
+          - name: stat_inf_id
+            description: "The e-Stat statInfId of the workbook the indicator is read from; empty for an industry."
+          - name: column_no
+            description: "The indicator's position among the workbook's value columns, from 1; empty for an industry."
+          - name: label_ja
+            description: "The published Japanese label, verbatim; the header cells joined with ' / ', after the row class where there is one. For an industry, its published name, empty where the table gives only the code."
+          - name: label_en
+            description: "An English label composed by the loader from the Japanese one; empty where the loader's terms do not cover every part of the label."
+          - name: unit
+            description: "The unit of the figures (dwellings, households, square metres, establishments, persons, 10,000 yen, million yen and the like); empty for an industry."
+          - name: reference_period
+            description: "What the indicator's figures are for: the survey date, or the calendar year of a money figure; empty for an industry."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+  - name: estat_manufactures_2020
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The 2020 Census of Manufactures, regional tables, by municipality and industry major group (JSIC two-digit code): establishments WITH 4 OR MORE PERSONS. The 2020 census covers establishments with 4 or more persons, while the 2025 Economic Structure Survey (the source estat_manufacturing_2025) covers all establishments, so the two are not directly comparable. Money figures are for calendar 2019, counts as of 2020-06-01. In long form, one row per municipality, industry and indicator, with the lookup of indicators and industries; loaded whole by dlt (dt/ingest/estat_municipal_stats.py). Municipality codes are of the survey's own vintage (2020-06-01), never remapped here; national and prefecture rows, and the all-manufacturing rows (industry 00), are kept as published, so a sum over rows double counts. A value the publisher suppressed is null with suppressed true, never imputed. A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612162000"
+      publisher: "Ministry of Economy, Trade and Industry, via e-Stat"
+      download_url: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>"
+      stat_inf_ids: ["000032115236"]
+      notes_stat_inf_id: "000032115234"
+      edition: "2020"
+      coverage: "establishments with 4 or more persons"
+      license: "Government of Japan Standard Terms of Use 2.0 (CC-BY-4.0 compatible)"
+      license_url: "https://www.e-stat.go.jp/terms-of-use"
+      attribution: "\u51fa\u5178\uff1a\u7d4c\u6e08\u7523\u696d\u7701\u300c2020\u5e74\u5de5\u696d\u7d71\u8a08\u8abf\u67fb\u300d\uff08e-Stat\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: estat_manufactures_2020_municipality
+        description: "One row per municipality, industry major group and indicator; establishments with 4 or more persons; the indicators and industries are described in estat_manufactures_2020_indicator."
+        columns: &estat_municipal_industry_columns
+          - name: municipality_code
+            description: "The five-digit municipality code, as published (00000 the nation, <nn>000 a prefecture). With industry_code and indicator_code, the key."
+          - name: municipality_code_vintage
+            description: "The date the municipality codes are of: the survey date."
+          - name: reference_period
+            description: "What the figure is for: the survey date for a count (establishments, employees), the calendar year before it for a money figure."
+          - name: industry_code
+            description: "The JSIC industry major group, two digits (09 to 32); 00 for all manufacturing."
+          - name: indicator_code
+            description: "<statInfId>_<column>: the measure (the lookup's code)."
+          - name: value
+            description: "The published figure, in the indicator's unit; a money figure may be negative (value added); null when suppressed."
+          - name: suppressed
+            description: "True where the publisher suppressed the value (X, or a dash, as the source marks it); the value is then null and is never imputed."
+          - name: mark
+            description: "The publisher's mark of a suppressed cell, as published (read with NFKC); null where the value is published."
+          - name: source_id
+            description: "The metadata.source_catalog id of the dataset loaded."
+          - name: source_sha256
+            description: "The sha256 of the workbook the row came from, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: estat_manufactures_2020_indicator
+        description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2020 table: Japanese and English label, unit and reference period."
+        columns: *estat_municipal_lookup_columns
+  - name: estat_manufacturing_2025
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The 2025 Economic Structure Survey, manufacturing establishments, regional reference table, by municipality and industry major group (JSIC two-digit code): ALL establishments. The 2020 Census of Manufactures (the source estat_manufactures_2020) covers establishments with 4 or more persons, while the 2025 survey covers all establishments, so the two are not directly comparable. Money figures are for calendar 2024, counts as of 2025-06-01. In long form, one row per municipality, industry and indicator, with the lookup of indicators and industries; loaded whole by dlt (dt/ingest/estat_municipal_stats.py). Municipality codes are of the survey's own vintage (2025-06-01), never remapped here; national and prefecture rows, and the all-manufacturing rows (industry 00), are kept as published, so a sum over rows double counts. A value the publisher suppressed is null with suppressed true, never imputed. A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612162000"
+      publisher: "Ministry of Internal Affairs and Communications and Ministry of Economy, Trade and Industry, via e-Stat"
+      download_url: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>"
+      stat_inf_ids: ["000040480531"]
+      edition: "2025"
+      coverage: "all establishments"
+      license: "Government of Japan Standard Terms of Use 2.0 (CC-BY-4.0 compatible)"
+      license_url: "https://www.e-stat.go.jp/terms-of-use"
+      attribution: "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u30fb\u7d4c\u6e08\u7523\u696d\u7701\u300c2025\u5e74\u7d4c\u6e08\u69cb\u9020\u5b9f\u614b\u8abf\u67fb\uff08\u88fd\u9020\u696d\u4e8b\u696d\u6240\u8abf\u67fb\uff09\u300d\uff08e-Stat\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: estat_manufacturing_2025_municipality
+        description: "One row per municipality, industry major group and indicator; all establishments; the indicators and industries are described in estat_manufacturing_2025_indicator."
+        columns: *estat_municipal_industry_columns
+      - name: estat_manufacturing_2025_indicator
+        description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2025 table: Japanese and English label, unit and reference period."
+        columns: *estat_municipal_lookup_columns

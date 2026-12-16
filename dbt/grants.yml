@@ -116,6 +116,13 @@ select_by_migration:
     - public_data.ksj_zoning
     - public_data.ksj_zoning_youto
     - public_data.ksj_zoning_mesh500
+  "202612162000":                                 # e-Stat housing (2023) and manufacturing (2020, 2025) by municipality, dlt loads (#1226): the sources estat_housing_2023, estat_manufactures_2020, estat_manufacturing_2025
+    - public_data.estat_housing_2023_municipality
+    - public_data.estat_manufactures_2020_municipality
+    - public_data.estat_manufacturing_2025_municipality
+    - public_data.estat_housing_2023_indicator
+    - public_data.estat_manufactures_2020_indicator
+    - public_data.estat_manufacturing_2025_indicator
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
