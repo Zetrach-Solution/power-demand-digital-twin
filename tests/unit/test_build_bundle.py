@@ -272,11 +272,17 @@ def _fake_dbt(monkeypatch, tmp_path, manifest):
     return root, ran
 
 
-def _definitions():
-    """Two published definitions and one that is not, as dbt's manifest holds them (the dataset tests' own builders), and a model the cut must drop."""
+def _cases():
+    """The dataset tests' own builders and their reading of the real dbt definitions."""
     spec = importlib.util.spec_from_file_location("dataset_cases", REPO / "tests" / "unit" / "test_api_datasets.py")
     cases = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cases)
+    return cases
+
+
+def _definitions():
+    """Two published definitions and one that is not, as dbt's manifest holds them (the dataset tests' own builders), and a model the cut must drop."""
+    cases = _cases()
     hidden = cases.source("estimated_pv", "station_series", cases.PV["columns"].values(), published=False, variable="pv")
     return {"metadata": {"dbt_version": "1.12.5", "generated_at": "2026-11-24T00:00:00Z", "invocation_id": "x", "env": {"DBT_DBNAME": "parse_only"}},
             "sources": {s["unique_id"]: s for s in (cases.NET, cases.REGISTER, hidden)}, "nodes": {"model.pgdt.m": {"raw_code": "select 1"}}}
@@ -295,6 +301,32 @@ def test_the_dataset_definitions_are_parsed_without_a_database_and_cut_to_the_pu
     assert sorted(cut["sources"]) == ["source.pgdt.pgdt_pub.estimated_net_flow", "source.pgdt.pgdt_pub.station_register"]
     from dt.api import datasets
     assert [d.id for d in datasets.published(cut)] == [d.id for d in datasets.published(manifest)]
+
+
+def test_the_written_definitions_keep_each_dataset_s_columns_in_dbt_s_order(tmp_path, monkeypatch):
+    """The column order is part of a definition (the exporter's shape rules, each file's signature): the cut must not sort it by name."""
+    manifest = _definitions()
+    root, _ = _fake_dbt(monkeypatch, tmp_path, manifest)
+    bb.dataset_definitions()
+    cut = json.loads((root / bb.DATASETS).read_text(encoding="utf-8"))
+    net = cut["sources"]["source.pgdt.pgdt_pub.estimated_net_flow"]["columns"]
+    assert list(net) == ["station_key", "hour_jst", "estimated_net_mw"] != sorted(net)              # the fixture is not in alphabetical order
+    for key, node in cut["sources"].items():
+        assert list(node["columns"]) == list(manifest["sources"][key]["columns"]), key
+
+
+def test_every_real_definition_in_the_written_cut_passes_the_exporter_s_shape_checks(tmp_path, monkeypatch):
+    """The cut of the real dbt definitions, as the API image loads it, holds no definition the exporter would refuse: a wrong order fails here, not in production."""
+    from dt.api import dataset_export, datasets
+    cases = _cases()
+    root, _ = _fake_dbt(monkeypatch, tmp_path, {"metadata": {"dbt_version": "1.12.5"}, "sources": cases.real_sources(), "nodes": {}})
+    bb.dataset_definitions()
+    monkeypatch.setenv(datasets.MANIFEST_ENV, str(root / bb.DATASETS))
+    found = datasets.load()
+    assert found and {d.id for d in found} == {d.id for d in datasets.published({"sources": cases.real_sources()})}
+    assert {d.shape for d in found} == set(datasets.SHAPES)                                         # every shape the exporter checks is covered
+    for d in found:
+        dataset_export.check_shape(d)
 
 
 def test_a_build_with_no_dbt_or_a_broken_definition_stops(tmp_path, monkeypatch):

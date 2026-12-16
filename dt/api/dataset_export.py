@@ -151,6 +151,20 @@ def signature(ds: datasets.Dataset) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
+def check_shape(ds: datasets.Dataset) -> None:
+    """Raise BuildError when a definition's columns are not the ones its shape writes: an hourly dataset is station_key, hour_jst and one value
+    column, in that order; a headroom dataset is HEADROOM_COLUMNS. A table dataset writes the columns it declares. Reads no database, so the
+    image build's tests run it on every published definition (tests/unit/test_build_bundle.py)."""
+    if ds.shape == "hourly_series":
+        value = [c for c in ds.column_names if c not in HOURLY_FIXED]
+        if tuple(ds.column_names[:2]) != HOURLY_FIXED or len(value) != 1:
+            raise BuildError(
+                f"{ds.id}: an hourly dataset's columns are station_key, hour_jst and one value column, in that order"
+            )
+    elif ds.shape == "headroom" and ds.column_names != HEADROOM_COLUMNS:
+        raise BuildError(f"{ds.id}: a headroom dataset's columns are {HEADROOM_COLUMNS}")
+
+
 def hour_strings(utc_seconds: np.ndarray) -> np.ndarray:
     """ISO hours in Japan time (`2024-04-01T00:00:00+09:00`) from UTC seconds since the epoch."""
     local: Any = utc_seconds.astype("datetime64[s]") + np.timedelta64(9, "h")
@@ -543,11 +557,7 @@ class DatasetFiles:
     ) -> Iterator[tuple[pa.Table, str | None]]:
         """Every register substation of the run, each with all its hours: a substation with no series has empty values, so the file holds
         substations x hours rows. Chunks never straddle two areas, so the ZIP gets one CSV per area."""
-        value = [c for c in ds.column_names if c not in HOURLY_FIXED]
-        if tuple(ds.column_names[:2]) != HOURLY_FIXED or len(value) != 1:
-            raise BuildError(
-                f"{ds.id}: an hourly dataset's columns are station_key, hour_jst and one value column, in that order"
-            )
+        check_shape(ds)
         stored = SERIES_COLUMN[
             ds.variable or ""
         ]  # datasets.definition requires a known variable for this shape
@@ -582,8 +592,7 @@ class DatasetFiles:
         )
 
     def _headroom(self, run: str, ds: datasets.Dataset) -> pa.Table:
-        if ds.column_names != HEADROOM_COLUMNS:
-            raise BuildError(f"{ds.id}: a headroom dataset's columns are {HEADROOM_COLUMNS}")
+        check_shape(ds)
         out = []
         for kind in HEADROOM_KINDS:
             found = self.store.headroom_export(kind, "en", run, disclose.MEMBER)
