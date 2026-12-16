@@ -653,13 +653,16 @@ views:
 #                   or ruff's banned-api rule (`TID251:<module>`, pyproject.toml). A file outside them that carries the signature fails.
 #                   A concern with `checked_by` is held by that contract instead, with its own allow-list or ledger.
 #   check: manual   no signature is reliable enough to scan for; kept true by review.
-# tests/unit/test_concern_hooks.py plants a second mechanism for each rule and holds each hook's `exclude` to its concern's entries.
+# tests/unit/test_concern_hooks.py plants a second mechanism for each rule, holds each hook's `exclude` to its concern's entries, and
+# holds the ratchet below.
 # Fields: description (one line); canonical (the files, or folders ending in /, of the one mechanism); owns (what it decides); check;
 # enforced_by (the hooks and rules of an auto concern); checked_by (a contract id); allow (other files that may carry the signature, each
 # with `why`; one with `second` is a known second mechanism, with its issue or "untracked"); elsewhere (second mechanisms no rule here
 # lists: outside this repository, or too many reads to enumerate, each with its issue or "untracked").
-# A new entry of canonical or allow names the decision record that admits it (`decision: "NNNN"`) or the entry it is part of (`extends`),
-# and joins its hook's `exclude` in the same pull request; the reviewer reads both. The known second mechanisms only shrink.
+# The ratchet: an entry of canonical or allow that the concern's first committed version did not hold names the decision record that
+# admits it (`decision: "NNNN"`, a file in docs/decisions/) or the entry of that version it is part of (`extends`), and joins its hook's
+# `exclude` in the same pull request; a new entry with `second` always fails; an allow entry that no longer carries the signature fails;
+# a registered concern is never removed. So the known second mechanisms only shrink.
 # `target` (decision 0059, the technology selection; the one source for every tool choice): tool (the chosen tool); ring (adopt, trial,
 # assess or hold, as in a technology radar); replaces (the homegrown files the tool retires, or `none`: a retired file leaves the list in
 # the change that deletes it, and the test holds every named file to the tree); row (the backlog row, free text); why (optional: the reason

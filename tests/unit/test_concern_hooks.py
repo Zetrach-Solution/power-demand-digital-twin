@@ -4,7 +4,10 @@ Each concern with `check: auto` and no `checked_by` names in `enforced_by` the r
 `concern-<id>` (pygrep for a program or a text, `fail` for a file name) and ruff banned imports (`TID251:<module>`, pyproject.toml). A
 second mechanism planted in a temporary repository must fail its hook, run by pre-commit itself; a file of the canonical mechanism or of
 the allow-list must pass. Each hook's `exclude` list is a fixed part and then the concern's canonical and allow entries, so the registry
-and the hooks cannot drift apart. The tracked tree passes every concern hook. No database.
+and the hooks cannot drift apart. The tracked tree passes every concern hook. The ratchet C44 held stays here: against each concern's
+first committed version (read with git), a new canonical or allow entry names a decision record in docs/decisions/ or the entry it
+`extends`, a new `second` entry fails, a registered concern stays, and an allow entry that no longer carries the signature fails. No
+database.
 """
 import os
 import pathlib
@@ -213,3 +216,195 @@ def test_a_banned_import_of_a_concern_fails_ruff(tmp_path, source, bad):
 def test_the_tracked_tree_passes_every_concern_hook(tmp_path):
     got = _pre_commit(ROOT, _config(tmp_path, CONCERN_HOOKS), "--all-files")
     assert got.returncode == 0, got.stdout + got.stderr
+
+
+# ---------------------------------------------------------------- the ratchet: the registry only grows by a record
+# What C44's checker held and the hooks cannot: each concern is judged against its first committed version (the oldest commit of
+# model.yaml that holds it, read with git). An entry of `canonical` or `allow` that version did not hold names the decision record that
+# admits it (`decision: "NNNN"`, a file in docs/decisions/) or the entry of that version it is part of (`extends`); a new entry with
+# `second` fails, and so does a known second mechanism listed without `second` and with no decision. One `second` entry is not new: a file
+# that version named under `elsewhere` (outside the tree) that has since come in. A registered concern is never removed. Every
+# `decision` names a record, and an allow entry of an auto concern still carries its signature (the list only shrinks).
+MODEL_REL = "docs/architecture/model.yaml"
+DECISIONS = {p.name[:4] for p in (ROOT / "docs" / "decisions").glob("[0-9][0-9][0-9][0-9]-*.md")}
+
+
+def _section(model_text):
+    """The `concerns` mapping of a model.yaml text, or None. Only that section is parsed, so an old version's other sections never matter."""
+    m = re.search(r"^concerns:[ \t]*$", model_text, re.M)
+    if not m:
+        return None
+    rest = model_text[m.start():].split("\n")
+    end = next((i for i, ln in enumerate(rest[1:], 1) if ln and not ln[0].isspace() and not ln.startswith("#")), len(rest))
+    got = yaml.safe_load("\n".join(rest[:end]))
+    return (got or {}).get("concerns") if isinstance(got, dict) else None
+
+
+def _git(root, *args, stdin=None):
+    got = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, env=_env(pathlib.Path(root)), timeout=120)
+    assert got.returncode == 0, f"git {args[0]} failed, and a ratchet that cannot read its first version must not pass: {got.stderr[:300]!r}"
+    return got.stdout
+
+
+def history(root):
+    """[(commit, concerns)], oldest first: the registry as each commit that changed model.yaml left it."""
+    shas = _git(root, "log", "--reverse", "--format=%H", "--", MODEL_REL).decode().split()
+    if not shas:
+        return []
+    out, i, past = _git(root, "cat-file", "--batch", stdin="".join(f"{s}:{MODEL_REL}\n" for s in shas).encode()), 0, []
+    for sha in shas:
+        nl = out.index(b"\n", i)
+        head = out[i:nl].decode("utf-8", "replace").split()
+        i = nl + 1
+        if len(head) < 3:                                   # "<name> missing": a commit that deleted the file
+            continue
+        size = int(head[2])
+        reg = _section(out[i:i + size].decode("utf-8", "replace"))
+        i += size + 1
+        if reg:
+            past.append((sha, reg))
+    return past
+
+
+def _items(concern, field):
+    return [{"path": e} if isinstance(e, str) else dict(e or {}) for e in (concern.get(field) or [])]
+
+
+def _named(name, text):
+    """True when `text` names the file `name` as a whole word (a longer name that ends in it does not count)."""
+    return re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w.-])", text) is not None
+
+
+def ratchet(registry, past, decisions):
+    """[finding] for `registry` against the first committed version of each concern in `past`, and its decisions against `decisions`."""
+    bad = []
+    for cid, c in registry.items():
+        for e in _items(c or {}, "canonical") + _items(c or {}, "allow"):
+            if "decision" in e and str(e["decision"]) not in decisions:
+                bad.append(f"{cid}: {e.get('path')}: decision {e['decision']} is not a record in docs/decisions/")
+    first = {}
+    for sha, reg in past:
+        for cid, c in reg.items():
+            first.setdefault(cid, (sha, c or {}))
+    for cid in sorted(set(first) - set(registry)):
+        bad.append(f"{cid}: registered in commit {first[cid][0][:12]} and removed since; a registered concern stays")
+    for cid, c in registry.items():
+        if cid not in first:
+            continue
+        sha, base = first[cid]
+        base_entries = {e["path"]: e for e in _items(base, "canonical") + _items(base, "allow") if e.get("path")}
+        base_elsewhere = " ".join(str(e.get("where") or "") for e in _items(base, "elsewhere"))
+        for e in _items(c or {}, "canonical") + _items(c or {}, "allow"):
+            p = e.get("path")
+            if not p:
+                continue
+            old = base_entries.get(p)
+            admitted = str(e.get("decision", "")) in decisions or (old is None and e.get("extends") in base_entries)
+            if old is None and "second" in e and _named(pathlib.PurePosixPath(p).name, base_elsewhere):
+                continue
+            if old is None and "second" in e:
+                bad.append(f"{cid}: {p} is a new second mechanism (not in the registry of {sha[:12]}); extend the canonical one instead")
+            elif old is None and not admitted:
+                bad.append(f"{cid}: {p} is new since the registry of {sha[:12]}: it names the decision record that admits it "
+                           f"(decision: \"NNNN\") or the entry it is part of (extends)")
+            elif old is not None and "second" in old and "second" not in e and not admitted:
+                bad.append(f"{cid}: {p} was a known second mechanism in {sha[:12]} and is now listed as allowed with no decision record")
+    return bad
+
+
+def _carries(concern, path, text):
+    """True when the file at `path` with `text` carries a signature of an auto concern: one of its hooks with the exclude list left out
+    reads it and matches (pygrep line by line, as pre-commit does; `fail` by the path), or it imports a module the concern bans."""
+    for r in concern.get("enforced_by") or []:
+        if r.startswith("TID251:"):
+            if re.search(rf"^\s*(?:import|from)\s+{re.escape(r.split(':', 1)[1])}\b", text, re.M):
+                return True
+            continue
+        h = HOOKS[r]
+        if not re.search(h["files"], path):
+            continue
+        if h["language"] == "fail" or any(re.search(h["entry"], ln) for ln in text.splitlines()):
+            return True
+    return False
+
+
+def test_the_real_registry_holds_to_its_first_versions_and_its_decision_records():
+    past = history(ROOT)
+    assert past, f"git shows no committed version of {MODEL_REL}"
+    assert ratchet(CONCERNS, past, DECISIONS) == []
+
+
+@pytest.mark.parametrize("cid", sorted(SCANNED))
+def test_each_allow_entry_still_carries_its_concerns_signature(cid):
+    for e in _items(SCANNED[cid], "allow"):
+        p = e["path"]
+        if p.endswith("/"):
+            continue
+        text = (ROOT / p).read_text(encoding="utf-8", errors="replace")
+        assert _carries(SCANNED[cid], p, text), f"{cid}: {p} is on the allow-list but no longer carries the signature: delete its entry"
+
+
+# The ratchet's planted faults: (what, the registry now, its first version, the words a finding must hold, or None for no finding)
+_BASE = {"backups": {"canonical": ["db/backup.py"], "allow": [{"path": "db/copy.sh", "why": "w"}]}}
+
+
+def _grown(**extra):
+    reg = yaml.safe_load(yaml.safe_dump(_BASE))
+    reg["backups"]["allow"].append({"path": "ops/nightly.ps1", "why": "w", **extra})
+    return reg
+
+
+def _with(reg, **changes):
+    reg = yaml.safe_load(yaml.safe_dump(reg))
+    reg["backups"].update(changes)
+    return reg
+
+
+RATCHET = [
+    ("the first version itself passes", _BASE, _BASE, None),
+    ("a new second mechanism fails", _grown(second="untracked"), _BASE, "ops/nightly.ps1 is a new second mechanism"),
+    ("a new entry with no record fails", _grown(), _BASE, "names the decision record that admits it"),
+    ("a decision that is no record fails", _grown(decision="0999"), _BASE, "decision 0999 is not a record"),
+    ("a new entry with a record passes", _grown(decision="0001"), _BASE, None),
+    ("a split of an entry passes", _with(_BASE, canonical=["db/backup.py", {"path": "db/common.py", "extends": "db/backup.py"}]), _BASE, None),
+    ("an extends of no entry fails", _with(_BASE, canonical=["db/backup.py", {"path": "db/common.py", "extends": "db/other.py"}]), _BASE,
+     "db/common.py is new"),
+    ("a file named elsewhere may come in as second", _grown(second="untracked"),
+     _with(_BASE, elsewhere=[{"where": "the host's wrapper guard/nightly.ps1", "why": "w", "second": "untracked"}]), None),
+    ("a longer name elsewhere does not count", _grown(second="untracked"),
+     _with(_BASE, elsewhere=[{"where": "the host's wrapper my_nightly.ps1", "why": "w", "second": "untracked"}]), "new second mechanism"),
+    ("a known second mechanism relabelled as allowed fails", _BASE,
+     _with(_BASE, allow=[{"path": "db/copy.sh", "why": "w", "second": "untracked"}]), "was a known second mechanism"),
+    ("a removed concern fails", {"other": {"canonical": ["x.py"]}}, _BASE, "backups: registered in commit"),
+]
+
+
+@pytest.mark.parametrize("now, first, want", [c[1:] for c in RATCHET], ids=[c[0] for c in RATCHET])
+def test_the_ratchet_catches_each_planted_fault(now, first, want):
+    got = ratchet(now, [("a" * 40, first)], {"0001"})
+    assert (got == []) if want is None else any(want in g for g in got), got
+
+
+def test_the_ratchet_reads_the_first_committed_version_with_git(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "docs" / "architecture").mkdir(parents=True)
+    _git(tmp_path, "init", "-q", str(repo))
+    model = repo / MODEL_REL
+    model.write_text("views: {}\n" + yaml.safe_dump({"concerns": _BASE}), encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "the registry")
+    model.write_text(yaml.safe_dump({"concerns": _grown(second="untracked")}) + "views: {}\n", encoding="utf-8")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "a later change")
+    past = history(repo)
+    assert len(past) == 2 and past[0][1] == _BASE
+    assert any("is a new second mechanism" in g for g in ratchet(_section(model.read_text(encoding="utf-8")), past, set()))
+
+
+@pytest.mark.parametrize("path, text, carries", [
+    ("db/copy.sh", "docker exec x pg_dump -d y > z\n", True),
+    ("db/copy.sh", "echo retired\n", False),
+    ("ops/mail.py", "import smtplib\n", True),
+])
+def test_an_allow_entry_is_judged_by_its_concerns_rules(path, text, carries):
+    concern = SCANNED["alerting"] if path.endswith(".py") else SCANNED["backups"]
+    assert _carries(concern, path, text) is carries
