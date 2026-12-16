@@ -120,7 +120,7 @@ CREATE TABLE public_data.plateau_building_mesh500 (
 );
 CREATE TABLE public_data.plateau_building_usage (
   usage_code                           text              NOT NULL PRIMARY KEY CHECK (usage_code ~ '^[0-9]+$' AND length(usage_code) = 3),
-  usage_group                          text              NOT NULL CHECK (usage_group IN ('residential', 'commercial', 'public', 'industrial', 'other', 'unknown')),
+  usage_group                          text              NOT NULL CHECK (usage_group = ANY (ARRAY['residential', 'commercial', 'public', 'industrial', 'other', 'unknown'])),
   label_ja                             text,
   label_en                             text              NOT NULL,
   _dlt_load_id                         text              NOT NULL,

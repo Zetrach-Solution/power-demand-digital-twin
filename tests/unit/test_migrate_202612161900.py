@@ -112,7 +112,7 @@ def test_the_keys_the_groups_and_the_coverage_rule_are_the_loaders():
     assert re.search(r"usage_code\s+text\s+NOT NULL PRIMARY KEY", code) and re.search(r"municipality_code\s+text\s+NOT NULL PRIMARY KEY", code)
     assert "covered                              boolean           NOT NULL CHECK (covered)," in SQL  # a row is a covered mesh; no row is unknown
     assert "CHECK (buildings = " + " + ".join(f"buildings_{g}" for g in pb.GROUPS) + ")" in code
-    assert "usage_group IN (" + ", ".join(f"'{g}'" for g in pb.GROUPS) + ")" in code
+    assert "usage_group = ANY (ARRAY[" + ", ".join(f"'{g}'" for g in pb.GROUPS) + "])" in code
     assert "REFERENCES" not in code  # a key between the tables would stop their TRUNCATE
 
 
