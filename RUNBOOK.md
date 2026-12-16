@@ -57,7 +57,10 @@ cannot connect as `pgdt_engine` stops, and the setup below is finished first. To
    `ALTER ROLE pgdt_engine PASSWORD ...` from the secret.
 5. `[Lead]` Apply migration 202612170100 the same way (the calibration step's reads). It needs `pgdt_migrator`'s right to create in
    `validation` and to grant SELECT on `validation.tepco_bank_fy2024_full`, which the superuser still holds (the schema was never handed
-   over); it stops at its preconditions until then. Rehearse it first, as `pgdt_migrator`:
+   over); it stops at its preconditions until then. So first, with the project lead's recorded approval (a one-way door: it widens what
+   `pgdt_migrator` may do in `validation`), as the superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
+   `GRANT CREATE ON SCHEMA validation TO pgdt_migrator; GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
+   GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;`. Rehearse the migration, as `pgdt_migrator`:
    `BEGIN; \i db/migrate_202612170100_engine_calibration_reads.sql; ROLLBACK;`. Then, as `pgdt_engine`,
    `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" python -m dt.calib.p0_phantom_lf --check` on the warehouse of record matches the pin.
 6. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `engine` probes pass (they are skipped until 080 is applied).

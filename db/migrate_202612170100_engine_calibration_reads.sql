@@ -26,8 +26,14 @@
 --
 -- Needs 080 (pgdt_engine and its grants), and pgdt_migrator's right to create in validation and to grant SELECT on
 -- validation.tepco_bank_fy2024_full. db/flyway/handover_warehouse.sql handed public_data to pgdt_migrator but not validation, which the superuser
--- still owns (migrate_082's header): until a superuser step the project lead approves gives pgdt_migrator that right (validation joins the handover,
--- or the two grants WITH GRANT OPTION), this file stops at its preconditions and changes nothing. It stops at its first statements if a role, a
+-- still owns (migrate_082's header): until a superuser step the project lead approves gives pgdt_migrator that right, this file stops at its
+-- preconditions and changes nothing. The narrowest such step, as the superuser in one transaction (RUNBOOK.md, "The pipeline", step 5):
+--   GRANT CREATE ON SCHEMA validation TO pgdt_migrator;
+--   GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
+--   GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;
+-- (pgdt_migrator already reads validation.station_key_map: the handover granted it for canonical.v_station_key_master). The other way is that
+-- validation joins the handover. Until one of them is taken, the station_levels task and dt/calib/p0_phantom_lf.py, which read the view, fail, so
+-- this file and the change that reads the view merge only after that step. It stops at its first statements if a role, a
 -- relation, a column of the bridge or the right to create or grant is missing, if one of 080's grants is gone, or if the view already exists. It runs on the warehouse of record and nowhere else, as Flyway's
 -- pgdt_migrator (decision 0064). Ends with assertions: (a) what pgdt_engine reads, and in validation only the two relations; (b) it writes nothing
 -- beyond 080's four relations and creates nothing; (c) nothing on proprietary; (d) the view's rows are the bridge's TEPCO truth rows and it is a
