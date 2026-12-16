@@ -95,7 +95,7 @@ CREATE TABLE public_data.estat_housing_2023_municipality (
   municipality_code          text              NOT NULL CHECK (municipality_code ~ '^[0-9]+$' AND length(municipality_code) = 5),
   municipality_code_vintage  text              NOT NULL CHECK (municipality_code_vintage = '2023-10-01'),
   reference_period           text              NOT NULL CHECK (reference_period = '2023-10-01'),
-  indicator_code             text              NOT NULL CHECK (left(indicator_code, 13) IN ('000040209842_', '000040209854_', '000040209857_', '000040209867_', '000040209891_', '000040209909_')),
+  indicator_code             text              NOT NULL CHECK (left(indicator_code, 13) = ANY (ARRAY['000040209842_', '000040209854_', '000040209857_', '000040209867_', '000040209891_', '000040209909_'])),
   value                      double precision,
   suppressed                 boolean           NOT NULL,
   mark                       text,
@@ -335,8 +335,8 @@ BEGIN
   SELECT string_agg(c.oid::regclass::text || ' ' || coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO bad
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a
    WHERE n.nspname IN ('public_data', 'staging') AND c.relkind = 'r' AND a.grantee <> c.relowner
-     AND c.relname IN ('estat_housing_2023_municipality', 'estat_manufactures_2020_municipality', 'estat_manufacturing_2025_municipality',
-                       'estat_housing_2023_indicator', 'estat_manufactures_2020_indicator', 'estat_manufacturing_2025_indicator')
+     AND c.relname = ANY (ARRAY['estat_housing_2023_municipality', 'estat_manufactures_2020_municipality', 'estat_manufacturing_2025_municipality',
+                                'estat_housing_2023_indicator', 'estat_manufactures_2020_indicator', 'estat_manufacturing_2025_indicator'])
      AND NOT (a.grantee = to_regrole('pgdt_ingest') AND a.privilege_type IN ('SELECT', 'INSERT', 'TRUNCATE'))
      AND NOT (a.grantee = to_regrole('pgdt_transform') AND n.nspname = 'public_data' AND a.privilege_type = 'SELECT');
   IF bad IS NOT NULL THEN
@@ -368,8 +368,8 @@ BEGIN
   SELECT string_agg(c.oid::regclass::text || ' ' || a.grantee::regrole::text || ':' || a.privilege_type, ', ') INTO bad
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) a, pg_roles r
    WHERE n.nspname IN ('public_data', 'staging') AND c.relkind = 'r' AND a.grantee <> c.relowner
-     AND c.relname IN ('estat_housing_2023_municipality', 'estat_manufactures_2020_municipality', 'estat_manufacturing_2025_municipality',
-                       'estat_housing_2023_indicator', 'estat_manufactures_2020_indicator', 'estat_manufacturing_2025_indicator')
+     AND c.relname = ANY (ARRAY['estat_housing_2023_municipality', 'estat_manufactures_2020_municipality', 'estat_manufacturing_2025_municipality',
+                                'estat_housing_2023_indicator', 'estat_manufactures_2020_indicator', 'estat_manufacturing_2025_indicator'])
      AND r.oid = a.grantee AND r.rolcanlogin;
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'migrate_202612162000: a login role holds a grant on a municipal statistics relation directly: %', bad;
