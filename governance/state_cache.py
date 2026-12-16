@@ -3,7 +3,7 @@
 Mainstream equivalent: the remote cache of Bazel or Nx, keyed on the hash of a task's inputs. Not used directly because those tools need a declared build graph; here the
 inputs of a contract are found by watching the one run that produced the result.
 
-The state contracts (contract_scope.STATE_CONTRACTS: C1, C33, C34) are most of a full contracts run's database time and answer one question: does the database still match what the
+The state contracts (contract_scope.STATE_CONTRACTS, empty since C1, C33 and C34 became dbt tests, #1230) answer one question: does the database still match what the
 repository says. Their answer can change only if the database changed or a file they read changed. So a pass is recorded with
   - the database fingerprint taken AFTER the run (see below): pg_current_wal_lsn() (every write to a logged table advances it), the postmaster start time (a restart is a new epoch), and
     the count of unlogged tables (their writes are not in the WAL: any means no caching at all);

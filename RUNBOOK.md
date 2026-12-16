@@ -810,14 +810,28 @@ the table of "Restore drills on ESI" as the drill `off-site svc`. After a clean 
 
 ## Contracts that check database state are not run for a pull request (2026-11-04)
 
-In CI, for a pull request (`GITHUB_EVENT_NAME=pull_request`), `check_contracts.py` cuts C1, C33 and C34 (`contract_scope.STATE_CONTRACTS`); `--skip-state` does the same by hand.
-They check what the database holds and read nothing from the repository's code except the judgement modules `flow_year.py` and `hold_rows.py`, which have their own unit tests
-(`test_flow_year.py`, `test_hold_rows.py`, run by the unit job on every pull request). A code pull request does not write the database, so it cannot change their answer.
-They run in full wherever the database can have changed: `verify.py` (after a write, and in the slots) and the nightly check.
-**The nightly check of the warehouse of record is the Airflow DAG `pgdt_verify`** on `pgdt-svc`, 05:00 JST (`orchestration/dags/pgdt_verify.py`), on the clone at the deployed release tag: every contract in full, `golden.py --check`, `verify.py --no-contracts`, and last a ping of the Healthchecks check `pgdt-verify`, sent only when every task before it passed, so a red or a missed night is a missing ping. The database job of `gates.yml` is not a nightly check: it runs on request only (`workflow_dispatch`; #656), and gives `--skip-state` on a push run by the same rule, applied to what the push brought (`contract_scope.change_base`, the push's previous head); a push with no previous head lists nothing and runs them. `verify.py` sets `PGDT_CONTRACTS_FULL=1`, which wins over a `GITHUB_EVENT_NAME` inherited from a shell.
-A pull request that changes a state contract itself (the runner, the cut, `dt/db/`, or a module a state section imports, found in its source: `state_inputs()`) runs them, and so does one whose change cannot be listed. C15 runs on every pull request, and the unit job runs the unit tests. A cut contract is still counted, so C27 holds, and its line says "database state, not run on a pull request".
-Measured on 2026-11-04 on this host: the contracts step of a pull request took 293 s in one process (it was 1,132 s in CI, 1,579 s here under load).
-Their own reads, measured on 2026-12-03 on this host against the development warehouse: C1 203 s, C33 87 s, C34 6 s, with results equal to the reads they made before. What is left is two scans of every row: the estimation input read once for C1, C33 and C34 (`docs/DATA_CONTRACT.md` §5.2), and C33's flagged rows. C2 and C30, which read the measured flows too, are dbt tests (`dbt/tests/contracts/c02_*.sql`, `c30_*.sql`), run beside the contracts by `pgdt_verify`'s `dbt_contracts` and by the database job of `gates.yml`; C30 reads the rows with a secondary voltage through the view `canonical.v_flow_secondary_voltage` (migrate_085).
+`check_contracts.py` can cut the contracts that check only what the database holds (`contract_scope.STATE_CONTRACTS`) for a pull request in CI
+(`GITHUB_EVENT_NAME=pull_request`), or by hand with `--skip-state`: a code pull request does not write the database, so it cannot change their answer.
+The set is empty since #1230: its three members, C1, C33 and C34, read labelled data and are dbt tests run as the read layer, not the transform role
+(`dbt/tests/label_contracts/`; next section). The cut, the flag and `verify.py`'s `PGDT_CONTRACTS_FULL=1` stay, and cut nothing.
+**The nightly check of the warehouse of record is the Airflow DAG `pgdt_verify`** on `pgdt-svc`, 05:00 JST (`orchestration/dags/pgdt_verify.py`), on the clone at the deployed release tag: every contract in full, `golden.py --check`, `verify.py --no-contracts`, and last a ping of the Healthchecks check `pgdt-verify`, sent only when every task before it passed, so a red or a missed night is a missing ping. The database job of `gates.yml` is not a nightly check: it runs on request only (`workflow_dispatch`; #656).
+C2 and C30, which read the measured flows too, are dbt tests (`dbt/tests/contracts/c02_*.sql`, `c30_*.sql`), run beside the contracts by `pgdt_verify`'s `dbt_contracts` and by the database job of `gates.yml`; C30 reads the rows with a secondary voltage through the view `canonical.v_flow_secondary_voltage` (migrate_085).
+
+## The tests that read labelled data (#1230)
+
+Contracts C1, C33 and C34 read the answer-key membership, the years and rules it is declared under, the holds and the flag on the measured rows. They are
+the dbt tests of `dbt/tests/label_contracts/` (its README maps each to its predicates), tagged `label_tests` and enabled for the target `ci_read` alone:
+
+```bash
+dbt test --target ci_read --select tag:label_tests
+```
+
+`ci_read` logs in as `pgdt_ci_ro` with the connection of the `ci` target and sets the role `pgdt_read`; the guard (`dbt/macros/guards.sql`) holds it to
+`dbt test` as `pgdt_read`, read only, on the development copy. `pgdt_read` reads `validation` and `public_data` (migrate_072, 078) and alone the view
+`canonical.v_flow_measured_device` (migrate_202612162300); `pgdt_transform` and its logins hold nothing on it, and no other target has these tests, so
+neither the production `dbt build` nor `pgdt_verify`'s `dbt_contracts` runs them. They run in the database job of `gates.yml`, beside the `ci` target's
+tests, once the Lead adds the invocation (the workflow is the Lead's file). `pgdt_verify` does not run them: the production host has no `pgdt_ci_ro`
+login for Airflow, so until one is provisioned the nightly check of the warehouse of record does not cover C1, C33 and C34.
 
 ## The database watchdog
 

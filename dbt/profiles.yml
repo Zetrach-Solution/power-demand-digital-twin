@@ -13,6 +13,10 @@
 # port and database from the role's DSN file (PGDT_CI_RO_DSN_FILE, which carries no password); the password is
 # empty here, so libpq reads it from the file PGPASSFILE names, as every other client of that job does.
 # macros/guards.sql lets the ci target run `dbt test` alone, never storing failures.
+# A fourth target, ci_read, is the test identity of the tests that read labelled data (dbt/tests/label_contracts/, tag label_tests; #1230): the
+# same login and connection as ci, and the role pgdt_read set on every connection (dbt-postgres's `role`, SET ROLE), so its tests run with the
+# read layer's privileges and never the transform role's. `dbt test --target ci_read --select tag:label_tests`; no other target has those tests
+# (dbt_project.yml enables them for ci_read alone). macros/guards.sql holds it to `dbt test`, never storing failures, as pgdt_read on the copy.
 pgdt:
   target: dev
   outputs:
@@ -45,4 +49,15 @@ pgdt:
       threads: 1
       # A refused connection (the role's limit reached while many database jobs start together) is retried, so capacity shows as a slower
       # run, not a red one. The role's limit is sized from the runner cap and from threads (db/migrate_075_ci_ro_connection_limit.sql).
+      retries: 5
+    ci_read:
+      type: postgres
+      host: "{{ env_var('DBT_HOST') }}"
+      port: "{{ env_var('DBT_PORT') | as_number }}"
+      user: pgdt_ci_ro
+      role: pgdt_read
+      password: ""
+      dbname: "{{ env_var('DBT_DBNAME') }}"
+      schema: dbt_ci
+      threads: 1
       retries: 5
