@@ -206,6 +206,11 @@ def test_the_staged_indicators_and_the_national_totals_the_check_prints():
     assert lines[5] == "no English label: T001165005 T001165006"
 
 
+def test_the_tables_written_out_are_the_ones_stats_names():
+    assert ec.DATA_TABLES == tuple(s["table"] for s in ec.STATS.values())
+    assert ec.STATS_OF == {s["table"]: stats_id for stats_id, s in ec.STATS.items()}
+
+
 def test_the_attribution_is_the_sources_own_verbatim():
     assert ec.ATTRIBUTION == (
         "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u30fb\u7d4c\u6e08\u7523\u696d\u7701\u300c\u4ee4\u548c3\u5e74\u7d4c\u6e08\u30bb\u30f3\u30b5\u30b9"

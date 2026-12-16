@@ -370,9 +370,10 @@ DATASET = "public_data"
 STAGING_SCHEMA = "staging"
 REPLACE_STRATEGY = "insert-from-staging"
 PIPELINE = "estat_econ_census_2021"  # dlt's pipeline and schema name, as _dlt_version and _dlt_loads record them
-DATA_TABLES = tuple(s["table"] for s in STATS.values())
+# Written out, as STATS names them (a unit test holds the two equal): the module does nothing at import but define names.
+DATA_TABLES = ("estat_econ_census_2021_mesh500_industry", "estat_econ_census_2021_mesh500_size")
 TABLES = DATA_TABLES + (LOOKUP,)
-STATS_OF = {s["table"]: stats_id for stats_id, s in STATS.items()}
+STATS_OF = {DATA_TABLES[0]: INDUSTRY, DATA_TABLES[1]: SIZE}
 
 
 def _col(name, data_type, nullable=False, precision=None) -> "TColumnSchema":
