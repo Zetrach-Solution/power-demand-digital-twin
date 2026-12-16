@@ -35,10 +35,14 @@ null value with the flag set; the mark for "no such value" is 0; the English lab
 Not here: retiring public_data.mesh_economic (2016) and public_data.econ_census_mesh_1km (T000918), which this source supersedes, and
 repointing the substation load engine's input; both are a separate, reviewed step. dbt's stg_estat__econ_census_2021_mesh500 pivots the
 indicators the estimate reads today (establishments, employees and manufacturing employees) into wide columns.
+
+The helpers below serve every e-Stat mesh-statistics slice of the same layout: what differs between two slices (tables, folder, survey year,
+labels, catalogue words) is a Slice. ECON is this one; dt/ingest/estat_pop_census_2020.py (#1223) is the 2020 Population Census.
 """
 
 import copy
 import csv
+import dataclasses
 import datetime as dt
 import hashlib
 import io
@@ -46,6 +50,7 @@ import json
 import re
 import unicodedata
 import zipfile
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # dlt is imported where the load runs; --check needs none of it
@@ -225,7 +230,7 @@ def _value(cell, where):
     )
 
 
-def parse(stats_id, code, raw_zip):
+def parse(stats_id, code, raw_zip, survey_year=SURVEY_YEAR):
     """(indicator codes, their Japanese labels, [row]) of one table's file of first-level mesh `code`; a row per mesh and indicator.
 
     Refused unless the header is KEY_CODE, any of e-Stat's bookkeeping columns, then one or more distinct `<stats_id><3 digits>` codes; every
@@ -268,7 +273,7 @@ def parse(stats_id, code, raw_zip):
             rows.append(
                 {
                     "mesh_code": mesh,
-                    "survey_year": SURVEY_YEAR,
+                    "survey_year": survey_year,
                     "indicator_code": indicator,
                     "value": value,
                     "suppressed": suppressed,
@@ -281,12 +286,12 @@ def sha256(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def scan(stats_id, files):
+def scan(stats_id, files, survey_year=SURVEY_YEAR):
     """(code, sha256, indicators, labels, rows) of each file of a table, in turn; `files` is [(code, raw zip)]. Refused when a file's
     columns or labels differ from the table's first file."""
     first = None
     for code, raw in files:
-        indicators, labels, rows = parse(stats_id, code, raw)
+        indicators, labels, rows = parse(stats_id, code, raw, survey_year)
         if first is None:
             first = (indicators, labels)
         elif (indicators, labels) != first:
@@ -296,13 +301,13 @@ def scan(stats_id, files):
         yield code, sha256(raw), indicators, labels, rows
 
 
-def profile(stats_id, files):
+def profile(stats_id, files, survey_year=SURVEY_YEAR):
     """What a table's files hold: {indicators, labels, rows, meshes, suppressed, totals {indicator: sum of its published values}}."""
     indicators: tuple = ()
     labels: tuple = ()
     n_rows = meshes = suppressed = 0
     totals: dict[str, int] = {}
-    for _, _, columns, labelled, rows in scan(stats_id, files):
+    for _, _, columns, labelled, rows in scan(stats_id, files, survey_year):
         indicators, labels = (
             columns,
             labelled,
@@ -326,16 +331,16 @@ def profile(stats_id, files):
     }
 
 
-def lookup_rows(profiles):
-    """[row] of the indicator lookup from {stats_id: profile}: each indicator's column, Japanese label, English label and unit. An English
-    label that two indicators of one table would share is left empty: it would not say which."""
+def lookup_rows(profiles, label=label_en):
+    """[row] of the indicator lookup from {stats_id: profile}: each indicator's column, Japanese label, English label and unit, the last two
+    by `label` (the slice's label_en). An English label that two indicators of one table would share is left empty: it would not say which."""
     rows = []
     for stats_id, p in profiles.items():
-        english = [label_en(label) for label in p["labels"]]
+        english = [label(ja) for ja in p["labels"]]
         twice = {
             en for en, _ in english if en is not None and sum(1 for e, _ in english if e == en) > 1
         }
-        for n, (code, label, (en, unit)) in enumerate(
+        for n, (code, ja, (en, unit)) in enumerate(
             zip(p["indicators"], p["labels"], english, strict=True), start=1
         ):
             rows.append(
@@ -343,7 +348,7 @@ def lookup_rows(profiles):
                     "indicator_code": code,
                     "stats_id": stats_id,
                     "column_no": n,
-                    "label_ja": label,
+                    "label_ja": ja,
                     "label_en": None if en in twice else en,
                     "unit": unit,
                 }
@@ -351,14 +356,14 @@ def lookup_rows(profiles):
     return rows
 
 
-def staged_indicators(lookup):
-    """{column of the staging model: indicator code} for STAGED, from the lookup rows of T001162; a label missing is left out."""
+def staged_indicators(lookup, staged=None):
+    """{column of the staging model: indicator code} from the lookup rows, for `staged` ({column: (stats_id, English label)}; STAGED of
+    T001162 by default); a label missing is left out."""
+    staged = staged or {col: (INDUSTRY, label) for col, label in STAGED.items()}
     by_label = {
-        r["label_en"]: r["indicator_code"]
-        for r in lookup
-        if r["stats_id"] == INDUSTRY and r["label_en"]
+        (r["stats_id"], r["label_en"]): r["indicator_code"] for r in lookup if r["label_en"]
     }
-    return {col: by_label[label] for col, label in STAGED.items() if label in by_label}
+    return {col: by_label[key] for col, key in staged.items() if key in by_label}
 
 
 # ---- the load, through dlt -----------------------------------------------------------------------------------------------------------
@@ -417,34 +422,76 @@ def _lookup_columns():
     )
 
 
-# The columns dlt writes to each table, in the order the migration creates them; the last two are dlt's own (the load and the row).
-COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
-    STATS[INDUSTRY]["table"]: _mesh_columns(),
-    STATS[SIZE]["table"]: _mesh_columns(),
-    LOOKUP: _lookup_columns(),
-}
-# Every relation the load touches. The four of dlt's own came with the pilot's migrate_202612152330; migrate_202612161600 creates the rest.
+def columns_of(data_tables, lookup) -> "dict[str, dict[str, TColumnSchema]]":
+    """The columns dlt writes to each table of a slice, in the order its migration creates them; the last two are dlt's own (the load and
+    the row)."""
+    return {t: _mesh_columns() for t in data_tables} | {lookup: _lookup_columns()}
+
+
+# Every relation a load touches: dlt's own four, which came with the pilot's migrate_202612152330, and each slice's tables with their staging
+# copies, which the slice's own migration creates (migrate_202612161600 for this one).
 DLT_RELATIONS = (
     f"{DATASET}._dlt_loads",
     f"{DATASET}._dlt_version",
     f"{DATASET}._dlt_pipeline_state",
     f"{STAGING_SCHEMA}._dlt_version",
 )
-RELATIONS = (
-    tuple(f"{DATASET}.{t}" for t in TABLES)
-    + tuple(f"{STAGING_SCHEMA}.{t}" for t in TABLES)
-    + DLT_RELATIONS
-)
-# dlt reads and appends to every relation, and empties each table and its staging copy with TRUNCATE (insert-from-staging).
-TRUNCATED = RELATIONS[: 2 * len(TABLES)]
-PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")] + [
-    (r, "TRUNCATE") for r in TRUNCATED
-]
 
 
-def items(table, scanned, batch_id):
+def relations_of(tables):
+    """Each table of public_data, then its staging copy, then dlt's own."""
+    return (
+        tuple(f"{DATASET}.{t}" for t in tables)
+        + tuple(f"{STAGING_SCHEMA}.{t}" for t in tables)
+        + DLT_RELATIONS
+    )
+
+
+def privileges_of(tables):
+    """dlt reads and appends to every relation, and empties each table and its staging copy with TRUNCATE (insert-from-staging)."""
+    rels = relations_of(tables)
+    return [(r, p) for r in rels for p in ("SELECT", "INSERT")] + [
+        (r, "TRUNCATE") for r in rels[: 2 * len(tables)]
+    ]
+
+
+COLUMNS = columns_of(DATA_TABLES, LOOKUP)
+RELATIONS = relations_of(TABLES)
+PRIVILEGES = privileges_of(TABLES)
+
+
+@dataclasses.dataclass(frozen=True)
+class Slice:
+    """What the helpers need of one e-Stat mesh-statistics slice to read, fetch and load it; everything else is the same for every slice."""
+
+    name: str  # dlt's pipeline and schema name, the module's name under dt/ingest/, and the loader's name in messages and metadata
+    stats: dict  # {stats_id: {table, source_id, dataset_name}}
+    data_tables: tuple  # the tables STATS names, written out, in its order
+    lookup: str  # the indicator lookup
+    raw_dir: tuple  # under data/, untracked, pinned in data/MANIFEST.yaml
+    survey_year: int
+    survey_date: str
+    edition: str
+    provider: str  # metadata.source_catalog's provider and category
+    category: str
+    attribution: str  # the credit the source asks for, verbatim
+    staged: dict  # {column of the slice's staging model: (stats_id, English label)}
+    label: Callable  # the slice's label_en: published Japanese label -> (English label, unit)
+    landed_sql: str  # the rows each table holds from dlt load %(load)s, as 'table=count' pairs in the order of `tables`
+
+    @property
+    def tables(self):
+        return self.data_tables + (self.lookup,)
+
+    @property
+    def stats_of(self):
+        return dict(zip(self.data_tables, self.stats, strict=True))
+
+
+def items(table, scanned, batch_id, sl=None):
     """The rows dlt loads into a data table, one list per file: each file's rows (from scan) with the source, the file's sha256 and the batch."""
-    source_id, b = STATS[STATS_OF[table]]["source_id"], int(batch_id)
+    sl = sl or ECON
+    source_id, b = sl.stats[sl.stats_of[table]]["source_id"], int(batch_id)
     for _, sha, _, _, rows in scanned:
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise Refused("sha256 is not plain")
@@ -543,17 +590,19 @@ def file_name(stats_id, code, published=True):
     return f"tbl{stats_id}_{code}.{'zip' if published else 'none'}"
 
 
-def fetch(root, client=None, codes=FIRST_LEVEL, now=None):
-    """Download each table's file of each first-level mesh in `codes` that is not on disk yet, in sequence, into data/estat/econ_census_2021/;
-    an answer with no zip is kept as an empty .none file. Writes retrieval.json with the codes that returned nothing. Returns that record."""
+def fetch(root, client=None, codes=FIRST_LEVEL, now=None, sl=None):
+    """Download each table's file of each first-level mesh in `codes` that is not on disk yet, in sequence, into the slice's folder
+    (data/estat/econ_census_2021/ for this one); an answer with no zip is kept as an empty .none file. Writes retrieval.json with the codes
+    that returned nothing. Returns that record."""
     import urllib.error
 
     from dt.ingest import polite_http
 
+    sl = sl or ECON
     client = client or polite_http.PoliteClient(gap=GAP_SECONDS)
-    base = root.joinpath("data", *RAW_DIR)
+    base = root.joinpath("data", *sl.raw_dir)
     none: dict[str, list[str]] = {}
-    for stats_id in STATS:
+    for stats_id in sl.stats:
         folder = base / stats_id
         folder.mkdir(parents=True, exist_ok=True)
         for code in codes:
@@ -589,9 +638,10 @@ def fetch(root, client=None, codes=FIRST_LEVEL, now=None):
     return record
 
 
-def read(root, verify=None):
-    """{stats_id: (files [(code, raw zip)], none [code])} from data/estat/econ_census_2021/: every first-level mesh of FIRST_LEVEL must have its
-    zip or its .none, and every file must be pinned (`verify(path)` raises otherwise; the manifest's check by default)."""
+def read(root, verify=None, sl=None, codes=None):
+    """{stats_id: (files [(code, raw zip)], none [code])} from the slice's folder: every first-level mesh of `codes` (FIRST_LEVEL) must have
+    its zip or its .none, and every file must be pinned (`verify(path)` raises otherwise; the manifest's check by default)."""
+    sl = sl or ECON
     if verify is None:
         from dt.ingest import flow_source_hash as fsh
 
@@ -600,11 +650,11 @@ def read(root, verify=None):
         def verify(path):
             return fsh.verified_sha256(path, root, manifest)
 
-    base = root.joinpath("data", *RAW_DIR)
+    base = root.joinpath("data", *sl.raw_dir)
     out = {}
-    for stats_id in STATS:
+    for stats_id in sl.stats:
         files, none, missing = [], [], []
-        for code in FIRST_LEVEL:
+        for code in codes or FIRST_LEVEL:
             got, empty = (
                 base / stats_id / file_name(stats_id, code),
                 base / stats_id / file_name(stats_id, code, published=False),
@@ -619,24 +669,30 @@ def read(root, verify=None):
                 missing.append(code)
         if missing:
             raise SystemExit(
-                f"[estat_econ_census_2021] {stats_id}: not fetched for {', '.join(missing)}; run --fetch, then pin the files"
+                f"[{sl.name}] {stats_id}: not fetched for {', '.join(missing)}; run --fetch, then pin the files"
             )
         out[stats_id] = (files, none)
     return out
 
 
-def summary(profiles, none):
-    """The lines --check prints: per table its meshes, rows, suppressed cells and the codes with no file; T001162's national totals of the
-    three staged indicators; the indicators with no English label."""
+def summary(profiles, none, sl=None):
+    """The lines --check prints: per table its meshes, rows, suppressed cells and the codes with no file; the national totals of the staged
+    indicators, and the staged columns whose label no indicator carries; the indicators with no English label."""
+    sl = sl or ECON
     lines = []
-    lookup = lookup_rows(profiles)
+    lookup = lookup_rows(profiles, sl.label)
     for stats_id, p in profiles.items():
         lines.append(
             f"{stats_id}: {p['meshes']} meshes, {len(p['indicators'])} indicators, {p['rows']} rows, {p['suppressed']} suppressed; "
             f"none published for {len(none[stats_id])}: {' '.join(none[stats_id]) or '-'}"
         )
-    for col, code in staged_indicators(lookup).items():
-        lines.append(f"{INDUSTRY} {col} ({code}): {profiles[INDUSTRY]['totals'].get(code, 0)}")
+    found = staged_indicators(lookup, sl.staged)
+    for col, code in found.items():
+        stats_id = sl.staged[col][0]
+        lines.append(f"{stats_id} {col} ({code}): {profiles[stats_id]['totals'].get(code, 0)}")
+    # A staged column no indicator's label matches: the staging model's column would be empty, the published label is not the one expected.
+    if set(sl.staged) - set(found):
+        lines.append(f"staged, no indicator: {' '.join(c for c in sl.staged if c not in found)}")
     unlabelled = [r["indicator_code"] for r in lookup if r["label_en"] is None]
     lines.append(f"no English label: {' '.join(unlabelled) or '-'}")
     return lines
@@ -651,15 +707,13 @@ UNPRIVILEGED_SQL = (
 CATALOGUE_SQL = """
 INSERT INTO metadata.source_catalog(source_id, dataset_name, provider, tier, category, official_url, download_url, license,
   data_period, original_format, file_name, local_path, file_size_bytes, encoding, download_date, registered_by, notes)
-VALUES(%s, %s, 'MIC and METI (e-Stat)', 'public', 'economy', %s, %s, %s, %s, 'zip (CSV member) per first-level mesh', %s, %s, %s, 'cp932',
-  %s, 'estat_econ_census_2021', %s)
+VALUES(%s, %s, %s, 'public', %s, %s, %s, %s, %s, 'zip (CSV member) per first-level mesh', %s, %s, %s, 'cp932', %s, %s, %s)
 ON CONFLICT (source_id) DO UPDATE SET download_url = EXCLUDED.download_url, license = EXCLUDED.license, data_period = EXCLUDED.data_period,
   file_size_bytes = EXCLUDED.file_size_bytes, download_date = EXCLUDED.download_date, notes = EXCLUDED.notes, registered_at = now()
 """
 RAW_INGESTION_SQL = (
     "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
-    "loaded_by, notes) VALUES (%s, 'public_data', %s, 'dt/ingest/estat_econ_census_2021.py', %s, 'partial', 'estat_econ_census_2021', %s) "
-    "RETURNING ingestion_id"
+    "loaded_by, notes) VALUES (%s, 'public_data', %s, %s, %s, 'partial', %s, %s) RETURNING ingestion_id"
 )
 BATCH_DONE_SQL = "UPDATE metadata.raw_ingestion SET rows_loaded = %s, status = 'success', notes = notes || ' ' || %s WHERE ingestion_id = %s"
 # The rows each table holds from dlt load %(load)s, as 'table=count' pairs in TABLES' order: one statement, the table names written out.
@@ -674,33 +728,45 @@ LANDED_SQL = (
 )
 
 
-def catalogue_params(stats_id, n_files, n_bytes, none, retrieved):
+def catalogue_params(stats_id, n_files, n_bytes, none, retrieved, sl=None):
     """The bound values of CATALOGUE_SQL for one table."""
-    item = STATS[stats_id]
+    sl = sl or ECON
+    item = sl.stats[stats_id]
     return [
         item["source_id"],
         item["dataset_name"],
+        sl.provider,
+        sl.category,
         PAGE.format(stats_id=stats_id),
         FILE_URL.format(stats_id=stats_id, code="<first-level mesh>"),
-        f"{LICENSE} ({TERMS_URL}); attribution: {ATTRIBUTION}; processed: reshaped to one row per mesh and indicator, "
+        f"{LICENSE} ({TERMS_URL}); attribution: {sl.attribution}; processed: reshaped to one row per mesh and indicator, "
         "suppressed values kept as a flag",
-        f"survey date {SURVEY_DATE}",
+        f"survey date {sl.survey_date}",
         f"tbl{stats_id}_<first-level mesh>.zip ({n_files} files)",
-        "data/" + "/".join((*RAW_DIR, stats_id)) + "/",
+        "data/" + "/".join((*sl.raw_dir, stats_id)) + "/",
         int(n_bytes),
         str(retrieved),
-        f"edition {EDITION}; JIS half mesh (500 m), JGD2011; none published for {len(none)} first-level meshes: {' '.join(none) or '-'}",
+        sl.name,
+        f"edition {sl.edition}; JIS half mesh (500 m), JGD2011; none published for {len(none)} first-level meshes: {' '.join(none) or '-'}",
     ]
 
 
-def expected_landed(counts):
-    """What LANDED_SQL answers when `counts` ({table: rows}) landed."""
-    return ",".join(f"{t}={counts[t]}" for t in TABLES)
+def raw_ingestion_params(table, n_files, git, sl=None):
+    """The bound values of RAW_INGESTION_SQL for one data table."""
+    sl = sl or ECON
+    source_id = sl.stats[sl.stats_of[table]]["source_id"]
+    return [source_id, table, f"dt/ingest/{sl.name}.py", git, sl.name, f"{n_files} files"]
+
+
+def expected_landed(counts, sl=None):
+    """What the slice's landed_sql answers when `counts` ({table: rows}) landed."""
+    return ",".join(f"{t}={counts[t]}" for t in (sl or ECON).tables)
 
 
 def preflight(query, relations=RELATIONS, privileges=PRIVILEGES, name=PIPELINE):
     """Stop before any write unless every relation of the load exists and the session's role holds the privileges on them (`query` is
-    dt.db.text); RELATIONS and PRIVILEGES by default, another e-Stat loader's own when it passes them."""
+    dt.db.text); RELATIONS and PRIVILEGES by default, another e-Stat loader's own when it passes them (a slice's are relations_of and
+    privileges_of its tables)."""
     missing = query(MISSING_SQL, params=[list(relations)]).strip()
     if missing:
         raise SystemExit(
@@ -715,11 +781,12 @@ def preflight(query, relations=RELATIONS, privileges=PRIVILEGES, name=PIPELINE):
         )
 
 
-def retrieval(root):
+def retrieval(root, sl=None):
     """The record --fetch wrote beside the files (pinned with them), or SystemExit."""
-    p = root.joinpath("data", *RAW_DIR, "retrieval.json")
+    sl = sl or ECON
+    p = root.joinpath("data", *sl.raw_dir, "retrieval.json")
     if not p.is_file():
-        raise SystemExit(f"[estat_econ_census_2021] no retrieval record at {p}")
+        raise SystemExit(f"[{sl.name}] no retrieval record at {p}")
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -727,6 +794,11 @@ def main(argv=None):
     """`--fetch` downloads the files not on disk yet (no database; pin them afterwards). `--check` (the default) reads and profiles the pinned
     files and prints the counts and the national totals, with no database. `--load` also writes, with ALLOW_DB_WRITE=1, over the session's
     DSN. Run as `dt.ingest.estat_econ_census_2021:main` (orchestration/pgdt_pins.call)."""
+    return operate(ECON, argv)
+
+
+def operate(sl, argv=None, codes=None):
+    """A slice's main: --fetch, --check or --load, as main says, over the first-level meshes `codes` (FIRST_LEVEL)."""
     import os
     import pathlib
     import sys
@@ -735,21 +807,20 @@ def main(argv=None):
     if (
         "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1"
     ):  # before anything is read or opened
-        raise SystemExit(
-            "[estat_econ_census_2021] --load writes the database; set ALLOW_DB_WRITE=1 to mean it"
-        )
+        raise SystemExit(f"[{sl.name}] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
     root = pathlib.Path(__file__).resolve().parents[2]
+    codes = codes or FIRST_LEVEL
     if "--fetch" in argv:
-        record = fetch(root)
+        record = fetch(root, codes=codes, sl=sl)
         print(
-            f"[estat_econ_census_2021] fetched; none published: {record['none_published']}; pin with governance/data_manifest.py --write"
+            f"[{sl.name}] fetched; none published: {record['none_published']}; pin with governance/data_manifest.py --write"
         )
         return 0
-    pinned = read(root)
-    profiles = {s: profile(s, files) for s, (files, _) in pinned.items()}
+    pinned = read(root, sl=sl, codes=codes)
+    profiles = {s: profile(s, files, sl.survey_year) for s, (files, _) in pinned.items()}
     none = {s: n for s, (_, n) in pinned.items()}
-    for line in summary(profiles, none):
-        print("[estat_econ_census_2021] " + line)
+    for line in summary(profiles, none, sl):
+        print(f"[{sl.name}] " + line)
     if "--load" not in argv:
         return 0
     import subprocess
@@ -765,52 +836,67 @@ def main(argv=None):
     from dt.db import lock
     from dt.ingest import flow_reload
 
-    lock.acquire_for_process("estat_econ_census_2021")
-    preflight(db.text)
-    retrieved = retrieval(root)["retrieved_at"][:10]
+    lock.acquire_for_process(sl.name)
+    preflight(db.text, relations_of(sl.tables), privileges_of(sl.tables), sl.name)
+    retrieved = retrieval(root, sl)["retrieved_at"][:10]
     for stats_id, (files, n) in pinned.items():
         db.execute(
             CATALOGUE_SQL,
             params=catalogue_params(
-                stats_id, len(files), sum(len(raw) for _, raw in files), n, retrieved
+                stats_id, len(files), sum(len(raw) for _, raw in files), n, retrieved, sl
             ),
         )
     batch = {}
-    for t in DATA_TABLES:
-        stats_id = STATS_OF[t]
+    for t, stats_id in sl.stats_of.items():
         found = re.search(
             r"\d+",
             db.text(
                 RAW_INGESTION_SQL,
-                params=[STATS[stats_id]["source_id"], t, git, f"{len(pinned[stats_id][0])} files"],
+                params=raw_ingestion_params(t, len(pinned[stats_id][0]), git, sl),
             ),
         )
         if not found:
-            raise SystemExit(f"[estat_econ_census_2021] no batch id for {t}")
+            raise SystemExit(f"[{sl.name}] no batch id for {t}")
         batch[t] = found.group(0)
         flow_reload.track_batch(
             db.text, batch[t]
         )  # a batch that does not finish is marked 'failed' on the way out
-    lookup = lookup_rows(profiles)
+    lookup = lookup_rows(profiles, sl.label)
     data = {
-        t: items(t, scan(STATS_OF[t], pinned[STATS_OF[t]][0]), batch[t]) for t in DATA_TABLES
-    } | {LOOKUP: lookup}
-    counts = {t: profiles[STATS_OF[t]]["rows"] for t in DATA_TABLES} | {LOOKUP: len(lookup)}
+        t: items(t, scan(s, pinned[s][0], sl.survey_year), batch[t], sl)
+        for t, s in sl.stats_of.items()
+    } | {sl.lookup: lookup}
+    counts = {t: profiles[s]["rows"] for t, s in sl.stats_of.items()} | {sl.lookup: len(lookup)}
     with tempfile.TemporaryDirectory(prefix="pgdt-dlt-") as work:
         try:
-            load_id = run(data, destination, work)
+            load_id = run(data, destination, work, sl.name, columns_of(sl.data_tables, sl.lookup))
         except Exception as e:  # dlt's PipelineStepFailed, or a refusal
-            raise SystemExit(f"[estat_econ_census_2021] the load failed: {str(e)[:600]}") from e
-    landed = db.text(LANDED_SQL, params={"load": load_id}).strip()
-    if landed != expected_landed(counts):
+            raise SystemExit(f"[{sl.name}] the load failed: {str(e)[:600]}") from e
+    landed = db.text(sl.landed_sql, params={"load": load_id}).strip()
+    if landed != expected_landed(counts, sl):
         raise SystemExit(
-            f"[estat_econ_census_2021] dlt load {load_id}: landed {landed}, expected {expected_landed(counts)}"
+            f"[{sl.name}] dlt load {load_id}: landed {landed}, expected {expected_landed(counts, sl)}"
         )
-    for t in DATA_TABLES:
+    for t in sl.data_tables:
         db.execute(BATCH_DONE_SQL, params=[counts[t], "dlt_load_id=" + load_id, int(batch[t])])
         flow_reload.batch_succeeded(batch[t])
-    print(
-        f"[estat_econ_census_2021] dlt load {load_id}: "
-        + "; ".join(f"{t} {counts[t]}" for t in TABLES)
-    )
+    print(f"[{sl.name}] dlt load {load_id}: " + "; ".join(f"{t} {counts[t]}" for t in sl.tables))
     return 0
+
+
+ECON = Slice(
+    name=PIPELINE,
+    stats=STATS,
+    data_tables=DATA_TABLES,
+    lookup=LOOKUP,
+    raw_dir=RAW_DIR,
+    survey_year=SURVEY_YEAR,
+    survey_date=SURVEY_DATE,
+    edition=EDITION,
+    provider="MIC and METI (e-Stat)",
+    category="economy",
+    attribution=ATTRIBUTION,
+    staged={col: (INDUSTRY, label) for col, label in STAGED.items()},
+    label=label_en,
+    landed_sql=LANDED_SQL,
+)
