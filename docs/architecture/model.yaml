@@ -1158,10 +1158,7 @@ concerns:
     canonical: [dt/db/lock.py, governance/contracts_lock.py]
     owns: "the database write lock and the contracts' lock"
     check: manual
-    allow:
-      - path: governance/declared_tables.py
-        decision: "0059"
-        why: "the checkout's dbt lock (_checkout_lock), one dbt command at a time in a checkout's dbt/ folder; machine-local, so it is a py-filelock lock, as decision 0059 point 3 names the target tool"
+    allow: []
     elsewhere: []
   ingestion:
     description: how a public source is fetched and loaded into the warehouse
@@ -1309,7 +1306,6 @@ names:
        decide: "project lead: a pgdt-db-stack folder, or the jobs checkout; the compose file of this repository is the source of truth"}
     - {name: db/init/06_tables_lab_data.sql, kind: file, target: "follows the schema", stage: 3, note: "init runs only on an empty volume"}
     # code, text and outbound identity
-    - {name: "LAB in governance/declared_tables.py", kind: identifier, target: WAREHOUSE, stage: 1, note: "the name in stage 1; its value lab_database in stage 3"}
     - {name: "lab (a local variable meaning label)", kind: identifier, target: label, stage: 1}
     - {name: "the User-Agent strings naming the laboratory (dt/ingest)", kind: outbound identity, ratchet: false,
        target: "PGDT-data-engineer/1.0 with a contact address", stage: 2,

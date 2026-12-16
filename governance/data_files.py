@@ -6,7 +6,7 @@ carries per-station content: estimates, truth or scores keyed by station. This m
 The allowlist. Every tracked file under data/, artifacts/ and output/ is listed in governance/data_files_baseline.txt, and the list only
 shrinks. A newly tracked file there that the list does not hold fails, named. A listed file that is no longer tracked fails too, so the
 change that untracks a file deletes its line, and the list never goes stale. A line that the list's first committed version did not hold
-fails as well (read from git, as C43's baseline is: governance/declared_tables.py first_version), so adding a line cannot let a file in.
+fails as well (read from git by first_version, as C43's baseline is), so adding a line cannot let a file in.
 
 The header sniff. Every tracked CSV, TSV, JSON or Parquet file anywhere in the repository is read cheaply (the first lines of a text file,
 the schema in a Parquet file's footer) for a station key column beside a numeric column. The station keys are the names in KEY_COLUMNS:
@@ -51,9 +51,6 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "governance"))
-import declared_tables  # noqa: E402  (first_version: the one way a baseline is read at its first commit)
-
 BASELINE = ROOT / "governance" / "data_files_baseline.txt"
 SCOPE = ("data/", "artifacts/", "output/")
 MARK = "per-station"
@@ -324,8 +321,23 @@ def load(path=BASELINE):
 
 def first(path=BASELINE, root=ROOT):
     """The baseline of its first committed version, None when no commit holds it yet (then the list as it is counts as the first)."""
-    text = declared_tables.first_version(path, root)
+    text = first_version(path, root)
     return None if text is None else read_baseline(text)[0]
+
+
+def first_version(path, root=ROOT):
+    """The text of the file as its first commit added it, None when no commit holds it yet: the one way a baseline is read at its first commit
+    (C43's tests/unit/c43_repository.py reads its list with it too). Raises RuntimeError when git cannot answer."""
+    rel = pathlib.Path(path).resolve().relative_to(pathlib.Path(root).resolve()).as_posix()
+    log = subprocess.run(["git", "-C", str(root), "log", "--diff-filter=A", "--reverse", "--format=%H", "--", rel], capture_output=True, text=True, encoding="utf-8")
+    if log.returncode:
+        raise RuntimeError(f"git log of {rel} failed: {log.stderr.strip()[:200]}")
+    if not log.stdout.split():
+        return None
+    show = subprocess.run(["git", "-C", str(root), "show", f"{log.stdout.split()[0]}:{rel}"], capture_output=True, text=True, encoding="utf-8")
+    if show.returncode:
+        raise RuntimeError(f"git show {log.stdout.split()[0][:12]}:{rel} failed: {show.stderr.strip()[:200]}")
+    return show.stdout
 
 
 def pins(golden_file=GOLDEN_FILE, private=None):

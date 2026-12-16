@@ -74,7 +74,7 @@ vars:
   # with its owner, a role of governance/policies/roles.yaml: the role that owns the code that writes it or, where no code here writes it, the role
   # that owns its schema's writers. Any other relation of the warehouse that dbt does not declare fails tests/contracts/c43_*.sql. The list may shrink
   # and never grow: a listed relation that is now declared, or gone, fails until its line is deleted here, in the change that declares or drops it,
-  # and tests/unit/test_declared_tables.py fails on a line the list's first committed version (governance/undeclared_tables_baseline.txt, read from
+  # and tests/unit/test_c43.py fails on a line the list's first committed version (governance/undeclared_tables_baseline.txt, read from
   # git) did not hold, on an owner that is not a role, and on a pgdt_pub line that the publish schema (db/pub/grants.yml) no longer needs.
   c43_undeclared_baseline:
     warehouse:

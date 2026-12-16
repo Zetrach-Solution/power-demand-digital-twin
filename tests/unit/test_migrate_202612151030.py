@@ -16,7 +16,8 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
-import declared_tables as dtb  # noqa: E402
+sys.path.insert(0, str(REPO / "tests" / "unit"))
+import c43_repository as c43  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
@@ -205,6 +206,6 @@ def test_the_sources_ride_this_version_and_the_engine_input_models_read_them():
 
 
 def test_the_declared_tables_leave_the_undeclared_list_and_the_tables_behind_the_views_stay_on_it():
-    listed = {rel.split(".", 1)[1] for rel in dtb.baseline()}
+    listed = {rel.split(".", 1)[1] for rel in c43.baseline()}
     assert not set(TABLES) & listed
     assert {spec["from"] for spec in VIEWS.values()} <= listed

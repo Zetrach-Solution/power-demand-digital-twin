@@ -6,6 +6,7 @@ environment, refuses any server but the warehouse of record before any model, an
 The real run (build, tests, refusals) is measured on a throwaway Postgres and
 recorded in the pull request.
 """
+import contextlib
 import importlib.util
 import pathlib
 import re
@@ -621,8 +622,9 @@ def test_the_guard_refuses_a_target_writing_another_targets_schema_or_an_unknown
         _render_guard(name="staging", schema="dbt_staging", identity=RECORD_ID)
 
 
-def _parse_env(path):
-    spec = importlib.util.spec_from_file_location("parse_env_" + path.stem, path)
+def _parse_env():
+    """The parse placeholders of conf/deploy/build_bundle.py, which the contracts' `dbt ls` below uses too."""
+    spec = importlib.util.spec_from_file_location("parse_env_build_bundle", REPO / "conf" / "deploy" / "build_bundle.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.PARSE_ENV
@@ -632,12 +634,11 @@ def test_the_parse_placeholders_meet_the_guard_in_a_parse_and_a_run_against_them
     """The contracts' `dbt ls` and the bundle build parse the project, which renders the on-run-start guard with execute false: its host, port and target checks run, its server check
     does not. The placeholders were port 5432 when the pin moved to 15432 (2026-12-04), and every parse was refused. The guard itself is not relaxed for a parse."""
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
-    for path in (REPO / "governance" / "declared_tables.py", REPO / "conf" / "deploy" / "build_bundle.py"):
-        env = _parse_env(path)
-        assert env["DBT_PORT"] == str(pins["pinned_port"]) and env["DBT_HOST"] == "127.0.0.1", path      # read from the pin, not typed
-        _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=False)                       # a parse goes through
-        with pytest.raises(_Refused, match="unknown means refuse"):
-            _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=True, identity=None)     # a run must still prove the server
+    env = _parse_env()
+    assert env["DBT_PORT"] == str(pins["pinned_port"]) and env["DBT_HOST"] == "127.0.0.1"                # read from the pin, not typed
+    _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=False)                       # a parse goes through
+    with pytest.raises(_Refused, match="unknown means refuse"):
+        _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=True, identity=None)     # a run must still prove the server
     with pytest.raises(_Refused, match="port 5432 is not the warehouse of record's"):
         _render_guard(port=5432, execute=False)                                                             # the old placeholder: the parse C43 met
 
@@ -1846,19 +1847,91 @@ NEEDS_DBT = pytest.mark.skipif(not ((DBT / ".venv" / "Scripts" / "dbt.exe").is_f
                                reason="dbt/.venv holds no dbt here (uv sync --frozen --project dbt)")
 
 
+def _dbt_exe(root):
+    folder = pathlib.Path(root) / "dbt" / ".venv"
+    return next((p for p in (folder / "Scripts" / "dbt.exe", folder / "bin" / "dbt") if p.is_file()), None)
+
+
+def _lock_path(root):
+    """The checkout's dbt lock: in the temporary folder, keyed by the checkout, so it is never a file of the tree."""
+    import hashlib
+    import tempfile
+    return pathlib.Path(tempfile.gettempdir()) / f"pgdt_dbt_{hashlib.sha256(str(pathlib.Path(root).resolve()).encode('utf-8')).hexdigest()[:16]}.lock"
+
+
+@contextlib.contextmanager
+def _packages_installed(root, timeout=600):
+    """dbt's executable, with the packages of dbt/package-lock.yml installed by `dbt deps`, and the checkout's dbt lock (py-filelock) held until the
+    block ends. `dbt deps` deletes dbt/dbt_packages/<package> before it unpacks it again, so an `ls` beside it in another pytest worker could find no
+    dbt_utils and fail (pgdt_verify, manual run of 2026-12-10)."""
+    import os
+    import subprocess
+    import tempfile
+
+    from filelock import FileLock
+    exe = _dbt_exe(root)
+    assert exe is not None, "dbt/.venv holds no dbt: run `uv sync --frozen` in dbt/ once (it installs dbt/uv.lock)"
+    with FileLock(_lock_path(root)), tempfile.TemporaryDirectory(prefix="pgdt_dbt_deps_") as log:
+        p = subprocess.run([str(exe), "deps"], cwd=str(pathlib.Path(root) / "dbt"), env={**os.environ, **_parse_env(), "DBT_LOG_PATH": log},
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        assert p.returncode == 0, f"dbt deps failed (exit {p.returncode}): {(p.stdout + p.stderr).strip()[-400:]}"
+        yield exe
+
+
+def _stand_in_dbt(tmp_path, monkeypatch, fail=None):
+    """A checkout whose dbt/.venv holds a dbt that exits 1 on the command `fail`; returns the commands run."""
+    import subprocess
+    exe = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    ran = []
+
+    def fake_run(cmd, cwd, env, **kw):
+        ran.append(cmd[1:])
+        assert cwd == str(tmp_path / "dbt") and env["DBT_DBNAME"] == "parse_only" and env["DBT_LOG_PATH"]
+        return subprocess.CompletedProcess(cmd, 1 if cmd[1] == fail else 0, "", "no package")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return ran
+
+
+def test_a_failed_dbt_deps_or_a_missing_dbt_stops_the_command(tmp_path, monkeypatch):
+    with pytest.raises(AssertionError, match="uv sync --frozen"), _packages_installed(tmp_path):
+        pass
+    ran = _stand_in_dbt(tmp_path, monkeypatch, fail="deps")
+    with pytest.raises(AssertionError, match="dbt deps failed"), _packages_installed(tmp_path):
+        pass
+    assert ran == [["deps"]]
+
+
+def test_no_other_dbt_deps_can_run_while_the_packages_are_in_use(tmp_path, monkeypatch):
+    from filelock import FileLock, Timeout
+    ran = _stand_in_dbt(tmp_path, monkeypatch)
+
+    def free():
+        try:
+            with FileLock(_lock_path(tmp_path), timeout=0):
+                return True
+        except Timeout:
+            return False
+
+    with _packages_installed(tmp_path) as exe:
+        assert exe == _dbt_exe(tmp_path) and ran == [["deps"]]
+        assert not free()
+    assert free()
+    assert _lock_path(tmp_path) != _lock_path(tmp_path / "other") and not _lock_path(REPO).is_relative_to(REPO)
+
+
 def _ci_selected(tmp_path):
-    """The nodes of `path:tests/contracts`, the selector the gates workflow runs, through dbt itself (`dbt ls` reads no database), with the parse
-    settings of declared_tables.PARSE_ENV. The locked packages are installed first and stay in place while it runs: a `dbt deps` beside it (in another pytest
-    worker) removes dbt_utils for a moment, which failed this `ls` in pgdt_verify (declared_tables.packages_installed)."""
+    """The nodes of `path:tests/contracts`, the selector the gates workflow runs, through dbt itself (`dbt ls` reads no database), with the bundle's
+    parse placeholders, the locked packages installed and held in place while it runs (_packages_installed)."""
     import json
     import os
     import subprocess
-    sys.path.insert(0, str(REPO / "governance"))
-    import declared_tables as dtb
-    with dtb.packages_installed(REPO) as exe:
+    with _packages_installed(REPO) as exe:
         p = subprocess.run([str(exe), "ls", "--no-partial-parse", "--select", "path:tests/contracts", "--output", "json",
                             "--output-keys", "name resource_type depends_on", "--target-path", str(tmp_path), "--log-path", str(tmp_path), "--quiet"],
-                           cwd=str(DBT), env={**os.environ, **dtb.PARSE_ENV}, capture_output=True, text=True, encoding="utf-8", timeout=600)
+                           cwd=str(DBT), env={**os.environ, **_parse_env()}, capture_output=True, text=True, encoding="utf-8", timeout=600)
     assert p.returncode == 0, (p.stdout + p.stderr)[-800:]
     return [json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
 

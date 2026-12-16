@@ -59,4 +59,4 @@ carry a global firewall between training and evaluation data; they record per mo
 ## Evidence
 
 The project lead's ruling of 2026-12-10, carried by issue #727. `docs/MODEL_CARD.md`; `governance/check_contracts.py`;
-`governance/declared_tables.py`; `dbt/firewall_check.py`.
+`dbt/tests/contracts/c43_every_relation_is_declared_or_on_the_baseline.sql`; `dbt/firewall_check.py`.

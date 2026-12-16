@@ -27,7 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 EXPOSURES = HERE / "models" / "exposures.yml"
 BLOCK = "api-routes"  # the name on the one marked block of exposures.yml
-PUB = "pgdt_pub"  # the publication database, as the published source files and governance/declared_tables.py name it
+PUB = "pgdt_pub"  # the publication database, as the published source files and C43's tests/unit/c43_repository.py name it
 # Every file that declares sources. A check that read only one of them would be blind to the other (#1585), so both are named here and a test
 # fails if a third file of sources appears under models/ without being added.
 SOURCE_FILES = ("sources.yml", "sources_inputs.yml")

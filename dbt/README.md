@@ -34,7 +34,7 @@ cd dbt && uv sync --frozen          # builds dbt/.venv (Linux in WSL for the DAG
 ```
 
 Every command that parses or runs the project runs `dbt deps` first, since a parse fails on a package test whose package is not
-installed: the `dbt ls` of the contracts' tests (`governance/declared_tables.py`, packages_installed), the bundle's dataset definitions (`conf/deploy/build_bundle.py`) and the
+installed: the `dbt ls` of the contracts' tests (`tests/unit/test_dbt_project.py`, _packages_installed), the bundle's dataset definitions (`conf/deploy/build_bundle.py`) and the
 DAG's `dbt_build` task. `dbt deps` reads the lock; to take a new release, change the version in `packages.yml` and run it again,
 which rewrites the lock.
 

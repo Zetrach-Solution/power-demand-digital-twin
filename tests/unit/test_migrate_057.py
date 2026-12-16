@@ -12,7 +12,8 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
-import declared_tables as dtb  # noqa: E402
+sys.path.insert(0, str(REPO / "tests" / "unit"))
+import c43_repository as c43  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_057_dbt_input_coverage.sql"
@@ -89,7 +90,7 @@ def test_the_source_is_declared_once_as_an_internal_input_riding_057_and_left_th
     assert cols == ["utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at", "refreshed_at"]          # migrate_054's columns, in its order
     catalogue = yaml.safe_load((REPO / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8"))["sources"]
     assert not any(f"{s['schema']}.{t['name']}" == REL for s in catalogue for t in s["tables"])          # not a catalogue entry
-    baseline = dtb.baseline()
-    assert "lab_database.public_data.input_coverage" not in baseline                                   # C43: a declared relation leaves the list in the same change
+    baseline = c43.baseline()
+    assert "warehouse.public_data.input_coverage" not in baseline                                   # C43: a declared relation leaves the list in the same change
 
 
