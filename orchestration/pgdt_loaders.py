@@ -134,6 +134,31 @@ FAMILIES = {
             ),
         ),
         Family(
+            "railway",
+            "MLIT's KSJ railway (N02) and station ridership (S12) files",
+            (
+                Loader(
+                    "ksj_railway",
+                    "dt.ingest.ksj_railway:main",
+                    20,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in (
+                            "ksj_railway_line",
+                            "ksj_railway_station",
+                            "ksj_station_ridership",
+                            "ksj_railway_class",
+                            "ksj_institution_type",
+                            "ksj_ridership_duplicate_code",
+                            "ksj_ridership_data_code",
+                        )
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "fit_area",
             "ANRE's FIT/FIP area tables",
             (

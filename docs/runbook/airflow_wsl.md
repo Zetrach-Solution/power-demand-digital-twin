@@ -310,6 +310,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py` | `public_data.flow_measured` | `pgdt_load_flow`; starts `pgdt_dbt` | irregular |
 | `jepx_spot.py --load` | `public_data.jepx_spot` | `pgdt_load_jepx` | yearly in April |
 | `national_holidays.py --load` (through dlt: needs a DSN, `DT_DSN` or a role's DSN file, and migrate_202612152330) | `public_data.national_holiday`; dlt's `public_data._dlt_loads`, `_dlt_version`, `_dlt_pipeline_state` and its staging copy `staging.national_holiday` | `pgdt_load_holidays` | yearly in March |
+| `ksj_railway.py`, its `main` with `--load` (through dlt, as the holidays: needs a DSN and migrate_202612161200; the zips pinned under `data/railway/ksj/` with a `retrieval.json`) | `public_data.ksj_railway_line`, `ksj_railway_station`, `ksj_station_ridership` and the four `ksj_*` code lists; dlt's own tables and the seven staging copies `staging.ksj_*` | `pgdt_load_railway` | irregular |
 | `fit_area_tables.py --load` | `public_data.fit_area_pv` | `pgdt_load_fit_area` | quarterly |
 | `ingest_fit_setsubi_national.py` | `public_data.fit_setsubi_pv` | `pgdt_load_fit_facilities` | irregular |
 | `ingest_meti_fy2024.py` | `public_data.meti_demand_stats` | `pgdt_load_meti` | monthly |

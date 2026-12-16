@@ -112,7 +112,11 @@ INSTITUTION_TYPE = (
 )
 DUPLICATE_CODE = (
     (1, None, "counted here: sum these rows"),
-    (2, None, "a copy of passengers counted under another operator's row of the same station: leave out of a total"),
+    (
+        2,
+        None,
+        "a copy of passengers counted under another operator's row of the same station: leave out of a total",
+    ),
 )
 DATA_CODE = (
     (1, None, "a figure is published for the year"),
@@ -142,7 +146,9 @@ def s12_year_keys(year):
     return tuple(f"S12_{n:03d}" for n in range(first, first + 4))
 
 
-S12_KEYS = frozenset(S12_STATION).union(*(s12_year_keys(y) for y in range(FIRST_YEAR, LAST_YEAR + 1)))
+S12_KEYS = frozenset(S12_STATION).union(
+    *(s12_year_keys(y) for y in range(FIRST_YEAR, LAST_YEAR + 1))
+)
 
 
 # ---- reading the files ---------------------------------------------------------------------------------------------------------------
@@ -158,7 +164,9 @@ def member(raw_zip, suffix):
         if len(names) > 1:
             names = [n for n in names if "UTF-8/" in n or "UTF8/" in n]
         if len(names) != 1:
-            raise Refused(f"expected one member ending {suffix!r}, found {sorted(n for n in zf.namelist() if n.endswith(suffix))}")
+            raise Refused(
+                f"expected one member ending {suffix!r}, found {sorted(n for n in zf.namelist() if n.endswith(suffix))}"
+            )
         return zf.read(names[0])
 
 
@@ -168,7 +176,11 @@ def features(raw_geojson, keys):
         doc = json.loads(raw_geojson.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         raise Refused(f"not UTF-8 GeoJSON: {e}") from e
-    if not isinstance(doc, dict) or doc.get("type") != "FeatureCollection" or not isinstance(doc.get("features"), list):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("type") != "FeatureCollection"
+        or not isinstance(doc.get("features"), list)
+    ):
         raise Refused("not a GeoJSON FeatureCollection")
     out = doc["features"]
     if not out:
@@ -178,7 +190,9 @@ def features(raw_geojson, keys):
         props = f.get("properties") if isinstance(f, dict) else None
         if not isinstance(props, dict) or set(props) != want:
             got = set(props) if isinstance(props, dict) else set()
-            raise Refused(f"feature {n}: attributes differ from the profile: missing {sorted(want - got)}, unexpected {sorted(got - want)}")
+            raise Refused(
+                f"feature {n}: attributes differ from the profile: missing {sorted(want - got)}, unexpected {sorted(got - want)}"
+            )
     return out
 
 
@@ -190,7 +204,9 @@ def _text(v, what, n):
 
 def _code(v, allowed, what, n):
     """A code of a code list, written as a number or as digits; refused unless it is one of `allowed`."""
-    if isinstance(v, bool) or not (isinstance(v, int) or (isinstance(v, str) and v.strip().isdigit())):
+    if isinstance(v, bool) or not (
+        isinstance(v, int) or (isinstance(v, str) and v.strip().isdigit())
+    ):
         raise Refused(f"feature {n}: {what} is not a code: {v!r}")
     c = int(v)
     if c not in allowed:
@@ -207,17 +223,25 @@ def _station_code(v, what, n):
 def linestring_ewkt(geometry, n):
     """The geometry as EWKT, 'SRID=4326;LINESTRING(lon lat, ...)'. Refused unless it is a GeoJSON LineString of two or more positions in Japan."""
     if not isinstance(geometry, dict) or geometry.get("type") != "LineString":
-        raise Refused(f"feature {n}: geometry is not a LineString: {(geometry or {}).get('type') if isinstance(geometry, dict) else geometry!r}")
+        raise Refused(
+            f"feature {n}: geometry is not a LineString: {(geometry or {}).get('type') if isinstance(geometry, dict) else geometry!r}"
+        )
     coords = geometry.get("coordinates")
     if not isinstance(coords, list) or len(coords) < 2:
         raise Refused(f"feature {n}: a LineString needs two or more positions")
     points = []
     for p in coords:
-        if not (isinstance(p, list) and len(p) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in p)):
+        if not (
+            isinstance(p, list)
+            and len(p) == 2
+            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in p)
+        ):
             raise Refused(f"feature {n}: position {p!r} is not (lon, lat)")
         lon, lat = float(p[0]), float(p[1])
         if not (LON_RANGE[0] <= lon <= LON_RANGE[1] and LAT_RANGE[0] <= lat <= LAT_RANGE[1]):
-            raise Refused(f"feature {n}: position ({lon}, {lat}) is outside Japan (a swapped axis?)")
+            raise Refused(
+                f"feature {n}: position ({lon}, {lat}) is outside Japan (a swapped axis?)"
+            )
         points.append(f"{lon!r} {lat!r}")
     return "SRID=4326;LINESTRING(" + ", ".join(points) + ")"
 
@@ -241,7 +265,13 @@ def lines(raw_zip):
     """[row] of ksj_railway_line from the N02 zip, one per railway section, in the file's order."""
     rows = []
     for n, f in enumerate(features(member(raw_zip, LINE_MEMBER), N02_LINE), start=1):
-        rows.append({"feature_no": n, **_section(f["properties"], n), "geometry": linestring_ewkt(f.get("geometry"), n)})
+        rows.append(
+            {
+                "feature_no": n,
+                **_section(f["properties"], n),
+                "geometry": linestring_ewkt(f.get("geometry"), n),
+            }
+        )
     return rows
 
 
@@ -279,7 +309,9 @@ def ridership(raw_zip):
         for year in range(FIRST_YEAR, LAST_YEAR + 1):
             dup, data, _remarks, passengers = s12_year_keys(year)
             value = p[passengers]
-            if isinstance(value, bool) or not (isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit())):
+            if isinstance(value, bool) or not (
+                isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit())
+            ):
                 raise Refused(f"feature {n}: passengers in {year} is not a whole number: {value!r}")
             rows.append(
                 {
@@ -308,7 +340,9 @@ def sha256(raw):
 DATASET = "public_data"
 STAGING_SCHEMA = "staging"
 REPLACE_STRATEGY = "insert-from-staging"
-PIPELINE = "ksj_railway"  # dlt's pipeline and schema name, as _dlt_version and _dlt_loads record them
+PIPELINE = (
+    "ksj_railway"  # dlt's pipeline and schema name, as _dlt_version and _dlt_loads record them
+)
 DATA_TABLES = ("ksj_railway_line", "ksj_railway_station", "ksj_station_ridership")
 TABLES = DATA_TABLES + tuple(LOOKUPS)
 # The item each data table comes from.
@@ -323,7 +357,11 @@ def _col(name, data_type, nullable=False, precision=None) -> "TColumnSchema":
     return cast("TColumnSchema", c)
 
 
-_PROVENANCE = [_col("source_id", "text"), _col("source_sha256", "text"), _col("load_batch_id", "bigint")]
+_PROVENANCE = [
+    _col("source_id", "text"),
+    _col("source_sha256", "text"),
+    _col("load_batch_id", "bigint"),
+]
 _DLT = [_col("_dlt_load_id", "text"), _col("_dlt_id", "text")]
 _SECTION = [
     _col("railway_class_code", "bigint", precision=16),
@@ -331,12 +369,22 @@ _SECTION = [
     _col("line_name", "text"),
     _col("operator_name", "text"),
 ]
-_LOOKUP = [_col("code", "bigint", precision=16), _col("name_ja", "text", nullable=True), _col("name_en", "text")]
+_LOOKUP = [
+    _col("code", "bigint", precision=16),
+    _col("name_ja", "text", nullable=True),
+    _col("name_en", "text"),
+]
 # The columns dlt writes to each table, in the order the migration creates them; the last two are dlt's own (the load and the row).
 COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
-    t: {c["name"]: c for c in cols}
+    t: {str(c["name"]): c for c in cols}
     for t, cols in {
-        "ksj_railway_line": [_col("feature_no", "bigint"), *_SECTION, _col("geometry", "text"), *_PROVENANCE, *_DLT],
+        "ksj_railway_line": [
+            _col("feature_no", "bigint"),
+            *_SECTION,
+            _col("geometry", "text"),
+            *_PROVENANCE,
+            *_DLT,
+        ],
         "ksj_railway_station": [
             _col("feature_no", "bigint"),
             *_SECTION,
@@ -361,11 +409,22 @@ COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
 }
 # Every relation the load touches. The four of dlt's own (public_data._dlt_*, staging._dlt_version) came with the pilot's migrate_202612152330;
 # migrate_202612161200 creates the rest, so the loader's role creates nothing.
-DLT_RELATIONS = (f"{DATASET}._dlt_loads", f"{DATASET}._dlt_version", f"{DATASET}._dlt_pipeline_state", f"{STAGING_SCHEMA}._dlt_version")
-RELATIONS = tuple(f"{DATASET}.{t}" for t in TABLES) + tuple(f"{STAGING_SCHEMA}.{t}" for t in TABLES) + DLT_RELATIONS
+DLT_RELATIONS = (
+    f"{DATASET}._dlt_loads",
+    f"{DATASET}._dlt_version",
+    f"{DATASET}._dlt_pipeline_state",
+    f"{STAGING_SCHEMA}._dlt_version",
+)
+RELATIONS = (
+    tuple(f"{DATASET}.{t}" for t in TABLES)
+    + tuple(f"{STAGING_SCHEMA}.{t}" for t in TABLES)
+    + DLT_RELATIONS
+)
 # dlt reads and appends to every relation, and empties each table and its staging copy with TRUNCATE (insert-from-staging).
 TRUNCATED = RELATIONS[: 2 * len(TABLES)]
-PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")] + [(r, "TRUNCATE") for r in TRUNCATED]
+PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")] + [
+    (r, "TRUNCATE") for r in TRUNCATED
+]
 
 
 def items(table, rows, sha, batch_id):
@@ -374,7 +433,11 @@ def items(table, rows, sha, batch_id):
         raise Refused("sha256 is not plain")
     if not rows:
         raise Refused(f"{table}: no rows")
-    extra = {"source_id": ITEMS[ITEM_OF[table]]["source_id"], "source_sha256": sha, "load_batch_id": int(batch_id)}
+    extra = {
+        "source_id": ITEMS[ITEM_OF[table]]["source_id"],
+        "source_sha256": sha,
+        "load_batch_id": int(batch_id),
+    }
     return [{**r, **extra} for r in rows]
 
 
@@ -391,7 +454,9 @@ def postgres_destination():
     creds = national_holidays.postgres_credentials(client.dsn_fields())
     import dlt
 
-    return dlt.destinations.postgres(credentials=creds, create_indexes=False, **destination_options())
+    return dlt.destinations.postgres(
+        credentials=creds, create_indexes=False, **destination_options()
+    )
 
 
 def schema():
@@ -401,7 +466,11 @@ def schema():
 
     s = dlt.Schema(PIPELINE)
     for t in TABLES:
-        s.update_table(new_table(t, write_disposition="replace", columns=list(copy.deepcopy(COLUMNS[t]).values())))
+        s.update_table(
+            new_table(
+                t, write_disposition="replace", columns=list(copy.deepcopy(COLUMNS[t]).values())
+            )
+        )
     return s
 
 
@@ -410,9 +479,13 @@ def source(data):
     import dlt
 
     if set(data) != set(TABLES):
-        raise Refused(f"the load needs every table: missing {sorted(set(TABLES) - set(data))}, unexpected {sorted(set(data) - set(TABLES))}")
+        raise Refused(
+            f"the load needs every table: missing {sorted(set(TABLES) - set(data))}, unexpected {sorted(set(data) - set(TABLES))}"
+        )
 
-    @dlt.source(schema=schema(), schema_contract="freeze")  # the source's name is its schema's, PIPELINE
+    @dlt.source(
+        schema=schema(), schema_contract="freeze"
+    )  # the source's name is its schema's, PIPELINE
     def ksj_railway():
         return [
             dlt.resource(
@@ -436,7 +509,12 @@ def run(data, destination, pipelines_dir):
     os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
     import dlt
 
-    pipeline = dlt.pipeline(pipeline_name=PIPELINE, destination=destination, dataset_name=DATASET, pipelines_dir=str(pipelines_dir))
+    pipeline = dlt.pipeline(
+        pipeline_name=PIPELINE,
+        destination=destination,
+        dataset_name=DATASET,
+        pipelines_dir=str(pipelines_dir),
+    )
     info = pipeline.run(source(data))
     info.raise_on_failed_jobs()
     (load_id,) = info.loads_ids
@@ -460,9 +538,7 @@ RAW_INGESTION_SQL = (
     "INSERT INTO metadata.raw_ingestion (source_id, target_schema, target_table, loader_script, git_commit, status, "
     "loaded_by, notes) VALUES (%s, 'public_data', %s, 'dt/ingest/ksj_railway.py', %s, 'partial', 'ksj_railway', %s) RETURNING ingestion_id"
 )
-BATCH_DONE_SQL = (
-    "UPDATE metadata.raw_ingestion SET rows_loaded = %s, status = 'success', notes = notes || ' ' || %s WHERE ingestion_id = %s"
-)
+BATCH_DONE_SQL = "UPDATE metadata.raw_ingestion SET rows_loaded = %s, status = 'success', notes = notes || ' ' || %s WHERE ingestion_id = %s"
 
 
 def catalogue_params(key, n_bytes, retrieved):
@@ -487,17 +563,25 @@ def landed_sql(table):
     """The count of `table`'s rows that dlt load `%s` wrote, with the table named as an identifier, never formatted in."""
     from psycopg import sql
 
-    return sql.SQL("SELECT count(*) FROM {} WHERE _dlt_load_id = %s").format(sql.Identifier(DATASET, table))
+    return sql.SQL("SELECT count(*) FROM {} WHERE _dlt_load_id = %s").format(
+        sql.Identifier(DATASET, table)
+    )
 
 
 def preflight(query):
     """Stop before any write unless every relation of the load exists and the session's role holds PRIVILEGES on them (`query` is dt.db.text)."""
     missing = query(MISSING_SQL, params=[list(RELATIONS)]).strip()
     if missing:
-        raise SystemExit(f"[ksj_railway] missing: {missing}; they arrive with Platform's migrations, never from this loader")
-    lacking = query(UNPRIVILEGED_SQL, params=[[r for r, _ in PRIVILEGES], [p for _, p in PRIVILEGES]]).strip()
+        raise SystemExit(
+            f"[ksj_railway] missing: {missing}; they arrive with Platform's migrations, never from this loader"
+        )
+    lacking = query(
+        UNPRIVILEGED_SQL, params=[[r for r, _ in PRIVILEGES], [p for _, p in PRIVILEGES]]
+    ).strip()
     if lacking:
-        raise SystemExit(f"[ksj_railway] the session's role does not hold: {lacking}; a grant is Platform's, by migration")
+        raise SystemExit(
+            f"[ksj_railway] the session's role does not hold: {lacking}; a grant is Platform's, by migration"
+        )
 
 
 def read(root):
@@ -510,7 +594,11 @@ def read(root):
         path = root.joinpath("data", *RAW_DIR, item["file_name"])
         sha[key] = fsh.verified_sha256(path, root, manifest)
         raw[key] = path.read_bytes()
-    rows = {"ksj_railway_line": lines(raw["n02"]), "ksj_railway_station": stations(raw["n02"]), "ksj_station_ridership": ridership(raw["s12"])}
+    rows = {
+        "ksj_railway_line": lines(raw["n02"]),
+        "ksj_railway_station": stations(raw["n02"]),
+        "ksj_station_ridership": ridership(raw["s12"]),
+    }
     return raw, sha, rows
 
 
@@ -530,8 +618,12 @@ def main(argv=None):
     import sys
 
     argv = sys.argv[1:] if argv is None else argv
-    if "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1":  # before anything is read or opened
-        raise SystemExit("[ksj_railway] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
+    if (
+        "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1"
+    ):  # before anything is read or opened
+        raise SystemExit(
+            "[ksj_railway] --load writes the database; set ALLOW_DB_WRITE=1 to mean it"
+        )
     root = pathlib.Path(__file__).resolve().parents[2]
     raw, sha, rows = read(root)
     print("[ksj_railway] " + "; ".join(f"{t} {len(rows[t])} rows" for t in DATA_TABLES))
@@ -540,8 +632,12 @@ def main(argv=None):
     import subprocess
     import tempfile
 
-    destination = postgres_destination()  # stops here, before any write, when the session has no DSN
-    git = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    destination = (
+        postgres_destination()
+    )  # stops here, before any write, when the session has no DSN
+    git = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
     from dt import db
     from dt.db import lock
     from dt.ingest import flow_reload
@@ -554,12 +650,21 @@ def main(argv=None):
     batch = {}
     for t in DATA_TABLES:
         key = ITEM_OF[t]
-        found = re.search(r"\d+", db.text(RAW_INGESTION_SQL, params=[ITEMS[key]["source_id"], t, git, "sha256=" + sha[key]]))
+        found = re.search(
+            r"\d+",
+            db.text(
+                RAW_INGESTION_SQL, params=[ITEMS[key]["source_id"], t, git, "sha256=" + sha[key]]
+            ),
+        )
         if not found:
             raise SystemExit(f"[ksj_railway] no batch id for {t}")
         batch[t] = found.group(0)
-        flow_reload.track_batch(db.text, batch[t])  # a batch that does not finish is marked 'failed' on the way out
-    data = {t: items(t, rows[t], sha[ITEM_OF[t]], batch[t]) for t in DATA_TABLES} | {t: lookup_rows(t) for t in LOOKUPS}
+        flow_reload.track_batch(
+            db.text, batch[t]
+        )  # a batch that does not finish is marked 'failed' on the way out
+    data = {t: items(t, rows[t], sha[ITEM_OF[t]], batch[t]) for t in DATA_TABLES} | {
+        t: lookup_rows(t) for t in LOOKUPS
+    }
     with tempfile.TemporaryDirectory(prefix="pgdt-dlt-") as work:
         try:
             load_id = run(data, destination, work)
@@ -568,7 +673,9 @@ def main(argv=None):
     for t in TABLES:
         landed = db.text(landed_sql(t), params=[load_id]).strip()
         if landed != str(len(data[t])):
-            raise SystemExit(f"[ksj_railway] dlt load {load_id}: {landed} rows of {t} landed, {len(data[t])} expected")
+            raise SystemExit(
+                f"[ksj_railway] dlt load {load_id}: {landed} rows of {t} landed, {len(data[t])} expected"
+            )
     for t in DATA_TABLES:
         db.execute(BATCH_DONE_SQL, params=[len(data[t]), "dlt_load_id=" + load_id, int(batch[t])])
         flow_reload.batch_succeeded(batch[t])

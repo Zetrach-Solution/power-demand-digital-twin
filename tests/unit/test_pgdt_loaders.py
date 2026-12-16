@@ -19,7 +19,9 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ORCH = REPO / "orchestration"
 DAGS = ORCH / "dags"
-MIGRATION = (REPO / "db" / "migrate_076_loader_cadence.sql").read_text(encoding="utf-8")
+# The migrations that write a loader table's cadence: migrate_076 for the tables it found, and the migration that creates a later family's tables.
+CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql")
+MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 
 class _Dag:
@@ -131,26 +133,32 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         assert [(a.name, a.uri) for a in t.kw["inlets"]] == [(f"source.{family.key}", f"pgdt-source://{family.key}")]
         assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] is None
         cmd = t.kw["bash_command"]
-        lock, run = cmd.index("-m dt.db.lock --status"), cmd.index(f"-m {loader.run}")
+        # a module run with -m, or a callable 'pkg.mod:name' (pgdt_pins.call), as the loader names it
+        how = f"-m {loader.run}" if ":" not in loader.run else "from {} import {}".format(*loader.run.split(":"))
+        lock, run = cmd.index("-m dt.db.lock --status"), cmd.index(how)
         assert lock < cmd.index("refusing to write") < run                                          # the lock is FREE before the loader starts
         assert ("ALLOW_DB_WRITE=1 " in cmd) is loader.gated and cmd.count("ALLOW_DB_WRITE=1") <= 1
         assert t.kw["env"]["ALLOW_DB_WRITE"] == "" and t.kw["execution_timeout"].total_seconds() == loader.minutes * 60
-        assert cmd.rstrip().endswith(f"-m {loader.run} {loader.args}".rstrip())
+        assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loader.args))
 
 
-def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m(loaders):
+def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m_or_a_callable_of_one(loaders):
     for family in loaders.FAMILIES.values():
         for loader in family.loaders:
-            path = REPO / (loader.run.replace(".", "/") + ".py")
+            module, _, name = loader.run.partition(":")
+            path = REPO / (module.replace(".", "/") + ".py")
             text = path.read_text(encoding="utf-8")
-            assert 'if __name__ == "__main__"' in text, loader.run
+            if name:                                         # new work: a callable, no __main__ guard (the entry-point hook)
+                assert re.search(rf"^def {name}\(argv=None\):", text, re.M) and 'if __name__ == "__main__"' not in text, loader.run
+            else:
+                assert 'if __name__ == "__main__"' in text, loader.run
             if loader.gated:
                 assert "ALLOW_DB_WRITE" in text and loader.args == "--load", loader.run    # the three loaders whose write is gated by it
 
 
 def test_every_writing_ingest_module_is_a_loader_here_or_named_with_its_reason(loaders):
     """The inventory: each dt/ingest module that writes the warehouse runs in a family, or the module's docstring says why it does not."""
-    run = {loader.run.rsplit(".", 1)[-1] for f in loaders.FAMILIES.values() for loader in f.loaders}
+    run = {loader.run.partition(":")[0].rsplit(".", 1)[-1] for f in loaders.FAMILIES.values() for loader in f.loaders}
     writers = {p.stem for p in (REPO / "dt" / "ingest").glob("*.py")
                if re.search(r"\b(INSERT INTO|COPY) (public_data|lab_[a-z]+)\.",p.read_text(encoding="utf-8"))
                or p.stem.startswith("ingest_flow_measured")}
