@@ -38,7 +38,7 @@ What lands:
     plateau_building_usage        the usage codes: group, the codelists' label, an English label
     plateau_municipality          the cities covered, as bronze.plateau_municipality holds them
 Processing, as the licence asks us to state it: the footprint is reduced to 2D and its area computed; the estimated floor area is footprint
-area times storeys above ground, about 22 % above PLATEAU's own published floor area (median ratio 1.22 in an independent check); the
+area times storeys above ground, which runs above PLATEAU's own published floor area (it counts every storey at the full footprint); the
 buildings are summed by half mesh and usage group.
 
 Not here: 3D geometry (LOD1, LOD2), PLATEAU's other themes, and any use of these tables by the estimate.
@@ -176,7 +176,12 @@ def selection(doc):
 class RangeFile(io.RawIOBase):
     """A remote file, read-only and seekable, whose bytes come from `fetch(start, stop)` -> (bytes, whole size); `fetch(-n, None)` is the
     last n bytes. zipfile reads it as it reads a local file. It keeps the tail it read first and the last span it fetched; `prefetch` asks for
-    a span in one request, so the members read next come from memory."""
+    a span in one request, so the members read next come from memory.
+
+    Product: none fits (searched fsspec's HTTPFileSystem/HTTPFile, in the lock, and remotezip). Both read a remote zip by ranges, but each
+    sends its requests through its own HTTP session (aiohttp, requests), outside dt/ingest/polite_http.py, which holds the data-engineer
+    charter's robots.txt check, the gap between two requests and the project's User-Agent in one place; fsspec's block cache also fetches
+    by fixed blocks, not by the members' spans. This class only maps zipfile's seeks and reads onto PoliteClient.get_range."""
 
     def __init__(self, fetch, tail=TAIL_BYTES):
         self._fetch = fetch

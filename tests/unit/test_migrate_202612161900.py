@@ -173,7 +173,10 @@ def test_the_sources_meta_names_the_licence_and_the_attribution_and_its_descript
     assert "designated city" in source["description"] and "14100" in source["description"]
     columns = {c["name"]: c["description"] for c in mesh["columns"]}
     for g in pb.GROUPS:
-        assert "22 %" in columns[f"estimated_floor_area_m2_{g}"] and "1.22" in columns[f"estimated_floor_area_m2_{g}"], g
+        text = columns[f"estimated_floor_area_m2_{g}"]
+        # the bias in words: a measured ratio is a figure, and figures come from docs/key_numbers.json
+        assert "above PLATEAU's own published floor area" in text, g
+        assert not re.search(r"\d\s*%|ratio \d", text), g
     assert "unknown, not zero" in columns["covered"]
 
 
