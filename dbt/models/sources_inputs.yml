@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -731,3 +731,81 @@ sources:
             description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
           - name: _dlt_id
             description: "dlt's id of the row."
+  # KSJ A55 zoning (#1222): MLIT's National Land Numerical Information, urban planning decisions, 2024 edition, the zoning layer only, loaded by dlt
+  # (dt/ingest/ksj_zoning.py), with the 500 m aggregate the loader builds in PostGIS; the tables created by migrate_202612161800. `attribution` is the
+  # item page's required credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In English: 'Source: "National Land
+  # Numerical Information (urban planning decision data)" (MLIT) (<page>), processed by us'.
+  - name: ksj_zoning
+    schema: public_data
+    description: "Read only. dbt never writes this schema. Zoning (use districts) of every municipality from KSJ A55 (MLIT National Land Numerical Information, urban planning decisions, 2024 edition): one row per zoning polygon, its code list with each zone's group (residential, commercial or industrial), and the square metres of each group per JIS half mesh; loaded whole by dlt (dt/ingest/ksj_zoning.py). Where load can legally grow, as reference information. RESTRICTION: reference information only, not for building confirmation or real-estate disclosure; the boundaries are approximate and may be incomplete or out of date for a given municipality (each municipality's reference date is in reference_date). CC BY 4.0: a product that uses it credits the item with the attribution in meta."
+    meta:
+      grant_migration: "202612161800"
+      publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT), National Land Numerical Information"
+      page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A55-2024.html"
+      download_url: "https://nlftp.mlit.go.jp/ksj/gml/data/A55/A55-24/A55-24_<prefecture>000_SHP.zip"
+      edition: "A55-24 (2024)"
+      license: "CC-BY-4.0"
+      license_url: "https://nlftp.mlit.go.jp/ksj/other/agreement_01.html"
+      restriction: "Reference information only: not for building confirmation or real-estate disclosure. The boundaries are approximate and may be incomplete or out of date for a given municipality; each municipality's reference date is in the data list."
+      attribution: "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08\u90fd\u5e02\u8a08\u753b\u6c7a\u5b9a\u60c5\u5831\u30c7\u30fc\u30bf\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A55-2024.html\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: ksj_zoning
+        description: "One row per polygon of the A55 zoning layer, by prefecture file, municipality layer and position. Reference information only; see the source's restriction."
+        columns:
+          - name: source_file
+            description: "The prefecture's zip the polygon came from, A55-24_<prefecture>000_SHP.zip. With layer and feature_no, the key."
+          - name: layer
+            description: "The name of the zoning layer (one municipality's shapefile) inside the zip."
+          - name: feature_no
+            description: "The polygon's position in its layer, from 1."
+          - name: municipality_code
+            description: "The five-digit municipality code (without its check digit)."
+          - name: youto_code
+            description: "The zoning code as the file gives it (ksj_zoning_youto.code)."
+          - name: building_coverage_pct
+            description: "The building coverage ratio in percent, as published; empty where the file publishes none."
+          - name: floor_area_ratio_pct
+            description: "The floor-area ratio in percent, as published; empty where the file publishes none."
+          - name: reference_date
+            description: "The municipality's reference date in the item's data list (A55_R6_datalist.xlsx); empty where the list gives none."
+          - name: geometry
+            description: "The polygon, a PostGIS MultiPolygon in EPSG:4326, longitude first; an invalid polygon is repaired by the loader."
+          - name: source_id
+            description: "The metadata.source_catalog id of the item loaded."
+          - name: source_sha256
+            description: "The sha256 of the prefecture zip the row came from, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_zoning_youto
+        description: "The zoning code list: each code the files use, paired with the statutory zone (of the thirteen of the City Planning Act) its name gives, and that zone's group."
+        columns:
+          - name: code
+            description: "The zoning code as the files give it. The key."
+          - name: name_ja
+            description: "The zone's statutory Japanese name, as the files name it."
+          - name: name_en
+            description: "The zone's English name, as MLIT gives it."
+          - name: zone_group
+            description: "residential, commercial or industrial: the grouping the aggregate sums by."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: ksj_zoning_mesh500
+        description: "Square metres of zoning per JIS half mesh (500 m) and zone group, from the intersection of each polygon with the cell (grid.cell_geom), built by the loader in PostGIS after each load. A mesh with no row has no zoning designated: that is not unknown."
+        columns:
+          - name: mesh_code
+            description: "The JIS half mesh (level 4) code, 9 digits. With zone_group, the key."
+          - name: zone_group
+            description: "residential, commercial or industrial (ksj_zoning_youto.zone_group)."
+          - name: area_m2
+            description: "The geodesic area, in square metres, of the group's polygons inside the cell; more than zero."
+          - name: polygon_count
+            description: "How many of the group's polygons lie partly or wholly inside the cell."
+          - name: zoning_load_id
+            description: "The dlt load of ksj_zoning the row was built from (public_data._dlt_loads.load_id)."

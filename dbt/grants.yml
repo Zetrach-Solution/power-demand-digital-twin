@@ -112,6 +112,10 @@ select_by_migration:
     - public_data.estat_econ_census_2021_mesh500_industry
     - public_data.estat_econ_census_2021_mesh500_size
     - public_data.estat_econ_census_2021_indicator
+  "202612161800":                                 # KSJ A55 zoning (#1222): the polygons and code list dlt loads and the 500 m aggregate the loader builds; the source ksj_zoning
+    - public_data.ksj_zoning
+    - public_data.ksj_zoning_youto
+    - public_data.ksj_zoning_mesh500
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

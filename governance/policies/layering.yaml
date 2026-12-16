@@ -30,10 +30,11 @@ schemas:
       - who: dt.grid.rebuild_mesh_1km
         writes: public_data.census_dwelling_mesh_1km
         why: *d28_rebuild
-    # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays, dt.ingest.ksj_railway and
-    # dt.ingest.estat_econ_census_2021 write them through dlt's postgres destination, which C23's scan of SQL text cannot see; listed here because
-    # the writes are real. migrate_202612152330 creates them, migrate_202612161200 the KSJ tables and migrate_202612161600 the economic census
-    # tables, so no loader creates a table here.
+    # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays, dt.ingest.ksj_railway,
+    # dt.ingest.estat_econ_census_2021 and dt.ingest.ksj_zoning write them through dlt's postgres destination, which C23's scan of SQL text cannot
+    # see; listed here because the writes are real. migrate_202612152330 creates them, migrate_202612161200 the KSJ railway tables,
+    # migrate_202612161600 the economic census tables and migrate_202612161800 the KSJ zoning tables, so no loader creates a table here.
+    # (dt.ingest.ksj_zoning's aggregate, public_data.ksj_zoning_mesh500, is its own SQL, which the scan reads.)
     tool_tables:
       - who: dt.ingest.national_holidays
         writes: [public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
@@ -44,6 +45,8 @@ schemas:
       - who: dt.ingest.estat_econ_census_2021
         writes: [public_data.estat_econ_census_2021_mesh500_industry, public_data.estat_econ_census_2021_mesh500_size,
                  public_data.estat_econ_census_2021_indicator, public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
+      - who: dt.ingest.ksj_zoning
+        writes: [public_data.ksj_zoning, public_data.ksj_zoning_youto, public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
 
   lab_data:
     role: core
@@ -148,6 +151,8 @@ schemas:
       - who: dt.ingest.estat_econ_census_2021     # its three staging copies, migrate_202612161600
         writes: [staging.estat_econ_census_2021_mesh500_industry, staging.estat_econ_census_2021_mesh500_size,
                  staging.estat_econ_census_2021_indicator, staging._dlt_version]
+      - who: dt.ingest.ksj_zoning     # its two staging copies, migrate_202612161800
+        writes: [staging.ksj_zoning, staging.ksj_zoning_youto, staging._dlt_version]
 
   metadata:
     role: registry
