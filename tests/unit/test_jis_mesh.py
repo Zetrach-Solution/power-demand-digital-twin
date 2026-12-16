@@ -4,7 +4,9 @@ mesh as the platform's base grid is that placing a point in its cell, and findin
 cell's own bounds, are both closed-form.
 """
 import importlib.util
+import math
 import pathlib
+import random
 
 import pytest
 
@@ -130,6 +132,53 @@ def test_mesh_parent_refuses_a_level_finer_than_the_codes_own():
     code3 = jm.mesh_code(35.6895, 139.6917, 3)
     with pytest.raises(ValueError, match="finer than"):
         jm.mesh_parent(code3, 4)
+
+
+# Cell edges built by float arithmetic, the way a caller derives them from a corner, a
+# bound or a lattice. The old level-by-level cascade put 960 of the 1,920 longitude edges,
+# 9 of the 400 1 km latitude edges and 8 of the 320 primary and secondary latitude edges
+# in the cell to the south or west (#1213).
+EDGE_FAMILIES = {
+    "primary and secondary latitude": [((p * 40 + k * 5) / 60, 139.3)
+                                       for p in range(30, 70) for k in range(8)],
+    "1 km latitude": [((p * 40 + k * 0.5) / 60, 139.3) for p in range(50, 55) for k in range(80)],
+    "1 km longitude": [(35.3, u + k * 0.0125) for u in range(122, 146) for k in range(80)],
+    "500 m corners": [((53 * 40 + k * 0.25) / 60, 139 + m * 0.00625)
+                      for k in range(0, 160, 7) for m in range(0, 160, 3)],
+}
+
+
+@pytest.mark.parametrize("family", EDGE_FAMILIES)
+def test_a_point_on_a_cell_edge_belongs_to_the_cell_north_and_east_of_it(family):
+    """At every level the point lies in its cell and not on the cell's north or east edge:
+    a point put in the cell to its south or west sits on that cell's far edge instead."""
+    shifted = []
+    for lat, lon in EDGE_FAMILIES[family]:
+        for level in (1, 2, 3, 4):
+            lat_min, lat_max, lon_min, lon_max = jm.mesh_bounds(jm.mesh_code(lat, lon, level))
+            if not (lat_min - 1e-9 <= lat < lat_max - 1e-9 and lon_min - 1e-9 <= lon < lon_max - 1e-9):
+                shifted.append((lat, lon, level))
+    assert not shifted, f"{len(shifted)} edge points shifted, e.g. {shifted[:5]}"
+
+
+def test_every_point_off_an_edge_gets_the_code_exact_arithmetic_gives():
+    """100,000 seeded points across Japan, against the lattice cell computed in exact
+    rational arithmetic from each float's own value: the lattice rule changes the code of
+    no point off an edge."""
+    from fractions import Fraction
+
+    rng = random.Random(20261216)
+    wrong = []
+    for _ in range(100_000):
+        lat, lon = rng.uniform(24.0, 45.6), rng.uniform(122.0, 154.0)
+        i, j = math.floor(Fraction(lat) * 240), math.floor(Fraction(lon) * 160)
+        p1, r_lat = divmod(i, 160)
+        u1, r_lon = divmod(j, 160)
+        want = (f"{p1:02d}{u1 - 100:02d}{r_lat // 20}{r_lon // 20}"
+                f"{r_lat % 20 // 2}{r_lon % 20 // 2}{1 + r_lon % 2 + 2 * (r_lat % 2)}")
+        if jm.mesh_code(lat, lon, 4) != want:
+            wrong.append((lat, lon))
+    assert not wrong, f"{len(wrong)} points, e.g. {wrong[:5]}"
 
 
 def test_self_test_passes():
