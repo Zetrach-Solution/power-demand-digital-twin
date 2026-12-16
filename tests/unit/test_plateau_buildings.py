@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import pathlib
+import sys
 import zipfile
 import zlib
 
@@ -64,7 +65,10 @@ def _city(raw=None, tail=64 << 10):
 def catalog(tmp_path):
     warehouse = tmp_path / "lake"
     warehouse.mkdir()
-    cat = SqlCatalog("test", uri=f"sqlite:///{tmp_path / 'catalog.db'}", warehouse=warehouse.as_uri())
+    # PyIceberg 0.12's default PyArrowFileIO reads file:///C:/... as the path /C:/..., which Windows refuses; fsspec's local file system
+    # reads it right. Elsewhere the default IO, the one the lake host runs, is the one tested.
+    file_io = {"py-io-impl": "pyiceberg.io.fsspec.FsspecFileIO"} if sys.platform == "win32" else {}
+    cat = SqlCatalog("test", uri=f"sqlite:///{tmp_path / 'catalog.db'}", warehouse=warehouse.as_uri(), **file_io)
     pb.ensure_tables(cat)
     return cat
 
