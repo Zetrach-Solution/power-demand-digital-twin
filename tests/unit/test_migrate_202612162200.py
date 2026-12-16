@@ -105,7 +105,7 @@ def test_it_creates_every_relation_the_loader_needs_and_nothing_else():
     assert (
         sorted(created)
         == sorted(PUBLIC + STAGING)
-        == sorted(r for r in ec.relations(pc.TABLES) if r not in ec.DLT_RELATIONS)
+        == sorted(r for r in ec.relations_of(pc.TABLES) if r not in ec.DLT_RELATIONS)
     )
     assert "CREATE SCHEMA" not in _code(SQL)
     for rel in ec.DLT_RELATIONS:  # dlt's own, the pilot's: read, never made here
@@ -115,7 +115,7 @@ def test_it_creates_every_relation_the_loader_needs_and_nothing_else():
 
 
 def test_each_table_and_its_staging_copy_have_the_loaders_columns_and_types():
-    columns = ec.columns(pc.DATA_TABLES, pc.LOOKUP)
+    columns = ec.columns_of(pc.DATA_TABLES, pc.LOOKUP)
     for t in pc.TABLES:
         want = [[c["name"], _pg_type(c)] for c in columns[t].values()]
         assert _created(f"public_data.{t}") == want, t
@@ -159,7 +159,7 @@ def test_it_grants_what_dlt_runs_to_the_layer_roles_alone():
         f"SELECT, INSERT, TRUNCATE ON {', '.join(STAGING)} TO pgdt_ingest",
         f"SELECT ON {', '.join(PUBLIC)} TO {GRANTS['layer_role']}",
     ]
-    assert {r for r, p in ec.privileges(pc.TABLES) if p == "TRUNCATE"} == set(PUBLIC + STAGING)
+    assert {r for r, p in ec.privileges_of(pc.TABLES) if p == "TRUNCATE"} == set(PUBLIC + STAGING)
     assert (
         "UPDATE" not in " ".join(grants)
         and "DELETE" not in " ".join(grants)
