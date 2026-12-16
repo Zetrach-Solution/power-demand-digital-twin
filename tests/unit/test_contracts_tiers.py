@@ -143,7 +143,12 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
     assert set(hooks) - {"pytest-changed", "web-checks"} == {"ruff-check", "ruff-format", "mypy", "db-layer-docker", "no-superuser-literal",
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
                                                              "psql-shell-out", "no-new-entry-point", "no-host-path",
-                                                             "zizmor", "actionlint", "squawk", "migration-not-in-a-transaction"}
+                                                             "zizmor", "actionlint", "squawk", "migration-not-in-a-transaction",
+                                                             # the concern registry's hooks (#876; tests/unit/test_concern_hooks.py)
+                                                             "concern-backups", "concern-scheduling", "concern-scheduling-files",
+                                                             "concern-alerting", "concern-stack-definitions", "concern-python-envs",
+                                                             "concern-decision-records", "concern-map-front-end",
+                                                             "concern-map-front-end-files"}
     for hid in ("ruff-check", "ruff-format", "mypy"):
         assert hooks[hid]["always_run"] is True and hooks[hid]["pass_filenames"] is False, hid
         assert "manual" in hooks[hid].get("stages", ["manual"]), hid                             # no `stages`: every stage
