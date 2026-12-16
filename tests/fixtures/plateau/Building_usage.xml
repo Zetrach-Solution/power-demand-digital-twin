@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A synthetic PLATEAU code list (codelists/Building_usage.xml): the codes as published, the labels romanised placeholders so that no literal CJK
+     character is committed. tests/unit/test_plateau_buildings.py. -->
+<gml:Dictionary xmlns:gml="http://www.opengis.net/gml" gml:id="Building_usage">
+  <gml:name>Building_usage</gml:name>
+  <gml:dictionaryEntry><gml:Definition gml:id="id1"><gml:description>gyomu shisetsu</gml:description><gml:name>401</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id2"><gml:description>shogyo shisetsu</gml:description><gml:name>402</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id3"><gml:description>shukuhaku shisetsu</gml:description><gml:name>403</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id4"><gml:description>shogyokei fukugo shisetsu</gml:description><gml:name>404</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id5"><gml:description>jutaku</gml:description><gml:name>411</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id6"><gml:description>kyodo jutaku</gml:description><gml:name>412</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id7"><gml:description>tenpo nado heiyo jutaku</gml:description><gml:name>413</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id8"><gml:description>tenpo nado heiyo kyodo jutaku</gml:description><gml:name>414</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id9"><gml:description>sagyosho heiyo jutaku</gml:description><gml:name>415</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id10"><gml:description>kankocho shisetsu</gml:description><gml:name>421</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id11"><gml:description>bunkyo kosei shisetsu</gml:description><gml:name>422</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id12"><gml:description>unyu soko shisetsu</gml:description><gml:name>431</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id13"><gml:description>kojo</gml:description><gml:name>441</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id14"><gml:description>norin gyogyo yo shisetsu</gml:description><gml:name>451</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id15"><gml:description>kyokyu shori shisetsu</gml:description><gml:name>452</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id16"><gml:description>bouei shisetsu</gml:description><gml:name>453</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id17"><gml:description>sonota</gml:description><gml:name>454</gml:name></gml:Definition></gml:dictionaryEntry>
+  <gml:dictionaryEntry><gml:Definition gml:id="id18"><gml:description>fumei</gml:description><gml:name>461</gml:name></gml:Definition></gml:dictionaryEntry>
+</gml:Dictionary>

@@ -221,6 +221,27 @@ FAMILIES = {
             ),
         ),
         Family(
+            "plateau",
+            "PLATEAU's building data in the lake (bronze.plateau_building, read from the CityGML zips)",
+            (
+                Loader(
+                    "plateau_buildings",
+                    "dt.ingest.plateau_buildings:main",
+                    120,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in (
+                            "plateau_building_mesh500",
+                            "plateau_building_usage",
+                            "plateau_municipality",
+                        )
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "fit_area",
             "ANRE's FIT/FIP area tables",
             (

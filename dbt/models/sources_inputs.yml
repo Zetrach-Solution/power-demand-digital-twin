@@ -485,7 +485,7 @@ sources:
             description: "Establishments in all industries."
   - name: dlt_state
     schema: public_data
-    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py and dt/ingest/estat_municipal_stats.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py, dt/ingest/estat_municipal_stats.py and dt/ingest/plateau_buildings.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
@@ -494,7 +494,7 @@ sources:
           - name: load_id
             description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
           - name: schema_name
-            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
           - name: status
             description: "0 when the load completed. dlt writes the row only then."
           - name: inserted_at
@@ -511,7 +511,7 @@ sources:
           - name: inserted_at
             description: "When dlt stored this version."
           - name: schema_name
-            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
+            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
           - name: version_hash
             description: "The hash that identifies this version of the schema."
           - name: schema
@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -947,3 +947,121 @@ sources:
       - name: estat_manufacturing_2025_indicator
         description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2025 table: Japanese and English label, unit and reference period."
         columns: *estat_municipal_lookup_columns
+  # PLATEAU buildings (#1221): Project PLATEAU's 3D City Models, loaded by dlt (dt/ingest/plateau_buildings.py), the tables created by
+  # migrate_202612162100. The building-level rows are in the lake (Iceberg, bronze.plateau_building), not here. `attribution` is the licence's required
+  # credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In English: 'Source: "3D City Models (Project PLATEAU)" (MLIT
+  # and each local government) (<page>), processed by us'.
+  - name: plateau
+    schema: public_data
+    description: "Read only. dbt never writes this schema. PLATEAU's buildings (3D City Models, MLIT and the municipalities) summed on the JIS half mesh (500 m, 9-digit code), with the usage code lookup and the cities covered; loaded whole by dlt (dt/ingest/plateau_buildings.py) from the lake's building table bronze.plateau_building, which holds every building of the newest edition of each covered city. Coverage is partial: only the cities in plateau_municipality are covered, and a mesh with no row in plateau_building_mesh500 is unknown, never zero. PLATEAU publishes a designated city under its city code (for example 14100), not its wards' codes, which the platform's crosswalks use; the aggregate is keyed by mesh_code, so this does not matter there, and the ward is kept per building in the lake (building_city_code). A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612162100"
+      publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT) and each municipality, Project PLATEAU"
+      page: "https://www.mlit.go.jp/plateau/open-data/"
+      catalogue_url: "https://api.plateau.reearth.io/datacatalog/plateau-datasets"
+      license: "PDL-1.0"
+      license_url: "https://www.mlit.go.jp/plateau/site-policy/"
+      attribution: "\u51fa\u5178\uff1a\u300c3D\u90fd\u5e02\u30e2\u30c7\u30eb\uff08Project PLATEAU\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\u3001\u5404\u5730\u65b9\u516c\u5171\u56e3\u4f53\uff09\uff08https://www.mlit.go.jp/plateau/open-data/\uff09\u3092\u3082\u3068\u306b\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: plateau_building_mesh500
+        description: "One row per JIS half mesh holding at least one building (by its footprint's centroid) of a covered city: building count, footprint area and estimated floor area by usage group, and PLATEAU's own floor area beside them. A mesh with no row is unknown, not zero: it lies outside the covered cities, or inside one with no building there; plateau_municipality says which cities are covered. A mesh on the edge of a covered city counts only that city's buildings. A building with no footprint is in no mesh (plateau_municipality.buildings_placed)."
+        columns:
+          - name: mesh_code
+            description: "The JIS half mesh (level 4) code, 9 digits, of the buildings' footprint centroids. The key."
+          - name: covered
+            description: "True on every row: the mesh holds buildings of a covered city. A mesh outside coverage has no row, which means unknown, not zero."
+          - name: buildings
+            description: "Buildings in the mesh, all usage groups; the sum of the six buildings_<group> columns."
+          - name: buildings_residential
+            description: "Buildings of usage group residential (PLATEAU usage codes 411 to 415: houses and apartment houses, with or without shops or workshops)."
+          - name: footprint_area_m2_residential
+            description: "Footprint area of the residential buildings, square metres: the geodesic area on GRS80 of each 2D footprint (LOD0 footprint, else LOD0 roof edge, else the base of the LOD1 solid)."
+          - name: estimated_floor_area_m2_residential
+            description: "Estimated floor area of the residential buildings, square metres: footprint area times storeys above ground, for the buildings whose storey count is known. This estimate runs above PLATEAU's own published floor area, because it counts every storey at the full footprint; published_floor_area_m2 keeps PLATEAU's own where it exists."
+          - name: buildings_commercial
+            description: "Buildings of usage group commercial (codes 401 to 404: offices, shops, accommodation and mixed commercial facilities)."
+          - name: footprint_area_m2_commercial
+            description: "Footprint area of the commercial buildings, square metres, as footprint_area_m2_residential."
+          - name: estimated_floor_area_m2_commercial
+            description: "Estimated floor area of the commercial buildings, square metres: footprint area times storeys above ground, which runs above PLATEAU's own published floor area because it counts every storey at the full footprint."
+          - name: buildings_public
+            description: "Buildings of usage group public (codes 421 and 422: government offices; education, culture and welfare facilities)."
+          - name: footprint_area_m2_public
+            description: "Footprint area of the public buildings, square metres, as footprint_area_m2_residential."
+          - name: estimated_floor_area_m2_public
+            description: "Estimated floor area of the public buildings, square metres: footprint area times storeys above ground, which runs above PLATEAU's own published floor area because it counts every storey at the full footprint."
+          - name: buildings_industrial
+            description: "Buildings of usage group industrial (codes 431, 441 and 452: transport and warehouses, factories, supply and treatment facilities)."
+          - name: footprint_area_m2_industrial
+            description: "Footprint area of the industrial buildings, square metres, as footprint_area_m2_residential."
+          - name: estimated_floor_area_m2_industrial
+            description: "Estimated floor area of the industrial buildings, square metres: footprint area times storeys above ground, which runs above PLATEAU's own published floor area because it counts every storey at the full footprint."
+          - name: buildings_other
+            description: "Buildings of usage group other (codes 451, 453 and 454: agriculture, forestry and fishery, defence, other)."
+          - name: footprint_area_m2_other
+            description: "Footprint area of the buildings of group other, square metres, as footprint_area_m2_residential."
+          - name: estimated_floor_area_m2_other
+            description: "Estimated floor area of the buildings of group other, square metres: footprint area times storeys above ground, which runs above PLATEAU's own published floor area because it counts every storey at the full footprint."
+          - name: buildings_unknown
+            description: "Buildings whose use is unknown: code 461, or no usage given."
+          - name: footprint_area_m2_unknown
+            description: "Footprint area of the buildings of unknown use, square metres, as footprint_area_m2_residential."
+          - name: estimated_floor_area_m2_unknown
+            description: "Estimated floor area of the buildings of unknown use, square metres: footprint area times storeys above ground, which runs above PLATEAU's own published floor area because it counts every storey at the full footprint."
+          - name: published_floor_area_m2
+            description: "PLATEAU's own total floor area (uro:totalFloorArea), summed over the buildings that carry it, square metres; 0 where none does. Compare it with the estimate only over buildings_with_published_floor_area."
+          - name: buildings_with_published_floor_area
+            description: "Buildings that carry PLATEAU's own floor area."
+          - name: buildings_without_estimate
+            description: "Buildings with no estimated floor area, because their storey count above ground is unknown (PLATEAU's 9999, or not given); their footprint is counted, their floor area is not."
+          - name: source_id
+            description: "The metadata.source_catalog id of the source, mlit_plateau_bldg."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: plateau_building_usage
+        description: "One row per usage code of PLATEAU's Building_usage code list: the group it is summed in, the label the cities' code lists give it, and an English label."
+        columns:
+          - name: usage_code
+            description: "PLATEAU's usage code (bldg:usage), 3 digits, as published. The key."
+          - name: usage_group
+            description: "The group the code is summed in: residential, commercial, public, industrial, other or unknown."
+          - name: label_ja
+            description: "The code's label in the cities' Building_usage.xml, verbatim; the most frequent where cities differ; empty where no loaded building has the code."
+          - name: label_en
+            description: "An English label of the loader's (dt/ingest/plateau_buildings.py, USAGE)."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: plateau_municipality
+        description: "One row per city PLATEAU covers, as loaded: the newest edition with a CityGML zip in PLATEAU's catalogue. The coverage plateau_building_mesh500 is read against. A designated city appears under its city code, not its wards'."
+        columns:
+          - name: municipality_code
+            description: "The city's 5-digit code as PLATEAU's catalogue gives it (a designated city's own code, for example 14100). The key."
+          - name: edition_year
+            description: "The PLATEAU edition read: the newest with a CityGML zip."
+          - name: citygml_url
+            description: "The CityGML zip the buildings were read from, by HTTP range requests."
+          - name: zip_bytes
+            description: "The zip's size, bytes; only its udx/bldg members and its usage code list were read."
+          - name: gml_members
+            description: "The udx/bldg/*.gml members read."
+          - name: buildings
+            description: "Buildings read, one per bldg:Building."
+          - name: buildings_placed
+            description: "Buildings with a footprint, so in a half mesh of plateau_building_mesh500."
+          - name: source_sha256
+            description: "sha256 over the members' names and sha256s, in file order: the same value means the same bytes were read."
+          - name: source_id
+            description: "The metadata.source_catalog id of the source, mlit_plateau_bldg."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
