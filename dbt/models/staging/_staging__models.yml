@@ -28,3 +28,35 @@ models:
           - not_null
       - name: geometry
         description: "The centre, a PostGIS point in EPSG:4326."
+  - name: stg_estat__econ_census_2021_mesh500
+    description: "One row per JIS half mesh (500 m) of the 2021 Economic Census for Business Activity (e-Stat T001162), with the three indicators the substation load estimate reads today from the older tables as wide columns: establishments, employees, and employees in manufacturing. From the source estat_econ_census_2021 (Government of Japan Standard Terms of Use 2.0, CC BY 4.0 compatible: a product that uses it credits the source with the attribution in the source's meta). A suppressed value is null with its flag true; nothing is imputed. No engine input reads it yet."
+    columns:
+      - name: mesh_code
+        description: "The JIS half mesh (level 4) code, 9 digits. The key."
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: survey_year
+        description: "The census year, 2021."
+      # Each flag is set on every row when its indicator was found: a null flag means no indicator of the lookup carries the English label the
+      # model pivots on (the loader's label did not match the published one), and the value column beside it would be empty.
+      - name: establishments
+        description: "Establishments in all industries; null when suppressed."
+      - name: establishments_suppressed
+        description: "True where the publisher suppressed the establishments of the mesh."
+        data_tests:
+          - not_null
+      - name: employees
+        description: "Employees in all industries, persons; null when suppressed."
+      - name: employees_suppressed
+        description: "True where the publisher suppressed the employees of the mesh."
+        data_tests:
+          - not_null
+      - name: employees_manufacturing
+        description: "Employees in manufacturing (industry E), persons; null when suppressed."
+      - name: employees_manufacturing_suppressed
+        description: "True where the publisher suppressed the manufacturing employees of the mesh."
+        data_tests:
+          - not_null

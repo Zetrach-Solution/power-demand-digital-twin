@@ -6,6 +6,7 @@ environment, refuses any server but the warehouse of record before any model, an
 The real run (build, tests, refusals) is measured on a throwaway Postgres and
 recorded in the pull request.
 """
+
 import importlib.util
 import pathlib
 import re
@@ -21,8 +22,19 @@ import api_exposures as ax  # noqa: E402
 # Settings from the shell that the DAG module reads when it is loaded. A test that runs the DAG's bash command must not reach the real lock, the real
 # password file or the real repository through one of them, so every test starts without them and sets what it needs itself. The two host settings
 # (dt/paths.py) start at stand-in values outside the repository, which no host has; the host's own env file is never read (conftest.py).
-_OUTSIDE_SETTINGS = ("PGDT_REPO", "PGDT_PYTHON", "PGDT_DBT", "PGDT_DAG_STATE_DIR", "PGDT_STATE_DIR", "PGDT_DBT_PASSWORD_FILE",
-                     "DBT_HOST", "DBT_PORT", "DBT_DBNAME", "DBT_PROFILES_DIR", "DBT_ENV_SECRET_PASSWORD")
+_OUTSIDE_SETTINGS = (
+    "PGDT_REPO",
+    "PGDT_PYTHON",
+    "PGDT_DBT",
+    "PGDT_DAG_STATE_DIR",
+    "PGDT_STATE_DIR",
+    "PGDT_DBT_PASSWORD_FILE",
+    "DBT_HOST",
+    "DBT_PORT",
+    "DBT_DBNAME",
+    "DBT_PROFILES_DIR",
+    "DBT_ENV_SECRET_PASSWORD",
+)
 STAND_IN_STATE_DIR = "/srv/pgdt_state"
 STAND_IN_PASSWORD_FILE = "/srv/secrets/dbt_runner_password.txt"
 
@@ -33,6 +45,7 @@ def _no_settings_from_outside(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PGDT_DAG_STATE_DIR", STAND_IN_STATE_DIR)
     monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", STAND_IN_PASSWORD_FILE)
+
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DBT = REPO / "dbt"
@@ -49,28 +62,45 @@ def _text(path):
 
 def _model_files():
     """Every properties file under models/ that declares models: models/schema.yml and a folder's own, such as models/engine_inputs/<engine>/."""
-    return [p for p in sorted((DBT / "models").rglob("*.yml")) if "models" in (yaml.safe_load(p.read_text(encoding="utf-8")) or {})]
+    return [
+        p
+        for p in sorted((DBT / "models").rglob("*.yml"))
+        if "models" in (yaml.safe_load(p.read_text(encoding="utf-8")) or {})
+    ]
 
 
 def _models():
     """Every model entry of those files."""
-    return [m for p in _model_files() for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]]
+    return [
+        m for p in _model_files() for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]
+    ]
 
 
 def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target():
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
-    assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
-    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci"}
+    assert prof["target"] == "dev"  # an agent's manual run, with no --target, builds dbt_dev
+    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {
+        "dev": "dbt_dev",
+        "prod": "dbt_prod",
+        "ci": "dbt_ci",
+    }
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
-    assert pins["target_schemas"] == {"dev": "dbt_dev", "prod": "dbt_prod"}       # the guard's pins say the same: the two targets that build
-    assert pins["ci_target"]["schema"] == "dbt_ci"                                 # the ci target builds nothing (below)
+    assert pins["target_schemas"] == {
+        "dev": "dbt_dev",
+        "prod": "dbt_prod",
+    }  # the guard's pins say the same: the two targets that build
+    assert pins["ci_target"]["schema"] == "dbt_ci"  # the ci target builds nothing (below)
     for name in ("dev", "prod"):
         for key in ("host", "port", "password", "dbname"):
-            assert "env_var(" in str(prof["outputs"][name][key]), f"{name}: {key} must come from the environment"
+            assert "env_var(" in str(prof["outputs"][name][key]), (
+                f"{name}: {key} must come from the environment"
+            )
     dev, prod = prof["outputs"]["dev"], prof["outputs"]["prod"]
-    same = lambda out: {k: v for k, v in out.items() if k not in ("schema", "user")}   # noqa: E731
-    assert same(dev) == same(prod)                                      # the same server: only the schema and the login differ
-    assert "pgdt-db" not in _text("profiles.yml").replace("# ", "") and "lab_database" not in _text("profiles.yml").replace("# ", "")  # no database name written in
+    same = lambda out: {k: v for k, v in out.items() if k not in ("schema", "user")}  # noqa: E731
+    assert same(dev) == same(prod)  # the same server: only the schema and the login differ
+    assert "pgdt-db" not in _text("profiles.yml").replace("# ", "") and "lab_database" not in _text(
+        "profiles.yml"
+    ).replace("# ", "")  # no database name written in
 
 
 def test_each_target_logs_in_as_its_own_role_and_only_the_prod_targets_owns_dbt_prod():
@@ -80,15 +110,22 @@ def test_each_target_logs_in_as_its_own_role_and_only_the_prod_targets_owns_dbt_
     grants = yaml.safe_load(_text("grants.yml"))
     assert prof["dev"]["user"] == "dbt_dev_runner" == grants["dev_role"]
     assert prof["prod"]["user"] == "dbt_runner" == grants["role"]
-    assert grants["owns_schema_by_migration"] == {"061": prof["prod"]["schema"]} and grants["dev_schema_by_migration"] == {"081": prof["dev"]["schema"]}
+    assert grants["owns_schema_by_migration"] == {"061": prof["prod"]["schema"]} and grants[
+        "dev_schema_by_migration"
+    ] == {"081": prof["dev"]["schema"]}
 
 
 def test_no_file_of_dbt_or_orchestration_reads_dbt_user():
     """Each target names its own login (above): the environment variable DBT_USER is read nowhere, and no DAG sets it."""
     for root in (DBT, REPO / "orchestration", REPO / "conf" / "deploy", REPO / "governance"):
         for path in root.rglob("*"):
-            if path.is_file() and path.suffix in (".py", ".yml", ".yaml", ".sql", ".md", ".sh", ".template") and ".venv" not in path.parts \
-                    and "dbt_packages" not in path.parts and "target" not in path.parts:
+            if (
+                path.is_file()
+                and path.suffix in (".py", ".yml", ".yaml", ".sql", ".md", ".sh", ".template")
+                and ".venv" not in path.parts
+                and "dbt_packages" not in path.parts
+                and "target" not in path.parts
+            ):
                 assert "DBT_USER" not in path.read_text(encoding="utf-8", errors="replace"), path
 
 
@@ -101,40 +138,59 @@ def test_the_ci_target_is_the_read_only_role_with_the_jobs_connection_and_no_pas
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"]
     for key in ("host", "port", "dbname"):
         assert "env_var(" in str(ci[key]), f"ci: {key} must come from the environment"
-    assert "127.0.0.1" not in ci["host"]                                            # no local default: the job's DSN names the server
+    assert "127.0.0.1" not in ci["host"]  # no local default: the job's DSN names the server
     assert ci["user"] == pins["role"] and ci["password"] == "" and ci["threads"] == 1
 
 
 def test_the_ci_targets_pins_are_the_read_only_role_and_the_copys_mark_of_their_owners():
     """dbt cannot import Python, so the pins are written in dbt_project.yml and held equal here to what defines them."""
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"]
-    spec = importlib.util.spec_from_file_location("_dev_database_for_dbt", REPO / "db" / "dev_database.py")
+    spec = importlib.util.spec_from_file_location(
+        "_dev_database_for_dbt", REPO / "db" / "dev_database.py"
+    )
     dev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dev)
     from dt.db import client
-    assert pins == {"schema": "dbt_ci", "role": client.READ_ONLY_ROLE, "command": "test", "copy_setting": dev.COPY_SETTING, "copy_value": dev.COPY_VALUE}
+
+    assert pins == {
+        "schema": "dbt_ci",
+        "role": client.READ_ONLY_ROLE,
+        "command": "test",
+        "copy_setting": dev.COPY_SETTING,
+        "copy_value": dev.COPY_VALUE,
+    }
     assert pins["role"] == dev.CI_ROLE
 
 
 def test_the_profile_password_has_dbts_secret_prefix_so_dbt_scrubs_it_from_its_logs():
     for name, out in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items():
-        if name != "ci":                                                # the ci target has none: libpq reads PGPASSFILE (above)
-            assert "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]  # dbt hides DBT_ENV_SECRET_* values in its own output
-
+        if name != "ci":  # the ci target has none: libpq reads PGPASSFILE (above)
+            assert (
+                "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]
+            )  # dbt hides DBT_ENV_SECRET_* values in its own output
 
 
 def test_every_run_first_proves_its_target():
     proj = yaml.safe_load(_text("dbt_project.yml"))
     assert any("pgdt_assert_safe_target" in h for h in proj["on-run-start"])
     macro = _text("macros/guards.sql")
-    for needle in ("pinned_port", "pinned_system_identifier", "pg_control_system", "target_schemas", "prod_dag_id", "AIRFLOW_CTX_DAG_ID", "127.0.0.1",
-                   "generate_schema_name", "unknown means refuse"):
+    for needle in (
+        "pinned_port",
+        "pinned_system_identifier",
+        "pg_control_system",
+        "target_schemas",
+        "prod_dag_id",
+        "AIRFLOW_CTX_DAG_ID",
+        "127.0.0.1",
+        "generate_schema_name",
+        "unknown means refuse",
+    ):
         assert needle in macro
 
 
 def test_the_pins_name_the_warehouse_of_record_not_a_frozen_server():
     v = yaml.safe_load(_text("dbt_project.yml"))["vars"]
-    assert str(v["pinned_port"]) == RECORD_PORT                # the frozen Windows warehouse is on 5432
+    assert str(v["pinned_port"]) == RECORD_PORT  # the frozen Windows warehouse is on 5432
     assert str(v["pinned_system_identifier"]) == RECORD_ID and RECORD_ID != WINDOWS_ID
     guards = _text("macros/guards.sql")
     # the identity is compared when the run executes, and a missing answer is a refusal, not a pass
@@ -144,9 +200,13 @@ def test_the_pins_name_the_warehouse_of_record_not_a_frozen_server():
 
 
 def test_no_model_names_a_schema_or_writes_canonical():
-    for f in list((DBT / "models").rglob("*.sql")) + list((DBT / "tests").rglob("*.sql")):   # a folder's models and tests/contracts/ too
-        text = re.sub(r"--[^\n]*", "", f.read_text(encoding="utf-8"))   # comments may say CREATE
-        assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", text, re.I), f.name
+    for f in list((DBT / "models").rglob("*.sql")) + list(
+        (DBT / "tests").rglob("*.sql")
+    ):  # a folder's models and tests/contracts/ too
+        text = re.sub(r"--[^\n]*", "", f.read_text(encoding="utf-8"))  # comments may say CREATE
+        assert not re.search(
+            r"\b(create|drop|alter|insert|update|delete|truncate)\b", text, re.I
+        ), f.name
         assert "schema=" not in text.replace(" ", "") and "+schema" not in text, f.name
     for f in (DBT / "models").rglob("*.sql"):
         text = f.read_text(encoding="utf-8")
@@ -156,32 +216,46 @@ def test_no_model_names_a_schema_or_writes_canonical():
 def test_no_strangler_proof_is_left_and_the_build_runs_every_test():
     """migrate_070 made the last hand-built table a model was compared with, canonical.substation_pv, a view over its model: no test is tagged as a proof,
     no node is excluded from the build, and the DAG has no proof task."""
-    tagged = [f.name for f in (DBT / "tests").glob("*.sql") if "tags=" in f.read_text(encoding="utf-8")]
+    tagged = [
+        f.name for f in (DBT / "tests").glob("*.sql") if "tags=" in f.read_text(encoding="utf-8")
+    ]
     assert tagged == []
-    assert not list((DBT / "tests").glob("strangler_*_identical.sql")) and not (DBT / "tests" / "strangler_known_differences_report.sql").exists()
+    assert (
+        not list((DBT / "tests").glob("strangler_*_identical.sql"))
+        and not (DBT / "tests" / "strangler_known_differences_report.sql").exists()
+    )
     assert "strangler_known_differences" not in _text("dbt_project.yml")
-    assert [m for m in re.findall(r"\{%-?\s*macro\s+(\w+)", _text("macros/strangler.sql"))] == ["strangler_compare"]   # what the tolerance self-test renders
+    assert [m for m in re.findall(r"\{%-?\s*macro\s+(\w+)", _text("macros/strangler.sql"))] == [
+        "strangler_compare"
+    ]  # what the tolerance self-test renders
     dag = _load_dag()
     assert "strangler_proof" not in dag
     cmd = dag["dbt_build"].kw["bash_command"]
-    assert cmd.endswith('"$@" --target prod')                                                                     # either kind of run builds the prod target
-    assert "set -- build;" in cmd                                                                                 # a manual run: the whole project
-    assert f"set -- build --select {AFTER_LOAD};" in cmd                                                             # a run a load started: what reads the loaded sources
-    assert "tag:strangler" not in cmd and "strangler" not in (REPO / "orchestration" / "dags" / "pgdt_dbt.py").read_text(encoding="utf-8")
+    assert cmd.endswith('"$@" --target prod')  # either kind of run builds the prod target
+    assert "set -- build;" in cmd  # a manual run: the whole project
+    assert (
+        f"set -- build --select {AFTER_LOAD};" in cmd
+    )  # a run a load started: what reads the loaded sources
+    assert "tag:strangler" not in cmd and "strangler" not in (
+        REPO / "orchestration" / "dags" / "pgdt_dbt.py"
+    ).read_text(encoding="utf-8")
 
 
 def test_dbt_has_its_own_pinned_environment_not_the_engine_lock():
     pyproject = _text("pyproject.toml")
     # Exact pins (Dependabot moves the versions; this checks the form, not which version)
-    assert re.search(r'"dbt-core==\d+\.\d+\.\d+"', pyproject) and re.search(r'"dbt-postgres==\d+\.\d+\.\d+"', pyproject)
+    assert re.search(r'"dbt-core==\d+\.\d+\.\d+"', pyproject) and re.search(
+        r'"dbt-postgres==\d+\.\d+\.\d+"', pyproject
+    )
     lock = _text("uv.lock")
     assert 'name = "dbt-core"' in lock and 'name = "dbt-postgres"' in lock
     engine_lock = (REPO / "requirements_lock.txt").read_text(encoding="utf-8")
     assert "dbt-" not in engine_lock, "dbt must not enter the engine's environment"
-    assert "protobuf==7" in engine_lock                     # the reason: the engine's lock stays put
+    assert "protobuf==7" in engine_lock  # the reason: the engine's lock stays put
 
 
 # --- the DAG ---------------------------------------------------------------------------------
+
 
 class _Task:
     made = []
@@ -220,7 +294,9 @@ class _Dag:
 
 def _load_dag(monkeypatch=None):
     stubs = {
-        "airflow": {}, "airflow.providers": {}, "airflow.providers.standard": {},
+        "airflow": {},
+        "airflow.providers": {},
+        "airflow.providers.standard": {},
         "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Task},
         "airflow.sdk": {"DAG": _Dag, "Asset": _Asset, "AssetAny": _AssetAny},
@@ -234,7 +310,10 @@ def _load_dag(monkeypatch=None):
                 setattr(mod, k, v)
             sys.modules[name] = mod
         _Task.made, _Task.edges = [], []
-        for shared in ("pgdt_pins", "pgdt_loaders"):    # read from the environment at import: dbt_task's pins included
+        for shared in (
+            "pgdt_pins",
+            "pgdt_loaders",
+        ):  # read from the environment at import: dbt_task's pins included
             sys.modules.pop(shared, None)
         spec = importlib.util.spec_from_file_location("pgdt_dbt_under_test", DAG_FILE)
         module = importlib.util.module_from_spec(spec)
@@ -252,8 +331,10 @@ def _load_dag(monkeypatch=None):
 DBT_TASKS = ("dbt_build", "source_freshness")
 ENGINE_TASKS = ("confirm_fresh",)
 # What a run a load started builds (orchestration/pgdt_loaders.py DBT_FEEDS): what reads each dbt source a loader feeds.
-AFTER_LOAD = ("source:public_data.flow_estimation_input+ source:public_data_fit_census.census_mesh_1km+ "
-              "source:public_data_climate.climate_mesh_1km+")
+AFTER_LOAD = (
+    "source:public_data.flow_estimation_input+ source:public_data_fit_census.census_mesh_1km+ "
+    "source:public_data_climate.climate_mesh_1km+"
+)
 
 
 def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
@@ -261,15 +342,29 @@ def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
     tasks = _load_dag()
     schedule = _Dag.last["schedule"]
     assert isinstance(schedule, _AssetAny) and _Dag.last["catchup"] is False
-    assert sorted(a.name for a in schedule.assets) == ["public_data.census_mesh_1km", "public_data.climate_mesh_1km", "public_data.flow_measured"]
-    assert all(a.uri == f"postgres://pgdt-db:5432/pgdt_db/{a.name.replace('.', '/')}" for a in schedule.assets)
+    assert sorted(a.name for a in schedule.assets) == [
+        "public_data.census_mesh_1km",
+        "public_data.climate_mesh_1km",
+        "public_data.flow_measured",
+    ]
+    assert all(
+        a.uri == f"postgres://pgdt-db:5432/pgdt_db/{a.name.replace('.', '/')}"
+        for a in schedule.assets
+    )
     assert _Dag.last["max_active_runs"] == 1
     assert set(tasks) == set(DBT_TASKS + ENGINE_TASKS)
-    assert _Task.edges == [("dbt_build", "confirm_fresh"), ("dbt_build", "source_freshness")]     # both after the build, neither after the other
+    assert _Task.edges == [
+        ("dbt_build", "confirm_fresh"),
+        ("dbt_build", "source_freshness"),
+    ]  # both after the build, neither after the other
     for name in DBT_TASKS:
-        assert tasks[name].kw["pool"] == "pgdt_warehouse_write", name                                 # one at a time with the loaders
+        assert tasks[name].kw["pool"] == "pgdt_warehouse_write", (
+            name
+        )  # one at a time with the loaders
     assert "pool" not in tasks["confirm_fresh"].kw
-    assert '/dbt/.venv/bin/dbt" deps && ' in tasks["dbt_build"].kw["bash_command"]                    # the locked packages before the build needs them
+    assert (
+        '/dbt/.venv/bin/dbt" deps && ' in tasks["dbt_build"].kw["bash_command"]
+    )  # the locked packages before the build needs them
     assert "manual" not in _Dag.last["tags"]
 
 
@@ -290,44 +385,80 @@ def test_the_dag_pins_the_environment_and_calls_the_dbt_venv_only():
     tasks = _load_dag()
     for t in tasks.values():
         env = t.kw["env"]
-        assert env["DT_DSN"] == "" and env["ALLOW_DB_WRITE"] == "" and env["BASH_ENV"] == "" and env["DT_DB_SUPERUSER"] == ""
-        assert env["DT_DB_CONTAINER"] == "pgdt-db" and "DT_DB_CONTAINER" in env["WSLENV"]       # the dt/db route of due and confirm_fresh: the development database only
+        assert (
+            env["DT_DSN"] == ""
+            and env["ALLOW_DB_WRITE"] == ""
+            and env["BASH_ENV"] == ""
+            and env["DT_DB_SUPERUSER"] == ""
+        )
+        assert (
+            env["DT_DB_CONTAINER"] == "pgdt-db" and "DT_DB_CONTAINER" in env["WSLENV"]
+        )  # the dt/db route of due and confirm_fresh: the development database only
         assert env["DBT_PROFILES_DIR"].endswith("/dbt")
         assert ".exe" not in t.kw["bash_command"]
-        assert env["DBT_PORT"] == RECORD_PORT and env["DBT_DBNAME"] == "lab_database" and "DBT_USER" not in env   # the login is the profile's
+        assert (
+            env["DBT_PORT"] == RECORD_PORT
+            and env["DBT_DBNAME"] == "lab_database"
+            and "DBT_USER" not in env
+        )  # the login is the profile's
     for name in DBT_TASKS:
-        assert tasks[name].kw["skip_on_exit_code"] is None and "/dbt/.venv/bin/dbt" in tasks[name].kw["bash_command"]
-    assert tasks["confirm_fresh"].kw["skip_on_exit_code"] is None                                       # no task skips the run
+        assert (
+            tasks[name].kw["skip_on_exit_code"] is None
+            and "/dbt/.venv/bin/dbt" in tasks[name].kw["bash_command"]
+        )
+    assert tasks["confirm_fresh"].kw["skip_on_exit_code"] is None  # no task skips the run
     for name in ENGINE_TASKS:
         cmd = tasks[name].kw["bash_command"]
-        assert "/.venv/bin/python" in cmd and _load_dag.module.COVERAGE_CHECK in cmd and "/dbt/.venv/bin/dbt" not in cmd    # the check C15 reads
+        assert (
+            "/.venv/bin/python" in cmd
+            and _load_dag.module.COVERAGE_CHECK in cmd
+            and "/dbt/.venv/bin/dbt" not in cmd
+        )  # the check C15 reads
 
 
 # --- the password: read from a file by the task itself (IWA-123, data-platform-0.1.0) --------------------------
 
+
 def test_the_password_is_pinned_empty_and_only_the_dbt_task_reads_the_file():
     tasks = _load_dag()
     for t in tasks.values():
-        assert t.kw["env"]["DBT_ENV_SECRET_PASSWORD"] == "" and "DBT_ENV_SECRET_PASSWORD" in t.kw["env"]["WSLENV"]    # an inherited value is not used
+        assert (
+            t.kw["env"]["DBT_ENV_SECRET_PASSWORD"] == ""
+            and "DBT_ENV_SECRET_PASSWORD" in t.kw["env"]["WSLENV"]
+        )  # an inherited value is not used
     mod = _load_dag.module
     for name in DBT_TASKS:
         cmd = tasks[name].kw["bash_command"]
         assert mod.PASSWORD_FILE in cmd and "set +x" in cmd and "exit 1" in cmd
-        assert cmd.index("PWF=") < cmd.index("/dbt/.venv/bin/dbt\" deps")          # read before dbt is started
+        assert cmd.index("PWF=") < cmd.index(
+            '/dbt/.venv/bin/dbt" deps'
+        )  # read before dbt is started
     for name in ENGINE_TASKS:
-        assert mod.PASSWORD_FILE not in tasks[name].kw["bash_command"]             # the engine's tasks connect as the default role: no secret
-    assert mod.PASSWORD_FILE == STAND_IN_PASSWORD_FILE and not mod.PASSWORD_FILE.startswith(REPO.as_posix())  # the host setting, outside the repository
+        assert (
+            mod.PASSWORD_FILE not in tasks[name].kw["bash_command"]
+        )  # the engine's tasks connect as the default role: no secret
+    assert mod.PASSWORD_FILE == STAND_IN_PASSWORD_FILE and not mod.PASSWORD_FILE.startswith(
+        REPO.as_posix()
+    )  # the host setting, outside the repository
     for cmd in (c.kw["bash_command"] for c in tasks.values()):
-        assert "echo $DBT_ENV_SECRET_PASSWORD" not in cmd and "printf" not in cmd              # the value is never written anywhere
+        assert (
+            "echo $DBT_ENV_SECRET_PASSWORD" not in cmd and "printf" not in cmd
+        )  # the value is never written anywhere
 
 
 def _bash_for(tmp_path):
     import shutil
     import subprocess
+
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("no bash")
-    p = subprocess.run([bash, "-c", f'cd "{tmp_path.as_posix()}" && pwd'], capture_output=True, text=True, encoding="utf-8")
+    p = subprocess.run(
+        [bash, "-c", f'cd "{tmp_path.as_posix()}" && pwd'],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
     if p.returncode != 0:
         pytest.skip("this bash does not read host paths as the DAG writes them")
     return bash
@@ -337,7 +468,9 @@ def _fake_repo(tmp_path):
     (tmp_path / "dbt" / ".venv" / "bin").mkdir(parents=True)
     (tmp_path / ".venv" / "bin").mkdir(parents=True)
     dbt = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
-    dbt.write_bytes(b'#!/bin/bash\nprintf "%s" "$DBT_ENV_SECRET_PASSWORD" > "$FAKE_SEEN"\necho "fake dbt $*"\n')
+    dbt.write_bytes(
+        b'#!/bin/bash\nprintf "%s" "$DBT_ENV_SECRET_PASSWORD" > "$FAKE_SEEN"\necho "fake dbt $*"\n'
+    )
     py = tmp_path / ".venv" / "bin" / "python"
     py.write_bytes(b"#!/bin/bash\nexit 0\n")
     for f in (dbt, py):
@@ -347,13 +480,27 @@ def _fake_repo(tmp_path):
 def _run(task, tmp_path, bash, poison="POISON-FROM-THE-SCHEDULER", extra=None):
     import os
     import subprocess
-    env = {**os.environ, "DBT_ENV_SECRET_PASSWORD": poison, **task.kw["env"], "FAKE_SEEN": (tmp_path / "seen").as_posix()}
-    env.pop("AIRFLOW_CTX_DAG_RUN_ID", None)                                      # the run's kind comes from `extra` alone
+
+    env = {
+        **os.environ,
+        "DBT_ENV_SECRET_PASSWORD": poison,
+        **task.kw["env"],
+        "FAKE_SEEN": (tmp_path / "seen").as_posix(),
+    }
+    env.pop("AIRFLOW_CTX_DAG_RUN_ID", None)  # the run's kind comes from `extra` alone
     env.update(extra or {})
-    return subprocess.run([bash, "-c", task.kw["bash_command"]], env=env, capture_output=True, text=True, encoding="utf-8")
+    return subprocess.run(
+        [bash, "-c", task.kw["bash_command"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
 
 
-def test_the_task_reads_the_password_from_the_file_at_run_time_and_never_prints_it(tmp_path, monkeypatch):
+def test_the_task_reads_the_password_from_the_file_at_run_time_and_never_prints_it(
+    tmp_path, monkeypatch
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     pw = tmp_path / "pw.txt"
@@ -361,20 +508,31 @@ def test_the_task_reads_the_password_from_the_file_at_run_time_and_never_prints_
     monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", pw.as_posix())
     tasks = _load_dag()
     secret = "s3cr3t-value-0123456789"
-    for written in (secret.encode(), secret.encode() + b"\n", secret.encode() + b"\r\n",          # as PowerShell or an editor writes it
-                    b"\xef\xbb\xbf" + secret.encode(), b"\xef\xbb\xbf" + secret.encode() + b"\r\n",   # with a UTF-8 BOM
-                    secret.encode() + b"\r\nignored second line\r\n"):
+    for written in (
+        secret.encode(),
+        secret.encode() + b"\n",
+        secret.encode() + b"\r\n",  # as PowerShell or an editor writes it
+        b"\xef\xbb\xbf" + secret.encode(),
+        b"\xef\xbb\xbf" + secret.encode() + b"\r\n",  # with a UTF-8 BOM
+        secret.encode() + b"\r\nignored second line\r\n",
+    ):
         pw.write_bytes(written)
         (tmp_path / "seen").unlink(missing_ok=True)
         r = _run(tasks["dbt_build"], tmp_path, bash)
         assert r.returncode == 0, (written, r.stderr)
-        assert (tmp_path / "seen").read_bytes() == secret.encode(), written         # exactly the value: no BOM, no CR, no LF
+        assert (tmp_path / "seen").read_bytes() == secret.encode(), (
+            written
+        )  # exactly the value: no BOM, no CR, no LF
         assert secret not in r.stdout + r.stderr and "POISON" not in r.stdout + r.stderr
-    assert secret not in tasks["dbt_build"].kw["bash_command"]                      # the logged command holds only the path
+    assert (
+        secret not in tasks["dbt_build"].kw["bash_command"]
+    )  # the logged command holds only the path
 
 
 @pytest.mark.parametrize("content", [None, b"", b"\r\n", b"\xef\xbb\xbf", b"\xef\xbb\xbf\r\n"])
-def test_a_missing_or_empty_password_file_stops_the_task_before_dbt_starts(tmp_path, monkeypatch, content):
+def test_a_missing_or_empty_password_file_stops_the_task_before_dbt_starts(
+    tmp_path, monkeypatch, content
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     pw = tmp_path / "pw.txt"
@@ -386,13 +544,14 @@ def test_a_missing_or_empty_password_file_stops_the_task_before_dbt_starts(tmp_p
     for name in ("dbt_build",):
         r = _run(tasks[name], tmp_path, bash)
         assert r.returncode != 0 and "refusing to run" in r.stderr
-        assert not (tmp_path / "seen").exists()                                    # dbt never ran
+        assert not (tmp_path / "seen").exists()  # dbt never ran
         assert "POISON" not in r.stdout + r.stderr
 
 
-
 @pytest.mark.parametrize("unset", ["PGDT_DBT_PASSWORD_FILE", "PGDT_DAG_STATE_DIR"])
-def test_an_unset_host_setting_stops_the_tasks_that_connect_and_names_it(tmp_path, monkeypatch, unset):
+def test_an_unset_host_setting_stops_the_tasks_that_connect_and_names_it(
+    tmp_path, monkeypatch, unset
+):
     """Zetrach-Solution/power-grid-dt-history#1841: the password file and the state folder are host settings (dt/paths.py) with no default in code."""
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
@@ -403,17 +562,25 @@ def test_an_unset_host_setting_stops_the_tasks_that_connect_and_names_it(tmp_pat
     for name in ("dbt_build",):
         r = _run(tasks[name], tmp_path, bash)
         assert r.returncode != 0 and "refusing to run" in r.stderr and unset in r.stderr, name
-        assert not (tmp_path / "seen").exists()                                    # dbt never ran
+        assert not (tmp_path / "seen").exists()  # dbt never ran
 
 
-def test_the_host_settings_come_from_the_host_env_file_when_the_environment_has_none(tmp_path, monkeypatch):
+def test_the_host_settings_come_from_the_host_env_file_when_the_environment_has_none(
+    tmp_path, monkeypatch
+):
     host_env = tmp_path / "host.env"
-    host_env.write_text("PGDT_DAG_STATE_DIR=/opt/state   # the state folder\nPGDT_DBT_PASSWORD_FILE=/opt/secrets/pw.txt\n", encoding="utf-8")
+    host_env.write_text(
+        "PGDT_DAG_STATE_DIR=/opt/state   # the state folder\nPGDT_DBT_PASSWORD_FILE=/opt/secrets/pw.txt\n",
+        encoding="utf-8",
+    )
     monkeypatch.setenv("PGDT_HOST_ENV", str(host_env))
     monkeypatch.delenv("PGDT_DAG_STATE_DIR")
     monkeypatch.delenv("PGDT_DBT_PASSWORD_FILE")
     tasks = _load_dag()
-    assert (_load_dag.module.STATE_DIR, _load_dag.module.PASSWORD_FILE) == ("/opt/state", "/opt/secrets/pw.txt")
+    assert (_load_dag.module.STATE_DIR, _load_dag.module.PASSWORD_FILE) == (
+        "/opt/state",
+        "/opt/secrets/pw.txt",
+    )
     assert 'PWF="/opt/secrets/pw.txt"' in tasks["dbt_build"].kw["bash_command"]
 
 
@@ -421,27 +588,44 @@ def test_the_password_is_read_by_the_one_secret_file_reader_of_the_pins_with_its
     """One reader for every DAG's secret file (orchestration/pgdt_pins.py read_secret_file): pgdt_dbt's password and pgdt_pipeline's DSN."""
     tasks = _load_dag()
     mod = _load_dag.module
-    assert mod.READ_PASSWORD == mod.read_secret_file("DBT_ENV_SECRET_PASSWORD", mod.PASSWORD_FILE, "the dbt_runner password")
-    assert "the dbt_runner password file is missing or unreadable; refusing to run" in mod.READ_PASSWORD
+    assert mod.READ_PASSWORD == mod.read_secret_file(
+        "DBT_ENV_SECRET_PASSWORD", mod.PASSWORD_FILE, "the dbt_runner password"
+    )
+    assert (
+        "the dbt_runner password file is missing or unreadable; refusing to run"
+        in mod.READ_PASSWORD
+    )
     assert "the dbt_runner password file is empty; refusing to run" in mod.READ_PASSWORD
     for name in ("dbt_build",):
         assert mod.READ_PASSWORD in tasks[name].kw["bash_command"], name
     dags = REPO / "orchestration" / "dags"
-    readers = {f.name: f.read_text(encoding="utf-8").count("head -n 1") for f in (*dags.glob("*.py"), REPO / "orchestration" / "pgdt_pins.py")}
-    assert {name: n for name, n in readers.items() if n} == {"pgdt_pins.py": 1}       # no DAG file keeps a reader of its own
+    readers = {
+        f.name: f.read_text(encoding="utf-8").count("head -n 1")
+        for f in (*dags.glob("*.py"), REPO / "orchestration" / "pgdt_pins.py")
+    }
+    assert {name: n for name, n in readers.items() if n} == {
+        "pgdt_pins.py": 1
+    }  # no DAG file keeps a reader of its own
     with pytest.raises(ValueError):
         mod.read_secret_file("NOT A NAME", "/srv/secrets/x", "a secret")
 
 
 # --- the grants and the declared sources -------------------------------------------------------------
 
+
 def _all_sources():
     """Every declared source, from every file that declares sources: sources.yml (the catalogue) and sources_inputs.yml (internal inputs)."""
-    return [s for name in ax.SOURCE_FILES for s in yaml.safe_load(_text("models/" + name))["sources"]]
+    return [
+        s for name in ax.SOURCE_FILES for s in yaml.safe_load(_text("models/" + name))["sources"]
+    ]
 
 
 def test_every_file_of_sources_under_models_is_one_the_checks_read():
-    declaring = {p.name for p in (DBT / "models").glob("*.yml") if "sources:" in p.read_text(encoding="utf-8")}
+    declaring = {
+        p.name
+        for p in (DBT / "models").glob("*.yml")
+        if "sources:" in p.read_text(encoding="utf-8")
+    }
     assert declaring == set(ax.SOURCE_FILES), declaring
 
 
@@ -451,27 +635,46 @@ def test_the_grants_file_equals_the_declared_sources():
         for t in src["tables"]:
             declared.add(f"{src['schema']}.{t['name']}")
     grants = yaml.safe_load(_text("grants.yml"))
-    assert grants["role"] == "dbt_runner" and grants["layer_role"] == "pgdt_transform"   # every privilege below is the layer role's (decision 0065, migrate_079)
+    assert (
+        grants["role"] == "dbt_runner" and grants["layer_role"] == "pgdt_transform"
+    )  # every privilege below is the layer role's (decision 0065, migrate_079)
     later = {m: set(tables) for m, tables in (grants.get("select_by_migration") or {}).items()}
     assert set(grants["select"]) | set().union(*later.values()) == declared
-    assert not set(grants["select"]) & set().union(*later.values())          # a table is granted by exactly one migration
-    assert grants["owns_schema"] == "dbt_dev" and grants["owns_schema_by_migration"] == {"061": "dbt_prod"}       # one schema per target of profiles.yml
+    assert not set(grants["select"]) & set().union(
+        *later.values()
+    )  # a table is granted by exactly one migration
+    assert grants["owns_schema"] == "dbt_dev" and grants["owns_schema_by_migration"] == {
+        "061": "dbt_prod"
+    }  # one schema per target of profiles.yml
     owned = {grants["owns_schema"], *grants["owns_schema_by_migration"].values()}
     assert owned == set(yaml.safe_load(_text("dbt_project.yml"))["vars"]["target_schemas"].values())
     assert "validation" in grants["no_access"]
-    usage = set(grants["usage"]) | set().union(*[set(u) for u in (grants.get("usage_by_migration") or {}).values()])
+    usage = set(grants["usage"]) | set().union(
+        *[set(u) for u in (grants.get("usage_by_migration") or {}).values()]
+    )
     opened = grants.get("no_access_opened_by_migration") or {}
-    assert not usage & (set(grants["no_access"]) - set(opened))                # a no_access schema has no USAGE, except the one a named migration opens (lab_data, 047)
+    assert not usage & (
+        set(grants["no_access"]) - set(opened)
+    )  # a no_access schema has no USAGE, except the one a named migration opens (lab_data, 047)
     assert opened == {"lab_data": "047"} and "lab_data" in (grants["usage_by_migration"]["047"])
-    assert not {"validation", "raw_data"} & (set(opened) | usage)  # validation is never opened: its bridge is reached only through the master-only view
-    assert {t.split(".")[0] for t in later.get("034", ())} <= usage            # a schema with a later grant has its USAGE
-    for m in later:                                                           # the source's own marker names the same migration
+    assert not {"validation", "raw_data"} & (
+        set(opened) | usage
+    )  # validation is never opened: its bridge is reached only through the master-only view
+    assert {
+        t.split(".")[0] for t in later.get("034", ())
+    } <= usage  # a schema with a later grant has its USAGE
+    for m in later:  # the source's own marker names the same migration
         for src in _all_sources():
             rels = {f"{src['schema']}.{t['name']}" for t in src["tables"]}
-            if rels and rels <= later[m]:                                     # a source whose every table rides migration m carries its marker; a source that mixes 030's tables and a later one (public_data: 040) has none, grants.yml is the authority
+            if (
+                rels and rels <= later[m]
+            ):  # a source whose every table rides migration m carries its marker; a source that mixes 030's tables and a later one (public_data: 040) has none, grants.yml is the authority
                 assert (src.get("meta") or {}).get("grant_migration") == m, (src["name"], m)
             elif rels & later[m]:
-                assert rels - later[m] <= set(grants["select"]), (src["name"], m)      # the rest of a mixed source is granted by 030
+                assert rels - later[m] <= set(grants["select"]), (
+                    src["name"],
+                    m,
+                )  # the rest of a mixed source is granted by 030
 
 
 def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_and_carry_no_dbt_test():
@@ -483,27 +686,42 @@ def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_an
     assert files
     for path in files:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert set(doc) == {"version", "sources"}, path.name                                   # sources only: no model, macro or exposure here
+        assert set(doc) == {"version", "sources"}, (
+            path.name
+        )  # sources only: no model, macro or exposure here
         for src in doc["sources"]:
-            assert src["name"] == "pgdt_pub" and src["meta"] == {"served_from": "pgdt_pub"}, path.name
-            assert src["schema"] == "pub" or (path.name, src["schema"]) == ("metadata.yml", "metadata"), path.name   # metadata: the API's build and check tables
-            assert "database" not in src, path.name                                             # dbt-postgres refuses another database in docs generate
+            assert src["name"] == "pgdt_pub" and src["meta"] == {"served_from": "pgdt_pub"}, (
+                path.name
+            )
+            assert src["schema"] == "pub" or (path.name, src["schema"]) == (
+                "metadata.yml",
+                "metadata",
+            ), path.name  # metadata: the API's build and check tables
+            assert "database" not in src, (
+                path.name
+            )  # dbt-postgres refuses another database in docs generate
             for t in src["tables"]:
                 assert "data_tests" not in t and "tests" not in t, path.name
-                assert all("data_tests" not in c and "tests" not in c for c in t.get("columns") or []), path.name
+                assert all(
+                    "data_tests" not in c and "tests" not in c for c in t.get("columns") or []
+                ), path.name
     for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql")):
         assert "pgdt_pub" not in f.read_text(encoding="utf-8"), f.name
 
 
 def test_the_published_dataset_descriptions_carry_no_typed_count():
     import re
-    bad = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|when it was written|(?<![\d,])\d+ (?:of|stations|cells|substations)")
+
+    bad = re.compile(
+        r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|when it was written|(?<![\d,])\d+ (?:of|stations|cells|substations)"
+    )
     for path in sorted((DBT / "models" / ax.PUBLISHED_DIR).glob("*.yml")):
         for where, text in _descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
             assert not bad.search(text), (path.name, where, bad.search(text).group(0))
 
 
 # --- the guard, rendered (not only read) ----------------------------------------------------------
+
 
 class _Refused(Exception):
     pass
@@ -515,17 +733,35 @@ class _Rows:
         self.columns = [types.SimpleNamespace(values=lambda v=value: [v])]
 
 
-def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None, execute=True, pins=None, name="dev", environ=None, user="dbt_runner",
-                  which="build", store_failures=False, session=None, read_only=None):
+def _render_guard(
+    port=15432,
+    host="127.0.0.1",
+    schema="dbt_dev",
+    identity=None,
+    execute=True,
+    pins=None,
+    name="dev",
+    environ=None,
+    user="dbt_runner",
+    which="build",
+    store_failures=False,
+    session=None,
+    read_only=None,
+):
     """Render macros/guards.sql's pgdt_assert_safe_target() with jinja2 and a stand-in dbt context. `which` and `store_failures` are dbt's flags (the command and
     --store-failures); `session` is what the ci target's query answers (current_user, transaction_read_only, the copy's mark), None for no answer;
     `read_only` is what the prod target's read-only check in pgdt_verify answers (transaction_read_only), None for no answer.
     Returns None when the guard lets the target through; raises _Refused with dbt's message otherwise."""
     import jinja2
 
-    pinned = {"pinned_port": 15432, "pinned_system_identifier": RECORD_ID,
-              "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt", "prod_test_dag_id": "pgdt_verify",
-              "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"]}
+    pinned = {
+        "pinned_port": 15432,
+        "pinned_system_identifier": RECORD_ID,
+        "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"},
+        "prod_dag_id": "pgdt_dbt",
+        "prod_test_dag_id": "pgdt_verify",
+        "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"],
+    }
     pinned.update(pins or {})
 
     def raise_compiler_error(msg):
@@ -534,13 +770,20 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
     env = jinja2.Environment()
     template = env.from_string(_text("macros/guards.sql") + "{{ pgdt_assert_safe_target() }}")
     template.render(
-        target=types.SimpleNamespace(host=host, port=port, schema=schema, dbname="lab_database", name=name, user=user),
+        target=types.SimpleNamespace(
+            host=host, port=port, schema=schema, dbname="lab_database", name=name, user=user
+        ),
         var=lambda key: pinned[key],
         env_var=lambda key, default=None: (environ or {}).get(key, default),
         execute=execute,
         flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=store_failures),
-        run_query=lambda sql: (types.SimpleNamespace(rows=[] if session is None else [session]) if "current_user" in sql
-                               else _Rows(read_only) if "transaction_read_only" in sql else _Rows(identity)),
+        run_query=lambda sql: (
+            types.SimpleNamespace(rows=[] if session is None else [session])
+            if "current_user" in sql
+            else _Rows(read_only)
+            if "transaction_read_only" in sql
+            else _Rows(identity)
+        ),
         exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
     )
 
@@ -556,7 +799,7 @@ def test_the_guard_refuses_an_unexpected_port_even_with_the_records_identity():
 
 def test_the_guard_refuses_a_wrong_server_identity_on_the_right_port():
     with pytest.raises(_Refused, match="not the warehouse of record's pinned value"):
-        _render_guard(identity="1234567890123456789")           # another server's identifier
+        _render_guard(identity="1234567890123456789")  # another server's identifier
 
 
 def test_the_guard_refuses_the_frozen_windows_warehouse_by_its_port_and_by_its_identity():
@@ -584,10 +827,16 @@ AIRFLOW = {"AIRFLOW_CTX_DAG_ID": "pgdt_dbt"}
 
 def test_the_guard_lets_the_prod_target_through_only_inside_the_dag():
     _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW)
-    for environ in (None, {"AIRFLOW_CTX_DAG_ID": ""}, {"AIRFLOW_CTX_DAG_ID": "pgdt_check_results"}):     # a manual run, an empty id, another DAG
+    for environ in (
+        None,
+        {"AIRFLOW_CTX_DAG_ID": ""},
+        {"AIRFLOW_CTX_DAG_ID": "pgdt_check_results"},
+    ):  # a manual run, an empty id, another DAG
         with pytest.raises(_Refused, match="the prod target runs only in the Airflow DAG pgdt_dbt"):
             _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=environ)
-    _render_guard(name="dev", schema="dbt_dev", identity=RECORD_ID)                  # dev needs no Airflow: the agents' manual runs
+    _render_guard(
+        name="dev", schema="dbt_dev", identity=RECORD_ID
+    )  # dev needs no Airflow: the agents' manual runs
 
 
 VERIFY = {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}
@@ -595,20 +844,66 @@ VERIFY = {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}
 
 def test_the_nightly_check_runs_the_prod_target_for_dbt_test_alone_on_a_read_only_session():
     """pgdt_verify runs the contracts' tests on production (#492): `dbt test`, no stored failure, and a session the server makes read only."""
-    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only="on")
-    _render_guard(name="prod", schema="dbt_prod", environ=VERIFY, which="test", execute=False)                     # a parse asks the server nothing
+    _render_guard(
+        name="prod",
+        schema="dbt_prod",
+        identity=RECORD_ID,
+        environ=VERIFY,
+        which="test",
+        read_only="on",
+    )
+    _render_guard(
+        name="prod", schema="dbt_prod", environ=VERIFY, which="test", execute=False
+    )  # a parse asks the server nothing
     for which in ("build", "run", "seed", "snapshot", "run-operation", "freshness"):
         for execute in (False, True):
-            with pytest.raises(_Refused, match=f"in the Airflow DAG pgdt_verify the prod target runs `dbt test` alone, never storing failures, not `dbt {which}`"):
-                _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which=which, read_only="on", execute=execute)
+            with pytest.raises(
+                _Refused,
+                match=f"in the Airflow DAG pgdt_verify the prod target runs `dbt test` alone, never storing failures, not `dbt {which}`",
+            ):
+                _render_guard(
+                    name="prod",
+                    schema="dbt_prod",
+                    identity=RECORD_ID,
+                    environ=VERIFY,
+                    which=which,
+                    read_only="on",
+                    execute=execute,
+                )
     with pytest.raises(_Refused, match="not `dbt test` --store-failures"):
-        _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", store_failures=True, read_only="on")
-    for answer in ("off", None):                                                                                  # a writable session, or no answer
+        _render_guard(
+            name="prod",
+            schema="dbt_prod",
+            identity=RECORD_ID,
+            environ=VERIFY,
+            which="test",
+            store_failures=True,
+            read_only="on",
+        )
+    for answer in ("off", None):  # a writable session, or no answer
         with pytest.raises(_Refused, match="the prod target's session is not read only"):
-            _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only=answer)
-    with pytest.raises(_Refused, match="not the warehouse of record's pinned value"):                              # the server's pins still hold
-        _render_guard(name="prod", schema="dbt_prod", identity=WINDOWS_ID, environ=VERIFY, which="test", read_only="on")
-    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW, which="build")              # pgdt_dbt's build asks nothing more
+            _render_guard(
+                name="prod",
+                schema="dbt_prod",
+                identity=RECORD_ID,
+                environ=VERIFY,
+                which="test",
+                read_only=answer,
+            )
+    with pytest.raises(
+        _Refused, match="not the warehouse of record's pinned value"
+    ):  # the server's pins still hold
+        _render_guard(
+            name="prod",
+            schema="dbt_prod",
+            identity=WINDOWS_ID,
+            environ=VERIFY,
+            which="test",
+            read_only="on",
+        )
+    _render_guard(
+        name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW, which="build"
+    )  # pgdt_dbt's build asks nothing more
 
 
 def test_the_guard_refuses_a_target_writing_another_targets_schema_or_an_unknown_target():
@@ -631,17 +926,33 @@ def test_the_parse_placeholders_meet_the_guard_in_a_parse_and_a_run_against_them
     """The contracts' `dbt ls` and the bundle build parse the project, which renders the on-run-start guard with execute false: its host, port and target checks run, its server check
     does not. The placeholders were port 5432 when the pin moved to 15432 (2026-12-04), and every parse was refused. The guard itself is not relaxed for a parse."""
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
-    for path in (REPO / "governance" / "declared_tables.py", REPO / "conf" / "deploy" / "build_bundle.py"):
+    for path in (
+        REPO / "governance" / "declared_tables.py",
+        REPO / "conf" / "deploy" / "build_bundle.py",
+    ):
         env = _parse_env(path)
-        assert env["DBT_PORT"] == str(pins["pinned_port"]) and env["DBT_HOST"] == "127.0.0.1", path      # read from the pin, not typed
-        _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=False)                       # a parse goes through
+        assert env["DBT_PORT"] == str(pins["pinned_port"]) and env["DBT_HOST"] == "127.0.0.1", (
+            path
+        )  # read from the pin, not typed
+        _render_guard(
+            port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=False
+        )  # a parse goes through
         with pytest.raises(_Refused, match="unknown means refuse"):
-            _render_guard(port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=True, identity=None)     # a run must still prove the server
+            _render_guard(
+                port=int(env["DBT_PORT"]), host=env["DBT_HOST"], execute=True, identity=None
+            )  # a run must still prove the server
     with pytest.raises(_Refused, match="port 5432 is not the warehouse of record's"):
-        _render_guard(port=5432, execute=False)                                                             # the old placeholder: the parse C43 met
+        _render_guard(port=5432, execute=False)  # the old placeholder: the parse C43 met
 
 
-def _schema_for(target_name, custom=None, resource_type="model", store_failures=None, store_failures_as=None, package="pgdt"):
+def _schema_for(
+    target_name,
+    custom=None,
+    resource_type="model",
+    store_failures=None,
+    store_failures_as=None,
+    package="pgdt",
+):
     """Render macros/guards.sql's generate_schema_name() for one node, as dbt calls it when it parses (with the node's config already built)."""
     import jinja2
 
@@ -649,16 +960,30 @@ def _schema_for(target_name, custom=None, resource_type="model", store_failures=
         raise _Refused(msg)
 
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
-    template = jinja2.Environment().from_string(_text("macros/guards.sql") + "{{ generate_schema_name(custom, node) }}")
-    return template.render(target=types.SimpleNamespace(name=target_name, schema="ignored"), var=lambda key: pins[key], custom=custom,
-                           node=types.SimpleNamespace(name="substation_pv", resource_type=resource_type, package_name=package,
-                                                      config=types.SimpleNamespace(store_failures=store_failures, store_failures_as=store_failures_as)),
-                           exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error)).strip()
+    template = jinja2.Environment().from_string(
+        _text("macros/guards.sql") + "{{ generate_schema_name(custom, node) }}"
+    )
+    return template.render(
+        target=types.SimpleNamespace(name=target_name, schema="ignored"),
+        var=lambda key: pins[key],
+        custom=custom,
+        node=types.SimpleNamespace(
+            name="substation_pv",
+            resource_type=resource_type,
+            package_name=package,
+            config=types.SimpleNamespace(
+                store_failures=store_failures, store_failures_as=store_failures_as
+            ),
+        ),
+        exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
+    ).strip()
 
 
 def test_the_schema_of_every_node_is_its_targets_and_no_model_names_its_own():
     assert _schema_for("dev") == "dbt_dev" and _schema_for("prod") == "dbt_prod"
-    assert _schema_for("prod", custom="dbt_test__audit", resource_type="test") == "dbt_prod"      # stored failures stay in the target's schema
+    assert (
+        _schema_for("prod", custom="dbt_test__audit", resource_type="test") == "dbt_prod"
+    )  # stored failures stay in the target's schema
     with pytest.raises(_Refused, match="a model writes only its target's schema"):
         _schema_for("prod", custom="canonical")
     with pytest.raises(_Refused, match="target 'staging' has no schema"):
@@ -669,8 +994,13 @@ def test_the_one_custom_schema_is_elementarys_own_beside_the_targets():
     """#1115: the elementary package's models land in <target schema>_elementary; the name alone admits nothing for another package or a model of ours."""
     assert _schema_for("dev", custom="elementary", package="elementary") == "dbt_dev_elementary"
     assert _schema_for("prod", custom="elementary", package="elementary") == "dbt_prod_elementary"
-    assert _schema_for("ci", custom="elementary", package="elementary") == "dbt_ci_elementary"       # never created: the ci target builds nothing
-    assert _schema_for("prod", custom="elementary", package="elementary", resource_type="test") == "dbt_prod"
+    assert (
+        _schema_for("ci", custom="elementary", package="elementary") == "dbt_ci_elementary"
+    )  # never created: the ci target builds nothing
+    assert (
+        _schema_for("prod", custom="elementary", package="elementary", resource_type="test")
+        == "dbt_prod"
+    )
     for package in ("pgdt", "dbt_utils"):
         with pytest.raises(_Refused, match="a model writes only its target's schema"):
             _schema_for("prod", custom="elementary", package=package)
@@ -680,43 +1010,95 @@ def test_the_one_custom_schema_is_elementarys_own_beside_the_targets():
 
 # --- the ci target: dbt's tests in the gates workflow's database job, on the development copy, as the read-only role --------------------------------
 
-CI_SESSION = ("pgdt_ci_ro", "on", "development")          # current_user, transaction_read_only, the copy's mark
+CI_SESSION = (
+    "pgdt_ci_ro",
+    "on",
+    "development",
+)  # current_user, transaction_read_only, the copy's mark
 
 
 def _render_ci(**kw):
-    return _render_guard(**{"name": "ci", "schema": "dbt_ci", "host": "pgdt-dev-db", "port": 5432, "user": "pgdt_ci_ro", "which": "test",
-                            "session": CI_SESSION, "identity": None, **kw})
+    return _render_guard(
+        **{
+            "name": "ci",
+            "schema": "dbt_ci",
+            "host": "pgdt-dev-db",
+            "port": 5432,
+            "user": "pgdt_ci_ro",
+            "which": "test",
+            "session": CI_SESSION,
+            "identity": None,
+            **kw,
+        }
+    )
 
 
 def test_the_ci_target_runs_dbt_test_on_the_copy_as_the_read_only_role():
     """The development copy is not local, not on the pinned port, and has its own identity: the ci target trades those pins for the session's own answers."""
     _render_ci()
-    _render_ci(execute=False, session=None)                       # a parse asks the server nothing
+    _render_ci(execute=False, session=None)  # a parse asks the server nothing
 
 
-@pytest.mark.parametrize("which", ["run", "build", "seed", "snapshot", "run-operation", "compile", "show", "generate", "freshness", "parse", "retry"])
+@pytest.mark.parametrize(
+    "which",
+    [
+        "run",
+        "build",
+        "seed",
+        "snapshot",
+        "run-operation",
+        "compile",
+        "show",
+        "generate",
+        "freshness",
+        "parse",
+        "retry",
+    ],
+)
 def test_the_ci_target_refuses_every_command_but_test_even_when_it_only_parses(which):
     for execute in (False, True):
-        with pytest.raises(_Refused, match=f"the ci target runs `dbt test` alone, not `dbt {which}`"):
+        with pytest.raises(
+            _Refused, match=f"the ci target runs `dbt test` alone, not `dbt {which}`"
+        ):
             _render_ci(which=which, execute=execute)
 
 
 def test_the_ci_target_refuses_to_store_failures_by_flag_and_by_config():
     with pytest.raises(_Refused, match=r"never stores failures \(--store-failures\)"):
         _render_ci(store_failures=True, execute=False)
-    for config in ({"store_failures": True}, {"store_failures_as": "table"}, {"store_failures_as": "view"}):
-        with pytest.raises(_Refused, match="store_failures on substation_pv: the ci target never stores failures"):
+    for config in (
+        {"store_failures": True},
+        {"store_failures_as": "table"},
+        {"store_failures_as": "view"},
+    ):
+        with pytest.raises(
+            _Refused, match="store_failures on substation_pv: the ci target never stores failures"
+        ):
             _schema_for("ci", resource_type="test", **config)
-    assert _schema_for("ci", resource_type="test") == "dbt_ci" and _schema_for("ci", resource_type="test", store_failures=False) == "dbt_ci"
-    assert _schema_for("ci", resource_type="test", store_failures_as="ephemeral") == "dbt_ci"       # dbt's own word for "store nothing"
-    assert _schema_for("ci") == "dbt_ci"                                                              # a model is named there and never built (only `test` runs)
-    assert _schema_for("dev", resource_type="test", store_failures=True) == "dbt_dev"                 # the other targets keep stored failures in their own schema
+    assert (
+        _schema_for("ci", resource_type="test") == "dbt_ci"
+        and _schema_for("ci", resource_type="test", store_failures=False) == "dbt_ci"
+    )
+    assert (
+        _schema_for("ci", resource_type="test", store_failures_as="ephemeral") == "dbt_ci"
+    )  # dbt's own word for "store nothing"
+    assert (
+        _schema_for("ci") == "dbt_ci"
+    )  # a model is named there and never built (only `test` runs)
+    assert (
+        _schema_for("dev", resource_type="test", store_failures=True) == "dbt_dev"
+    )  # the other targets keep stored failures in their own schema
 
 
-@pytest.mark.parametrize("session, why", [(("pgdt_platform", "on", "development"), "the ci session is pgdt_platform, not pgdt_ci_ro"),
-                                          (("pgdt_ci_ro", "off", "development"), "the ci session is not read only"),
-                                          (("pgdt_ci_ro", "on", ""), "does not carry the development copy's mark"),
-                                          (None, "the ci session did not say who it is; unknown means refuse")])
+@pytest.mark.parametrize(
+    "session, why",
+    [
+        (("pgdt_platform", "on", "development"), "the ci session is pgdt_platform, not pgdt_ci_ro"),
+        (("pgdt_ci_ro", "off", "development"), "the ci session is not read only"),
+        (("pgdt_ci_ro", "on", ""), "does not carry the development copy's mark"),
+        (None, "the ci session did not say who it is; unknown means refuse"),
+    ],
+)
 def test_the_ci_target_refuses_a_session_that_is_not_the_read_only_role_on_the_copy(session, why):
     """The warehouse of record and the frozen servers carry no copy's mark (db/dev_database.py sets it on the restored copy alone)."""
     with pytest.raises(_Refused, match=re.escape(why)):
@@ -724,7 +1106,9 @@ def test_the_ci_target_refuses_a_session_that_is_not_the_read_only_role_on_the_c
 
 
 def test_the_ci_target_refuses_another_user_or_schema_before_it_connects():
-    with pytest.raises(_Refused, match="the ci target connects as pgdt_ci_ro alone, not dbt_runner"):
+    with pytest.raises(
+        _Refused, match="the ci target connects as pgdt_ci_ro alone, not dbt_runner"
+    ):
         _render_ci(user="dbt_runner", execute=False)
     with pytest.raises(_Refused, match="the target ci names only dbt_ci"):
         _render_ci(schema="dbt_prod", execute=False)
@@ -738,7 +1122,7 @@ def test_the_ci_branch_leaves_the_other_targets_pins_as_they_were():
 
 
 def test_the_identity_is_not_read_when_dbt_only_parses():
-    _render_guard(execute=False, identity=None)                   # parse does not execute on-run-start queries
+    _render_guard(execute=False, identity=None)  # parse does not execute on-run-start queries
 
 
 def test_the_rendered_pins_are_the_ones_in_dbt_project_yml():
@@ -748,12 +1132,14 @@ def test_the_rendered_pins_are_the_ones_in_dbt_project_yml():
 
 # --- the strangler comparison's renderer (the tolerance self-test) ----------------------------------------------
 
+
 def _render_strangler(test_file):
     """Render a test that calls the strangler macro, with jinja2 and a stand-in dbt context."""
     import jinja2
 
     template = jinja2.Environment().from_string(
-        _text("macros/strangler.sql") + _text("tests/" + test_file))
+        _text("macros/strangler.sql") + _text("tests/" + test_file)
+    )
     return template.render(
         config=lambda **kw: "",
         ref=lambda name: f"dbt_dev.{name}",
@@ -766,8 +1152,20 @@ def test_every_column_the_model_selects_is_declared_in_schema_yml_so_the_docs_de
     sql = re.sub(r"--[^\n]*", "", _text("models/substation_pv.sql"))
     picked = re.findall(r"\bas\s+(\w+)\s*,?\s*$|^\s*(?:a\.)?(\w+)\s*,\s*$", sql, re.M)
     selected = {first or second for first, second in picked}
-    declared = {c["name"] for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_pv" for c in m["columns"]}
-    assert selected == {"utility", "station_id", "pv_res_kw", "pv_com_kw", "pv_total_kw", "n_com_mesh"}
+    declared = {
+        c["name"]
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "substation_pv"
+        for c in m["columns"]
+    }
+    assert selected == {
+        "utility",
+        "station_id",
+        "pv_res_kw",
+        "pv_com_kw",
+        "pv_total_kw",
+        "n_com_mesh",
+    }
     assert selected == declared, (selected, declared)
 
 
@@ -789,26 +1187,52 @@ def test_no_description_the_docs_site_shows_carries_a_typed_count():
     description is a number nobody produced and, for the station-count ladder's internal rungs, a number that must not be printed at all.
     The basis is described in words ("the substations that have a service-area polygon"), never by its size."""
     import re
-    bad = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|when it was written|(?<![\d,])\d+ (?:of|stations|cells|substations)")
+
+    bad = re.compile(
+        r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|when it was written|(?<![\d,])\d+ (?:of|stations|cells|substations)"
+    )
     for path in [DBT / "models" / "sources.yml", *_model_files()]:
         for where, text in _descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
             assert not bad.search(text), (path.name, where, bad.search(text).group(0))
-    assert list(_descriptions({"a": [{"description": "581,339 cells when it was written"}]}))        # the walker finds nested ones
-    assert bad.search("the 57 stations with no counterpart") and bad.search("6,095 stations when it was written")
+    assert list(
+        _descriptions({"a": [{"description": "581,339 cells when it was written"}]})
+    )  # the walker finds nested ones
+    assert bad.search("the 57 stations with no counterpart") and bad.search(
+        "6,095 stations when it was written"
+    )
 
 
 def test_the_eight_pv_descriptions_say_certified_and_the_overview_replaces_dbts_welcome():
     """data-platform-0.1.3 (docs/product/copy/data-platform.md): the PV sources are FIT certified capacity, and the catalogue home says what it is."""
     sources = yaml.safe_load(_text("models/sources.yml"))["sources"]
     tables = {t["name"]: t for src in sources for t in src.get("tables", [])}
-    described = [tables[n]["description"].split("\n\n{{ doc(")[0] for n in ("pv_mesh_1km", "pv_com_mesh_1km", "pv_capacity_cell", "substation_pv_area_weighted")]      # the readable inputs table (#252) follows the PM's wording
-    model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_pv")
-    described += [model["description"]] + [c["description"] for c in model["columns"] if c["name"] in ("pv_res_kw", "pv_com_kw", "pv_total_kw")]
+    described = [
+        tables[n]["description"].split("\n\n{{ doc(")[0]
+        for n in (
+            "pv_mesh_1km",
+            "pv_com_mesh_1km",
+            "pv_capacity_cell",
+            "substation_pv_area_weighted",
+        )
+    ]  # the readable inputs table (#252) follows the PM's wording
+    model = next(
+        m
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "substation_pv"
+    )
+    described += [model["description"]] + [
+        c["description"]
+        for c in model["columns"]
+        if c["name"] in ("pv_res_kw", "pv_com_kw", "pv_total_kw")
+    ]
     assert len(described) == 8 and all(d.startswith("Certified ") for d in described), described
     assert "Strangler of" not in model["description"]
     overview = _text("models/overview.md")
     assert "{% docs __overview__ %}" in overview and "{% enddocs %}" in overview
-    assert "Nothing in it is a published figure." in overview and "internal preview: not for publication" in overview
+    assert (
+        "Nothing in it is a published figure." in overview
+        and "internal preview: not for publication" in overview
+    )
     # the wording is the PM's, placed as given: every description and the overview text are in docs/product/copy/data-platform.md
     copy = (REPO / "docs" / "product" / "copy" / "data-platform.md").read_text(encoding="utf-8")
     for d in described:
@@ -817,8 +1241,8 @@ def test_the_eight_pv_descriptions_say_certified_and_the_overview_replaces_dbts_
     assert [l for l in body.splitlines() if l.strip() and not l.startswith("#")][0].strip() in copy
 
 
-
 # --- the scaffold (macros/scaffold.sql), rendered: what it prints is what this project's own rules accept ------------------------------------
+
 
 def _scaffold(call, guard=lambda: ""):
     """Render one scaffold macro with jinja2 and a stand-in dbt context; returns {file: block} from its `==> file <==` headers."""
@@ -830,42 +1254,90 @@ def _scaffold(call, guard=lambda: ""):
         raise _Refused(msg)
 
     jinja2.Environment().from_string(_text("macros/scaffold.sql") + "{{ " + call + " }}").render(
-        print=lambda s: printed.append(s) or "", pgdt_assert_safe_target=guard, modules=types.SimpleNamespace(re=re),
-        exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error))
+        print=lambda s: printed.append(s) or "",
+        pgdt_assert_safe_target=guard,
+        modules=types.SimpleNamespace(re=re),
+        exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
+    )
     assert len(printed) == 1
     return dict(re.findall(r"^==> (\S+) <==\n(.*?)(?=\n==> |\Z)", printed[0], re.S | re.M))
 
 
-_COLS = "[{'name': 'utility', 'description': 'The utility area.'}, {'name': 'station_id', 'description': 'The station, \"as\" the register names it.'}, "\
-        "{'name': 'peak_mw', 'description': 'Highest net flow, in MW.'}]"
+_COLS = (
+    "[{'name': 'utility', 'description': 'The utility area.'}, {'name': 'station_id', 'description': 'The station, \"as\" the register names it.'}, "
+    "{'name': 'peak_mw', 'description': 'Highest net flow, in MW.'}]"
+)
 
 
 def test_the_scaffold_prints_a_model_its_entry_and_its_key_tests_as_the_project_writes_them():
-    out = _scaffold(f"scaffold_model('station_peak', 'The peak of each station.', ['lab_data', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])")
-    assert set(out) == {"models/station_peak.sql", "models/schema.yml"}                                   # no test file: the tests are in the entry
+    out = _scaffold(
+        f"scaffold_model('station_peak', 'The peak of each station.', ['lab_data', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])"
+    )
+    assert set(out) == {
+        "models/station_peak.sql",
+        "models/schema.yml",
+    }  # no test file: the tests are in the entry
     sql = out["models/station_peak.sql"]
-    assert "{{ source('lab_data', 'estimated_demand_fy2024') }}" in sql                                  # the rules a model is held to
-    assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", re.sub(r"--[^\n]*", "", sql), re.I) and "schema=" not in sql
+    assert (
+        "{{ source('lab_data', 'estimated_demand_fy2024') }}" in sql
+    )  # the rules a model is held to
+    assert (
+        not re.search(
+            r"\b(create|drop|alter|insert|update|delete|truncate)\b",
+            re.sub(r"--[^\n]*", "", sql),
+            re.I,
+        )
+        and "schema=" not in sql
+    )
     entry = yaml.safe_load("models:\n" + out["models/schema.yml"])["models"]
-    assert [m["name"] for m in entry] == ["station_peak"] and entry[0]["description"] == "The peak of each station."
+    assert [m["name"] for m in entry] == ["station_peak"] and entry[0][
+        "description"
+    ] == "The peak of each station."
     cols = {c["name"]: c for c in entry[0]["columns"]}
-    assert cols["station_id"]["description"] == 'The station, "as" the register names it.' and all(c["description"] for c in cols.values())
-    assert cols["utility"]["data_tests"] == ["not_null", {"dbt_utils.at_least_one": {                     # the first key column: not empty
-        "description": "Fails when the model built no rows: an empty build passes every not_null test."}}]
+    assert cols["station_id"]["description"] == 'The station, "as" the register names it.' and all(
+        c["description"] for c in cols.values()
+    )
+    assert cols["utility"]["data_tests"] == [
+        "not_null",
+        {
+            "dbt_utils.at_least_one": {  # the first key column: not empty
+                "description": "Fails when the model built no rows: an empty build passes every not_null test."
+            }
+        },
+    ]
     assert cols["station_id"]["data_tests"] == ["not_null"] and "data_tests" not in cols["peak_mw"]
-    assert entry[0]["data_tests"] == [{"dbt_utils.unique_combination_of_columns": {                     # a two-column key: dbt_utils' test on the model
-        "arguments": {"combination_of_columns": ["utility", "station_id"]},
-        "description": "(utility, station_id) is the key; any row returned is a key held by more than one row."}}]
-    assert list(entry[0]) == ["name", "description", "data_tests", "columns"]                            # where the project's entries carry it
+    assert (
+        entry[0]["data_tests"]
+        == [
+            {
+                "dbt_utils.unique_combination_of_columns": {  # a two-column key: dbt_utils' test on the model
+                    "arguments": {"combination_of_columns": ["utility", "station_id"]},
+                    "description": "(utility, station_id) is the key; any row returned is a key held by more than one row.",
+                }
+            }
+        ]
+    )
+    assert list(entry[0]) == [
+        "name",
+        "description",
+        "data_tests",
+        "columns",
+    ]  # where the project's entries carry it
 
 
 def test_a_one_column_key_is_unique_in_the_entry_and_needs_no_singular_test():
-    out = _scaffold("scaffold_model('mesh_peak', 'The peak of each mesh.', ['canonical', 'mesh_substation_allocation'], "
-                    "[{'name': 'mesh_code', 'description': 'The mesh.'}], ['mesh_code'])")
+    out = _scaffold(
+        "scaffold_model('mesh_peak', 'The peak of each mesh.', ['canonical', 'mesh_substation_allocation'], "
+        "[{'name': 'mesh_code', 'description': 'The mesh.'}], ['mesh_code'])"
+    )
     assert set(out) == {"models/mesh_peak.sql", "models/schema.yml"}
     entry = yaml.safe_load("models:\n" + out["models/schema.yml"])["models"][0]
     tests = entry["columns"][0]["data_tests"]
-    assert tests[:2] == ["not_null", "unique"] and list(tests[2]) == ["dbt_utils.at_least_one"] and "data_tests" not in entry
+    assert (
+        tests[:2] == ["not_null", "unique"]
+        and list(tests[2]) == ["dbt_utils.at_least_one"]
+        and "data_tests" not in entry
+    )
 
 
 # The models whose emptiness a singular test checks instead of dbt_utils.at_least_one: station_features, per product
@@ -881,29 +1353,51 @@ def test_each_model_is_held_not_empty_by_dbt_utils_on_its_first_key_column():
         for c in m["columns"]:
             for t in c.get("data_tests") or []:
                 if isinstance(t, dict) and "dbt_utils.at_least_one" in t:
-                    assert "not_null" in c["data_tests"] and t["dbt_utils.at_least_one"]["description"].strip(), m["name"]
+                    assert (
+                        "not_null" in c["data_tests"]
+                        and t["dbt_utils.at_least_one"]["description"].strip()
+                    ), m["name"]
                     held.setdefault(m["name"], []).append(c["name"])
-    assert held == {m: [k[0]] for m, k in PACKAGE_KEYS.items() if m not in NOT_EMPTY_ELSEWHERE} | {m: [k] for m, k in ONE_COLUMN_KEYS.items()}
-    assert sorted(p.name for p in (DBT / "tests").glob("*_not_empty.sql")) == ["station_features_not_empty.sql"]
+    assert held == {m: [k[0]] for m, k in PACKAGE_KEYS.items() if m not in NOT_EMPTY_ELSEWHERE} | {
+        m: [k] for m, k in ONE_COLUMN_KEYS.items()
+    }
+    assert sorted(p.name for p in (DBT / "tests").glob("*_not_empty.sql")) == [
+        "station_features_not_empty.sql"
+    ]
 
 
 # The models whose key is dbt_utils.unique_combination_of_columns, each on the key the table it replaced declared (the singular tests
 # tests/<model>_key_unique.sql it took over grouped by the same columns).
 PACKAGE_KEYS = {
-    "crosswalk_utility_area": ["mesh_code"], "fit_pv_city_solar": ["city_key"], "input_coverage": ["utility", "fiscal_year"],
-    "mesh_city_map": ["mesh_1km"], "pv_cell_weight": ["utility_area", "mesh_code"], "pv_mesh_1km": ["mesh_1km"], "pv_rollup_movement": ["class"],
-    "pv_rollup_report": ["item"], "station_features": ["node_id", "product"], "substation_mesh": ["utility", "station_id"],
-    "substation_pv_area_weighted": ["utility", "station_id"], "substation_pv": ["utility", "station_id"],
-    "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
-    "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
+    "crosswalk_utility_area": ["mesh_code"],
+    "fit_pv_city_solar": ["city_key"],
+    "input_coverage": ["utility", "fiscal_year"],
+    "mesh_city_map": ["mesh_1km"],
+    "pv_cell_weight": ["utility_area", "mesh_code"],
+    "pv_mesh_1km": ["mesh_1km"],
+    "pv_rollup_movement": ["class"],
+    "pv_rollup_report": ["item"],
+    "station_features": ["node_id", "product"],
+    "substation_mesh": ["utility", "station_id"],
+    "substation_pv_area_weighted": ["utility", "station_id"],
+    "substation_pv": ["utility", "station_id"],
+    "substation_load_substation_locations": ["utility", "station_id"],
+    "substation_load_line_flows": ["utility", "equipment_id", "hour"],
+    "substation_load_capacity_tables": ["utility", "official_code"],
+    "substation_load_area_pv_potential": ["utility", "hour"],
     "substation_load_area_pv_curtailment": ["utility", "ts"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
-    "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
-    "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
-    "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
+    "pv_capacity_cell": "mesh_code",
+    "substation_load_grid_cells": "mesh_code",
+    "substation_load_population_census_cells": "mesh_code",
+    "substation_load_pv_capacity_residential_cells": "mesh_code",
+    "substation_load_pv_capacity_commercial_cells": "mesh_code",
+    "substation_load_economic_census_cells": "mesh_code",
+    "substation_load_tokyo_line_endpoints": "equipment_id",
     "stg_ksj__railway_station": "station_group_code",
+    "stg_estat__econ_census_2021_mesh500": "mesh_code",
 }
 
 
@@ -912,19 +1406,39 @@ def _dbt_lock_hash(pinned):
     package's spec, with its defaults and the entry as written. Measured against the lock `dbt deps` wrote for dbt_utils alone (#753)."""
     import hashlib
     import json
-    specs = sorted(json.dumps({"package": p["package"], "version": str(p["version"]), "install_prerelease": False,
-                               "unrendered": {"package": p["package"], "version": str(p["version"])}}, sort_keys=True) for p in pinned)
+
+    specs = sorted(
+        json.dumps(
+            {
+                "package": p["package"],
+                "version": str(p["version"]),
+                "install_prerelease": False,
+                "unrendered": {"package": p["package"], "version": str(p["version"])},
+            },
+            sort_keys=True,
+        )
+        for p in pinned
+    )
     return hashlib.sha1("\n".join(specs).encode("utf-8")).hexdigest()
 
 
 def test_the_lock_hash_is_the_one_dbt_deps_wrote_for_dbt_utils_alone():
     """The hash function above, against the lock of commit d6260ab, which `dbt deps` wrote (#753)."""
-    assert _dbt_lock_hash([{"package": "dbt-labs/dbt_utils", "version": "1.3.0"}]) == "226ae69cdfbc9367e2aa2c472b01f99dbce11de0"
+    assert (
+        _dbt_lock_hash([{"package": "dbt-labs/dbt_utils", "version": "1.3.0"}])
+        == "226ae69cdfbc9367e2aa2c472b01f99dbce11de0"
+    )
 
 
 def _elementary_tests():
     """(model, test name, body) of every elementary test on a model."""
-    return [(m["name"], name, body) for m in _models() for t in m.get("data_tests") or [] for name, body in t.items() if name.startswith("elementary.")]
+    return [
+        (m["name"], name, body)
+        for m in _models()
+        for t in m.get("data_tests") or []
+        for name, body in t.items()
+        if name.startswith("elementary.")
+    ]
 
 
 def test_elementary_is_one_switch_off_until_its_schemas_exist_and_each_test_names_its_harm():
@@ -932,18 +1446,26 @@ def test_elementary_is_one_switch_off_until_its_schemas_exist_and_each_test_name
     and the tests share one switch, off until a migration creates dbt_dev_elementary and dbt_prod_elementary (neither dbt login may create a schema)."""
     project = yaml.safe_load(_text("dbt_project.yml"))
     assert project["models"]["elementary"] == {"+schema": "elementary", "+enabled": False}
-    assert "require_explicit_package_overrides_for_builtin_materializations" not in project["flags"]     # set when the switch turns on
+    assert (
+        "require_explicit_package_overrides_for_builtin_materializations" not in project["flags"]
+    )  # set when the switch turns on
     tests = _elementary_tests()
     assert 0 < len(tests) <= 6
-    assert {name for _m, name, _b in tests} == {"elementary.schema_changes", "elementary.volume_anomalies"}
+    assert {name for _m, name, _b in tests} == {
+        "elementary.schema_changes",
+        "elementary.volume_anomalies",
+    }
     for model, name, body in tests:
-        assert body["config"] == {"enabled": project["models"]["elementary"]["+enabled"], "severity": "warn"}, (model, name)
+        assert body["config"] == {
+            "enabled": project["models"]["elementary"]["+enabled"],
+            "severity": "warn",
+        }, (model, name)
         assert body["description"].strip(), (model, name)
     for path in _model_files():
         lines = path.read_text(encoding="utf-8").splitlines()
         for i, line in enumerate(lines):
             if line.strip().startswith("- elementary."):
-                assert "Harm prevented:" in "\n".join(lines[max(0, i - 3):i]), (path.name, i + 1)
+                assert "Harm prevented:" in "\n".join(lines[max(0, i - 3) : i]), (path.name, i + 1)
 
 
 def test_dbt_utils_is_locked_and_holds_each_model_key_that_a_singular_test_held():
@@ -952,13 +1474,17 @@ def test_dbt_utils_is_locked_and_holds_each_model_key_that_a_singular_test_held(
     locked = yaml.safe_load(_text("package-lock.yml"))
     assert [p["package"] for p in pinned] == ["dbt-labs/dbt_utils", "elementary-data/elementary"]
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", str(p["version"])) for p in pinned)
-    assert [(p["package"], str(p["version"])) for p in locked["packages"]] == [(p["package"], str(p["version"])) for p in pinned]
-    assert locked["sha1_hash"] == _dbt_lock_hash(pinned)                 # what `dbt deps` compares: a stale hash makes it resolve again and rewrite the lock
+    assert [(p["package"], str(p["version"])) for p in locked["packages"]] == [
+        (p["package"], str(p["version"])) for p in pinned
+    ]
+    assert locked["sha1_hash"] == _dbt_lock_hash(
+        pinned
+    )  # what `dbt deps` compares: a stale hash makes it resolve again and rewrite the lock
     assert "dbt_packages/" in _text(".gitignore").splitlines()
     keys = {}
     for m in _models():
         for t in m.get("data_tests") or []:
-            (name, body), = t.items()
+            ((name, body),) = t.items()
             assert body["description"].strip(), m["name"]
             if name == "dbt_utils.unique_combination_of_columns":
                 keys[m["name"]] = body["arguments"]["combination_of_columns"]
@@ -970,17 +1496,33 @@ def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_f
     """models/engine_inputs/<engine>/ (docs/proposals/2026-12-15_engine_input_contracts.md): views with an enforced contract, set once for the folder
     in dbt_project.yml; each column carries a description and the data_type the contract checks, in the order the query returns the columns; each
     model names the engine's file it stands for (meta.engine_input), and no two name the same file."""
-    assert yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"] == {"+materialized": "view", "+contract": {"enforced": True}}
+    assert yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"] == {
+        "+materialized": "view",
+        "+contract": {"enforced": True},
+    }
     root = DBT / "models" / "engine_inputs"
-    entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
-    queries = {p.stem: re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")) for p in root.rglob("*.sql")}
+    entries = {
+        m["name"]: m
+        for p in _model_files()
+        if root in p.parents
+        for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]
+    }
+    queries = {
+        p.stem: re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")) for p in root.rglob("*.sql")
+    }
     assert queries and set(queries) == set(entries)
     files = [m["config"]["meta"]["engine_input"] for m in entries.values()]
     assert len(files) == len(set(files))
     for name, m in entries.items():
-        assert not {"materialized", "contract"} & set(m["config"]), name                                   # the folder's setting holds
-        assert m["description"].strip() and all(c["description"].strip() and c.get("data_type") for c in m["columns"]), name
-        assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [c["name"] for c in m["columns"]], name
+        assert not {"materialized", "contract"} & set(m["config"]), (
+            name
+        )  # the folder's setting holds
+        assert m["description"].strip() and all(
+            c["description"].strip() and c.get("data_type") for c in m["columns"]
+        ), name
+        assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [
+            c["name"] for c in m["columns"]
+        ], name
 
 
 def test_the_curtailment_input_never_carries_the_actual_output():
@@ -988,19 +1530,48 @@ def test_the_curtailment_input_never_carries_the_actual_output():
     has no such column, its query names none, it reads the view of dbt/grants.yml that leaves the column out, and the table itself is granted to no one
     of dbt; the curtailment stays at the warehouse's grain (no aggregate) until its grain is decided."""
     root = DBT / "models" / "engine_inputs"
-    entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
+    entries = {
+        m["name"]: m
+        for p in _model_files()
+        if root in p.parents
+        for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]
+    }
     model = entries["substation_load_area_pv_curtailment"]
     assert [c["name"] for c in model["columns"]] == ["utility", "ts", "pv_curtail_mw"]
     assert not any("actual" in c["name"] for m in entries.values() for c in m["columns"])
-    query = re.sub(r"--[^\n]*", "", (root / "substation_load" / "substation_load_area_pv_curtailment.sql").read_text(encoding="utf-8"))
+    query = re.sub(
+        r"--[^\n]*",
+        "",
+        (root / "substation_load" / "substation_load_area_pv_curtailment.sql").read_text(
+            encoding="utf-8"
+        ),
+    )
     assert "pv_actual_mw" not in query and "*" not in query
-    assert "source('canonical_engine_inputs', 'v_pv_curtailment')" in query and not re.search(r"\b(group by|avg|sum|date_trunc)\b", query, re.I)
+    assert "source('canonical_engine_inputs', 'v_pv_curtailment')" in query and not re.search(
+        r"\b(group by|avg|sum|date_trunc)\b", query, re.I
+    )
     grants = yaml.safe_load(_text("grants.yml"))
-    (view,) = [v for views in grants["views_by_migration"].values() for name, v in views.items() if name == "canonical.v_pv_curtailment"]
-    assert view == {"from": "public_data.pv_curtailment_fy2024", "columns": ["utility", "ts", "pv_curtail_mw"]}
+    (view,) = [
+        v
+        for views in grants["views_by_migration"].values()
+        for name, v in views.items()
+        if name == "canonical.v_pv_curtailment"
+    ]
+    assert view == {
+        "from": "public_data.pv_curtailment_fy2024",
+        "columns": ["utility", "ts", "pv_curtail_mw"],
+    }
     granted = set(grants["select"]).union(*grants["select_by_migration"].values())
-    assert "canonical.v_pv_curtailment" in granted and "public_data.pv_curtailment_fy2024" not in granted
-    declared = {t["name"]: [c["name"] for c in t["columns"]] for s in _all_sources() if s["name"] == "canonical_engine_inputs" for t in s["tables"]}
+    assert (
+        "canonical.v_pv_curtailment" in granted
+        and "public_data.pv_curtailment_fy2024" not in granted
+    )
+    declared = {
+        t["name"]: [c["name"] for c in t["columns"]]
+        for s in _all_sources()
+        if s["name"] == "canonical_engine_inputs"
+        for t in s["tables"]
+    }
     assert declared["v_pv_curtailment"] == ["utility", "ts", "pv_curtail_mw"]
 
 
@@ -1017,32 +1588,81 @@ def test_the_tokyo_line_endpoints_seed_is_the_tracked_edge_table_and_builds_the_
     assert yaml.safe_load(_text("dbt_project.yml"))["seed-paths"] == ["seeds", "../artifacts/out"]
     assert not (DBT / "seeds" / "tepco_edges_raw.csv").exists()
     ignore = pathspec.PathSpec.from_lines("gitwildmatch", _text(".dbtignore").splitlines())
-    tracked = subprocess.run(["git", "ls-files", "artifacts/out"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
-    assert [f for f in tracked if not ignore.match_file("../" + f)] == ["artifacts/out/tepco_edges_raw.csv"]
-    assert ignore.match_file("../artifacts/out/untracked.csv") and ignore.match_file("../artifacts/out/sub/x.yml")
-    assert not any(ignore.match_file(f) for f in ("seeds/source_catalog.csv", "models/substation_pv.sql", "macros/guards.sql"))
+    tracked = subprocess.run(
+        ["git", "ls-files", "artifacts/out"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert [f for f in tracked if not ignore.match_file("../" + f)] == [
+        "artifacts/out/tepco_edges_raw.csv"
+    ]
+    assert ignore.match_file("../artifacts/out/untracked.csv") and ignore.match_file(
+        "../artifacts/out/sub/x.yml"
+    )
+    assert not any(
+        ignore.match_file(f)
+        for f in ("seeds/source_catalog.csv", "models/substation_pv.sql", "macros/guards.sql")
+    )
     header = seed.read_text(encoding="utf-8-sig").splitlines()[0].split(",")
-    (entry,) = [s for s in yaml.safe_load(_text("seeds/tepco_edges_raw.yml"))["seeds"] if s["name"] == "tepco_edges_raw"]
-    assert [c["name"] for c in entry["columns"]] == header and all(c["description"].strip() for c in entry["columns"])
+    (entry,) = [
+        s
+        for s in yaml.safe_load(_text("seeds/tepco_edges_raw.yml"))["seeds"]
+        if s["name"] == "tepco_edges_raw"
+    ]
+    assert [c["name"] for c in entry["columns"]] == header and all(
+        c["description"].strip() for c in entry["columns"]
+    )
     assert entry["config"]["column_types"] == dict.fromkeys(header, "text")
-    engine = (REPO / "dt" / "engine" / "estimate" / "v6_5" / "engine.py").read_text(encoding="utf-8")
+    engine = (REPO / "dt" / "engine" / "estimate" / "v6_5" / "engine.py").read_text(
+        encoding="utf-8"
+    )
     assert 'ed["eid"] = ed.dirn + "/" + ed.stem + "_line#" + ed.colidx.astype(str)' in engine
     query = _text("models/engine_inputs/substation_load/substation_load_tokyo_line_endpoints.sql")
-    assert "(dirn || '/' || stem || '_line#' || colidx)::text              as equipment_id," in query
+    assert (
+        "(dirn || '/' || stem || '_line#' || colidx)::text              as equipment_id," in query
+    )
     assert "{{ ref('tepco_edges_raw') }}" in query and "where is_line::boolean" in query
 
 
-@pytest.mark.parametrize("call, refusal", [
-    ("scaffold_model('peak_v2', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])", "versions live in tags"),
-    ("scaffold_model('peak_new', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])", "versions live in tags"),
-    ("scaffold_model('Peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])", "not lower snake case"),
-    ("scaffold_model('peak', ' ', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])", "has no description"),
-    ("scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k'}], ['k'])", "needs a name and a description"),
-    ("scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['j'])", "key column j is not one of the columns"),
-    ("scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], [])", "key is the list"),
-    ("scaffold_model('peak', 'P.', 'a.b', [{'name': 'k', 'description': 'K.'}], ['k'])", "source is"),
-    ("scaffold_source('lab_data', 'loads', 'L.', [{'name': 'k', 'description': 'K.'}], loaded_at_field='ts')", "loaded_at_field ts"),
-])
+@pytest.mark.parametrize(
+    "call, refusal",
+    [
+        (
+            "scaffold_model('peak_v2', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])",
+            "versions live in tags",
+        ),
+        (
+            "scaffold_model('peak_new', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])",
+            "versions live in tags",
+        ),
+        (
+            "scaffold_model('Peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])",
+            "not lower snake case",
+        ),
+        (
+            "scaffold_model('peak', ' ', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['k'])",
+            "has no description",
+        ),
+        (
+            "scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k'}], ['k'])",
+            "needs a name and a description",
+        ),
+        (
+            "scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], ['j'])",
+            "key column j is not one of the columns",
+        ),
+        (
+            "scaffold_model('peak', 'P.', ['a', 'b'], [{'name': 'k', 'description': 'K.'}], [])",
+            "key is the list",
+        ),
+        (
+            "scaffold_model('peak', 'P.', 'a.b', [{'name': 'k', 'description': 'K.'}], ['k'])",
+            "source is",
+        ),
+        (
+            "scaffold_source('lab_data', 'loads', 'L.', [{'name': 'k', 'description': 'K.'}], loaded_at_field='ts')",
+            "loaded_at_field ts",
+        ),
+    ],
+)
 def test_the_scaffold_refuses_what_the_project_would_refuse_later(call, refusal):
     with pytest.raises(_Refused, match=refusal):
         _scaffold(call)
@@ -1051,7 +1671,11 @@ def test_the_scaffold_refuses_what_the_project_would_refuse_later(call, refusal)
 def test_the_scaffold_proves_its_target_first_as_every_run_does():
     def refuse():
         raise _Refused("refusing to run")
-    for call in (f"scaffold_model('peak', 'P.', ['a', 'b'], {_COLS}, ['utility'])", f"scaffold_source('lab_data', 'loads', 'L.', {_COLS})"):
+
+    for call in (
+        f"scaffold_model('peak', 'P.', ['a', 'b'], {_COLS}, ['utility'])",
+        f"scaffold_source('lab_data', 'loads', 'L.', {_COLS})",
+    ):
         with pytest.raises(_Refused, match="refusing to run"):
             _scaffold(call, guard=refuse)
 
@@ -1061,30 +1685,59 @@ def test_a_source_gets_freshness_on_its_timestamp_its_grant_line_and_in_the_cata
 
     stamped = "[{'name': 'utility', 'description': 'U.'}, {'name': 'ingested_at', 'description': 'When the row was loaded.', 'data_type': 'timestamp with time zone'}]"
     out = _scaffold(f"scaffold_source('lab_data', 'loads', 'The loads.', {stamped})")
-    assert set(out) == {"models/sources_inputs.yml", "grants.yml"} and out["grants.yml"].strip() == "- lab_data.loads"
+    assert (
+        set(out) == {"models/sources_inputs.yml", "grants.yml"}
+        and out["grants.yml"].strip() == "- lab_data.loads"
+    )
     table = yaml.safe_load("tables:\n" + out["models/sources_inputs.yml"])["tables"][0]
-    assert table["loaded_at_field"] == "ingested_at" and table["freshness"] == {"warn_after": {"count": 7, "period": "day"}, "error_after": {"count": 30, "period": "day"}}
-    plain = yaml.safe_load("tables:\n" + _scaffold(f"scaffold_source('lab_data', 'loads', 'L.', {_COLS})")["models/sources_inputs.yml"])["tables"][0]
-    assert "freshness" not in plain and "loaded_at_field" not in plain                                    # no timestamp, no freshness block
-    served = _scaffold(f"scaffold_source('lab_data', 'loads', 'The loads.', {stamped}, catalogue=true)")["models/sources.yml"]
+    assert table["loaded_at_field"] == "ingested_at" and table["freshness"] == {
+        "warn_after": {"count": 7, "period": "day"},
+        "error_after": {"count": 30, "period": "day"},
+    }
+    plain = yaml.safe_load(
+        "tables:\n"
+        + _scaffold(f"scaffold_source('lab_data', 'loads', 'L.', {_COLS})")[
+            "models/sources_inputs.yml"
+        ]
+    )["tables"][0]
+    assert (
+        "freshness" not in plain and "loaded_at_field" not in plain
+    )  # no timestamp, no freshness block
+    served = _scaffold(
+        f"scaffold_source('lab_data', 'loads', 'The loads.', {stamped}, catalogue=true)"
+    )["models/sources.yml"]
     lines = served.splitlines()
-    assert cf.BEGIN.match(lines[1])["table"] == "lab_data.loads" and cf.END.match(lines[2])                # catalogue_facts.py --write fills the block
-    assert cf.description_refers_to_doc("sources:\n  - name: lab_data\n    tables:\n" + served, "lab_data.loads")              # the check --check runs
-    assert yaml.safe_load("tables:\n" + served)["tables"][0]["description"].startswith("The loads.\n\n")
+    assert cf.BEGIN.match(lines[1])["table"] == "lab_data.loads" and cf.END.match(
+        lines[2]
+    )  # catalogue_facts.py --write fills the block
+    assert cf.description_refers_to_doc(
+        "sources:\n  - name: lab_data\n    tables:\n" + served, "lab_data.loads"
+    )  # the check --check runs
+    assert yaml.safe_load("tables:\n" + served)["tables"][0]["description"].startswith(
+        "The loads.\n\n"
+    )
 
 
 def test_the_readme_gives_the_scaffolds_commands():
     readme = _text("README.md")
-    assert "dbt run-operation scaffold_model --args" in readme and "dbt run-operation scaffold_source --args" in readme
+    assert (
+        "dbt run-operation scaffold_model --args" in readme
+        and "dbt run-operation scaffold_source --args" in readme
+    )
 
 
 # --- the lock: a run that connects does not start while the development database's lock is held -------------------
 
+
 @pytest.mark.parametrize("status", [1, 2, 3])
-def test_a_dbt_task_that_connects_refuses_unless_the_database_lock_is_free(tmp_path, monkeypatch, status):
+def test_a_dbt_task_that_connects_refuses_unless_the_database_lock_is_free(
+    tmp_path, monkeypatch, status
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
-    (tmp_path / ".venv" / "bin" / "python").write_bytes(f"#!/bin/bash\nexit {status}\n".encode())      # dt.db.lock --status: held, stale, unusable
+    (tmp_path / ".venv" / "bin" / "python").write_bytes(
+        f"#!/bin/bash\nexit {status}\n".encode()
+    )  # dt.db.lock --status: held, stale, unusable
     pw = tmp_path / "pw.txt"
     pw.write_bytes(b"a-password\n")
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
@@ -1093,12 +1746,12 @@ def test_a_dbt_task_that_connects_refuses_unless_the_database_lock_is_free(tmp_p
     for name in DBT_TASKS:
         r = _run(tasks[name], tmp_path, bash)
         assert r.returncode != 0 and "lock is not FREE" in r.stderr
-        assert not (tmp_path / "seen").exists()                                    # dbt never started
+        assert not (tmp_path / "seen").exists()  # dbt never started
 
 
 def test_a_free_lock_lets_the_task_start(tmp_path, monkeypatch):
     bash = _bash_for(tmp_path)
-    _fake_repo(tmp_path)                                                           # its python exits 0: FREE
+    _fake_repo(tmp_path)  # its python exits 0: FREE
     pw = tmp_path / "pw.txt"
     pw.write_bytes(b"a-password\n")
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
@@ -1110,11 +1763,16 @@ def test_a_free_lock_lets_the_task_start(tmp_path, monkeypatch):
 
 # --- after a load: the run's kind and the check after the build (migrate_058, issue #743) ------------------
 
+
 def _fake_python(tmp_path, lock, coverage):
     """The engine's Python as the tasks see it: `-m dt.db.lock --status` exits `lock`, `coverage_refresh.py --check` exits `coverage` and leaves a mark."""
     py = tmp_path / ".venv" / "bin" / "python"
-    py.write_bytes((f'#!/bin/bash\ncase "$*" in *dt.db.lock*) exit {lock} ;; *coverage_refresh.py*) echo checked >> "$FAKE_SEEN.check"; exit {coverage} ;; esac\n'
-                    'exit 0\n').encode())
+    py.write_bytes(
+        (
+            f'#!/bin/bash\ncase "$*" in *dt.db.lock*) exit {lock} ;; *coverage_refresh.py*) echo checked >> "$FAKE_SEEN.check"; exit {coverage} ;; esac\n'
+            "exit 0\n"
+        ).encode()
+    )
     py.chmod(0o755)
 
 
@@ -1126,26 +1784,40 @@ def test_every_selected_source_is_a_declared_dbt_source():
     assert set(AFTER_LOAD.split()) <= declared
 
 
-@pytest.mark.parametrize("run_id, selected", [
-    ("manual__2026-11-28T00:20:00+00:00", "build"),
-    ("asset_triggered__2026-12-11T06:30:00+00:00", f"build --select {AFTER_LOAD}"),
-    ("scheduled__2026-11-28T00:15:00+00:00", f"build --select {AFTER_LOAD}"),
-    ("", f"build --select {AFTER_LOAD}"),
-])
-def test_a_build_a_load_started_selects_what_reads_the_loaded_sources_and_a_manual_one_the_whole_project(tmp_path, monkeypatch, run_id, selected):
+@pytest.mark.parametrize(
+    "run_id, selected",
+    [
+        ("manual__2026-11-28T00:20:00+00:00", "build"),
+        ("asset_triggered__2026-12-11T06:30:00+00:00", f"build --select {AFTER_LOAD}"),
+        ("scheduled__2026-11-28T00:15:00+00:00", f"build --select {AFTER_LOAD}"),
+        ("", f"build --select {AFTER_LOAD}"),
+    ],
+)
+def test_a_build_a_load_started_selects_what_reads_the_loaded_sources_and_a_manual_one_the_whole_project(
+    tmp_path, monkeypatch, run_id, selected
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     pw = tmp_path / "pw.txt"
     pw.write_bytes(b"a-password\n")
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
     monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", pw.as_posix())
-    r = _run(_load_dag()["dbt_build"], tmp_path, bash, extra={"AIRFLOW_CTX_DAG_RUN_ID": run_id} if run_id else None)
+    r = _run(
+        _load_dag()["dbt_build"],
+        tmp_path,
+        bash,
+        extra={"AIRFLOW_CTX_DAG_RUN_ID": run_id} if run_id else None,
+    )
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip().splitlines()[-1] == f"fake dbt {selected} --target prod"        # either kind of run builds the prod target, dbt_prod
+    assert (
+        r.stdout.strip().splitlines()[-1] == f"fake dbt {selected} --target prod"
+    )  # either kind of run builds the prod target, dbt_prod
 
 
 @pytest.mark.parametrize("coverage, code", [(0, 0), (1, 1), (2, 1)])
-def test_the_run_ends_red_unless_the_coverage_is_fresh_after_the_build(tmp_path, monkeypatch, coverage, code):
+def test_the_run_ends_red_unless_the_coverage_is_fresh_after_the_build(
+    tmp_path, monkeypatch, coverage, code
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     _fake_python(tmp_path, 0, coverage)
@@ -1175,23 +1847,39 @@ def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule()
     stamped = {}
     for src in _all_sources():
         for t in src["tables"]:
-            if "loaded_at_field" in t or "freshness" in t or "loaded_at_field" in t.get("config", {}) or "freshness" in t.get("config", {}):
+            if (
+                "loaded_at_field" in t
+                or "freshness" in t
+                or "loaded_at_field" in t.get("config", {})
+                or "freshness" in t.get("config", {})
+            ):
                 stamped[f"{src['name']}.{t['name']}"] = t
-    assert set(stamped) == set(FRESHNESS_FEEDS)                                        # a new block names its feed here, and follows the rule
+    assert set(stamped) == set(
+        FRESHNESS_FEEDS
+    )  # a new block names its feed here, and follows the rule
     for name, t in stamped.items():
-        assert t["loaded_at_field"] == "loaded_at" and "loaded_at" in {c["name"] for c in t["columns"]}, name
+        assert t["loaded_at_field"] == "loaded_at" and "loaded_at" in {
+            c["name"] for c in t["columns"]
+        }, name
         days = PERIOD_DAYS[_cadence(FRESHNESS_FEEDS[name])]
-        assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
+        assert t["freshness"] == {
+            "warn_after": {"count": 2 * days, "period": "day"},
+            "error_after": {"count": 3 * days, "period": "day"},
+        }, name
     assert "Source freshness (#493, slice 3), the one rule" in _text("models/sources_inputs.yml")
 
 
 @pytest.mark.parametrize("dbt_exit", [0, 1])
-def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tmp_path, monkeypatch, dbt_exit):
+def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(
+    tmp_path, monkeypatch, dbt_exit
+):
     """dbt source freshness exits 0 on pass or warn and 1 on error; the task is judged by that exit code alone."""
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     dbt = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
-    dbt.write_bytes(f'#!/bin/bash\necho "fake dbt $*"\ncase "$*" in "source freshness"*) exit {dbt_exit} ;; esac\n'.encode())
+    dbt.write_bytes(
+        f'#!/bin/bash\necho "fake dbt $*"\ncase "$*" in "source freshness"*) exit {dbt_exit} ;; esac\n'.encode()
+    )
     pw = tmp_path / "pw.txt"
     pw.write_bytes(b"a-password\n")
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
@@ -1201,7 +1889,9 @@ def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tm
     assert r.returncode == dbt_exit, r.stderr
 
 
-def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_through_interop(tmp_path, monkeypatch):
+def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_through_interop(
+    tmp_path, monkeypatch
+):
     bash = _bash_for(tmp_path)
     _fake_repo(tmp_path)
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
@@ -1211,7 +1901,9 @@ def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_
         r = _run(tasks[name], tmp_path, bash)
         assert r.returncode == 1 and "PGDT_DAG_STATE_DIR" in r.stderr, name
     monkeypatch.setenv("PGDT_DAG_STATE_DIR", STAND_IN_STATE_DIR)
-    monkeypatch.setenv("PGDT_PYTHON", (tmp_path / "python.exe").as_posix())            # a Windows program: interop, without a host path literal (the hook no-host-path)
+    monkeypatch.setenv(
+        "PGDT_PYTHON", (tmp_path / "python.exe").as_posix()
+    )  # a Windows program: interop, without a host path literal (the hook no-host-path)
     for name in ENGINE_TASKS:
         r = _run(_load_dag()[name], tmp_path, bash)
         assert r.returncode == 1 and "interop" in r.stderr, name
@@ -1219,12 +1911,15 @@ def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_
 
 # --- the relative tolerance for floating-point aggregates (the Lead, 2026-11-19) ---------------------------------
 
+
 def test_the_tolerance_is_one_literal_1e_12_and_applies_only_to_the_columns_named_as_approximate():
     # No strangler proof is left (the last was retired with migrate_070), so the self-test's own call of the comparison is the one rendered here: `a` is
     # named as approximate, `e` is not.
     sw = _render_strangler("strangler_tolerance_selftest.sql")
-    assert "a.e is distinct from b.e" in sw and "a.e::double" not in sw                # a column not named as approximate is exact
-    assert sw.count("> 1e-12 *") == 1 * 2                                              # a, both directions
+    assert (
+        "a.e is distinct from b.e" in sw and "a.e::double" not in sw
+    )  # a column not named as approximate is exact
+    assert sw.count("> 1e-12 *") == 1 * 2  # a, both directions
 
 
 def test_the_peak_hour_and_the_bridged_key_are_chosen_by_a_rule_in_the_model():
@@ -1232,19 +1927,30 @@ def test_the_peak_hour_and_the_bridged_key_are_chosen_by_a_rule_in_the_model():
     # The model is the one writer of the rows (migrate_063 made canonical.station_features a view over it), so the rule lives here alone.
     model = _text("models/station_features.sql")
     assert "    order by product, utility, station_id, demand_net_mw desc, ts\n" in model
-    assert "row_number() over (partition by m.utility || ':' || m.station_id, a.product order by a.station_id) as rn" in model and "where rn = 1" in model
-    assert not (REPO / "dt" / "foundation" / "build_station_features.py").exists()      # the second writer is retired
+    assert (
+        "row_number() over (partition by m.utility || ':' || m.station_id, a.product order by a.station_id) as rn"
+        in model
+        and "where rn = 1" in model
+    )
+    assert not (
+        REPO / "dt" / "foundation" / "build_station_features.py"
+    ).exists()  # the second writer is retired
 
 
 def test_the_tolerance_has_a_self_test_that_a_1e_9_change_fails():
     t = _text("tests/strangler_tolerance_selftest.sql")
     assert "1e-9" in t and "1e-13" in t and "strangler_compare" in t
-    assert "tag" not in t.split("\n", 1)[0]                                            # not a strangler-tagged test: it runs with the plain build, reads no table
+    assert (
+        "tag" not in t.split("\n", 1)[0]
+    )  # not a strangler-tagged test: it runs with the plain build, reads no table
 
 
 def test_the_dags_state_directory_is_the_one_the_other_dags_pin():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("pgdt_pins_for_test", REPO / "orchestration" / "pgdt_pins.py")
+
+    spec = importlib.util.spec_from_file_location(
+        "pgdt_pins_for_test", REPO / "orchestration" / "pgdt_pins.py"
+    )
     pins = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pins)
     _load_dag()
@@ -1259,15 +1965,28 @@ def test_the_cell_weight_model_is_the_insert_of_migrate_033():
 
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*(?:source\('grid',\s*'(\w+)'\)|ref\('(\w+)'\))\s*\}\}", lambda m: "grid." + (m.group(1) or m.group(2)), body)
+        body = re.sub(
+            r"\{\{\s*(?:source\('grid',\s*'(\w+)'\)|ref\('(\w+)'\))\s*\}\}",
+            lambda m: "grid." + (m.group(1) or m.group(2)),
+            body,
+        )
         return re.sub(r"\s+", " ", body)
+
     model = norm(_text("models/pv_cell_weight.sql"))
     mig = (REPO / "db" / "migrate_033_pv_weights.sql").read_text(encoding="utf-8")
-    insert = norm(mig[mig.index("INSERT INTO grid.pv_cell_weight"):mig.index("-- 2. station shares")])
-    assert sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(model)) == sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(insert))
+    insert = norm(
+        mig[mig.index("INSERT INTO grid.pv_cell_weight") : mig.index("-- 2. station shares")]
+    )
+    assert sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(model)) == sorted(
+        re.sub(r"\s+", "", s) for s in sum_expr.findall(insert)
+    )
     assert len(sum_expr.findall(model)) == 3
-    for literal in ("'1km'", "'equal_split'", "'undefined_zero_weight'",
-                    "'public_data.pv_mesh_1km + pv_com_mesh_1km (FIT capacity), grid.pv_capacity_cell'"):
+    for literal in (
+        "'1km'",
+        "'equal_split'",
+        "'undefined_zero_weight'",
+        "'public_data.pv_mesh_1km + pv_com_mesh_1km (FIT capacity), grid.pv_capacity_cell'",
+    ):
         assert literal in model and literal in insert, literal
     assert "case when t.total > 0 then i.cap_kw / t.total end" in model.lower()
     assert "CASE WHEN t.total > 0 THEN i.cap_kw / t.total END" in insert
@@ -1277,18 +1996,26 @@ def test_the_utility_area_model_is_the_insert_of_migrate_027():
     """The model ports the last INSERT of db/migrate_027_grid_crosswalks.sql. Nothing else ties the two texts together: the share, the order that picks
     the largest one and the tie to the lower name must be the migration's, because grid.crosswalk_utility_area serves the model's rows under the name
     migrate_027 created (migrate_069), and its readers were proven against the migration's definition."""
+
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)
         body = re.sub(r"\{\{\s*source\('grid',\s*'(\w+)'\)\s*\}\}", r"grid.\1", body)
         body = re.sub(r"\s+", " ", body.lower()).strip().rstrip(";").strip()
         return re.sub(r"\s*([(),])\s*", r"\1", body)
+
     model = norm(_text("models/crosswalk_utility_area.sql"))
     mig = (REPO / "db" / "migrate_027_grid_crosswalks.sql").read_text(encoding="utf-8")
-    insert = mig[mig.index("INSERT INTO grid.crosswalk_utility_area"):mig.index("CREATE INDEX crosswalk_utility_area_mesh_idx")]
+    insert = mig[
+        mig.index("INSERT INTO grid.crosswalk_utility_area") : mig.index(
+            "CREATE INDEX crosswalk_utility_area_mesh_idx"
+        )
+    ]
     head = "INSERT INTO grid.crosswalk_utility_area (mesh_code, utility_area)"
-    assert insert.startswith(head)                                                    # the migration writes the two columns in this order
-    assert model.replace("s.utility as utility_area", "s.utility", 1) == norm(insert[len(head):])
-    assert "order by s.mesh_code,s.share desc,s.utility" in model                    # largest share first, a tie to the lower name
+    assert insert.startswith(head)  # the migration writes the two columns in this order
+    assert model.replace("s.utility as utility_area", "s.utility", 1) == norm(insert[len(head) :])
+    assert (
+        "order by s.mesh_code,s.share desc,s.utility" in model
+    )  # largest share first, a tie to the lower name
 
 
 def test_the_roll_up_report_model_is_the_insert_of_migrate_031():
@@ -1301,32 +2028,59 @@ def test_the_roll_up_report_model_is_the_insert_of_migrate_031():
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)
         body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
-        body = re.sub(r"\{\{\s*ref\('(\w+)'\)\s*\}\}", r"grid.\1", body)           # the dbt-built cells and roll-up stand where the grid tables stood
-        body = body.replace("_kids", "kids").replace("_cov", "cov")                 # the migration's temp tables are the model's two CTEs
+        body = re.sub(
+            r"\{\{\s*ref\('(\w+)'\)\s*\}\}", r"grid.\1", body
+        )  # the dbt-built cells and roll-up stand where the grid tables stood
+        body = body.replace("_kids", "kids").replace(
+            "_cov", "cov"
+        )  # the migration's temp tables are the model's two CTEs
         return re.sub(r"\s+", " ", body.lower())
+
     model = norm(_text("models/pv_rollup_report.sql"))
     mig = (REPO / "db" / "migrate_031_grid_pv_capacity.sql").read_text(encoding="utf-8")
-    raw_step3 = mig[mig.index("INSERT INTO grid.pv_rollup_report"):mig.index("-- 4. the movement")]
+    raw_step3 = mig[
+        mig.index("INSERT INTO grid.pv_rollup_report") : mig.index("-- 4. the movement")
+    ]
     step3 = norm(raw_step3)
-    kids = norm(mig[mig.index("CREATE TEMP TABLE _kids"):mig.index("ALTER TABLE _kids")])
-    cov = norm(mig[mig.index("CREATE TEMP TABLE _cov"):mig.index("ALTER TABLE _cov")])
-    assert sorted(literal.findall(model)) == sorted(literal.findall(step3))       # the seven names, the seven notes and the two rows the loss subtracts
+    kids = norm(mig[mig.index("CREATE TEMP TABLE _kids") : mig.index("ALTER TABLE _kids")])
+    cov = norm(mig[mig.index("CREATE TEMP TABLE _cov") : mig.index("ALTER TABLE _cov")])
+    assert sorted(literal.findall(model)) == sorted(
+        literal.findall(step3)
+    )  # the seven names, the seven notes and the two rows the loss subtracts
     assert sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(model)) == sorted(
-        re.sub(r"\s+", "", s) for s in sum_expr.findall(step3 + cov))
-    assert len(sum_expr.findall(model)) == 13                                        # twelve in the totals, one in cov
-    for clause in ("not exists (select 1 from kids k where k.parent = r.mesh_1km)", "not exists (select 1 from kids k where k.parent = m.mesh_1km)",
-                   "not exists (select 1 from cov c where c.mesh_code = v.mesh_code)",
-                   "from grid.crosswalk_substation s join grid.pv_capacity_cell v using (mesh_code) join grid.cell_500m c using (mesh_code)",
-                   "n.pv_res_kw - r.pv_res_kw, n.pv_com_kw - r.pv_com_kw",
-                   "n.item = 'normalised_rollup' and r.item = 'raw_area_rollup'"):
+        re.sub(r"\s+", "", s) for s in sum_expr.findall(step3 + cov)
+    )
+    assert len(sum_expr.findall(model)) == 13  # twelve in the totals, one in cov
+    for clause in (
+        "not exists (select 1 from kids k where k.parent = r.mesh_1km)",
+        "not exists (select 1 from kids k where k.parent = m.mesh_1km)",
+        "not exists (select 1 from cov c where c.mesh_code = v.mesh_code)",
+        "from grid.crosswalk_substation s join grid.pv_capacity_cell v using (mesh_code) join grid.cell_500m c using (mesh_code)",
+        "n.pv_res_kw - r.pv_res_kw, n.pv_com_kw - r.pv_com_kw",
+        "n.item = 'normalised_rollup' and r.item = 'raw_area_rollup'",
+    ):
         assert clause in model and clause in step3, clause
-    assert "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1" in model and \
-        "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1" in kids
+    assert (
+        "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1"
+        in model
+        and "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1"
+        in kids
+    )
     items = re.findall(r"SELECT '(\w+)'", raw_step3)
-    declared = next(c for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "pv_rollup_report" for c in m["columns"]
-                    if c["name"] == "item")["data_tests"][2]["accepted_values"]["arguments"]["values"]
-    assert items == declared and len(items) == 7, (items, declared)                  # the names the migration writes, in its order
-    assert "totals as materialized" in model                                          # computed once, so the loss row is exactly its two rows' difference
+    declared = next(
+        c
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "pv_rollup_report"
+        for c in m["columns"]
+        if c["name"] == "item"
+    )["data_tests"][2]["accepted_values"]["arguments"]["values"]
+    assert items == declared and len(items) == 7, (
+        items,
+        declared,
+    )  # the names the migration writes, in its order
+    assert (
+        "totals as materialized" in model
+    )  # computed once, so the loss row is exactly its two rows' difference
 
 
 def _cte_body(text, name):
@@ -1336,7 +2090,7 @@ def _cte_body(text, name):
     while depth:
         depth += {"(": 1, ")": -1}.get(text[i], 0)
         i += 1
-    return text[start:i - 1].strip(), i
+    return text[start : i - 1].strip(), i
 
 
 def test_the_movement_model_is_the_insert_of_migrate_031_with_the_correlated_share_as_a_join():
@@ -1350,51 +2104,84 @@ def test_the_movement_model_is_the_insert_of_migrate_031_with_the_correlated_sha
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)
         body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
-        body = re.sub(r"\{\{\s*ref\('pv_mesh_1km'\)\s*\}\}", "public_data.pv_mesh_1km", body)   # since migrate_066 that name is a view over the model
-        body = re.sub(r"\b_(" + "|".join(temps) + r")\b", r"\1", body)               # the migration's temp tables are the model's CTEs
+        body = re.sub(
+            r"\{\{\s*ref\('pv_mesh_1km'\)\s*\}\}", "public_data.pv_mesh_1km", body
+        )  # since migrate_066 that name is a view over the model
+        body = re.sub(
+            r"\b_(" + "|".join(temps) + r")\b", r"\1", body
+        )  # the migration's temp tables are the model's CTEs
         body = re.sub(r"\s+", " ", body.lower()).strip()
         return re.sub(r"\s*([(),])\s*", r"\1", body)
+
     model = norm(_text("models/pv_rollup_movement.sql"))
     raw = (REPO / "db" / "migrate_031_grid_pv_capacity.sql").read_text(encoding="utf-8")
     mig = norm(raw)
-    assert "ALTER TABLE _parent_share ADD PRIMARY KEY (parent, utility, station_id);" in raw   # why the join finds at most one row
+    assert (
+        "ALTER TABLE _parent_share ADD PRIMARY KEY (parent, utility, station_id);" in raw
+    )  # why the join finds at most one row
     for name in temps:
         found = re.search(rf"create temp table {name} on commit drop as (.*?);", mig)
         assert found and _cte_body(model, name)[0] == found.group(1).strip(), name
 
     head = mig.index("insert into grid.pv_rollup_movement")
-    insert = mig[head:mig.index(";", mig.index("from m group by 1", head)) + 1]
-    columns = re.match(r"insert into grid\.pv_rollup_movement\(([^)]*)\)", insert).group(1).split(",")
+    insert = mig[head : mig.index(";", mig.index("from m group by 1", head)) + 1]
+    columns = (
+        re.match(r"insert into grid\.pv_rollup_movement\(([^)]*)\)", insert).group(1).split(",")
+    )
     mig_m, mig_end = _cte_body(insert, "m")
     model_m, model_end = _cte_body(model, "m")
     on = "ps.parent = u.mesh_1km and ps.utility = a.utility and ps.station_id = a.station_id"
     correlated = f"coalesce((select sum(ps.share)from parent_share ps where {on}),0)as stay"
     assert correlated in mig_m and mig_m.count(" where exists") == 1
     assert model_m == mig_m.replace(correlated, "coalesce(ps.share,0)as stay").replace(
-        " where exists", f" left join parent_share ps on {on} where exists")
+        " where exists", f" left join parent_share ps on {on} where exists"
+    )
 
     tail = model[model_end:].strip()
-    assert re.findall(r"\bas (class|meshes|pv_\w+)\b", tail) == columns == [
-        "class", "meshes", "pv_res_kw", "pv_res_moved", "pv_com_kw", "pv_com_moved"]   # the stored table's columns, in the INSERT's order
-    unaliased = re.sub(r"\s*\bas (?:" + "|".join(columns) + r")\b\s*", " ", tail)    # the INSERT names the columns, the model aliases them
-    assert re.sub(r"\s*([(),])\s*", r"\1", unaliased).strip() == insert[mig_end:].strip().rstrip(";").strip()
+    assert (
+        re.findall(r"\bas (class|meshes|pv_\w+)\b", tail)
+        == columns
+        == ["class", "meshes", "pv_res_kw", "pv_res_moved", "pv_com_kw", "pv_com_moved"]
+    )  # the stored table's columns, in the INSERT's order
+    unaliased = re.sub(
+        r"\s*\bas (?:" + "|".join(columns) + r")\b\s*", " ", tail
+    )  # the INSERT names the columns, the model aliases them
+    assert (
+        re.sub(r"\s*([(),])\s*", r"\1", unaliased).strip()
+        == insert[mig_end:].strip().rstrip(";").strip()
+    )
 
     literal = re.compile(r"'((?:[^']|'')*)'")
     labels = literal.findall(tail)
-    named = re.sub(r"--[^\n]*|\{\{.*?\}\}", "", _text("tests/pv_rollup_movement_class_is_named.sql"))
-    assert len(labels) == 5 and sorted(labels) == sorted(literal.findall(named))     # the singular test admits exactly the five the model writes
+    named = re.sub(
+        r"--[^\n]*|\{\{.*?\}\}", "", _text("tests/pv_rollup_movement_class_is_named.sql")
+    )
+    assert len(labels) == 5 and sorted(labels) == sorted(
+        literal.findall(named)
+    )  # the singular test admits exactly the five the model writes
     guard = "class = 'not straddling: every child cell lies wholly in the old station'"
-    moves = next(t["dbt_utils.expression_is_true"] for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "pv_rollup_movement"
-                 for t in m["data_tests"] if "dbt_utils.expression_is_true" in t)
+    moves = next(
+        t["dbt_utils.expression_is_true"]
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "pv_rollup_movement"
+        for t in m["data_tests"]
+        if "dbt_utils.expression_is_true" in t
+    )
     assert moves["config"]["where"] == guard and guard in re.sub(r"\s+", " ", raw.lower())
 
 
 # migrate_067: the four relations migrate_031 created on the grid, the readers' names, and their columns in order.
 GRID_ROLLUP_RELATIONS = {
     "pv_capacity_cell": ("grid.pv_capacity_cell", ["mesh_code", "pv_res_kw", "pv_com_kw"]),
-    "substation_pv_area_weighted": ("grid.substation_pv_area_weighted", ["utility", "station_id", "station_key", "pv_res_kw", "pv_com_kw", "pv_total_kw"]),
+    "substation_pv_area_weighted": (
+        "grid.substation_pv_area_weighted",
+        ["utility", "station_id", "station_key", "pv_res_kw", "pv_com_kw", "pv_total_kw"],
+    ),
     "pv_rollup_report": ("grid.pv_rollup_report", ["item", "pv_res_kw", "pv_com_kw", "note"]),
-    "pv_rollup_movement": ("grid.pv_rollup_movement", ["class", "meshes", "pv_res_kw", "pv_res_moved", "pv_com_kw", "pv_com_moved"]),
+    "pv_rollup_movement": (
+        "grid.pv_rollup_movement",
+        ["class", "meshes", "pv_res_kw", "pv_res_moved", "pv_com_kw", "pv_com_moved"],
+    ),
 }
 
 
@@ -1405,17 +2192,35 @@ def test_the_grid_rollup_models_are_materialized_views_dbt_never_replaces_with_o
     test reads the four names. The sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_ROLLUP_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {
+            "materialized": "materialized_view",
+            "full_refresh": False,
+        }, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
-        assert "migrate_067" in models[name]["description"] and stored in models[name]["description"], name
+        assert (
+            "migrate_067" in models[name]["description"] and stored in models[name]["description"]
+        ), name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
     assert not (DBT / "tests" / "strangler_substation_pv_area_weighted_report.sql").exists()
-    readers = [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-               if re.search(r"source\(\s*'grid'\s*,\s*'(?:" + "|".join(GRID_ROLLUP_RELATIONS) + r")'", f.read_text(encoding="utf-8"))]
+    readers = [
+        f.name
+        for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
+        if re.search(
+            r"source\(\s*'grid'\s*,\s*'(?:" + "|".join(GRID_ROLLUP_RELATIONS) + r")'",
+            f.read_text(encoding="utf-8"),
+        )
+    ]
     assert readers == []
-    declared = {t["name"] for s in yaml.safe_load(_text("models/sources.yml"))["sources"] if s["name"] == "grid" for t in s["tables"]}
+    declared = {
+        t["name"]
+        for s in yaml.safe_load(_text("models/sources.yml"))["sources"]
+        if s["name"] == "grid"
+        for t in s["tables"]
+    }
     assert set(GRID_ROLLUP_RELATIONS) <= declared
-    assert set(f"grid.{n}" for n in GRID_ROLLUP_RELATIONS) <= set(yaml.safe_load(_text("grants.yml"))["select_by_migration"]["034"])
+    assert set(f"grid.{n}" for n in GRID_ROLLUP_RELATIONS) <= set(
+        yaml.safe_load(_text("grants.yml"))["select_by_migration"]["034"]
+    )
 
 
 def test_a_change_of_the_grid_rollup_sql_is_seen_because_a_build_does_not_apply_it():
@@ -1423,8 +2228,13 @@ def test_a_change_of_the_grid_rollup_sql_is_seen_because_a_build_does_not_apply_
     rows. The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build the new
     definitions and creates the views again; then these digests move with it."""
     import hashlib
-    pins = {"models/pv_capacity_cell.sql": "5a95043bbdaa31f7", "models/substation_pv_area_weighted.sql": "c324f926f7d94b89",
-            "models/pv_rollup_report.sql": "50a8929320a2a40e", "models/pv_rollup_movement.sql": "e8c19137e116ddef"}
+
+    pins = {
+        "models/pv_capacity_cell.sql": "5a95043bbdaa31f7",
+        "models/substation_pv_area_weighted.sql": "c324f926f7d94b89",
+        "models/pv_rollup_report.sql": "50a8929320a2a40e",
+        "models/pv_rollup_movement.sql": "e8c19137e116ddef",
+    }
     for path, digest in pins.items():
         body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text(path))).strip()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
@@ -1433,7 +2243,18 @@ def test_a_change_of_the_grid_rollup_sql_is_seen_because_a_build_does_not_apply_
 # migrate_069: the two relations migrate_027 and migrate_033 created on the grid, the readers' names, and their columns in order.
 GRID_AREA_RELATIONS = {
     "crosswalk_utility_area": ("grid.crosswalk_utility_area", ["mesh_code", "utility_area"]),
-    "pv_cell_weight": ("grid.pv_cell_weight", ["utility_area", "mesh_code", "cap_kw", "w_cell", "native_resolution", "derivation", "basis_source"]),
+    "pv_cell_weight": (
+        "grid.pv_cell_weight",
+        [
+            "utility_area",
+            "mesh_code",
+            "cap_kw",
+            "w_cell",
+            "native_resolution",
+            "derivation",
+            "basis_source",
+        ],
+    ),
 }
 
 
@@ -1444,18 +2265,40 @@ def test_the_utility_area_and_cell_weight_models_are_materialized_views_dbt_neve
     sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_AREA_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {
+            "materialized": "materialized_view",
+            "full_refresh": False,
+        }, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
-        assert "migrate_069" in models[name]["description"] and stored in models[name]["description"], name
+        assert (
+            "migrate_069" in models[name]["description"] and stored in models[name]["description"]
+        ), name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
-    readers = [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-               if re.search(r"source\(\s*'grid'\s*,\s*'(?:" + "|".join(GRID_AREA_RELATIONS) + r")'", f.read_text(encoding="utf-8"))]
+    readers = [
+        f.name
+        for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
+        if re.search(
+            r"source\(\s*'grid'\s*,\s*'(?:" + "|".join(GRID_AREA_RELATIONS) + r")'",
+            f.read_text(encoding="utf-8"),
+        )
+    ]
     assert readers == []
-    assert "ref('crosswalk_utility_area')" in _text("tests/crosswalk_utility_area_has_no_near_tie.sql")
-    declared = {t["name"] for s in yaml.safe_load(_text("models/sources.yml"))["sources"] if s["name"] == "grid" for t in s["tables"]}
+    assert "ref('crosswalk_utility_area')" in _text(
+        "tests/crosswalk_utility_area_has_no_near_tie.sql"
+    )
+    declared = {
+        t["name"]
+        for s in yaml.safe_load(_text("models/sources.yml"))["sources"]
+        if s["name"] == "grid"
+        for t in s["tables"]
+    }
     assert set(GRID_AREA_RELATIONS) <= declared
-    assert set(f"grid.{n}" for n in GRID_AREA_RELATIONS) <= set(yaml.safe_load(_text("grants.yml"))["select_by_migration"]["034"])
-    assert [f.name for f in (DBT / "tests").glob("strangler_*_identical.sql")] == []                                    # the engine's input followed (migrate_070)
+    assert set(f"grid.{n}" for n in GRID_AREA_RELATIONS) <= set(
+        yaml.safe_load(_text("grants.yml"))["select_by_migration"]["034"]
+    )
+    assert [
+        f.name for f in (DBT / "tests").glob("strangler_*_identical.sql")
+    ] == []  # the engine's input followed (migrate_070)
 
 
 def test_a_change_of_the_utility_area_or_cell_weight_sql_is_seen_because_a_build_does_not_apply_it():
@@ -1463,14 +2306,25 @@ def test_a_change_of_the_utility_area_or_cell_weight_sql_is_seen_because_a_build
     The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build the new definitions
     and creates the views again; then these digests move with it."""
     import hashlib
-    pins = {"models/crosswalk_utility_area.sql": "a49bb1469302f437", "models/pv_cell_weight.sql": "c3bd3799eddfa4b3"}
+
+    pins = {
+        "models/crosswalk_utility_area.sql": "a49bb1469302f437",
+        "models/pv_cell_weight.sql": "c3bd3799eddfa4b3",
+    }
     for path, digest in pins.items():
         body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text(path))).strip()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
 
 
 # migrate_070: the columns of canonical.substation_pv as dt/foundation/build_substation_pv.py created them, in order: the view keeps them.
-SUBSTATION_PV_COLUMNS = ["utility", "station_id", "pv_res_kw", "pv_com_kw", "pv_total_kw", "n_com_mesh"]
+SUBSTATION_PV_COLUMNS = [
+    "utility",
+    "station_id",
+    "pv_res_kw",
+    "pv_com_kw",
+    "pv_total_kw",
+    "n_com_mesh",
+]
 
 
 def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
@@ -1478,27 +2332,57 @@ def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_
     (a materialized view a build refreshes in place, --full-refresh off), returns the builder's six columns in its order, and is the only writer: the
     hand-run builder, the strangler proof and its report of known differences are gone. The model's own tests read the model; the source keeps the view
     declared for C43 (dbt_runner's SELECT of migrate_030), and no model or test reads it."""
-    model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_pv")
+    model = next(
+        m
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "substation_pv"
+    )
     assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_PV_COLUMNS
     assert not (REPO / "dt" / "foundation" / "build_substation_pv.py").exists()
-    assert not (REPO / "tests" / "unit" / "test_build_substation_pv_sums.py").exists()           # its D49 guard reads the model now (test_substation_pv_sums.py)
-    assert not [f.name for f in (DBT / "tests").glob("*.sql") if "substation_pv'" in f.read_text(encoding="utf-8") and "strangler" in f.name]
+    assert not (
+        REPO / "tests" / "unit" / "test_build_substation_pv_sums.py"
+    ).exists()  # its D49 guard reads the model now (test_substation_pv_sums.py)
+    assert not [
+        f.name
+        for f in (DBT / "tests").glob("*.sql")
+        if "substation_pv'" in f.read_text(encoding="utf-8") and "strangler" in f.name
+    ]
     assert "{{ ref('substation_pv') }}" in _text("tests/substation_pv_conserves_mesh_total.sql")
-    assert model["data_tests"][0] == {"dbt_utils.unique_combination_of_columns": {           # the key the dropped table's primary key held
-        "arguments": {"combination_of_columns": ["utility", "station_id"]},
-        "description": "(utility, station_id) is the primary key the hand-built table declares; any row returned is a duplicate."}}
-    covers = model["data_tests"][1]["dbt_utils.equality"]                                    # the same stations as the allocation, both ways
-    assert list(model["data_tests"][2]) == ["elementary.volume_anomalies"]                      # the row count over builds (#1115)
+    assert model["data_tests"][0] == {
+        "dbt_utils.unique_combination_of_columns": {  # the key the dropped table's primary key held
+            "arguments": {"combination_of_columns": ["utility", "station_id"]},
+            "description": "(utility, station_id) is the primary key the hand-built table declares; any row returned is a duplicate.",
+        }
+    }
+    covers = model["data_tests"][1][
+        "dbt_utils.equality"
+    ]  # the same stations as the allocation, both ways
+    assert list(model["data_tests"][2]) == [
+        "elementary.volume_anomalies"
+    ]  # the row count over builds (#1115)
     assert len(model["data_tests"]) == 3 and covers["name"] == "substation_pv_covers_allocation"
-    assert covers["arguments"] == {"compare_model": "source('canonical', 'mesh_substation_allocation')", "compare_columns": ["utility", "station_id"]}
-    declared = next(t for s in yaml.safe_load(_text("models/sources.yml"))["sources"] if s["name"] == "canonical"
-                    for t in s["tables"] if t["name"] == "substation_pv")
-    assert "migrate_070" in declared["description"] and "no model reads it" in declared["description"]
+    assert covers["arguments"] == {
+        "compare_model": "source('canonical', 'mesh_substation_allocation')",
+        "compare_columns": ["utility", "station_id"],
+    }
+    declared = next(
+        t
+        for s in yaml.safe_load(_text("models/sources.yml"))["sources"]
+        if s["name"] == "canonical"
+        for t in s["tables"]
+        if t["name"] == "substation_pv"
+    )
+    assert (
+        "migrate_070" in declared["description"] and "no model reads it" in declared["description"]
+    )
     assert [c["name"] for c in declared["columns"]] == SUBSTATION_PV_COLUMNS
     assert "canonical.substation_pv" in yaml.safe_load(_text("grants.yml"))["select"]
-    assert not [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-                if re.search(r"source\(\s*'canonical'\s*,\s*'substation_pv'", f.read_text(encoding="utf-8"))]
+    assert not [
+        f.name
+        for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
+        if re.search(r"source\(\s*'canonical'\s*,\s*'substation_pv'", f.read_text(encoding="utf-8"))
+    ]
 
 
 def test_a_change_of_the_substation_pv_sql_is_seen_because_a_build_does_not_apply_it():
@@ -1506,55 +2390,144 @@ def test_a_change_of_the_substation_pv_sql_is_seen_because_a_build_does_not_appl
     would go on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change of it takes a migration that drops the view of
     migrate_070, lets the DAG pgdt_dbt build the new definition and creates the view again; then this digest moves with it."""
     import hashlib
+
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_pv.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "5c56f3e237574634"
 
 
-INPUT_COVERAGE_COLUMNS = ["utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at", "refreshed_at"]
+INPUT_COVERAGE_COLUMNS = [
+    "utility",
+    "fiscal_year",
+    "n_rows",
+    "n_devices",
+    "min_ts",
+    "max_ts",
+    "loaded_at",
+    "refreshed_at",
+]
 
 
 def test_the_input_coverage_is_a_materialized_view_dbt_never_replaces_and_its_proof_is_retired():
     """migrate_058 and 062: public_data.input_coverage is a view over dbt_prod.input_coverage. dbt-postgres replaces a relation with DROP ... CASCADE, which would drop
     that view, so the model is a materialized view that a build refreshes in place, and --full-refresh is switched off for it. The strangler proof compared the
     model with the stored copy that migrate_058 removes (its last run is inside the migration), so it is gone; the source keeps the view declared for C43."""
-    model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "input_coverage")
+    model = next(
+        m
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "input_coverage"
+    )
     assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
     assert [c["name"] for c in model["columns"]] == INPUT_COVERAGE_COLUMNS
-    assert all(c.get("data_tests")[0] == "not_null" and c["data_tests"][1:] in ([], [{"dbt_utils.at_least_one": {
-        "description": "Fails when the model built no rows: an empty build passes every not_null test."}}]) for c in model["columns"])
+    assert all(
+        c.get("data_tests")[0] == "not_null"
+        and c["data_tests"][1:]
+        in (
+            [],
+            [
+                {
+                    "dbt_utils.at_least_one": {
+                        "description": "Fails when the model built no rows: an empty build passes every not_null test."
+                    }
+                }
+            ],
+        )
+        for c in model["columns"]
+    )
     assert not (DBT / "tests" / "strangler_input_coverage_identical.sql").exists()
-    assert not [f.name for f in (DBT / "tests").glob("*.sql") if "input_coverage" in f.read_text(encoding="utf-8") and "strangler" in f.name]
-    declared = next(t for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"] if s["name"] == "public_data_coverage"
-                    for t in s["tables"] if t["name"] == "input_coverage")
+    assert not [
+        f.name
+        for f in (DBT / "tests").glob("*.sql")
+        if "input_coverage" in f.read_text(encoding="utf-8") and "strangler" in f.name
+    ]
+    declared = next(
+        t
+        for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"]
+        if s["name"] == "public_data_coverage"
+        for t in s["tables"]
+        if t["name"] == "input_coverage"
+    )
     assert [c["name"] for c in declared["columns"]] == INPUT_COVERAGE_COLUMNS
-    assert "migrate_058" in declared["description"] and "migrate_062" in declared["description"] and "no model reads it" in declared["description"]
-    assert not [f.name for f in (DBT / "models").glob("*.sql") if "public_data_coverage" in f.read_text(encoding="utf-8")]
+    assert (
+        "migrate_058" in declared["description"]
+        and "migrate_062" in declared["description"]
+        and "no model reads it" in declared["description"]
+    )
+    assert not [
+        f.name
+        for f in (DBT / "models").glob("*.sql")
+        if "public_data_coverage" in f.read_text(encoding="utf-8")
+    ]
 
 
 # The columns of canonical.station_features as migrate_006 created them, in order: the view of migrate_063 keeps them, so the model returns them.
-STATION_FEATURES_COLUMNS = ["node_id", "utility", "station_key", "fiscal_year", "product", "run_id", "mean_mw", "peak_mw", "peak_ts", "min_mw", "load_factor",
-                            "summer_peak_mw", "winter_peak_mw", "peak_month", "min_day_load_mw", "gross_peak_mw", "pv_mean_mw", "pv_peak_mw", "reverse_hours",
-                            "reverse_max_mw", "src", "confidence", "n_hours", "computed_at"]
+STATION_FEATURES_COLUMNS = [
+    "node_id",
+    "utility",
+    "station_key",
+    "fiscal_year",
+    "product",
+    "run_id",
+    "mean_mw",
+    "peak_mw",
+    "peak_ts",
+    "min_mw",
+    "load_factor",
+    "summer_peak_mw",
+    "winter_peak_mw",
+    "peak_month",
+    "min_day_load_mw",
+    "gross_peak_mw",
+    "pv_mean_mw",
+    "pv_peak_mw",
+    "reverse_hours",
+    "reverse_max_mw",
+    "src",
+    "confidence",
+    "n_hours",
+    "computed_at",
+]
 
 
 def test_the_station_features_are_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_063: canonical.station_features is a view over dbt_prod.station_features, so the model follows input_coverage's two rules (a materialized view a
     build refreshes in place, --full-refresh off), returns the table's 24 columns in its order, and is the only writer: the hand-run builder and the strangler
     proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
-    model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "station_features")
+    model = next(
+        m
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "station_features"
+    )
     assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
     assert [c["name"] for c in model["columns"]] == STATION_FEATURES_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))
-    final = body[body.rindex("\nselect "):]
-    assert re.findall(r"\bas (\w+)", final) == STATION_FEATURES_COLUMNS                 # the final select names the 24 columns, in the table's order
+    final = body[body.rindex("\nselect ") :]
+    assert (
+        re.findall(r"\bas (\w+)", final) == STATION_FEATURES_COLUMNS
+    )  # the final select names the 24 columns, in the table's order
     assert "now() as computed_at" in final
     assert not (REPO / "dt" / "foundation" / "build_station_features.py").exists()
-    assert not [f.name for f in (DBT / "tests").glob("*.sql") if "station_features" in f.read_text(encoding="utf-8") and "strangler" in f.name]
-    declared = next(t for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"] if s["name"] == "canonical_inputs"
-                    for t in s["tables"] if t["name"] == "station_features")
-    assert "migrate_063" in declared["description"] and "no model reads it" in declared["description"]
-    assert not [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-                if re.search(r"source\(\s*'canonical_inputs'\s*,\s*'station_features'", f.read_text(encoding="utf-8"))]
+    assert not [
+        f.name
+        for f in (DBT / "tests").glob("*.sql")
+        if "station_features" in f.read_text(encoding="utf-8") and "strangler" in f.name
+    ]
+    declared = next(
+        t
+        for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"]
+        if s["name"] == "canonical_inputs"
+        for t in s["tables"]
+        if t["name"] == "station_features"
+    )
+    assert (
+        "migrate_063" in declared["description"] and "no model reads it" in declared["description"]
+    )
+    assert not [
+        f.name
+        for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
+        if re.search(
+            r"source\(\s*'canonical_inputs'\s*,\s*'station_features'", f.read_text(encoding="utf-8")
+        )
+    ]
 
 
 def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_apply_it():
@@ -1562,7 +2535,10 @@ def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_a
     canonical.station_features would go on showing the old rows without a word. The SQL, comments and spacing aside, is pinned here: a change of it takes a
     migration that drops the view of migrate_063, lets the DAG pgdt_dbt build the new definition and creates the view again; then this digest moves with it."""
     import hashlib
-    body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))).strip()
+
+    body = re.sub(
+        r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))
+    ).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b68ad725ea8d3e60"
 
 
@@ -1574,19 +2550,44 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
     """migrate_064: canonical.substation_mesh is a view over dbt_prod.substation_mesh, so the model follows input_coverage's two rules (a materialized view a
     build refreshes in place, --full-refresh off), returns the table's four columns in its order, and is the only writer: the hand-run builder, its unit test
     and the strangler proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
-    model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_mesh")
+    model = next(
+        m
+        for m in yaml.safe_load(_text("models/schema.yml"))["models"]
+        if m["name"] == "substation_mesh"
+    )
     assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_MESH_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))
-    assert re.findall(r"\b(utility|station_id|as \w+)\b", body[:body.index("\nfrom")]) == ["utility", "station_id", "as mesh_1km", "as mesh_500m"]
+    assert re.findall(r"\b(utility|station_id|as \w+)\b", body[: body.index("\nfrom")]) == [
+        "utility",
+        "station_id",
+        "as mesh_1km",
+        "as mesh_500m",
+    ]
     assert not (REPO / "dt" / "foundation" / "build_mesh_foundation.py").exists()
     assert not (REPO / "tests" / "unit" / "test_build_mesh_foundation.py").exists()
-    assert not [f.name for f in (DBT / "tests").glob("*.sql") if "substation_mesh" in f.read_text(encoding="utf-8") and "strangler" in f.name]
-    declared = next(t for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"] if s["name"] == "canonical_mesh"
-                    for t in s["tables"] if t["name"] == "substation_mesh")
-    assert "migrate_064" in declared["description"] and "no model reads it" in declared["description"]
-    assert not [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-                if re.search(r"source\(\s*'canonical_mesh'\s*,\s*'substation_mesh'", f.read_text(encoding="utf-8"))]
+    assert not [
+        f.name
+        for f in (DBT / "tests").glob("*.sql")
+        if "substation_mesh" in f.read_text(encoding="utf-8") and "strangler" in f.name
+    ]
+    declared = next(
+        t
+        for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"]
+        if s["name"] == "canonical_mesh"
+        for t in s["tables"]
+        if t["name"] == "substation_mesh"
+    )
+    assert (
+        "migrate_064" in declared["description"] and "no model reads it" in declared["description"]
+    )
+    assert not [
+        f.name
+        for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
+        if re.search(
+            r"source\(\s*'canonical_mesh'\s*,\s*'substation_mesh'", f.read_text(encoding="utf-8")
+        )
+    ]
 
 
 def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_apply_it():
@@ -1594,6 +2595,7 @@ def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_ap
     old rows. The SQL, comments and spacing aside, is pinned here: a change of it takes a migration that drops the view of migrate_064, lets the DAG pgdt_dbt
     build the new definition and creates the view again; then this digest moves with it."""
     import hashlib
+
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "a3d330b6bde74b48"
 
@@ -1601,7 +2603,10 @@ def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_ap
 # migrate_066: the three relations dt/foundation/build_pv_mesh_dasymetric.py wrote, the readers' names, and their columns in order.
 PV_MESH_RELATIONS = {
     "mesh_city_map": ("canonical.mesh_city_map", ["mesh_1km", "city_code", "city_key", "method"]),
-    "fit_pv_city_solar": ("staging.fit_pv_city_solar", ["city_key", "res_kw", "com_kw", "res_cnt", "com_cnt"]),
+    "fit_pv_city_solar": (
+        "staging.fit_pv_city_solar",
+        ["city_key", "res_kw", "com_kw", "res_cnt", "com_cnt"],
+    ),
     "pv_mesh_1km": ("public_data.pv_mesh_1km", ["mesh_1km", "pv_res_kw", "city_key", "method"]),
 }
 
@@ -1613,12 +2618,15 @@ def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_w
     by ref, so dbt orders them after it; canonical.v_fit_pv_city_solar, which only a proof read, is declared nowhere."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (_stored, columns) in PV_MESH_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {
+            "materialized": "materialized_view",
+            "full_refresh": False,
+        }, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
     final = re.sub(r"--[^\n]*", "", _text("models/pv_mesh_1km.sql"))
-    final = final[final.rindex("select a.mesh_1km"):]
-    assert re.findall(r"\bas (\w+)\b", final[:final.index("\nfrom")]) == ["pv_res_kw", "method"]
+    final = final[final.rindex("select a.mesh_1km") :]
+    assert re.findall(r"\bas (\w+)\b", final[: final.index("\nfrom")]) == ["pv_res_kw", "method"]
     assert "{{ fit_label('pv_mesh_1km_method') }}::text as method" in final
     assert "'pv_mesh_1km_method':" in _text("macros/fit_labels.sql")
     assert not (REPO / "dt" / "foundation" / "build_pv_mesh_dasymetric.py").exists()
@@ -1632,11 +2640,18 @@ def test_a_change_of_the_pv_mesh_sql_is_seen_because_a_build_does_not_apply_it()
     on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build
     the new definitions and creates the views again; then these digests move with it."""
     import hashlib
-    pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "120832050039d0d6", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
+
+    pins = {
+        "models/mesh_city_map.sql": "7b2064b79d71a395",
+        "models/fit_pv_city_solar.sql": "120832050039d0d6",
+        "models/pv_mesh_1km.sql": "16a0c15c0113ac7d",
+    }
     for path, digest in pins.items():
         body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text(path))).strip()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
-    labels = re.sub(r"\s+", " ", re.sub(r"\{#.*?#\}", "", _text("macros/fit_labels.sql"), flags=re.S)).strip()
+    labels = re.sub(
+        r"\s+", " ", re.sub(r"\{#.*?#\}", "", _text("macros/fit_labels.sql"), flags=re.S)
+    ).strip()
     assert hashlib.sha256(labels.encode("utf-8")).hexdigest()[:16] == "c4294cd8f597f862"
 
 
@@ -1646,6 +2661,7 @@ def test_the_input_coverage_model_is_the_defining_query_of_migrate_054():
     migration's: they are what the readers and C15 were proven against. A change of this SQL is not applied by a build (a materialized view is refreshed with
     its stored definition) and takes a migration; this test is where such a change is seen. migrate_035's view, which 054 replaced, is the same query
     without refreshed_at."""
+
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)
         body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
@@ -1655,16 +2671,33 @@ def test_the_input_coverage_model_is_the_defining_query_of_migrate_054():
     def query(path, head, end):
         text = (REPO / "db" / path).read_text(encoding="utf-8")
         start = text.index(head) + len(head)
-        return text, norm(text[start:text.index(end, start)])
+        return text, norm(text[start : text.index(end, start)])
+
     model = norm(_text("models/input_coverage.sql"))
-    mig, stored = query("migrate_054_input_coverage_stored.sql", "CREATE MATERIALIZED VIEW public_data.input_coverage AS", "WITH DATA;")
+    mig, stored = query(
+        "migrate_054_input_coverage_stored.sql",
+        "CREATE MATERIALIZED VIEW public_data.input_coverage AS",
+        "WITH DATA;",
+    )
     refresh = ",now()as refreshed_at"
-    assert model == stored and model.count(refresh) == 1 and model.index(refresh) < model.index(" from ")    # the build time is a selected column of the rows
+    assert (
+        model == stored
+        and model.count(refresh) == 1
+        and model.index(refresh) < model.index(" from ")
+    )  # the build time is a selected column of the rows
     assert "from public_data.flow_estimation_input group by utility,fiscal_year" in model
-    assert "max(ingested_at)as loaded_at" in model                                             # the newest row's load time, as in the migration
-    assert "'utility,fiscal_year,n_rows,n_devices,min_ts,max_ts,loaded_at,refreshed_at'" in mig    # the migration's own column check, in this order
+    assert (
+        "max(ingested_at)as loaded_at" in model
+    )  # the newest row's load time, as in the migration
+    assert (
+        "'utility,fiscal_year,n_rows,n_devices,min_ts,max_ts,loaded_at,refreshed_at'" in mig
+    )  # the migration's own column check, in this order
     assert re.findall(r"\bas (\w+)", model) == INPUT_COVERAGE_COLUMNS[2:]
-    _, view = query("migrate_035_input_coverage.sql", "CREATE OR REPLACE VIEW public_data.input_coverage AS", ";")
+    _, view = query(
+        "migrate_035_input_coverage.sql",
+        "CREATE OR REPLACE VIEW public_data.input_coverage AS",
+        ";",
+    )
     assert view == model.replace(refresh, "", 1)
 
 
@@ -1683,22 +2716,49 @@ def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner():
     runner. C4 left last (#926): it counts the stations of canonical.demand's valid_tier, which dbt reads only through the view canonical.v_demand_tier (migrate_083)."""
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     heads = set(re.findall(r"^# (C\d+)[  ]", runner, re.M))
-    assert not heads & {"C3", "C4", "C5", "C6", "C7", "C8", "C9", "C11", "C28", "C30", "C32"} and "C4 " not in runner
-    assert "metadata.table_catalog" not in runner                                            # C28 and C32 read it through canonical.v_table_classification (migrate_084)
-    assert "voltage_kv_sec" not in runner                                                    # C30 reads it through canonical.v_flow_secondary_voltage (migrate_085)
+    assert (
+        not heads & {"C3", "C4", "C5", "C6", "C7", "C8", "C9", "C11", "C28", "C30", "C32"}
+        and "C4 " not in runner
+    )
+    assert (
+        "metadata.table_catalog" not in runner
+    )  # C28 and C32 read it through canonical.v_table_classification (migrate_084)
+    assert (
+        "voltage_kv_sec" not in runner
+    )  # C30 reads it through canonical.v_flow_secondary_voltage (migrate_085)
     for name, origin in DECISION_LAYER_TESTS.items():
         text = _text(f"tests/{name}")
-        assert (f"formerly contract {origin}" in text or f"formerly contracts {origin}" in text) if origin.startswith("C") else origin in text, name
-        assert "tags=" not in text, name                                                     # not a strangler proof: the build task runs it
-    published = next(t for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"] if s["name"] == "canonical_checks"
-                     for t in s["tables"] if t["name"] == "v_estimation_run_published")
-    (c5,) = (t["dbt_utils.expression_is_true"] for t in published["data_tests"])           # C5 is a generic test on its source
+        assert (
+            (f"formerly contract {origin}" in text or f"formerly contracts {origin}" in text)
+            if origin.startswith("C")
+            else origin in text
+        ), name
+        assert "tags=" not in text, name  # not a strangler proof: the build task runs it
+    published = next(
+        t
+        for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"]
+        if s["name"] == "canonical_checks"
+        for t in s["tables"]
+        if t["name"] == "v_estimation_run_published"
+    )
+    (c5,) = (
+        t["dbt_utils.expression_is_true"] for t in published["data_tests"]
+    )  # C5 is a generic test on its source
     assert "formerly contract C5" in c5["description"] and c5["config"] == {"where": "is_published"}
-    sql = {f: f.read_text(encoding="utf-8") for f in DBT.rglob("*.sql") if not {".venv", "target", "dbt_packages"} & set(f.parts)}
+    sql = {
+        f: f.read_text(encoding="utf-8")
+        for f in DBT.rglob("*.sql")
+        if not {".venv", "target", "dbt_packages"} & set(f.parts)
+    }
     reading = sorted(f.name for f, text in sql.items() if "valid_tier" in text)
-    assert reading == ["c04_t1_stations_are_no_more_than_the_station_features.sql", "c14_register_holds_the_estimate_holds_the_decision_layer.sql"]   # the two contract tests alone read the tier
+    assert reading == [
+        "c04_t1_stations_are_no_more_than_the_station_features.sql",
+        "c14_register_holds_the_estimate_holds_the_decision_layer.sql",
+    ]  # the two contract tests alone read the tier
     for f, text in sql.items():
-        assert "canonical.demand" not in re.sub(r"--[^\n]*", "", text), f.name                # and only through the views of 065 and 083
+        assert "canonical.demand" not in re.sub(r"--[^\n]*", "", text), (
+            f.name
+        )  # and only through the views of 065 and 083
 
 
 def test_the_drift_test_names_the_champion_runs_by_the_runs_configuration():
@@ -1710,7 +2770,9 @@ def test_the_drift_test_names_the_champion_runs_by_the_runs_configuration():
     assert areas == conf["regions"]
     assert f"'{conf['run_id_prefix']}' || lower(utility) as run_id" in body
     assert f"'{conf['run_id_prefix']}'" in _text("models/station_features.sql")
-    assert "source('canonical_checks', 'v_demand_values')" in body and "canonical.demand" not in body       # the decision layer only through the view without the tier
+    assert (
+        "source('canonical_checks', 'v_demand_values')" in body and "canonical.demand" not in body
+    )  # the decision layer only through the view without the tier
 
 
 # Contract C35 as dbt tests on sources (E29 slice 2): one test per predicate, each named in the folder README's table by what it holds. The tests are C35's only form.
@@ -1723,45 +2785,88 @@ C35_TESTS = {
     "c35_inside_allocated_station_class_is_not_empty": "the class wholly inside the allocated station is not empty",
     "c35_inside_allocated_station_moves_nothing": "that class moves nothing",
 }
-GRID_031 = ("pv_capacity_cell", "substation_pv_area_weighted", "pv_rollup_report", "pv_rollup_movement")
+GRID_031 = (
+    "pv_capacity_cell",
+    "substation_pv_area_weighted",
+    "pv_rollup_report",
+    "pv_rollup_movement",
+)
 
 
 def test_c35s_tests_are_in_the_contracts_folder_on_sources_behind_the_migrate_031_gate_with_c35s_thresholds():
     folder = DBT / "tests" / "contracts"
     assert {f.stem for f in folder.glob("c35_*.sql")} == set(C35_TESTS)
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    rows = {ln.split("|")[2].strip(" `"): ln.split("|")[1].strip() for ln in readme.splitlines() if ln.startswith("| ") and "`c35_" in ln}
+    rows = {
+        ln.split("|")[2].strip(" `"): ln.split("|")[1].strip()
+        for ln in readme.splitlines()
+        if ln.startswith("| ") and "`c35_" in ln
+    }
     for stem, holds in C35_TESTS.items():
         text = (folder / f"{stem}.sql").read_text(encoding="utf-8")
         body = re.sub(r"--[^\n]*", "", text)
-        assert text.startswith("-- Contract C35") and "check_contracts" not in text, stem              # names its contract, and no runner section
-        assert body.lstrip().startswith("{% call pgdt_pending_until('031', pgdt_migrate_031_relations()) %}"), stem   # PENDING until migrate_031
+        assert text.startswith("-- Contract C35") and "check_contracts" not in text, (
+            stem
+        )  # names its contract, and no runner section
+        assert body.lstrip().startswith(
+            "{% call pgdt_pending_until('031', pgdt_migrate_031_relations()) %}"
+        ), stem  # PENDING until migrate_031
         assert body.rstrip().endswith("{% endcall %}"), stem
-        assert "source(" in body and "ref(" not in body, stem                                         # the ci target builds nothing: sources only
-        assert rows.get(f"{stem}.sql") == holds, stem                                                 # the mapping a reviewer reads: one row per test
+        assert "source(" in body and "ref(" not in body, (
+            stem
+        )  # the ci target builds nothing: sources only
+        assert rows.get(f"{stem}.sql") == holds, (
+            stem
+        )  # the mapping a reviewer reads: one row per test
     # the thresholds the README states are the constants the tests apply
-    assert "1e-6 of the larger side and of 1 kW at least for the three conservations, and 1e-3 kW absolute" in readme
-    moved = re.sub(r"--[^\n]*", "", (folder / "c35_inside_allocated_station_moves_nothing.sql").read_text(encoding="utf-8"))
-    assert re.search(r"> 1e-3\s*\n", moved) and "greatest(" not in moved                             # absolute kW, never relative to the total
-    for stem in ("c35_split_conserves_capacity", "c35_rollup_conserves_capacity", "c35_movement_classes_are_the_whole"):
+    assert (
+        "1e-6 of the larger side and of 1 kW at least for the three conservations, and 1e-3 kW absolute"
+        in readme
+    )
+    moved = re.sub(
+        r"--[^\n]*",
+        "",
+        (folder / "c35_inside_allocated_station_moves_nothing.sql").read_text(encoding="utf-8"),
+    )
+    assert (
+        re.search(r"> 1e-3\s*\n", moved) and "greatest(" not in moved
+    )  # absolute kW, never relative to the total
+    for stem in (
+        "c35_split_conserves_capacity",
+        "c35_rollup_conserves_capacity",
+        "c35_movement_classes_are_the_whole",
+    ):
         body = re.sub(r"--[^\n]*", "", (folder / f"{stem}.sql").read_text(encoding="utf-8"))
-        assert len(re.findall(r"> 1e-6 \* greatest\(abs\(\w+\), abs\(\w+\), 1\)", body)) == 1, stem  # 1e-6 of the larger side, of 1 kW at least
+        assert len(re.findall(r"> 1e-6 \* greatest\(abs\(\w+\), abs\(\w+\), 1\)", body)) == 1, (
+            stem
+        )  # 1e-6 of the larger side, of 1 kW at least
     gate = _text("macros/contract_gates.sql")
-    assert "adapter.get_relation" in gate and "{%- if not execute -%}" in gate                    # the catalogue decides; a parse renders the body, so depends_on is whole
+    assert (
+        "adapter.get_relation" in gate and "{%- if not execute -%}" in gate
+    )  # the catalogue decides; a parse renders the body, so depends_on is whole
     for rel in GRID_031:
         assert f"source('grid', '{rel}')" in gate
 
 
 def test_the_contract_runner_no_longer_defines_c35():
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    assert "C35" not in re.findall(r"^# (C\d+[a-z]?)(?=[  ])", runner, re.M)                    # no section (contract_scope.HEADING)
-    assert "C35" not in runner                                                                    # no name, no check() of it
+    assert "C35" not in re.findall(
+        r"^# (C\d+[a-z]?)(?=[  ])", runner, re.M
+    )  # no section (contract_scope.HEADING)
+    assert "C35" not in runner  # no name, no check() of it
     scope = (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8")
-    assert '"C35"' not in scope.split("DB_CONTRACTS = frozenset(", 1)[1].split(")", 1)[0]       # not a database contract either
+    assert (
+        '"C35"' not in scope.split("DB_CONTRACTS = frozenset(", 1)[1].split(")", 1)[0]
+    )  # not a database contract either
 
 
-NEEDS_DBT = pytest.mark.skipif(not ((DBT / ".venv" / "Scripts" / "dbt.exe").is_file() or (DBT / ".venv" / "bin" / "dbt").is_file()),
-                               reason="dbt/.venv holds no dbt here (uv sync --frozen --project dbt)")
+NEEDS_DBT = pytest.mark.skipif(
+    not (
+        (DBT / ".venv" / "Scripts" / "dbt.exe").is_file()
+        or (DBT / ".venv" / "bin" / "dbt").is_file()
+    ),
+    reason="dbt/.venv holds no dbt here (uv sync --frozen --project dbt)",
+)
 
 
 def _ci_selected(tmp_path):
@@ -1771,18 +2876,43 @@ def _ci_selected(tmp_path):
     import json
     import os
     import subprocess
+
     sys.path.insert(0, str(REPO / "governance"))
     import declared_tables as dtb
+
     with dtb.packages_installed(REPO) as exe:
-        p = subprocess.run([str(exe), "ls", "--no-partial-parse", "--select", "path:tests/contracts", "--output", "json",
-                            "--output-keys", "name resource_type depends_on", "--target-path", str(tmp_path), "--log-path", str(tmp_path), "--quiet"],
-                           cwd=str(DBT), env={**os.environ, **dtb.PARSE_ENV}, capture_output=True, text=True, encoding="utf-8", timeout=600)
+        p = subprocess.run(
+            [
+                str(exe),
+                "ls",
+                "--no-partial-parse",
+                "--select",
+                "path:tests/contracts",
+                "--output",
+                "json",
+                "--output-keys",
+                "name resource_type depends_on",
+                "--target-path",
+                str(tmp_path),
+                "--log-path",
+                str(tmp_path),
+                "--quiet",
+            ],
+            cwd=str(DBT),
+            env={**os.environ, **dtb.PARSE_ENV},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=600,
+        )
     assert p.returncode == 0, (p.stdout + p.stderr)[-800:]
     return [json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
 
 
 @NEEDS_DBT
-def test_the_ci_selector_selects_c35s_tests_and_they_read_the_grid_and_the_pv_allocation_alone(tmp_path):
+def test_the_ci_selector_selects_c35s_tests_and_they_read_the_grid_and_the_pv_allocation_alone(
+    tmp_path,
+):
     nodes = _ci_selected(tmp_path)
     c35 = {n["name"]: n for n in nodes if n["name"].startswith("c35_")}
     assert set(c35) == set(C35_TESTS) and all(n["resource_type"] == "test" for n in c35.values())
@@ -1802,35 +2932,58 @@ C36_TESTS = {
     "c36_dwelling_has_at_most_four_source_cells": "a dwelling cell has at most four source cells",
     "c36_loader_report_equals_the_tables": "the loader's report equals the tables",
 }
-GRID_FEATURES_032 = ("feature_dwelling_500m", "feature_landuse_500m", "feature_census_500m", "feature_climate_500m", "feature_report")
-C36_GATE = "{% call pgdt_pending_until('032', pgdt_migrate_032_relations(), pgdt_migrate_032_ready()) %}"
+GRID_FEATURES_032 = (
+    "feature_dwelling_500m",
+    "feature_landuse_500m",
+    "feature_census_500m",
+    "feature_climate_500m",
+    "feature_report",
+)
+C36_GATE = (
+    "{% call pgdt_pending_until('032', pgdt_migrate_032_relations(), pgdt_migrate_032_ready()) %}"
+)
 
 
 def test_c36s_tests_are_in_the_contracts_folder_on_sources_behind_the_migrate_032_gate():
     folder = DBT / "tests" / "contracts"
     assert {f.stem for f in folder.glob("c36_*.sql")} == set(C36_TESTS)
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    rows = {ln.split("|")[2].strip(" `"): ln.split("|")[1].strip() for ln in readme.splitlines() if ln.startswith("| ") and "`c36_" in ln}
+    rows = {
+        ln.split("|")[2].strip(" `"): ln.split("|")[1].strip()
+        for ln in readme.splitlines()
+        if ln.startswith("| ") and "`c36_" in ln
+    }
     for stem, holds in C36_TESTS.items():
         text = (folder / f"{stem}.sql").read_text(encoding="utf-8")
         body = re.sub(r"--[^\n]*", "", text)
-        assert text.startswith("-- Contract C36") and "check_contracts" not in text, stem              # names its contract, and no runner section
-        assert body.lstrip().startswith(C36_GATE), stem                                               # PENDING until migrate_032 and the load
+        assert text.startswith("-- Contract C36") and "check_contracts" not in text, (
+            stem
+        )  # names its contract, and no runner section
+        assert body.lstrip().startswith(C36_GATE), stem  # PENDING until migrate_032 and the load
         assert body.rstrip().endswith("{% endcall %}"), stem
-        assert "source(" in body and "ref(" not in body, stem                                         # the ci target builds nothing: sources only
-        assert rows.get(f"{stem}.sql") == holds, stem                                                 # the mapping a reviewer reads: one row per test
+        assert "source(" in body and "ref(" not in body, (
+            stem
+        )  # the ci target builds nothing: sources only
+        assert rows.get(f"{stem}.sql") == holds, (
+            stem
+        )  # the mapping a reviewer reads: one row per test
 
 
 def test_the_gate_waits_for_the_load_with_a_readiness_query_and_one_macro():
     gate = _text("macros/contract_gates.sql")
-    assert gate.count("{% macro pgdt_pending_until(") == 1                                        # no second gate macro
+    assert gate.count("{% macro pgdt_pending_until(") == 1  # no second gate macro
     assert "{% macro pgdt_pending_until(migration, relations, ready=none) -%}" in gate
     assert "run_query(ready)" in gate and "PENDING" in gate
     assert "adapter.get_relation" in gate and "{%- if not execute -%}" in gate
-    relations = gate.split("{% macro pgdt_migrate_032_relations() -%}")[1].split("{%- endmacro %}")[0]
+    relations = gate.split("{% macro pgdt_migrate_032_relations() -%}")[1].split("{%- endmacro %}")[
+        0
+    ]
     assert re.findall(r"source\('grid_features', '(\w+)'\)", relations) == list(GRID_FEATURES_032)
     ready = gate.split("{% macro pgdt_migrate_032_ready() -%}")[1].split("{%- endmacro %}")[0]
-    assert "source('grid_features', 'feature_report')" in ready and "where item = 'loaded' having count(*) = 1" in ready
+    assert (
+        "source('grid_features', 'feature_report')" in ready
+        and "where item = 'loaded' having count(*) = 1" in ready
+    )
 
 
 def test_c36s_thresholds_are_the_ones_the_readme_states():
@@ -1840,46 +2993,97 @@ def test_c36s_thresholds_are_the_ones_the_readme_states():
         return re.sub(r"--[^\n]*", "", (folder / f"{stem}.sql").read_text(encoding="utf-8"))
 
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    assert "1e-6 of the 1 km sum and of 1\nat least for the census totals, 1e-9 for the land-use classes" in readme
+    assert (
+        "1e-6 of the 1 km sum and of 1\nat least for the census totals, 1e-9 for the land-use classes"
+        in readme
+    )
     census = sql("c36_census_conserves_the_1km_totals")
-    assert len(re.findall(r"abs\(sum_500m - sum_1km\) > 1e-6 \* greatest\(sum_1km, 1\)", census)) == 1
-    assert "left(g.mesh_code, 8) = c.mesh_1km" in census and "'population'" in census and "'households'" in census
+    assert (
+        len(re.findall(r"abs\(sum_500m - sum_1km\) > 1e-6 \* greatest\(sum_1km, 1\)", census)) == 1
+    )
+    assert (
+        "left(g.mesh_code, 8) = c.mesh_1km" in census
+        and "'population'" in census
+        and "'households'" in census
+    )
     undefined = sql("c36_no_undefined_weighted_mean")
-    assert undefined.count("derivation = 'undefined_zero_weight'") == 4 and "n_undefined > bound" in undefined and "0 as bound" in undefined
+    assert (
+        undefined.count("derivation = 'undefined_zero_weight'") == 4
+        and "n_undefined > bound" in undefined
+        and "0 as bound" in undefined
+    )
     landuse = sql("c36_landuse_is_not_doubled")
     assert "n100 > 25" in landuse and "n100 <> n_source_cells" in landuse and "> 1e-9" in landuse
-    assert len(re.findall(r"\b(paddy|agri|forest|waste|building|road|rail|other|water|beach|sea|golf)\b", landuse.split("where")[1])) == 12
+    assert (
+        len(
+            re.findall(
+                r"\b(paddy|agri|forest|waste|building|road|rail|other|water|beach|sea|golf)\b",
+                landuse.split("where")[1],
+            )
+        )
+        == 12
+    )
     assert "n_source_cells > 4" in sql("c36_dwelling_has_at_most_four_source_cells")
     climate = sql("c36_climate_copies_the_parent")
-    assert len(re.findall(r"is distinct from c\.\w+::float8", climate)) == 5 and "left(f.mesh_code, 8)" in climate
+    assert (
+        len(re.findall(r"is distinct from c\.\w+::float8", climate)) == 5
+        and "left(f.mesh_code, 8)" in climate
+    )
     provenance = sql("c36_feature_tables_carry_their_provenance")
-    for res, deriv in (("250m", "nested_sum"), ("100m", "nested_sum"), ("1km", "equal_split"), ("1km", "replicated")):
+    for res, deriv in (
+        ("250m", "nested_sum"),
+        ("100m", "nested_sum"),
+        ("1km", "equal_split"),
+        ("1km", "replicated"),
+    ):
         assert f"native_resolution <> '{res}' or derivation <> '{deriv}'" in provenance
     report = sql("c36_loader_report_equals_the_tables")
-    assert "'rows_' || t.kind" in report and "trunc(r.value) <> t.n_rows" in report and "r.item is null" in report
+    assert (
+        "'rows_' || t.kind" in report
+        and "trunc(r.value) <> t.n_rows" in report
+        and "r.item is null" in report
+    )
     for kind in ("dwelling", "landuse", "census", "climate"):
         assert f"'{kind}'" in report
 
 
 def test_the_contract_runner_no_longer_defines_c36():
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    assert "C36" not in re.findall(r"^# (C\d+[a-z]?)(?=[  ])", runner, re.M)                    # no section (contract_scope.HEADING)
-    assert "C36" not in runner                                                                    # no name, no check() of it
+    assert "C36" not in re.findall(
+        r"^# (C\d+[a-z]?)(?=[  ])", runner, re.M
+    )  # no section (contract_scope.HEADING)
+    assert "C36" not in runner  # no name, no check() of it
     scope = (REPO / "governance" / "contract_scope.py").read_text(encoding="utf-8")
-    assert '"C36"' not in scope.split("DB_CONTRACTS = frozenset(", 1)[1].split(")", 1)[0]       # not a database contract either
-    assert "C36" not in scope.split('"""', 2)[1]                                                  # nor in the docstring that lists them
+    assert (
+        '"C36"' not in scope.split("DB_CONTRACTS = frozenset(", 1)[1].split(")", 1)[0]
+    )  # not a database contract either
+    assert "C36" not in scope.split('"""', 2)[1]  # nor in the docstring that lists them
 
 
 @NEEDS_DBT
-def test_the_ci_selector_selects_c36s_tests_and_they_read_the_feature_tables_and_their_parents_alone(tmp_path):
+def test_the_ci_selector_selects_c36s_tests_and_they_read_the_feature_tables_and_their_parents_alone(
+    tmp_path,
+):
     nodes = _ci_selected(tmp_path)
     c36 = {n["name"]: n for n in nodes if n["name"].startswith("c36_")}
     assert set(c36) == set(C36_TESTS) and all(n["resource_type"] == "test" for n in c36.values())
-    assert {n["name"] for n in nodes if n["name"].startswith("c35_")} == set(C35_TESTS)             # beside C35's
+    assert {n["name"] for n in nodes if n["name"].startswith("c35_")} == set(
+        C35_TESTS
+    )  # beside C35's
     features = {f"source.pgdt.grid_features.{r}" for r in GRID_FEATURES_032}
-    parents = {"source.pgdt.public_data_fit_census.census_mesh_1km", "source.pgdt.grid.cell_500m", "source.pgdt.public_data_climate.climate_mesh_1km"}
+    parents = {
+        "source.pgdt.public_data_fit_census.census_mesh_1km",
+        "source.pgdt.grid.cell_500m",
+        "source.pgdt.public_data_climate.climate_mesh_1km",
+    }
     for name, n in c36.items():
         deps = set(n["depends_on"]["nodes"])
         assert features <= deps <= features | parents, name
-    assert {"source.pgdt.public_data_fit_census.census_mesh_1km", "source.pgdt.grid.cell_500m"} <= set(c36["c36_census_conserves_the_1km_totals"]["depends_on"]["nodes"])
-    assert "source.pgdt.public_data_climate.climate_mesh_1km" in c36["c36_climate_copies_the_parent"]["depends_on"]["nodes"]
+    assert {
+        "source.pgdt.public_data_fit_census.census_mesh_1km",
+        "source.pgdt.grid.cell_500m",
+    } <= set(c36["c36_census_conserves_the_1km_totals"]["depends_on"]["nodes"])
+    assert (
+        "source.pgdt.public_data_climate.climate_mesh_1km"
+        in c36["c36_climate_copies_the_parent"]["depends_on"]["nodes"]
+    )
