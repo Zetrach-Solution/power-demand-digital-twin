@@ -159,6 +159,27 @@ FAMILIES = {
             ),
         ),
         Family(
+            "econ_census",
+            "e-Stat's 2021 Economic Census half-mesh files (T001162, T001165)",
+            (
+                Loader(
+                    "estat_econ_census_2021",
+                    "dt.ingest.estat_econ_census_2021:main",
+                    180,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in (
+                            "estat_econ_census_2021_mesh500_industry",
+                            "estat_econ_census_2021_mesh500_size",
+                            "estat_econ_census_2021_indicator",
+                        )
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "fit_area",
             "ANRE's FIT/FIP area tables",
             (

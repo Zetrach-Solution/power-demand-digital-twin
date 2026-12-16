@@ -144,7 +144,7 @@ vars:
         kyuden_grid_capacity: data_engineer
         kyushu_syscapa: data_engineer
         landuse_mesh_1km: data_engineer
-        mesh_economic: platform
+        mesh_economic: platform   # the 2016 economic census on the 500 m mesh: superseded by the dbt source estat_econ_census_2021 (#1219)
         mesh_population: platform
         msm_site: platform
         msm_surface_repday: data_engineer

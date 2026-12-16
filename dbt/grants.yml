@@ -108,6 +108,10 @@ select_by_migration:
     - public_data.ksj_institution_type
     - public_data.ksj_ridership_duplicate_code
     - public_data.ksj_ridership_data_code
+  "202612161600":                                 # the 2021 economic census half-mesh tables dlt loads (#1219): the source estat_econ_census_2021; stg_estat__econ_census_2021_mesh500 reads them
+    - public_data.estat_econ_census_2021_mesh500_industry
+    - public_data.estat_econ_census_2021_mesh500_size
+    - public_data.estat_econ_census_2021_indicator
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

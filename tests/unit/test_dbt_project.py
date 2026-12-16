@@ -904,6 +904,7 @@ ONE_COLUMN_KEYS = {
     "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
     "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
     "stg_ksj__railway_station": "station_group_code",
+    "stg_estat__econ_census_2021_mesh500": "mesh_code",
 }
 
 

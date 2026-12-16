@@ -473,7 +473,7 @@ sources:
     meta: {grant_migration: "202612151030"}
     tables:
       - name: econ_census_mesh_1km
-        description: "The Economic Census for Business Activity on the 1 km grid (e-Stat statistical GIS, table T000918), one row per cell (dt/ingest/ingest_econ_mesh_national.py). A suppressed value is empty."
+        description: "The Economic Census for Business Activity on the 1 km grid (e-Stat statistical GIS, table T000918), one row per cell (dt/ingest/ingest_econ_mesh_national.py). A suppressed value is empty. Superseded by the source estat_econ_census_2021 (the 2021 census on the 500 m half mesh, with industry and size breakdowns); it stays until the engine input that reads it is repointed."
         columns:
           - name: mesh_1km
             description: "The cell's 1 km mesh code. The key."
@@ -485,7 +485,7 @@ sources:
             description: "Establishments in all industries."
   - name: dlt_state
     schema: public_data
-    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py and dt/ingest/estat_econ_census_2021.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
@@ -494,7 +494,7 @@ sources:
           - name: load_id
             description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
           - name: schema_name
-            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
           - name: status
             description: "0 when the load completed. dlt writes the row only then."
           - name: inserted_at
@@ -511,7 +511,7 @@ sources:
           - name: inserted_at
             description: "When dlt stored this version."
           - name: schema_name
-            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
+            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
           - name: version_hash
             description: "The hash that identifies this version of the schema."
           - name: schema
@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -667,3 +667,67 @@ sources:
       - name: ksj_ridership_data_code
         description: "S12's data code list, the source codes as they are: whether a figure is published for the station and year."
         columns: *ksj_code_list_columns
+  # The 2021 Economic Census on the half mesh (#1219): e-Stat's statistical GIS, loaded by dlt (dt/ingest/estat_econ_census_2021.py), the tables created by
+  # migrate_202612161600. `attribution` is the source's required credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In
+  # English: 'Source: MIC and METI, "2021 Economic Census for Business Activity", regional mesh statistics (e-Stat statistical GIS), processed by us'.
+  - name: estat_econ_census_2021
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The 2021 Economic Census for Business Activity (survey date 2021-06-01) on the JIS half mesh (500 m, 9-digit code, JGD2011), from e-Stat's statistical GIS: T001162 by industry division and T001165 by employee-size band, organisation type and opening period, each in long form (one row per mesh and indicator), with the indicator lookup; loaded whole by dlt (dt/ingest/estat_econ_census_2021.py). A value the publisher suppressed is null with suppressed true, never imputed. Supersedes public_data.mesh_economic (2016) and public_data.econ_census_mesh_1km (T000918, 1 km). A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612161600"
+      publisher: "Ministry of Internal Affairs and Communications and Ministry of Economy, Trade and Industry, via e-Stat (statistical GIS)"
+      page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"
+      download_url: "https://www.e-stat.go.jp/gis/statmap-search/data?statsId=<stats_id>&code=<first-level mesh>&downloadType=2"
+      edition: "2021"
+      license: "Government of Japan Standard Terms of Use 2.0 (CC-BY-4.0 compatible)"
+      license_url: "https://www.e-stat.go.jp/terms-of-use"
+      attribution: "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u30fb\u7d4c\u6e08\u7523\u696d\u7701\u300c\u4ee4\u548c3\u5e74\u7d4c\u6e08\u30bb\u30f3\u30b5\u30b9\u2010\u6d3b\u52d5\u8abf\u67fb\u300d\u5730\u57df\u30e1\u30c3\u30b7\u30e5\u7d71\u8a08\uff08e-Stat \u7d71\u8a08\u5730\u7406\u60c5\u5831\u30b7\u30b9\u30c6\u30e0\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: estat_econ_census_2021_mesh500_industry
+        description: "e-Stat T001162: establishments and employees by industry division (A to S) on the half mesh, one row per mesh and indicator; the indicators are described in estat_econ_census_2021_indicator."
+        meta: {stats_id: "T001162"}
+        columns: &estat_econ_census_2021_mesh_columns
+          - name: mesh_code
+            description: "The JIS half mesh (level 4) code, 9 digits, as published. With indicator_code, the key."
+          - name: survey_year
+            description: "The census year, 2021 (survey date 2021-06-01)."
+          - name: indicator_code
+            description: "e-Stat's column code of the indicator, as published (estat_econ_census_2021_indicator.indicator_code)."
+          - name: value
+            description: "The published count, establishments or persons by the indicator's unit; 0 where the publisher marks no such value; null when suppressed."
+          - name: suppressed
+            description: "True where the publisher kept the value secret (a mesh with very few establishments); the value is then null and is never imputed."
+          - name: source_id
+            description: "The metadata.source_catalog id of the table loaded."
+          - name: source_sha256
+            description: "The sha256 of the first-level mesh zip the row came from, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: estat_econ_census_2021_mesh500_size
+        description: "e-Stat T001165: establishments and employees by employee-size band, organisation type and opening period on the half mesh, one row per mesh and indicator."
+        meta: {stats_id: "T001165"}
+        columns: *estat_econ_census_2021_mesh_columns
+      - name: estat_econ_census_2021_indicator
+        description: "One row per indicator of T001162 and T001165: its column in the published file, the published Japanese label, an English label and the unit."
+        columns:
+          - name: indicator_code
+            description: "e-Stat's column code, as published. The key."
+          - name: stats_id
+            description: "The e-Stat table the indicator belongs to, T001162 or T001165."
+          - name: column_no
+            description: "The indicator's position among the table's indicator columns, from 1."
+          - name: label_ja
+            description: "The published Japanese label, verbatim."
+          - name: label_en
+            description: "An English label composed from the Japanese one by the loader (the measure, then the industry division or the employee-size band); empty where the loader's terms do not cover the label, or where two indicators would share it."
+          - name: unit
+            description: "establishments or persons, by the measure the label names; empty where the label names neither."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
