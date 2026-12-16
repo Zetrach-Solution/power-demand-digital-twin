@@ -1,0 +1,9 @@
+[Unit]
+Description=PGDT disk budget, daily 05:30 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

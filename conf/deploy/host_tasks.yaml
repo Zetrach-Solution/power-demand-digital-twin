@@ -1,4 +1,4 @@
-# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #468's rollback window ends), and the user timers and services of the user-space host (user_host_timers and user_host_services, then the services of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
+# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #468's rollback window ends), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
 # Checked by tests/unit/test_host_tasks.py (governance/host_tasks.py): the shape, the placeholders, and that every Healthchecks check of
 # infra/terraform/healthchecks local.checks is pinged by a task or a timer here or listed under pending_checks. CI cannot read the host, so the Lead
 # compares the live tasks with this file by the read-only command in RUNBOOK, "Host tasks", and applies a change with what `render` prints.
@@ -256,90 +256,13 @@ wsl_timers:
         [Install]
         WantedBy=timers.target
 
-# systemd user units of the user-space host: a Linux account with no sudo, such as the account on the shared university server (RUNBOOK, "A
-# user-space host (no sudo)"). orchestration/host/install_user_env.sh reads each unit's text through `render <unit>`, writes it into
-# ~/.config/systemd/user and enables its timer; compare does not read that host. A unit here holds no placeholder (render prints it as
-# declared); `%h` and `%t` are systemd's, the home and the runtime folder. Docker is that account's rootless Docker, its binaries in ~/bin.
-# These two timers are each account's own housekeeping: the installer writes and enables them for every one of its roles (`--role user`, the
-# default, `--role svc`, the data platform account pgdt-svc, with conf/deploy/systemd/svc and svc_host_services, and `--role prd`, the production
-# account pgdt-prd, with conf/deploy/systemd/prd and prd_host_services, at the end).
-# The age-based retention of ~/pgdt/setup and ~/pgdt/logs is no unit here: the installer writes it to ~/.config/user-tmpfiles.d/pgdt.conf,
-# and systemd's own user timer systemd-tmpfiles-clean.timer applies it daily.
-user_host_timers:
-  Docker hygiene:
-    schedule: daily 04:30 Tokyo time, up to 30 minutes later at random, Persistent=true
-    command: Docker's own prune commands through ~/bin/docker; docker image prune of the dangling images (no tag, no digest reference) older than 24 hours without the revision label (never --all), then docker buildx prune down to 20 GB of build cache; never a volume, never a container
-    healthchecks: []
-    enabled: true
-    # Docker Engine's native retention, no program of ours. What goes: dangling images (no tag and no digest reference) older than 24 hours
-    # that do not carry the label org.opencontainers.image.revision, and build cache beyond 20 GB. What stays: every tagged image, a recorded
-    # `<name>:<commit>` among them (RUNBOOK, "Images are built once per merge": no prune may remove a recorded image, and never --all keeps
-    # every tagged image out of reach); every digest-referenced image; and any image a container uses, running or stopped. Unused named images
-    # (old base images, third-party images pinned by digest) are not pruned by this unit: a person removes them by name when the disk budget
-    # check, pgdt-disk-budget.timer (500 GB by default), fails. `buildx prune --max-used-space` trims the build cache to 20 GB, least recently used first, so a rebuild of the
-    # runner image reuses its layers. No `system prune`: it would remove the stopped containers, such as pgdt-dev-db, which its unit restarts
-    # with `docker start`. No command names --volumes, so no volume is ever in reach.
-    units:
-      pgdt-docker-hygiene.service: |
-        [Unit]
-        Description=PGDT Docker hygiene: Docker's own prune of the dangling images older than 24 hours and of the build cache down to 20 GB
-        After=docker.service
-
-        [Service]
-        Type=oneshot
-        Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/bin/docker image prune --force --filter until=24h --filter label!=org.opencontainers.image.revision
-        ExecStart=%h/bin/docker buildx prune --force --max-used-space 20gb
-        Nice=10
-        IOSchedulingClass=idle
-        TimeoutStartSec=1h
-      pgdt-docker-hygiene.timer: |
-        [Unit]
-        Description=PGDT Docker hygiene, daily 04:30 Tokyo time
-
-        [Timer]
-        OnCalendar=*-*-* 04:30:00 Asia/Tokyo
-        RandomizedDelaySec=30min
-        Persistent=true
-
-        [Install]
-        WantedBy=timers.target
-  disk budget:
-    schedule: daily 05:30 Tokyo time, Persistent=true
-    command: orchestration/host/install_user_env.sh --disk-budget, the clone ~/pgdt/repo's copy; a run over the budget fails the unit
-    healthchecks: []
-    enabled: true
-    # The budget is PGDT_DISK_BUDGET_GB, 500 (GB of 10^9 bytes) unless a drop-in sets another (`systemctl --user edit pgdt-disk-budget.service`).
-    # Over it, the run prints the sizes and exits 1, so the unit is failed (`systemctl --user --failed`). No Healthchecks check pings it yet:
-    # that host has no state folder for the ping URLs.
-    units:
-      pgdt-disk-budget.service: |
-        [Unit]
-        Description=PGDT disk budget: ~/pgdt and the Docker data root against PGDT_DISK_BUDGET_GB, failed when over
-        After=docker.service
-
-        [Service]
-        Type=oneshot
-        Environment=PGDT_DISK_BUDGET_GB=500
-        Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget
-        Nice=10
-        IOSchedulingClass=idle
-        TimeoutStartSec=2h
-      pgdt-disk-budget.timer: |
-        [Unit]
-        Description=PGDT disk budget, daily 05:30 Tokyo time
-
-        [Timer]
-        OnCalendar=*-*-* 05:30:00 Asia/Tokyo
-        Persistent=true
-
-        [Install]
-        WantedBy=timers.target
-
-# Long-running systemd user services of the user-space host: each unit's text whole, as user_host_timers above, with no placeholder. The
-# installer writes each file and reloads systemd, and never enables or starts a service: each one's RUNBOOK section has that step, run by
-# hand once what the service needs is in place.
+# Long-running systemd user services of the user-space host: a Linux account with no sudo, such as the account on the shared university server
+# (RUNBOOK, "A user-space host (no sudo)"). orchestration/host/install_user_env.sh reads each unit's text through `render <unit>` and writes it
+# into ~/.config/systemd/user; compare does not read that host. A unit here holds no placeholder (render prints it as declared); `%h` and `%t`
+# are systemd's, the home and the runtime folder. Docker is that account's rootless Docker, its binaries in ~/bin. Every role also installs
+# the housekeeping timers of conf/deploy/systemd/common, Docker hygiene and the disk budget (decision 0079). The installer writes each
+# file and reloads systemd, and never enables or starts a service: each one's RUNBOOK section has that step, run by hand once what the
+# service needs is in place.
 user_host_services:
   runner pool scaler:
     command: python3 -m orchestration.runners (orchestration/runners/scaler.py), the clone ~/pgdt/repo's copy, with the host's own Python 3 (standard library only); one ephemeral runner container per queued job labelled esi-db, the jobs that need the database (RUNBOOK, "Runner pool on ESI"); every other job runs on GitHub-hosted runners
@@ -502,7 +425,7 @@ user_host_services:
 # The data platform account pgdt-svc of the user-space host (to-do E13): the warehouse of record, Airflow and its metadata database, and the nightly
 # backups, moved off the WSL host. A Linux account with no sudo and linger on, its own rootless Docker (DOCKER_HOST, the socket in its runtime
 # folder), its clone ~/pgdt/repo and that clone's .venv (orchestration/wsl/install_linux_env.sh --env). `install_user_env.sh --role svc`
-# writes these units with user_host_timers above and its timers' unit files (conf/deploy/systemd/svc), by the same rules: no placeholder, `%h` and `%t` systemd's. A program that needs a host
+# writes these units with the unit files of conf/deploy/systemd/common and svc, by the same rules: no placeholder, `%h` and `%t` systemd's. A program that needs a host
 # setting reads it from the account's host env file (~/.config/pgdt/host.env, from conf/deploy/host.env.template) itself: dt/paths.py for
 # Python, conf/deploy/host_env.sh for a shell, never through the unit's text. Each unit sets DOCKER_HOST.
 #
@@ -863,7 +786,7 @@ svc_host_services:
 # The production account pgdt-prd of the user-space host (to-do E21b, RUNBOOK "Production on ESI"): the members' site, a second copy of staging's
 # units above under the production profile of conf/deploy/staging_deploy.py (--environment production), plus Keycloak on its own PostgreSQL. A
 # Linux account with no sudo and linger on, its own rootless Docker, its clone ~/pgdt/repo and that clone's .venv (orchestration/wsl/install_linux_env.sh
-# --env). `install_user_env.sh --role prd` writes these units with user_host_timers above and its timers' unit files (conf/deploy/systemd/prd), by the same rules: no placeholder, `%h` and `%t`
+# --env). `install_user_env.sh --role prd` writes these units with the unit files of conf/deploy/systemd/common and prd, by the same rules: no placeholder, `%h` and `%t`
 # systemd's, each unit's DOCKER_HOST set. A program that needs a host setting reads it from the account's host env file itself (dt/paths.py).
 #
 # Long-running services of the production account pgdt-prd: each unit's text whole, with no placeholder, as user_host_services. The installer

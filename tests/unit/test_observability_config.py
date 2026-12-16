@@ -365,9 +365,6 @@ def test_the_units_are_written_disabled_with_a_memory_limit_and_no_docker():
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["metrics store"]["units"]) == ["pgdt-prometheus.service"]
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["gateway collector"]["units"]) == ["pgdt-otelcol.service"]
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["diagnosis surface"]["units"]) == ["pgdt-grafana.service"]
-    for role in ht.HOST_ROLES:
-        enabled = ht.enabled_host_timers(DECLARED, role)
-        assert not set(UNITS) & set(enabled), role                                                  # the installer enables no service
     limits = {unit: dict(_service(unit))["MemoryMax"] for unit in UNITS}
     assert limits == {"pgdt-prometheus.service": "1G", "pgdt-otelcol.service": "256M", "pgdt-grafana.service": "512M"}
     for unit in UNITS:
@@ -408,7 +405,6 @@ def test_the_alert_containers_publish_only_the_routers_loopback_port_and_read_th
     assert router.endswith("--cluster.listen-address='")                                           # empty: no gossip listener
     for unit in ("pgdt-alert-github.service", "pgdt-alertmanager.service"):
         assert dict(_service(unit))["MemoryMax"] == "128M" and ("Restart", "on-failure") in _service(unit), unit
-        assert unit not in ht.enabled_host_timers(DECLARED, "svc"), unit                              # enabled by hand
 
 
 def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_login_from_a_pinned_image():
@@ -422,7 +418,6 @@ def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_l
     assert '--volume "$$web":/etc/blackbox_exporter/web-config.yml:ro' in run and "--web.config.file=/etc/blackbox_exporter/web-config.yml" in run
     assert "%h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro" in run
     assert dict(_service("pgdt-blackbox.service"))["MemoryMax"] == "64M" and ("Restart", "on-failure") in _service("pgdt-blackbox.service")
-    assert "pgdt-blackbox.service" not in ht.enabled_host_timers(DECLARED, "svc")                    # enabled by hand
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")
@@ -502,7 +497,7 @@ def test_each_environments_agent_unit_joins_only_its_network_and_its_api_sends_t
     role, section, prefix, network = AGENTS[environment]
     unit = f"{prefix}-otelcol.service"
     assert list(DECLARED[section]["agent collector"]["units"]) == [unit]
-    assert unit in ht.user_host_units(DECLARED, role) and unit not in ht.enabled_host_timers(DECLARED, role)   # enabled by hand
+    assert unit in ht.user_host_units(DECLARED, role)                                               # written; enabled by hand
     run = _exec_start(unit)
     for name in ("PGDT_OTEL_GATEWAY_DIR", "PGDT_OTELCOL_IMAGE"):
         assert name in ht.host_setting_names() and f'"$$(pgdt_setting {name})"' in run, name

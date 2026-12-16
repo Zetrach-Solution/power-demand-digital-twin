@@ -404,20 +404,8 @@ def test_an_oncalendar_line_the_reader_does_not_take_raises_and_is_never_guessed
         cr.calendar_gap([line])
 
 
-def test_a_host_timer_that_lists_a_check_sets_its_period_by_its_timer_unit():
-    unit = "[Timer]\nOnCalendar=*-*-* *:20:00 Asia/Tokyo\n"
-    declared = {
-        "user_host_timers": {
-            "a": {"healthchecks": ["c"], "units": {"pgdt-a.service": "[Service]\n", "pgdt-a.timer": unit}},
-            "b": {"healthchecks": ["c"], "units": {"pgdt-b.timer": "[Timer]\nOnCalendar=Sat *-*-* 20:00:00\n"}},
-            "x": {"healthchecks": [], "units": {"pgdt-x.timer": "[Timer]\nOnCalendar=not read\n"}},  # read only when it pings the check
-        }
-    }
-    assert cr.ping_schedule("c", declared) == ("PT1H", "a") and cr.ping_schedule("d", declared) == (None, None)
-
-
 def test_a_timer_file_whose_service_pings_a_check_or_runs_a_producer_sets_its_period_by_its_calendar_lines(tmp_path):
-    """Decision 0079: a timer of conf/deploy/systemd/<role> sets the period of the check its service pings (liveness_ping.py <check>) and of the
+    """Decision 0079: a timer of conf/deploy/systemd/<folder> sets the period of the check its service pings (liveness_ping.py <check>) and of the
     producer its service runs with --results-jsonl; a timer whose service does neither is never read, and a timer without its service fails."""
     svc = tmp_path / "svc"
     svc.mkdir()

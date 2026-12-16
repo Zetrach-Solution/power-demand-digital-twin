@@ -34,8 +34,7 @@ ENTRY = ["dt.api.main", "dt.api.app"]
 # files the API reads at run time by path (not imports): the disclosure policy, the key numbers, the scheduling declarations (each check's expected interval,
 # dt/publish/check_result.py expected(): the host tasks, the ESI accounts' timer and service files, and the Airflow DAG files, read as text and never imported), and everything next to the API's own modules
 # (the OpenAPI contract, the register file)
-# governance/host_tasks.py: dt/publish/check_result.py loads it by path as the one reader of the declared units (#741)
-DATA_FILES = ["governance/policies/disclosure.yaml", "docs/key_numbers.json", "conf/deploy/host_tasks.yaml", "governance/host_tasks.py"]
+DATA_FILES = ["governance/policies/disclosure.yaml", "docs/key_numbers.json", "conf/deploy/host_tasks.yaml"]
 DATA_GLOBS = ["orchestration/dags/*.py", "conf/deploy/systemd/*/pgdt-*"]
 DATA_DIRS = ["dt/api"]
 # the server the image runs, which no module imports, and the import names whose distribution is named differently

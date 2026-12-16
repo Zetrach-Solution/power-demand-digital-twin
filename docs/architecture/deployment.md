@@ -33,7 +33,7 @@ the gateway collector of `pgdt-svc` (decision 0058 point 4). Airflow runs with `
 
 ### Timers
 
-Each account also runs the two housekeeping timers of `user_host_timers`: `pgdt-docker-hygiene` (Docker's own prune) and
+Each account also runs the two housekeeping timers of `conf/deploy/systemd/common`: `pgdt-docker-hygiene` (Docker's own prune) and
 `pgdt-disk-budget`. The jobs of record run where their data is:
 
 | Account | Enabled | Written disabled, enabled by the Lead after a first run by hand |

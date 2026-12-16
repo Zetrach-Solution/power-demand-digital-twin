@@ -35,12 +35,12 @@ render      Prints, for one declared task or all of them, the PowerShell that sa
             settings compare does not read are fixed: a new run is ignored while one runs, a missed run starts when the host is next
             available, and the battery is ignored. A task that names the jobs checkout is not registered while that checkout has no venv,
             and one that names the ops checkout is not registered while there is no clone there.
-            For a unit's file name of user_host_timers, user_host_services, svc_host_services or prd_host_services (the user-space host: a
-            Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; the last two hold the services of the accounts pgdt-svc, to-do
-            E13, and pgdt-prd there) it prints that unit's text as declared; such a unit holds no placeholder.
-            orchestration/host/install_user_env.sh installs those of its role (HOST_ROLES), then the role's unit files of
-            conf/deploy/systemd/<role>/ as they are (decision 0079: the timers of pgdt-svc and pgdt-prd), and enables each timer declared enabled
-            or whose file has [Install]; a long-running service is enabled by hand (RUNBOOK names the step); compare does not read that host.
+            For a unit's file name of user_host_services, svc_host_services or prd_host_services (the user-space host: a Linux account with
+            no sudo, RUNBOOK "A user-space host (no sudo)"; the last two hold the services of the accounts pgdt-svc, to-do E13, and pgdt-prd
+            there) it prints that unit's text as declared; such a unit holds no placeholder. orchestration/host/install_user_env.sh installs
+            those of its role (HOST_ROLES), then the unit files of conf/deploy/systemd/common and <role>/ as they are (decision 0079: every
+            timer of that host), and enables each timer whose file has [Install]; a long-running service is enabled by hand (RUNBOOK names
+            the step); compare does not read that host.
 checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the code every task of the file runs, apart from the main checkout,
             which the Lead moves after each merge and api_lan serves from; the pattern of the release checkouts of decision 0051, slice 1.
             It is a worktree of the repository this script runs from (the main checkout), detached and locked against `git worktree prune`.
@@ -122,21 +122,15 @@ TIMER_FIELDS = {"schedule", "command", "healthchecks", "enabled", "units"}
 SERVICE_FIELDS = {"command", "units"}
 UNIT_NAME = re.compile(r"^pgdt-[a-z0-9-]+\.(service|timer)$")
 UNIT_ENVIRONMENT = re.compile(r"^Environment=(.*)$", re.M)
-UNIT_CALENDAR = re.compile(r"^OnCalendar=(.+)$", re.M)                           # a .timer unit's calendar line
 UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      # a repository script an Exec line runs, by its relative path
 
-# The systemd user units of the user-space host (user_host_timers and user_host_services: units), installed by orchestration/host/install_user_env.sh.
-# No placeholder. A service of user_host_services runs long, has no timer, and is enabled by hand (RUNBOOK names the step for each).
-USER_HOST_SECTION = "user_host_timers"
-USER_HOST_SERVICES = "user_host_services"
-# The services of the data platform account pgdt-svc (to-do E13) and of the production account pgdt-prd (to-do E21b) of that host, by the same
-# rules; their timers are unit files of conf/deploy/systemd/<role> (decision 0079). A unit's file name is one text on that host.
-SVC_HOST_SERVICES, PRD_HOST_SERVICES = "svc_host_services", "prd_host_services"
-# install_user_env.sh --role <role>: the sections whose units the account of that role installs, in order. user_host_timers is the
-# housekeeping of every such account (Docker hygiene, the disk budget), so every role has it.
-HOST_ROLES = {"user": (USER_HOST_SECTION, USER_HOST_SERVICES), "svc": (USER_HOST_SECTION, SVC_HOST_SERVICES), "prd": (USER_HOST_SECTION, PRD_HOST_SERVICES)}
-HOST_TIMER_SECTIONS = (USER_HOST_SECTION,)
-UNIT_FILES = ("conf", "deploy", "systemd")                                        # <role>/: the role's unit files, installed as they are
+# The long-running systemd user services of the user-space host, installed by orchestration/host/install_user_env.sh --role <role> (HOST_ROLES):
+# user_host_services (role user), and those of the data platform account pgdt-svc (to-do E13) and the production account pgdt-prd (to-do E21b).
+# No placeholder; each is enabled by hand (RUNBOOK names the step). A unit's file name is one text on that host. Every timer of that host is a
+# unit file of conf/deploy/systemd/common (every role's housekeeping) or <role> (decision 0079).
+USER_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES = "user_host_services", "svc_host_services", "prd_host_services"
+HOST_ROLES = {"user": (USER_HOST_SERVICES,), "svc": (SVC_HOST_SERVICES,), "prd": (PRD_HOST_SERVICES,)}
+UNIT_FILES = ("conf", "deploy", "systemd")                                        # common/ and <role>/: the unit files, installed as they are
 # The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
 # Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
 WSL_SECTION = "wsl_timers"
@@ -246,8 +240,8 @@ def check_names():
 
 
 def load(path=DECLARED):
-    """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, wsl_timers, user_host_timers,
-    user_host_services, svc_host_services, prd_host_services}. Raises ValueError naming the first fault."""
+    """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, wsl_timers, user_host_services,
+    svc_host_services, prd_host_services}. Raises ValueError naming the first fault."""
     doc = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
     accounts = doc.get("accounts") or {}
     scope = doc.get("scope") or []
@@ -288,7 +282,7 @@ def load(path=DECLARED):
     for name in doc.get("not_pgdt") or {}:
         if name in tasks:
             raise ValueError(f"{path}: {name} is both a task and not PGDT's")
-    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its six sections, where a name is one
+    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its three sections, where a name is one
     # text whichever account installs it).
     seen_units = {WSL_SECTION: set(), "user-space": set()}
 
@@ -305,20 +299,19 @@ def load(path=DECLARED):
         if host != WSL_SECTION and PLACEHOLDER.search(text):
             raise ValueError(f"{where}: {unit} names a placeholder; the user-space host's units are installed as declared, so they name none")
 
-    for section, what in ((WSL_SECTION, "WSL timer"), (USER_HOST_SECTION, "user-space host timer")):
-        for name, timer in (doc.get(section) or {}).items():
-            where = f"{path}: {what} {name}"
-            if not isinstance(timer, dict) or not timer.get("schedule") or not timer.get("command") or not isinstance(timer.get("healthchecks", []), list):
-                raise ValueError(f"{where} needs a schedule, a command and a list of healthchecks")
-            if set(timer) - TIMER_FIELDS:
-                raise ValueError(f"{where}: unknown fields {sorted(set(timer) - TIMER_FIELDS)}")
-            if not isinstance(timer.get("enabled"), bool):
-                raise ValueError(f"{where}: `enabled` must be true or false (whether the installer enables its timer)")
-            units = timer.get("units")
-            if not isinstance(units, dict) or not any(str(u).endswith(".timer") for u in units):
-                raise ValueError(f"{where}: `units` must map each unit file name to its text, a .timer among them")
-            for unit, text in units.items():
-                check_unit(where, unit, text, WSL_SECTION if section == WSL_SECTION else "user-space")
+    for name, timer in (doc.get(WSL_SECTION) or {}).items():
+        where = f"{path}: WSL timer {name}"
+        if not isinstance(timer, dict) or not timer.get("schedule") or not timer.get("command") or not isinstance(timer.get("healthchecks", []), list):
+            raise ValueError(f"{where} needs a schedule, a command and a list of healthchecks")
+        if set(timer) - TIMER_FIELDS:
+            raise ValueError(f"{where}: unknown fields {sorted(set(timer) - TIMER_FIELDS)}")
+        if not isinstance(timer.get("enabled"), bool):
+            raise ValueError(f"{where}: `enabled` must be true or false (whether the installer enables its timer)")
+        units = timer.get("units")
+        if not isinstance(units, dict) or not any(str(u).endswith(".timer") for u in units):
+            raise ValueError(f"{where}: `units` must map each unit file name to its text, a .timer among them")
+        for unit, text in units.items():
+            check_unit(where, unit, text, WSL_SECTION)
     for section, what in ((USER_HOST_SERVICES, "user-space host service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
         for name, service in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
@@ -331,7 +324,7 @@ def load(path=DECLARED):
                 check_unit(where, unit, text)
     return {"accounts": accounts, "scope": [str(p) for p in scope], "not_pgdt": dict(doc.get("not_pgdt") or {}), "tasks": tasks,
             "pending_checks": dict(doc.get("pending_checks") or {}), WSL_SECTION: dict(doc.get(WSL_SECTION) or {}),
-            **{section: dict(doc.get(section) or {}) for section in (*HOST_TIMER_SECTIONS, *HOST_SERVICE_SECTIONS)}}
+            **{section: dict(doc.get(section) or {}) for section in HOST_SERVICE_SECTIONS}}
 
 
 def placeholders(declared):
@@ -402,23 +395,10 @@ def declared_record(task, value):
 
 def user_host_units(declared, role="user"):
     """{unit file name: (entry name, declared text)} of the user-space host: the units the account of `role` installs (HOST_ROLES: for
-    "user", user_host_timers then user_host_services), section by section in the file's order; role None, every unit of the host's sections."""
-    sections = HOST_ROLES[role] if role else (*HOST_TIMER_SECTIONS, *HOST_SERVICE_SECTIONS)
+    "user", user_host_services), in the file's order; role None, every unit of the host's sections."""
+    sections = HOST_ROLES[role] if role else HOST_SERVICE_SECTIONS
     return {u: (name, text) for section in sections
             for name, entry in (declared.get(section) or {}).items() for u, text in entry["units"].items()}
-
-
-def enabled_host_timers(declared, role):
-    """The .timer file names the account of `role` enables: each timer of its sections whose entry is declared enabled, in order."""
-    return [u for section in HOST_ROLES[role] if section in HOST_TIMER_SECTIONS
-            for entry in (declared.get(section) or {}).values() if entry["enabled"] for u in entry["units"] if u.endswith(".timer")]
-
-
-def timer_calendars(entry):
-    """The calendar expressions of one timer entry of a user-space host section: the value of every OnCalendar= line of its .timer units, in
-    order (dt/publish/check_result.py's calendar_gap() reads a dead-man check's period from them)."""
-    return [m.group(1).strip() for u, text in (entry.get("units") or {}).items() if str(u).endswith(".timer")
-            for m in UNIT_CALENDAR.finditer(str(text))]
 
 
 def unit_environment(text):
@@ -885,10 +865,10 @@ def prepare_ops(checkout, runner, run=_run):
 
 def clone_scripts(checkout, role):
     """The repository scripts the units of `role` run (unit_scripts), as the clone's own conf/deploy/host_tasks.yaml declares them
-    (user_host_units) and then its unit files of conf/deploy/systemd/<role>/; repository paths with forward slashes."""
+    (user_host_units) and then its unit files of conf/deploy/systemd/common and <role>/; repository paths with forward slashes."""
     declared = pathlib.Path(checkout) / "conf" / "deploy" / "host_tasks.yaml"
     doc = yaml.safe_load(declared.read_text(encoding="utf-8")) if declared.is_file() else None
-    found, files = [], sorted(pathlib.Path(checkout, *UNIT_FILES, role).glob("pgdt-*"))
+    found, files = [], [f for d in ("common", role) for f in sorted(pathlib.Path(checkout, *UNIT_FILES, d).glob("pgdt-*"))]
     for text in [t for _name, t in user_host_units(doc or {}, role).values()] + [f.read_text(encoding="utf-8") for f in files]:
         found += [s for s in unit_scripts(text) if s not in found]
     return found

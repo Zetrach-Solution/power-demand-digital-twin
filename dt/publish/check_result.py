@@ -24,7 +24,7 @@ The columns, and the rules a row must keep (the table's CHECK constraints say th
     duration_ms   how long the check took, when known
 
 What is expected (`expected()`, served beside the rows by GET /v1/checks): each check a producer writes on every run (`producers()`), and its expected interval, the time
-between two runs of that producer, derived from where the run is scheduled: the enabled task or the host timer of conf/deploy/host_tasks.yaml whose action runs the producer
+between two runs of that producer, derived from where the run is scheduled: the enabled task of conf/deploy/host_tasks.yaml whose action runs the producer
 (a script, or a callable named as pgdt_pins.task takes it) with --results-jsonl, or the Airflow DAG under orchestration/dags whose code runs it so (its `schedule`, read from the file as text, never by importing it),
 or the systemd timer file under conf/deploy/systemd whose service runs it so (its OnCalendar= lines; decision 0079). Nothing
 here types an interval. A check whose producer no declaration runs has an unknown interval (null): the page can show when it last ran, never that it is stale. A check with
@@ -34,8 +34,6 @@ The period of each Healthchecks check of infra/terraform/healthchecks is read fr
 
 import ast
 import datetime
-import functools
-import importlib.util
 import json
 import pathlib
 import re
@@ -464,27 +462,13 @@ def every(trigger: str) -> str | None:
     return None
 
 
-# The user-space host's housekeeping timers of conf/deploy/host_tasks.yaml (the ESI accounts). Their schedules are prose, so their interval is read from the
-# calendar expressions of their .timer units. governance/host_tasks.py, the scheduling concern's canonical mechanism, reads those units
-# (HOST_TIMER_SECTIONS, timer_calendars()); calendar_gap() here only turns the expressions into a period.
+# The ESI accounts' timers are unit files of conf/deploy/systemd (decision 0079), read by read_units(); their interval is read from the calendar
+# expressions of their OnCalendar= lines, which calendar_gap() turns into a period.
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _GAP_WINDOW = (
     datetime.date(2027, 1, 1),
     731,
 )  # two whole years (2027-2028), a leap day among them: every month and weekday pattern recurs
-
-
-@functools.cache
-def _host_tasks() -> Any:
-    """governance/host_tasks.py, loaded by its file as it loads dt/paths.py: the one reader of the declared units."""
-    spec = importlib.util.spec_from_file_location(
-        "pgdt_host_tasks", ROOT / "governance" / "host_tasks.py"
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError("governance/host_tasks.py cannot be loaded")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _calendar_set(field: str, lo: int, hi: int, names: tuple[str, ...] = ()) -> set[int]:
@@ -535,8 +519,8 @@ def _calendar_runs(expression: str, start: datetime.date, days: int) -> list[dat
 
 
 def calendar_gap(expressions: Iterable[str]) -> str | None:
-    """The longest time between two runs that the calendar expressions of a systemd .timer unit start (governance/host_tasks.py
-    timer_calendars() reads them from the unit), as an ISO 8601 duration: a dead-man check's period, so a schedule with uneven gaps (Sunday to
+    """The longest time between two runs that the calendar expressions of a systemd .timer unit start (read_units() reads them from the
+    unit's file), as an ISO 8601 duration: a dead-man check's period, so a schedule with uneven gaps (Sunday to
     Friday, the first Sunday of a month) never alarms on a run it did not miss. None when there is no expression. Raises ValueError for an
     expression _calendar_runs() does not read: a period is never guessed."""
     expressions = [e.strip() for e in expressions]
@@ -567,13 +551,12 @@ def _shortest(
     declared: Mapping[str, Any],
     dags: Mapping[str, Mapping[str, Any]],
     task_runs: Callable[[Mapping[str, Any]], bool],
-    timer_runs: Callable[[Mapping[str, Any]], bool],
     dag_runs: Callable[[str], bool],
     units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
-    """(the shortest interval, the task, timer or DAG that sets it) among the enabled tasks and the user-space host's timers (by their
-    .timer units' calendar lines, governance/host_tasks.py timer_calendars() and calendar_gap()) of the declared file, the DAGs of `dags` (read_dags()) and the
-    timer files of `units` (read_units()) that the predicates accept (a host timer by timer_runs; a DAG's code and a timer file's service by dag_runs);
+    """(the shortest interval, the task, timer or DAG that sets it) among the enabled tasks of the declared file, the DAGs of `dags` (read_dags())
+    and the timer files of `units` (read_units(), by their calendar lines and calendar_gap()) that the predicates accept (a DAG's code and a timer
+    file's service by dag_runs);
     (None, None) when none does, or when the ones that do fire only once or are run by hand."""
     found: list[tuple[int, str, str]] = []
     for name, task in (declared.get("tasks") or {}).items():
@@ -583,17 +566,6 @@ def _shortest(
                 for e in (every(t) for t in task.get("triggers") or [] if isinstance(t, str))
                 if e
             ]
-    host_tasks = _host_tasks()
-    host_timers = [
-        (name, timer)
-        for section in host_tasks.HOST_TIMER_SECTIONS
-        for name, timer in (declared.get(section) or {}).items()
-        if isinstance(timer, dict) and timer_runs(timer)
-    ]
-    for name, timer in host_timers:
-        e = calendar_gap(host_tasks.timer_calendars(timer))
-        if e:
-            found.append((seconds(e) or 0, e, str(name)))
     for name, unit in (units or {}).items():
         e = calendar_gap(unit["calendars"]) if dag_runs(str(unit["code"])) else None
         if e:
@@ -614,7 +586,7 @@ def schedule_of(
     dags: Mapping[str, Mapping[str, Any]] | None = None,
     units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
-    """(expected interval, the task, timer or DAG that sets it) for one producer script: the shortest interval among the enabled tasks and the host timers of the declared
+    """(expected interval, the task, timer or DAG that sets it) for one producer script: the shortest interval among the enabled tasks of the declared
     file whose action runs the script with --results-jsonl, and the DAGs of `dags` (read_dags()) and the timer files of `units` (read_units()) whose code runs it so;
     (None, None) when none does, or when the ones that do fire only once or are run by hand."""
     return _shortest(
@@ -625,7 +597,6 @@ def schedule_of(
             for a in task.get("actions") or []
             if isinstance(a, dict)
         ),
-        lambda timer: _runs(str(timer.get("command", "")), script),
         lambda code: _runs(code, script),
         units,
     )
@@ -638,8 +609,8 @@ def ping_schedule(
     units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
     """(expected interval, the task, timer or DAG that sets it) for one Healthchecks check of infra/terraform/healthchecks (its file key): the shortest interval
-    among the enabled tasks and the user-space host's timers of the declared file whose `healthchecks` lists the check, and the DAGs and the
-    timer files of `units` (read_units(): the timers of the ESI accounts pgdt-svc and pgdt-prd) whose code runs liveness_ping.py with it;
+    among the enabled tasks of the declared file whose `healthchecks` lists the check, and the DAGs and the timer files of `units`
+    (read_units(): the timers of the ESI accounts) whose code runs liveness_ping.py with it;
     (None, None) when none does. The checks' periods come from here, as the producers' intervals do, so neither is typed twice."""
     pinged = re.compile(re.escape(PING_SCRIPT) + r"\s+" + re.escape(check) + r"(?![\w-])")
 
@@ -647,7 +618,7 @@ def ping_schedule(
         return check in (entry.get("healthchecks") or [])
 
     return _shortest(
-        declared, dags or {}, lists, lists, lambda code: pinged.search(code) is not None, units
+        declared, dags or {}, lists, lambda code: pinged.search(code) is not None, units
     )
 
 
