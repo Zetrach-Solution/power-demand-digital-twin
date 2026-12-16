@@ -8,7 +8,6 @@ its name, the total row, a money figure with a triangle for its minus sign, and 
 that no literal CJK character is committed (the language rule).
 """
 
-import dataclasses
 import io
 import json
 
@@ -122,9 +121,9 @@ def _manufacturing(key, money=None, edit=None):
 
 def _files():
     """{dataset key: [(File, raw)]}, every workbook of every dataset; the six housing workbooks share the fixture."""
-    out = {ms.HOUSING: [(f, _housing()) for f in ms.DATASETS[ms.HOUSING].files]}
+    out = {ms.HOUSING: [(f, _housing()) for f in ms.DATASETS[ms.HOUSING]["files"]]}
     for key in ms.MANUFACTURING:
-        out[key] = [(f, _manufacturing(key)) for f in ms.DATASETS[key].files]
+        out[key] = [(f, _manufacturing(key)) for f in ms.DATASETS[key]["files"]]
     return out
 
 
@@ -151,7 +150,7 @@ def _data(batch=7, mutate=None):
 
 def _parse(key, raw, layout=None):
     ds = ms.DATASETS[key]
-    f = ds.files[0] if layout is None else dataclasses.replace(ds.files[0], layout=layout)
+    f = ds["files"][0] if layout is None else ds["files"][0] | {"layout": layout}
     return ms.parse(ds, f, raw)
 
 
@@ -175,7 +174,7 @@ def _query(tmp_path, sql):
 # ---- reading ---------------------------------------------------------------------------------------------------------------------------
 def test_a_housing_workbook_is_one_row_per_municipality_and_indicator_with_the_merged_header_carried():
     indicators, industries, rows = _parse(ms.HOUSING, _housing())
-    sid = ms.DATASETS[ms.HOUSING].files[0].stat_inf_id
+    sid = ms.DATASETS[ms.HOUSING]["files"][0]["stat_inf_id"]
     assert indicators == {
         f"{sid}_001": (1, (TOTAL_DWELLINGS,)),
         f"{sid}_002": (2, (OCCUPIED, OWNED)),
@@ -206,7 +205,7 @@ def test_a_housing_workbook_is_one_row_per_municipality_and_indicator_with_the_m
 
 def test_a_suppressed_cell_is_null_with_the_flag_and_its_mark_and_never_imputed():
     _, _, rows = _parse(ms.HOUSING, _housing())
-    sid = ms.DATASETS[ms.HOUSING].files[0].stat_inf_id
+    sid = ms.DATASETS[ms.HOUSING]["files"][0]["stat_inf_id"]
     cell = {
         (r["municipality_code"], r["indicator_code"]): (r["value"], r["suppressed"], r["mark"])
         for r in rows
@@ -229,7 +228,7 @@ def test_a_manufacturing_workbook_has_the_industry_the_measures_and_their_period
     for key in ms.MANUFACTURING:
         ds = ms.DATASETS[key]
         indicators, industries, rows = _parse(key, _manufacturing(key))
-        sid = ds.files[0].stat_inf_id
+        sid = ds["files"][0]["stat_inf_id"]
         assert [parts for _, parts in indicators.values()] == [
             (ESTABLISHMENTS,),
             (EMPLOYEES, PERSONS),
@@ -253,12 +252,12 @@ def test_a_manufacturing_workbook_has_the_industry_the_measures_and_their_period
         )
         periods = {r["indicator_code"]: r["reference_period"] for r in rows}
         assert periods == {
-            f"{sid}_001": ds.count_period,
-            f"{sid}_002": ds.count_period,
-            f"{sid}_003": ds.money_period,
-            f"{sid}_004": ds.money_period,
+            f"{sid}_001": ds["count_period"],
+            f"{sid}_002": ds["count_period"],
+            f"{sid}_003": ds["money_period"],
+            f"{sid}_004": ds["money_period"],
         }
-        assert (ds.count_period, ds.money_period) == (
+        assert (ds["count_period"], ds["money_period"]) == (
             ("2020-06-01", "2019") if key == ms.MANUFACTURES_2020 else ("2025-06-01", "2024")
         )
 
@@ -307,10 +306,10 @@ def test_the_english_label_is_left_empty_where_the_terms_do_not_cover_a_part():
 
 
 def test_a_row_class_makes_part_of_the_indicator_and_its_label():
-    layout = dataclasses.replace(ms.DATASETS[ms.HOUSING].files[0].layout, row_class_col="B")
+    layout = ms.DATASETS[ms.HOUSING]["files"][0]["layout"] | {"row_class_col": "B"}
     raw = _housing(lambda c: c.update({"B12": OWNED, "B13": RENTED, "A13": "00000"}))
     indicators, _, rows = _parse(ms.HOUSING, raw, layout)
-    sid = ms.DATASETS[ms.HOUSING].files[0].stat_inf_id
+    sid = ms.DATASETS[ms.HOUSING]["files"][0]["stat_inf_id"]
     assert indicators[f"{sid}_01_001"] == (1, (OWNED, TOTAL_DWELLINGS))
     assert indicators[f"{sid}_02_004"] == (4, (RENTED, VACANT))
     assert len({(r["municipality_code"], r["indicator_code"]) for r in rows}) == len(rows)
@@ -318,7 +317,7 @@ def test_a_row_class_makes_part_of_the_indicator_and_its_label():
 
 def test_the_national_figure_is_the_national_row_else_the_prefecture_sum_never_the_municipalities():
     _, _, rows = _parse(ms.HOUSING, _housing())
-    sid = ms.DATASETS[ms.HOUSING].files[0].stat_inf_id
+    sid = ms.DATASETS[ms.HOUSING]["files"][0]["stat_inf_id"]
     assert ms.national(rows, f"{sid}_001") == (1000, "national row")
     no_nation = [r for r in rows if r["municipality_code"] != "00000"]
     assert ms.national(no_nation, f"{sid}_001") == (1000, "sum of 2 prefecture rows")
@@ -350,8 +349,8 @@ def test_the_check_prints_the_counts_and_the_national_figures():
 
 
 def _shifted(key):
-    layout = ms.DATASETS[key].files[0].layout
-    return dataclasses.replace(layout, first_data_row=layout.first_data_row + 1)
+    layout = ms.DATASETS[key]["files"][0]["layout"]
+    return layout | {"first_data_row": layout["first_data_row"] + 1}
 
 
 @pytest.mark.parametrize(
@@ -454,7 +453,7 @@ def test_fetch_keeps_every_file_once_and_read_needs_every_one_pinned(tmp_path):
     assert len(client.asked) == 9  # nothing asked twice
     verified = []
     pinned = ms.read(tmp_path, verify=verified.append)
-    assert len(verified) == 9 and [f.stat_inf_id for f, _ in pinned[ms.MANUFACTURES_2020]] == [
+    assert len(verified) == 9 and [f["stat_inf_id"] for f, _ in pinned[ms.MANUFACTURES_2020]] == [
         "000032115236"
     ]
     (base / "000040480531.xlsx").unlink()
@@ -579,7 +578,7 @@ def test_the_load_needs_an_explicit_write_and_layouts_checked_against_the_publis
     with pytest.raises(SystemExit, match="ALLOW_DB_WRITE=1"):
         ms.main(["--load"])
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    assert ms.unchecked() == [f.stat_inf_id for ds in ms.DATASETS.values() for f in ds.files]
+    assert ms.unchecked() == [f["stat_inf_id"] for ds in ms.DATASETS.values() for f in ds["files"]]
     with pytest.raises(SystemExit, match="have not been checked against the published workbooks"):
         ms.main(["--load"])
     assert {r for r, p in ms.PRIVILEGES if p == "TRUNCATE"} == {
@@ -609,20 +608,20 @@ def test_the_catalogue_rows_carry_the_licence_the_attribution_and_the_comparabil
     for key, ds in ms.DATASETS.items():
         sql = bind(ms.CATALOGUE_SQL, ms.catalogue_params(ds, 123, "2026-12-16"))
         assert (
-            ds.source_id in sql
+            ds["source_id"] in sql
             and ms.TERMS_URL in sql
-            and ds.attribution in sql
+            and ds["attribution"] in sql
             and "CC-BY-4.0" in sql
         ), key
-        assert f"municipality codes as of {ds.code_vintage}" in sql and "not remapped" in sql
+        assert f"municipality codes as of {ds['code_vintage']}" in sql and "not remapped" in sql
         assert (ms.COMPARABILITY in sql) == (key in ms.MANUFACTURING)
 
 
 def test_the_tables_written_out_are_the_ones_datasets_names():
-    assert ms.DATA_TABLES == tuple(ds.table for ds in ms.DATASETS.values())
-    assert ms.LOOKUPS == tuple(ds.lookup for ds in ms.DATASETS.values())
-    assert ms.DATASET_OF == {ds.table: k for k, ds in ms.DATASETS.items()} | {
-        ds.lookup: k for k, ds in ms.DATASETS.items()
+    assert ms.DATA_TABLES == tuple(ds["table"] for ds in ms.DATASETS.values())
+    assert ms.LOOKUPS == tuple(ds["lookup"] for ds in ms.DATASETS.values())
+    assert ms.DATASET_OF == {ds["table"]: k for k, ds in ms.DATASETS.items()} | {
+        ds["lookup"]: k for k, ds in ms.DATASETS.items()
     }
 
 
@@ -638,7 +637,7 @@ def test_the_attributions_are_the_sources_own_verbatim():
     assert ms.ATTRIBUTION_MANUFACTURING_2025 == (
         "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u30fb\u7d4c\u6e08\u7523\u696d\u7701\u300c2025\u5e74\u7d4c\u6e08\u69cb\u9020\u5b9f\u614b\u8abf\u67fb\uff08\u88fd\u9020\u696d\u4e8b\u696d\u6240\u8abf\u67fb\uff09\u300d\uff08e-Stat\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
     )
-    assert [f.stat_inf_id for f in ms.DATASETS[ms.HOUSING].files] == [
+    assert [f["stat_inf_id"] for f in ms.DATASETS[ms.HOUSING]["files"]] == [
         "000040209842",
         "000040209854",
         "000040209857",

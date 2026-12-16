@@ -49,8 +49,7 @@ import io
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dt.ingest import (
     estat_econ_census_2021 as ec,
@@ -68,70 +67,38 @@ RAW_DIR = ("estat", "municipal_stats")  # under data/, untracked, pinned in data
 GAP_SECONDS = 6.0  # between two requests to e-Stat, as the economic census loader keeps it
 
 
-@dataclass(frozen=True)
-class Layout:
-    """How one published sheet is read: configured per file, never guessed. Rows are numbered from 1 and columns are letters, as a
-    spreadsheet shows them. `sheet` None means the workbook's only sheet. `header_rows` are the rows whose cells, joined, label a value
-    column (a merged cell labels every column it spans, and nothing else). The value columns run from `first_value_col` to `last_value_col`
-    (None: the last column with a label). `industry_col` (manufacturing) holds the two-digit industry code, perhaps followed by its name, or
-    the total; `row_class_col` (housing) classifies the rows of one municipality; `code_filled_down` reads an empty code cell as the code
-    above. `checked` is the date this layout was checked against the published workbook; None until someone has."""
-
-    header_rows: tuple[int, ...]
-    first_data_row: int
-    code_col: str
-    first_value_col: str
-    sheet: str | None = None
-    last_value_col: str | None = None
-    industry_col: str | None = None
-    row_class_col: str | None = None
-    code_filled_down: bool = False
-    checked: str | None = None
-
-
-@dataclass(frozen=True)
-class File:
-    stat_inf_id: str
-    file_kind: int
-    topic: str  # in English, what the workbook tabulates
-    layout: Layout
+def layout(header_rows, first_data_row, code_col, first_value_col, **options):
+    """How one published sheet is read, a dict: configured per file, never guessed. Rows are numbered from 1 and columns are letters, as a
+    spreadsheet shows them. `header_rows` are the rows whose cells, joined, label a value column (a merged cell labels every column it spans,
+    and nothing else); the value columns run from `first_value_col` to `last_value_col` (None: the last column with a label or a value).
+    The options: `sheet` (None: the workbook's only sheet); `industry_col` (manufacturing), the two-digit industry code, perhaps followed by
+    its name, or the total; `row_class_col` (housing), what classifies the rows of one municipality; `code_filled_down`, an empty code cell
+    read as the code above; `checked`, the date this layout was checked against the published workbook, None until someone has."""
+    return {
+        "header_rows": tuple(header_rows),
+        "first_data_row": first_data_row,
+        "code_col": code_col,
+        "first_value_col": first_value_col,
+        "sheet": None,
+        "last_value_col": None,
+        "industry_col": None,
+        "row_class_col": None,
+        "code_filled_down": False,
+        "checked": None,
+    } | options
 
 
-@dataclass(frozen=True)
-class Dataset:
-    key: str
-    table: str
-    lookup: str
-    source_id: str
-    dataset_name: str
-    publisher: str
-    attribution: str
-    code_vintage: str  # the date the municipality codes are of: the survey date
-    count_period: str  # what a count is as of
-    money_period: (
-        str | None
-    )  # the calendar year a money figure is for; None where the dataset has none
-    money_unit: str | None  # the unit of a money figure where its label names none
-    default_unit: str | None  # the unit of a housing figure where its label names none
-    coverage: str
-    files: tuple[File, ...]
-    notes: tuple[
-        tuple[str, int], ...
-    ] = ()  # (statInfId, fileKind) of documents fetched and pinned, not parsed
+def _file(stat_inf_id, file_kind, topic, layout):
+    return {"stat_inf_id": stat_inf_id, "file_kind": file_kind, "topic": topic, "layout": layout}
 
 
+# A workbook (a dict): its statInfId and fileKind, what it tabulates in English, and its layout. A dataset (a dict): its tables, source id,
+# names, attribution, the date its municipality codes are of (code_vintage), what a count is as of (count_period), the calendar year of a
+# money figure (money_period), the unit of a money figure (money_unit) or a housing figure (default_unit) where its label names none, its
+# coverage, its workbooks, and (notes) the (statInfId, fileKind) of documents fetched and pinned, not parsed.
 # The layouts below are written from the issue (#1226); the job that wrote them had no network, so none is `checked` yet (the docstring).
-_HOUSING_LAYOUT = Layout(
-    header_rows=(9, 10, 11), first_data_row=12, code_col="A", first_value_col="C"
-)
-_MANUFACTURING_LAYOUT = Layout(
-    header_rows=(5, 6),
-    first_data_row=7,
-    code_col="A",
-    industry_col="C",
-    first_value_col="E",
-    code_filled_down=True,
-)
+_HOUSING_LAYOUT = layout((9, 10, 11), 12, "A", "C")
+_MANUFACTURING_LAYOUT = layout((5, 6), 7, "A", "E", industry_col="C", code_filled_down=True)
 # The verbatim credits, as escapes so that no literal CJK character is in the code (the language rule). In English, in order: 'Source: Statistics
 # Bureau, MIC, "2023 Housing and Land Survey" (e-Stat), processed by us'; 'Source: METI, "2020 Census of Manufactures" (e-Stat), processed by us';
 # 'Source: MIC and METI, "2025 Economic Structure Survey (manufacturing establishments)" (e-Stat), processed by us'.
@@ -156,8 +123,8 @@ HOUSING, MANUFACTURES_2020, MANUFACTURING_2025 = (
     "manufactures_2020",
     "manufacturing_2025",
 )
-DATASETS = {
-    HOUSING: Dataset(
+DATASETS: dict[str, dict[str, Any]] = {
+    HOUSING: dict(
         key=HOUSING,
         table="estat_housing_2023_municipality",
         lookup="estat_housing_2023_indicator",
@@ -172,17 +139,18 @@ DATASETS = {
         default_unit="dwellings",
         coverage="a sample survey: the publisher's estimates, for the municipalities it tabulates",
         files=(
-            File("000040209842", 0, "dwellings by occupancy", _HOUSING_LAYOUT),
-            File(
+            _file("000040209842", 0, "dwellings by occupancy", _HOUSING_LAYOUT),
+            _file(
                 "000040209854", 0, "dwellings by structure and construction period", _HOUSING_LAYOUT
             ),
-            File("000040209857", 0, "dwellings by type, structure and storeys", _HOUSING_LAYOUT),
-            File("000040209867", 0, "dwellings by size", _HOUSING_LAYOUT),
-            File("000040209891", 0, "dwellings by energy-saving equipment", _HOUSING_LAYOUT),
-            File("000040209909", 0, "buildings", _HOUSING_LAYOUT),
+            _file("000040209857", 0, "dwellings by type, structure and storeys", _HOUSING_LAYOUT),
+            _file("000040209867", 0, "dwellings by size", _HOUSING_LAYOUT),
+            _file("000040209891", 0, "dwellings by energy-saving equipment", _HOUSING_LAYOUT),
+            _file("000040209909", 0, "buildings", _HOUSING_LAYOUT),
         ),
+        notes=(),
     ),
-    MANUFACTURES_2020: Dataset(
+    MANUFACTURES_2020: dict(
         key=MANUFACTURES_2020,
         table="estat_manufactures_2020_municipality",
         lookup="estat_manufactures_2020_indicator",
@@ -197,16 +165,16 @@ DATASETS = {
         default_unit=None,
         coverage="establishments with 4 or more persons",
         files=(
-            File(
+            _file(
                 "000032115236",
                 0,
                 "establishments, employees and money figures by municipality and industry major group",
-                replace(_MANUFACTURING_LAYOUT, sheet=SHEET_2020),
+                _MANUFACTURING_LAYOUT | {"sheet": SHEET_2020},
             ),
         ),
         notes=(("000032115234", 2),),
     ),
-    MANUFACTURING_2025: Dataset(
+    MANUFACTURING_2025: dict(
         key=MANUFACTURING_2025,
         table="estat_manufacturing_2025_municipality",
         lookup="estat_manufacturing_2025_indicator",
@@ -222,13 +190,14 @@ DATASETS = {
         default_unit=None,
         coverage="all establishments",
         files=(
-            File(
+            _file(
                 "000040480531",
                 0,
                 "establishments, employees and money figures by municipality and industry major group",
                 _MANUFACTURING_LAYOUT,
             ),
         ),
+        notes=(),
     ),
 }
 MANUFACTURING = (MANUFACTURES_2020, MANUFACTURING_2025)
@@ -353,35 +322,35 @@ def column_labels(rows, layout, where):
     it spans (sheet_rows). Refused where a value column has no label."""
     from openpyxl.utils import get_column_letter
 
-    first = _col(layout.first_value_col)
-    if layout.last_value_col:
-        last = _col(layout.last_value_col)
+    first = _col(layout["first_value_col"])
+    if layout["last_value_col"]:
+        last = _col(layout["last_value_col"])
     else:  # the last column with a label or a value, so that a value under no label is refused, not dropped
         data = []
-        for n in range(layout.first_data_row, len(rows) + 1):
+        for n in range(layout["first_data_row"], len(rows) + 1):
             if not any(_str(c) for c in rows[n - 1]):
                 break
             data.append(n)
         labelled = [
             j
-            for n in (*layout.header_rows, *data)
+            for n in (*layout["header_rows"], *data)
             for j in range(first, len(rows[n - 1]) if n <= len(rows) else 0)
             if _str(_cell(rows, n, j))
         ]
         if not labelled:
             raise Refused(
-                f"{where}: no label in header rows {layout.header_rows} from column {layout.first_value_col}"
+                f"{where}: no label in header rows {layout['header_rows']} from column {layout['first_value_col']}"
             )
         last = max(labelled)
     out = []
     for j in range(first, last + 1):
-        parts = [t for t in (_str(_cell(rows, n, j)) for n in layout.header_rows) if t]
+        parts = [t for t in (_str(_cell(rows, n, j)) for n in layout["header_rows"]) if t]
         parts = [
             t for k, t in enumerate(parts) if k == 0 or t != parts[k - 1]
         ]  # a label merged down over two header rows counts once
         if not parts:
             raise Refused(
-                f"{where}: value column {get_column_letter(j + 1)} has no label in header rows {layout.header_rows}"
+                f"{where}: value column {get_column_letter(j + 1)} has no label in header rows {layout['header_rows']}"
             )
         out.append((get_column_letter(j + 1), tuple(parts)))
     return out
@@ -390,17 +359,19 @@ def column_labels(rows, layout, where):
 def parse(ds, f, raw):
     """(indicators, industries, rows) of one workbook of dataset `ds`: indicators {code: (column no, label parts)}, industries {code: published
     name or None} (manufacturing), rows one per municipality, (industry,) and indicator, as the docstring's columns."""
-    where = f"{ds.key} {f.stat_inf_id}"
-    layout = f.layout
-    rows = sheet_rows(raw, layout.sheet, where)
+    where = f"{ds['key']} {f['stat_inf_id']}"
+    layout = f["layout"]
+    rows = sheet_rows(raw, layout["sheet"], where)
     columns = column_labels(rows, layout, where)
-    code_j = _col(layout.code_col)
-    if layout.first_data_row - 1 >= 1 and code_of(_cell(rows, layout.first_data_row - 1, code_j)):
+    code_j = _col(layout["code_col"])
+    if layout["first_data_row"] - 1 >= 1 and code_of(
+        _cell(rows, layout["first_data_row"] - 1, code_j)
+    ):
         raise Refused(
-            f"{where}: row {layout.first_data_row - 1}, above the configured first data row, already holds a code in column {layout.code_col}"
+            f"{where}: row {layout['first_data_row'] - 1}, above the configured first data row, already holds a code in column {layout['code_col']}"
         )
-    manufacturing = ds.key in MANUFACTURING
-    if manufacturing != bool(layout.industry_col):
+    manufacturing = ds["key"] in MANUFACTURING
+    if manufacturing != bool(layout["industry_col"]):
         raise Refused(
             f"{where}: an industry column is configured for manufacturing, and only there"
         )
@@ -410,25 +381,25 @@ def parse(ds, f, raw):
     out, seen = [], set()
     code = None
     end = len(rows)
-    for n in range(layout.first_data_row, len(rows) + 1):
+    for n in range(layout["first_data_row"], len(rows) + 1):
         if not any(_str(c) for c in rows[n - 1]):
             end = n
             break
         cell = _cell(rows, n, code_j)
-        if layout.code_filled_down and not _str(cell) and code:
+        if layout["code_filled_down"] and not _str(cell) and code:
             pass
         else:
             code = code_of(cell)
             if not code:
                 raise Refused(
-                    f"{where} row {n}: {cell!r} in column {layout.code_col} is not a five-digit municipality code"
+                    f"{where} row {n}: {cell!r} in column {layout['code_col']} is not a five-digit municipality code"
                 )
         key: tuple = (code,)
-        prefix = f.stat_inf_id
+        prefix = f["stat_inf_id"]
         if manufacturing:
             industry, name = industry_of(
-                _cell(rows, n, _col(layout.industry_col)),
-                f"{where} row {n} column {layout.industry_col}",
+                _cell(rows, n, _col(layout["industry_col"])),
+                f"{where} row {n} column {layout['industry_col']}",
             )
             if (
                 industry != INDUSTRY_TOTAL
@@ -441,12 +412,12 @@ def parse(ds, f, raw):
             industries[industry] = industries.get(industry) or name
             key += (industry,)
         row_class = None
-        if layout.row_class_col:
-            row_class = _str(_cell(rows, n, _col(layout.row_class_col)))
+        if layout["row_class_col"]:
+            row_class = _str(_cell(rows, n, _col(layout["row_class_col"])))
             if not row_class:
-                raise Refused(f"{where} row {n}: no row class in column {layout.row_class_col}")
+                raise Refused(f"{where} row {n}: no row class in column {layout['row_class_col']}")
             classes.setdefault(row_class, len(classes) + 1)
-            prefix = f"{f.stat_inf_id}_{classes[row_class]:02d}"
+            prefix = f"{f['stat_inf_id']}_{classes[row_class]:02d}"
         full = key + ((row_class,) if row_class else ())
         if full in seen:
             raise Refused(f"{where} row {n}: {' '.join(full)} repeats")
@@ -459,7 +430,7 @@ def parse(ds, f, raw):
             )
             r = {
                 "municipality_code": code,
-                "municipality_code_vintage": ds.code_vintage,
+                "municipality_code_vintage": ds["code_vintage"],
                 "reference_period": None,
             }
             if manufacturing:
@@ -481,7 +452,7 @@ def parse(ds, f, raw):
                 f"{where} row {n}: a municipality code after the blank row {end}: the data are split"
             )
     if not out:
-        raise Refused(f"{where}: no data rows from row {layout.first_data_row}")
+        raise Refused(f"{where}: no data rows from row {layout['first_data_row']}")
     periods = {code: period_of(ds, parts, where) for code, (_, parts) in indicators.items()}
     for r in out:
         r["reference_period"] = periods[r["indicator_code"]]
@@ -605,7 +576,7 @@ def measure_of(parts):
 
 def label_en(ds, parts):
     """(English label, unit) of one indicator from its Japanese label parts; the English is None where a part is not covered."""
-    if ds.key in MANUFACTURING:
+    if ds["key"] in MANUFACTURING:
         found = measure_of(parts)
         if not found:
             return None, None
@@ -618,7 +589,7 @@ def label_en(ds, parts):
                 if _MILLION_YEN in label
                 else "10,000 yen"
                 if _TEN_THOUSAND_YEN in label
-                else ds.money_unit
+                else ds["money_unit"]
             )
         rest = [_bare(p) for p in parts if _bare(p) and _bare(p) != term]
         if any(r not in _TOTAL_PARTS for r in rest):
@@ -626,7 +597,7 @@ def label_en(ds, parts):
         return en + (", total" if rest else ""), unit
     english = [housing_part_en(p) for p in parts]
     label = compact("".join(parts))
-    unit = next((u for term, u in HOUSING_UNITS if term in label), ds.default_unit)
+    unit = next((u for term, u in HOUSING_UNITS if term in label), ds["default_unit"])
     if any(e is None for e in english):
         return None, unit
     return ", ".join(english), unit
@@ -635,14 +606,14 @@ def label_en(ds, parts):
 def period_of(ds, parts, where):
     """The reference period of an indicator: a money figure's calendar year, else the survey date. A manufacturing column that names no
     measure the loader knows is refused: its period would be a guess."""
-    if ds.key not in MANUFACTURING:
-        return ds.count_period
+    if ds["key"] not in MANUFACTURING:
+        return ds["count_period"]
     found = measure_of(parts)
     if not found:
         raise Refused(
             f"{where}: the column {' / '.join(parts)!r} names no measure the loader knows"
         )
-    return ds.money_period if found[1][1] == "money" else ds.count_period
+    return ds["money_period"] if found[1][1] == "money" else ds["count_period"]
 
 
 # The English names of the industry major groups of manufacturing (JSIC two-digit codes 09 to 32), and our code for the total.
@@ -728,22 +699,22 @@ def profile(ds, files):
                 {
                     "dimension": "indicator",
                     "code": code,
-                    "stat_inf_id": f.stat_inf_id,
+                    "stat_inf_id": f["stat_inf_id"],
                     "column_no": no,
                     "label_ja": " / ".join(parts),
                     "label_en": en,
                     "unit": unit,
-                    "reference_period": period_of(ds, parts, f.stat_inf_id),
+                    "reference_period": period_of(ds, parts, f["stat_inf_id"]),
                 }
             )
-        headline = list(indicators) if ds.key in MANUFACTURING else list(indicators)[:1]
+        headline = list(indicators) if ds["key"] in MANUFACTURING else list(indicators)[:1]
         figures = {
-            code: national(rows, code, INDUSTRY_TOTAL if ds.key in MANUFACTURING else None)
+            code: national(rows, code, INDUSTRY_TOTAL if ds["key"] in MANUFACTURING else None)
             for code in headline
         }
         out.append(
             {
-                "stat_inf_id": f.stat_inf_id,
+                "stat_inf_id": f["stat_inf_id"],
                 "rows": len(rows),
                 "municipalities": len({r["municipality_code"] for r in rows}),
                 "indicators": len(indicators),
@@ -765,7 +736,7 @@ def profile(ds, files):
             }
         )
     if not n_rows:
-        raise Refused(f"{ds.key}: no file, or no rows")
+        raise Refused(f"{ds['key']}: no file, or no rows")
     return {"files": out, "lookup": lookup, "rows": n_rows}
 
 
@@ -816,11 +787,24 @@ DATASET_OF = {
     LOOKUPS[1]: MANUFACTURES_2020,
     LOOKUPS[2]: MANUFACTURING_2025,
 }
-_c = ec._col
+
+
+def _c(name, data_type, nullable=False, precision=None) -> "TColumnSchema":
+    """One of dlt's column hints, as the economic census loader's _col builds it (local: the module calls it at import, and an import calls
+    nothing of another module); a precision of 16 on bigint is PostgreSQL's smallint."""
+    c: TColumnSchema = {"name": name, "data_type": data_type, "nullable": nullable}
+    if precision:
+        c["precision"] = precision
+    return c
+
+
+def _columns(*cols):
+    """{name: hint}, in the order given."""
+    return {str(c["name"]): c for c in cols}
 
 
 def _data_columns(industry):
-    return ec._columns(
+    return _columns(
         _c("municipality_code", "text"),
         _c("municipality_code_vintage", "text"),
         _c("reference_period", "text"),
@@ -838,7 +822,7 @@ def _data_columns(industry):
 
 
 def _lookup_columns():
-    return ec._columns(
+    return _columns(
         _c("dimension", "text"),
         _c("code", "text"),
         _c("stat_inf_id", "text", nullable=True),
@@ -875,7 +859,7 @@ PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")] + [
 
 def items(table, scanned, batch_id):
     """The rows dlt loads into a data table, one list per workbook: its rows with the source, the workbook's sha256 and the batch."""
-    source_id, b = DATASETS[DATASET_OF[table]].source_id, int(batch_id)
+    source_id, b = DATASETS[DATASET_OF[table]]["source_id"], int(batch_id)
     for _, sha, _, _, rows in scanned:
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise Refused("sha256 is not plain")
@@ -898,8 +882,8 @@ def documents():
     """[(dataset key, statInfId, fileKind)] of every file fetched and pinned: the workbooks, then the notes."""
     out = []
     for ds in DATASETS.values():
-        out += [(ds.key, f.stat_inf_id, f.file_kind) for f in ds.files]
-        out += [(ds.key, sid, kind) for sid, kind in ds.notes]
+        out += [(ds["key"], f["stat_inf_id"], f["file_kind"]) for f in ds["files"]]
+        out += [(ds["key"], sid, kind) for sid, kind in ds["notes"]]
     return out
 
 
@@ -953,14 +937,19 @@ def read(root, verify=None):
         path = base / file_name(sid, kind)
         verify(path)
         if kind == 0:
-            (f,) = [f for f in DATASETS[key].files if f.stat_inf_id == sid]
+            (f,) = [f for f in DATASETS[key]["files"] if f["stat_inf_id"] == sid]
             out.setdefault(key, []).append((f, path.read_bytes()))
     return out
 
 
 def unchecked():
     """The statInfIds whose layout has not been checked against the published workbook."""
-    return [f.stat_inf_id for ds in DATASETS.values() for f in ds.files if not f.layout.checked]
+    return [
+        f["stat_inf_id"]
+        for ds in DATASETS.values()
+        for f in ds["files"]
+        if not f["layout"]["checked"]
+    ]
 
 
 # ---- the operator's run ----------------------------------------------------------------------------------------------------------------
@@ -997,23 +986,23 @@ LANDED_SQL = (
 
 def catalogue_params(ds, n_bytes, retrieved):
     """The bound values of CATALOGUE_SQL for one dataset."""
-    ids = ", ".join(f.stat_inf_id for f in ds.files)
-    period = f"municipality codes as of {ds.code_vintage}; counts as of {ds.count_period}" + (
-        f"; money figures for calendar {ds.money_period}" if ds.money_period else ""
+    ids = ", ".join(f["stat_inf_id"] for f in ds["files"])
+    period = f"municipality codes as of {ds['code_vintage']}; counts as of {ds['count_period']}" + (
+        f"; money figures for calendar {ds['money_period']}" if ds["money_period"] else ""
     )
-    notes = f"statInfId {ids}; {ds.coverage}; municipality codes of the survey's own vintage, not remapped"
-    if ds.key in MANUFACTURING:
+    notes = f"statInfId {ids}; {ds['coverage']}; municipality codes of the survey's own vintage, not remapped"
+    if ds["key"] in MANUFACTURING:
         notes += "; " + COMPARABILITY
     return [
-        ds.source_id,
-        ds.dataset_name,
-        ds.publisher,
+        ds["source_id"],
+        ds["dataset_name"],
+        ds["publisher"],
         FILE_URL.format(stat_inf_id="<statInfId>", file_kind="<fileKind>"),
         FILE_URL.format(stat_inf_id="<statInfId>", file_kind=0),
-        f"{LICENSE} ({TERMS_URL}); attribution: {ds.attribution}; processed: reshaped to one row per municipality and indicator, "
+        f"{LICENSE} ({TERMS_URL}); attribution: {ds['attribution']}; processed: reshaped to one row per municipality and indicator, "
         "suppressed values kept as a flag",
         period,
-        ", ".join(file_name(f.stat_inf_id, f.file_kind) for f in ds.files),
+        ", ".join(file_name(f["stat_inf_id"], f["file_kind"]) for f in ds["files"]),
         "data/" + "/".join(RAW_DIR) + "/",
         int(n_bytes),
         str(retrieved),
@@ -1094,7 +1083,8 @@ def main(argv=None):
         found = re.search(
             r"\d+",
             db.text(
-                RAW_INGESTION_SQL, params=[ds.source_id, t, git, f"{len(pinned[ds.key])} workbooks"]
+                RAW_INGESTION_SQL,
+                params=[ds["source_id"], t, git, f"{len(pinned[ds['key']])} workbooks"],
             ),
         )
         if not found:
