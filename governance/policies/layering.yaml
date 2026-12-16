@@ -31,11 +31,11 @@ schemas:
         writes: public_data.census_dwelling_mesh_1km
         why: *d28_rebuild
     # dlt's own tables (decision 0059, the ingestion pilot #1173). dt.ingest.national_holidays, dt.ingest.ksj_railway,
-    # dt.ingest.estat_econ_census_2021, dt.ingest.ksj_zoning, dt.ingest.plateau_buildings and dt.ingest.estat_municipal_stats write them through
-    # dlt's postgres destination, which C23's scan of SQL text cannot see; listed here because the writes are real. migrate_202612152330 creates
-    # them, migrate_202612161200 the KSJ railway tables, migrate_202612161600 the economic census tables, migrate_202612161800 the KSJ zoning
-    # tables, migrate_202612162000 the e-Stat municipal statistics tables and migrate_202612162100 the PLATEAU tables, so no loader creates a
-    # table here.
+    # dt.ingest.estat_econ_census_2021, dt.ingest.ksj_zoning, dt.ingest.plateau_buildings, dt.ingest.estat_municipal_stats and
+    # dt.ingest.estat_pop_census_2020 write them through dlt's postgres destination, which C23's scan of SQL text cannot see; listed here because the
+    # writes are real. migrate_202612152330 creates them, migrate_202612161200 the KSJ railway tables, migrate_202612161600 the economic census
+    # tables, migrate_202612161800 the KSJ zoning tables, migrate_202612162000 the e-Stat municipal statistics tables, migrate_202612162100 the
+    # PLATEAU tables and migrate_202612162200 the population census tables, so no loader creates a table here.
     # (dt.ingest.ksj_zoning's aggregate, public_data.ksj_zoning_mesh500, is its own SQL, which the scan reads.)
     tool_tables:
       - who: dt.ingest.national_holidays
@@ -56,6 +56,10 @@ schemas:
                  public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
       - who: dt.ingest.plateau_buildings
         writes: [public_data.plateau_building_mesh500, public_data.plateau_building_usage, public_data.plateau_municipality,
+                 public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
+      - who: dt.ingest.estat_pop_census_2020
+        writes: [public_data.estat_pop_census_2020_mesh500_households, public_data.estat_pop_census_2020_mesh500_labour_commuting,
+                 public_data.estat_pop_census_2020_mesh500_housing, public_data.estat_pop_census_2020_indicator,
                  public_data._dlt_loads, public_data._dlt_version, public_data._dlt_pipeline_state]
 
   lab_data:
@@ -169,6 +173,9 @@ schemas:
                  staging.estat_manufactures_2020_indicator, staging.estat_manufacturing_2025_indicator, staging._dlt_version]
       - who: dt.ingest.plateau_buildings     # its three staging copies, migrate_202612162100
         writes: [staging.plateau_building_mesh500, staging.plateau_building_usage, staging.plateau_municipality, staging._dlt_version]
+      - who: dt.ingest.estat_pop_census_2020     # its four staging copies, migrate_202612162200
+        writes: [staging.estat_pop_census_2020_mesh500_households, staging.estat_pop_census_2020_mesh500_labour_commuting,
+                 staging.estat_pop_census_2020_mesh500_housing, staging.estat_pop_census_2020_indicator, staging._dlt_version]
 
   metadata:
     role: registry

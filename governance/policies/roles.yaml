@@ -235,6 +235,8 @@ paths:
   tests/unit/test_migrate_202612162000.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612162000 to dt/ingest/estat_municipal_stats.py's dlt load (#1226)
   tests/unit/test_migrate_202612162100.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612162100 to dt/ingest/plateau_buildings.py's dlt load (#1221)
   tests/fixtures/plateau/:                {owner: data_engineer, tier: routine}   # synthetic PLATEAU bldg GML and code list of tests/unit/test_plateau_buildings.py (#1221)
+  tests/unit/test_migrate_202612162200.py: {owner: data_engineer, tier: routine}   # ties the relations of migrate_202612162200 to dt/ingest/estat_pop_census_2020.py's dlt load (#1223)
+  tests/fixtures/estat_pop_census_2020/:  {owner: data_engineer, tier: routine}   # synthetic e-Stat half-mesh files of tests/unit/test_estat_pop_census_2020.py (#1223)
   tests/unit/test_db_client.py:           {owner: platform, tier: light}
   tests/unit/test_disclosure.py:          {owner: platform, tier: light}
   tests/unit/test_hash_rule.py:           {owner: platform, tier: light}

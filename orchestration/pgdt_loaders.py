@@ -242,6 +242,28 @@ FAMILIES = {
             ),
         ),
         Family(
+            "pop_census",
+            "e-Stat's 2020 Population Census half-mesh files (T001141, T001144, T001194)",
+            (
+                Loader(
+                    "estat_pop_census_2020",
+                    "dt.ingest.estat_pop_census_2020:main",
+                    240,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in (
+                            "estat_pop_census_2020_mesh500_households",
+                            "estat_pop_census_2020_mesh500_labour_commuting",
+                            "estat_pop_census_2020_mesh500_housing",
+                            "estat_pop_census_2020_indicator",
+                        )
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "fit_area",
             "ANRE's FIT/FIP area tables",
             (
