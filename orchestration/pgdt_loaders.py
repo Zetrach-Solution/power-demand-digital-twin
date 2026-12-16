@@ -159,6 +159,23 @@ FAMILIES = {
             ),
         ),
         Family(
+            "zoning",
+            "MLIT's KSJ A55 zoning files (2024 edition)",
+            (
+                Loader(
+                    "ksj_zoning",
+                    "dt.ingest.ksj_zoning:main",
+                    240,
+                    tuple(
+                        f"public_data.{t}"
+                        for t in ("ksj_zoning", "ksj_zoning_youto", "ksj_zoning_mesh500")
+                    ),
+                    args="--load",
+                    gated=True,
+                ),
+            ),
+        ),
+        Family(
             "econ_census",
             "e-Stat's 2021 Economic Census half-mesh files (T001162, T001165)",
             (
