@@ -1514,7 +1514,7 @@ names:
     - {name: pgdt_migrator, kind: database role,
        note: "the migration role of decision 0064: it applies merged migrations from a GitHub Actions job and owns the application schemas; not a superuser, with CREATEROLE"}
     - {name: pgdt_engine, kind: database role,
-       note: "the published estimate's own login role (decision 0065, as 0075 amends it; db/migrate_080): reads the relations its code and its calibration step dt/calib/p0_phantom_lf.py read, and reads TEPCO's truth through validation.v_tepco_truth_key (db/migrate_202612170100), writes lab_data.estimated_demand, lab_data.estimation_run and the two run-registry logs, creates nothing; all-rows policies where row security needs one; joins no layer role; connects over the DSN in PGDT_ENGINE_DSN_FILE"}
+       note: "the published estimate's own login role (decision 0065, as 0075 amends it; db/migrate_080): reads the relations its code reads, and those its calibration step dt/calib/p0_phantom_lf.py is to read as it, TEPCO's truth through validation.v_tepco_truth_key (db/migrate_202612170100), writes lab_data.estimated_demand, lab_data.estimation_run and the two run-registry logs, creates nothing; all-rows policies where row security needs one; joins no layer role; connects over the DSN in PGDT_ENGINE_DSN_FILE"}
     - {name: pgdt_ingest, kind: database role,
        note: "the ingest layer's NOLOGIN group role of decision 0065; member: pgdt_platform"}
     - {name: pgdt_transform, kind: database role,

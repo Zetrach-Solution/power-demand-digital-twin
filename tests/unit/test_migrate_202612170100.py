@@ -3,7 +3,7 @@ dt/calib/p0_phantom_lf.py reads beyond migrate_080; #479 slice 1): what needs no
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep
 the file in the form both run, keep the refusal, the lock timeout and the preconditions first, hold the grants to the step's own reads and to pgdt_engine
-alone, keep the view TEPCO-only and a security_barrier view, keep the closing assertions, and tie the migration to the module and to the DAG.
+alone, keep the view TEPCO-only and a security_barrier view, keep the closing assertions, and tie the migration to the module, which reads the view only in a later change.
 """
 
 import pathlib
@@ -23,6 +23,7 @@ M080 = (REPO / "db" / "migrate_080_engine_role.sql").read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 WINDOWS_ID = "7652183840304943142"         # the retired Windows server: no new migration is pinned to it
 VIEW = "validation.v_tepco_truth_key"
+BRIDGE = "validation.station_key_map"
 # p0_phantom_lf.py and the modules of this repository it imports: regen_check, derived, and the v6_5 engine through qdf
 CLOSURE = ["dt/calib/p0_phantom_lf.py", "dt/calib/regen_check.py", "dt/registry/derived.py", "dt/engine/estimate/v6_5/__init__.py",
            "dt/engine/estimate/v6_5/engine.py"]
@@ -96,25 +97,33 @@ def test_every_grant_is_to_pgdt_engine_and_names_the_module_that_reads_it():
     assert not re.search(r"\bGRANT\s+[A-Z, ]*\b(INSERT|UPDATE|DELETE|TRUNCATE|CREATE)\b", code)
 
 
+def _as_engine(relations):
+    """What the step reads once its truth queries read the view: the bridge's place is the view's (the later change of #479 slice 1)."""
+    return relations - {BRIDGE} | ({VIEW} if BRIDGE in relations else set())
+
+
 def test_the_read_list_is_the_codes():
     """Every relation the step's SQL names is granted to pgdt_engine here or by migrate_080, and this file grants nothing the step does not read."""
     read = set()
     for path in CLOSURE:
         read |= set(_REL.findall(_python_code(path)))
+    read = _as_engine(read)
     mine, theirs = _granted(SQL), _granted(M080)
     assert read <= mine | theirs, sorted(read - mine - theirs)
     assert mine <= read and mine == {"validation.tepco_bank_fy2024_full", VIEW, "public_data.area_demand_by_voltage"}
     assert not mine & theirs                                                                   # 080's grants are asserted, not granted again
     assert _granted(SQL, "USAGE") == {"validation"}
     declared = re.findall(r"[(]'([a-z_0-9.]+)'[)]", _code(SQL)[_code(SQL).index("m202612170100_step_reads (rel)") :].split(";")[0])
-    p0 = set(_REL.findall(_python_code("dt/calib/p0_phantom_lf.py")))
+    p0 = _as_engine(set(_REL.findall(_python_code("dt/calib/p0_phantom_lf.py"))))
     assert set(declared) == p0                                                                 # the assertions hold the step's own list
 
 
-def test_p0_reads_the_tepco_view_and_not_the_whole_bridge():
+def test_nothing_reads_the_view_until_it_is_applied():
+    """The reader change merges after the migration is applied (review of #1234): the step still reads the bridge, as pgdt_platform."""
     code = _python_code("dt/calib/p0_phantom_lf.py")
-    assert "validation.station_key_map" not in code
-    assert code.count(VIEW) == 4                                                               # the two truth queries, each joined twice
+    assert VIEW not in code and code.count(BRIDGE) == 4                                       # the two truth queries, each joined twice
+    dag = (REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8")
+    assert VIEW not in dag and "migrate_202612170100" not in dag
 
 
 def test_the_header_carries_the_reversal_the_decision_and_which_answer():
@@ -148,10 +157,3 @@ def test_the_temporary_objects_are_dropped_at_the_end():
     made = re.findall(r"CREATE TEMP VIEW (\w+)", code)
     tail = code[code.index("DROP VIEW m202612170100_") :]
     assert made and all(re.search(rf"\b{name}\b", tail) for name in made)
-
-
-def test_the_dag_runs_the_step_as_pgdt_engine():
-    # the command line itself: tests/unit/test_pgdt_pipeline_dag.py
-    dag = " ".join((REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8").split())
-    assert "LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE=\"{ENGINE_DSN_FILE}\" ' + call(" in dag
-    assert "migrate_202612170100" in dag

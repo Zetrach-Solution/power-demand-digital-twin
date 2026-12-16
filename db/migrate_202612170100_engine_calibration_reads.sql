@@ -1,10 +1,11 @@
 -- migrate_202612170100: the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what dt/calib/p0_phantom_lf.py reads beyond migrate_080 (#479 slice 1; decision 0065 point 1 as 0075 amends it)
 --
 -- Why. pgdt_pipeline's station_levels task runs python -m dt.calib.p0_phantom_lf, the production estimate's calibration: it builds the level file
--- artifacts/out/station_levels_v6.csv and the derived constants LF_REAL and PLOAD_SCALE. It ran as dt/db's docker exec default, pgdt_platform, a
--- member of the ingest layer, which reads every schema, all of validation included. From this change on the step runs as the engine's own login,
--- pgdt_engine (migrate_080), over the DSN file the estimate task uses, and that login reads what the step reads and no more of validation than
--- TEPCO's truth.
+-- artifacts/out/station_levels_v6.csv and the derived constants LF_REAL and PLOAD_SCALE. It runs as dt/db's docker exec default, pgdt_platform, a
+-- member of the ingest layer, which reads every schema, all of validation included. This file gives the engine's own login, pgdt_engine
+-- (migrate_080), what the step reads and no more of validation than TEPCO's truth, so that the step can run as that login. The switch itself
+-- (the step's two truth queries reading the view, and the station_levels task's command line) is a later change of #479 slice 1 that merges
+-- only once this file is applied: until then the step keeps reading validation.station_key_map as pgdt_platform, and nothing reads the view.
 --
 -- What the step reads: every schema-qualified relation in the SQL of dt/calib/p0_phantom_lf.py and of the modules of this repository it imports
 -- (dt/calib/regen_check.py, dt/registry/derived.py, and dt/engine/estimate/v6_5 through qdf). migrate_080 already grants canonical.haihen_roster,
@@ -12,8 +13,8 @@
 -- preconditions assert them and this file does not grant them again. It grants the rest:
 --   validation.tepco_bank_fy2024_full   TEPCO's measured banks (TEPCO-only by source: dt/ingest/ingest_flow_measured_tepco.py)
 --   validation.v_tepco_truth_key        new here: the rows of validation.station_key_map with utility = 'TEPCO' and kind = 'truth', a
---                                       security_barrier view owned by pgdt_migrator; the step's two truth queries read it in place of the table,
---                                       which holds every area's keys and stays closed to pgdt_engine
+--                                       security_barrier view owned by pgdt_migrator; the step's two truth queries are to read it in place of
+--                                       the table, which holds every area's keys and stays closed to pgdt_engine
 --   public_data.area_demand_by_voltage  the examiner statistic of section 3, all ten areas (the national level)
 -- and USAGE on validation. No row-level security is made or needed (decision 0065 point 6 does not apply): the view is the only way to the bridge.
 --
@@ -32,8 +33,8 @@
 --   GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
 --   GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;
 -- (pgdt_migrator already reads validation.station_key_map: the handover granted it for canonical.v_station_key_master). The other way is that
--- validation joins the handover. Until one of them is taken, the station_levels task and dt/calib/p0_phantom_lf.py, which read the view, fail, so
--- this file and the change that reads the view merge only after that step. It stops at its first statements if a role, a
+-- validation joins the handover. Nothing in this repository reads the view yet, so until one of them is taken nothing that runs today fails;
+-- the change that makes the step read the view merges only after this file is applied. It stops at its first statements if a role, a
 -- relation, a column of the bridge or the right to create or grant is missing, if one of 080's grants is gone, or if the view already exists. It runs on the warehouse of record and nowhere else, as Flyway's
 -- pgdt_migrator (decision 0064). Ends with assertions: (a) what pgdt_engine reads, and in validation only the two relations; (b) it writes nothing
 -- beyond 080's four relations and creates nothing; (c) nothing on proprietary; (d) the view's rows are the bridge's TEPCO truth rows and it is a
@@ -41,7 +42,7 @@
 -- (f) as pgdt_engine the view counts what the running role counts and the bridge itself is refused.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
--- Reversal: REVOKE SELECT ON validation.tepco_bank_fy2024_full, public_data.area_demand_by_voltage FROM pgdt_engine; REVOKE USAGE ON SCHEMA validation FROM pgdt_engine; DROP VIEW validation.v_tepco_truth_key; and Flyway's history row for 202612170100 (pgdt_pipeline's station_levels task then needs pgdt_platform again: revert its command line and dt/calib/p0_phantom_lf.py's two truth queries in the same change).
+-- Reversal: REVOKE SELECT ON validation.tepco_bank_fy2024_full, public_data.area_demand_by_voltage FROM pgdt_engine; REVOKE USAGE ON SCHEMA validation FROM pgdt_engine; DROP VIEW validation.v_tepco_truth_key; and Flyway's history row for 202612170100 (once the step reads the view as pgdt_engine, revert its command line and dt/calib/p0_phantom_lf.py's two truth queries to pgdt_platform and the table in the same change).
 
 -- 0. the refusal: only the warehouse of record
 DO $$

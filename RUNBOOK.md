@@ -17,8 +17,7 @@ whose only change is the generation stamp of `docs/key_numbers.json` writes no p
 
 **The level file is built where the estimate runs (#846).** The estimate's level file, `artifacts/out/station_levels_v6.csv`,
 is per-station data and is not tracked. Its task `station_levels` rebuilds it with `python -m dt.calib.p0_phantom_lf` before
-the estimate, in this host's private data root, only when `estimate` is true. It runs as `pgdt_engine` (below), with
-`DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>"` and no `ALLOW_DB_WRITE`: it writes no database. The same run writes `national_verdict_v6.csv` and the
+the estimate, in this host's private data root, only when `estimate` is true. The same run writes `national_verdict_v6.csv` and the
 derived constants (`artifacts/calibration/v6_5.json`, rewritten only when a constant changes); both reach main with the hand-back patch.
 Before the first run on a new host whose estimate depends on the rebuild, `python -m dt.calib.p0_phantom_lf --check` there compares a
 rebuild with the file's pin in `artifacts/golden/fy2024.json` and writes nothing. Explain a difference in the issue before you run the
@@ -35,15 +34,16 @@ the inputs moved, compare the two runs' inputs in MLflow. There is no longer a p
 
 **The estimate's login (migrate_080 and migrate_202612170100, decision 0075).** The `estimate` task runs `persist_stage2_fy2024.py` as `pgdt_engine`, a login
 role that reads what the estimate and its calibration step read, writes the estimate and its run records (the run itself is an MLflow run), creates nothing and joins
-no layer role. Of `validation` it reads TEPCO's measured banks (`validation.tepco_bank_fy2024_full`) and TEPCO's truth keys through the
-`security_barrier` view `validation.v_tepco_truth_key`, never the whole naming bridge `validation.station_key_map`; of the examiner statistics,
-`public_data.area_demand_by_voltage` for all ten areas (the national level; decision 0075, the Lead's ruling of 2026-12-16 on #479).
-The estimate's command line sets `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>"
-ALLOW_DB_WRITE=1`, the `station_levels` task's the first two alone; every task's environment pins the first two empty. The path is the host setting `PGDT_ENGINE_DSN_FILE` of
+no layer role. Once migrate_202612170100 is applied, of `validation` it reads TEPCO's measured banks (`validation.tepco_bank_fy2024_full`) and TEPCO's
+truth keys through the `security_barrier` view `validation.v_tepco_truth_key`, never the whole naming bridge `validation.station_key_map`; of the
+examiner statistics, `public_data.area_demand_by_voltage` for all ten areas (the national level; decision 0075, the Lead's ruling of 2026-12-16 on #479).
+The `station_levels` task still runs as `pgdt_platform` and reads the bridge itself; the change that moves it to `pgdt_engine` and the view (#479
+slice 1) merges only after step 5 below. Its command line alone sets `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>"
+ALLOW_DB_WRITE=1`; every task's environment pins the first two empty. The path is the host setting `PGDT_ENGINE_DSN_FILE` of
 `pgdt-svc`'s host env file: a file outside the repository, mode 600, whose first line is the role's DSN with no password
 (`host=127.0.0.1 port=15432 dbname=<warehouse> user=pgdt_engine`); the password is in the account's `~/.pgpass`. `dt/db` reads the
 file and refuses docker exec for the role, a DSN with a password, or a DSN of another user. With the setting unset, a run with
-`estimate` true fails at `station_levels`, naming it. The run logs `as pgdt_engine (dsn)`. The superuser route (break-glass access:
+`estimate` true fails at that task, naming it. The run logs `as pgdt_engine (dsn)`. The superuser route (break-glass access:
 `DT_DB_SUPERUSER=1`, logged; decision 0064) is not the estimate's route, not even when the role's setup is unfinished: a run that
 cannot connect as `pgdt_engine` stops, and the setup below is finished first. To set it up, once, in this order:
 
@@ -61,16 +61,15 @@ cannot connect as `pgdt_engine` stops, and the setup below is finished first. To
    `pgdt_migrator` may do in `validation`), as the superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
    `GRANT CREATE ON SCHEMA validation TO pgdt_migrator; GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
    GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;`. Rehearse the migration, as `pgdt_migrator`:
-   `BEGIN; \i db/migrate_202612170100_engine_calibration_reads.sql; ROLLBACK;`. Then, as `pgdt_engine`,
-   `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" python -m dt.calib.p0_phantom_lf --check` on the warehouse of record matches the pin.
+   `BEGIN; \i db/migrate_202612170100_engine_calibration_reads.sql; ROLLBACK;`. Nothing reads the view until the reader change merges.
 6. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `engine` probes pass (they are skipped until 080 is applied).
 7. `[Lead]` The next run with `estimate` true, after a restore point, logs `as pgdt_engine (dsn)` and ends green.
 
-The commands are the fallback, run by hand in a checkout when Airflow is not available. Steps 0 and 1 run as `pgdt_engine` there too,
+The commands are the fallback, run by hand in a checkout when Airflow is not available. Step 1 runs as `pgdt_engine` there too,
 over the same DSN file:
 
 ```bash
-DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" python -m dt.calib.p0_phantom_lf   # 0. the level file station_levels_v6.csv, before the estimate
+DT_DB_CONTAINER=pgdt-db python -m dt.calib.p0_phantom_lf   # 0. the level file station_levels_v6.csv, before the estimate
 DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" ALLOW_DB_WRITE=1 \
   python pipelines/persist_stage2_fy2024.py     # 1. estimate -> single source of truth
 DT_DB_CONTAINER=pgdt-db python pipelines/sync_canonical.py   # 2. project to canonical
@@ -3983,7 +3982,7 @@ migrate_072, run by the Lead.
 connects over the DSN on the first line of the file the environment variable `PGDT_ENGINE_DSN_FILE` names, and over nothing else,
 with the same refusals (an unset variable, a missing or empty file, a DSN with a password, a user other than `pgdt_engine`;
 `DT_DSN` and `docker exec` are never used). Its session is not read-only, and a write still needs `ALLOW_DB_WRITE=1`, as on every
-route. Only `pgdt_pipeline`'s `station_levels` and `estimate` tasks, and the same steps run by hand, set it; every other task pins `DT_DB_ROLE` and
+route. Only `pgdt_pipeline`'s `estimate` task, and the same step run by hand, set it; every other task pins `DT_DB_ROLE` and
 `PGDT_ENGINE_DSN_FILE` empty. What the role may read and write, and its one-time setup, are in "The pipeline", "The estimate's
 login". The superuser is break-glass access for the estimate as for everything else.
 

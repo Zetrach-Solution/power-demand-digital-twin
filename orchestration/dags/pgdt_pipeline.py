@@ -11,8 +11,7 @@ moves it.
    file is per-station data and is not tracked (DATA_CONTRACT §5.4), so the host that runs the estimate builds it here rather than receive
    it from another host (#846). It runs only when `estimate` is true, and is skipped (exit 99) with it otherwise, so a scheduled run
    rebuilds nothing. dt.registry.derived rewrites the record only when a constant changes, so a rebuild of the same constants leaves
-   the clone clean. It runs as pgdt_engine (see "Which writes are unlocked"), which reads TEPCO's truth through the view
-   validation.v_tepco_truth_key (db/migrate_202612170100). It reads the database and writes none of it, so it does not read the lock. Contract C16b in check_contracts compares
+   the clone clean. It reads the database and writes none of it, so it does not read the lock. Contract C16b in check_contracts compares
    the file with its pin, and `p0_phantom_lf.py --check` compares a rebuild with that pin without writing anything.
 2. **estimate**: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py` as pgdt_engine (see "Which writes are unlocked"), which replaces the published estimate,
    each area's run an MLflow run (dt/registry/tracking.py, decision 0082 point 2) tagged with this DAG run's id and the task's OpenLineage run id
@@ -70,10 +69,8 @@ DT_DB_ROLE and PGDT_ENGINE_DSN_FILE empty, PGDT_STATE_DIR pinned; and PGDT_PUB_D
 the command line of persist_stage2_fy2024.py: `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" ALLOW_DB_WRITE=1`. The script then runs as
 the login role pgdt_engine (db/migrate_080), which writes the estimate, its run records and the run registry and nothing else, over the DSN in
 the file the host setting `PGDT_ENGINE_DSN_FILE` names (no password in it: the password is in the account's pgpass file); dt/db refuses docker
-exec for that role. The station_levels task sets the first two alone, `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>"`, and no
-ALLOW_DB_WRITE: the calibration step reads as the same login (db/migrate_202612170100) and writes no database. With the setting unset and
-`estimate` true, both tasks refuse, the estimate before the lock, naming the setting; with `estimate` false they skip as before. Every other
-script runs as it runs by hand.
+exec for that role. With the setting unset and `estimate` true, the task refuses before the lock, naming the setting; with `estimate` false it
+skips as before. Every other script runs as it runs by hand.
 
 **The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
 run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
@@ -207,16 +204,11 @@ NO_ENGINE_DSN = (
     "echo \"refusing to run: the host setting PGDT_ENGINE_DSN_FILE (the file that holds pgdt_engine's DSN) is not set, in the environment "
     'or in the host env file (conf/deploy/host.env.template)" >&2; exit 1'
 )
-# The estimate's level file, built on this host before the estimate (the docstring's task 1, #846): skipped with the estimate. It runs as
-# pgdt_engine over the same DSN file (db/migrate_202612170100: TEPCO's truth through validation.v_tepco_truth_key), and writes no database,
-# so it sets no ALLOW_DB_WRITE.
+# The estimate's level file, built on this host before the estimate (the docstring's task 1, #846): skipped with the estimate.
 LEVELS_MODULE = "dt.calib.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)
-LEVELS_AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ' + call(
-    LEVELS_MODULE
-)
 LEVELS_BODY = (
     f'if [ "{ESTIMATE}" != 1 ]; then echo "estimate is false (the default): the level file is not rebuilt"; exit {SKIPPED}; fi; '
-    + (LEVELS_AS_ENGINE if ENGINE_DSN_FILE else NO_ENGINE_DSN)
+    + call(LEVELS_MODULE)
 )
 ESTIMATE_BODY = (
     f'if [ "{ESTIMATE}" != 1 ]; then echo "estimate is false (the default): the stored estimate is kept, and this run re-projects it"; '
