@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT production expiry of the quarantine volumes, daily 05:30 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

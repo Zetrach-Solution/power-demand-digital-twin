@@ -1,0 +1,15 @@
+[Unit]
+Description=PGDT production publication database backup of pgdt_pub_prd (writes only the host setting DT_PUB_BACKUP_DIR's folder)
+After=docker.service pgdt-prd-pubdb.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+Environment=DT_PUB_CONTAINER=pgdt_pub_prd
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-prd start
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/archive_pub.py
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-prd; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-prd fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h

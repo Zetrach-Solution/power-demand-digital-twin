@@ -1,0 +1,9 @@
+[Unit]
+Description=PGDT production expiry of the quarantine volumes of a database rebuild (docker volume rm of those 14 days old or more; one line each in the deploy log)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/bin/bash -c 'pyyaml="$$(grep ^pyyaml== requirements_lock.txt | cut -d= -f3 | cut -d" " -f1)"; exec uv run --no-project --quiet --python 3.12 --with "pyyaml==$$pyyaml" -- python -I conf/deploy/staging_deploy.py expire --environment production --apply'
+TimeoutStartSec=10min

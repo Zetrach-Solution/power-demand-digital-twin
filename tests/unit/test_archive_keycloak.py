@@ -582,7 +582,8 @@ def test_the_production_stack_is_keycloak_on_postgres_found_by_the_labels_its_un
     units = ht.user_host_units(ht.load(ht.DECLARED), "prd")
     for unit, service in (("pgdt-prd-keycloak.service", "keycloak"), ("pgdt-prd-kcdb.service", s["db_service"])):
         assert f"--label com.docker.compose.project={s['project']} --label com.docker.compose.service={service} " in units[unit][1], unit
-    assert "db/archive_keycloak.py prd " in units["pgdt-prd-keycloak-backup.service"][1]
+    backup = REPO / "conf" / "deploy" / "systemd" / "prd" / "pgdt-prd-keycloak-backup.service"     # a unit file since decision 0079 slice 2
+    assert "db/archive_keycloak.py prd " in backup.read_text(encoding="utf-8")
     f = fake(project="pgdt_prd", kc_mounts=[])
     dest = tmp_path / "kc"
     assert kb.main(["prd", "--dest", str(dest)]) == 0

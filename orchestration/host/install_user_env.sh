@@ -46,10 +46,9 @@
 #      pgdt-airflow.service starts start_airflow.sh, adds ~/airflow-pgdt/logs (AIRFLOW_LOGS_AGE): files by age, the folder kept; and the landing
 #      folder ~/pgdt/landing/check_results (LANDING_AGE), where its DAGs leave check-result rows for pgdt-prd, the same way.
 #   5. the units of the role, written into ~/.config/systemd/user: those conf/deploy/host_tasks.yaml declares for it, each rendered by
-#      governance/host_tasks.py render (every role: user_host_timers, Docker hygiene and the disk budget; user: user_host_services; svc:
-#      svc_host_services; prd: prd_host_timers and prd_host_services), then its unit files of conf/deploy/systemd/<role> as they are (svc: the
-#      timers of the backups, the off-site copy and its check, pgBackRest, the restore drill and restic; decision 0079). Then each timer declared enabled
-#      (ROLE_TIMERS) or whose file has an [Install] section is enabled; any other is written disabled. A service is written and never enabled here: RUNBOOK does it,
+#      governance/host_tasks.py render (every role: user_host_timers, Docker hygiene and the disk budget; then user_host_services,
+#      svc_host_services or prd_host_services), then its unit files of conf/deploy/systemd/<role> as they are (the timers of svc and prd;
+#      decision 0079). Then each timer declared enabled (ROLE_TIMERS) or whose file has an [Install] section is enabled; any other is written disabled. A service is written and never enabled here: RUNBOOK does it,
 #      in "Runner pool on ESI", "Staging on ESI", "Development database on ESI", "Warehouse of record on ESI", "The data platform on
 #      ESI", "Observability on ESI (decision 0058)" and "Production on ESI".
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
@@ -124,12 +123,12 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 declare -A ROLE_UNITS=(
   [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service pgdt-dev-db.service"
   [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
-  [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-offsite-drill.service pgdt-prd-offsite-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-keycloak-restic.service pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.service pgdt-prd-pub-restic.timer pgdt-prd-restic-check.service pgdt-prd-restic-check.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
+  [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
 declare -A ROLE_TIMERS=(
   [user]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
   [svc]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
-  [prd]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.timer pgdt-prd-check-results.timer"
+  [prd]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
 )
 CLONE_ORIGIN=Zetrach-Solution/power-demand-digital-twin     # the one origin a clone of an ESI account has (host_tasks.py CLONE_ORIGIN_NAME; a test holds them equal)
 MODULES="ip_set xt_set"          # .devcontainer/egress-allowlist.sh makes an ipset and matches it in iptables (the role user)
@@ -623,7 +622,7 @@ install_units() {
     return 0
   fi
   if [ "$role" = prd ]; then
-    summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-restore-drill and pgdt-prd-offsite-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run; pgdt-prd-keycloak-restic (02:05), pgdt-prd-pub-restic (02:30) and pgdt-prd-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores; host_tasks.yaml prd_host_timers)")
+    summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-restore-drill and pgdt-prd-offsite-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run; pgdt-prd-keycloak-restic (02:05), pgdt-prd-pub-restic (02:30) and pgdt-prd-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores)")
     summary+=("services: pgdt-prd-pubdb, pgdt-prd-api, pgdt-prd-web, pgdt-prd-kcdb and pgdt-prd-keycloak written, enabled by hand (RUNBOOK, Production on ESI); pgdt-prd-otelcol too (RUNBOOK, Observability on ESI (decision 0058))")
     return 0
   fi

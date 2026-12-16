@@ -1,6 +1,6 @@
 """The members' site cut-over sheet (docs/runbook/members_site_cutover.md, #468) names only what the repository declares: every `pgdt-prd-`
-unit is a unit of the production account (conf/deploy/host_tasks.yaml prd_host_services and prd_host_timers, or a file of
-conf/deploy/systemd/prd/ once decision 0079 moves them there), every Healthchecks check is one orchestration/liveness_ping.py knows, every
+unit is a unit of the production account (conf/deploy/host_tasks.yaml prd_host_services, or a file of conf/deploy/systemd/prd/,
+decision 0079), every Healthchecks check is one orchestration/liveness_ping.py knows, every
 repository file it names in code exists, and every RUNBOOK section it quotes is a heading of RUNBOOK.md. A step that names a unit or a
 check that was renamed or retired fails here, not in the cut-over window.
 """
@@ -26,20 +26,17 @@ REPO_FILE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:py|sh|yaml|ym
 
 
 def _prd_units():
-    """The unit file names of the production account: the YAML sections, and the folder of decision 0079 when it exists."""
+    """The unit file names of the production account: its YAML section of services, and the folder of decision 0079."""
     declared = yaml.safe_load(
         (REPO / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8")
     )
     names = {
         unit
-        for section in ("prd_host_services", "prd_host_timers")
-        for entry in (declared.get(section) or {}).values()
+        for entry in (declared.get("prd_host_services") or {}).values()
         for unit in entry.get("units") or {}
     }
     folder = REPO / "conf" / "deploy" / "systemd" / "prd"
-    if folder.is_dir():
-        names |= {p.name for p in folder.iterdir() if p.suffix in (".service", ".timer")}
-    return names
+    return names | {p.name for p in folder.iterdir() if p.suffix in (".service", ".timer")}
 
 
 def _liveness_module():

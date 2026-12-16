@@ -501,7 +501,7 @@ Record per run: the archive (name, size, written time), the time of each step (o
 
 `pgdt_pub` is not in the lab_database backup (that script names `pgdt-db`). Its own is
 `db/pub/archive_pub.py`, run nightly at 02:50 on ESI by the timer `pgdt-prd-pub-backup` of the production account `pgdt-prd`
-(`conf/deploy/host_tasks.yaml`, prd_host_timers), which pings `pgdt-pub-backup-prd` from its unit. Until #468 the members' site
+(`conf/deploy/systemd/prd`), which pings `pgdt-pub-backup-prd` from its unit. Until #468 the members' site
 serves the Windows host's `pgdt_pub`, so that store is backed up on the Windows host, at 02:50, by `pgdt-pub-backup-wsl`, a WSL timer of the
 transition backups (`conf/deploy/host_tasks.yaml`, wsl_timers), into the WSL account's own folder, pinging `pgdt-pub-backup-wsl`. That
 timer retires after the #468 cut-over plus its rollback window ("The outside dead-man switch (Healthchecks.io)", The free plan's limit).
@@ -575,7 +575,7 @@ The drill applies no migration: one written after the archive is a note, and Fly
 
 The members' site keeps its accounts, their password hashes and the realm keys in Keycloak's embedded file store, the
 volume of the `lan` identity (`conf/gateway/env/lan.env`). The nightly backup runs on ESI: `db/archive_keycloak.py prd` at 01:45,
-by the timer `pgdt-prd-keycloak-backup` of the production account `pgdt-prd` (`conf/deploy/host_tasks.yaml`, prd_host_timers), with a
+by the timer `pgdt-prd-keycloak-backup` of the production account `pgdt-prd` (`conf/deploy/systemd/prd`), with a
 time limit of 15 minutes; its newest archive leaves the host with that account's off-site copy, kind `keycloak` ("Off-site copy
 (OneDrive)"). Until #468 the members' site's accounts are in the `lan` identity on the Windows host, so `lan` is backed up there,
 at 01:45, by `pgdt-keycloak-backup-wsl`, a WSL timer of the transition backups (`db/archive_keycloak.py lan`, `conf/deploy/host_tasks.yaml` wsl_timers),
@@ -629,7 +629,7 @@ run prunes another's copies (a kind not named is neither copied nor pruned):
 | timer | kinds (`PGDT_OFFSITE_KINDS`) | runs after |
 |---|---|---|
 | `pgdt-offsite-backup` of `pgdt-svc` on ESI (`conf/deploy/systemd/svc`; "The data platform on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin` | `warehouse,airflow`: the warehouse of record and Airflow's metadata database | that account's Airflow database backup (03:15, a 30-minute limit) |
-| `pgdt-prd-offsite-backup` of `pgdt-prd` on ESI (prd_host_timers; "Production on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin`, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-prd` | `pub,keycloak`: the production publication database and the production Keycloak | that account's publication backup (02:50, a 3-hour limit) |
+| `pgdt-prd-offsite-backup` of `pgdt-prd` on ESI (`conf/deploy/systemd/prd`; "Production on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin`, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-prd` | `pub,keycloak`: the production publication database and the production Keycloak | that account's publication backup (02:50, a 3-hour limit) |
 | `pgdt-offsite-backup-wsl` of the WSL account (wsl_timers, the transition backups, until the #468 cut-over plus its rollback window), from that account's clone, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-wsl` | `pub,keycloak`: the Windows host's `pgdt_pub` and `lan` Keycloak, which the members' site serves until #468 | the WSL publication backup (02:50) |
 
 First each run asks rclone what the remote
@@ -750,7 +750,7 @@ database by "The publication database backup" (Restore), Airflow's metadata data
 archive has been tried ("The Keycloak backup").
 
 **The off-site restore drill** (#486). An off-site copy counts only once a copy that came back from the remote has been restored. The
-unit `pgdt-prd-offsite-drill` of `pgdt-prd` (`conf/deploy/host_tasks.yaml`, prd_host_timers "off-site restore drill"; the second
+unit `pgdt-prd-offsite-drill` of `pgdt-prd` (`conf/deploy/systemd/prd/pgdt-prd-offsite-drill.timer`; the second
 Sunday of each month at 06:00, a week after the local drill of "Restore drills on ESI") does it for the two kinds that account copies:
 
 1. `rclone sync` of `<PGDT_OFFSITE_REMOTE>:<PGDT_OFFSITE_FOLDER>/keycloak` and `.../pub`, the archives of the last 3 days
@@ -773,9 +773,9 @@ systemctl --user start pgdt-prd-offsite-drill.service                        # t
 journalctl --user -u pgdt-prd-offsite-drill.service -n 80 --no-pager         # each drill ends with a line `clean`, its recovery time and the archive's age
 ```
 
-Record the run in the table of "Restore drills on ESI" as the drill `off-site`. After a clean run, one pull request sets `enabled: true`
-on "off-site restore drill" and adds `pgdt-prd-offsite-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run
-enables it.
+Record the run in the table of "Restore drills on ESI" as the drill `off-site`. After a clean run, one pull request adds `[Install]`
+with `WantedBy=timers.target` to `pgdt-prd-offsite-drill.timer` of `conf/deploy/systemd/prd`; the next `install_user_env.sh --role prd`
+enables it (decision 0079).
 
 **The off-site copy check of pgdt-svc** (#486). The kinds `pgdt-svc` copies, `warehouse` and `airflow`, have no restore drill for
 their 7-Zip archives yet (the warehouse's is "The lab_database restore drill", by hand). The unit `pgdt-offsite-check` of `pgdt-svc`
@@ -2305,7 +2305,7 @@ on every `staging_deploy.py` command. Until the cut-over, the members' site on t
 | listener | 127.0.0.1:18443, Caddy's internal CA | port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate. Nothing listens on the loopback |
 | origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN` (https://<members-site-host>:8443, never written in the repository): the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to `PGDT_MEMBERS_SITE_ADDRESS` with the origin's host name for TLS and `Host` (as `curl --resolve`) |
 | secrets | the four database passwords | those four and `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`; none shared with staging or the Windows host |
-| timers | the housekeeping two | and `prd_host_timers`: the Keycloak backup (01:45), the publication backup (02:50) and the off-site copy (04:00), enabled; the restic backups of Keycloak (02:05) and the publication database (02:30) and the restic check (Sunday 05:00), written disabled until the Lead's first run by hand ("restic for the small stores") |
+| timers | the housekeeping two | and the unit files of `conf/deploy/systemd/prd` (decision 0079): the Keycloak backup (01:45), the publication backup (02:50), the off-site copy (04:00) and the check results (04:30), enabled by their `[Install]`; the restic backups of Keycloak (02:05) and the publication database (02:30) and the restic check (Sunday 05:00), written disabled until the Lead's first run by hand ("restic for the small stores") |
 
 **Set it up, once, as `pgdt-prd`.** After an administrator has made the account (subordinate ids, linger) and opened TCP 8443 in
 firewalld to the campus and VPN sources (rootless Docker listens in user space, so firewalld filters it): staging's setup with
@@ -2411,9 +2411,9 @@ any `FAIL:` line is not. **Record each run** in the table below: the date, the d
 | not run yet | | | | |
 
 The unit runs these two, then the restic drills of the same two stores (`conf/deploy/restic/drill.sh keycloak` and `pub`: "restic for
-the small stores"). After the four have run clean by hand, one pull request sets `enabled: true` on `prd_host_timers` "restore drill" in `conf/deploy/host_tasks.yaml`
-and adds `pgdt-prd-restore-drill.timer` to `ROLE_TIMERS[prd]` of `install_user_env.sh`, whose next run enables it: the four drills on the
-first Sunday of each month at 06:00, the result in `journalctl --user -u pgdt-prd-restore-drill.service`; a failed run shows in
+the small stores"). After the four have run clean by hand, one pull request adds `[Install]` with `WantedBy=timers.target` to
+`pgdt-prd-restore-drill.timer` of `conf/deploy/systemd/prd`, and the next `install_user_env.sh --role prd` enables it (decision 0079):
+the four drills on the first Sunday of each month at 06:00, the result in `journalctl --user -u pgdt-prd-restore-drill.service`; a failed run shows in
 `systemctl --user --failed`.
 
 **Check results.** The account that owns a database operates on it (the project lead, 2026-12-11): `pgdt-prd` is the only writer of
@@ -2462,12 +2462,12 @@ whose stamp does not parse. With `--apply` it runs `docker volume rm <name>` on 
 are named and the command exits 1; look at them, then remove by hand and add a line to the deploy log. The timer
 `pgdt-prd-quarantine-expiry` (daily 05:30 Tokyo time, `Persistent=true`) runs the `--apply` form from `~/pgdt/repo` as the deploy is run
 in "Staging on ESI" (uv with the locked PyYAML); a breaker stop fails the unit and shows in `systemctl --user --failed`. It is written
-disabled and in no role's list: after one dry run by hand shows what the timer would remove, as `pgdt-prd` run
-`install_user_env.sh --role prd` and `systemctl --user enable --now pgdt-prd-quarantine-expiry.timer`. Until the timer is enabled, an
+disabled (its file has no `[Install]`): after one dry run by hand shows what the timer would remove, one pull request adds `[Install]` with `WantedBy=timers.target`
+to `pgdt-prd-quarantine-expiry.timer` of `conf/deploy/systemd/prd`, and `install_user_env.sh --role prd` as `pgdt-prd` enables it (decision 0079). Until the timer is enabled, an
 expired copy is removed by running `expire --apply` by hand.
 
 **Retire condition.** Production on ESI retires when the members' site moves to another host. Then: `systemctl --user disable --now`
-its units and timers, and one pull request removes `prd_host_timers` and `prd_host_services`, the role `prd` of
+its units and timers, and one pull request removes `conf/deploy/systemd/prd` and `prd_host_services`, the role `prd` of
 `install_user_env.sh` and `governance/host_tasks.py`, the `production` profile of `staging_deploy.py`, `conf/gateway/env/prd.env`,
 `prd` from `check_backup_fresh.KEYCLOAK_STACKS`, this section and the glossary rows of the production account and the rollback window.
 
@@ -3316,8 +3316,10 @@ rp --name keycloak backup && rp --name pub backup               # the first make
 bash conf/deploy/restic/drill.sh keycloak                       # last line: restic restore drill of keycloak clean: ...
 bash conf/deploy/restic/drill.sh pub                            # last line: restic restore drill of pub clean: ...
 rp --name repository check
-systemctl --user enable --now pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.timer pgdt-prd-restic-check.timer
 ```
+
+After the drills ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-prd-keycloak-restic.timer`, `pgdt-prd-pub-restic.timer` and
+`pgdt-prd-restic-check.timer` of `conf/deploy/systemd/prd`; the next `install_user_env.sh --role prd` enables the three (decision 0079).
 
 A failed run exits non-zero and leaves its unit failed (`systemctl --user --failed`); its lines are in its log under `~/pgdt/logs`.
 

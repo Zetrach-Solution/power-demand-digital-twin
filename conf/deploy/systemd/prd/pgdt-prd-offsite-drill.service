@@ -1,0 +1,18 @@
+[Unit]
+Description=PGDT production restore drill of the off-site copy: the newest publication database and Keycloak archives downloaded from the remote and restored (reads the remote; writes only its cache folder and its throwaway containers pgdt_kc_drill and pgdt_pub_drill)
+After=network-online.target docker.service pgdt-prd-kcdb.service pgdt-prd-pubdb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+Environment=DT_PUB_CONTAINER=pgdt_pub_prd
+Environment=DT_PUB_BACKUP_DIR=%C/pgdt-prd-offsite-drill/pub
+Environment=DT_KEYCLOAK_BACKUP_DIR=%C/pgdt-prd-offsite-drill/keycloak
+CacheDirectory=pgdt-prd-offsite-drill
+ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/keycloak" %C/pgdt-prd-offsite-drill/keycloak --max-age 3d --delete-excluded'
+ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/pub" %C/pgdt-prd-offsite-drill/pub --max-age 3d --delete-excluded'
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py
+TimeoutStartSec=4h

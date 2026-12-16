@@ -27,11 +27,16 @@ sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
 
 DECLARED = ROOT / "conf" / "deploy" / "host_tasks.yaml"
-SVC_UNITS = ROOT / "conf" / "deploy" / "systemd" / "svc"   # pgdt-svc's timers as unit files (decision 0079); tests/unit/test_host_unit_files.py
+UNIT_FILES = ROOT / "conf" / "deploy" / "systemd"         # the ESI accounts' timers as unit files (decision 0079); tests/unit/test_host_unit_files.py
+SVC_UNITS, PRD_UNITS = UNIT_FILES / "svc", UNIT_FILES / "prd"
 
 
 def svc_unit(name):
     return (SVC_UNITS / name).read_text(encoding="utf-8")
+
+
+def prd_unit(name):
+    return (PRD_UNITS / name).read_text(encoding="utf-8")
 DRIVE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")
 USER_SID = re.compile(r"S-1-5-21-\d")
 # A path of one host, as the gate reads it: the pattern of the pre-commit hook no-host-path (.pre-commit-config.yaml).
@@ -112,7 +117,7 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for s in ht.HOST_TIMER_SECTIONS for t in d[s].values() for k in t["healthchecks"]}
-              | {k for f in SVC_UNITS.glob("*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
+              | {k for f in UNIT_FILES.glob("*/*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
     assert pinged <= checks, sorted(pinged - checks)
     assert not pinged & set(d["pending_checks"]), "a check is both pinged and pending"
     assert pinged | set(d["pending_checks"]) == checks, sorted(checks - pinged - set(d["pending_checks"]))
@@ -186,25 +191,23 @@ def test_the_airflow_database_backup_runs_on_esi_alone():
     assert "OnCalendar=*-*-* 03:15:00 Asia/Tokyo" in timer and "TimeoutStartSec=30min" in service
 
 
-PRD_PINGED = {"Keycloak backup": "keycloak-backup-prd", "publication backup": "pub-backup-prd", "off-site copy": "offsite-backup-prd"}
+PRD_PINGED = {"pgdt-prd-keycloak-backup": "keycloak-backup-prd", "pgdt-prd-pub-backup": "pub-backup-prd", "pgdt-prd-offsite-backup": "offsite-backup-prd"}
 
 
 def test_each_backup_and_the_off_site_copy_of_pgdt_prd_pings_its_own_check_from_its_unit():
-    """#809: every prd_host_timers entry whose command is a backup or the off-site copy names exactly one check, a key of CHECKS, and its
-    .service pings that key in the `-svc` form: start before the run (ExecStartPre, `-` so a failed ping never stops it), then success or
-    fail by $SERVICE_RESULT (ExecStopPost, which always exits 0). One check per job, so a success of one never clears another's failure;
-    the grace of the 3-hour units is past their limit, so a killed run alarms as a failed one."""
+    """#809: every service of pgdt-prd's unit files that runs a backup or the off-site copy pings exactly one check, a key of CHECKS:
+    start before the run (ExecStartPre, `-` so a failed ping never stops it), then success or fail by $SERVICE_RESULT (ExecStopPost, which
+    always exits 0). One check per job, so a success of one never clears another's failure; the grace of the 3-hour units is past their
+    limit, so a killed run alarms as a failed one."""
     checks = healthchecks_tf.checks()
-    d = ht.load(DECLARED)
-    feeds = {name for name, e in d["prd_host_timers"].items()
-             if re.search(r"db/(archive_\w+|pub/archive_pub)\.py", e["command"].split(",")[0])}
-    restic = {name for name, e in d["prd_host_timers"].items() if e["command"].startswith("resticprofile ")}
+    texts = {f.stem: f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.service")}
+    feeds = {stem for stem, text in texts.items() if re.search(r"^ExecStart=\S+ db/(archive_\w+|pub/archive_pub)\.py", text, re.M)}
+    restic = {stem for stem, text in texts.items() if re.search(r"^ExecStart=\S*/resticprofile ", text, re.M)}
     assert feeds == set(PRD_PINGED)                                # the restic units ping no check, as pgdt-svc's (decision 0071: the free plan's 20 are in use)
-    assert restic == {"Keycloak restic backup", "publication restic backup", "restic check"} and all(not d["prd_host_timers"][n]["healthchecks"] for n in restic)
+    assert restic == {"pgdt-prd-keycloak-restic", "pgdt-prd-pub-restic", "pgdt-prd-restic-check"} and not [s for s in restic if "liveness_ping" in texts[s]]
     for name, key in PRD_PINGED.items():
-        entry = d["prd_host_timers"][name]
-        assert entry["healthchecks"] == [key] and key in checks, name
-        service = next(text for unit, text in entry["units"].items() if unit.endswith(".service"))
+        service = texts[name]
+        assert set(re.findall(r"liveness_ping\.py ([\w-]+)", service)) == {key} and key in checks, name
         py = "%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py"
         assert f"ExecStartPre=-{py} {key} start" in service.splitlines(), name
         assert (f"ExecStopPost=/bin/sh -c 'if [ \"$SERVICE_RESULT\" = success ]; then {py} {key}; else {py} {key} fail; fi; exit 0'"
@@ -686,16 +689,16 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svc_enabl
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
-def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_services(monkeypatch, capsys):
+def test_the_role_prd_has_the_housekeeping_timers_then_its_five_services_and_its_timers_are_unit_files(monkeypatch, capsys):
     """The production account pgdt-prd (to-do E21b), read by install_user_env.sh --role prd as the other accounts' are: user_host_timers, then
-    prd_host_timers (the Keycloak, publication and off-site backups enabled, the restore drill written disabled), then
-    prd_host_services.
+    prd_host_services; its timers are unit files (decision 0079), the Keycloak, publication and off-site backups and the check results enabled
+    by their [Install], the others written disabled.
     Every one of its own units is named pgdt-prd-*, so no unit of another account's role is installed or replaced by it."""
     d = ht.load(DECLARED)
     prd = ht.user_host_units(d, "prd")
     housekeeping = list(d[ht.USER_HOST_SECTION]["Docker hygiene"]["units"]) + list(d[ht.USER_HOST_SECTION]["disk budget"]["units"])
     assert list(prd)[:4] == housekeeping
-    own = list(prd)[4:]
+    own = list(prd)[4:] + [f.name for f in PRD_UNITS.iterdir()]
     assert own and all(u.startswith("pgdt-prd-") for u in own)
     assert not set(own) & (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "svc")))
     assert {"pgdt-prd-pubdb.service", "pgdt-prd-api.service", "pgdt-prd-web.service", "pgdt-prd-kcdb.service", "pgdt-prd-keycloak.service"} <= set(prd)
@@ -703,23 +706,20 @@ def test_the_role_prd_has_the_housekeeping_timers_then_its_backups_and_its_five_
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
         assert "127.0.0.1" not in text and "--publish 127." not in text, unit                  # nothing of production listens on the loopback
-    assert ht.enabled_host_timers(d, "prd") == ht.enabled_host_timers(d, "user") + ["pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer",
-                                                                                   "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer"]
-    assert {name: t["enabled"] for name, t in d[ht.PRD_HOST_SECTION].items()} == {
-        "Keycloak backup": True, "publication backup": True, "off-site copy": True, "check results": True,
-        "restore drill": False, "off-site restore drill": False, "quarantine expiry": False, "Keycloak restic backup": False,
-        "publication restic backup": False, "restic check": False}
-    for name, at in (("Keycloak backup", "01:45"), ("publication backup", "02:50"), ("off-site copy", "04:00")):
-        when = [ln for u, x in d[ht.PRD_HOST_SECTION][name]["units"].items() if u.endswith(".timer") for ln in x.splitlines() if ln.startswith("OnCalendar=")]
-        assert when == [f"OnCalendar=*-*-* {at}:00 Asia/Tokyo"], name                         # the retired WSL timers' times (#744)
+    assert ht.enabled_host_timers(d, "prd") == ht.enabled_host_timers(d, "user")
+    assert {f.stem: "[Install]" in f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.timer")} == {
+        "pgdt-prd-keycloak-backup": True, "pgdt-prd-pub-backup": True, "pgdt-prd-offsite-backup": True, "pgdt-prd-check-results": True,
+        "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False,
+        "pgdt-prd-keycloak-restic": False, "pgdt-prd-pub-restic": False, "pgdt-prd-restic-check": False}
+    for stem, at in (("pgdt-prd-keycloak-backup", "01:45"), ("pgdt-prd-pub-backup", "02:50"), ("pgdt-prd-offsite-backup", "04:00")):
+        when = [ln for ln in prd_unit(stem + ".timer").splitlines() if ln.startswith("OnCalendar=")]
+        assert when == [f"OnCalendar=*-*-* {at}:00 Asia/Tokyo"], stem                         # the retired WSL timers' times (#744)
 
 
 def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_containers():
-    d = ht.load(DECLARED)
-    units = ht.user_host_units(d, "prd")
-    kc = units["pgdt-prd-keycloak-backup.service"][1]
-    pub = units["pgdt-prd-pub-backup.service"][1]
-    off = units["pgdt-prd-offsite-backup.service"][1]
+    units = ht.user_host_units(ht.load(DECLARED), "prd")
+    kc, pub = prd_unit("pgdt-prd-keycloak-backup.service"), prd_unit("pgdt-prd-pub-backup.service")
+    off = prd_unit("pgdt-prd-offsite-backup.service")
     assert "db/archive_keycloak.py prd --log %h/pgdt/logs/archive_keycloak.log" in kc and "--healthcheck" not in kc
     assert "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in pub and "--name pgdt_pub_prd " in units["pgdt-prd-pubdb.service"][1]
     assert "db/archive_warehouse.py offsite --log %h/pgdt/logs/archive_offsite.log" in off
@@ -736,12 +736,9 @@ def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_con
 
 def test_the_prd_restore_drill_runs_both_drills_against_the_production_containers_monthly_and_is_written_disabled():
     """To-do E24: the drill of the Keycloak archive, then of the publication database's, against the containers the backups read; declared disabled
-    until the Lead has run it once by hand, as svc's restore drill was declared before its script."""
-    d = ht.load(DECLARED)
-    entry = d[ht.PRD_HOST_SECTION]["restore drill"]
-    assert entry["enabled"] is False and "pgdt-prd-restore-drill.timer" not in ht.enabled_host_timers(d, "prd")
-    units = ht.user_host_units(d, "prd")
-    service, timer = units["pgdt-prd-restore-drill.service"][1], units["pgdt-prd-restore-drill.timer"][1]
+    until the Lead has run it once by hand (no [Install], decision 0079), as svc's restore drill was declared before its script."""
+    service, timer = prd_unit("pgdt-prd-restore-drill.service"), prd_unit("pgdt-prd-restore-drill.timer")
+    assert "[Install]" not in timer
     assert [ln for ln in service.splitlines() if ln.startswith("ExecStart=")] == [
         "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --keycloak prd", "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py",
         "ExecStart=/bin/bash conf/deploy/restic/drill.sh keycloak", "ExecStart=/bin/bash conf/deploy/restic/drill.sh pub"]
@@ -755,12 +752,9 @@ def test_the_prd_off_site_restore_drill_downloads_the_recent_copies_with_rclone_
     """#486: a copy that came back from the remote is restored. rclone sync reads the remote and writes only the unit's cache folder (so it
     holds in the append-only mode), one folder per kind the production account copies; the archive drills then read those folders as their
     backup folders. Written disabled until the Lead has run it once by hand; the second Sunday keeps it off the local drill's."""
-    d = ht.load(DECLARED)
-    entry = d[ht.PRD_HOST_SECTION]["off-site restore drill"]
-    assert entry["enabled"] is False and entry["healthchecks"] == []
-    assert "pgdt-prd-offsite-drill.timer" not in ht.enabled_host_timers(d, "prd")
-    units = ht.user_host_units(d, "prd")
-    service, timer = units["pgdt-prd-offsite-drill.service"][1], units["pgdt-prd-offsite-drill.timer"][1]
+    service, timer = prd_unit("pgdt-prd-offsite-drill.service"), prd_unit("pgdt-prd-offsite-drill.timer")
+    assert "[Install]" not in timer and "liveness_ping" not in service                          # written disabled, no Healthchecks check (decision 0079)
+    assert "pgdt-prd-offsite-drill.timer" not in ht.enabled_host_timers(ht.load(DECLARED), "prd")
     runs = [ln.split("=", 1)[1] for ln in service.splitlines() if ln.startswith("ExecStart=")]
     assert len(runs) == 4
     for kind, run in zip(("keycloak", "pub"), runs[:2], strict=True):
@@ -883,12 +877,9 @@ def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows
     """#494: the account that owns the publication database is its only writer. Daily at 04:30, after the 02:50 backup and pgdt_check_results
     (04:00, ends by 04:24): the restore check against the source's own key numbers, its rows loaded even when it failed, then every file of the
     landing folder, then the restore check's exit code judged; the start and end pings of its own check, nothing published."""
-    d = ht.load(DECLARED)
-    entry = d[ht.PRD_HOST_SECTION]["check results"]
-    assert entry["enabled"] is True and entry["healthchecks"] == ["check-results-prd"]
-    assert "db/pub/restore_check.py " in entry["command"] and "--results-jsonl" in entry["command"]    # what check_result.schedule_of() matches
-    units = ht.user_host_units(d, "prd")
-    service, timer = units["pgdt-prd-check-results.service"][1], units["pgdt-prd-check-results.timer"][1]
+    service, timer = prd_unit("pgdt-prd-check-results.service"), prd_unit("pgdt-prd-check-results.timer")
+    assert "[Install]" in timer and set(re.findall(r"liveness_ping\.py ([\w-]+)", service)) == {"check-results-prd"}
+    assert "db/pub/restore_check.py " in service and "--results-jsonl" in service    # what check_result.schedule_of() matches
     assert "OnCalendar=*-*-* 04:30:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
     assert ht.unit_environment(service) == ["DOCKER_HOST", "DT_PUB_CONTAINER"] and "Environment=DT_PUB_CONTAINER=pgdt_pub_prd\n" in service
     assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in service and "Type=oneshot\n" in service
@@ -907,17 +898,10 @@ def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows
     assert "PGDT_CHECK_LANDING_DIR" in (ROOT / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
 
 
-def test_the_prd_quarantine_expiry_timer_renders_and_is_declared_disabled(monkeypatch, capsys):
-    """Decision 0055: the retention rule of the quarantine volumes, daily 05:30 Tokyo time, written disabled with no Healthchecks check and in no role's list."""
-    d = ht.load(DECLARED)
-    entry = d[ht.PRD_HOST_SECTION]["quarantine expiry"]
-    assert entry["enabled"] is False and entry["healthchecks"] == []
-    assert "pgdt-prd-quarantine-expiry.timer" not in ht.enabled_host_timers(d, "prd")
-    assert set(entry["units"]) == {"pgdt-prd-quarantine-expiry.service", "pgdt-prd-quarantine-expiry.timer"}
-    for unit, text in entry["units"].items():
-        rc, out = _run(monkeypatch, capsys, ["render", unit])
-        assert rc == 0 and out == text, unit
-    service, timer = entry["units"]["pgdt-prd-quarantine-expiry.service"], entry["units"]["pgdt-prd-quarantine-expiry.timer"]
+def test_the_prd_quarantine_expiry_timer_is_written_disabled():
+    """Decision 0055: the retention rule of the quarantine volumes, daily 05:30 Tokyo time, written disabled (no [Install]) with no Healthchecks check."""
+    service, timer = prd_unit("pgdt-prd-quarantine-expiry.service"), prd_unit("pgdt-prd-quarantine-expiry.timer")
+    assert "[Install]" not in timer and "liveness_ping" not in service
     assert "conf/deploy/staging_deploy.py expire --environment production --apply" in service and "WorkingDirectory=%h/pgdt/repo\n" in service
     assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in service and "Type=oneshot\n" in service
     assert "OnCalendar=*-*-* 05:30:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
@@ -961,12 +945,12 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda d: d[ht.PRD_HOST_SECTION]["Keycloak backup"]["units"].update(
-        {"pgdt-prd-keycloak-backup.service": "[Service]\nExecStart=${DT_BACKUP_DIR}/x\n"}), "names a placeholder"),
+    (lambda d: d[ht.USER_HOST_SECTION]["disk budget"]["units"].update(
+        {"pgdt-disk-budget.service": "[Service]\nExecStart=${DT_BACKUP_DIR}/x\n"}), "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["Airflow"]["units"].update({"pgdt-airflow.service": "[Service]\nWorkingDirectory=${PGDT_DAG_STATE_DIR}\n"}),
      "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"]["units"].update({"pgdt-dev-db.service": "[Service]\nType=simple\n"}), "is declared twice"),
-    (lambda d: d[ht.PRD_HOST_SECTION]["restore drill"].update(enabled="no"), "`enabled` must be true or false"),
+    (lambda d: d[ht.USER_HOST_SECTION]["disk budget"].update(enabled="no"), "`enabled` must be true or false"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(enabled=False), "needs exactly"),
 ])
 def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
@@ -1517,10 +1501,11 @@ def test_the_plan_runs_the_env_installer_then_imports_the_roles_scripts_in_the_c
             "ExecStart=/usr/bin/python3 -m orchestration.runners\n")
     other = "[Service]\nExecStart=%h/pgdt/repo/.venv/bin/python orchestration/other_role.py\n"
     doc = {"user_host_timers": {"a": {"enabled": True, "units": {"a.service": "[Service]\nExecStart=/bin/bash %h/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget\n"}}},
-           "prd_host_timers": {"c": {"enabled": True, "units": {"c.service": other}}}}
+           "svc_host_timers": {"c": {"enabled": True, "units": {"c.service": other}}}}          # a section no role reads any more
     (checkout / "conf" / "deploy" / "host_tasks.yaml").write_text(yaml.safe_dump(doc), encoding="utf-8")
-    (checkout / "conf" / "deploy" / "systemd" / "svc").mkdir(parents=True)                # the role's unit files (decision 0079)
-    (checkout / "conf" / "deploy" / "systemd" / "svc" / "pgdt-b.service").write_text(unit, encoding="utf-8")
+    for role, text in (("svc", unit), ("prd", other)):                                     # the role's unit files (decision 0079)
+        (checkout / "conf" / "deploy" / "systemd" / role).mkdir(parents=True)
+        (checkout / "conf" / "deploy" / "systemd" / role / "pgdt-b.service").write_text(text, encoding="utf-8")
     assert ht.clone_scripts(checkout, "svc") == ["db/archive_warehouse.py"]            # a script's own path; `bash x.sh` is not a Python script
     assert ht.clone_scripts(checkout, "prd") == ["orchestration/other_role.py"]
     calls = []
@@ -1673,7 +1658,7 @@ def test_every_oncalendar_weekday_range_runs_forwards():
     import re
 
     order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    text = "".join(f.read_text(encoding="utf-8") for f in [ROOT / "conf" / "deploy" / "host_tasks.yaml", *SVC_UNITS.glob("*.timer")])
+    text = "".join(f.read_text(encoding="utf-8") for f in [ROOT / "conf" / "deploy" / "host_tasks.yaml", *UNIT_FILES.glob("*/*.timer")])
     ranges = re.findall(r"OnCalendar=\S*?\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\.\.(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b", text)
     assert ranges, "the yaml and the unit files have weekday ranges in their OnCalendar lines"
     reversed_ = [f"{a}..{b}" for a, b in ranges if order.index(a) > order.index(b)]

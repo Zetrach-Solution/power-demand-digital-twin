@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT production publication database backup, daily 02:50 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 02:50:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

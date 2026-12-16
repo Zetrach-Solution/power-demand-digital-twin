@@ -1,7 +1,7 @@
 """The ESI accounts' systemd unit files (decision 0079): conf/deploy/systemd/<role>/, each installed as it is by
-orchestration/host/install_user_env.sh step 5. Slice 1 moved pgdt-svc's timers out of conf/deploy/host_tasks.yaml (svc_host_timers). Its
-proof is here: each file is the unit governance/host_tasks.py rendered from that section at the base commit and the installer wrote,
-byte for byte, but for the [Install] section of a timer that section declared disabled (decision 0079 point 2)."""
+orchestration/host/install_user_env.sh step 5. Slice 1 moved pgdt-svc's timers out of conf/deploy/host_tasks.yaml (svc_host_timers), slice 2
+pgdt-prd's (prd_host_timers). Their proof is here: each file is the unit governance/host_tasks.py rendered from that section at the base
+commit and the installer wrote, byte for byte, but for the [Install] section of a timer that section declared disabled (decision 0079 point 2)."""
 import importlib.util
 import pathlib
 import re
@@ -12,8 +12,12 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UNITS = ROOT / "conf" / "deploy" / "systemd"
-BASE = "8128e747f61bd6c57344c3678e43cec1a861321c"     # origin/main when slice 1 moved svc_host_timers out of host_tasks.yaml
+BASE = "f91f63bd314848042999df23cb589b5cad3ab5eb"     # origin/main when slice 2 moved prd_host_timers out; svc_host_timers is unchanged from slice 1's base to it
 INSTALL = "\n[Install]\nWantedBy=timers.target\n"     # what a timer declared enabled has and one declared disabled loses
+# each role's section at the base, and the timers it declared enabled beyond the housekeeping two
+MOVED = {"svc": ("svc_host_timers", {"pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}),
+         "prd": ("prd_host_timers", {"pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer", "pgdt-prd-offsite-backup.timer",
+                                     "pgdt-prd-check-results.timer"})}
 sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
 
@@ -41,10 +45,11 @@ def base(tmp_path_factory):
     return mod, declared
 
 
-def test_each_svc_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_but_a_disabled_timers_install(base, capsys):
+@pytest.mark.parametrize("role", sorted(MOVED))
+def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_but_a_disabled_timers_install(base, capsys, role):
     mod, declared = base
-    section = mod.load(declared)["svc_host_timers"]
-    files = _files("svc")
+    section = mod.load(declared)[MOVED[role][0]]
+    files = _files(role)
     assert {u for u in files if u.endswith(".timer")} == {u for e in section.values() for u in e["units"] if u.endswith(".timer")}
     moved = 0
     for name, entry in section.items():
@@ -56,27 +61,30 @@ def test_each_svc_timer_and_its_service_is_the_unit_the_base_rendered_and_instal
                 installed = installed[:-len(INSTALL)]
             assert files[unit] == installed.encode("ascii"), (name, unit)
             moved += 1
-    assert moved == 24
+    assert moved == len(files) == {"svc": 24, "prd": 20}[role]
 
 
-def test_the_timers_the_svc_folder_enables_are_the_ones_the_base_enabled(base):
+@pytest.mark.parametrize("role", sorted(MOVED))
+def test_the_timers_a_folder_enables_are_the_ones_the_base_enabled(base, role):
     mod, declared = base
     d = mod.load(declared)
-    enabled = {u for u, data in _files("svc").items() if u.endswith(".timer") and INSTALL.encode() in data}
-    assert enabled == set(mod.enabled_host_timers(d, "svc")) - set(mod.enabled_host_timers(d, "user")) == {
-        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
+    enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data}
+    assert enabled == set(mod.enabled_host_timers(d, role)) - set(mod.enabled_host_timers(d, "user")) == MOVED[role][1]
 
 
 def test_every_unit_file_is_a_plain_unit_the_installer_writes_as_it_is():
     """The rules host_tasks.py load() held the YAML's unit text to, now on the files: the name, ASCII with LF line ends and one final line
     end (the installer's put_file adds one to `$(< file)`), no placeholder; a timer has its service and a calendar, and is enabled by
     `[Install] WantedBy=timers.target` alone; the service a timer starts has no [Install]. A name is one text on the host: no file names a
-    unit host_tasks.yaml still declares."""
+    unit host_tasks.yaml still declares, and no two folders name the same unit."""
     declared = set(ht.user_host_units(ht.load(ht.DECLARED), None))
     roles = sorted(p.name for p in UNITS.iterdir())
-    assert roles == ["svc"]
+    assert roles == sorted(MOVED)
+    seen = set()
     for role in roles:
         files = _files(role)
+        assert not seen & set(files), role
+        seen |= set(files)
         for unit, data in files.items():
             text = data.decode("ascii")
             assert ht.UNIT_NAME.match(unit) and unit not in declared, unit
