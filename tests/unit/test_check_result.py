@@ -405,10 +405,31 @@ def test_an_oncalendar_line_the_reader_does_not_take_raises_and_is_never_guessed
 def test_a_host_timer_that_lists_a_check_sets_its_period_by_its_timer_unit():
     unit = "[Timer]\nOnCalendar=*-*-* *:20:00 Asia/Tokyo\n"
     declared = {
-        "svc_host_timers": {
+        "prd_host_timers": {
             "a": {"healthchecks": ["c"], "units": {"pgdt-a.service": "[Service]\n", "pgdt-a.timer": unit}},
             "b": {"healthchecks": ["c"], "units": {"pgdt-b.timer": "[Timer]\nOnCalendar=Sat *-*-* 20:00:00\n"}},
             "x": {"healthchecks": [], "units": {"pgdt-x.timer": "[Timer]\nOnCalendar=not read\n"}},  # read only when it pings the check
         }
     }
     assert cr.ping_schedule("c", declared) == ("PT1H", "a") and cr.ping_schedule("d", declared) == (None, None)
+
+
+def test_a_timer_file_whose_service_pings_a_check_or_runs_a_producer_sets_its_period_by_its_calendar_lines(tmp_path):
+    """Decision 0079: a timer of conf/deploy/systemd/<role> sets the period of the check its service pings (liveness_ping.py <check>) and of the
+    producer its service runs with --results-jsonl; a timer whose service does neither is never read, and a timer without its service fails."""
+    svc = tmp_path / "svc"
+    svc.mkdir()
+    for stem, calendar, run in (("pgdt-a", "*-*-* *:20:00 Asia/Tokyo", "python orchestration/liveness_ping.py c start"),
+                                ("pgdt-b", "Sat *-*-* 20:00:00", "python orchestration/liveness_ping.py c-other"),
+                                ("pgdt-r", "*-*-* 04:30:00", "python db/pub/restore_check.py --results-jsonl x.jsonl"),
+                                ("pgdt-x", "not read", "python db/other.py")):
+        (svc / f"{stem}.timer").write_text(f"[Timer]\nOnCalendar={calendar}\n", encoding="utf-8")
+        (svc / f"{stem}.service").write_text(f"[Service]\nExecStart={run}\n", encoding="utf-8")
+    units = cr.read_units(tmp_path)
+    assert cr.ping_schedule("c", {}, None, units) == ("PT1H", "pgdt-a") and cr.ping_schedule("d", {}, None, units) == (None, None)
+    assert cr.schedule_of("db/pub/restore_check.py", {}, None, units) == ("P1D", "pgdt-r")
+    (svc / "pgdt-x.service").unlink()
+    with pytest.raises(FileNotFoundError):
+        cr.read_units(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        cr.read_units(tmp_path / "none")                                                       # an image without the folder serves no guess

@@ -1,6 +1,6 @@
 """The user-space host's setup (RUNBOOK, "A user-space host (no sudo)"): orchestration/host/install_user_env.sh and the user units it installs,
 conf/deploy/host_tasks.yaml user_host_timers and user_host_services (the runner pool's scaler, the staging units), and, for --role svc, the
-data platform account pgdt-svc's svc_host_timers and svc_host_services (to-do E13). Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
+data platform account pgdt-svc's svc_host_services and its timers' unit files, conf/deploy/systemd/svc (to-do E13, decision 0079). Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
 docker, systemctl and curl, and the host's files under PGDT_HOST_ROOT; the PATH step runs, sourced, in a temporary HOME; --disk-budget measures
 temporary folders. As the WSL installer's tests do, the rest read the script's bytes.
 """
@@ -28,9 +28,10 @@ import host_tasks as ht  # noqa: E402
 DECLARED = ht.load(ht.DECLARED)
 HOST_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}
 SERVICE_UNITS = {unit for entry in DECLARED[ht.USER_HOST_SERVICES].values() for unit in entry["units"]}
-SVC_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}
+SVC_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "svc").iterdir())}
+SVC_UNITS = {**{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
 SVC_SERVICES = {unit for entry in DECLARED[ht.SVC_HOST_SERVICES].values() for unit in entry["units"]}
-SVC_TIMERS = {unit for entry in DECLARED[ht.SVC_HOST_SECTION].values() for unit in entry["units"] if unit.endswith(".timer")}
+SVC_TIMERS = {unit for unit in SVC_FILES if unit.endswith(".timer")}
 needs_bash = pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 
 
@@ -356,7 +357,8 @@ def test_each_role_installs_exactly_its_declared_units_and_enables_exactly_the_t
                                                             "pgdt-disk-budget.service", "pgdt-disk-budget.timer"]
     assert not set(SVC_UNITS) & (SERVICE_UNITS | {"pgdt-runner-scaler.service"})          # the user account's services stay its own
     installer = SCRIPT.split("install_units() {", 1)[1].split("\n}\n", 1)[0]
-    assert 'for unit in ${ROLE_UNITS[$role]}; do' in installer and 'for unit in ${ROLE_TIMERS[$role]}; do' in installer
+    assert 'for unit in ${ROLE_UNITS[$role]}; do' in installer and 'for file in "$units"/pgdt-*; do' in installer
+    assert 'for unit in ${ROLE_TIMERS[$role]} $(grep -lx' in installer                      # then each timer file with [Install] (decision 0079)
 
 
 def test_the_script_installs_exactly_the_declared_units_and_each_parses():
@@ -796,7 +798,7 @@ def test_the_disk_budget_fails_over_the_budget_and_passes_under_it(tmp_path):
     assert r.returncode == 2 and "not a whole number" in r.stderr
 
 
-# ---- the data platform account pgdt-svc (to-do E13): svc_host_timers and svc_host_services, installed by --role svc
+# ---- the data platform account pgdt-svc (to-do E13): conf/deploy/systemd/svc and svc_host_services, installed by --role svc
 
 COMPOSE = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
 BACKUPS = {"pgdt-warehouse-backup.service": [], "pgdt-offsite-backup.service": ["offsite"]}     # db/archive_warehouse.py's arguments
@@ -809,22 +811,23 @@ def _svc_exec(unit):
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
 RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
 UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
-WRITTEN_DISABLED = ("warehouse PITR full", "warehouse PITR differential", "warehouse PITR incremental", "warehouse PITR check", "restore drill",
-                    "Airflow database restic backup", "restic check", "restic restore drill", "off-site copy check")
+WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED)
 # No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
-PER_RUN = (*WRITTEN_DISABLED[:3], *WRITTEN_DISABLED[5:])
+PER_RUN = (*PITR[:3], *UNPINGED)
 
 
 def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_written_disabled():
     # To-do E13's cut-over: the three backups of record run here; the pgBackRest timers (decision 0062) and the monthly restore drill are written
     # disabled, for the Lead.
-    for name, entry in DECLARED[ht.SVC_HOST_SECTION].items():
-        assert entry["enabled"] is (name not in WRITTEN_DISABLED) and len(entry["healthchecks"]) == (0 if name in PER_RUN else 1), name
+    for unit in SVC_TIMERS:
+        stem = unit[:-len(".timer")]
+        assert ("[Install]" in SVC_FILES[unit]) is (stem not in WRITTEN_DISABLED), unit                     # enabled by its [Install] (decision 0079)
+        assert len(set(re.findall(r"liveness_ping\.py ([\w-]+)", SVC_FILES[stem + ".service"]))) == (0 if stem in PER_RUN else 1), unit
     calendar = {}
     for unit in sorted(SVC_TIMERS):
         parsed = _sections(SVC_UNITS[unit])
         timer = dict(parsed["Timer"])
-        assert timer["Persistent"] == "true" and parsed["Install"] == [("WantedBy", "timers.target")], unit
+        assert timer["Persistent"] == "true" and parsed.get("Install", [("WantedBy", "timers.target")]) == [("WantedBy", "timers.target")], unit
         calendar[unit] = [v for k, v in parsed["Timer"] if k == "OnCalendar"]
         service = _sections(SVC_UNITS[unit[:-len(".timer")] + ".service"])
         assert ("Type", "oneshot") in service["Service"] and "Install" not in service, unit
@@ -938,13 +941,11 @@ def test_the_pitr_check_unit_runs_pgbackrest_check_when_the_full_backup_is_not_r
 
 
 def test_each_svc_backup_unit_pings_start_then_success_or_fail_by_its_result_and_never_fails_on_the_ping():
-    entries = {u: entry for entry in DECLARED[ht.SVC_HOST_SECTION].values() for u in entry["units"]}
     per_run = {f"{stem}.service" for stem in (*PITR[:3], *UNPINGED)}
-    assert set(SVC_PINGS) == {u for u in SVC_UNITS if u.endswith(".service") and u in entries} - per_run   # every other timer's service
+    assert set(SVC_PINGS) == {u for u in SVC_FILES if u.endswith(".service")} - per_run                # every other timer's service
     py, script = "%h/pgdt/repo/.venv/bin/python", "orchestration/liveness_ping.py"
     for unit, check in SVC_PINGS.items():
         service = _sections(SVC_UNITS[unit])["Service"]
-        assert entries[unit]["healthchecks"] == [check], unit                                     # the period is read from this timer
         assert ("WorkingDirectory", "%h/pgdt/repo") in service, unit                               # the script's relative path resolves in the clone
         pre = [v for k, v in service if k == "ExecStartPre"]
         post = [v for k, v in service if k == "ExecStopPost"]
@@ -1186,6 +1187,30 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
     for bad in (["--role"], ["--role", "dev"], ["--check", "--disk-budget"]):
         r = _run(env, *bad)
         assert r.returncode == 2 and r.stderr.startswith("usage:"), bad
+
+
+@needs_bash
+def test_step_5_writes_the_svc_unit_files_byte_for_byte_enables_those_with_install_and_a_second_run_changes_nothing(tmp_path):
+    """Decision 0079, slice 1: install_units, sourced with the role svc, in a temporary HOME; systemctl, a function, remembers what it enabled.
+    Each file of conf/deploy/systemd/svc lands in ~/.config/systemd/user as it is; the timers enabled are the housekeeping two and the three
+    whose file has [Install]; a second run prints `ok:` for every file and changes nothing (the --check of the host steps)."""
+    home = tmp_path / "home"
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole=svc\nstamp=T\n'
+              'systemctl() { case "$2" in is-enabled|is-active) [ -e "$HOME/enabled-$4" ] ;; enable) : > "$HOME/enabled-$4" ;; esac; }\n'
+              "install_units\n")
+    env = dict(os.environ, HOME=home.as_posix(), PGDT_PYTHON=pathlib.Path(sys.executable).as_posix())
+    first = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
+    assert first.returncode == 0, first.stdout + first.stderr
+    units = home / ".config" / "systemd" / "user"
+    for unit, text in SVC_FILES.items():
+        assert (units / unit).read_bytes() == text.encode("ascii"), unit
+    assert sorted(re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)) == [
+        "pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]
+    assert "+ systemctl --user daemon-reload" in first.stdout
+    second = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
+    assert second.returncode == 0 and "+ " not in second.stdout, second.stdout + second.stderr
+    for unit in SVC_UNITS:
+        assert re.search(rf"^ok: \S+/home/\.config/systemd/user/{re.escape(unit)}$", second.stdout, re.M), unit   # the home as bash names it
 
 
 def _layout(home, role, mode="install"):

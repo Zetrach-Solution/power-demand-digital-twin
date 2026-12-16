@@ -283,7 +283,7 @@ def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_
     router = _exec_start("pgdt-alertmanager.service")
     assert '--volume "$$hc":/etc/alertmanager/healthchecks:ro' in router and 'hc="$$(pgdt_setting PGDT_HEALTHCHECKS_DIR)"' in router
     assert '[ ! -d "$$hc" ]' in router and "PGDT_HEALTHCHECKS_DIR" in ht.host_setting_names()
-    assert "alerting dead-man" not in DECLARED[ht.SVC_HOST_SECTION]                                   # the curl timer it replaced (#1117)
+    assert not list((REPO / "conf" / "deploy" / "systemd").glob("*/pgdt-alerting-deadman.*"))       # the curl timer it replaced (#1117)
     assert "Alertmanager" in DECLARED["pending_checks"]["alerting-svc"]
 
 

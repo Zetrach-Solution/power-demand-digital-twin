@@ -10,7 +10,7 @@ signal that does not depend on the job reporting its own failure.
 TWINS are the backup writers whose folders the off-site copy reads (db/archive_offsite.py): the warehouse database (db/archive_warehouse.py),
 the members' site Keycloak (db/archive_keycloak.py, decision 0053: one encrypted <stack>-<UTC stamp>.7z per run), the publication database
 (db/pub/archive_pub.py) and Airflow's metadata database (db/archive_warehouse.py on pgdt_airflow_db). The backups of record run on ESI
-(conf/deploy/host_tasks.yaml, svc_host_timers and prd_host_timers); until the #468 cut-over plus its rollback window, the WSL timers of
+(conf/deploy/systemd/svc, and conf/deploy/host_tasks.yaml prd_host_timers); until the #468 cut-over plus its rollback window, the WSL timers of
 the transition backups (wsl_timers) also back up the stores the members' site serves on the Windows host. Each has its own Healthchecks check, and no
 folder of the Windows host is judged here (#744). assess_files judges a folder's archives by their files alone: it fails when the folder holds no archive of
 its kind, when the newest is older than MAX_AGE (26 hours, the nightly run plus slack, so a check made while that night's run is still
@@ -68,7 +68,7 @@ KEYCLOAK_STACK = "lan"                             # the members' site's stack o
 KEYCLOAK_STACKS = (KEYCLOAK_STACK, "prd")
 KEYCLOAK_NAME = re.compile(rf"^(?:{'|'.join(KEYCLOAK_STACKS)})-\d{{8}}T\d{{6}}Z\.7z$")   # db/archive_keycloak.py archive_pattern(); a test holds them together
 AIRFLOW_NAME = re.compile(r"^airflow_\d{8}_\d{6}\.7z$")    # db/archive_warehouse.py on pgdt_airflow_db: <database>_<stamp>.7z
-# The timers that write a backup folder (conf/deploy/host_tasks.yaml, svc_host_timers or prd_host_timers): (the timer's entry there, the
+# The timers that write a backup folder (conf/deploy/systemd/svc, or conf/deploy/host_tasks.yaml prd_host_timers): (the timer's entry or name, the
 # setting of the account that names its folder, the archives it writes). The warehouse and Airflow database backups share one folder, told apart by name.
 TWINS = (
     ("Keycloak backup", KEYCLOAK_SETTING, KEYCLOAK_NAME),

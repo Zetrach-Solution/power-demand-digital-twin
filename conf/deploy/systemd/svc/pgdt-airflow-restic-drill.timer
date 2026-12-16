@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT monthly restore drill of Airflow's metadata database from restic, the first Saturday 06:00 Tokyo time
+
+[Timer]
+OnCalendar=Sat *-*-01..07 06:00:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

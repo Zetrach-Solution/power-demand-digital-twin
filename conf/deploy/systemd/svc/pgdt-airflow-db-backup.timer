@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT Airflow metadata database backup, daily 03:15 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

@@ -369,8 +369,8 @@ A pull request that changes only `web/`, `docs/` (not `docs/key_numbers.json`), 
 ## The nightly backup
 
 The systemd user timer `pgdt-warehouse-backup` of the data platform account `pgdt-svc` on the ESI server runs
-`db/archive_warehouse.py` from that account's clone `~/pgdt/repo` at 02:00 (`conf/deploy/host_tasks.yaml`, svc_host_timers, warehouse
-backup; "The data platform on ESI"). It writes an encrypted archive of the warehouse of record, the container `pgdt-db`, with its
+`db/archive_warehouse.py` from that account's clone `~/pgdt/repo` at 02:00 (`conf/deploy/systemd/svc/pgdt-warehouse-backup.timer`;
+"The data platform on ESI"). It writes an encrypted archive of the warehouse of record, the container `pgdt-db`, with its
 roles, into that account's `DT_BACKUP_DIR`, and logs to `~/pgdt/logs/archive_warehouse.log`. Its unit pings the Healthchecks check
 `pgdt-warehouse-backup-svc`, start and end ("The outside dead-man switch"). Its archives go off the host as the kind `warehouse` ("Off-site copy (OneDrive)").
 
@@ -628,7 +628,7 @@ run prunes another's copies (a kind not named is neither copied nor pruned):
 
 | timer | kinds (`PGDT_OFFSITE_KINDS`) | runs after |
 |---|---|---|
-| `pgdt-offsite-backup` of `pgdt-svc` on ESI (`conf/deploy/host_tasks.yaml`, svc_host_timers; "The data platform on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin` | `warehouse,airflow`: the warehouse of record and Airflow's metadata database | that account's Airflow database backup (03:15, a 30-minute limit) |
+| `pgdt-offsite-backup` of `pgdt-svc` on ESI (`conf/deploy/systemd/svc`; "The data platform on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin` | `warehouse,airflow`: the warehouse of record and Airflow's metadata database | that account's Airflow database backup (03:15, a 30-minute limit) |
 | `pgdt-prd-offsite-backup` of `pgdt-prd` on ESI (prd_host_timers; "Production on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin`, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-prd` | `pub,keycloak`: the production publication database and the production Keycloak | that account's publication backup (02:50, a 3-hour limit) |
 | `pgdt-offsite-backup-wsl` of the WSL account (wsl_timers, the transition backups, until the #468 cut-over plus its rollback window), from that account's clone, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-wsl` | `pub,keycloak`: the Windows host's `pgdt_pub` and `lan` Keycloak, which the members' site serves until #468 | the WSL publication backup (02:50) |
 
@@ -779,7 +779,7 @@ enables it.
 
 **The off-site copy check of pgdt-svc** (#486). The kinds `pgdt-svc` copies, `warehouse` and `airflow`, have no restore drill for
 their 7-Zip archives yet (the warehouse's is "The lab_database restore drill", by hand). The unit `pgdt-offsite-check` of `pgdt-svc`
-(`conf/deploy/host_tasks.yaml`, svc_host_timers "off-site copy check"; the second Saturday of each month at 06:00, a week after the
+(`conf/deploy/systemd/svc/pgdt-offsite-check.timer`; the second Saturday of each month at 06:00, a week after the
 restic drill of the first) proves what the tools prove without new code:
 
 1. `rclone sync` of `<PGDT_OFFSITE_REMOTE>:<PGDT_OFFSITE_FOLDER>/warehouse` and `.../airflow`, the archives of the last 3 days
@@ -805,8 +805,8 @@ journalctl --user -u pgdt-offsite-check.service -n 60 --no-pager           # eac
 
 Then the restore test of one downloaded copy, by hand, as "The lab_database restore drill" does it, from the archive in
 `~/.cache/pgdt-offsite-check/airflow` (the small one) into a labelled throwaway, never over the running database; record both runs in
-the table of "Restore drills on ESI" as the drill `off-site svc`. After a clean run, one pull request sets `enabled: true` on "off-site
-copy check" and adds `pgdt-offsite-check.timer` to `ROLE_TIMERS[svc]` of `install_user_env.sh`, whose next run enables it.
+the table of "Restore drills on ESI" as the drill `off-site svc`. After a clean run, one pull request adds `[Install]` with
+`WantedBy=timers.target` to `pgdt-offsite-check.timer` of `conf/deploy/systemd/svc`; the next deploy enables it (decision 0079).
 
 ## Contracts that check database state are not run for a pull request (2026-11-04)
 
@@ -1698,7 +1698,7 @@ three staging units `pgdt-stg-*.service` and the development database's `pgdt-de
 "Runner pool on ESI", "Staging on ESI" and "Development database on ESI" have that step.
 
 That is the script's default role, `--role user`. With `--role svc` it sets up the data platform account `pgdt-svc` instead: the same two
-timers, no kernel modules and no devcontainer CLI, 7-Zip and rclone, and the units of `svc_host_timers` and `svc_host_services` ("The data
+timers, no kernel modules and no devcontainer CLI, 7-Zip and rclone, and the unit files of `conf/deploy/systemd/svc` and the units of `svc_host_services` ("The data
 platform on ESI").
 
 ## Runner pool on ESI (2026-12-02)
@@ -2891,9 +2891,10 @@ docker exec -u postgres pgdt-db pgbackrest --stanza=pgdt-warehouse check
 systemctl --user start pgdt-warehouse-pitr-full.service            # the full backup, once; `journalctl --user -u pgdt-warehouse-pitr-full -f`
 python ~/pgdt/repo/governance/check_backup_fresh.py --pgbackrest pgdt-db     # exit 0
 systemctl --user start pgdt-restore-drill.service                  # one drill by hand; its journal prints the RTO and the RPO
-systemctl --user enable --now pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.timer
-systemctl --user enable --now pgdt-restore-drill.timer             # after the drill ended clean
 ```
+
+Then one pull request adds `[Install]` with `WantedBy=timers.target` to the four `pgdt-warehouse-pitr-*.timer` files of `conf/deploy/systemd/svc`, and
+another to `pgdt-restore-drill.timer` after the drill ended clean: the next deploy's `install_user_env.sh --role svc` enables each (decision 0079).
 
 The timers are `Persistent=true`. Healthchecks monitors the outcome, not each run: the hourly `check` unit pings
 `pgdt-warehouse-pitr-check-svc` and the restore drill `pgdt-restore-drill-svc`; the full, diff and incr backup units ping nothing. The
@@ -3177,7 +3178,7 @@ Run as `pgdt-svc`, with `DOCKER_HOST` set to its socket. `<stamp>` is the window
 
 The data platform of record (the warehouse, Airflow and its metadata database, their nightly backups and the
 off-site copy) runs on the **data platform account `pgdt-svc`** of the ESI server (to-do E13; "The cut-over", below): no sudo,
-linger on, its own rootless Docker, its clone `~/pgdt/repo`. Its units are `conf/deploy/host_tasks.yaml` `svc_host_timers` and `svc_host_services`, written by
+linger on, its own rootless Docker, its clone `~/pgdt/repo`. Its timers are the unit files of `conf/deploy/systemd/svc` (decision 0079) and its services `conf/deploy/host_tasks.yaml` `svc_host_services`, written by
 `install_user_env.sh --role svc` with the two housekeeping timers of "A user-space host (no sudo)". Each unit that runs Docker sets `DOCKER_HOST` to the
 account's own socket; a host setting comes from the account's host env file (`~/.config/pgdt/host.env`), never from a unit's text.
 
@@ -3278,8 +3279,10 @@ rp --name airflow backup                                        # the first run 
 rp --name airflow snapshots --tag airflow                       # time, id and paths of each snapshot
 .venv/bin/python governance/check_backup_fresh.py --restic airflow   # exit 0: the newest snapshot is under 26 h old
 bash conf/deploy/restic/drill.sh airflow                        # the drill, below; its last line says `clean`
-systemctl --user enable --now pgdt-airflow-db-restic.timer pgdt-restic-check.timer pgdt-airflow-restic-drill.timer   # after the drill ended clean
 ```
+
+After the drill ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-airflow-db-restic.timer`,
+`pgdt-restic-check.timer` and `pgdt-airflow-restic-drill.timer` of `conf/deploy/systemd/svc`; the next deploy enables the three (decision 0079).
 
 **On `pgdt-prd`**, the same, with its two kinds, once the clone is at a release with this change (`checkout --target clone --role prd`,
 "The clone of an ESI account") and `install_user_env.sh --role prd` has run; the host env file already names `PGDT_BACKUP_ENV_FILE`

@@ -1,0 +1,11 @@
+[Unit]
+Description=PGDT restic repository check, a tenth of the data read back (reads only ~/pgdt/backups/restic)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_check.log --name repository check
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

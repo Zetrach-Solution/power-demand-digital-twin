@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT restic repository check, Sunday 05:00 Tokyo time
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

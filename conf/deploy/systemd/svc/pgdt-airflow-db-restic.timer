@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT Airflow metadata database into the restic repository, daily 03:45 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

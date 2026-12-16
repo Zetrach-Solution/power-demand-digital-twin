@@ -1,0 +1,9 @@
+[Unit]
+Description=PGDT warehouse pgBackRest incremental backup, 08:30, 14:30 and 20:30 Tokyo time except Saturday 20:30
+
+[Timer]
+OnCalendar=*-*-* 08:30:00 Asia/Tokyo
+OnCalendar=*-*-* 14:30:00 Asia/Tokyo
+OnCalendar=Sun,Mon..Fri *-*-* 20:30:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

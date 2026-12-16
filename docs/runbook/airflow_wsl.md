@@ -440,8 +440,8 @@ stopping the container: the scheduler exits when its database goes away. Never r
 volume `pgdt_airflow_data`: it is the run history, and `docker volume rm` of it is one-way.
 
 **Backup.** Airflow's metadata database of record is `pgdt_airflow_db` of the ESI account `pgdt-svc`,
-and its one backup is that account's timer `pgdt-airflow-db-backup` (`conf/deploy/host_tasks.yaml`,
-svc_host_timers; RUNBOOK, "The data platform on ESI"): `db/archive_warehouse.py` at 03:15, the dump and the
+and its one backup is that account's timer `pgdt-airflow-db-backup` (`conf/deploy/systemd/svc`;
+RUNBOOK, "The data platform on ESI"): `db/archive_warehouse.py` at 03:15, the dump and the
 roles in one encrypted `airflow_<stamp>.7z` in that account's backup folder (`DT_BACKUP_DIR`), opened with
 the key before it counts, its check `pgdt-airflow-db-backup-svc`. The retired WSL Airflow's database on the
 Windows host has no backup; the `airflow_<stamp>.7z` archives its timer left there are kept.

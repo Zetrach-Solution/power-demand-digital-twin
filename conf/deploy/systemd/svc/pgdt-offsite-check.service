@@ -1,0 +1,17 @@
+[Unit]
+Description=PGDT monthly check of the off-site copy: the newest warehouse and Airflow archives downloaded from the remote and opened with the key (reads the remote; writes only its cache folder)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+CacheDirectory=pgdt-offsite-check
+ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/warehouse" %C/pgdt-offsite-check/warehouse --max-age 3d --delete-excluded'
+ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; c="$$(pgdt_setting PGDT_RCLONE_CONFIG_FILE)"; r="$$(pgdt_setting PGDT_OFFSITE_REMOTE)"; f="$$(pgdt_setting PGDT_OFFSITE_FOLDER)"; exec rclone --config "$${c:?PGDT_RCLONE_CONFIG_FILE is not set}" sync "$${r:?PGDT_OFFSITE_REMOTE is not set}:$${f:?PGDT_OFFSITE_FOLDER is not set}/airflow" %C/pgdt-offsite-check/airflow --max-age 3d --delete-excluded'
+ExecStart=/bin/bash -c 'set -o pipefail; set -- %C/pgdt-offsite-check/warehouse/*.7z; [ -f "$$1" ] || { echo "warehouse: no copy of the last 3 days came back from the remote"; exit 1; }; %h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --print-key | 7zz t "$${@: -1}"'
+ExecStart=/bin/bash -c 'set -o pipefail; set -- %C/pgdt-offsite-check/airflow/*.7z; [ -f "$$1" ] || { echo "airflow: no copy of the last 3 days came back from the remote"; exit 1; }; %h/pgdt/repo/.venv/bin/python db/archive_warehouse.py --print-key | 7zz t "$${@: -1}"'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

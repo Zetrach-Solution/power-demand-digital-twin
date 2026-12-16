@@ -8,13 +8,11 @@
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc [--check]   # the same, for the data platform account pgdt-svc
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd [--check]   # the same, for the production account pgdt-prd
 #
-# --role: which account of the host this is, and so which units and tools it gets (ROLE_UNITS, ROLE_TIMERS; governance/host_tasks.py
-# HOST_ROLES). `user`, the default, is the account where the agent sandbox, the runner pool, staging and the development database run:
-# conf/deploy/host_tasks.yaml user_host_timers and user_host_services, the kernel modules and the devcontainer CLI. `svc` is the service
-# account pgdt-svc (to-do E13: the warehouse, Airflow and the nightly backups): user_host_timers, svc_host_timers and svc_host_services, and
-# 7-Zip (7zz) and rclone for the backups and the off-site copy instead of the modules and the devcontainer CLI. `prd` is the production
-# account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI": the members' site and its backups): user_host_timers, prd_host_timers and
-# prd_host_services, and the same two backup tools as svc (backup_tools, one step for both roles).
+# --role: which account of the host this is, and so which units and tools it gets (ROLE_UNITS, ROLE_TIMERS, conf/deploy/systemd/<role>).
+# `user`, the default, is the account where the agent sandbox, the runner pool, staging and the development database run: the kernel modules
+# and the devcontainer CLI. `svc` is the service account pgdt-svc (to-do E13: the warehouse, Airflow and the nightly backups), `prd` the
+# production account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI": the members' site and its backups); both get 7-Zip (7zz) and rclone
+# for the backups and the off-site copy instead (backup_tools, one step for both roles).
 #
 # A script of its own, not a mode of orchestration/wsl/install_linux_env.sh: that one builds a checkout's environments and leaves the host's
 # prerequisites to its root half (install_dev_prereqs_root.sh, with sudo). Here there is no root half; this script is that half done in user
@@ -47,16 +45,11 @@
 #      not GitHub's is a `not done` line with the git remote set-url command (governance/host_tasks.py checkout --target clone); Docker's data root has the hygiene timer. The role svc, whose
 #      pgdt-airflow.service starts start_airflow.sh, adds ~/airflow-pgdt/logs (AIRFLOW_LOGS_AGE): files by age, the folder kept; and the landing
 #      folder ~/pgdt/landing/check_results (LANDING_AGE), where its DAGs leave check-result rows for pgdt-prd, the same way.
-#   5. the units of the role: for user, the timers of conf/deploy/host_tasks.yaml user_host_timers, Docker hygiene and the disk budget, and
-#      the services of its user_host_services, the runner pool's scaler, the three staging units, its agent collector and the dev database; for svc,
-#      the same two timers, the timers of svc_host_timers (the backups, the off-site copy and its check, the restore drill, the restic backup, check and drill) and the services of
-#      svc_host_services (pgdt-db, the warehouse of record, pgdt-airflow-db, pgdt-airflow, the three MLflow units, and the metrics store's
-#      pgdt-prometheus, pgdt-otelcol, pgdt-grafana, the alert units and pgdt-blackbox, the deploy runner pgdt-svc-runner of decision 0073); for prd, the same two timers,
-#      the timers of prd_host_timers (the Keycloak, publication and off-site backups, the check results, the restore drill, the two restic backups and the restic check) and the services of
-#      prd_host_services (the three production units, the agent collector and the two Keycloak units). Each unit's text from
-#      governance/host_tasks.py render, written into ~/.config/systemd/user, then each timer the file declares enabled is enabled
-#      (ROLE_TIMERS: of svc_host_timers the three backups; the restore drill and the three restic timers are written disabled; of prd_host_timers the three backups and
-#      the check results; the restore drill and the three restic timers are written disabled). A service is written and never enabled here: RUNBOOK does it,
+#   5. the units of the role, written into ~/.config/systemd/user: those conf/deploy/host_tasks.yaml declares for it, each rendered by
+#      governance/host_tasks.py render (every role: user_host_timers, Docker hygiene and the disk budget; user: user_host_services; svc:
+#      svc_host_services; prd: prd_host_timers and prd_host_services), then its unit files of conf/deploy/systemd/<role> as they are (svc: the
+#      timers of the backups, the off-site copy and its check, pgBackRest, the restore drill and restic; decision 0079). Then each timer declared enabled
+#      (ROLE_TIMERS) or whose file has an [Install] section is enabled; any other is written disabled. A service is written and never enabled here: RUNBOOK does it,
 #      in "Runner pool on ESI", "Staging on ESI", "Development database on ESI", "Warehouse of record on ESI", "The data platform on
 #      ESI", "Observability on ESI (decision 0058)" and "Production on ESI".
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
@@ -127,15 +120,15 @@ LOGS_AGE=30d                      # ~/pgdt/logs
 AIRFLOW_LOGS_AGE=30d              # ~/airflow-pgdt/logs, the role svc's: Airflow's task logs
 LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's: the check-result rows pgdt-prd loads (PGDT_CHECK_LANDING_DIR)
 # Each role's units in host_tasks.yaml's order (host_tasks.py user_host_units), and the timers of them it enables (enabled_host_timers);
-# a test holds both to the file.
+# a test holds both to the file. Step 5 then installs the role's unit files of conf/deploy/systemd/<role> (decision 0079).
 declare -A ROLE_UNITS=(
   [user]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service pgdt-dev-db.service"
-  [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-warehouse-backup.service pgdt-warehouse-backup.timer pgdt-airflow-db-backup.service pgdt-airflow-db-backup.timer pgdt-offsite-backup.service pgdt-offsite-backup.timer pgdt-warehouse-pitr-full.service pgdt-warehouse-pitr-full.timer pgdt-warehouse-pitr-diff.service pgdt-warehouse-pitr-diff.timer pgdt-warehouse-pitr-incr.service pgdt-warehouse-pitr-incr.timer pgdt-warehouse-pitr-check.service pgdt-warehouse-pitr-check.timer pgdt-restore-drill.service pgdt-restore-drill.timer pgdt-airflow-db-restic.service pgdt-airflow-db-restic.timer pgdt-restic-check.service pgdt-restic-check.timer pgdt-airflow-restic-drill.service pgdt-airflow-restic-drill.timer pgdt-offsite-check.service pgdt-offsite-check.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
+  [svc]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
   [prd]="pgdt-docker-hygiene.service pgdt-docker-hygiene.timer pgdt-disk-budget.service pgdt-disk-budget.timer pgdt-prd-keycloak-backup.service pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.service pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.service pgdt-prd-offsite-backup.timer pgdt-prd-check-results.service pgdt-prd-check-results.timer pgdt-prd-restore-drill.service pgdt-prd-restore-drill.timer pgdt-prd-offsite-drill.service pgdt-prd-offsite-drill.timer pgdt-prd-quarantine-expiry.service pgdt-prd-quarantine-expiry.timer pgdt-prd-keycloak-restic.service pgdt-prd-keycloak-restic.timer pgdt-prd-pub-restic.service pgdt-prd-pub-restic.timer pgdt-prd-restic-check.service pgdt-prd-restic-check.timer pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
 declare -A ROLE_TIMERS=(
   [user]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
-  [svc]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer pgdt-warehouse-backup.timer pgdt-airflow-db-backup.timer pgdt-offsite-backup.timer"
+  [svc]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer"
   [prd]="pgdt-docker-hygiene.timer pgdt-disk-budget.timer pgdt-prd-keycloak-backup.timer pgdt-prd-pub-backup.timer pgdt-prd-offsite-backup.timer pgdt-prd-check-results.timer"
 )
 CLONE_ORIGIN=Zetrach-Solution/power-demand-digital-twin     # the one origin a clone of an ESI account has (host_tasks.py CLONE_ORIGIN_NAME; a test holds them equal)
@@ -584,11 +577,11 @@ e %h/pgdt/landing/check_results - - - $LANDING_AGE"   # the landing folder: file
   summary+=("layout:   $PGDT/{repo,setup,logs}; setup kept $SETUP_AGE, logs $LOGS_AGE (systemd-tmpfiles-clean.timer)")
 }
 
-# ---- 5. the user timers of conf/deploy/host_tasks.yaml user_host_timers, and the services of user_host_services (written, not enabled)
+# ---- 5. the units of the role: those of conf/deploy/host_tasks.yaml, rendered, then its unit files of conf/deploy/systemd/<role>
 
 install_units() {
   local -a py=()
-  local unit text reload=no pyyaml
+  local unit text reload=no pyyaml file units="$REPO/conf/deploy/systemd/$role"
   if [ -n "${PGDT_PYTHON:-}" ]; then
     py=("$PGDT_PYTHON")
   elif [ -x "$REPO/.venv/bin/python" ]; then
@@ -608,8 +601,13 @@ install_units() {
     put_file "$UNIT_DIR/$unit" 644 "$text"
     if [ "$changed" = yes ]; then reload=yes; fi
   done
+  for file in "$units"/pgdt-*; do                      # decision 0079: then the role's unit files, each written as it is
+    if [ -f "$file" ]; then put_file "$UNIT_DIR/${file##*/}" 644 "$(< "$file")"; fi
+    if [ "$changed" = yes ]; then reload=yes; fi
+  done
   if [ "$reload" = yes ]; then run systemctl --user daemon-reload; fi
-  for unit in ${ROLE_TIMERS[$role]}; do                # the timers declared enabled; a timer declared disabled is written and left alone
+  # the timers declared enabled, then each timer file with an [Install] section; any other timer is written and left alone
+  for unit in ${ROLE_TIMERS[$role]} $(grep -lx '\[Install\]' "$units"/*.timer 2> /dev/null | sed 's|.*/||'); do
     if systemctl --user is-enabled --quiet "$unit" 2> /dev/null && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
       echo "ok: $unit is enabled and active"
     else

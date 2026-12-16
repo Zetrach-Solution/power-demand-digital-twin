@@ -25,7 +25,8 @@ The columns, and the rules a row must keep (the table's CHECK constraints say th
 
 What is expected (`expected()`, served beside the rows by GET /v1/checks): each check a producer writes on every run (`producers()`), and its expected interval, the time
 between two runs of that producer, derived from where the run is scheduled: the enabled task or the host timer of conf/deploy/host_tasks.yaml whose action runs the producer
-(a script, or a callable named as pgdt_pins.task takes it) with --results-jsonl, or the Airflow DAG under orchestration/dags whose code runs it so (its `schedule`, read from the file as text, never by importing it). Nothing
+(a script, or a callable named as pgdt_pins.task takes it) with --results-jsonl, or the Airflow DAG under orchestration/dags whose code runs it so (its `schedule`, read from the file as text, never by importing it),
+or the systemd timer file under conf/deploy/systemd whose service runs it so (its OnCalendar= lines; decision 0079). Nothing
 here types an interval. A check whose producer no declaration runs has an unknown interval (null): the page can show when it last ran, never that it is stale. A check with
 an interval and no row is unknown; one whose newest row is older than its interval is stale. The table holds no interval column.
 The period of each Healthchecks check of infra/terraform/healthchecks is read from the same declarations (`ping_schedule()`), by the check the task, timer or DAG pings.
@@ -411,6 +412,9 @@ SCHEDULES = ROOT / "conf" / "deploy" / "host_tasks.yaml"
 DAGS = (
     ROOT / "orchestration" / "dags"
 )  # the Airflow DAG files, read as text (data jobs are DAGs: decision 0049)
+UNITS = (
+    ROOT / "conf" / "deploy" / "systemd"
+)  # the ESI accounts' systemd unit files, <role>/pgdt-*.timer and .service, read as text (decision 0079)
 RESULTS_FLAG = "--results-jsonl"  # a producer writes rows only when it is given this file
 PING_SCRIPT = "orchestration/liveness_ping.py"  # what a DAG task runs to ping a Healthchecks check
 # The trigger phrases of conf/deploy/host_tasks.yaml (governance/host_tasks.py TRIGGER is their grammar), read for the time between two runs.
@@ -565,10 +569,12 @@ def _shortest(
     task_runs: Callable[[Mapping[str, Any]], bool],
     timer_runs: Callable[[Mapping[str, Any]], bool],
     dag_runs: Callable[[str], bool],
+    units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
     """(the shortest interval, the task, timer or DAG that sets it) among the enabled tasks and the user-space host's timers (by their
-    .timer units' calendar lines, governance/host_tasks.py timer_calendars() and calendar_gap()) of the declared file and the DAGs of `dags` (read_dags()) that the three predicates accept (a host timer by
-    timer_runs); (None, None) when none does, or when the ones that do fire only once or are run by hand."""
+    .timer units' calendar lines, governance/host_tasks.py timer_calendars() and calendar_gap()) of the declared file, the DAGs of `dags` (read_dags()) and the
+    timer files of `units` (read_units()) that the predicates accept (a host timer by timer_runs; a DAG's code and a timer file's service by dag_runs);
+    (None, None) when none does, or when the ones that do fire only once or are run by hand."""
     found: list[tuple[int, str, str]] = []
     for name, task in (declared.get("tasks") or {}).items():
         if isinstance(task, dict) and task.get("enabled") is True and task_runs(task):
@@ -588,6 +594,10 @@ def _shortest(
         e = calendar_gap(host_tasks.timer_calendars(timer))
         if e:
             found.append((seconds(e) or 0, e, str(name)))
+    for name, unit in (units or {}).items():
+        e = calendar_gap(unit["calendars"]) if dag_runs(str(unit["code"])) else None
+        if e:
+            found.append((seconds(e) or 0, e, str(name)))
     for name, dag in dags.items():
         e = cron_every(dag.get("schedule"))
         if e and dag_runs(str(dag.get("code", ""))):
@@ -599,11 +609,14 @@ def _shortest(
 
 
 def schedule_of(
-    script: str, declared: Mapping[str, Any], dags: Mapping[str, Mapping[str, Any]] | None = None
+    script: str,
+    declared: Mapping[str, Any],
+    dags: Mapping[str, Mapping[str, Any]] | None = None,
+    units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
     """(expected interval, the task, timer or DAG that sets it) for one producer script: the shortest interval among the enabled tasks and the host timers of the declared
-    file whose action runs the script with --results-jsonl, and the DAGs of `dags` (read_dags()) whose code runs it so; (None, None) when none does, or when the ones
-    that do fire only once or are run by hand."""
+    file whose action runs the script with --results-jsonl, and the DAGs of `dags` (read_dags()) and the timer files of `units` (read_units()) whose code runs it so;
+    (None, None) when none does, or when the ones that do fire only once or are run by hand."""
     return _shortest(
         declared,
         dags or {},
@@ -614,15 +627,19 @@ def schedule_of(
         ),
         lambda timer: _runs(str(timer.get("command", "")), script),
         lambda code: _runs(code, script),
+        units,
     )
 
 
 def ping_schedule(
-    check: str, declared: Mapping[str, Any], dags: Mapping[str, Mapping[str, Any]] | None = None
+    check: str,
+    declared: Mapping[str, Any],
+    dags: Mapping[str, Mapping[str, Any]] | None = None,
+    units: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[str | None, str | None]:
     """(expected interval, the task, timer or DAG that sets it) for one Healthchecks check of infra/terraform/healthchecks (its file key): the shortest interval
-    among the enabled tasks and the user-space host's timers (the ESI account pgdt-svc's among them) of the declared file whose
-    `healthchecks` lists the check, and the DAGs whose code runs liveness_ping.py with it;
+    among the enabled tasks and the user-space host's timers of the declared file whose `healthchecks` lists the check, and the DAGs and the
+    timer files of `units` (read_units(): the ESI account pgdt-svc's timers) whose code runs liveness_ping.py with it;
     (None, None) when none does. The checks' periods come from here, as the producers' intervals do, so neither is typed twice."""
     pinged = re.compile(re.escape(PING_SCRIPT) + r"\s+" + re.escape(check) + r"(?![\w-])")
 
@@ -630,7 +647,7 @@ def ping_schedule(
         return check in (entry.get("healthchecks") or [])
 
     return _shortest(
-        declared, dags or {}, lists, lists, lambda code: pinged.search(code) is not None
+        declared, dags or {}, lists, lists, lambda code: pinged.search(code) is not None, units
     )
 
 
@@ -724,19 +741,36 @@ def read_dags(folder: pathlib.Path | str = DAGS) -> dict[str, dict[str, Any]]:
     return {p.name: read_dag(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*.py"))}
 
 
+def read_units(folder: pathlib.Path | str = UNITS) -> dict[str, dict[str, Any]]:
+    """{timer: {calendars (the values of its OnCalendar= lines), code (the text of the .service it starts)}} for every <role>/*.timer file of the folder, by the
+    timer's name without .timer. Raises OSError when the folder, or a timer's service, is not there, as read_dags() does: an interval is never guessed."""
+    folder = pathlib.Path(folder)
+    if not folder.is_dir():
+        raise FileNotFoundError(f"no unit folder at {folder}")
+    return {
+        p.stem: {
+            "calendars": re.findall(r"^OnCalendar=(.+)$", p.read_text(encoding="utf-8"), re.M),
+            "code": p.with_suffix(".service").read_text(encoding="utf-8"),
+        }
+        for p in sorted(folder.glob("*/*.timer"))
+    }
+
+
 def expected(
-    path: pathlib.Path | str = SCHEDULES, dags: pathlib.Path | str = DAGS
+    path: pathlib.Path | str = SCHEDULES,
+    dags: pathlib.Path | str = DAGS,
+    units: pathlib.Path | str = UNITS,
 ) -> list[dict[str, Any]]:
     """Every expected check, ordered by subject and check id (byte order, as GET /v1/checks orders its rows): {check_id, subject, source, audience, expected_every (an ISO
-    8601 duration, or None when no declaration schedules the producer), scheduled_by (the task, timer or DAG it comes from, or None)}. Raises OSError when the declared
-    file or the DAG folder cannot be read, and SyntaxError for a DAG file that does not parse: an interval is never guessed."""
+    8601 duration, or None when no declaration schedules the producer), scheduled_by (the task, timer, DAG or timer file it comes from, or None)}. Raises OSError
+    when the declared file, the DAG folder or the unit folder cannot be read, and SyntaxError for a DAG file that does not parse: an interval is never guessed."""
     import yaml
 
     declared = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
-    read = read_dags(dags)
+    read, timers = read_dags(dags), read_units(units)
     out = []
     for script, checks in producers().items():
-        interval, by = schedule_of(script, declared, read)
+        interval, by = schedule_of(script, declared, read, timers)
         out += [
             {
                 "check_id": c,

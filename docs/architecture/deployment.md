@@ -5,8 +5,8 @@ server, one Linux account per role, each with no sudo, linger on, its own rootle
 and 0073; RUNBOOK, "A user-space host (no sudo)"). The Windows host is **transitional**: it serves the members' site until the #468
 cut-over to production on ESI and stays the way back for that cut-over's rollback window (`docs/runbook/members_site_cutover.md`); the
 rest of its runtime retired with the Windows exit (#744). The facts the view draws are written once in [`model.yaml`](model.yaml) and
-held to the files that define them by `tests/unit/test_architecture_model.py`: `conf/deploy/host_tasks.yaml` (every unit and timer of the
-ESI accounts, and the Windows host's scheduled tasks), `docker-compose.yml`, `conf/gateway/` (the compose files and `env/*.env`),
+held to the files that define them by `tests/unit/test_architecture_model.py`: `conf/deploy/host_tasks.yaml` and `conf/deploy/systemd/` (every unit and
+timer of the ESI accounts, and the Windows host's scheduled tasks), `docker-compose.yml`, `conf/gateway/` (the compose files and `env/*.env`),
 `conf/observability/`, `orchestration/lineage/`, `.github/workflows/` and `.github/runners.yaml`. A pull request that moves a unit, a
 container, a port, a bind or a runner updates this page and the model in the same pull request.
 
@@ -38,7 +38,7 @@ Each account also runs the two housekeeping timers of `user_host_timers`: `pgdt-
 
 | Account | Enabled | Written disabled, enabled by the Lead after a first run by hand |
 |---|---|---|
-| `pgdt-svc` (`svc_host_timers`) | `pgdt-warehouse-backup` 02:00, `pgdt-airflow-db-backup` 03:15, `pgdt-offsite-backup` 04:00 | the pgBackRest timers of the warehouse (decision 0062: `pgdt-warehouse-pitr-full`, `-diff`, `-incr`, `-check`), `pgdt-restore-drill`, the restic timers of Airflow's metadata database (decision 0071: `pgdt-airflow-db-restic`, `pgdt-restic-check`, `pgdt-airflow-restic-drill`) and `pgdt-offsite-check` |
+| `pgdt-svc` (`conf/deploy/systemd/svc`) | `pgdt-warehouse-backup` 02:00, `pgdt-airflow-db-backup` 03:15, `pgdt-offsite-backup` 04:00 | the pgBackRest timers of the warehouse (decision 0062: `pgdt-warehouse-pitr-full`, `-diff`, `-incr`, `-check`), `pgdt-restore-drill`, the restic timers of Airflow's metadata database (decision 0071: `pgdt-airflow-db-restic`, `pgdt-restic-check`, `pgdt-airflow-restic-drill`) and `pgdt-offsite-check` |
 | `pgdt-prd` (`prd_host_timers`) | `pgdt-prd-keycloak-backup` 01:45, `pgdt-prd-pub-backup` 02:50, `pgdt-prd-offsite-backup` 04:00, `pgdt-prd-check-results` 04:30 | `pgdt-prd-restore-drill`, `pgdt-prd-offsite-drill`, `pgdt-prd-quarantine-expiry`, and the restic timers `pgdt-prd-keycloak-restic`, `pgdt-prd-pub-restic`, `pgdt-prd-restic-check` |
 
 The data jobs are Airflow DAGs of `pgdt-svc` (decision 0049): `pgdt_verify` at 05:00 and `pgdt_check_results` at 04:00, each pinging its

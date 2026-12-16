@@ -49,16 +49,18 @@ def test_the_checks_fit_the_free_plan():
 
 
 def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
-    """One interval source: the trigger of the task or timer whose `healthchecks` lists the check, or the schedule of the DAG that pings it,
-    read as GET /v1/checks reads its intervals. Moving a trigger without its timeout here fails this test."""
+    """One interval source: the trigger of the task or timer whose `healthchecks` lists the check, or the schedule of the DAG or the calendar of
+    the timer file (conf/deploy/systemd) that pings it, read as GET /v1/checks reads its intervals. Moving a trigger without its timeout here
+    fails this test."""
     declared = yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8"))
-    dags = cr.read_dags()
+    dags, units = cr.read_dags(), cr.read_units()
     for key, (_, timeout, _, _) in CHECKS.items():
         if key in ALERTMANAGER_PINGS:
             continue
-        interval, by = cr.ping_schedule(key, declared, dags)
+        interval, by = cr.ping_schedule(key, declared, dags, units)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
     assert cr.ping_schedule("verify", declared, dags) == ("P1D", "pgdt_verify")
+    assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P35D", "pgdt-restore-drill")   # the longest gap of its calendar
 
 
 ALERTMANAGER_PINGS = {"alerting-svc"}   # pinged by Alertmanager's dead-man route, not by a task, timer or DAG (#1117)
@@ -69,7 +71,7 @@ def test_the_alerting_dead_mans_period_is_its_alertmanager_routes_repeat_interva
     config = yaml.safe_load((ROOT / "conf" / "observability" / "alertmanager.yml").read_text(encoding="utf-8"))
     [route] = [r for r in config["route"]["routes"] if r["receiver"] == "healthchecks-deadman"]
     assert route["repeat_interval"] == "5m" and CHECKS["alerting-svc"][1] == 300
-    assert cr.ping_schedule("alerting-svc", yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8")), cr.read_dags()) == (None, None)
+    assert cr.ping_schedule("alerting-svc", yaml.safe_load(cr.SCHEDULES.read_text(encoding="utf-8")), cr.read_dags(), cr.read_units()) == (None, None)
 
 
 def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():

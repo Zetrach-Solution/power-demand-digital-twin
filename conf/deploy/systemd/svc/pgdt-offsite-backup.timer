@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT off-site copy of the backups, daily 04:00 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

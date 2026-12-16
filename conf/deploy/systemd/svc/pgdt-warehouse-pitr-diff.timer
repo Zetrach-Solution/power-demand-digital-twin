@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT warehouse pgBackRest differential backup, Sunday to Friday 00:30 Tokyo time
+
+[Timer]
+OnCalendar=Sun,Mon..Fri *-*-* 00:30:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
