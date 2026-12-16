@@ -121,3 +121,43 @@ def test_what_is_not_a_file_is_refused():
     c, _ = _client(_Site(), gap=0)
     with pytest.raises(RuntimeError, match="http"):
         c.get("file:///etc/passwd")
+
+
+class _RangeSite:
+    """A fake site that answers a range request of `data` with 206 and its Content-Range; `lie` shifts the range it says it sends."""
+
+    def __init__(self, data, lie=0):
+        self.data, self.lie, self.asked = data, lie, []
+
+    def __call__(self, url, timeout, headers=None):
+        if url.endswith("/robots.txt"):
+            return _Resp(b"")
+        want = (headers or {})["Range"]
+        self.asked.append(want)
+        first, _, last = want.removeprefix("bytes=").partition("-")
+        start, stop = (len(self.data) - int(last), len(self.data)) if not first else (int(first), int(last) + 1)
+        body = self.data[start:stop]
+        return _Resp(body, 206, {"Content-Range": f"bytes {start + self.lie}-{start + self.lie + len(body) - 1}/{len(self.data)}"})
+
+
+def test_a_range_is_asked_for_by_one_request_under_the_same_rules_and_checked():
+    data = bytes(range(256)) * 4
+    site = _RangeSite(data)
+    c, clock = _client(site, gap=1.5)
+    assert c.get_range("https://example.org/a.zip", 10, 20) == (data[10:20], 1024)
+    assert c.get_range("https://example.org/a.zip", -16) == (data[-16:], 1024)
+    assert site.asked == ["bytes=10-19", "bytes=-16"] and clock.slept == [1.5, 1.5]   # robots, then each range: the gap between every two
+    with pytest.raises(RuntimeError, match="asked for bytes=10-19"):
+        _client(_RangeSite(data, lie=1), gap=0)[0].get_range("https://example.org/a.zip", 10, 20)
+    for start, stop in ((5, 5), (-1, 3), (3, None)):
+        with pytest.raises(ValueError, match="not a range"):
+            c.get_range("https://example.org/a.zip", start, stop)
+
+
+def test_a_reply_that_ignores_the_range_is_refused():
+    def whole(url, timeout, headers=None):
+        return _Resp(b"" if url.endswith("/robots.txt") else b"the whole file", 200, {})
+
+    c, _ = _client(whole, gap=0)
+    with pytest.raises(RuntimeError, match="HTTP 200"):
+        c.get_range("https://example.org/a.zip", 0, 4)

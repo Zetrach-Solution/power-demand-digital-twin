@@ -7,13 +7,15 @@ The data-engineer charter (section 3) sets the rules, and this is where they are
   - one request at a time, and a fixed gap between two requests to the same host;
   - a timeout on every request.
 It also refuses what is not a file: a non-200 reply, an empty body, or an HTML page where a data
-file was expected.
+file was expected. `get_range` asks for a byte range of a file (an HTTP range request, RFC 9110 section 14)
+under the same rules, and refuses a reply that is not 206 with the range asked for.
 
 Mainstream equivalent: urllib.robotparser for robots.txt, as Python ships it, and a plain
 urllib request. A crawling framework (Scrapy) would do the same with more machinery than a handful of
 annual files needs.
 """
 
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -28,8 +30,8 @@ GAP_SECONDS = 6.0
 TIMEOUT = 60
 
 
-def _urlopen(url, timeout):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _urlopen(url, timeout, headers=None):
+    req = urllib.request.Request(url, headers={**(headers or {}), "User-Agent": USER_AGENT})
     return urllib.request.urlopen(req, timeout=timeout)
 
 
@@ -80,13 +82,16 @@ class PoliteClient:
         rp = self._robots_for(p.scheme, p.netloc)
         return rp is not None and rp.can_fetch(USER_AGENT, url)
 
-    def get(self, url):
+    def _ready(self, url):
         p = urllib.parse.urlsplit(url)
         if p.scheme not in ("http", "https"):
             raise RuntimeError(f"{url}: not an http(s) address")
         if not self.allowed(url):
             raise RuntimeError(f"{url}: refused by robots.txt (or robots.txt could not be read)")
         self._wait(p.netloc)
+
+    def get(self, url):
+        self._ready(url)
         with self._open(url, self.timeout) as r:
             status = getattr(r, "status", 200)
             if status != 200:
@@ -98,3 +103,22 @@ class PoliteClient:
         if body[:200].lstrip().lower().startswith((b"<!doctype html", b"<html")):
             raise RuntimeError(f"{url}: an HTML page, not the declared file")
         return body, headers
+
+    def get_range(self, url, start, stop=None):
+        """(bytes, the file's whole size) of bytes [start, stop) of `url`, by one range request; with a negative `start` and no `stop`,
+        the last -start bytes. Refused unless the reply is 206 with a Content-Range that starts where asked and holds what it says."""
+        if stop is None and start >= 0 or stop is not None and not 0 <= start < stop:
+            raise ValueError(f"range [{start}, {stop}) is not a range of bytes")
+        self._ready(url)
+        want = f"bytes={start}" if stop is None else f"bytes={start}-{stop - 1}"
+        with self._open(url, self.timeout, headers={"Range": want}) as r:
+            status = getattr(r, "status", 200)
+            body = r.read()
+            got = {k.lower(): v for k, v in r.headers.items()}.get("content-range", "")
+        m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", got.strip())
+        if status != 206 or not m:
+            raise RuntimeError(f"{url}: asked for {want}, the reply is HTTP {status} with Content-Range {got!r}")
+        first, last, size = (int(g) for g in m.groups())
+        if (stop is not None and first != start) or len(body) != last - first + 1:
+            raise RuntimeError(f"{url}: asked for {want}, got {got!r} and {len(body)} bytes")
+        return body, size
