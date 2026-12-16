@@ -789,7 +789,9 @@ def test_the_ci_read_target_refuses_another_command_user_or_schema_and_stored_fa
 
 def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
     """No other target has them, so the production build, the nightly check and the ci target's selection never run them as a role that may not read
-    labels. The folder holds the three contracts, each naming the one it replaces, and reads no ref()."""
+    labels. The folder holds the three contracts, each naming the one it is to replace, and reads no ref(). Nothing automated runs the folder yet, so
+    the runner keeps the three contracts."""
+    runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     cfg = yaml.safe_load(_text("dbt_project.yml"))["data_tests"]["pgdt"]["label_contracts"]
     assert cfg == {"+tags": ["label_tests"], "+enabled": "{{ (target.name == 'ci_read') | as_bool }}"}
     folder = DBT / "tests" / "label_contracts"
@@ -800,7 +802,8 @@ def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
     for p, cid in zip(tests, ("C1", "C33", "C34"), strict=True):
         text = p.read_text(encoding="utf-8")
         assert text.startswith(f"-- Contract {cid}:") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
-        assert described[p.stem].startswith(f"Contract {cid}, formerly in governance/check_contracts.py"), p.name
+        assert described[p.stem].startswith(f"Contract {cid}, also in governance/check_contracts.py"), p.name
+        assert f"\n# {cid} " in runner, cid                        # the runner keeps it until a CI step and a nightly path run the test
         assert f"| {cid} | `{p.name}` |" in readme, p.name
     assert "dbt test --target ci_read --select tag:label_tests" in readme
     contracts = DBT / "tests" / "contracts"

@@ -1,7 +1,7 @@
 # The data tests that read labelled data
 
 Contracts C1, C33 and C34 read labelled data: the answer-key membership, the years and rules it is declared under, the holds and the flag on the
-measured rows. They left `governance/check_contracts.py` for dbt (#1230; the decision on #492 of 2026-12-16) and are these singular tests. They run
+measured rows. They move from `governance/check_contracts.py` to dbt (#1230; the decision on #492 of 2026-12-16) as these singular tests, which run
 under a separate read-only test identity, never under the production transform role:
 
 ```bash
@@ -29,5 +29,6 @@ dbt test --target ci_read --select tag:label_tests
 That no member reaches the estimation input, the last part of the runner's C33, is C1's first predicate: the input's devices are measured
 devices, so the runner counted the same rows twice.
 
-The CI invocation sits beside the `ci` target's in the gates workflow's database job; the nightly `pgdt_verify` has no `ci_read` login on the
-production host (RUNBOOK, "dbt's tests beside the contracts").
+Nothing automated runs these tests yet: the gates workflow's database job has no `ci_read` step, and the production host has no `pgdt_ci_ro`
+login for the nightly `pgdt_verify`. Until both exist, `governance/check_contracts.py` keeps C1, C33 and C34 and runs them as before (RUNBOOK,
+"The tests that read labelled data").
