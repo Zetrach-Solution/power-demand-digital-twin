@@ -903,6 +903,7 @@ ONE_COLUMN_KEYS = {
     "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
     "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
     "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
+    "stg_ksj__railway_station": "station_group_code",
 }
 
 

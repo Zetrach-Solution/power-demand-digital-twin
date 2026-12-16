@@ -244,8 +244,8 @@ def test_the_catalogue_rows_carry_the_licence_attribution_and_edition():
     for key, item in kr.ITEMS.items():
         sql = bind(kr.CATALOGUE_SQL, kr.catalogue_params(key, 123, "2026-12-16"))
         assert item["source_id"] in sql and item["download_url"] in sql and "CC-BY-4.0" in sql and kr.TERMS_URL in sql
-        assert item["attribution"].endswith(item["page"] + "）を加工して作成")  # '...) processed by us'
+        assert item["attribution"].endswith(item["page"] + "\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210")  # '...) processed by us'
         assert item["attribution"] in sql and "data/railway/ksj/" + item["file_name"] in sql
     # the item names, as the two pages write them: 'railway data' and 'station ridership data'
-    assert "（鉄道データ）" in kr.ITEMS["n02"]["attribution"]
-    assert "（駅別乗降客数データ）" in kr.ITEMS["s12"]["attribution"]
+    assert "\uff08\u9244\u9053\u30c7\u30fc\u30bf\uff09" in kr.ITEMS["n02"]["attribution"]
+    assert "\uff08\u99c5\u5225\u4e57\u964d\u5ba2\u6570\u30c7\u30fc\u30bf\uff09" in kr.ITEMS["s12"]["attribution"]

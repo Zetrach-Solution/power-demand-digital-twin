@@ -100,6 +100,14 @@ select_by_migration:
     - public_data._dlt_loads
     - public_data._dlt_version
     - public_data._dlt_pipeline_state
+  "202612161200":                                 # the KSJ railway tables dlt loads (#1217): the sources ksj_railway and ksj_station_ridership; stg_ksj__railway_station reads the stations
+    - public_data.ksj_railway_line
+    - public_data.ksj_railway_station
+    - public_data.ksj_station_ridership
+    - public_data.ksj_railway_class
+    - public_data.ksj_institution_type
+    - public_data.ksj_ridership_duplicate_code
+    - public_data.ksj_ridership_data_code
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

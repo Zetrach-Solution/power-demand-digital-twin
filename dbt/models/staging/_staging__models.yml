@@ -1,0 +1,30 @@
+version: 2
+
+# The staging models: one source each, cleaned and keyed, no business logic.
+models:
+  - name: stg_ksj__railway_station
+    description: "One row per KSJ N02 station group: the line-stations of one station made one, with the 500 m JIS mesh cell its centre falls in. From the source ksj_railway (CC BY 4.0: a product that uses it credits KSJ N02 with the attribution in the source's meta)."
+    columns:
+      - name: station_group_code
+        description: "The station group's six-digit code, as N02 gives it. The key."
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: station_name
+        description: "The station's name: the representative line-station's (its code is the group code), or else the one with the lowest code."
+        data_tests:
+          - not_null
+      - name: n_line_stations
+        description: "How many line-stations the group has: the lines that serve the station."
+      - name: lat
+        description: "Latitude of the centre, the centroid of the group's platform lines (EPSG:4326)."
+      - name: lon
+        description: "Longitude of the centre (EPSG:4326)."
+      - name: mesh_code
+        description: "The 500 m JIS mesh cell (level 4) the centre falls in, by grid.mesh_code_sql: a point on a cell edge belongs to the cell to its north and east."
+        data_tests:
+          - not_null
+      - name: geometry
+        description: "The centre, a PostGIS point in EPSG:4326."

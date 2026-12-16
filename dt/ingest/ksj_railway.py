@@ -50,11 +50,11 @@ RAW_DIR = ("railway", "ksj")  # under data/, untracked, pinned in data/MANIFEST.
 # the code (the language rule). In English: 'Source: "National Land Numerical Information (railway data)" (MLIT) (<page>), processed by us',
 # and the same with 'station ridership data'.
 _ATTRIBUTION = (
-    "出典：「国土数値情報（{data}）」（国土交通省）（{page}"
-    "）を加工して作成"
+    "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08{data}\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08{page}"
+    "\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
 )
-_RAILWAY_DATA = "鉄道データ"
-_RIDERSHIP_DATA = "駅別乗降客数データ"
+_RAILWAY_DATA = "\u9244\u9053\u30c7\u30fc\u30bf"
+_RIDERSHIP_DATA = "\u99c5\u5225\u4e57\u964d\u5ba2\u6570\u30c7\u30fc\u30bf"
 
 N02_PAGE = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"
 S12_PAGE = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html"
@@ -90,25 +90,25 @@ RIDERSHIP_MEMBER = "_NumberOfPassengers.geojson"
 # (code, Japanese label as the code list writes it, English). The railway class (RailwayClassCd) and institution type (InstitutionTypeCd)
 # labels are escapes of the code lists' Japanese text. The two S12 lists carry no Japanese label here: their English says what the code means.
 RAILWAY_CLASS = (
-    (11, "普通鉄道JR", "ordinary railway (JR)"),
-    (12, "普通鉄道", "ordinary railway"),
-    (13, "鋼索鉄道", "cable railway"),
-    (14, "懸垂式鉄道", "suspended railway"),
-    (15, "跨座式鉄道", "straddle-beam railway"),
-    (16, "案内軌条式鉄道", "guideway railway"),
-    (17, "無軌条鉄道", "trackless railway"),
-    (21, "軌道", "tramway"),
-    (22, "懸垂式モノレール", "suspended monorail"),
-    (23, "跨座式モノレール", "straddle-beam monorail"),
-    (24, "案内軌条式", "guideway transit"),
-    (25, "浮上式", "maglev"),
+    (11, "\u666e\u901a\u9244\u9053JR", "ordinary railway (JR)"),
+    (12, "\u666e\u901a\u9244\u9053", "ordinary railway"),
+    (13, "\u92fc\u7d22\u9244\u9053", "cable railway"),
+    (14, "\u61f8\u5782\u5f0f\u9244\u9053", "suspended railway"),
+    (15, "\u8de8\u5ea7\u5f0f\u9244\u9053", "straddle-beam railway"),
+    (16, "\u6848\u5185\u8ecc\u6761\u5f0f\u9244\u9053", "guideway railway"),
+    (17, "\u7121\u8ecc\u6761\u9244\u9053", "trackless railway"),
+    (21, "\u8ecc\u9053", "tramway"),
+    (22, "\u61f8\u5782\u5f0f\u30e2\u30ce\u30ec\u30fc\u30eb", "suspended monorail"),
+    (23, "\u8de8\u5ea7\u5f0f\u30e2\u30ce\u30ec\u30fc\u30eb", "straddle-beam monorail"),
+    (24, "\u6848\u5185\u8ecc\u6761\u5f0f", "guideway transit"),
+    (25, "\u6d6e\u4e0a\u5f0f", "maglev"),
 )
 INSTITUTION_TYPE = (
-    (1, "JRの新幹線", "JR Shinkansen"),
-    (2, "JR在来線", "JR conventional line"),
-    (3, "公営鉄道", "public railway"),
-    (4, "民営鉄道", "private railway"),
-    (5, "第三セクター", "third-sector railway"),
+    (1, "JR\u306e\u65b0\u5e79\u7dda", "JR Shinkansen"),
+    (2, "JR\u5728\u6765\u7dda", "JR conventional line"),
+    (3, "\u516c\u55b6\u9244\u9053", "public railway"),
+    (4, "\u6c11\u55b6\u9244\u9053", "private railway"),
+    (5, "\u7b2c\u4e09\u30bb\u30af\u30bf\u30fc", "third-sector railway"),
 )
 DUPLICATE_CODE = (
     (1, None, "counted here: sum these rows"),
