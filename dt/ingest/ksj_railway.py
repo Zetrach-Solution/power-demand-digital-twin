@@ -31,7 +31,7 @@ import io
 import json
 import re
 import zipfile
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # dlt is imported where the load runs; --check needs none of it
     from dlt.common.schema.typing import TColumnSchema
@@ -49,10 +49,9 @@ RAW_DIR = ("railway", "ksj")  # under data/, untracked, pinned in data/MANIFEST.
 # The attribution each item's terms ask for, verbatim, as the item page gives it. Written as escapes so that no literal CJK character is in
 # the code (the language rule). In English: 'Source: "National Land Numerical Information (railway data)" (MLIT) (<page>), processed by us',
 # and the same with 'station ridership data'.
-_ATTRIBUTION = (
-    "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08{data}\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08{page}"
-    "\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
-)
+_SOURCE = "\u51fa\u5178\uff1a\u300c\u56fd\u571f\u6570\u5024\u60c5\u5831\uff08"
+_PUBLISHED_BY = "\uff09\u300d\uff08\u56fd\u571f\u4ea4\u901a\u7701\uff09\uff08"
+_PROCESSED = "\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
 _RAILWAY_DATA = "\u9244\u9053\u30c7\u30fc\u30bf"
 _RIDERSHIP_DATA = "\u99c5\u5225\u4e57\u964d\u5ba2\u6570\u30c7\u30fc\u30bf"
 
@@ -67,7 +66,7 @@ ITEMS = {
         "file_name": "N02-25_GML.zip",
         "edition": "N02-25 (2025)",
         "period": "network as of the 2025 edition",
-        "attribution": _ATTRIBUTION.format(data=_RAILWAY_DATA, page=N02_PAGE),
+        "attribution": _SOURCE + _RAILWAY_DATA + _PUBLISHED_BY + N02_PAGE + _PROCESSED,
     },
     "s12": {
         "source_id": "mlit_ksj_s12_2024",
@@ -77,7 +76,7 @@ ITEMS = {
         "file_name": "S12-24_GML.zip",
         "edition": "S12-24 (2024 edition, years 2011 to 2023)",
         "period": "2011 to 2023",
-        "attribution": _ATTRIBUTION.format(data=_RIDERSHIP_DATA, page=S12_PAGE),
+        "attribution": _SOURCE + _RIDERSHIP_DATA + _PUBLISHED_BY + S12_PAGE + _PROCESSED,
     },
 }
 
@@ -146,8 +145,8 @@ def s12_year_keys(year):
     return tuple(f"S12_{n:03d}" for n in range(first, first + 4))
 
 
-S12_KEYS = frozenset(S12_STATION).union(
-    *(s12_year_keys(y) for y in range(FIRST_YEAR, LAST_YEAR + 1))
+S12_KEYS = frozenset(
+    (*S12_STATION, *(k for y in range(FIRST_YEAR, LAST_YEAR + 1) for k in s12_year_keys(y)))
 )
 
 
@@ -351,10 +350,15 @@ ITEM_OF = {"ksj_railway_line": "n02", "ksj_railway_station": "n02", "ksj_station
 
 def _col(name, data_type, nullable=False, precision=None) -> "TColumnSchema":
     """One of dlt's column hints, naming itself; a precision of 16 on bigint is PostgreSQL's smallint."""
-    c = {"name": name, "data_type": data_type, "nullable": nullable}
+    c: TColumnSchema = {"name": name, "data_type": data_type, "nullable": nullable}
     if precision:
         c["precision"] = precision
-    return cast("TColumnSchema", c)
+    return c
+
+
+def _columns(*cols):
+    """{name: hint}, in the order given."""
+    return {str(c["name"]): c for c in cols}
 
 
 _PROVENANCE = [
@@ -376,36 +380,32 @@ _LOOKUP = [
 ]
 # The columns dlt writes to each table, in the order the migration creates them; the last two are dlt's own (the load and the row).
 COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
-    t: {str(c["name"]): c for c in cols}
-    for t, cols in {
-        "ksj_railway_line": [
-            _col("feature_no", "bigint"),
-            *_SECTION,
-            _col("geometry", "text"),
-            *_PROVENANCE,
-            *_DLT,
-        ],
-        "ksj_railway_station": [
-            _col("feature_no", "bigint"),
-            *_SECTION,
-            _col("station_name", "text"),
-            _col("station_code", "text"),
-            _col("station_group_code", "text"),
-            _col("geometry", "text"),
-            *_PROVENANCE,
-            *_DLT,
-        ],
-        "ksj_station_ridership": [
-            _col("station_code", "text"),
-            _col("year", "bigint", precision=16),
-            _col("passengers_per_day", "bigint"),
-            _col("duplicate_code", "bigint", precision=16),
-            _col("data_code", "bigint", precision=16),
-            *_PROVENANCE,
-            *_DLT,
-        ],
-        **{t: [*_LOOKUP, *_DLT] for t in LOOKUPS},
-    }.items()
+    "ksj_railway_line": _columns(
+        _col("feature_no", "bigint"), *_SECTION, _col("geometry", "text"), *_PROVENANCE, *_DLT
+    ),
+    "ksj_railway_station": _columns(
+        _col("feature_no", "bigint"),
+        *_SECTION,
+        _col("station_name", "text"),
+        _col("station_code", "text"),
+        _col("station_group_code", "text"),
+        _col("geometry", "text"),
+        *_PROVENANCE,
+        *_DLT,
+    ),
+    "ksj_station_ridership": _columns(
+        _col("station_code", "text"),
+        _col("year", "bigint", precision=16),
+        _col("passengers_per_day", "bigint"),
+        _col("duplicate_code", "bigint", precision=16),
+        _col("data_code", "bigint", precision=16),
+        *_PROVENANCE,
+        *_DLT,
+    ),
+    "ksj_railway_class": _columns(*_LOOKUP, *_DLT),
+    "ksj_institution_type": _columns(*_LOOKUP, *_DLT),
+    "ksj_ridership_duplicate_code": _columns(*_LOOKUP, *_DLT),
+    "ksj_ridership_data_code": _columns(*_LOOKUP, *_DLT),
 }
 # Every relation the load touches. The four of dlt's own (public_data._dlt_*, staging._dlt_version) came with the pilot's migrate_202612152330;
 # migrate_202612161200 creates the rest, so the loader's role creates nothing.
