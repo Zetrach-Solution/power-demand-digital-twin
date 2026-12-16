@@ -485,7 +485,7 @@ sources:
             description: "Establishments in all industries."
   - name: dlt_state
     schema: public_data
-    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py, dt/ingest/estat_municipal_stats.py and dt/ingest/plateau_buildings.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
+    description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py, dt/ingest/estat_municipal_stats.py, dt/ingest/plateau_buildings.py and dt/ingest/estat_pop_census_2020.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
@@ -494,7 +494,7 @@ sources:
           - name: load_id
             description: "The load's id, as dlt makes it: the time the load package was made, as a decimal number of seconds."
           - name: schema_name
-            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
+            description: "The dlt schema the load was made under; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader, estat_pop_census_2020 for the population census loader."
           - name: status
             description: "0 when the load completed. dlt writes the row only then."
           - name: inserted_at
@@ -511,7 +511,7 @@ sources:
           - name: inserted_at
             description: "When dlt stored this version."
           - name: schema_name
-            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
+            description: "The dlt schema's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader, estat_pop_census_2020 for the population census loader."
           - name: version_hash
             description: "The hash that identifies this version of the schema."
           - name: schema
@@ -524,7 +524,7 @@ sources:
           - name: engine_version
             description: "The version of dlt's state format."
           - name: pipeline_name
-            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader."
+            description: "The pipeline's name; national_holidays for the holiday loader, ksj_railway for the KSJ railway loader, estat_econ_census_2021 for the economic census loader, ksj_zoning for the KSJ zoning loader, estat_municipal_stats for the e-Stat municipal statistics loader, plateau_buildings for the PLATEAU loader, estat_pop_census_2020 for the population census loader."
           - name: state
             description: "The state itself, compressed and encoded by dlt."
           - name: created_at
@@ -1061,6 +1061,74 @@ sources:
             description: "The metadata.source_catalog id of the source, mlit_plateau_bldg."
           - name: load_batch_id
             description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+  # The 2020 Population Census on the half mesh (#1223): e-Stat's statistical GIS, loaded by dlt (dt/ingest/estat_pop_census_2020.py), the tables created
+  # by migrate_202612162200. `attribution` is the source's required credit, verbatim; its Japanese text is written as YAML escapes (the language rule). In
+  # English: 'Source: Statistics Bureau, MIC, "2020 Population Census", regional mesh statistics (e-Stat statistical GIS), processed by us'.
+  - name: estat_pop_census_2020
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The 2020 Population Census (survey date 2020-10-01) on the JIS half mesh (500 m, 9-digit code, JGD2011), from e-Stat's statistical GIS: T001141 (households by size and family type), T001144 (migration, labour force status, place of work or schooling) and T001194 (households by tenure of dwelling and type of building), each in long form (one row per mesh and indicator), with the indicator lookup; loaded whole by dlt (dt/ingest/estat_pop_census_2020.py). A value the publisher suppressed is null with suppressed true, never imputed. A product that uses it credits the source with the attribution in meta."
+    meta:
+      grant_migration: "202612162200"
+      publisher: "Statistics Bureau, Ministry of Internal Affairs and Communications, via e-Stat (statistical GIS)"
+      page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"
+      download_url: "https://www.e-stat.go.jp/gis/statmap-search/data?statsId=<stats_id>&code=<first-level mesh>&downloadType=2"
+      edition: "2020"
+      license: "Government of Japan Standard Terms of Use 2.0 (CC-BY-4.0 compatible)"
+      license_url: "https://www.e-stat.go.jp/terms-of-use"
+      attribution: "\u51fa\u5178\uff1a\u7dcf\u52d9\u7701\u7d71\u8a08\u5c40\u300c\u4ee4\u548c2\u5e74\u56fd\u52e2\u8abf\u67fb\u300d\u5730\u57df\u30e1\u30c3\u30b7\u30e5\u7d71\u8a08\uff08e-Stat \u7d71\u8a08\u5730\u7406\u60c5\u5831\u30b7\u30b9\u30c6\u30e0\uff09\u3092\u52a0\u5de5\u3057\u3066\u4f5c\u6210"
+      consent: "none"
+    tables:
+      - name: estat_pop_census_2020_mesh500_households
+        description: "e-Stat T001141: the household items of the census on the half mesh (households by size and family type), one row per mesh and indicator; the indicators are described in estat_pop_census_2020_indicator."
+        meta: {stats_id: "T001141"}
+        columns: &estat_pop_census_2020_mesh_columns
+          - name: mesh_code
+            description: "The JIS half mesh (level 4) code, 9 digits, as published. With indicator_code, the key."
+          - name: survey_year
+            description: "The census year, 2020 (survey date 2020-10-01)."
+          - name: indicator_code
+            description: "e-Stat's column code of the indicator, as published (estat_pop_census_2020_indicator.indicator_code)."
+          - name: value
+            description: "The published count, households or persons by the indicator's unit; 0 where the publisher marks no such value; null when suppressed."
+          - name: suppressed
+            description: "True where the publisher kept the value secret (a mesh with very few residents); the value is then null and is never imputed."
+          - name: source_id
+            description: "The metadata.source_catalog id of the table loaded."
+          - name: source_sha256
+            description: "The sha256 of the first-level mesh zip the row came from, 64 lowercase hex characters."
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the load."
+          - name: _dlt_load_id
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            description: "dlt's id of the row."
+      - name: estat_pop_census_2020_mesh500_labour_commuting
+        description: "e-Stat T001144: migration (place of residence five years before), labour force status, and place of work or schooling on the half mesh, one row per mesh and indicator; mostly persons, by sex."
+        meta: {stats_id: "T001144"}
+        columns: *estat_pop_census_2020_mesh_columns
+      - name: estat_pop_census_2020_mesh500_housing
+        description: "e-Stat T001194: households by the tenure of their dwelling (owned, public or private rented, employer-provided, rented room) and the type of building (detached, row house, apartment building by storeys) on the half mesh, one row per mesh and indicator. It counts households, not dwellings: a vacant dwelling is not in it, and two households sharing one dwelling count twice."
+        meta: {stats_id: "T001194"}
+        columns: *estat_pop_census_2020_mesh_columns
+      - name: estat_pop_census_2020_indicator
+        description: "One row per indicator of T001141, T001144 and T001194: its column in the published file, the published Japanese label, an English label and the unit."
+        columns:
+          - name: indicator_code
+            description: "e-Stat's column code, as published. The key."
+          - name: stats_id
+            description: "The e-Stat table the indicator belongs to, T001141, T001144 or T001194."
+          - name: column_no
+            description: "The indicator's position among the table's indicator columns, from 1."
+          - name: label_ja
+            description: "The published Japanese label, verbatim."
+          - name: label_en
+            description: "An English label composed from the Japanese one by the loader's census terms (the term, then total, male or female); empty where the loader's terms do not cover the label, or where two indicators of a table would share it."
+          - name: unit
+            description: "households or persons, by the term the label counts; empty where the label names neither."
           - name: _dlt_load_id
             description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
           - name: _dlt_id

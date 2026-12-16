@@ -66,7 +66,7 @@ def test_the_version_is_a_timestamp_after_every_earlier_migration():
     # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request
     # changes max(numbers) here to the greatest version below its own.
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(n for n in numbers if n < 202612162200)
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():

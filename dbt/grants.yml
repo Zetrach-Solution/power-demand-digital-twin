@@ -127,6 +127,11 @@ select_by_migration:
     - public_data.plateau_building_mesh500
     - public_data.plateau_building_usage
     - public_data.plateau_municipality
+  "202612162200":                                 # the 2020 population census half-mesh tables dlt loads (#1223): the source estat_pop_census_2020; stg_estat__census_2020_mesh500 reads them
+    - public_data.estat_pop_census_2020_mesh500_households
+    - public_data.estat_pop_census_2020_mesh500_labour_commuting
+    - public_data.estat_pop_census_2020_mesh500_housing
+    - public_data.estat_pop_census_2020_indicator
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

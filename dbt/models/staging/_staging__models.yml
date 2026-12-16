@@ -60,3 +60,41 @@ models:
         description: "True where the publisher suppressed the manufacturing employees of the mesh."
         data_tests:
           - not_null
+  - name: stg_estat__census_2020_mesh500
+    description: "One row per JIS half mesh (500 m) of the 2020 Population Census, with four household indicators as wide columns: total households and single-person households (e-Stat T001141), and households in detached houses and in apartment buildings (T001194). T001194 counts households by the type of building they live in, not dwellings: a vacant dwelling is not counted, and two households sharing one dwelling count twice. From the source estat_pop_census_2020 (Government of Japan Standard Terms of Use 2.0, CC BY 4.0 compatible: a product that uses it credits the source with the attribution in the source's meta). A suppressed value is null with its flag true; nothing is imputed. No engine input reads it."
+    columns:
+      - name: mesh_code
+        description: "The JIS half mesh (level 4) code, 9 digits. The key."
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: survey_year
+        description: "The census year, 2020."
+      # Each value column must hold a value somewhere: an empty column means no indicator of the lookup carries the English label the model pivots
+      # on (the loader's label did not match the published one). A flag is null only where the mesh has no row in that table.
+      - name: total_households
+        description: "Total households of the mesh (T001141); null when suppressed."
+        data_tests:
+          - dbt_utils.at_least_one
+      - name: total_households_suppressed
+        description: "True where the publisher suppressed the mesh's total households."
+      - name: single_person_households
+        description: "Single-person households of the mesh (T001141); null when suppressed."
+        data_tests:
+          - dbt_utils.at_least_one
+      - name: single_person_households_suppressed
+        description: "True where the publisher suppressed the mesh's single-person households."
+      - name: detached_house_households
+        description: "Households living in detached houses (T001194), households, not dwellings; null when suppressed."
+        data_tests:
+          - dbt_utils.at_least_one
+      - name: detached_house_households_suppressed
+        description: "True where the publisher suppressed the mesh's households in detached houses."
+      - name: apartment_households
+        description: "Households living in apartment buildings of any height (T001194), households, not dwellings; null when suppressed."
+        data_tests:
+          - dbt_utils.at_least_one
+      - name: apartment_households_suppressed
+        description: "True where the publisher suppressed the mesh's households in apartment buildings."
