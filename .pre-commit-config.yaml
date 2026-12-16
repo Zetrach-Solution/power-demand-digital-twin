@@ -76,7 +76,7 @@ repos:
       # a literal. One alternative per form: a path on the D drive (backslash or slash; not after a word, an escape or a variable), the
       # Users folder of any drive, a Windows drive as WSL mounts it (/mnt/ and one letter), and the sibling worktree the project was
       # migrated from (the migration audit of 2026-07-28). Each pattern is written so that this file holds no literal of its own. `files` is the
-      # one rule for what is code or configuration (governance/concern_registry.py reads it too): a code suffix, any case, or a build or
+      # one rule for what is code or configuration (the concern hooks below read it too): a code suffix, any case, or a build or
       # git file by name. The fixed part of the exclude list is history (any archive folder, docs/changelog); the files after it keep a
       # literal for a reason, and the list only shrinks (tests/unit/test_precommit_hooks.py): two applied migrations, a record of what
       # ran; the frozen Paper A baseline's files (research_candidates.yaml); provenance comments that data/MANIFEST.yaml fingerprints,
@@ -91,7 +91,7 @@ repos:
           | /mnt/[A-Za-z](?![A-Za-z0-9_])
           | 202606_TEPCO[_]LT
         language: pygrep
-        files: |
+        files: &code |
           (?x)(^|/)(
             \.?[^/.][^/]*\.(?i:py|pyi|sh|bash|ps1|psm1|cmd|bat|sql|yml|yaml|toml|ini|cfg|conf|json|env|template|js|mjs|cjs|ts|tsx|jsx|html|css|dockerignore)|
             Dockerfile[^/]*|Makefile|Caddyfile|\.gitignore|\.gitattributes|\.env\.example
@@ -491,7 +491,6 @@ repos:
             tests/unit/test_check_role_grants\.py$|
             tests/unit/test_compose_volume_external\.py$|
             tests/unit/test_compute_pv_regional\.py$|
-            tests/unit/test_concern_registry\.py$|
             tests/unit/test_contract_enumeration\.py$|
             tests/unit/test_contract_pgoptions\.py$|
             tests/unit/test_db_client\.py$|
@@ -800,7 +799,6 @@ repos:
             governance/check_exposure\.py$|
             governance/check_flow_sources\.py$|
             governance/check_role_grants\.py$|
-            governance/concern_registry\.py$|
             governance/contract_scope\.py$|
             governance/contracts_lock\.py$|
             governance/data_manifest\.py$|
@@ -825,6 +823,180 @@ repos:
             web/scripts/bundle_rows\.py$
           )
       # ---- #878 end
+      # ---- #876 begin
+      # One canonical mechanism per concern (the section `concerns` of docs/architecture/model.yaml; #876, candidate 1: these hooks and
+      # ruff's banned-api rule replaced contract C44 and governance/concern_registry.py). Each concern with `check: auto` names its hooks
+      # in `enforced_by`, as concern-<id> (pygrep for a program or a text in code or configuration) and concern-<id>-files (`fail` for a
+      # file name). A pygrep hook reads the files no-host-path reads (its `files` filter, the one rule for what is code or configuration);
+      # a `-files` hook reads every path its signature names. Each `exclude` list is a fixed part (tests/, which plant mechanisms; any
+      # archive folder and docs/changelog, which record them; this file, which spells the patterns; for concern-backups, the restore
+      # command in a comment of an applied migration, db/migrate_022_drop_staging_leftovers.sql, whose checksum forbids rewording it) and
+      # then exactly the concern's canonical and allow entries of model.yaml, one per line: an entry joins both in the same pull request.
+      # tests/unit/test_concern_hooks.py plants a second mechanism for each hook and holds each exclude list to its concern's entries.
+      # Like every pygrep hook they read comments and docstrings too: reword the prose, never the pattern.
+      # backups: pg_dump, pg_dumpall or pg_restore started from code: a quoted program name (an argv item, or a path ending in it), or
+      # the program followed by a flag on a command line (a shell or YAML line, or a PowerShell or Python list item by item).
+      - id: concern-backups
+        name: one backup mechanism (the concern backups, docs/architecture/model.yaml)
+        entry: >-
+          (?ix)
+          ["'](?:[^"'\s]*[\\/])?(?:pg_dump|pg_dumpall|pg_restore)(?:\.exe)?["']
+          | (?<![\w./$-])(?:pg_dump|pg_dumpall|pg_restore)(?:\.exe)?(?:["']?\s*,\s*["']|\s+)-
+        language: pygrep
+        files: *code
+        exclude: |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            \.pre-commit-config\.yaml$|
+            db/migrate_022_drop_staging_leftovers\.sql$|
+            db/archive_warehouse\.py$|
+            db/pub/archive_pub\.py$|
+            db/pub/restore_drill\.py$|
+            db/archive_keycloak\.py$|
+            db/archive_offsite\.py$|
+            db/dev_database\.py$|
+            db/dev_database_init/|
+            db/e13_freeze\.py$|
+            db/pgbackrest/|
+            conf/deploy/restic/|
+            db/pub/make_snapshot\.py$|
+            db/pub/restore_check\.py$|
+            db/rehearsal/lib\.sh$|
+            db/rehearsal/grid_rehearsal\.sh$|
+            db/rehearsal/migration_rehearsal\.sh$|
+            db/rehearsal/window_copy\.sh$|
+            db/rehearsal/restore_rehearsal\.sh$
+          )
+      # scheduling: a Windows scheduled task registered or triggered, or a systemd timer's calendar, in code or configuration; and a
+      # systemd .timer file anywhere.
+      - id: concern-scheduling
+        name: one scheduling mechanism (the concern scheduling, docs/architecture/model.yaml)
+        entry: >-
+          (?ix)
+          \bRegister-ScheduledTask\b
+          | \bNew-ScheduledTaskTrigger\b
+          | \bschtasks(?:\.exe)?\b.*\s/create\b
+          | ^\s*OnCalendar\s*=
+        language: pygrep
+        files: *code
+        exclude: &scheduling |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            \.pre-commit-config\.yaml$|
+            conf/deploy/host_tasks\.yaml$|
+            governance/host_tasks\.py$|
+            conf/deploy/systemd/
+          )
+      - id: concern-scheduling-files
+        name: one scheduling mechanism, systemd timer files (the concern scheduling, docs/architecture/model.yaml)
+        entry: 'a systemd timer outside conf/deploy/systemd/ (the concern scheduling, docs/architecture/model.yaml: extend the canonical mechanism)'
+        language: fail
+        files: \.timer$
+        exclude: *scheduling
+      # alerting: a chat or mail channel called from code (a Slack, Teams or Discord webhook, Send-MailMessage), or a Healthchecks ping
+      # URL or ping-URL file of its own. Python's smtplib is ruff's banned-api rule (TID251, pyproject.toml).
+      - id: concern-alerting
+        name: one alerting mechanism (the concern alerting, docs/architecture/model.yaml)
+        entry: >-
+          (?ix)
+          hooks\.slack\.com
+          | \bslack_webhook
+          | webhook\.office\.com
+          | discord(?:app)?\.com/api/webhooks
+          | \bSend-MailMessage\b
+          | hc-ping\.com
+          | ["']healthchecks_["']
+          | \bhealthchecks_[\w.${}-]*\.url\b
+        language: pygrep
+        files: *code
+        exclude: |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            \.pre-commit-config\.yaml$|
+            infra/terraform/healthchecks/main\.tf$|
+            orchestration/liveness_ping\.py$|
+            conf/observability/alertmanager\.yml$
+          )
+      # stack_definitions: a compose file.
+      - id: concern-stack-definitions
+        name: one place for stack definitions, compose files (the concern stack_definitions, docs/architecture/model.yaml)
+        entry: 'a compose file outside the registered stacks (the concern stack_definitions, docs/architecture/model.yaml: extend the canonical mechanism)'
+        language: fail
+        files: (^|/)(docker-)?compose[^/]*\.ya?ml$
+        exclude: |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            conf/gateway/compose\.lan\.yaml$|
+            docker-compose\.yml$|
+            conf/gateway/compose\.yaml$|
+            orchestration/lineage/docker-compose\.yml$|
+            orchestration/devlake/docker-compose\.yml$|
+            conf/lake/compose\.yaml$
+          )
+      # python_envs: a Python dependency or lock file.
+      - id: concern-python-envs
+        name: one Python environment truth (the concern python_envs, docs/architecture/model.yaml)
+        entry: 'a Python dependency or lock file outside requirements_lock.txt (the concern python_envs, docs/architecture/model.yaml)'
+        language: fail
+        files: (^|/)(uv\.lock|poetry\.lock|Pipfile(\.lock)?|pylock[^/]*\.toml|[^/]*requirements[^/]*\.(txt|in)|constraints[^/]*\.txt)$
+        exclude: |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            requirements_lock\.txt$|
+            dbt/uv\.lock$|
+            packages/substation-load/uv\.lock$|
+            orchestration/wsl/airflow_lineage_requirements\.txt$
+          )
+      # decision_records: a numbered decision record.
+      - id: concern-decision-records
+        name: one decision log (the concern decision_records, docs/architecture/model.yaml)
+        entry: 'a numbered decision record outside docs/decisions/ (the concern decision_records, docs/architecture/model.yaml)'
+        language: fail
+        files: (^|/)(decisions|adrs?)/\d{4}-[^/]+\.md$
+        exclude: |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            docs/decisions/
+          )
+      # map_front_end: a map drawn by MapLibre, Leaflet or deck.gl in code, and those libraries' files vendored anywhere.
+      - id: concern-map-front-end
+        name: one map front end (the concern map_front_end, docs/architecture/model.yaml)
+        entry: >-
+          (?ix)
+          \bnew\s+maplibregl\.Map\s*\(
+          | (?<![\w.])L\.map\s*\(
+          | \bnew\s+(?:deck\.)?DeckGL\s*\(
+        language: pygrep
+        files: *code
+        exclude: &map_front_end |
+          (?x)^(
+            tests/|
+            (.*/)?archive/|
+            docs/changelog|
+            \.pre-commit-config\.yaml$|
+            web/|
+            dt/publish/grid_platform\.template\.html$|
+            output/vendor/
+          )
+      - id: concern-map-front-end-files
+        name: one map front end, vendored map libraries (the concern map_front_end, docs/architecture/model.yaml)
+        entry: 'a map library file outside web/ (the concern map_front_end, docs/architecture/model.yaml: extend the canonical mechanism)'
+        language: fail
+        files: (^|/)(leaflet|maplibre(-gl)?|deckgl)(\.min)?\.(js|css)$
+        exclude: *map_front_end
+      # ---- #876 end
       - id: pytest-changed
         name: pytest, the tests the change reaches (no database)
         entry: >-

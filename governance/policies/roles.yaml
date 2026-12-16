@@ -89,7 +89,7 @@ paths:
   tests/unit/test_forbidden_text.py:  {owner: platform, tier: full}   # refuses the forbidden names and networks the tree holds only as digests; a weakened test lets one through unseen (#878)
   tests/unit/test_precommit_hooks.py: {owner: platform, tier: full}   # pins the pattern hooks and holds their exclude lists and S608's per-file-ignores to the merge base; a weakened test lets a list grow unseen (#878)
   tests/unit/test_english_only_markers.py: {owner: platform, tier: full}   # the language rule for the files the english-only hook cannot read: its MARKED table is a ratchet, so a raised count gets a full review (#878)
-  governance/concern_registry.py:     {owner: platform, tier: full}   # C44's checker: a weakened signature lets a second mechanism through unseen
+  tests/unit/test_concern_hooks.py:   {owner: platform, tier: full}   # plants a second mechanism for each concern hook and holds each hook's exclude to the registry; a weakened test lets one through unseen (#876)
   governance/policies/roles.yaml:      {owner: lead, tier: full, reserved: lead_assistant_pr}   # charter §5 as data; a change that moves who approves is authority, which the reviewer approves
   # The merge checks' configuration (decisions 0015 and 0046). Tier full. A review counts only
   # from the reviewer identity or the project lead (decision 0019 §4); the configuration
@@ -116,7 +116,7 @@ paths:
   PORTABILITY.md:    {owner: platform, tier: light}
   docs/ARCHITECTURE.md:  {owner: platform, tier: light}
   docs/architecture/:    {owner: platform, tier: light}   # the component and deployment views linked from docs/ARCHITECTURE.md
-  docs/architecture/model.yaml: {owner: platform, tier: full}   # holds the concern registry, C44's allow-list: a ratchet, so a change to it gets a full review
+  docs/architecture/model.yaml: {owner: platform, tier: full}   # holds the concern registry, whose canonical and allow entries are the concern hooks' exclude lists: a change to it gets a full review
   docs/DATA_CONTRACT.md: {owner: platform, tier: full, reserved: project_lead_approval}  # charter §5: the project lead's approval either way
   docs/runbook/:     {owner: platform, tier: light}
   docs/changelog/:   {owner: platform, tier: light}   # decision 0026 Consequences: Platform writes docs/changelog/ and owns it; the delivering role writes each release's entry

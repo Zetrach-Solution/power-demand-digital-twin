@@ -11,7 +11,8 @@ running system, so a view cannot drift from it silently:
   * the views listed in diagrams/README.md are the model's views and the generator's, each with its .drawio, .svg and .png;
   * every element and relation of the model is drawn somewhere, and every committed .drawio and .svg equals a fresh render of the model;
   * every concern of the registry (`concerns`) names a canonical mechanism, and every path it names exists; the compose files of the stack
-    concern are the ones the deployment names. Contract C44 (governance/concern_registry.py) holds the rest of the tree to the registry.
+    concern are the ones the deployment names. The concern hooks of .pre-commit-config.yaml hold the rest of the tree to the
+    registry (tests/unit/test_concern_hooks.py).
 
 File-only: nothing here starts Docker, renders a PNG or writes a file.
 """
@@ -247,7 +248,7 @@ def test_decision_statuses_are_what_the_records_say():
             assert status.startswith(dec["status"]), f"decision {did}: the model says {dec['status']}, the record says {status!r}"
 
 
-# ---------------------------------------------------------------- the concern registry (contract C44 holds the tree to it)
+# ---------------------------------------------------------------- the concern registry (its hooks hold the tree to it: test_concern_hooks.py)
 CONCERNS = MODEL["concerns"]
 
 

@@ -69,6 +69,10 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_s
 # The database is reached through dt/db only (the `db-layer` contract of import-linter, below, holds the drivers; this holds the docker SDK).
 "docker".msg = "Reach the database through dt/db: it resolves the target, the route and the caller's role."
 
+# The concern alerting of docs/architecture/model.yaml: a failure reaches a person through Healthchecks and Alertmanager, never by mail sent from
+# code. No canonical file sends mail, so no file is ignored; the concern's text signatures are the pre-commit hook concern-alerting.
+"smtplib".msg = "Alerting is Healthchecks and Alertmanager (the concern alerting, docs/architecture/model.yaml): ping with orchestration/liveness_ping.py."
+
 [tool.ruff.lint.per-file-ignores]
 # No SQL statement is built from a string without a reviewed reason (dt/api since the 2026-11-24 re-review, P0; the repository since #878, which
 # moved the `sql` count of governance/lint_ratchet.py here). Every value is a bound parameter (dt.db's params=) and an identifier is composed with
