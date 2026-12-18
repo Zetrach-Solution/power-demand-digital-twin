@@ -454,9 +454,16 @@ def test_every_file_of_sources_under_models_is_one_the_checks_read():
     assert declaring == set(ax.SOURCE_FILES), declaring
 
 
+def _catalogue_only(src):
+    """A source declared for the catalogue and C43 alone (#1172, slice 2b): dbt holds no grant on its relations and nothing of dbt reads it."""
+    return (src.get("meta") or {}).get("catalogue_only") is True
+
+
 def test_the_grants_file_equals_the_declared_sources():
     declared = set()
     for src in _all_sources():
+        if _catalogue_only(src):
+            continue
         for t in src["tables"]:
             declared.add(f"{src['schema']}.{t['name']}")
     grants = yaml.safe_load(_text("grants.yml"))
@@ -481,6 +488,28 @@ def test_the_grants_file_equals_the_declared_sources():
                 assert (src.get("meta") or {}).get("grant_migration") == m, (src["name"], m)
             elif rels & later[m]:
                 assert rels - later[m] <= set(grants["select"]), (src["name"], m)      # the rest of a mixed source is granted by 030
+
+
+def test_a_catalogue_only_source_is_a_catalogue_row_dbt_neither_holds_a_grant_on_nor_reads():
+    """The catalogue-only sources (#1172, slice 2b): each of their relations has a catalogue row (a sensitivity), sits outside validation and
+    proprietary, is declared by no other source, is in no list of grants.yml, and carries no test and no freshness; no SQL of the project names
+    the source, so declaring it never makes dbt read a relation it holds no grant on."""
+    grants = yaml.safe_load(_text("grants.yml"))
+    granted = set(grants["select"]) | {t for rels in grants["select_by_migration"].values() for t in rels}
+    granted |= {v for views in grants["views_by_migration"].values() for v in views}
+    only = [s for s in _all_sources() if _catalogue_only(s)]
+    assert only
+    others = {f"{s['schema']}.{t['name']}" for s in _all_sources() if not _catalogue_only(s) for t in s["tables"]}
+    code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros", "snapshots", "analyses") for p in (DBT / d).rglob("*.sql"))
+    for src in only:
+        assert src["schema"] not in ("validation", "proprietary"), src["name"]
+        assert not re.search(rf"""source\(\s*['"]{src['name']}['"]""", code), src["name"]
+        for t in src["tables"]:
+            rel = f"{src['schema']}.{t['name']}"
+            assert rel not in granted and rel not in others, rel
+            assert t["config"]["meta"]["sensitivity"] is not None, rel
+            assert not {"data_tests", "tests", "freshness", "loaded_at_field"} & (set(t) | set(t["config"])), rel
+            assert all(not {"data_tests", "tests"} & set(c) for c in t.get("columns") or []), rel
 
 
 CATALOGUE_FACTS = ("sensitivity", "usage", "owner", "update_freq", "source")
