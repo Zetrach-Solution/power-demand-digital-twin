@@ -43,8 +43,11 @@ PostgreSQL practice. `governance/check_role_grants.py` probes it, the same way i
   (`DIRECT_HOLDERS`, `DIRECT_READS`, its probes and a gate that skips them while the role is absent).
 - `validation` still belongs to the superuser, so two superuser steps go with migration 202612181600. Before it, the superuser gives
   `pgdt_migrator` the right to grant INSERT on `validation.station_key_map`. After it, the superuser revokes that INSERT from `pgdt_ingest`.
-- The other `canonical` writers of `governance/policies/layering.yaml` that `pgdt_pipeline` does not run keep their current route: `dt.foundation`
-  and `dt.validate.apply_h0_registry`. Moving them is the next step.
+- The other writers that `governance/policies/layering.yaml` names for `canonical` and the run register, `dt.foundation` and
+  `dt.validate.apply_h0_registry`, keep their current route, and they lose nothing. `dt.foundation` writes other `canonical` tables (the hosting
+  capacity, the roster, the mesh allocation, the Voronoi regions) and appends to `canonical.correction_log`. `apply_h0_registry` updates the
+  run register's `metrics`, not `t2_capture_pct`. No module under `dt/` or `pipelines/` but the two of point 1 writes a relation that point 4
+  takes away; `tests/unit/test_migrate_202612181600.py` checks this. Moving those writers off `pgdt_platform` is the next step.
 - Reversible: `DROP ROLE` after `DROP OWNED BY`, and the ingest layer's grants given back (the migration's header).
 
 ## Evidence

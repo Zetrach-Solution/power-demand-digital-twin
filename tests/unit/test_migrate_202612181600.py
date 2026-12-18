@@ -133,14 +133,42 @@ def test_the_ingest_layer_loses_the_declared_writes_and_keeps_the_audit_trail():
     assert "REVOKE %s%s ON TABLE %s FROM pgdt_ingest" in code
     assert len(re.findall(r"EXECUTE format\('REVOKE", code)) == 2              # the loop's, and SET on the role after the count
     assert f"DROP POLICY IF EXISTS p_run_pgdt_ingest_update ON {S}.estimation_run;" in code
-    # the key map: sync_canonical is its only writer, so the grant goes; the superuser's step, in the header, revokes what pgdt_migrator cannot
-    writers = [p for p in [*REPO.glob("dt/**/*.py"), *REPO.glob("pipelines/**/*.py")]
-               if "INTO validation.station_key_map" in p.read_text(encoding="utf-8", errors="replace")]
-    assert [p.relative_to(REPO).as_posix() for p in writers] == ["pipelines/sync_canonical.py"]
+    # the key map's INSERT is the superuser's grant: the superuser's step, in the header, revokes what pgdt_migrator cannot
     header = SQL[: SQL.index("-- 0. the refusal")]
     assert "GRANT INSERT ON validation.station_key_map TO pgdt_migrator WITH GRANT OPTION;" in header
     assert "REVOKE INSERT ON validation.station_key_map FROM pgdt_ingest;" in header
     assert "left on pgdt_ingest, granted by a role" in code                     # the closing NOTICE, as migrate_082's
+
+
+def _writers(pattern):
+    """The modules under dt/ and pipelines/ whose code, docstrings and comments stripped, matches `pattern`."""
+    found = []
+    for path in sorted([*REPO.glob("dt/**/*.py"), *REPO.glob("pipelines/**/*.py")]):
+        rel = path.relative_to(REPO).as_posix()
+        if pattern.search(_python_code(rel)):
+            found.append(rel)
+    return found
+
+
+def test_every_revoked_write_is_made_by_the_projection_alone():
+    """What pgdt_ingest loses, no other module writes: INSERT INTO, UPDATE, DELETE FROM, TRUNCATE or COPY into canonical.demand and canonical.node
+    is sync_canonical's alone, the naming bridge's INSERT likewise, and the SET of t2_capture_pct is publish_capture's alone. A loader that starts
+    writing one of them fails here before it fails with permission denied on the warehouse."""
+    verb = r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?(?:\s+ONLY)?|COPY)\s+"
+    expected = {
+        "canonical.demand": ["pipelines/sync_canonical.py"],
+        "canonical.node": ["pipelines/sync_canonical.py"],
+        "validation.station_key_map": ["pipelines/sync_canonical.py"],
+    }
+    revoked_rels = {rel for rel, _, col in REVOKED if col is None}
+    assert revoked_rels == set(expected)
+    for rel, writers in expected.items():
+        schema, table = rel.split(".")
+        assert _writers(re.compile(rf"{verb}{schema}\s*\.\s*{table}\b", re.I)) == writers, rel
+    [(run_register, _, column)] = [r for r in REVOKED if r[2] is not None]
+    assert (run_register, column) == (f"{S}.estimation_run", "t2_capture_pct")
+    # SQL's SET, within one string literal (no quote or semicolon between it and the column): Python's set() and a keyword argument do not match
+    assert _writers(re.compile(rf"\bSET\b[^;\"']*?\b{column}\s*=")) == ["dt/validate/publish_capture.py"]
 
 
 def test_the_closing_assertions_are_there():

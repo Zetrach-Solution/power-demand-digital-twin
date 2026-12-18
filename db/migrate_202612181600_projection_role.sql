@@ -25,9 +25,11 @@
 -- security: the preconditions stop the file if one does.
 --
 -- What pgdt_ingest loses: INSERT, UPDATE, DELETE on canonical.demand; INSERT, UPDATE on canonical.node; UPDATE (t2_capture_pct) on
--- lab_data.estimation_run, and the policy p_run_pgdt_ingest_update goes with it; and INSERT on validation.station_key_map, because
--- pipelines/sync_canonical.py is the only writer of that table in this repository (git grep "INSERT INTO validation.station_key_map": the module
--- and a test of it). INSERT on canonical.correction_log stays: the log is append-only from anywhere (layering.yaml), and the dt/ingest and
+-- lab_data.estimation_run, and the policy p_run_pgdt_ingest_update goes with it; and INSERT on validation.station_key_map. No other module writes
+-- these: of the code under dt/ and pipelines/, only pipelines/sync_canonical.py inserts into, updates, deletes from, truncates or copies into
+-- canonical.demand, canonical.node and validation.station_key_map, and only dt/validate/publish_capture.py sets t2_capture_pct (the test of this
+-- file checks both). dt.foundation writes other canonical tables, and dt.validate.apply_h0_registry updates metrics, not t2_capture_pct; neither
+-- loses a grant here. INSERT on canonical.correction_log stays: the log is append-only from anywhere (layering.yaml), and the dt/ingest and
 -- dt/foundation loaders append to it. A grant is revoked as its grantor, the owner of its table, when the running role acts for that owner;
 -- any other is left and listed in the closing NOTICE, as migrate_082 does. INSERT on validation.station_key_map is such a grant: the superuser
 -- made it, and validation was never handed over (migrate_082's header).
