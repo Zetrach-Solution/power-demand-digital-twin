@@ -117,7 +117,7 @@ def test_the_files_lists_are_the_reader_models():
         _, ref = _select(name)
         expected[f"{config['schema']}.{config['alias']}"] = (f"dbt_prod.{ref}", ",".join(sorted(config["grants"]["select"])))
         assert name == f"reader_{config['alias']}", name
-    assert dict(zip(views, zip(reads, readers))) == expected
+    assert dict(zip(views, zip(reads, readers, strict=True), strict=True)) == expected
     for i, view in enumerate(views):
         assert reads[i] == "dbt_prod." + view.split(".")[1], view                  # the assertions read dbt_prod.<the view's name>
         grantees = readers[i].split(",")
