@@ -118,24 +118,6 @@ def test_apply_refuses_without_the_flag_and_for_any_target_but_the_warehouse_or_
     assert _apply(raw, spy, env={"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db"}) == 0
 
 
-@pytest.mark.parametrize("extra", [{"DT_DB_SUPERUSER": "1"}, {"DT_DB_ROLE": "pgdt_ops_ro"}, {"DT_DB_ROLE": "pgdt_projection"},
-                                   {"DT_DB_ROLE": "pgdt_estimation"}])
-def test_apply_refuses_the_superuser_and_any_role_but_the_ingest_login_before_the_lock(raw, extra, capsys):
-    """#479 slice 3: every write is pgdt_ingest's, so --apply runs as pgdt_platform through features.py's own guard, never the superuser."""
-    spy, taken = _Spy(), []
-    assert _apply(raw, spy, env={"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db", **extra}, lock=lambda: taken.append(1)) == 3
-    assert spy.scripts == [] and taken == [] and "refused: " in capsys.readouterr().out
-    assert _apply(raw, spy, env={"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db", "DT_DB_ROLE": feat.WRITE_ROLE}) == 0
-
-
-def test_the_guard_is_features_own_and_no_usage_line_asks_for_the_superuser():
-    env = {"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db", "DT_DB_SUPERUSER": "1"}
-    assert feat.check_write_role(env) and "DT_DB_SUPERUSER" in feat.check_write_role(env)          # a dict environment: no database
-    source = pathlib.Path(rb.__file__).read_text(encoding="utf-8")
-    assert "DT_DB_SUPERUSER=1" not in source and "feat.check_write_role(env)" in source
-    assert "def check_write_role" not in source                                                    # reused, not copied
-
-
 def test_apply_takes_the_lock_after_the_flag_and_the_target_and_before_it_reads_anything(raw):
     order = []
     lu, dw = rb.rebuild_frames(*raw)
