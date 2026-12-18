@@ -1,5 +1,6 @@
 # Dependency updates, one grouped pull request per ecosystem per week (2026-11-22). Dependabot only opens pull requests; each goes through the same
-# checks as any other, GitHub's dependency review (.github/workflows/supply_chain.yml) among them.
+# checks as any other, GitHub's dependency review (.github/workflows/supply_chain.yml) among them. A patch or minor update is approved and set to
+# auto-merge by .github/workflows/dependabot_auto_merge.yml, so it merges once those checks pass; a major update waits for a person.
 #
 # requirements_lock.txt is compiled by `uv pip compile --universal --generate-hashes --no-deps` (the recipe is its first lines), with no header
 # and no committed input file, so Dependabot reads it as a plain requirements file: it raises a pin and rewrites that pin's hashes, but it does not
