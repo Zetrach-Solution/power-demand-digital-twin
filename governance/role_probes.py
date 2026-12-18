@@ -154,8 +154,7 @@ PROBES = {
          "SELECT count(*) FROM (SELECT 1 FROM canonical.demand LIMIT 1) s;"),
         ("reads measured flows", "ok",
          "SELECT count(*) FROM (SELECT 1 FROM public_data.flow_measured LIMIT 1) s;"),
-        ("reads validation truth (decision 0003)", "ok",
-         "SELECT count(*) FROM (SELECT 1 FROM validation.lt_truth_ts LIMIT 1) s;"),
+        ("reads validation truth (decision 0003)", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;"),
         # The live band is lab_data's; canonical.uncertainty_band is a dormant older design (IWA-92).
         ("reads the uncertainty band the map shows, computed from truth (decision 0003)", "ok",
          "SELECT count(*) FROM (SELECT 1 FROM lab_data.uncertainty_band LIMIT 1) s;"),
@@ -253,6 +252,7 @@ PROBES = {
          "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
         ("cannot write public_data", "denied",
          "INSERT INTO public_data.area_demand_by_voltage SELECT * FROM public_data.area_demand_by_voltage WHERE false;"),
+        ("cannot read the answer key (migrate_080 grants it no validation relation)", "denied", "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;"),
         ("cannot create a table in the estimates schema", "denied",
          _on_estimates("CREATE TABLE {s}._probe(x int);")),
         ("cannot comment on the estimate (only its owner can)", "denied",
