@@ -1,6 +1,6 @@
 -- Read-only: the build input of the service-area resource, on the published 5,968 register basis (Lead 2026-10-22, Zetrach-Solution/power-grid-dt-history#814).
--- Run in an Operator read slot against pgdt-db, SELECT only, and write the output where the build can read it (PGDT_state, never a served folder):
---   psql -U postgres -d lab_database -X -A -t -f service_area_input.sql > service_area_input.jsonl
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where the build can read it (PGDT_state, never a served folder):
+--   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < service_area_input.sql > service_area_input.jsonl
 -- One JSON object per line, one per REGISTER station, in unit order (utility, then station id, byte order): {"key", "g", "c", "lon", "lat"}.
 --   key       : UTILITY/station_id, the register's own station id (the bridge's src_name).
 --   g         : the station's service-area polygon as a MultiPolygon (canonical.substation_voronoi, snapped to a 0.003 degree grid and made valid, 4 decimals), or

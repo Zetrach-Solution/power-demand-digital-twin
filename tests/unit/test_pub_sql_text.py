@@ -41,3 +41,18 @@ def test_the_radius_count_in_build_values_counts_distinct_meshes():
             assert piece in sql, (name, piece)
         block = sql[sql.index("inhabited AS ("):sql.index("GROUP BY 1, 2")]
         assert "count(*)" not in block, name                                                     # a row count would count an allocation twice
+
+
+EXTRACTS = ("build_values.sql", "service_area_input.sql", "station_long_feeder_input.sql", "station_primary_kv_input.sql", "station_roster_input.sql")
+
+
+def test_each_extract_runs_as_the_read_layers_login_never_the_superuser():
+    """#479 slice 3: the five extracts run as pgdt_ops_ro (db/migrate_202612181620) through docker exec, read-only, and none names the superuser."""
+    assert sorted(p.name for p in [PUB / "build_values.sql", *PUB.glob("*_input.sql")]) == sorted(EXTRACTS)
+    for name in EXTRACTS:
+        text = (PUB / name).read_text(encoding="utf-8")
+        assert "-U postgres" not in text, name
+        header = text[: text.index("BEGIN READ ONLY;")]
+        assert re.search(rf"^--\s+.*docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X .*< {re.escape(name)}\b", header, re.M), name
+        assert "pgdt_ops_ro (db/migrate_202612181620)" in header, name
+        assert flat(name).lstrip().startswith("BEGIN READ ONLY;") and flat(name).rstrip().endswith("ROLLBACK;"), name

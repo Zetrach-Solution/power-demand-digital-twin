@@ -1,6 +1,6 @@
 -- Read-only: the input of the primary-voltage loader (db/pub/load_station_primary_kv.py), on the published 5,968 register basis.
--- Run in an Operator read slot against pgdt-db, SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
---   psql -U postgres -d lab_database -X -A -t -f station_primary_kv_input.sql > station_primary_kv_input.jsonl
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
+--   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < station_primary_kv_input.sql > station_primary_kv_input.jsonl
 -- One JSON object per line, one per REGISTER station, in unit order (utility, then station id, byte order): {"key", "pri_kv"}.
 --   key    : UTILITY/station_id, the register's own station id (the bridge's src_name), the same key the service-area input uses.
 --   pri_kv : the roster's primary-voltage TEXT as it is (canonical.haihen_roster.pri_kv), or null. It is NOT parsed here: "110kV/66kV" and the roster's words for

@@ -1,5 +1,5 @@
 -- Read-only: the build values the publication database records in metadata.build_definition, computed from the data (nothing typed). Counts and shares only.
--- Run in an Operator read slot against pgdt-db, SELECT only:   psql -U postgres -d lab_database -X -A -F '|' -t -f build_values.sql
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only:   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -F '|' -t < build_values.sql
 -- Output: rows of  name | value | unit  , the form of metadata.build_definition (run_id is added by the build). The build writes these rows with its run; a figure
 -- on a page or in a document is read from them, never copied by hand (CLAUDE.md, discipline 5).
 --
