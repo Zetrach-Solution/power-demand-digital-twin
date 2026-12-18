@@ -1,7 +1,12 @@
-# Dependabot's patch and minor updates merge by themselves once the ruleset's required check is green: GitHub's documented pattern
-# ("Automating Dependabot with GitHub Actions"), dependabot/fetch-metadata, then an approval and auto-merge. A major update is left for a person;
-# .github/dependabot.yml proposes none outside the actions group, and an actions group that holds one is left alone (fetch-metadata's update-type
-# is the highest change in the group).
+# Dependabot's patch and minor updates of the pip, uv, npm and docker ecosystems merge by themselves once the ruleset's required check is green:
+# GitHub's documented pattern ("Automating Dependabot with GitHub Actions"), dependabot/fetch-metadata, then an approval and auto-merge.
+# Scope approved by the project lead on <date> (#1250).
+#
+# Scope. fetch-metadata's package-ecosystem output is Dependabot's own name for the ecosystem, the second part of its branch name
+# (dependabot/<ecosystem>/...): pip, uv, npm_and_yarn and docker are in scope, and nothing else is. The github-actions ecosystem
+# (github_actions) is out entirely, whatever its update type: an action runs inside workflows that hold this repository's secrets, so a person
+# reviews every update of one. Out too, because the ruling does not name it: docker_compose. A major update is left for a person;
+# .github/dependabot.yml proposes none for the ecosystems in scope (fetch-metadata's update-type is the highest change in a group).
 #
 # Product: dependabot/fetch-metadata and GitHub's auto-merge. Before this, Dependabot's pull requests waited on REVIEW_REQUIRED: the reviewer
 # (reviewer.yml) reviews pgdt-agents[bot]'s pull requests only.
@@ -18,7 +23,7 @@
 #
 # Like every pull_request_target workflow this runs main's copy with a token of this repository. It checks out nothing and runs none of the pull
 # request's code: fetch-metadata reads the pull request through the API, and gh names it by number. Both App keys reach
-# actions/create-github-app-token as inputs and are never written to disk; their tokens are made only for a patch or minor update whose every
+# actions/create-github-app-token as inputs and are never written to disk; their tokens are made only for an update in scope whose every
 # commit is Dependabot's, signed (fetch-metadata verifies the first one only). GitHub
 # withholds Actions secrets from a Dependabot run of `pull_request`, not of `pull_request_target` into a branch Dependabot did not create.
 
@@ -32,7 +37,7 @@ permissions: {}
 
 jobs:
   auto-merge:
-    name: "approve and auto-merge a Dependabot patch or minor update"
+    name: "approve and auto-merge a Dependabot patch or minor update of pip, uv, npm or docker"
     # Dependabot's own pull request, on a branch of this repository, into main; fetch-metadata checks again that its commits are Dependabot's.
     # The author, not github.actor: the actor is whoever caused the event, which zizmor's bot-conditions audit calls spoofable.
     if: >-
@@ -58,18 +63,25 @@ jobs:
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98   # v3.1.0
 
-      - name: a major update, or one fetch-metadata cannot class, waits for a person
-        if: ${{ steps.meta.outputs.update-type != 'version-update:semver-patch' && steps.meta.outputs.update-type != 'version-update:semver-minor' }}
+      # In scope: a patch or minor update of pip, uv, npm or docker. A GitHub Actions update, a major, another ecosystem, or one fetch-metadata
+      # cannot class, gets no approval and no auto-merge.
+      - name: out of scope (an Actions update, a major, another ecosystem) waits for a person
+        if: >-
+          ${{ !((steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
+          && contains(fromJSON('["pip", "uv", "npm_and_yarn", "docker"]'), steps.meta.outputs.package-ecosystem)) }}
         env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
           UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
         run: |
-          echo "::notice::#${PR} is a '${UPDATE_TYPE:-unknown}' update: no approval and no auto-merge; a person decides"
+          echo "::notice::#${PR} is a '${UPDATE_TYPE:-unknown}' update of '${ECOSYSTEM:-unknown}': out of scope, no approval and no auto-merge; a person decides"
 
       # fetch-metadata verifies the first commit only. A commit anyone else pushed to the branch (a person, or an App that may push) would be
       # approved with it, so every commit must be Dependabot's and signed, and the head must still be the one read.
       - name: every commit is Dependabot's and signed, and the head has not moved
         id: commits
-        if: ${{ steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor' }}
+        if: >-
+          ${{ (steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
+          && contains(fromJSON('["pip", "uv", "npm_and_yarn", "docker"]'), steps.meta.outputs.package-ecosystem) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
