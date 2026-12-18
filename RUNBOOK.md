@@ -3566,9 +3566,21 @@ baseline compare <candidate run> <baseline run> [--byte-identical]` (exit 0 no r
 gate run and clears only on promotion. `--byte-identical` compares the golden samples exactly, by `governance/engine_equivalence.py`'s
 `first_difference`.
 
+**The substation load engine as @challenger** (decision 0080 phase 2, `dt/validate/challenger.py`): an operator's step on ESI, never
+CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder (`python -m dt model-inputs export`), its ground-truth
+folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin:
+`MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt challenger --inputs <input folder> --truth-folder <truth folder> --truth T
+--substations S --protocol <protocol> --manifest dbt/target/manifest.json --run-results dbt/target/run_results.json --git-sha "$(git
+rev-parse HEAD)" --image-digest <the substation load image's sha256 digest> --baseline <baseline run>` (`--champion <run>` when the
+champion's evaluation run is not the baseline run; `--key-map M`, a Parquet file of `utility`, `substation` and `key`, when the
+engine's substation keys are not the truth's columns). It logs the engine as a pyfunc in the experiment `substation-load`, registers it
+at `substation-load-candidates@challenger`, predicts area by area through that alias, scores the net flow in one evaluation run (the
+harness's KPIs with their intervals, the invariants and golden samples, the tag `in_sample`), and runs the gate with `--baseline`. It
+prints the version and the two run ids; the gate run is the comparison report and its verdict is not acted on: nothing moves
+`@champion`. Exit 0 when the gate run is written, whatever its verdict, 2 when refused.
+
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
-`stop_mlflow.sh`, `check_mlflow_listener.sh`, and `scoring_service.py`'s fallback to 127.0.0.1:5500): when this server has served the
-research lane for a week. They go in one change.
+`stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.
 
 ## Observability on ESI (decision 0058)
 

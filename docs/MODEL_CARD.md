@@ -314,6 +314,22 @@ method record.
     unaffected; its location is assumed to follow the other bands
     (`docs/method_v65/haihen_demand_pipeline_v65.md`, §③, the note on the 10–20 kW band).
 
+### The challenger: the substation load engine
+
+The substation load engine (`packages/substation-load`) is registered at `substation-load-candidates@challenger` and scored against the
+characterization baseline by `dt/validate/challenger.py` (RUNBOOK, "The substation load engine as @challenger"). It is not the champion;
+its limitations, beside those of the gate run that reports it:
+
+1. **Area-wide PV shape.** One area curve (`pv.area_profile`) is scaled by each substation's effective capacity (`pv.allocate`), so every
+   pair of substations in an area correlates at 1 and the engine fails `pv_shapes_differ` as the champion does. It is the same open
+   finding as the champion's row of "Known failures" above, the issue the baseline run's tag `known_failure_pv_shapes_differ` names. A
+   later challenger addresses it (decision 0082 point 9).
+2. **The capacity is chosen in code.** `registry.distribution_substations` takes the listed equipment capacity, else the operating
+   capacity, a choice no input model names: decision 0082's second open finding (point 4).
+3. **TEPCO scores are in-sample.** The engine is fitted on TEPCO's metered flows; its evaluation run is tagged `in_sample=true` whenever
+   the truth scored holds a TEPCO substation, and a TEPCO figure there measures fit, not generalisation.
+4. **FY2024 only.** The engine estimates one fiscal year (`config.FISCAL_YEAR`) and refuses any other.
+
 ### Provenance gaps
 
 Each of these affects the estimate and has no generator in this repository (IWA-83):
