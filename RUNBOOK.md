@@ -3551,9 +3551,25 @@ for name, permission in (("<engine>", "READ"), ("<engine>-candidates", "EDIT")):
     auth.grant_user_permission("airflow", "registered_model", name, permission)
 EOF
 ```
-`register` then finds the candidates model and tags it `engine_class`. Promotion (decision 0080 point 4) runs as `promotion`, in an
-approved release: `MlflowClient().copy_model_version("models:/<engine>-candidates@challenger", "<engine>")` copies the version with its
-tags, and `@champion` is set on the copy. `resolve("<engine>")` follows the copy to its candidate for the logged model's id.
+`register` then finds the candidates model and tags it `engine_class`.
+
+**Promoting and rolling back** (decision 0080 point 4) run as `promotion`, in a release the project lead approves, and nowhere else.
+The release names one gate run: the promotion gate run that `python -m dt challenger compare` left for the version now at
+`<engine>-candidates@challenger` (its `promotion_gate_run_id` tag), the one whose report the lead approved.
+```bash
+cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/promotion.password)" .venv/bin/python -m dt model-registry promote <engine> --gate-run <gate run id>
+```
+`promote` refuses (exit 2, one line, nothing changed) unless that gate run is finished, passed and names its characterization baseline,
+is the latest gate of the version at `@challenger`, scored that version, and was held against the champion now in place (or, while
+`@champion` is unset, the baseline run). It then copies the version into `<engine>` with its tags (`copy_model_version`), tags the copy
+`promoted_from` = `<engine>-candidates/<n>` and points `@champion` at it; run again, it creates no second copy. `resolve("<engine>")`
+follows the copy to its candidate for the logged model's id. Within the one-release window of decision 0080 point 4, the way back is
+`rollback`, which points `@champion` at an earlier promoted version and prints the version it replaced:
+```bash
+cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/promotion.password)" .venv/bin/python -m dt model-registry rollback <engine> --version <n>
+```
+It refuses a version that does not exist, was never promoted (no `promoted_from`), or already holds `@champion`. Any other account gets
+`PERMISSION_DENIED` from the server, which both commands report as a refusal.
 
 **Back up.** Until a timer does it, a backup by hand before each upgrade: `docker exec pgdt_mlflow_db pg_dump -Fc -U mlflow mlflow`
 and the same of `mlflow_auth`, into `~/pgdt/backups`, and the artifact folder. It joins restic for the small stores as two more kinds of
