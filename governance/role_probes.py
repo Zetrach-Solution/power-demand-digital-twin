@@ -41,7 +41,7 @@ def _on_estimates(template):
 
 EST, PLAT = "pgdt_estimation", "pgdt_platform"
 CI_RO = "pgdt_ci_ro"
-# The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181300), writes the estimate,
+# The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181410), writes the estimate,
 # its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
 ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
@@ -111,7 +111,7 @@ def needs_exp(sql):
     return bool(_EXP_REF.search(sql))
 
 
-# The calibration step's two reads (dt/calib/p0_phantom_lf.py) are granted to pgdt_engine by db/migrate_202612181300, which also creates the
+# The calibration step's two reads (dt/calib/p0_phantom_lf.py) are granted to pgdt_engine by db/migrate_202612181410, which also creates the
 # view. pgdt_engine can exist (migrate_080) while that migration is unapplied, so a probe that names either relation is skipped, loudly, until
 # the view is in the catalogue -- never counted as a pass. The catalogue again, so that no role needs USAGE on validation to ask.
 CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
@@ -254,7 +254,7 @@ PROBES = {
         ("inserts into the estimate", "ok", _on_estimates("INSERT INTO {s}.estimated_demand SELECT * FROM {s}.estimated_demand WHERE false;")),
         ("appends a run registration", "ok", _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
         ("writes a run record", "ok", _on_estimates("UPDATE {s}.estimation_run SET notes = notes WHERE false;")),
-        # the calibration step, dt/calib/p0_phantom_lf.py (migrate_202612181300): TEPCO's truth through one view, and no other truth
+        # the calibration step, dt/calib/p0_phantom_lf.py (migrate_202612181410): TEPCO's truth through one view, and no other truth
         ("reads TEPCO's truth banks", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.tepco_bank_fy2024_full LIMIT 1) s;"),
         ("reads the TEPCO truth keys", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.v_tepco_truth_key LIMIT 1) s;"),
         ("cannot read the whole naming bridge", "denied", "SELECT 1 FROM validation.station_key_map LIMIT 1;"),

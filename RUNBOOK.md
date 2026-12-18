@@ -32,9 +32,9 @@ a built image, or with a dirty tree, records `none` for what it lacks and is tag
 `lab_data.estimation_run.mlflow_run_id`. Its KPIs are copied from the newest run tagged `characterization_baseline=true`. When
 the inputs moved, compare the two runs' inputs in MLflow. There is no longer a param that accepts the change.
 
-**The estimate's login (migrate_080 and migrate_202612181300, decision 0075).** The `estimate` task runs `persist_stage2_fy2024.py` as `pgdt_engine`, a login
+**The estimate's login (migrate_080 and migrate_202612181410, decision 0075).** The `estimate` task runs `persist_stage2_fy2024.py` as `pgdt_engine`, a login
 role that reads what the estimate and its calibration step read, writes the estimate and its run records (the run itself is an MLflow run), creates nothing and joins
-no layer role. Once migrate_202612181300 is applied, of `validation` it reads TEPCO's measured banks (`validation.tepco_bank_fy2024_full`) and TEPCO's
+no layer role. Once migrate_202612181410 is applied, of `validation` it reads TEPCO's measured banks (`validation.tepco_bank_fy2024_full`) and TEPCO's
 truth keys through the `security_barrier` view `validation.v_tepco_truth_key`, never the whole naming bridge `validation.station_key_map`; of the
 examiner statistics, `public_data.area_demand_by_voltage` for all ten areas (the national level; decision 0075, the Lead's ruling of 2026-12-16 on #479).
 The `station_levels` task still runs as `pgdt_platform` and reads the bridge itself; the change that moves it to `pgdt_engine` and the view (#479
@@ -55,13 +55,13 @@ cannot connect as `pgdt_engine` stops, and the setup below is finished first. To
    a record restored from now on has both lines from `db/dev_database_init/record_hba.sh`.
 4. `[Lead]` Apply migration 080 by the release step ("Migrations through Flyway"), with no estimate or load running, then
    `ALTER ROLE pgdt_engine PASSWORD ...` from the secret.
-5. `[Lead]` Apply migration 202612181300 the same way (the calibration step's reads). It needs `pgdt_migrator`'s right to create in
+5. `[Lead]` Apply migration 202612181410 the same way (the calibration step's reads). It needs `pgdt_migrator`'s right to create in
    `validation` and to grant SELECT on `validation.tepco_bank_fy2024_full`, which the superuser still holds (the schema was never handed
    over); it stops at its preconditions until then. So first, with the project lead's recorded approval (a one-way door: it widens what
    `pgdt_migrator` may do in `validation`), as the superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
    `GRANT CREATE ON SCHEMA validation TO pgdt_migrator; GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
    GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;`. Rehearse the migration, as `pgdt_migrator`:
-   `BEGIN; \i db/migrate_202612181300_engine_calibration_reads.sql; ROLLBACK;`. Nothing reads the view until the reader change merges.
+   `BEGIN; \i db/migrate_202612181410_engine_calibration_reads.sql; ROLLBACK;`. Nothing reads the view until the reader change merges.
 6. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `engine` probes pass (they are skipped until 080 is applied).
 7. `[Lead]` The next run with `estimate` true, after a restore point, logs `as pgdt_engine (dsn)` and ends green.
 

@@ -3,7 +3,7 @@
 
 The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. pgdt_engine's probes are skipped, loudly, while it does not
 exist, and so is a probe naming the grid or exp_estimation on a database without that schema (#842), and pgdt_engine's two probes of
-the calibration step's reads while db/migrate_202612181300 is unapplied; a skip is never a pass.
+the calibration step's reads while db/migrate_202612181410 is unapplied; a skip is never a pass.
 One checker, two sides, one list of probes (governance/role_probes.py), so the two sides cannot come to assert different things:
 
   --container NAME  the superuser side. Each probe runs as the superuser inside BEGIN ... ROLLBACK, takes the role's identity with
@@ -264,7 +264,7 @@ def skip_reason(sql, grid_present, exp_present, engine_present=True, proprietary
     if engine_absent(sql, engine_present):
         return f"the role {ENGINE} does not exist yet: migrate_080"
     if needs_calib(sql) and not calib_present:
-        return "migrate_202612181300 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"
+        return "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"
     return None
 
 

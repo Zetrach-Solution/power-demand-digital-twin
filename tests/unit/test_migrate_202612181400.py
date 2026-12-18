@@ -31,10 +31,11 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
-    # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation.
+    # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request
+    # changes max(numbers) here to the greatest version below its own: migrate_202612181410 follows it.
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
-    assert max(n for n in numbers if n != int(VERSION)) == 202612181135
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(n for n in numbers if n < 202612181410)
+    assert max(n for n in numbers if n < int(VERSION)) == 202612181135
 
 
 def test_the_committed_file_is_lf():
