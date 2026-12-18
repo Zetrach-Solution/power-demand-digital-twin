@@ -18,6 +18,7 @@ from dt.validate import evaluation_harness as H
 
 mlflow = pytest.importorskip("mlflow")
 from mlflow.pyfunc import PythonModel  # noqa: E402
+
 from substation_load import pyfunc  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
@@ -224,7 +225,7 @@ def test_the_rows_become_the_harness_frames_and_a_shared_key_is_refused():
     shared = rows(net, gross, pv).replace({"substation": {"K0": "T0"}})
     with pytest.raises(ValueError, match="key_map"):
         CH.wide(shared)
-    mapped = CH.wide(shared, {(u, s): f"{u}:{s}" for u, s in zip(shared.utility, shared.substation)})
+    mapped = CH.wide(shared, {(u, s): f"{u}:{s}" for u, s in zip(shared.utility, shared.substation, strict=True)})
     assert {"TEPCO:T0", "KANSAI:T0"} <= set(mapped["net"].columns)
 
 

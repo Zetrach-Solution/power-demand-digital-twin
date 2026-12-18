@@ -75,6 +75,7 @@ def register(
 ):
     """Log the estimator as a pyfunc in EXPERIMENT and register it at `@challenger` of the candidates model; return the ModelVersion."""
     import mlflow
+
     from substation_load import pyfunc
 
     mlflow.set_experiment(EXPERIMENT)
@@ -95,6 +96,7 @@ def register(
 def predict(input_location: InputLocation, areas, *, run_id="", model_version=""):
     """The `@challenger` version's hourly rows for `areas`, one request per area, through MODEL_URI."""
     import mlflow
+
     from substation_load.config import FISCAL_YEAR
 
     model = mlflow.pyfunc.load_model(
@@ -162,6 +164,7 @@ def onboard(
     """Register the estimator at `@challenger`, score it in one evaluation run and hold that run to the champion's and the baseline in
     a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise."""
     import mlflow
+
     from substation_load.config import AREAS
 
     version = register(
@@ -195,7 +198,12 @@ def onboard(
             strata=substations["layer"],
         )
         C.characterize(
-            frames["net"], frames["gross"], frames["pv"], substations, manifest_path, run_results_path
+            frames["net"],
+            frames["gross"],
+            frames["pv"],
+            substations,
+            manifest_path,
+            run_results_path,
         )
         evaluation_run_id = run.info.run_id
     gate = G.gate(
@@ -229,9 +237,15 @@ def main(argv=None):
         prog="python -m dt challenger",
         description="The substation load engine at @challenger, scored against the characterization baseline (decision 0080 phase 2).",
     )
-    ap.add_argument("--inputs", required=True, help="the engine's input folder (dt model-inputs export)")
+    ap.add_argument(
+        "--inputs", required=True, help="the engine's input folder (dt model-inputs export)"
+    )
     ap.add_argument("--truth-folder", required=True, help="the engine's ground-truth folder")
-    ap.add_argument("--truth", required=True, help="a Parquet file: hours x substations, in MW, as the baseline was pinned with")
+    ap.add_argument(
+        "--truth",
+        required=True,
+        help="a Parquet file: hours x substations, in MW, as the baseline was pinned with",
+    )
     ap.add_argument(
         "--substations",
         required=True,
@@ -240,17 +254,25 @@ def main(argv=None):
     ap.add_argument("--key-map", help="a Parquet file with the columns utility, substation, key")
     ap.add_argument("--protocol", required=True)
     ap.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
-    ap.add_argument("--run-results", required=True, help="dbt's run results (dbt/target/run_results.json)")
+    ap.add_argument(
+        "--run-results", required=True, help="dbt's run results (dbt/target/run_results.json)"
+    )
     ap.add_argument("--git-sha", required=True)
-    ap.add_argument("--image-digest", required=True, help="the substation load image, sha256:<64 hex>")
+    ap.add_argument(
+        "--image-digest", required=True, help="the substation load image, sha256:<64 hex>"
+    )
     ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
-    ap.add_argument("--champion", help="the champion's evaluation run id (default: the baseline run)")
+    ap.add_argument(
+        "--champion", help="the champion's evaluation run id (default: the baseline run)"
+    )
     a = ap.parse_args(argv)
     location = InputLocation(inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder))
     key_map = None
     if a.key_map:
         m = pd.read_parquet(a.key_map)
-        key_map = {(str(u), str(s)): str(k) for u, s, k in zip(m.utility, m.substation, m.key, strict=True)}
+        key_map = {
+            (str(u), str(s)): str(k) for u, s, k in zip(m.utility, m.substation, m.key, strict=True)
+        }
     try:
         result = onboard(
             published(location),
@@ -270,8 +292,12 @@ def main(argv=None):
         print(f"challenger refused: {exc}", file=sys.stderr)
         return 2
     print(f"{R.candidates(NAME)} version {result.version} @{R.CHALLENGER}")
-    print(f"evaluation run {result.evaluation_run_id} ({IN_SAMPLE_TAG}={str(result.in_sample).lower()})")
-    print(f"gate run {result.gate.run_id}: {G.PASSED if result.gate.passed else G.FAILED} (reported, not acted on)")
+    print(
+        f"evaluation run {result.evaluation_run_id} ({IN_SAMPLE_TAG}={str(result.in_sample).lower()})"
+    )
+    print(
+        f"gate run {result.gate.run_id}: {G.PASSED if result.gate.passed else G.FAILED} (reported, not acted on)"
+    )
     for line in result.gate.regressions:
         print(f"  regression against the baseline: {line}")
     return 0
