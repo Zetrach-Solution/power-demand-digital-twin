@@ -94,8 +94,7 @@ CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_cat
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
 # One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
 # false. proprietary is not PGDT's (#728). migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
-# exists (migrate_080). A login's probes take its identity with SET ROLE (check_role_grants.as_role): skipped until its role exists. The engine's
-# gate comes first: a missing role is the cause, named before any relation it would read.
+# exists (migrate_080). A login's probes take it with SET ROLE (check_role_grants.as_role), skipped until it exists; the engine's gate first, as the cause.
 GATES = {
     "engine": (rf'\bSET ROLE "{ENGINE}"', ENGINE_PRESENT_SQL, f"the role {ENGINE} does not exist yet: migrate_080"),
     "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
