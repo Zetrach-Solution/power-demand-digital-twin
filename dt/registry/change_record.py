@@ -1,9 +1,11 @@
 """The model change record check (decision 0082 points 4 and 6): `python -m dt change-record`.
 
-No gate runs it yet: the pre-commit hook that will (`model-change-record`) waits for the Lead, since agents cannot edit
-`.pre-commit-config.yaml`, and it needs a workflow that sets GITHUB_EVENT_PATH. Until then it is a command to run by hand. It reads the pull request from the GitHub event (GITHUB_EVENT_PATH). A pull request labelled `experiment` fails unless its body names an
+It reads the pull request from the GitHub event (GITHUB_EVENT_PATH). A pull request labelled `experiment` fails unless its body names an
 issue (`#<n>`) and links an MLflow run (a run's URL, `.../experiments/<id>/runs/<run id>`, or `runs:/<run id>`). With no event, no pull
-request in it, or no such label, it passes. Point 4's model change rule extends this check when it lands; there is never a second hook.
+request in it, or no such label, it passes. Point 4's model change rule extends this check when it lands; there is never a second one.
+
+No gate runs it yet. The pre-commit hook that will (`model-change-record`) waits for the Lead, since agents cannot edit
+`.pre-commit-config.yaml`, and it must run in a workflow that sets GITHUB_EVENT_PATH. Until then it is a command run by hand.
 """
 
 from __future__ import annotations
