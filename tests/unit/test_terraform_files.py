@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 TF_ROOT = ROOT / "infra" / "terraform"
@@ -194,7 +195,8 @@ def test_the_reviewer_ids_are_a_variable_with_no_default_and_no_id_is_in_a_file(
 
 
 def test_production_and_agent_job_deploy_from_main_only():
-    assert set(_list_local("main_only_environments")) == {"agent-job", "production"} <= set(SNAP["environments"])
+    assert set(_list_local("main_only_environments")) == {"agent-job", "production", "production-deploy"}
+    assert {"agent-job", "production"} <= set(SNAP["environments"])
     env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
     policy = _block(env, 'dynamic "deployment_branch_policy"')
     assert "contains(local.main_only_environments, each.key)" in policy
@@ -202,6 +204,18 @@ def test_production_and_agent_job_deploy_from_main_only():
     pattern = _block(_main_tf(), 'resource "github_repository_environment_deployment_policy" "main"')
     assert re.search(r"for_each\s*=\s*toset\(local\.main_only_environments\)", pattern)
     assert _attr(pattern, "branch_pattern") == "main" and "tag_pattern" not in pattern
+
+
+def test_production_deploy_is_created_main_only_and_without_a_reviewer():
+    """promote.yml's deploy-svc (#981): its one approval is the record job's in `production`, so its own environment has no reviewer."""
+    created = _list_local("created_environments")
+    assert created == ["production-deploy"] and not set(created) & set(SNAP["environments"])
+    env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
+    assert re.search(r"for_each\s*=\s*toset\(concat\(local\.environments,\s*local\.created_environments\)\)", env)
+    assert re.search(r'for_each\s*=\s*each\.key\s*==\s*"production"\s*\?', _block(env, 'dynamic "reviewers"'))   # production alone has reviewers
+    assert re.search(r"for_each\s*=\s*toset\(local\.environments\)\s*to\s*=\s*github_repository_environment\.this", _imports_tf())   # never imported
+    promote = yaml.safe_load((ROOT / ".github" / "workflows" / "promote.yml").read_text(encoding="utf-8"))["jobs"]
+    assert promote["deploy-svc"]["environment"] == "production-deploy" and promote["deploy-svc"]["needs"] == "record"
 
 
 def test_the_deploy_runner_group_admits_promote_on_main_of_this_repository_alone():

@@ -836,12 +836,13 @@ def test_a_dispatch_from_any_branch_but_main_runs_no_job():
 def test_only_the_record_job_writes_and_it_runs_in_the_production_environment():
     jobs = workflow()["jobs"]
     assert jobs["record"]["environment"] == "production"
+    assert {n: j["environment"] for n, j in jobs.items() if "environment" in j} == {"record": "production", "deploy-svc": "production-deploy"}
     assert jobs["record"]["permissions"] == {"contents": "write", "deployments": "write"}           # the staging record is a deployment (slice 3): no actions scope
     assert "environment" not in jobs["status"] and set(jobs["status"]["permissions"].values()) == {"read"}
     # The deploy job (decision 0073) reads the code and writes only its deployment status, after the gate, on the account's own runner.
     deploy = jobs["deploy-svc"]
-    assert "environment" not in deploy and deploy["needs"] == "record"                                # one approval per release: the record job's
-    assert [n for n, j in jobs.items() if j.get("environment") == "production"] == ["record"]
+    # One approval per release, the record job's (#981): deploy-svc needs it and sits in production-deploy, main only and with no reviewer.
+    assert deploy["environment"] == "production-deploy" and deploy["needs"] == "record"
     assert deploy["permissions"] == {"contents": "read", "deployments": "write"}
     assert deploy["runs-on"] == ["self-hosted", "linux", "pgdt-svc"]
 

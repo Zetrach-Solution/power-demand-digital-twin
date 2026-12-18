@@ -1297,6 +1297,8 @@ Every alert of `conf/observability/rules.yaml` carries three labels: `severity` 
 
 A promotion is a record first: the release tag, a production deployment record in the GitHub environment `production`, its status and, for `grid`, the `pgdt-api` and `pgdt-web` digests it deploys (`.github/workflows/promote.yml`, `conf/deploy/promote.py`, [#343](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/343); decision 0051, slice 5). Actions > promote > Run workflow, from `main` (a dispatch from any other branch runs no job). The job that writes records runs on the `deploy-staging` runner, on the members' site's host, because `finish` probes the site on its LAN address; it reads no host folder. `status` runs on a GitHub-hosted runner.
 
+**One approval per release** (#981). The record job runs in the environment `production`, whose required reviewer approves the run once; it is the only job there. For `data-platform` the deploy job `deploy-svc` runs in a second environment, `production-deploy`, with the same rule that only `main` may deploy and no reviewer: it `needs` the record job, so in a fresh run it starts only after that approval and that job's success, and a record that is rejected or fails skips it. A re-run is different, and this is GitHub's documented behaviour: re-running `deploy-svc` (Re-run failed jobs, or Re-run this job) re-runs it and its dependents, not the jobs it needs, and reuses the record job's outputs from the earlier attempt, so it asks for **no new approval**. It deploys that run's approved tag at that run's commit, and only someone with write access can start it, within GitHub's 30 days for re-runs; it is the retry of "Deploying to an ESI account". It also means a re-run of an older promotion's `deploy-svc` would move `pgdt-svc` back to that older tag without an approval and without a `rollback` record: roll back with `promote.yml rollback`, never by re-running an old run.
+
 - **promote**, with the tag (`grid-X.Y.Z` or `data-platform-X.Y.Z`, the next version of that product) and the full main commit that staging served and the Lead walked. It refuses a tag that is not the next SemVer (X.Y.Z+1, X.Y+1.0 or X+1.0.0) of its product's newest release, the highest of its tags and of the entries of its changelog as the oldest commit that touches that file holds it (a repository made afresh has no tags, and its root's changelog is the floor, so no earlier number is cut again), a tag that exists on another commit or was already promoted, a commit off main, a commit whose changelog lacks `## [<tag>]`, a commit with no successful staging deployment record (Staging deploys itself), and, for `grid`, a commit whose newest successful staging record carries no `pgdt-api` and `pgdt-web` digests. Then it cuts the annotated tag (when the job's token may not, it prints the two commands for the operator: `git tag -a` in the main checkout and the push through `as_app.py`; run them and dispatch again with the same inputs), records the deployment as in progress with the digests that staging record carries (what staging served and the Lead walked), and prints them and the deploy steps in the run's summary.
 - **The deploy step is the Lead's, on this host**, until the gated job of slice 4 (SO-10 B): the job holds no secrets file. The members' site is the stack `pgdt_gateway_lan`, the identity `lan` (`conf/gateway/env/lan.env`, which names `compose.lan.yaml`); the identity `members` is another stack (`pgdt_members`) that serves nothing. For `grid`: nothing is built (the merge built the images once, and they are in this host's store); the summary's three lines go into `lan.secrets.env`, replacing the earlier ones (`PGDT_IMAGE_TAG=<tag>`, `PGDT_API_IMAGE=pgdt-api@sha256:...`, `PGDT_WEB_IMAGE=pgdt-web@sha256:...`), then, from a clean checkout of the tag (never the main checkout, never a copy of `conf/gateway/`), `PGDT_ENV_DIR=<folder of secrets files> ./conf/gateway/release_up.sh lan up`, then the availability probe of the Service levels section (decision 0051, slices 1 and 5).
 - **finish**, with the deployment id and the outcome. A `grid` success is recorded only when both availability URLs answer 200 from the runner; otherwise nothing is recorded and the run fails. A failure, and a `data-platform` success, are recorded as stated, with "not probed" in the status. The status `finish` writes names the run's attempt and links that attempt's log. A deployment that has ended takes a new status only from a later attempt of the run that ended it (re-run failed jobs, the standard retry): the status is appended, never rewritten, and the newest one is the outcome. A `finish` dispatched as another run is refused for an ended deployment; promote again or roll back instead.
@@ -1304,7 +1306,7 @@ A promotion is a record first: the release tag, a production deployment record i
 - **rollback with `by_tag`**, the fallback for a target recorded before the records carried digests: today only `grid-0.6.0` (recorded on 2026-11-24 from a bundle built by hand; its commit has no image record). The record says `by_tag: true`, and the deploy step is: `sh load.sh` in `D:/pgdt_release/grid-0.6.0`, then `PGDT_IMAGE_TAG=grid-0.6.0` with `PGDT_API_IMAGE=` and `PGDT_WEB_IMAGE=` empty in `lan.secrets.env` (a pin wins over the tag), then `release_up.sh lan up` from a clean checkout of the tag rolled back from: `grid-0.6.0` carries no `compose.lan.yaml`, so the stack definition is the newer tag's and only the images are `grid-0.6.0`'s. `by_tag` is refused for a target that carries digests and for `data-platform`.
 - **status** lists the records, newest first, with the digests each carries. The same list from a shell: `gh api "repos/Zetrach-Solution/power-demand-digital-twin/deployments?environment=production"` (the records are the rows with task `promote` or `rollback`, the digests in `payload.images`; Actions' own deployment of the job, task `deploy`, is not one).
 
-The four DORA metrics are Apache DevLake's "DORA" dashboard in its Grafana (project `pgdt`; `orchestration/devlake/`, reached through the loopback port of `docker-compose.yml`). Its configuration is `orchestration/devlake/dora.yml`, and an incident is an issue labelled `incident/main-red`. DevLake counts exactly one production deployment per run of `promote` dispatched as `promote` or `rollback`: the GitHub connection's scope config `deploymentPattern` matches only the record job's name, `promote (production record)` or `rollback (production record)`, and the deployment's result is the run's, a success only when the record job and, for `data-platform`, `deploy-svc` succeeded (for `grid`, `deploy-svc` is skipped and the run's success is the record's). A run of `finish` or `status` is not a deployment. No GitHub Deployment counts, neither the records above (task `promote` or `rollback`) nor Actions' own `deploy` record of each job in `production`: DevLake cannot read a Deployment's task, so `envNamePattern` is `^$`, which matches no environment, and DevLake's MySQL compares in `utf8mb4_bin`, so the raw `production` is not its `PRODUCTION`. The denominator of each metric is therefore one per promotion or rollback, and DevLake reports the project as one, not each product apart.
+The four DORA metrics are Apache DevLake's "DORA" dashboard in its Grafana (project `pgdt`; `orchestration/devlake/`, reached through the loopback port of `docker-compose.yml`). Its configuration is `orchestration/devlake/dora.yml`, and an incident is an issue labelled `incident/main-red`. DevLake counts exactly one production deployment per run of `promote` dispatched as `promote` or `rollback`: the GitHub connection's scope config `deploymentPattern` matches only the record job's name, `promote (production record)` or `rollback (production record)`, and the deployment's result is the run's, a success only when the record job and, for `data-platform`, `deploy-svc` succeeded (for `grid`, `deploy-svc` is skipped and the run's success is the record's). A run of `finish` or `status` is not a deployment. No GitHub Deployment counts, neither the records above (task `promote` or `rollback`) nor Actions' own `deploy` record of each job in `production` or `production-deploy`: DevLake cannot read a Deployment's task, so `envNamePattern` is `^$`, which matches no environment, and DevLake's MySQL compares in `utf8mb4_bin`, so the raw `production` is not its `PRODUCTION`. The denominator of each metric is therefore one per promotion or rollback, and DevLake reports the project as one, not each product apart.
 
 ### Retire the outside copies (decision 0051, slice 1)
 
@@ -1371,12 +1373,17 @@ guardrails that were first set by hand on 2026-12-12:
 - the environment `production`: one required reviewer (`reviewers.users`, from the variable `production_reviewer_ids`), a reviewer may
   approve a run they started (`prevent_self_review = false`), and only `main` may deploy (a custom deployment branch policy, the one
   pattern `main`). The environment `agent-job` (the agents App's key) has the same branch policy;
+- the environment `production-deploy` (#981), of `promote.yml`'s `deploy-svc`: the same branch policy and no reviewer, since the job
+  needs the record job, which waits in `production` (Promoting to the members' site, "One approval per release"). It is the only
+  environment the code creates rather than adopts (`created_environments` in `main.tf`), so the first apply after it shows one
+  environment and one branch policy to add. It holds no secret: `deploy-svc` reads none. A secret that job is ever given is set on
+  this environment, by the project lead, never on `production`;
 - the organisation's runner group `pgdt-deploy`, the group of the deploy runner `pgdt-svc`: visibility `selected`, this repository
   alone, public repositories allowed (this one is public), and restricted to the one workflow
   `Zetrach-Solution/power-demand-digital-twin/.github/workflows/promote.yml@refs/heads/main`.
 
-`imports.tf` adopts what exists, so the first apply imports rather than recreates: the environments by name, the two branch policies by
-their ids and the runner group by its id, 4. **Applying** (the project lead, from the main checkout; CI never applies). The token must
+`imports.tf` adopts what exists, so the first apply imports rather than recreates: the live environments by name, their two branch
+policies by their ids and the runner group by its id, 4. **Applying** (the project lead, from the main checkout; CI never applies). The token must
 administer the repository and the organisation's self-hosted runners (a classic token with `repo` and `admin:org`, or a fine-grained one
 with the repository's Administration and Environments and the organisation's Self-hosted runners, all write). The reviewer's id is the
 `id` field of the REST API's `users/<login>`; it is typed in the shell, never into a file:
@@ -1511,10 +1518,10 @@ clone is pinned to one release tag from one source, GitHub, moved by one command
 ### Deploying to an ESI account
 
 Decision 0073. A `data-platform` release reaches `pgdt-svc` through `promote.yml`'s job `deploy-svc` (applied by the Lead's companion
-pull request to #795). It runs after `record`, in the environment `production`, on the **deploy runner** `pgdt-svc`, registered under
-that account: the unit `pgdt-svc-runner.service` (`runsvc.sh` of `~/actions-runner`). Its target is the tag `record` just wrote, handed
-over as the step outputs `deployment_id`, `product` and `tag`. The only person's act is the `promote` dispatch and the environment's
-approval. Its steps, in `~/pgdt/repo`:
+pull request to #795). It runs after `record`, in the environment `production-deploy` (main only, no reviewer; #981), on the **deploy
+runner** `pgdt-svc`, registered under that account: the unit `pgdt-svc-runner.service` (`runsvc.sh` of `~/actions-runner`). Its target is
+the tag `record` just wrote, handed over as the step outputs `deployment_id`, `product` and `tag`. The only person's act is the
+`promote` dispatch and the one approval of `production`, which the record job waits for. Its steps, in `~/pgdt/repo`:
 
 1. wait while it is 01:45-07:00 Tokyo time or Airflow's REST API on the loopback reports a DAG run running or queued;
 2. `git fetch --prune --tags origin`;
@@ -1528,8 +1535,9 @@ approval. Its steps, in `~/pgdt/repo`:
 A failure in the move, a private data root that the restore cannot make whole included, puts the previous commit back (the move's
 own rule) and fails the job before Flyway and the restart. A failure after it fails the job and records `failure`.
 Then either fix the cause and **re-run the failed jobs** of that run (Actions > the run > Re-run failed jobs): `deploy-svc` runs again
-with the same `record` outputs, and its `finish` appends the later attempt's status to the same deployment, so a success follows the
-failure and the run turns green; or put the account back with `promote.yml rollback`. The `finish` step runs `promote.py` from the
+with the same `record` outputs, without a new approval (the record job is not re-run), and its `finish` appends the later attempt's
+status to the same deployment, so a success follows the failure and the run turns green; or put the account back with
+`promote.yml rollback`. The `finish` step runs `promote.py` from the
 moved clone, so a re-run follows a failure only for a tag whose `promote.py` carries this rule; `data-platform-0.6.10` does not.
 
 - **The fallback.** The runner polls GitHub outbound, and GitHub keeps a job no runner has taken queued for 24 hours: a deploy
@@ -1550,8 +1558,8 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
 1. **Register the runner** as `pgdt-svc`: a registration token for this repository (Settings > Actions > Runners, repository admin),
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-demand-digital-twin --token <token>
    --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
-   and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
-   `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
+   and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environments `production` and
+   `production-deploy` are declared in `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.

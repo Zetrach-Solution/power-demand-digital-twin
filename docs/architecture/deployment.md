@@ -57,7 +57,8 @@ A merge reaches the members in two moves, and only the second needs a person.
 2. **Promotion is a dispatch and an approval.** The Lead dispatches `.github/workflows/promote.yml` (`promote` with a tag and the commit
    staging served, or `rollback`). Its `record` job runs in the GitHub environment `production`, which requires the approval of its one
    reviewer and deploys from `main` only (`infra/terraform/github`, applied with Terraform; RUNBOOK, "GitHub settings as code (Terraform)").
-   For a `data-platform` release the job `deploy-svc` follows on the **deploy runner** `pgdt-svc`, in the same environment: it waits for
+   For a `data-platform` release the job `deploy-svc` follows on the **deploy runner** `pgdt-svc`, in the environment `production-deploy`
+   (main only, no reviewer: it needs the record job, so the one approval is `production`'s; a re-run of it alone asks for none): it waits for
    the window (outside 01:45-07:00 Tokyo time and no DAG run), moves the clone to the tag, runs `install_user_env.sh --role svc` and
    `host_tasks.py migrate` (Flyway), restarts Airflow, checks its health and records the outcome (decision 0073; RUNBOOK, "Deploying to an
    ESI account"). The runner polls GitHub outbound; its runner group admits `promote.yml` on `main` alone, and its job-started hook
