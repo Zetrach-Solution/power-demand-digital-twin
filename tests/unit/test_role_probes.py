@@ -16,9 +16,11 @@ from role_probes import (  # noqa: E402
     ENGINE_PRESENT_SQL,
     EST,
     ESTIMATES,
+    EXTRACT_READS,
     GATES,
     GRID_PROBES,
     LAYERS,
+    OPS_RO,
     PLAT,
     PROBE,
     PROBES,
@@ -206,6 +208,34 @@ def test_the_projections_probes_wait_for_its_role_through_one_gate():
     assert query == "SELECT to_regrole('pgdt_projection') IS NOT NULL" and "migrate_202612181600" in why
     assert needs("projection", 'SET ROLE "pgdt_projection"; DELETE FROM canonical.demand WHERE false;')
     assert not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("projection", sql)]     # the raw probes: the agent side never skips
+
+
+# ---- pgdt_ops_ro, the read layer's docker exec login (db/migrate_202612181620, #479 slice 3) -------------------------------------------------
+
+_EXTRACT_REL = re.compile(rf"\b((?:{ESTIMATES}|public_data|canonical|metadata|validation|grid|proprietary)\.[a-z_][a-z0-9_]*)\b")   # test_migrate_080._REL
+
+
+def test_the_read_login_joins_pgdt_read_and_its_probes_wait_for_it():
+    assert LAYERS[OPS_RO] == "pgdt_read" and OPS_RO not in DIRECT_HOLDERS and OPS_RO not in APPENDS
+    pattern, query, why = GATES["ops"]
+    assert query == f"SELECT to_regrole('{OPS_RO}') IS NOT NULL" and "migrate_202612181620" in why
+    assert needs("ops", f'SET ROLE "{OPS_RO}"; SELECT 1;') and not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("ops", sql)]
+
+
+def test_the_read_login_reads_each_extract_relation_and_writes_nothing():
+    db_pub = pathlib.Path(__file__).resolve().parents[2] / "db" / "pub"
+    read = set()
+    for path in [db_pub / "build_values.sql", *sorted(db_pub.glob("*_input.sql"))]:
+        read |= set(_EXTRACT_REL.findall("\n".join(re.sub(r"--.*$", "", line) for line in path.read_text(encoding="utf-8").splitlines())))
+    assert len(read) == 8 and set(EXTRACT_READS) == read
+    ok, denied = _probes(OPS_RO, "ok"), _probes(OPS_RO, "denied")
+    for rel in EXTRACT_READS:
+        assert f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;" in ok, rel
+    assert f"SELECT count(*) FROM (SELECT 1 FROM {Q}.substation_master LIMIT 1) s;" in ok
+    assert not [sql for sql in ok if _WRITE.match(sql)]
+    assert {_WRITE.match(sql).group(2) for sql in denied} == {"public_data", "canonical"}
+    [read_only] = [sql for what, _, sql in PROBES[OPS_RO] if what == "its session is read-only"]
+    assert "'default_transaction_read_only=on' = ANY(rolconfig)" in read_only and read_only.startswith("SELECT 1 / count(*) ")
 
 
 def test_each_decision_a_direct_holder_cites_exists():
