@@ -992,7 +992,7 @@ PACKAGE_KEYS = {
     "substation_pv_area_weighted": ["utility", "station_id"], "substation_pv": ["utility", "station_id"],
     "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
     "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
-    "substation_load_area_pv_curtailment": ["utility", "ts"],
+    "substation_load_area_pv_curtailment": ["utility", "ts"], "dim_substation": ["utility", "register_station_id"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
@@ -1080,6 +1080,39 @@ def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_f
         assert not {"materialized", "contract"} & set(m["config"]), name                                   # the folder's setting holds
         assert m["description"].strip() and all(c["description"].strip() and c.get("data_type") for c in m["columns"]), name
         assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [c["name"] for c in m["columns"]], name
+
+
+# The four keys every column of a conformed model carries in meta (decision 0082 point 7, #1263): the unit of its values, its grain, the concept
+# it names (a row of docs/GLOSSARY.md) and the schema.table.column it is read from.
+CONFORMED_META = {"unit", "grain", "concept", "system_of_record"}
+
+
+def test_every_conformed_model_is_silver_contracted_and_each_column_names_its_unit_grain_concept_and_system_of_record():
+    """models/conformed/ (#1263): an enforced contract and meta.layer silver on each model; each column a description, the data_type the contract
+    checks, in the order the final select returns them, and the four meta keys, its concept a term of the glossary named in its description, its
+    system of record a schema.table.column. A capacity column is named <meaning>_mw and its unit is MW. The match rule never joins on a name."""
+    root = DBT / "models" / "conformed"
+    entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
+    queries = {p.stem: re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")) for p in root.glob("*.sql")}
+    assert set(entries) == set(queries) == {"dim_substation", "dim_substation_match_exception"}
+    glossary = (REPO / "docs" / "GLOSSARY.md").read_text(encoding="utf-8")
+    for name, m in entries.items():
+        assert m["config"]["contract"] == {"enforced": True} and m["config"]["meta"]["layer"] == "silver", name
+        assert m["description"].strip(), name
+        final = re.split(r"^select\s*$", queries[name], flags=re.M)[-1].split("\nfrom")[0]
+        assert re.findall(r"\bas (\w+),?\s*$", final, re.M) == [c["name"] for c in m["columns"]], name
+        assert not re.search(r"\b(name|name_norm|norm2|station_name)\b", queries[name]), name
+        for c in m["columns"]:
+            where = f"{name}.{c['name']}"
+            assert c["description"].strip() and c.get("data_type"), where
+            meta = c.get("meta") or {}
+            assert set(meta) == CONFORMED_META and all(str(meta[k]).strip() for k in CONFORMED_META), where
+            assert f"| {meta['concept']}" in glossary and meta["concept"].lower() in c["description"].lower(), where
+            assert re.fullmatch(r"[a-z_]+\.[a-z_]+\.[a-z_]+", meta["system_of_record"]), where
+            if "capacity" in c["name"] and c["data_type"] == "numeric":
+                assert c["name"].endswith("_mw") and meta["unit"] == "MW" and "in MW" in c["description"], where
+    capacities = [c["name"] for c in entries["dim_substation"]["columns"] if c["name"].endswith("_capacity_mw")]
+    assert capacities == ["operating_capacity_mw", "equipment_capacity_mw", "available_capacity_mw"]       # each concept once
 
 
 def test_the_curtailment_input_never_carries_the_actual_output():
