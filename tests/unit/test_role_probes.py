@@ -140,6 +140,7 @@ def test_the_engine_is_refused_canonical_public_data_ddl_and_a_comment():
     assert f"CREATE TABLE {Q}.{PROBE}(x int);" in denied
     assert f"COMMENT ON TABLE {Q}.estimated_demand IS 'probe';" in denied
     assert f"INSERT INTO {Q}.champion SELECT * FROM {Q}.champion WHERE false;" in denied
+    assert any(sql.startswith("SELECT") and "validation." in sql for sql in denied)       # the answer key is closed to it (migrate_080)
 
 
 def test_the_engine_joins_no_layer_writes_no_append_and_its_probes_need_the_role():
