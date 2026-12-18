@@ -92,35 +92,25 @@ APPENDS = {EST: ("lab_data.run_registration", "lab_data.run_input")}
 # got "permission denied for schema grid" there, and the agent side stopped before any of its probes ran (#559, 2026-12-11).
 GRID_PRESENT_SQL = ("SELECT count(*) = 2 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                     "WHERE n.nspname = 'grid' AND c.relname IN ('cell_500m', 'crosswalk_substation')")
-_GRID_REF = re.compile(r"\bgrid\.")
-
-
-def needs_grid(sql):
-    return bool(_GRID_REF.search(sql))
-
-
 # The research schema exp_estimation is not created on the ESI warehouse of record; it lives on the frozen copy (RUNBOOK, "Freezing the
-# Windows warehouse"). A probe that names it is skipped, loudly, where the schema is absent, as the grid's are (#842). The catalogue again,
-# so that no role needs USAGE to ask.
+# Windows warehouse"), and its probes are skipped where it is absent, as the grid's are (#842). The catalogue again, so that no role needs USAGE to ask.
 EXP_PRESENT_SQL = "SELECT count(*) = 1 FROM pg_catalog.pg_namespace n WHERE n.nspname = 'exp_estimation'"
-PROPRIETARY_PRESENT_SQL = EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")  # not PGDT's (#728); a probe naming it is skipped where it is absent
-_EXP_REF = re.compile(r"\bexp_estimation\.")
-
-
-def needs_exp(sql):
-    return bool(_EXP_REF.search(sql))
-
-
-# The calibration step's two reads (dt/calib/p0_phantom_lf.py) are granted to pgdt_engine by db/migrate_202612181410, which also creates the
-# view. pgdt_engine can exist (migrate_080) while that migration is unapplied, so a probe that names either relation is skipped, loudly, until
-# the view is in the catalogue -- never counted as a pass. The catalogue again, so that no role needs USAGE on validation to ask.
 CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
-_CALIB_REF = re.compile(r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b")
+# One mechanism for every absent relation: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is false.
+# proprietary is not PGDT's (#728). db/migrate_202612181410 creates the calibration step's view and grants pgdt_engine its two reads, and can be
+# unapplied while pgdt_engine exists (migrate_080).
+GATES = {
+    "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
+    "exp_estimation": (r"\bexp_estimation\.", EXP_PRESENT_SQL, "the schema exp_estimation does not exist on this database"),
+    "proprietary": (r"\bproprietary\.", EXP_PRESENT_SQL.replace("exp_estimation", "proprietary"), "the schema proprietary does not exist on this database"),
+    "calib": (r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b", CALIB_PRESENT_SQL,
+              "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
+}
 
 
-def needs_calib(sql):
-    return bool(_CALIB_REF.search(sql))
+def needs(gate, sql):
+    return bool(re.search(GATES[gate][0], sql))
 
 
 GRID_PROBES = [

@@ -18,12 +18,16 @@ import yaml
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
 import check_role_grants as c  # noqa: E402
 from role_probes import (  # noqa: E402
+    CALIB_PRESENT_SQL,
     CI_RO,
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
     DIRECT_HOLDERS,
     ENGINE,
     EST,
+    EXP_PRESENT_SQL,
+    GATES,
+    GRID_PRESENT_SQL,
     LAYERS,
     PLAT,
     READS,
@@ -174,7 +178,7 @@ def test_the_superuser_check_reads_the_same_schemas():
     assert c.READ_SCHEMAS == READS[EST]
 
 
-@pytest.mark.parametrize("sql", [c.GRID_PRESENT_SQL, "SELECT 1;", "SELECT 1 ;  \n"])
+@pytest.mark.parametrize("sql", [GRID_PRESENT_SQL, "SELECT 1;", "SELECT 1 ;  \n"])
 def test_the_statement_is_closed_before_rollback(sql):
     """A probe with no trailing semicolon (GRID_PRESENT_SQL) used to run as `... NOT NULL ROLLBACK;`.
 
@@ -328,7 +332,7 @@ def test_missing_or_superuser_agent_roles_stop_before_the_login_check(run):
 
 def test_the_grid_check_reads_only_the_catalogue():
     """to_regclass needs USAGE on the schema: as pgdt_engine it raised "permission denied for schema grid" and stopped the agent side."""
-    sql = c.GRID_PRESENT_SQL
+    sql = GRID_PRESENT_SQL
     assert "to_regclass" not in sql
     assert "pg_catalog.pg_class" in sql and "pg_catalog.pg_namespace" in sql
     assert "n.nspname = 'grid'" in sql and "'cell_500m'" in sql and "'crosswalk_substation'" in sql
@@ -342,8 +346,13 @@ EXP_PROBES = {"estimation creates, writes and drops a table in exp_estimation", 
               "platform sees a table estimation created"}
 
 
+def _present(*absent):
+    """skip_reason's `present`: every gate of role_probes.GATES finds its relations but those named."""
+    return {gate: gate not in absent for gate in GATES}
+
+
 def _skipped(probes, exp_present):
-    return {what: c.skip_reason(sql, grid_present=True, exp_present=exp_present) for what, _, sql in probes}
+    return {what: c.skip_reason(sql, _present() if exp_present else _present("exp_estimation")) for what, _, sql in probes}
 
 
 def test_without_exp_estimation_its_three_probes_are_skipped_and_say_why_on_the_superuser_side():
@@ -368,18 +377,18 @@ def test_with_exp_estimation_every_probe_runs():
 
 def test_the_grid_and_engine_skips_are_unchanged():
     grid = [sql for _, _, sql in c.PROBES if "grid." in sql]
-    assert grid and all(c.skip_reason(sql, False, True) == "the grid schema is not applied yet: migrate_026/027" for sql in grid)
+    assert grid and all(c.skip_reason(sql, _present("grid")) == "the grid schema is not applied yet: migrate_026/027" for sql in grid)
     engine = [sql for _, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
-    assert all(c.skip_reason(sql, True, True, engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
+    assert all(c.skip_reason(sql, _present(), engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
 
 
 def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_why():
     for probes in (c.PROBES, c.ROLE_PROBES[ENGINE]):
-        reasons = {what: c.skip_reason(sql, True, True, proprietary_present=False) for what, _, sql in probes}
+        reasons = {what: c.skip_reason(sql, _present("proprietary")) for what, _, sql in probes}
         assert {what for what, why in reasons.items() if why} == {what for what in reasons if what.endswith("cannot read proprietary")}
         assert set(filter(None, reasons.values())) == {"the schema proprietary does not exist on this database"}
-        assert not any(c.skip_reason(sql, True, True) for _, _, sql in probes)
-    assert c.PROPRIETARY_PRESENT_SQL == c.EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")    # the catalogue alone, as below
+        assert not any(c.skip_reason(sql, _present()) for _, _, sql in probes)
+    assert GATES["proprietary"][1] == EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")    # the catalogue alone, as below
 
 
 CALIB_REASON = ("migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, "
@@ -390,19 +399,19 @@ CALIB_PROBES = {"reads TEPCO's truth banks", "reads the TEPCO truth keys"}
 def test_without_the_calibration_view_the_engines_two_reads_of_it_alone_are_skipped_and_name_the_migration():
     """pgdt_engine exists (migrate_080) but migrate_202612181410 is unapplied: its two 'ok' probes would FAIL, so they are skipped, loudly."""
     for probes, prefix in ((c.PROBES, "engine "), (c.ROLE_PROBES[ENGINE], "")):
-        reasons = {what: c.skip_reason(sql, True, True, calib_present=False) for what, _, sql in probes}
+        reasons = {what: c.skip_reason(sql, _present("calib")) for what, _, sql in probes}
         assert {what for what, why in reasons.items() if why} == {prefix + what for what in CALIB_PROBES}
         assert set(filter(None, reasons.values())) == {CALIB_REASON}
-        assert not any(c.skip_reason(sql, True, True, calib_present=True) for _, _, sql in probes)
+        assert not any(c.skip_reason(sql, _present()) for _, _, sql in probes)
     # the missing role is named first: it is the cause, and migrate_080 comes before migrate_202612181410
     engine = [sql for what, _, sql in c.PROBES if what in {"engine " + w for w in CALIB_PROBES}]
     assert len(engine) == 2
-    assert all(c.skip_reason(sql, True, True, engine_present=False, calib_present=False) == f"the role {ENGINE} does not exist yet: migrate_080"
+    assert all(c.skip_reason(sql, _present("calib"), engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080"
                for sql in engine)
 
 
 def test_the_calibration_check_reads_only_the_catalogue_for_the_view():
-    sql = c.CALIB_PRESENT_SQL
+    sql = CALIB_PRESENT_SQL
     assert "to_regclass" not in sql and "information_schema" not in sql
     assert "n.nspname = 'validation'" in sql and "c.relname = 'v_tepco_truth_key'" in sql and "c.relkind = 'v'" in sql
     assert sql.startswith("SELECT count(*) = 1 ")
@@ -411,7 +420,7 @@ def test_the_calibration_check_reads_only_the_catalogue_for_the_view():
 
 
 def test_the_exp_estimation_check_reads_only_the_catalogue():
-    sql = c.EXP_PRESENT_SQL
+    sql = EXP_PRESENT_SQL
     assert "to_regnamespace" not in sql and "to_regclass" not in sql and "information_schema" not in sql
     assert "FROM pg_catalog.pg_namespace" in sql and "n.nspname = 'exp_estimation'" in sql
     assert sql.startswith("SELECT count(*) = 1 ")
