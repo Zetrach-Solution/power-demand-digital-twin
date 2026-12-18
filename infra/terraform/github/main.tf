@@ -80,17 +80,11 @@ locals {
     "reserved"    = { color = "d93f0b", description = "The reviewer's doubt: the pull request waits for the project lead" }
   }
 
-  # The environments adopted from the live repository by imports.tf, as live_snapshot.json recorded them.
   environments = ["agent-job", "production", "staging"]
 
-  # The environments this code creates, which imports.tf therefore does not adopt. `production-deploy` holds promote.yml's deploy-svc job
-  # (#981): deploy-svc needs the record job, whose environment `production` holds the promotion's one approval, so this one has no reviewer.
-  created_environments = ["production-deploy"]
-
   # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key
-  # (claude_publish.yml); `production` gates promote.yml's record job and `production-deploy` holds its deploy job. The live ids of the first
-  # two policies are in imports.tf; the third is created.
-  main_only_environments = ["agent-job", "production", "production-deploy"]
+  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs. Each policy's live id is in imports.tf.
+  main_only_environments = ["agent-job", "production"]
 }
 
 resource "github_issue_label" "this" {
@@ -102,12 +96,11 @@ resource "github_issue_label" "this" {
 }
 
 resource "github_repository_environment" "this" {
-  for_each    = toset(concat(local.environments, local.created_environments))
+  for_each    = toset(local.environments)
   repository  = github_repository.this.name
   environment = each.key
 
   # production: a promotion waits for one of its reviewers, who may approve a run they dispatched themselves (one person promotes and approves).
-  # Only production has reviewers; production-deploy runs after production's approval because its one job needs the job that waited for it.
   prevent_self_review = false
 
   dynamic "reviewers" {

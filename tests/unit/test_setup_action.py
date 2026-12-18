@@ -16,7 +16,6 @@ ACTION = "./.github/actions/setup-pgdt"
 # jobs that run Python without the action, with the reason
 EXEMPT = {
     ("gates.yml", "changes"): "runs only the base's contract_scope.py, which reads the standard library, with the runner's own python3 -I -S",
-    ("promote.yml", "deploy-svc"): "runs in the ESI account's own clone, whose .venv install_user_env.sh builds from the lock (decision 0073); no checkout",
 }
 
 

@@ -16,15 +16,14 @@ import {
   id       = each.key
 }
 
-# The live environments only: local.created_environments (production-deploy) do not exist until the apply creates them.
 import {
   for_each = toset(local.environments)
   to       = github_repository_environment.this[each.key]
   id       = "${var.repository}:${each.key}"
 }
 
-# The deployment branch policy `main` of each live environment in local.main_only_environments, by its live id (read 2026-12-14 from
-# repos/{owner}/{repo}/environments/{environment}/deployment-branch-policies). production-deploy's policy is created with it.
+# The deployment branch policy `main` of each environment in local.main_only_environments, by its live id (read 2026-12-14 from
+# repos/{owner}/{repo}/environments/{environment}/deployment-branch-policies).
 import {
   for_each = {
     "agent-job"  = "69496854"
