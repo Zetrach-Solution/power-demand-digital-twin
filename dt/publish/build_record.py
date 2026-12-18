@@ -6,7 +6,7 @@ hashes are of the files themselves, the commit and the estimate version are the 
 0082 point 2), and the only values written in this module are the build definitions that are choices rather than measurements (NAMED).
 
 The file hash rule (IWA-136) lives here, and every reader of a file digest imports it from here (governance/golden.py, governance/data_files.py,
-dt/calib/regen_check.py, db/pub/hash_fill1.py, db/pub/load_key_numbers.py, dt/registry/tracking.py):
+dt/training/regen_check.py, db/pub/hash_fill1.py, db/pub/load_key_numbers.py, dt/registry/tracking.py):
 
     "lf"     a file with no NUL byte is read with every CRLF as LF; a lone CR is kept, and a file with a NUL byte is hashed as it is. It is a
              heuristic for the committed form, not git's object, and it consults neither .gitattributes nor core.autocrlf. For a file git stores
