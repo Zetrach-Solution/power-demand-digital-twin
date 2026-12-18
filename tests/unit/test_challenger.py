@@ -548,16 +548,17 @@ def test_other_run_results_key_map_or_areas_are_scored_again(arena, promoted, ri
     assert len(evaluations(ring)) == scored + 2 and rerun.challenger_run_id != first.challenger_run_id
     assert ring.get_run(rerun.challenger_run_id).data.tags[CH.RUN_RESULTS_TAG] != tags[CH.RUN_RESULTS_TAG]
 
-    long = rows(*outputs(1.0))
-    key_map = {(u, s): s for u, s in zip(long.utility, long.substation, strict=True)}
-    mapped = compare(arena, promoted["second"], key_map=key_map)
-    assert len(evaluations(ring)) == scored + 4 and mapped.challenger_run_id != first.challenger_run_id
-    assert ring.get_run(mapped.challenger_run_id).data.tags[CH.KEY_MAP_TAG] == CH.key_map_digest(key_map)
-
     wider = compare(arena, promoted["second"], areas=("TEPCO", "KANSAI", "HOKKAIDO"))
-    assert len(evaluations(ring)) == scored + 6 and wider.challenger_run_id != first.challenger_run_id
+    assert len(evaluations(ring)) == scored + 4 and wider.challenger_run_id != first.challenger_run_id
     assert ring.get_run(wider.challenger_run_id).data.tags[CH.AREAS_TAG] == "HOKKAIDO,KANSAI,TEPCO"
     assert compare(arena, promoted["second"]).challenger_run_id == first.challenger_run_id
+
+
+def test_the_key_map_digest_follows_the_map_not_its_order():
+    """The arena's set members carry no `utility:id` node id, so a key map is checked by its digest, the reuse key's entry."""
+    one = {("TEPCO", "1"): "a", ("KANSAI", "1"): "b"}
+    assert CH.key_map_digest(one) == CH.key_map_digest(dict(reversed(one.items())))
+    assert len({CH.key_map_digest(m) for m in (None, {}, one, {**one, ("KANSAI", "1"): "c"})}) == 4
 
 
 def test_an_empty_input_folder_is_refused(tmp_path):

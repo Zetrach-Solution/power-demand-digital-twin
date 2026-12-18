@@ -84,6 +84,7 @@ MANIFEST_TAG = "dbt_manifest_sha256"  # characterization's tag of the manifest's
 RUN_RESULTS_TAG = "dbt_run_results_sha256"
 KEY_MAP_TAG = "key_map_sha256"
 AREAS_TAG = "areas"
+DATA_TAGS = (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)
 INPUT_SNAPSHOT_FILE = "input_snapshot.json"
 REGISTRY, BASELINE_RUN = "registry", "baseline_run"
 FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
@@ -326,7 +327,7 @@ def score(
                 IN_SAMPLE_TAG: str(scored_in_sample).lower(),
                 MODEL_NAME_TAG: key[MODEL_NAME_TAG],
                 MODEL_VERSION_TAG: key[MODEL_VERSION_TAG],
-                **{k: key[k] for k in (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)},
+                **{k: key[k] for k in DATA_TAGS},
                 **ES.tags(evaluation_set),
             }
         )
