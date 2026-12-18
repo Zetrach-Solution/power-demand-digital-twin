@@ -9,7 +9,7 @@ The only package meant to be imported. Scripts under `pipelines/` and
 | `db/` | the only place that reaches the database | `core` |
 | `ingest/` | fetching public data and loading it | `core`, `db` |
 | `foundation/` | the grid's digital representation: roster, mesh, topology, PV siting | `core`, `db` |
-| `calib/` | deriving coefficients in the calibration area | `core`, `db` |
+| `training/` | the fit step: learning the engine's parameters from the calibration area | `core`, `db` |
 | `engine/estimate/v6_5/` | the published engine | `core`, `db` |
 | `validate/` | checking the estimate against evidence it never saw | `core`, `db` |
 | `publish/` | projecting the SSOT onto the published contract. No computation. | `core`, `db` |
@@ -28,7 +28,7 @@ and the unpromoted experiments left main in 2026-12; git history keeps them.
 ## Two rules worth stating
 
 **Derived quantities are computed, printed and registered — never configured.**
-A calibration constant that lives in a config file, or in a commit message, stops
+A fitted constant that lives in a config file, or in a commit message, stops
 being derived and becomes a number somebody once typed. That is how a 3.8% level
 shift survived a repository migration unnoticed for eleven days.
 

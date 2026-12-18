@@ -16,10 +16,10 @@ whose only change is the generation stamp of `docs/key_numbers.json` writes no p
 `pipeline.hand_back` in `warn` on `GET /v1/checks`, naming the patch.
 
 **The level file is built where the estimate runs (#846).** The estimate's level file, `artifacts/out/station_levels_v6.csv`,
-is per-station data and is not tracked. Its task `station_levels` rebuilds it with `python -m dt.calib.p0_phantom_lf` before
+is per-station data and is not tracked. Its task `station_levels` rebuilds it with `python -m dt.training.p0_phantom_lf` before
 the estimate, in this host's private data root, only when `estimate` is true. The same run writes `national_verdict_v6.csv` and the
 derived constants (`artifacts/calibration/v6_5.json`, rewritten only when a constant changes); both reach main with the hand-back patch.
-Before the first run on a new host whose estimate depends on the rebuild, `python -m dt.calib.p0_phantom_lf --check` there compares a
+Before the first run on a new host whose estimate depends on the rebuild, `python -m dt.training.p0_phantom_lf --check` there compares a
 rebuild with the file's pin in `artifacts/golden/fy2024.json` and writes nothing. Explain a difference in the issue before you run the
 estimate.
 
@@ -99,7 +99,7 @@ The commands are the fallback, run by hand in a checkout when Airflow is not ava
 over the same DSN file:
 
 ```bash
-DT_DB_CONTAINER=pgdt-db python -m dt.calib.p0_phantom_lf   # 0. the level file station_levels_v6.csv, before the estimate
+DT_DB_CONTAINER=pgdt-db python -m dt.training.p0_phantom_lf   # 0. the level file station_levels_v6.csv, before the estimate
 DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" ALLOW_DB_WRITE=1 \
   python pipelines/persist_stage2_fy2024.py     # 1. estimate -> single source of truth
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python pipelines/sync_canonical.py   # 2. project to canonical
@@ -3544,7 +3544,7 @@ writes the units):
 **Registering a model version.** `dt/registry/model_registry.py` registers a logged pyfunc (its `models:/m-...` URI, or `runs:/...`)
 as a version of the engine's candidates model, `<engine>-candidates`, tagged `git_sha` (the source run's `mlflow.source.git.commit`)
 and `image_digest`, and points `@challenger` at it; a consumer resolves an alias with its `resolve`, never a version number. It runs as
-the MLflow service account `airflow`, the calibration pipeline's (decision 0080 point 2), from `pgdt-svc`'s `~/.mlflow/credentials`.
+the MLflow service account `airflow`, the training pipeline's (decision 0080 point 2), from `pgdt-svc`'s `~/.mlflow/credentials`.
 In MLflow 3.18.1's basic auth, `CreateModelVersion` and `SetRegisteredModelAlias` both need `can_update` on the registered model
 (`validate_can_create_model_version` and `validate_can_set_model_or_prompt_version_alias` in `mlflow/server/auth/__init__.py`), and
 permissions are granted per registered model, never per alias: an account that may set `@challenger` on a model may set `@champion` on

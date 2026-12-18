@@ -59,7 +59,7 @@ experiment brief, experimentation workspace, experiment template, sandbox schema
 ## Close
 
 - **Adopt.** The variant's code merges into its model package (`packages/<engine>/`) by a pull request with its model change record. The
-  calibration pipeline registers it at `@challenger`; it runs in shadow in staging; the promotion gate scores it; an approved release
+  training pipeline registers it at `@challenger`; it runs in shadow in staging; the promotion gate scores it; an approved release
   moves `@champion` (decision 0080 point 4). Never by copying code, outputs or parameters in from elsewhere.
 - **Reject.** An entry in `docs/REJECTED.md`: the claim, the runs, and the decision rule that rejected it.
 - **Park.** The issue states what would decide it, and stays open.

@@ -30,7 +30,7 @@ Exactly as in section 5 of the project charter:
 
 It may read everything in the repository and the database.
 
-It must not touch `dt/engine`, `dt/calib`, `dt/foundation`,
+It must not touch `dt/engine`, `dt/training`, `dt/foundation`,
 `dt/validate`, `docs/ACCURACY.md` or `docs/REJECTED.md`. It must not decide on its
 own whether a dataset is observation or truth; it asks.
 

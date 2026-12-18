@@ -14,7 +14,7 @@ number:
 
 Each engine has two registered models, because MLflow grants permissions per registered model, never per alias: `<engine>` holds
 `@champion` and only the promotion service account may write it, and `<engine>-candidates` holds every other alias and the versions the
-calibration pipeline registers. Promotion copies a candidate into `<engine>` (`MlflowClient.copy_model_version`, which keeps its tags)
+training pipeline registers. Promotion copies a candidate into `<engine>` (`MlflowClient.copy_model_version`, which keeps its tags)
 and moves `@champion` there, so the server, not only this code, refuses `@champion` to the account that registers.
 
 `register` creates the candidates model if it is missing, tagged `engine_class` (decision 0036), and a version from the model URI

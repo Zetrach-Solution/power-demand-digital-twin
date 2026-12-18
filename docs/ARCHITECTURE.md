@@ -39,7 +39,7 @@ Where each box of the container and deployment views is drawn from:
 
 | Box | Files |
 |---|---|
-| Ingest, Estimation engine, Publish, Governance checks | `dt/ingest`, `dt/foundation`, `dt/calib`, `dt/engine`, `dt/publish`, `db/pub/load_*.py`, `db/pub/seal_run.py`, `pipelines/`, `governance/`; write guard `dt/db` |
+| Ingest, Estimation engine, Publish, Governance checks | `dt/ingest`, `dt/foundation`, `dt/training`, `dt/engine`, `dt/publish`, `db/pub/load_*.py`, `db/pub/seal_run.py`, `pipelines/`, `governance/`; write guard `dt/db` |
 | Warehouse database (`pgdt-db`), pgdt_pub | `docker-compose.yml` (services `db` and `pgdt_pub`), `db/migrate_*.sql`, `db/pub/migrate_pub_*.sql`, `db/pub/grants.yml` |
 | API | `dt/api/main.py`, `app.py`, `routes/`, `openapi.yaml`; `conf/deploy/api.Dockerfile` |
 | Gateway, Keycloak | `conf/gateway/Caddyfile` (one origin: `/`, `/api`, `/auth`, `/basemap`), `compose.yaml` (the release stack, with the API as a container), `compose.lan.yaml` with `env/lan.env` (the Windows members' site, started from a checkout of the release tag by `release_up.sh lan up`, decision 0051 slice 1; the running containers still come from copies outside the repository until the next `grid` promotion, see the deployment view), `realm-pgdt.json`, `env/*.env` (staging, members, drill, lan, prd); on ESI, the units of `conf/deploy/host_tasks.yaml` `prd_host_services` and `user_host_services` (`staging`), served by `conf/deploy/staging_deploy.py` |
@@ -86,7 +86,7 @@ The web application has one too ([frontend.md](architecture/frontend.md)): sign-
 
 ![PGDT web app components, C4 level 3](architecture/diagrams/c4_l3_web_components.svg)
 
-The model and scenario platform one level down, as decisions 0080 and 0081 target it: the model package contract (a scikit-learn estimator with `fit` and `predict`, feature preparation as a separate module, wrapped as an MLflow pyfunc with a signature), the calibration pipeline with the evaluation harness and the promotion gate, the batch inference DAG `estimate_run`, and the scenario engine resolving the champion's base case once and applying the scenario delta to it. Every relationship names what it does and its protocol, so the view also says where each result is written and where it is read. The retiring engine registry and headroom loader are drawn struck through.
+The model and scenario platform one level down, as decisions 0080 and 0081 target it: the model package contract (a scikit-learn estimator with `fit` and `predict`, feature preparation as a separate module, wrapped as an MLflow pyfunc with a signature), the training pipeline with the evaluation harness and the promotion gate, the batch inference DAG `estimate_run`, and the scenario engine resolving the champion's base case once and applying the scenario delta to it. Every relationship names what it does and its protocol, so the view also says where each result is written and where it is read. The retiring engine registry and headroom loader are drawn struck through.
 
 ![PGDT model and scenario platform components, C4 level 3](architecture/diagrams/c4_l3_model_and_scenario_platform.svg)
 
@@ -110,7 +110,7 @@ PGDT against the six pillars of the AWS Well-Architected Framework, with the ord
 
 | Location | Contents | Role |
 |---|---|---|
-| `dt/` | the computation kernel: `core`, `db`, `ingest`, `foundation`, `calib`, `engine`, `validate`, `publish`, `disclosure`, `registry`, `grid`, `api` | The only package meant to be imported (`dt/README.md` has the import rules) |
+| `dt/` | the computation kernel: `core`, `db`, `ingest`, `foundation`, `training`, `engine`, `validate`, `publish`, `disclosure`, `registry`, `grid`, `api` | The only package meant to be imported (`dt/README.md` has the import rules) |
 | `pipelines/` | two entry-point scripts (`sync_canonical.py`, `persist_stage2_fy2024.py`) | Call into `dt/`; nothing in `dt/` calls back |
 | `governance/` | the contracts (`check_contracts.py`), `verify.py`, `golden.py`, `engine_equivalence.py` and the policies | What stops the project from breaking its own rules |
 | `db/` | migrations for `lab_database` (`migrate_<version>_*.sql`, a UTC `YYYYMMDDHHMM` timestamp for a new one, applied by Flyway through `db/flyway/migrate.py`), `init/`, `tuning.py`, and `db/pub/` (the publication database's migrations, grants and loaders) | Schema as code |

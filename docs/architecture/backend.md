@@ -51,7 +51,7 @@ Warehouse to publication, in one direction. The publish planners select what may
 | Component | Files | What it does |
 |---|---|---|
 | **Ingest** | `dt/ingest/fetch_*`, `ingest_*` | Downloads public files, parses and loads them into `public_data` |
-| **Foundation and calibration** | `dt/foundation`, `dt/calib` | Mesh, PV, roster and the canonical inputs, into `canonical` |
+| **Foundation and training** | `dt/foundation`, `dt/training` | Mesh, PV, roster and the canonical inputs, into `canonical`; the fit step learns the engine's parameters |
 | **Engine** | `dt/engine`: `registry.py`, `interface.py`, `estimate/national_estimate.py`, `v6_5/engine.py`; `conf/model/engines/*.yaml` | Reads inputs from `pgdt-db`; hourly estimates, one area at a time |
 | **Persist** | `pipelines/persist_stage2_fy2024.py` | Writes `estimated_demand`, one run per area; opens each area's run as an MLflow run through `dt/registry/tracking.py` before it writes |
 | **Run tracking** | `dt/registry/tracking.py` | every estimate run is an MLflow run (decision 0082) |

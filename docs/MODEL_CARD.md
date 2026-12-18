@@ -62,7 +62,7 @@ first, because every other area falls back on its fitted profiles
    `capacity × area load factor × P(load)`. `P(load)` is the probability that a
    registered station carries load. It is used as an expected value, never as a
    per-station call. The area load factor is `LF_REAL`, transferred by each area's
-   adjustment, times `PLOAD_SCALE` (`dt/calib/p0_phantom_lf.py`, section 3, where
+   adjustment, times `PLOAD_SCALE` (`dt/training/p0_phantom_lf.py`, section 3, where
    `lf_u` and `PLOAD_SCALE` are set). Stations
    missing from the calibration output take `capacity × area adjustment` instead
    (`roster_levels()`); see limit 1.
@@ -202,9 +202,9 @@ reproduces unchanged (decision 0013). The estimate does not read it; the map doe
 
 | module | reads | gives the engine |
 |---|---|---|
-| `dt/calib/p0_phantom_lf.py` | TEPCO transformer truth; sales statistics, for a diagnostic ratio only | `artifacts/out/station_levels_v6.csv`: the level per station. `LF_REAL` and `PLOAD_SCALE`, recorded in `artifacts/calibration/v6_5.json` |
-| `dt/calib/p7_hourshape_tepco.py` | TEPCO truth | `artifacts/out/hourshape_factor_tepco.json`: the time-of-day factor by season, TEPCO z2 only |
-| `dt/calib/dd_monthly_factor.py` | TEPCO truth, and other areas' truth used only to test whether transfer is allowed. It was not | nothing. The transferred factor is intentionally absent |
+| `dt/training/p0_phantom_lf.py` | TEPCO transformer truth; sales statistics, for a diagnostic ratio only | `artifacts/out/station_levels_v6.csv`: the level per station. `LF_REAL` and `PLOAD_SCALE`, recorded in `artifacts/calibration/v6_5.json` |
+| `dt/training/p7_hourshape_tepco.py` | TEPCO truth | `artifacts/out/hourshape_factor_tepco.json`: the time-of-day factor by season, TEPCO z2 only |
+| `dt/training/dd_monthly_factor.py` | TEPCO truth, and other areas' truth used only to test whether transfer is allowed. It was not | nothing. The transferred factor is intentionally absent |
 | `dt/validate/stage2_monthly_blend.py` | validation sources | nothing to the estimate. Since IWA-79 (PR [Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), persist no longer copies its summary into the run registry |
 
 `artifacts/out/monthly_factor_tepco.json`, the monthly factor for TEPCO z2, was
@@ -306,7 +306,7 @@ method record.
    by the same fraction in every area (`artifacts/calibration/v6_5.json`).
 10. **Name-normalisation collisions.** Some Kansai stations share a key with another
     station, and so share its level (`CLAUDE.md`, *Traps in the data*; the note on
-    which station represents a norm2 key in `dt/calib/p0_phantom_lf.py`, IWA-110). Where covariate rows share a key, the rule set
+    which station represents a norm2 key in `dt/training/p0_phantom_lf.py`, IWA-110). Where covariate rows share a key, the rule set
     for the method freeze keeps the first name in codepoint order, then the lowest
     `station_id` (`one_row_per_key()`, IWA-103). Unique station keys replace the name
     keys after the freeze.
