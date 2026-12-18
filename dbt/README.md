@@ -152,9 +152,10 @@ old one with `CASCADE`: the views and materialized views over it go with it. The
 run builds them again, in DAG order, the reader view last, with its contract, comments and grants. Never run it without
 the `+`. It is a prod run, so it runs in the Airflow DAG `pgdt_dbt` (the guard refuses `--target prod` anywhere else):
 trigger the DAG with the selection, when no estimate is in progress, since readers see no view between the drop and the
-rebuild. Try it on the dev target first: `dbt run --full-refresh -s <model>+` there rebuilds the model in `dbt_dev` (the
-reader views are off on dev). A run that fails between the drop and the rebuild leaves the reader view missing: run the
-same command again.
+rebuild. Condition: in production a --full-refresh runs only from the scheduled Airflow DAG pgdt_dbt, never by hand or
+from an agent job. Try it on the dev target first: `dbt run --full-refresh -s <model>+` there rebuilds the model in
+`dbt_dev` (the reader views are off on dev). A run that fails between the drop and the rebuild leaves the reader view
+missing: run the same command again.
 
 `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage` to migrate_054's text and pins a digest of the SQL of
 `station_features`, of `substation_mesh`, and of `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they
