@@ -20,7 +20,7 @@ dependencies = [
     "pandera==0.36.0",
     "pyarrow==26.0.1",
     "pydantic==2.14.4",
-    "scikit-learn==1.9.1",
+    "scikit-learn==1.10.0",
     "scipy==1.18.1",
 ]
 
