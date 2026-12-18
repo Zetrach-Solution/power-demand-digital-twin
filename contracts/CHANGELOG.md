@@ -3,6 +3,13 @@
 Every entry is a promise to whoever consumes these artifacts. Rules in
 `COMPATIBILITY.md`.
 
+## ODCS 1.1.0 — 2026-12-18
+
+`indicative_headroom` adds `operating_capacity_mw`, right after `capacity_mw` and with its values: the conformed name of
+`dim_substation`. `capacity_mw` is deprecated (`deprecated` and `replacedBy` in its custom properties) and is removed, as a
+major version, in the next data-platform release. `station_register` stays at 1.0.0; its `operating_capacity_mw`
+description now names its authoritative column (documentation only).
+
 ## ODCS 1.0.0 — 2026-12-15
 
 First machine-readable contract of each published dataset, in the Open Data Contract

@@ -526,6 +526,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
                 kind,
                 h.reached90,
                 h.capacity,
+                h.capacity,
                 h.capacitySource ?? "",
                 isLongFeeder(u),
                 "2026-10-20",
@@ -543,7 +544,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
           : [];
       });
       const cell = (v: string | number | boolean) => `"${String(v).replace(/"/g, '""')}"`;
-      const head = `station_key,station_name,area,kind,reached90_mw,capacity_mw,capacity_field,long_feeder_likely,built,as_of,claim_id,basis,caveat${internal ? ",run_id" : ""}`;
+      const head = `station_key,station_name,area,kind,reached90_mw,capacity_mw,operating_capacity_mw,capacity_field,long_feeder_likely,built,as_of,claim_id,basis,caveat${internal ? ",run_id" : ""}`;
       const eol = String.fromCharCode(13, 10);
       const bom = String.fromCharCode(0xfeff);
       return `${bom}${head}${eol}${rows.map((r) => r.map(cell).join(",")).join(eol)}${eol}`;

@@ -72,7 +72,7 @@ sources:
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
-          - {name: capacity_mw, data_type: real, meta: {unit: MW}, description: "The operating capacity the headroom rests on, in MW."}
+          - {name: capacity_mw, data_type: real, meta: {unit: MW, authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}, description: "The operating capacity the headroom rests on, in MW: a copy of pub.station.capacity_mw. The authoritative column is dim_substation's operating_capacity_mw."}
           - {name: capacity_source, data_type: text, description: "The register field the capacity was read from."}
           - {name: reached90, data_type: real, meta: {unit: MW}, description: "The headroom reached or exceeded in at least 90 percent of the year's hours, in MW, floored at zero."}
           - {name: exceeds_capacity, data_type: boolean, description: "True where that 90-percent value is below zero before the floor."}

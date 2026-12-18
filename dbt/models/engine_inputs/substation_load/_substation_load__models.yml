@@ -41,8 +41,9 @@ models:
         description: "The station's name in the register; the engine derives its substation key from it, or from station_id when it is empty."
         data_type: text
       - name: opcap_mva
-        description: "The operating capacity, in MVA, as the utility files it; the engine's bound on the PV a substation hosts."
+        description: "The operating capacity as the utility files it, filed in MVA and read as MW (unity power factor); the engine's bound on the PV a substation hosts. The name is the engine's file contract; the authoritative column is dim_substation's operating_capacity_mw."
         data_type: double precision
+        meta: {authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}
       - name: lat
         description: "Latitude, WGS84 degrees. Empty where the register has no location."
         data_type: double precision
@@ -210,11 +211,13 @@ models:
         description: "The secondary voltage or voltages, as the list writes them (text). Tokyo's values carry the provenance caution of the engine's INPUTS.md."
         data_type: text
       - name: equip_mw
-        description: "The installed transformer capacity, in MW. Empty where the list gives none."
+        description: "The installed transformer capacity, in MW. Empty where the list gives none. The authoritative column is dim_substation's equipment_capacity_mw."
         data_type: double precision
+        meta: {authoritative_column: dbt_prod.dim_substation.equipment_capacity_mw}
       - name: opcap_mw
-        description: "The operating capacity, in MW. Empty where the list gives none."
+        description: "The operating capacity, in MW, as the capacity list gives it: the list's second copy of operating capacity. Empty where the list gives none. The register's is authoritative (dim_substation's operating_capacity_mw); dbt/tests/dim_substation_operating_capacity_agrees_with_the_roster.sql measures how far the two disagree."
         data_type: double precision
+        meta: {authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}
 
   - name: substation_load_economic_census_cells
     description: "The substation load engine's input economic_census_cells: the employees, manufacturing employees and establishments of each 1 km grid cell in the Economic Census for Business Activity (e-Stat statistical GIS, table T000918). The survey year is to be confirmed on e-Stat's table page (docs/proposals/2026-12-15_engine_input_contracts.md)."
