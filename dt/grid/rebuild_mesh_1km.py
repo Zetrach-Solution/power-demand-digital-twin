@@ -263,7 +263,9 @@ def main(argv=None, stored_loader=_stored_from_db, writer=_write_to_db, lock=Non
     env = os.environ if environ is None else environ
     if a.apply:
         if env.get("ALLOW_DB_WRITE") != "1":
-            print("refused: --apply writes the database; set ALLOW_DB_WRITE=1 for a released window.")
+            print(
+                "refused: --apply writes the database; set ALLOW_DB_WRITE=1 for a released window."
+            )
             return 3
         # as pgdt_platform, never the superuser or another role; the warehouse (pgdt-db) or a pgdt_ throwaway, never a DSN
         why = feat.check_write_role(env) or feat.check_write_target(env)

@@ -262,7 +262,7 @@ PROBES = {
         ("cannot create in canonical", "denied", "CREATE TABLE canonical._probe(x int);"),
     ],
     OPS_RO: [("reads the register through the read layer's policy", "ok", _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
-             *((f"reads {rel}, which a publication extract reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") for rel in EXTRACT_READS),
+             *((f"reads {rel}, which a publication extract reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") for rel in EXTRACT_READS),  # noqa: S608 (EXTRACT_READS)
              ("cannot write public_data", "denied", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
              ("cannot write canonical", "denied", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
              # a login takes ALTER ROLE ... SET at connection and SET ROLE does not, so its rolconfig is read: 1 / 0 fails when it is not on

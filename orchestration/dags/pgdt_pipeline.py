@@ -335,9 +335,7 @@ with DAG(
         15,
     )
     dbt = dbt_run(90)  # pgdt_dbt's four task limits add up to 35 minutes
-    blend = step(
-        "monthly_blend", script("dt/validate/stage2_monthly_blend.py", role=READ_ROLE), 45
-    )
+    blend = step("monthly_blend", script("dt/validate/stage2_monthly_blend.py", role=READ_ROLE), 45)
     figures = step(
         "key_numbers", f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py')}", 20
     )  # the one task given the DSN

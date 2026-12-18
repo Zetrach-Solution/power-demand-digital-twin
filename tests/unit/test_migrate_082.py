@@ -14,7 +14,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
-from role_probes import LAYERS  # noqa: E402
+from role_probes import LAYERS, OPS_RO  # noqa: E402
 
 FILE = REPO / "db" / "migrate_082_layer_role_grants.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -51,7 +51,8 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 def test_the_roles_are_the_layers_the_checker_holds():
     code = _code(SQL)
     pairs = re.search(r"CREATE TEMP VIEW m082_logins \(login, layer\) AS VALUES (.*);", code).group(1)
-    moved = {login: layer for login, layer in LAYERS.items() if layer != "pgdt_transform"}      # the transform layer's are migrate_079's (#479)
+    # the transform layer's are migrate_079's (#479); pgdt_ops_ro joined pgdt_read later, created with no grant of its own (migrate_202612181620)
+    moved = {login: layer for login, layer in LAYERS.items() if layer != "pgdt_transform" and login != OPS_RO}
     assert dict(re.findall(r"\('(\w+)'::name, '(\w+)'::name\)", pairs)) == moved
 
 

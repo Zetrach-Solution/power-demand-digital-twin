@@ -29,7 +29,8 @@ TABLES = ["pub.station", "pub.station_series", "metadata.build_info"]
 def test_the_version_is_above_every_migration_on_main():
     assert apply_pub.version_of(FILE) == "pub_202612181611"
     versions = [int(v) for p in REPO.joinpath("db").rglob("*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
-    assert max(v for v in versions if v != 202612181611) < 202612181611
+    # a later migration's pull request bounds this to the versions below its own: the warehouse's 202612181620 (#479 slice 3) came after it
+    assert max(v for v in versions if v != 202612181611 and v < 202612181620) < 202612181611
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
