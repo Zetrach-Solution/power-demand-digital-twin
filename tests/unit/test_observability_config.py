@@ -623,7 +623,10 @@ def test_the_agent_and_the_reviewer_run_the_collector_around_claude_code_and_han
     assert telemetry["runs-on"] == "ubuntu-latest" and telemetry["permissions"] == {"actions": "write"}
     assert job in ([telemetry["needs"]] if isinstance(telemetry["needs"], str) else telemetry["needs"])
     [step] = telemetry["steps"]
-    assert step["run"].startswith("gh workflow run agent_telemetry.yml ") and step["run"].endswith('-f "run_id=${GITHUB_RUN_ID}"')
+    # the whole command: --repo names this repository by the runner's own GITHUB_REPOSITORY (a variable that neither the runner nor the
+    # step's env sets expands to nothing), --ref the default branch from the step's env, so that main's agent_telemetry.yml runs
+    assert step["run"].strip() == 'gh workflow run agent_telemetry.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE" -f "run_id=${GITHUB_RUN_ID}"'
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "BASE": "${{ github.event.repository.default_branch }}"}
 
 
 def test_the_ingest_job_moves_a_runs_file_into_the_gateways_folder_and_keeps_it_as_long_as_the_store_takes_it():
