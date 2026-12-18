@@ -21,7 +21,7 @@ otlp:
 storage:
   tsdb:
     # OTLP's batches may arrive a little out of order, and an agent run's samples arrive after the run has ended: a run lasts at most an
-    # hour and its file waits for the deploy runner of pgdt-svc (agent_telemetry.yml, which keeps a run's file as long as this window).
+    # hour and its file waits for pgdt-svc's pull of the artifact agent-runs-<run id> (agent_telemetry.yml; RUNBOOK, "Agent runs").
     out_of_order_time_window: 8h
 
 rule_files: [rules.yaml]

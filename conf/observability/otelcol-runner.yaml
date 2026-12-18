@@ -2,8 +2,8 @@
 # checksum install_user_env.sh pins (OTELCOL_*), started on the GitHub-hosted runner by .github/actions/agent-telemetry for the length of one
 # Claude Code run. Claude Code exports its metrics and its events (CLAUDE_CODE_ENABLE_TELEMETRY, OTLP over gRPC) to 127.0.0.1:4317, which only
 # this runner reaches. Nothing leaves the runner from here: the file exporter writes one OTLP JSON file, which the action uploads as the run's
-# artifact agent-telemetry-<run id>-<attempt>, and the gateway collector of pgdt-svc reads it once the workflow agent_telemetry.yml has
-# downloaded it on the deploy runner of that account (otelcol-gateway.yaml, the pipeline metrics/agent-runs).
+# artifact agent-telemetry-<run id>-<attempt>; the workflow agent_telemetry.yml, on a GitHub-hosted runner, publishes it again as agent-runs-<run id>,
+# which pgdt-svc pulls into the folder its gateway collector reads (otelcol-gateway.yaml, the pipeline metrics/agent-runs).
 #
 # Claude Code emits no metric for turns or tool calls, only events: the count connector counts its events by their event.name
 # (claude_code.api_request is one model request, a turn; claude_code.tool_result is one tool call) into pgdt.agent.events, and keeps no other

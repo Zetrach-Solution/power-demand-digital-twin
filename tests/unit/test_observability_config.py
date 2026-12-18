@@ -629,21 +629,24 @@ def test_the_agent_and_the_reviewer_run_the_collector_around_claude_code_and_han
     assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "BASE": "${{ github.event.repository.default_branch }}"}
 
 
-def test_the_ingest_job_moves_a_runs_file_into_the_gateways_folder_and_keeps_it_as_long_as_the_store_takes_it():
-    """agent_telemetry.yml on the deploy runner of pgdt-svc: the run's own artifact with the job token, moved by one rename into the folder
-    the gateway reads; the folder keeps a run exactly as long as the store accepts its samples (out_of_order_time_window)."""
+def test_the_publish_job_checks_a_runs_file_on_a_github_hosted_runner_and_writes_into_no_esi_account():
+    """agent_telemetry.yml (main's copy) on a GitHub-hosted runner, never a deploy runner (decision 0073: the group pgdt-deploy admits promote.yml
+    alone): the run's own artifact with the job's read-only token, only its telemetry files kept, published again as agent-runs-<run id>, which
+    pgdt-svc pulls into the folder the gateway reads. No step writes into an account's home."""
     assert set(INGEST[True]) == {"workflow_dispatch"}                                               # `on`: only a dispatch starts it
-    [job] = INGEST["jobs"].values()
-    assert job["runs-on"] == ["self-hosted", "linux", "pgdt-svc"] and job["permissions"] == {"actions": "read"}
+    [(name, job)] = INGEST["jobs"].items()
+    assert name == "publish" and job["runs-on"] == "ubuntu-latest" and job["permissions"] == {"actions": "read"}
+    assert job["if"] == "${{ github.ref == 'refs/heads/main' }}"
     runs = "\n".join(s.get("run", "") for s in job["steps"])
-    assert 'top="$HOME/pgdt/telemetry"' in runs and 'mv -- "$IN" "$DROP/"' in runs and 'drop=${top}/agent-runs' in runs
-    assert GATEWAY["receivers"]["otlpjsonfile/agent-runs"]["include"] == ["${env:HOME}/pgdt/telemetry/agent-runs/**/metrics.json"]
-    minutes = int(re.search(r'find "\$top/agent-runs" .* -mmin \+(\d+) ', runs).group(1))
-    assert minutes % 60 == 0 and PROMETHEUS["storage"]["tsdb"]["out_of_order_time_window"] == f"{minutes // 60}h"
+    assert "$HOME" not in runs and "pgdt/telemetry" not in runs and "-name metrics.json" in runs and "-size +20M" in runs
     download = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
     assert download["with"]["pattern"] == "agent-telemetry-${{ inputs.run_id }}-*" and download["with"]["github-token"] == "${{ github.token }}"
+    published = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert published["with"]["name"] == "agent-runs-${{ inputs.run_id }}" and published["with"]["path"] == download["with"]["path"]
+    assert published["with"]["retention-days"] == 1
     upload = next(s for s in ACTION["runs"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["with"]["name"] == "agent-telemetry-${{ github.run_id }}-${{ github.run_attempt }}"
+    assert GATEWAY["receivers"]["otlpjsonfile/agent-runs"]["include"] == ["${env:HOME}/pgdt/telemetry/agent-runs/**/metrics.json"]
 
 
 def test_the_agent_runs_dashboard_reads_each_run_by_the_names_the_store_gives_the_three_metrics():

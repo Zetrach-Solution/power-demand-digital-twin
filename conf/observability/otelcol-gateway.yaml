@@ -8,8 +8,9 @@
 # gives it: the runtime folder (%t), and the account's password for the store, read from client.password beside the host setting
 # PGDT_PROMETHEUS_WEB_CONFIG's file and never written here. ${env:HOME} is the account's home, which systemd gives every user unit.
 #
-# Agent runs (issue #582): the receiver otlpjsonfile/agent-runs reads the one OTLP JSON file of each agent or reviewer run, which the workflow
-# agent_telemetry.yml moves into ~/pgdt/telemetry/agent-runs/<run id>/ on this account's deploy runner; it opens no listener. The file is
+# Agent runs (issue #582): the receiver otlpjsonfile/agent-runs reads the one OTLP JSON file of each agent or reviewer run, which this account
+# pulls from the artifact agent-runs-<run id> of the workflow agent_telemetry.yml into ~/pgdt/telemetry/agent-runs/<run id>/ (the pull is not
+# built yet: RUNBOOK, "Agent runs"); no job writes into this account, and the receiver opens no listener. The file is
 # data from a job where a model ran, so the pipeline metrics/agent-runs keeps only the three metrics and the attribute allowlist of the run
 # collector (otelcol-runner.yaml), applied again here; the six attributes of decision 0058 point 4 stay the allowlist of the OTLP pipeline.
 receivers:

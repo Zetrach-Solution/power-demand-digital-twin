@@ -194,8 +194,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The run's telemetry to the metrics store (issue #582): the deploy runner of pgdt-svc downloads the artifact into the folder the gateway
-  # collector reads (agent_telemetry.yml, main's copy). A GitHub-hosted runner reaches no collector on ESI, and ESI opens no port to it.
+  # The run's telemetry toward the metrics store (issue #582): main's copy of agent_telemetry.yml, on a GitHub-hosted runner, checks the
+  # artifact and publishes it as agent-runs-<run id>, which pgdt-svc pulls. A GitHub-hosted runner reaches no collector on ESI, and ESI opens no port to it.
   telemetry:
     needs: [admit, agent]
     if: ${{ !cancelled() && needs.agent.result != 'skipped' }}

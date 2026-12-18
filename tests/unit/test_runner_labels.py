@@ -68,8 +68,7 @@ def test_the_declared_runners_cover_every_selected_label_set_and_no_deploy_runne
 DATABASE_POOL = ["self-hosted", "linux", "x64", "esi-db"]
 DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work")}      # the database agent job (decision 0066)
 # The deploy jobs of an ESI account, each on that account's own runner (decision 0073): neither the database pool nor the Windows host.
-ESI_DEPLOY_JOBS = {("promote.yml", "deploy-svc"): ["self-hosted", "linux", "pgdt-svc"],
-                   ("agent_telemetry.yml", "ingest"): ["self-hosted", "linux", "pgdt-svc"]}   # the metrics store's account takes its agent runs (#582)
+ESI_DEPLOY_JOBS = {("promote.yml", "deploy-svc"): ["self-hosted", "linux", "pgdt-svc"]}
 WINDOWS_HOST_JOBS = {
     ("promote.yml", "record"): "reads the host's image records (PGDT_IMAGE_RECORDS) and probes the members' site on the LAN",
     ("build_images.yml", "build"): "builds into the host's Docker image store and writes the image records",
