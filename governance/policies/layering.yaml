@@ -86,15 +86,6 @@ schemas:
           The metrics column only, by the module's own guard: C23 checks module and
           table, and this file cannot pin a column.
       - who: dt.registry.runs
-        writes: lab_data.run_registration
-        why: &run_registry >
-          The run registry (IWA-75, db/migrate_019): code, data and model versions
-          of every run, appended beside estimation_run. The database refuses
-          updates and deletes, so appending is all this writer can do.
-      - who: dt.registry.runs
-        writes: lab_data.run_input
-        why: *run_registry
-      - who: dt.registry.runs
         writes: lab_data.champion
         why: >
           Each area's champion run. Written only by an explicit promote; the

@@ -225,7 +225,7 @@ def test_the_level_file_is_built_before_the_estimate_and_skipped_with_it(dag):
     assert t.kw["skip_on_exit_code"] == module.SKIPPED and t.trigger_rule == "all_success"   # a red build stops the estimate
     cmd = t.kw["bash_command"]
     assert cmd.index(f"exit {module.SKIPPED}") < cmd.index(LEVELS) and "--check" not in cmd
-    assert '"artifacts/out/station_levels_v6.csv"' in (REPO / "dt" / "registry" / "fingerprint.py").read_text(encoding="utf-8")
+    assert '"artifacts/out/station_levels_v6.csv"' in (REPO / "pipelines" / "persist_stage2_fy2024.py").read_text(encoding="utf-8")
     assert (REPO / "dt" / "calib" / "p0_phantom_lf.py").is_file() and (REPO / "dt" / "calib" / "__init__.py").is_file()   # -m finds it
 
 
@@ -432,76 +432,48 @@ def test_the_estimate_runs_persist_as_pgdt_engine_and_the_lock_check_as_the_pinn
     assert r.returncode == 99 and calls == [], r.stderr                               # estimate false: skipped as before
 
 
-# --- the reason for a run whose inputs moved: the param accept_input_change, the estimate's alone (#559) ----------------------------------
+# --- the run's ids: the DAG run id and the OpenLineage run id, the estimate's alone (decision 0082 point 2, #1241) --------------------------------
 
-HOSTILE = """it's "moved"; $(touch pwned) `touch pwned2`; echo injected ${HOME} \\"""     # quotes, a substitution, a semicolon, a trailing backslash
-
-
-def test_accept_input_change_is_a_string_param_that_defaults_to_empty(dag):
-    param = _Dag.seen["params"]["accept_input_change"]
-    assert param.default == "" and param.kw["type"] == "string"
-    assert "registration" in param.kw["description"] and "inputs moved" in param.kw["description"]
+HOSTILE = """it's "moved"; $(touch pwned) `touch pwned2`; echo injected ${HOME} \\"""     # a manual run id is free text
 
 
-def test_the_estimate_takes_the_reason_from_its_env_and_never_from_the_command_text(dag):
+def test_the_estimate_is_given_the_dag_run_id_and_the_openlineage_run_id_in_its_env(dag):
     module, tasks = dag
-    t = tasks["estimate"]
-    assert t.kw["env"]["ACCEPT_INPUT_CHANGE"] == "{{ params.accept_input_change }}"           # rendered by Airflow into the environment
-    assert t.kw["env"]["DT_ACCEPT_INPUT_CHANGE"] == ""                                       # the pin itself stays empty
-    cmd = t.kw["bash_command"]
-    assert "accept_input_change" not in cmd                                                 # no template of it in the shell source
-    assert ('DT_ACCEPT_INPUT_CHANGE="$ACCEPT_INPUT_CHANGE" DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="'
-            f'{STAND_IN_ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{module.PYTHON}" pipelines/persist_stage2_fy2024.py') in cmd
-    assert cmd.count("DT_ACCEPT_INPUT_CHANGE=") == 1 and cmd.index("-m dt.db.lock --status") < cmd.index("DT_ACCEPT_INPUT_CHANGE=")
+    env = tasks["estimate"].kw["env"]
+    assert env["PGDT_DAG_RUN_ID"] == "{{ run_id }}"
+    assert "macros.OpenLineageProviderPlugin.lineage_run_id(task_instance)" in env["PGDT_LINEAGE_RUN_ID"]
+    cmd = tasks["estimate"].kw["bash_command"]
+    assert "{{ run_id }}" not in cmd and "lineage_run_id" not in cmd and "PGDT_DAG_RUN_ID" not in cmd    # the env, never the command
 
 
-def test_a_hostile_reason_never_reaches_the_shell_source(dag):
+def test_the_ids_render_and_the_lineage_id_is_empty_where_the_provider_is_off(dag):
+    jinja2 = pytest.importorskip("jinja2")
     _, tasks = dag
-    for t in tasks.values():
-        cmd = t.kw.get("bash_command", "")
-        if cmd:
-            assert _render(cmd, True, HOSTILE) == _render(cmd, True, ""), t.task_id           # the rendered command does not depend on it
-    rendered = {k: _render(v, True, HOSTILE) for k, v in tasks["estimate"].kw["env"].items()}
-    assert rendered["ACCEPT_INPUT_CHANGE"] == HOSTILE and rendered["DT_ACCEPT_INPUT_CHANGE"] == ""
+    env = tasks["estimate"].kw["env"]
+    plugin = types.SimpleNamespace(lineage_run_id=lambda ti: f"lineage-of-{ti}")
+    on = {k: jinja2.Template(v).render(run_id="manual__x", task_instance="ti", macros=types.SimpleNamespace(OpenLineageProviderPlugin=plugin))
+          for k, v in env.items()}
+    assert on["PGDT_DAG_RUN_ID"] == "manual__x" and on["PGDT_LINEAGE_RUN_ID"] == "lineage-of-ti"
+    off = jinja2.Template(env["PGDT_LINEAGE_RUN_ID"]).render(task_instance="ti", macros=types.SimpleNamespace())
+    assert off == ""
 
 
-def test_no_other_task_is_given_the_reason_and_every_task_pins_it_empty(dag, monkeypatch):
-    monkeypatch.setenv("DT_ACCEPT_INPUT_CHANGE", "inherited from whoever started Airflow")
-    monkeypatch.setenv("ACCEPT_INPUT_CHANGE", "inherited from whoever started Airflow")
-    module, tasks = _load(monkeypatch)
-    assert "DT_ACCEPT_INPUT_CHANGE" in module.PINNED
+def test_no_other_task_is_given_the_ids_and_a_hostile_run_id_never_reaches_the_shell_source(dag):
+    _, tasks = dag
     for t in tasks.values():
         if t.kind == "TriggerDagRunOperator":
             continue
-        merged = {**os.environ, **t.kw["env"]}                    # what append_env=True hands the task
-        assert merged["DT_ACCEPT_INPUT_CHANGE"] == "" and "DT_ACCEPT_INPUT_CHANGE" in t.kw["env"]["WSLENV"].split(":"), t.task_id
         if t.task_id != "estimate":
-            assert "ACCEPT_INPUT_CHANGE" not in t.kw["env"] and "ACCEPT_INPUT_CHANGE" not in t.kw["bash_command"], t.task_id
+            assert "PGDT_DAG_RUN_ID" not in t.kw["env"] and "PGDT_LINEAGE_RUN_ID" not in t.kw["env"], t.task_id
+    jinja2 = pytest.importorskip("jinja2")
+    cmd = tasks["estimate"].kw["bash_command"]
+    assert jinja2.Template(cmd).render(params={"estimate": True}, run_id=HOSTILE) == jinja2.Template(cmd).render(params={"estimate": True}, run_id="x")
 
 
-def test_a_pin_cannot_be_overridden_through_a_tasks_env(dag):
-    module, _ = dag
-    with pytest.raises(ValueError, match="pinned"):
-        module.step("x", "true", 1, env={"DT_ACCEPT_INPUT_CHANGE": "{{ params.accept_input_change }}"})
-
-
-@pytest.mark.parametrize("accept", ["", "first registration under input fingerprints", HOSTILE])
-def test_the_reason_reaches_persist_verbatim_and_the_lock_check_never(monkeypatch, tmp_path, accept):
-    if BASH is None:
-        pytest.skip("no POSIX bash on this host")
-    # the stand-in Python of the run tests below, also writing what each call sees of the reason, verbatim, to $SEEN.<call>
-    ACCEPT_STAND_IN = STAND_IN.replace(
-        '$*" >> "{log}"\n',
-        '$*" >> "{log}"\nprintf %s "${{DT_ACCEPT_INPUT_CHANGE-<unset>}}" > "$SEEN.$(basename "${{2:-$1}}")"\n')
-    assert ACCEPT_STAND_IN != STAND_IN
-    seen = tmp_path / "seen"
-    monkeypatch.setenv("DT_ACCEPT_INPUT_CHANGE", "POISON-FROM-THE-SCHEDULER")                  # the scheduler's environment: the pin wins
-    r, calls = _run(monkeypatch, tmp_path, "estimate", estimate=True, accept=accept, stand_in=ACCEPT_STAND_IN, SEEN=seen.as_posix())
-    assert r.returncode == 0, r.stderr
-    assert calls == ["ALLOW_DB_WRITE= -m dt.db.lock --status", "ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py"]
-    assert (tmp_path / "seen.persist_stage2_fy2024.py").read_text(encoding="utf-8") == accept   # verbatim; empty leaves the gate as it was
-    assert (tmp_path / "seen.dt.db.lock").read_text(encoding="utf-8") == ""                    # the pin: neither the param nor an inherited value
-    assert not (tmp_path / "pwned").exists() and not (tmp_path / "pwned2").exists() and "injected" not in r.stdout + r.stderr
+def test_the_registration_reason_is_gone_with_the_registration(dag):
+    module, tasks = dag
+    assert "accept_input_change" not in _Dag.seen["params"] and "DT_ACCEPT_INPUT_CHANGE" not in module.PINNED
+    assert not any("ACCEPT_INPUT_CHANGE" in t.kw.get("bash_command", "") for t in tasks.values())
 
 
 def test_the_dag_is_in_the_airflow_runbook():
@@ -529,13 +501,13 @@ exit "${{SCRIPT_RC:-0}}"
 """
 
 
-def _render(command, estimate, accept=""):
+def _render(command, estimate):
     """What Airflow renders a templated field into: the bash command, or a value of the task's env."""
     jinja2 = pytest.importorskip("jinja2")
-    return jinja2.Template(command).render(params={"estimate": estimate, "accept_input_change": accept}, run_id="manual__test")
+    return jinja2.Template(command).render(params={"estimate": estimate}, run_id="manual__test", task_instance="ti", macros=types.SimpleNamespace())
 
 
-def _run(monkeypatch, tmp_path, task_id, estimate=False, state=None, stand_in=STAND_IN, accept="", **env):
+def _run(monkeypatch, tmp_path, task_id, estimate=False, state=None, stand_in=STAND_IN, **env):
     log = tmp_path / "calls.log"
     log.unlink(missing_ok=True)                                   # the calls of this run alone
     python = tmp_path / "python"
@@ -547,8 +519,8 @@ def _run(monkeypatch, tmp_path, task_id, estimate=False, state=None, stand_in=ST
         monkeypatch.setenv("PGDT_DAG_STATE_DIR", state)
     module, tasks = _load(monkeypatch)
     assert not module.REFUSED
-    task_env = {k: _render(v, estimate, accept) for k, v in tasks[task_id].kw["env"].items()}          # env is a templated field too
-    r = subprocess.run([BASH, "-c", _render(tasks[task_id].kw["bash_command"], estimate, accept)], capture_output=True, text=True, timeout=60,
+    task_env = {k: _render(v, estimate) for k, v in tasks[task_id].kw["env"].items()}          # env is a templated field too
+    r = subprocess.run([BASH, "-c", _render(tasks[task_id].kw["bash_command"], estimate)], capture_output=True, text=True, timeout=60,
                        env={**os.environ, **task_env, **env})
     return r, log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 

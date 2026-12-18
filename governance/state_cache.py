@@ -45,12 +45,12 @@ FINGERPRINT_SQL = ("select pg_current_wal_lsn()::text, pg_postmaster_start_time(
 # Calls that make a run's result depend on something this module does not hash.
 UNWATCHED = ("os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "socket.connect", "socket.bind", "ctypes.dlopen", "ctypes.call_function")
 EXTRA_INPUTS = ("governance/check_contracts.py", "governance/contract_scope.py", "governance/state_cache.py", "requirements_lock.txt", "dt/db/")
-# The golden reference's: its code and its reference, the modules it imported before the run was watched (dt/db, dt/registry, data_files), the lock, and the engine code,
+# The golden reference's: its code and its reference, the modules it imported before the run was watched (dt/db, dt/publish for the hash rule, data_files), the lock, and the engine code,
 # which the check does not run (IWA-102: it reads the stored tables) but whose change is the change it exists to watch, so an engine change reads the tables again.
 GOLDEN_ENV_PATH = "PGDT_GOLDEN_CACHE"
 GOLDEN_KIND = "golden"
 GOLDEN_INPUTS = ("governance/golden.py", "governance/state_cache.py", "governance/data_files.py", "artifacts/golden/fy2024.json", "requirements_lock.txt",
-                 "dt/db/", "dt/registry/", "dt/engine/")
+                 "dt/db/", "dt/publish/", "dt/engine/")
 PSQL_CLIENT = re.compile(r"^psql(\.exe)?$", re.I)     # the client program's file name: dt/db's DSN route runs the local client itself (dt/db/client.py)
 
 

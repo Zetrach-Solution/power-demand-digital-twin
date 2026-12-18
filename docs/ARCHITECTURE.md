@@ -146,7 +146,7 @@ Nine schemas, each projecting the one below it upward. Every number an artefact 
 | Schema | Role |
 |---|---|
 | `public_data` | public raw data as ingested (power flow, mesh statistics, FIT, weather, sales statistics) and derived reference tables |
-| `lab_data` | the estimates: `estimated_demand` (partitioned by fiscal year and utility), `substation_master`, `estimation_run`, the run registry (`run_registration`, `champion`) |
+| `lab_data` | the estimates: `estimated_demand` (partitioned by fiscal year and utility), `substation_master`, `estimation_run` (its `mlflow_run_id` names the estimate's MLflow run), the area champions (`champion`; the run registration it references retired with decision 0082) |
 | `validation` | ground truth and comparison. **Must never enter the estimating formula** |
 | `canonical` | the canonical layer: `node`, `demand`, `haihen_roster`, the mesh allocation |
 | `raw_data`, `staging`, `release`, `metadata`, `public` | ingest scratch space, frozen snapshots, dictionaries and the migration ledger |

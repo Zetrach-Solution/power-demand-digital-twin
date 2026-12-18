@@ -1249,14 +1249,16 @@ concerns:
     target:
       tool: "MLflow (tracking, registry aliases champion and challenger)"
       ring: adopt
-      replaces: [dt/registry/run_record.py]      # the run record fields that MLflow holds too
+      # what MLflow holds too, each retiring in a later slice of decision 0082 point 2 (#1241 deleted fingerprint.py, reproduce.py and the registration)
+      replaces: [dt/registry/run_record.py, dt/registry/runs.py, dt/registry/derived.py]
       row: "none yet"
     canonical:
+      - {path: dt/registry/tracking.py, decision: "0082"}
       - dt/registry/run_record.py
       - dt/registry/runs.py
       - {path: dt/registry/model_registry.py, decision: "0080"}
       - {path: dt/registry/model_inputs.py, decision: "0080"}
-    owns: "the run record of an engine run and its registry in dt/registry/, the registration of a model version at @challenger, and the export of a model's input folder from its contracted dbt models with a full-content hash of each file"
+    owns: "every estimate run as one MLflow run (its code, image, inputs' hashes, parameters, derived quantities and KPIs), the area champions and the persist record of an engine run in dt/registry/, the registration of a model version at @challenger, and the export of a model's input folder from its contracted dbt models with a full-content hash of each file"
     check: manual
     allow: []
     elsewhere: []

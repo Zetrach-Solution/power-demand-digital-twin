@@ -318,7 +318,7 @@ def old_build_readback(run_id, with_join):
 
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_build_record_load_is_the_old_text(run, pub):
-    info = br.info(run, SHA, br.UNRELEASED, H64, H64)
+    info = br.info(run, SHA, "national_estimate.3", H64, H64)
     ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
     definitions = [{"name": "long_feeder_stations", "value": "12", "unit": "stations"}, {"name": "note", "value": "it's a test", "unit": None}]
     areas = br.areas()
@@ -353,12 +353,12 @@ def test_the_build_record_load_is_the_old_text(run, pub):
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_build_record_stray_area_read_is_the_old_text(run, pub, monkeypatch):
     monkeypatch.setattr(lbr.build_record, "parse_values", lambda text: {})
-    monkeypatch.setattr(lbr.build_record, "check_estimate_version", lambda version, changelog: None)
+    monkeypatch.setattr(lbr.build_record, "champion_provenance", lambda engine: (SHA, "national_estimate.3"))
     monkeypatch.setattr(lbr.build_record, "definitions", lambda values, changelog: [])
     monkeypatch.setattr(lbr, "file_digests", lambda tier, kn: (H64, H64))
     p = pub("NOWHERE")
     with pytest.raises(SystemExit, match="not among the ten"):
-        lbr.main(["--run-id", run, "--values", __file__, "--tier-notes", __file__, "--main-sha", SHA])
+        lbr.main(["--run-id", run, "--values", __file__, "--tier-notes", __file__])
     assert p.sql == [f"SELECT utility FROM pub.area WHERE run_id = '{run}'"]
 
 

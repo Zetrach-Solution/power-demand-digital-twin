@@ -6,16 +6,16 @@ gives; a red task skips the ones after it. The clone is at the release tag the d
 moves it.
 
 1. **station_levels**: `python -m dt.calib.p0_phantom_lf`, the estimate's level file `artifacts/out/station_levels_v6.csv` (one of
-   dt/registry/fingerprint.py's REQUIRED_FILES), built in the host's private data root from the database, with
+   persist's REQUIRED_FILES, each an input of the estimate's MLflow run by its sha256), built in the host's private data root from the database, with
    `national_verdict_v6.csv` and the derived constants LF_REAL and PLOAD_SCALE (`artifacts/calibration/v6_5.json`, dt.registry.derived). The
    file is per-station data and is not tracked (DATA_CONTRACT §5.4), so the host that runs the estimate builds it here rather than receive
    it from another host (#846). It runs only when `estimate` is true, and is skipped (exit 99) with it otherwise, so a scheduled run
    rebuilds nothing. dt.registry.derived rewrites the record only when a constant changes, so a rebuild of the same constants leaves
-   the clone clean and the estimate can register. It reads the database and writes none of it, so it does not read the lock. The run
-   registry hashes the file as an input of the estimate: a rebuild that differs from the last registration is refused by the estimate until `accept_input_change`
-   gives the reason, and contract C16b in check_contracts compares the file with its pin. `p0_phantom_lf.py --check` compares a
-   rebuild with that pin without writing anything.
-2. **estimate**: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py` as pgdt_engine (see "Which writes are unlocked"), which replaces the published estimate. It runs only when the run's param
+   the clone clean. It reads the database and writes none of it, so it does not read the lock. Contract C16b in check_contracts compares
+   the file with its pin, and `p0_phantom_lf.py --check` compares a rebuild with that pin without writing anything.
+2. **estimate**: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py` as pgdt_engine (see "Which writes are unlocked"), which replaces the published estimate,
+   each area's run an MLflow run (dt/registry/tracking.py, decision 0082 point 2) tagged with this DAG run's id and the task's OpenLineage run id
+   (see "The run's ids"). It runs only when the run's param
    `estimate` is true; the default is false, and then the task is skipped (exit 99) and the run re-projects the estimate already stored. Take and
    verify a restore point first (RUNBOOK, "Taking a restore point"): the script replaces the published baseline.
 3. **sync_canonical**: `pipelines/sync_canonical.py`, the projection to canonical. It runs whether `estimate` ran or was skipped.
@@ -71,11 +71,12 @@ the login role pgdt_engine (db/migrate_080), which writes the estimate, its run 
 the file the host setting `PGDT_ENGINE_DSN_FILE` names (no password in it: the password is in the account's pgpass file); dt/db refuses docker
 exec for that role. With the setting unset and `estimate` true, the task refuses before the lock, naming the setting; with `estimate` false it
 skips as before. Every other script runs as it runs by hand.
-DT_ACCEPT_INPUT_CHANGE is pinned empty too, and the same command line sets it from the run's param `accept_input_change`: the reason
-dt/registry/runs.py records with the run's registration when the inputs moved since the last one, and without which it refuses such a run.
-The param is free text from a person, so it never enters the shell source: Airflow renders it into the estimate task's environment
-(ACCEPT_INPUT_CHANGE; a task's env is templated), and the command line passes it on as `DT_ACCEPT_INPUT_CHANGE="$ACCEPT_INPUT_CHANGE"`.
-Empty, the default, leaves the gate as it was; no other task is given it.
+
+**The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
+run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
+environment (a task's env is templated), never into the command, since a manual run id is free text. dt/registry/tracking.py tags the MLflow
+run with them; no other task is given them. MLflow is the host setting `MLFLOW_TRACKING_URI`, which orchestration/wsl/airflow_env.sh
+exports to Airflow and its tasks; without it the estimate stops before it writes.
 
 **The publication database's DSN** is read by the key_numbers task itself, at run time, from a file by path: the host setting
 `PGDT_PUB_DSN_RO_FILE` of dt/paths.py, from the environment or the host env file, a file outside the repository with mode 600 whose first
@@ -191,11 +192,14 @@ def script(name, write=False):
 # The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
 # DSN_FILE_ROLES). Read when the DAG file is parsed, as PUB_DSN_FILE is; the file itself is read by dt/db in the estimate's own process.
 ENGINE_DSN_FILE = paths.setting("PGDT_ENGINE_DSN_FILE", required=False) or ""
-# The run's param accept_input_change (the docstring's "Which writes are unlocked"): free text from a person, so Airflow renders it into the
-# estimate task's environment alone, never into a command, and persist's command line passes it on as a quoted variable. DT_ACCEPT_INPUT_CHANGE
-# itself is pinned empty in every task (pgdt_pins), so an inherited reason cannot reach persist; an empty param leaves it empty.
-ACCEPT_INPUT_CHANGE_ENV = {"ACCEPT_INPUT_CHANGE": "{{ params.accept_input_change }}"}
-PERSIST_AS_ENGINE = f'{CHECK_LOCK}; DT_ACCEPT_INPUT_CHANGE="$ACCEPT_INPUT_CHANGE" DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
+# The run's ids (the docstring's "The run's ids"): Airflow renders them into the estimate task's environment alone, never into a command. The
+# OpenLineage run id is the provider's macro, empty where the provider's plugin is not loaded (PGDT_LINEAGE=off).
+LINEAGE_RUN_ID = (
+    "{{ macros.OpenLineageProviderPlugin.lineage_run_id(task_instance) "
+    "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
+)
+ENGINE_RUN_ENV = {"PGDT_DAG_RUN_ID": "{{ run_id }}", "PGDT_LINEAGE_RUN_ID": LINEAGE_RUN_ID}
+PERSIST_AS_ENGINE = f'{CHECK_LOCK}; DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
 NO_ENGINE_DSN = (
     "echo \"refusing to run: the host setting PGDT_ENGINE_DSN_FILE (the file that holds pgdt_engine's DSN) is not set, in the environment "
     'or in the host env file (conf/deploy/host.env.template)" >&2; exit 1'
@@ -295,12 +299,6 @@ with DAG(
             description="Replace the published estimate (pipelines/persist_stage2_fy2024.py) first. Take and verify a restore point "
             "before you set it (RUNBOOK, Taking a restore point). False: re-project the stored estimate.",
         ),
-        "accept_input_change": Param(
-            "",
-            type="string",
-            description="Why the estimate is registered although its inputs moved since the last registration. Recorded with the run's "
-            "registration (the registry's run_registration.input_change) and used only when the inputs moved. Empty (the default): such a run is refused.",
-        ),
     },
     tags=["pgdt", "data-platform", "pipeline"],
     doc_md=__doc__,
@@ -309,7 +307,7 @@ with DAG(
         "station_levels", LEVELS_BODY, 30, skip=SKIPPED
     )  # reads the database and fits one classifier; skipped with the estimate
     estimate = step(
-        "estimate", ESTIMATE_BODY, 90, skip=SKIPPED, env=ACCEPT_INPUT_CHANGE_ENV
+        "estimate", ESTIMATE_BODY, 90, skip=SKIPPED, env=ENGINE_RUN_ENV
     )  # a full national run took 25 to 40 minutes
     canonical = step(
         "sync_canonical",

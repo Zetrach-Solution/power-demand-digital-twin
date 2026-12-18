@@ -2,16 +2,23 @@
 definitions and counts the run was built with) and pub.area (the ten areas, north to south).
 
 Nothing here touches a database. A figure is never typed here: the counts come from the Operator's output of db/pub/build_values.sql (`name|value|unit` lines), the two
-hashes are of the files themselves, and the only values written in this module are the build definitions that are choices rather than measurements (NAMED).
+hashes are of the files themselves, the commit and the estimate version are the champion's (`champion_provenance`: the run behind `models:/<engine>@champion`, decision
+0082 point 2), and the only values written in this module are the build definitions that are choices rather than measurements (NAMED).
+
+The file hash rule (IWA-136) lives here, and every reader of a file digest imports it from here (governance/golden.py, governance/data_files.py,
+dt/calib/regen_check.py, db/pub/hash_fill1.py, db/pub/load_key_numbers.py, dt/registry/tracking.py):
+
+    "lf"     a file with no NUL byte is read with every CRLF as LF; a lone CR is kept, and a file with a NUL byte is hashed as it is. It is a
+             heuristic for the committed form, not git's object, and it consults neither .gitattributes nor core.autocrlf. For a file git stores
+             with LF it gives the content git stores, so a Windows checkout (CRLF on disk) and a Linux one give one digest for one content.
+    "bytes"  the file exactly as it sits on disk: the rule of every record written before 2026-09-13; a record that names no rule was written with it.
 """
 
 import hashlib
 import pathlib
 import re
-import subprocess
 
 from dt.publish import area_lines, register_page
-from dt.registry import fingerprint
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,99}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -37,9 +44,10 @@ NAMED = {
 }
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CHANGELOG = REPO / "docs" / "changelog" / "estimate.md"
-UNRELEASED = "unreleased (after estimate-0.6.5)"  # what build_info.estimate_version says while the changelog names no released version (Lead, 2026-10-23)
 TAG = re.compile(r"estimate-\d+\.\d+\.\d+")
-RELEASED_HEADING = re.compile(r"^## \[(estimate-\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$", re.M)
+VERSION = re.compile(r"[A-Za-z0-9_.+-]{1,64}")
+HASH_RULES = ("lf", "bytes")
+DEFAULT_RULE = "lf"
 
 
 class RecordStop(SystemExit):
@@ -76,25 +84,6 @@ def parse_values(text):
     if not out:
         raise RecordStop("stop: the values file holds no build value")
     return out
-
-
-def released_tags(changelog_text):
-    """The tags the changelog lists as released: a heading `## [estimate-X.Y.Z] - YYYY-MM-DD`. `- never released` is not a date, so that entry is not a release."""
-    return {tag for tag, _ in RELEASED_HEADING.findall(changelog_text)}
-
-
-def check_estimate_version(version, changelog_text):
-    """The estimate version a build may record: the unreleased label, or a tag the changelog lists as released. Anything else, a tag the changelog calls unreleased included, stops."""
-    if version == UNRELEASED:
-        return version
-    if TAG.fullmatch(version) and version in released_tags(changelog_text):
-        return version
-    named = (
-        f"the tag {version!r} is not listed as released in docs/changelog/estimate.md"
-        if TAG.fullmatch(version)
-        else f"{version!r} is neither a released tag nor {UNRELEASED!r}"
-    )
-    raise RecordStop(f"stop: estimate version: {named}")
 
 
 def refuse_tag_in_text(name, text):
@@ -153,33 +142,53 @@ def areas():
     ]
 
 
+def content_bytes(data, rule=DEFAULT_RULE):
+    """The bytes a digest is taken over, under `rule` (HASH_RULES)."""
+    if rule == "bytes":
+        return data
+    if rule == "lf":
+        return data if b"\0" in data else data.replace(b"\r\n", b"\n")
+    raise ValueError(f"unknown file hash rule {rule!r}; one of {HASH_RULES}")
+
+
 def file_sha256(path, rule="bytes"):
-    """The digest of the file. `bytes` (the default) is the file as it sits on disk: the tier notes are not in git, and their digest is the one the export manifests carry. `lf` reads
-    CRLF as LF (dt/registry/fingerprint.py), so a Windows checkout and the committed blob give one value: for a file that git stores, docs/key_numbers.json."""
-    return hashlib.sha256(
-        fingerprint.content_bytes(pathlib.Path(path).read_bytes(), rule)
-    ).hexdigest()
+    """The digest of the file, or None when it is missing. `bytes` (the default) is the file as it sits on disk: the tier notes are not in git, and their digest is
+    the one the export manifests carry. `lf` reads CRLF as LF, so a Windows checkout and the committed blob give one value: for a file that git stores, docs/key_numbers.json."""
+    p = pathlib.Path(path)
+    return hashlib.sha256(content_bytes(p.read_bytes(), rule)).hexdigest() if p.is_file() else None
 
 
-def head_sha():
-    """The commit the code is at, from git (never typed). Stops when it is not a full 40-character hash."""
-    out = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=REPO, timeout=30
-    ).stdout.strip()
-    if not HEX40.fullmatch(out):
-        raise RecordStop("stop: git did not give a commit hash")
-    return out
+def champion_provenance(engine, client=None):
+    """(main_sha, estimate_version) of `engine`'s champion: the git sha tag (`mlflow.source.git.commit`) of the run `models:/<engine>@champion` was logged from, and
+    the registered model's name and version, `<engine>.<version>`. Read through the alias, never typed, never `git rev-parse` or the changelog (decision 0082 point 2).
+    Stops when the registry has no champion or its run records no commit."""
+    from mlflow import MlflowClient
+    from mlflow.exceptions import MlflowException
+
+    from dt.registry import model_registry as R
+
+    client = client or MlflowClient()
+    try:
+        version, run_id, _ = R.resolve(engine, client=client)
+    except MlflowException as e:
+        raise RecordStop(
+            f"stop: models:/{engine}@{R.CHAMPION} does not resolve ({e.message}); the build records the champion's commit and version"
+        ) from e
+    sha = client.get_run(run_id).data.tags.get(R.GIT_TAG, "") if run_id else ""
+    if not HEX40.fullmatch(sha):
+        raise RecordStop(
+            f"stop: the run behind models:/{engine}@{R.CHAMPION} records no full commit hash ({R.GIT_TAG})"
+        )
+    return sha, f"{engine}.{version}"
 
 
 def info(run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256):
     if not HEX40.fullmatch(main_sha):
         raise RecordStop(f"stop: main sha {main_sha!r} is not a full 40-character hash")
     for label, sha in (("tier notes", tier_notes_sha256), ("key numbers", key_numbers_sha256)):
-        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
             raise RecordStop(f"stop: the {label} sha256 is not 64 hex characters")
-    if estimate_version != UNRELEASED and not re.fullmatch(
-        r"[A-Za-z0-9_.+-]{1,64}", estimate_version
-    ):
+    if not VERSION.fullmatch(estimate_version):
         raise RecordStop(f"stop: estimate version {estimate_version!r} is not a plain version name")
     return {
         "run_id": run_id,

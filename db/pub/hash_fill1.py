@@ -24,7 +24,7 @@ import apply_pub  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.core import seal  # noqa: E402
-from dt.registry import fingerprint  # noqa: E402
+from dt.publish import build_record  # noqa: E402
 
 ROW_LEVEL = {"pub.key_number": "key", "metadata.build_definition": "name"}        # the only tables that may gain rows, and the column that names a row
 MAY_CHANGE = ("pub.product_copy",)        # the one table a reopening may name as expected to change: the product text is reloaded from the copy files (the Lead, 2026-11-04). Nothing else may be named.
@@ -58,7 +58,7 @@ def key_shas_sql(run):
 
 def key_file_sha(path):
     """The digest the loader stores in every key-number row: sha256 of the file with CRLF read as LF."""
-    return hashlib.sha256(fingerprint.content_bytes(pathlib.Path(path).read_bytes(), "lf")).hexdigest()
+    return hashlib.sha256(build_record.content_bytes(pathlib.Path(path).read_bytes(), "lf")).hexdigest()
 
 
 def snapshot(name, run, read=None):

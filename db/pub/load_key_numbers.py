@@ -31,7 +31,7 @@ import restore_check  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
-from dt.registry import fingerprint  # noqa: E402
+from dt.publish import build_record  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KEY_NUMBERS = HERE.parents[1] / "docs" / "key_numbers.json"
@@ -46,7 +46,7 @@ def rows_of(path):
     if unlisted:
         sys.exit(f"stop: {len(unlisted)} keys of the file are in neither KEY_NUMBERS_PUBLISHED nor KEY_NUMBERS_HELD_BACK (dt/core/disclosure_rules.py), first {unlisted[0]!r}: rule on them first")
     flat = {k: v for k, v in everything.items() if disclosure_rules.key_number_listed(k, disclosure_rules.KEY_NUMBERS_PUBLISHED)}
-    sha = hashlib.sha256(fingerprint.content_bytes(raw, "lf")).hexdigest()           # CRLF read as LF: the committed blob's digest on any checkout
+    sha = hashlib.sha256(build_record.content_bytes(raw, "lf")).hexdigest()           # CRLF read as LF: the committed blob's digest on any checkout
     rows = []
     for key, v in sorted(flat.items(), key=lambda kv: kv[0].encode("utf-8")):
         if v is None or not isinstance(v, (int, float, str, bool)):

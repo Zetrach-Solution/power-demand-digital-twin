@@ -12,7 +12,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from dt.db import bind  # noqa: E402
 from dt.registry import runs  # noqa: E402
 
 REGIONS = ["TEPCO", "KANSAI"]
@@ -153,33 +152,3 @@ def test_sync_canonical_writes_the_rebuild_and_the_tiers_in_one_call(monkeypatch
 def test_sync_canonical_creates_no_table_in_schema_canonical():
     text = (ROOT / "pipelines" / "sync_canonical.py").read_text(encoding="utf-8")
     assert re.search(r"(?i)create\s+table[^;]*\bcanonical\.", text) is None
-
-
-class TrailDb:
-    """Answers the queries trail_run makes with one registration whose derived says the dirty state is not known."""
-
-    def __init__(self, derived):
-        self.reg = {"reg_id": 7, "run_id": "r", "utility": "TEPCO", "code_commit": "abc", "code_in_repo": False, "code_dirty": False, "code_diff_sha256": None,
-                    "model_version": "m", "model_sha256": "not-recorded", "params_sha256": "not-recorded", "parent_run_id": None, "parent_reg_id": None,
-                    "data_digest": "not-recorded", "input_change": None, "derived": derived}
-
-    def text(self, sql, params=None):
-        sql = sql if params is None else bind(sql, params)
-        if "to_regclass" in sql:
-            return "t"
-        if "FROM lab_data.run_registration" in sql:
-            return json.dumps(self.reg)
-        if "FROM lab_data.run_input" in sql:
-            return "[]"
-        if "FROM lab_data.estimation_run" in sql:
-            return json.dumps({"utility": "TEPCO", "git_commit": "abc", "engine": "e", "created_at": "2026-08-01", "is_published": True})
-        if "lab_data.champion" in sql:
-            return "[]"
-        return ""
-
-
-def test_the_trail_does_not_call_a_registration_clean_when_its_dirty_state_is_not_known():
-    text = chr(10).join(runs.trail_run("r", TrailDb({"code_dirty_known": False})))
-    assert "dirty state not known" in text and ", clean" not in text
-    clean = chr(10).join(runs.trail_run("r", TrailDb({})))
-    assert ", clean" in clean and "not known" not in clean

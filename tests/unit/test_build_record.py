@@ -63,8 +63,11 @@ def test_the_ten_areas_run_north_to_south_with_the_names_the_register_page_uses(
     assert rows[2] == {"utility": "TEPCO", "name_en": "Tokyo area", "name_ja": "\u6771\u4eac\u30a8\u30ea\u30a2", "north_south": 3}
 
 
+VERSION = "national_estimate.3"  # what champion_provenance gives: the registered model's name and version
+
+
 def test_the_info_checks_its_hashes_and_version():
-    assert br.info("r1", SHA, br.UNRELEASED, H64, H64)["main_sha"] == SHA
+    assert br.info("r1", SHA, VERSION, H64, H64)["main_sha"] == SHA
     for bad in (("r1", "abc", "v", H64, H64), ("r1", SHA, "v", "xyz", H64), ("r1", SHA, "v", H64, "z" * 64), ("r1", SHA, "bad version'", H64, H64)):
         with pytest.raises(SystemExit):
             br.info(*bad)
@@ -118,9 +121,10 @@ def files(tmp_path, monkeypatch):
     (tmp_path / "changelog.md").write_text(CHANGELOG, encoding="utf-8")
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
+    monkeypatch.setattr(br, "champion_provenance", lambda engine, client=None: (SHA, VERSION) if engine == "national_estimate" else None)
     args = ["--run-id", "r1", "--values", str(tmp_path / "values.txt"), "--tier-notes", str(tmp_path / "tier.json"), "--key-numbers", str(tmp_path / "kn.json"),
-            "--changelog", str(tmp_path / "changelog.md"), "--main-sha", SHA]
-    info = br.info("r1", SHA, br.UNRELEASED, br.file_sha256(tmp_path / "tier.json"), br.file_sha256(tmp_path / "kn.json", "lf"))
+            "--changelog", str(tmp_path / "changelog.md")]                    # the engine: the registry's champion, national_estimate
+    info = br.info("r1", SHA, VERSION, br.file_sha256(tmp_path / "tier.json"), br.file_sha256(tmp_path / "kn.json", "lf"))
     want = loader.expected_lines(info, br.definitions(br.parse_values(VALUES), CHANGELOG), br.areas())
     return args, info, want
 
@@ -169,7 +173,7 @@ def test_a_read_back_that_differs_stops_in_the_rehearsal_and_after_the_commit(fi
 def test_a_run_already_recorded_with_different_content_or_a_stray_area_stops_before_any_write(files, monkeypatch):
     args, info, want = files
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    other = Db(None, existing="\t".join(["r1", "c" * 40, br.UNRELEASED, info["tier_notes_sha256"], info["key_numbers_sha256"]]))
+    other = Db(None, existing="\t".join(["r1", "c" * 40, VERSION, info["tier_notes_sha256"], info["key_numbers_sha256"]]))
     monkeypatch.setattr(apply_pub, "psql", other)
     with pytest.raises(SystemExit, match="different content"):
         loader.main(args + ["--apply"])
@@ -263,23 +267,57 @@ def test_definitions_the_later_loaders_wrote_into_the_run_do_not_stop_a_re_run(f
     assert "committed the build record" in capsys.readouterr().out
 
 
-# ---- the estimate label (Lead, 2026-10-23) --------------------------------------------------------------------------------------------------------
-def test_the_unreleased_label_and_a_tag_the_changelog_lists_as_released_are_the_only_versions():
-    assert br.check_estimate_version(br.UNRELEASED, CHANGELOG) == br.UNRELEASED == "unreleased (after estimate-0.6.5)"
-    assert br.check_estimate_version("estimate-0.6.4", CHANGELOG) == "estimate-0.6.4"
-    for bad in ("estimate-0.6.5",          # the changelog calls it 'never released'
-                "estimate-9.9.9", "unreleased", "estimate-0.6.4 ", "0.6.4", "", "estimate-0.6.5 (unreleased)"):
-        with pytest.raises(SystemExit, match="estimate version"):
-            br.check_estimate_version(bad, CHANGELOG)
-    assert br.released_tags(CHANGELOG) == {"estimate-0.6.4"}
-    assert br.released_tags(CHANGELOG.replace("- never released", "- 2026-07-01")) == {"estimate-0.6.4", "estimate-0.6.5"}                # a date makes it a release
+# ---- the champion's commit and version (decision 0082 point 2, #1241) ----------------------------------------------------------------------------
+@pytest.fixture()
+def registry(tmp_path, monkeypatch):
+    mlflow = pytest.importorskip("mlflow")
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    monkeypatch.setenv("MLFLOW_REGISTRY_URI", uri)
+    mlflow.set_tracking_uri(uri)
+    mlflow.set_registry_uri(uri)
+    client = mlflow.MlflowClient(tracking_uri=uri, registry_uri=uri)
+    exp = client.create_experiment("toy", artifact_location=(tmp_path / "artifacts").as_uri())
+
+    def champion(name, git_sha=SHA):
+        run = client.create_run(exp, tags={"mlflow.source.git.commit": git_sha} if git_sha else {})
+        client.create_registered_model(name)
+        version = client.create_model_version(name, f"runs:/{run.info.run_id}/model", run_id=run.info.run_id)
+        client.set_registered_model_alias(name, "champion", version.version)
+        return version
+
+    yield client, champion
+    mlflow.set_registry_uri(None)
 
 
-def test_the_real_changelog_lists_no_released_estimate_so_the_label_is_the_only_version_today():
-    text = br.CHANGELOG.read_text(encoding="utf-8")
-    assert br.released_tags(text) == set()
-    with pytest.raises(SystemExit, match="estimate version"):
-        br.check_estimate_version("estimate-0.6.5", text)
+def test_the_commit_and_the_version_are_the_champions_read_through_the_alias(registry):
+    client, champion = registry
+    champion("toy-engine")
+    assert br.champion_provenance("toy-engine", client) == (SHA, "toy-engine.1")
+    sha, version = br.champion_provenance("toy-engine", client)
+    assert br.info("r1", sha, version, H64, H64)["estimate_version"] == "toy-engine.1"
+
+
+def test_no_champion_or_a_champion_whose_run_records_no_commit_stops(registry):
+    client, champion = registry
+    with pytest.raises(SystemExit, match="does not resolve"):
+        br.champion_provenance("nothing-registered", client)
+    champion("no-commit", git_sha=None)
+    with pytest.raises(SystemExit, match="records no full commit hash"):
+        br.champion_provenance("no-commit", client)
+
+
+def test_the_loader_records_the_champions_commit_and_version_and_takes_none_by_hand(files, monkeypatch):
+    args, info, _ = files
+    db = Db()
+    monkeypatch.setattr(apply_pub, "psql", db)
+    assert loader.main(args) == 0
+    sent = Db.sent(db.scripts[0])[0].split("\t")
+    assert sent[2:4] == [SHA, VERSION]
+    for gone in ("--main-sha", "--estimate-version"):
+        with pytest.raises(SystemExit):
+            loader.main(args + [gone, "x"])
 
 
 def test_the_definitions_carry_the_run_ids_and_the_changelog_hash_derived_from_the_changelog():
@@ -305,17 +343,6 @@ def test_a_claim_text_that_names_an_estimate_tag_is_refused(monkeypatch):
     monkeypatch.setitem(br.NAMED, "headroom_claim", ("Indicative headroom, as in estimate-0.6.5.", None))
     with pytest.raises(SystemExit, match="names the estimate tag"):
         br.definitions(br.parse_values(VALUES), CHANGELOG)
-
-
-def test_the_loader_refuses_a_version_the_changelog_does_not_list_as_released(files, monkeypatch):
-    args, _, _ = files
-    monkeypatch.setattr(apply_pub, "psql", Db())
-    for version in ("estimate-0.6.5", "estimate-0.6.4"):                                    # 0.6.4 is released in the test changelog only; the default stays the label
-        run = args + ["--estimate-version", version]
-        if version == "estimate-0.6.5":
-            with pytest.raises(SystemExit, match="estimate version"):
-                loader.main(run)
-    assert loader.main(args) == 0                                                           # the label is the default
 
 
 def test_the_claim_line_is_the_validators_amended_wording_word_for_word():

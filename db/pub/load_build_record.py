@@ -2,14 +2,14 @@
 """Fill the build record of the publication database: metadata.build_info, metadata.build_definition and pub.area. Every later loader needs these first (the roster loader
 stops without them).
 
-    python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --estimate-version defaults to the unreleased label
+    python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --engine defaults to the registry's champion
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py ... --apply                                                                        # commits, then reads the committed rows back
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record (refused while any other table holds rows)
 
 Inputs: the Operator's output of db/pub/build_values.sql (`name|value|unit` lines; counts and shares, nothing typed here), the tier file (only its sha256 is recorded) and
-docs/key_numbers.json (likewise). The commit hash is git's HEAD unless --main-sha is given. The areas are the ten of dt/publish/area_lines.py in its north-to-south order,
+docs/key_numbers.json (likewise). The commit and the estimate version are the champion's (build_record.champion_provenance, models:/<engine>@champion). The areas are the ten of dt/publish/area_lines.py in its north-to-south order,
 named as the register page names them. The only values written by this code are the build's named definitions (dt/publish/build_record.NAMED) and the two the changelog gives (the run ids of the estimate and the changelog's sha256).
-The estimate version is the unreleased label, or a tag that docs/changelog/estimate.md lists as released; any other value stops.
+A champion that does not resolve, or whose run records no commit, stops.
 
 Before it writes, and stopping on any of it: a values line that is not `name|value|unit`, a repeated name, a name that is also a named definition; a run that is already in
 metadata.build_info with different content (a run id names one build; built_at is the one field a re-run keeps); a definition of the run that the new values lack or change; an area in pub.area for this run that is not one of the ten.
@@ -30,6 +30,7 @@ import apply_pub  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
+from dt.engine import registry as engines  # noqa: E402
 from dt.publish import build_record  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
@@ -119,9 +120,8 @@ def main(argv=None):
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--values")
     ap.add_argument("--tier-notes")
-    ap.add_argument("--estimate-version", default=build_record.UNRELEASED, help="the unreleased label (the default) or a tag the changelog lists as released")
+    ap.add_argument("--engine", help="the engine whose champion the build records (models:/<engine>@champion); default: the engine registry's champion")
     ap.add_argument("--changelog", default=str(build_record.CHANGELOG))
-    ap.add_argument("--main-sha")
     ap.add_argument("--key-numbers", default=str(KEY_NUMBERS))
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true")
@@ -148,11 +148,11 @@ def main(argv=None):
         sys.exit("--values and --tier-notes are required")
     values = build_record.parse_values(pathlib.Path(args.values).read_text(encoding="utf-8"))
     changelog = pathlib.Path(args.changelog).read_text(encoding="utf-8")
-    build_record.check_estimate_version(args.estimate_version, changelog)
+    main_sha, version = build_record.champion_provenance(args.engine or engines.champion()["id"])
     definitions = build_record.definitions(values, changelog)
     areas = build_record.areas()
     tier_sha, key_sha = file_digests(args.tier_notes, args.key_numbers)
-    info = build_record.info(run, args.main_sha or build_record.head_sha(), args.estimate_version, tier_sha, key_sha)
+    info = build_record.info(run, main_sha, version, tier_sha, key_sha)
     wanted = {a["utility"] for a in areas}
     stray = sorted({u for u in apply_pub.psql(name, "SELECT utility FROM pub.area WHERE run_id = %s", params=[run]).split() if u} - wanted)
     if stray:

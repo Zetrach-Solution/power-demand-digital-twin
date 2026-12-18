@@ -28,7 +28,8 @@ NAME = "canonical.substation_pv"
 MODEL = "dbt_prod.substation_pv"
 COLUMNS = ["utility", "station_id", "pv_res_kw", "pv_com_kw", "pv_total_kw", "n_com_mesh"]
 TYPED = "utility text, station_id text, pv_res_kw numeric, pv_com_kw numeric, pv_total_kw numeric, n_com_mesh bigint"   # the builder's CREATE TABLE AS
-# The code that queries the name (FROM or JOIN), read only, each named in the header. dt/registry/fingerprint.py reads it through a list, not a query.
+# The code that queries the name (FROM or JOIN), read only, each named in the header. The retired input fingerprint read it through a list, not a query;
+# the list moved to pipelines/persist_stage2_fy2024.py (ENGINE_TABLES) when the fingerprint retired (#1241).
 READERS = ["dt/engine/estimate/v6_5/engine.py", "dt/publish/grid_platform.py",
            "dt/validate/stage2_monthly_blend.py", "governance/empty_keys.py"]     # C35, which the header names in the runner, reads it as dbt tests (SQL)
 HEADER = re.sub(r"\n--\s*", " ", SQL.split("\n\n", 1)[0])
@@ -108,10 +109,10 @@ def test_every_code_reader_is_named_in_the_header_and_none_writes_the_name():
                 if query.search(text):
                     readers.append(f.relative_to(REPO).as_posix())
     assert sorted(readers) == READERS
-    for path in READERS + ["dt/registry/fingerprint.py", "orchestration/lineage_datasets.py",
+    for path in READERS + ["orchestration/lineage_datasets.py",
                            "db/rehearsal/window2_checksums.sql", "dbt/models/sources.yml", "dbt/catalogue_facts.yml"]:
         assert path in HEADER or path.split("/")[-1] in HEADER, path
-    assert NAME in (REPO / "dt" / "registry" / "fingerprint.py").read_text(encoding="utf-8")       # ENGINE_TABLES: a row count, which the view keeps
+    assert NAME in (REPO / "pipelines" / "persist_stage2_fy2024.py").read_text(encoding="utf-8")   # ENGINE_TABLES: the run's input, which the view keeps
     for f in (REPO / "db").glob("migrate_*.sql"):
         if f.name in (FILE.name,) + REBUILD:
             continue
