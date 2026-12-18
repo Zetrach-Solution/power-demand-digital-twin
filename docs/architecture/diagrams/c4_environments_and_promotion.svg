@@ -20,17 +20,17 @@
 <text x="180.0" y="199.2" font-size="11" fill="#FFFFFF" text-anchor="middle">one branch per change</text>
 <rect x="50" y="280" width="260" height="80" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <text x="180.0" y="310.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">CI gates</text>
-<text x="180.0" y="323.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[GitHub Actions: self-hosted runners]</text>
-<text x="180.0" y="339.2" font-size="11" fill="#FFFFFF" text-anchor="middle">three required checks per pull request</text>
+<text x="180.0" y="323.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[GitHub Actions: GitHub-hosted runners]</text>
+<text x="180.0" y="339.2" font-size="11" fill="#FFFFFF" text-anchor="middle">one required check: unit tests (no database)</text>
 <rect x="50" y="420" width="260" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <text x="180.0" y="445.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">main</text>
 <text x="180.0" y="458.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Git: protected branch]</text>
 <text x="180.0" y="474.2" font-size="11" fill="#FFFFFF" text-anchor="middle">merged on green checks</text>
-<path d="M370,150 A125.0,10 0 0 1 620,150 L620,220 A125.0,10 0 0 1 370,220 Z" fill="#FFFFFF" stroke="#7F8C9A" stroke-width="1" stroke-dasharray="5 4"/>
-<path d="M370,150 A125.0,10 0 0 0 620,150" fill="none" stroke="#7F8C9A" stroke-width="1" stroke-dasharray="5 4"/>
-<text x="495.0" y="179.4" font-size="13" fill="#7F8C9A" text-anchor="middle" font-weight="bold">Container registry</text>
-<text x="495.0" y="192.7" font-size="10" fill="#7F8C9A" text-anchor="middle">[GHCR, private]</text>
-<text x="495.0" y="208.2" font-size="11" fill="#7F8C9A" text-anchor="middle">images by digest, no data; an off-host copy</text>
+<path d="M370,150 A125.0,10 0 0 1 620,150 L620,220 A125.0,10 0 0 1 370,220 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
+<path d="M370,150 A125.0,10 0 0 0 620,150" fill="none" stroke="#3A78B5" stroke-width="1"/>
+<text x="495.0" y="179.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Container registry</text>
+<text x="495.0" y="192.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[GHCR, public]</text>
+<text x="495.0" y="208.2" font-size="11" fill="#FFFFFF" text-anchor="middle">images by digest, no data; an off-host copy</text>
 <path d="M370,280 A125.0,10 0 0 1 620,280 L620,360 A125.0,10 0 0 1 370,360 Z" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
 <path d="M370,280 A125.0,10 0 0 0 620,280" fill="none" stroke="#3A78B5" stroke-width="1"/>
 <text x="495.0" y="307.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Host image store</text>
@@ -120,7 +120,7 @@
 <path d="M370.0,455.0 L361.0,459.0 L361.0,451.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M495,410 L495,370" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M495.0,370.0 L499.0,379.0 L491.0,379.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M495,270 L495,230" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M495,270 L495,230" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M495.0,230.0 L499.0,239.0 L491.0,239.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M830,260 L830,300" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M830.0,300.0 L826.0,291.0 L834.0,291.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
@@ -140,7 +140,7 @@
 <path d="M1550.0,560.0 L1559.0,556.0 L1559.0,564.0 Z" fill="#C0392B" stroke="#C0392B" stroke-width="1"/>
 <path d="M50,180 L40,180 L40,690 L50,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M50.0,690.0 L41.0,694.0 L41.0,686.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
-<path d="M370,695 L310,695" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M370,695 L310,695" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
 <path d="M310.0,695.0 L319.0,691.0 L319.0,699.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M620,695 L700,695" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
 <path d="M700.0,695.0 L691.0,699.0 L691.0,691.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
@@ -156,83 +156,83 @@
 <path d="M646.0,849.0 L637.0,853.0 L637.0,845.0 Z" fill="#C0392B" stroke="#C0392B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
 <text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">One image per merge: staging gets it at once, prod only after an approval</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">Environments and promotion on the one host: dev, staging (18443) and prod (8443); dashed = not built yet, numbered by the slice of decision 0051 that builds it · as of 2026-11-26</text>
-<rect x="129.875" y="235.5" width="100.25" height="29.0" fill="#FFFFFF"/>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">Environments and promotion on the one host: dev, staging (18443) and prod (8443); dashed = not built yet, numbered by the slice of decision 0051 that builds it · as of 2026-12-18</text>
+<rect x="129.858984375" y="235.5" width="100.28203125" height="29.0" fill="#FFFFFF"/>
 <text x="180.0" y="247.2" font-size="10" fill="#2B3640" text-anchor="middle">Opens a pull request</text>
 <text x="180.0" y="259.7" font-size="10" fill="#4A6380" text-anchor="middle">[git push]</text>
-<rect x="138.2" y="375.5" width="83.6" height="29.0" fill="#FFFFFF"/>
+<rect x="138.1984375" y="375.5" width="83.603125" height="29.0" fill="#FFFFFF"/>
 <text x="180.0" y="387.2" font-size="10" fill="#2B3640" text-anchor="middle">Merges on green</text>
 <text x="180.0" y="399.7" font-size="10" fill="#4A6380" text-anchor="middle">[ruleset]</text>
-<rect x="317.677734375" y="440.5" width="44.64453125" height="29.0" fill="#FFFFFF"/>
+<rect x="317.847265625" y="440.5" width="44.30546875" height="29.0" fill="#FFFFFF"/>
 <text x="340.0" y="452.2" font-size="10" fill="#2B3640" text-anchor="middle">Triggers</text>
 <text x="340.0" y="464.7" font-size="10" fill="#4A6380" text-anchor="middle">[push]</text>
-<rect x="457.075" y="375.5" width="75.85" height="29.0" fill="#FFFFFF"/>
+<rect x="457.09765625" y="375.5" width="75.8046875" height="29.0" fill="#FFFFFF"/>
 <text x="495.0" y="387.2" font-size="10" fill="#2B3640" text-anchor="middle">Stores, records</text>
 <text x="495.0" y="399.7" font-size="10" fill="#4A6380" text-anchor="middle">[by digest]</text>
-<rect x="451.275" y="235.5" width="87.45" height="29.0" fill="#FFFFFF"/>
+<rect x="451.25078125" y="235.5" width="87.4984375" height="29.0" fill="#FFFFFF"/>
 <text x="495.0" y="247.2" font-size="10" fill="#2B3640" text-anchor="middle">Pushes the digest</text>
 <text x="495.0" y="259.7" font-size="10" fill="#4A6380" text-anchor="middle">[OCI]</text>
 <text x="372.0" y="531.7" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">Since slice 3 (2026-11-25) staging runs each</text>
 <text x="372.0" y="545.4" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">merge&#x27;s digests; the old stack pgdt_gateway_dryrun</text>
 <text x="372.0" y="559.2" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">and api_demo are retired. Prod runs grid-0.6.0 until</text>
 <text x="372.0" y="572.9" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">slice 4.</text>
-<rect x="792.127734375" y="265.5" width="75.74453125" height="29.0" fill="#FFFFFF"/>
+<rect x="792.28125" y="265.5" width="75.4375" height="29.0" fill="#FFFFFF"/>
 <text x="830.0" y="277.2" font-size="10" fill="#2B3640" text-anchor="middle">Walks the build</text>
 <text x="830.0" y="289.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS]</text>
-<rect x="707.95" y="426.75" width="24.1" height="16.5" fill="#FFFFFF"/>
+<rect x="707.93828125" y="426.75" width="24.1234375" height="16.5" fill="#FFFFFF"/>
 <text x="720.0" y="438.5" font-size="10" fill="#2B3640" text-anchor="middle">/api</text>
-<rect x="626.85" y="320.5" width="66.3" height="29.0" fill="#FFFFFF"/>
+<rect x="626.814453125" y="320.5" width="66.37109375" height="29.0" fill="#FFFFFF"/>
 <text x="660.0" y="332.2" font-size="10" fill="#2B3640" text-anchor="middle">Auto-deploys</text>
 <text x="660.0" y="344.7" font-size="10" fill="#4A6380" text-anchor="middle">[by digest]</text>
-<rect x="969.6" y="320.5" width="50.8" height="29.0" fill="#FFFFFF"/>
+<rect x="969.5984375" y="320.5" width="50.803125" height="29.0" fill="#FFFFFF"/>
 <text x="995.0" y="332.2" font-size="10" fill="#2B3640" text-anchor="middle">Promotes</text>
 <text x="995.0" y="344.7" font-size="10" fill="#4A6380" text-anchor="middle">[dispatch]</text>
-<rect x="1332.1" y="265.5" width="95.8" height="29.0" fill="#FFFFFF"/>
+<rect x="1332.0953125" y="265.5" width="95.809375" height="29.0" fill="#FFFFFF"/>
 <text x="1380.0" y="277.2" font-size="10" fill="#2B3640" text-anchor="middle">Uses the site</text>
 <text x="1380.0" y="289.7" font-size="10" fill="#4A6380" text-anchor="middle">[HTTPS, after login]</text>
-<rect x="1061.55" y="469.25" width="66.9" height="41.5" fill="#FFFFFF"/>
+<rect x="1061.54140625" y="469.25" width="66.9171875" height="41.5" fill="#FFFFFF"/>
 <text x="1095.0" y="481.0" font-size="10" fill="#2B3640" text-anchor="middle">Deploys after</text>
 <text x="1095.0" y="493.5" font-size="10" fill="#2B3640" text-anchor="middle">approval</text>
 <text x="1095.0" y="506.0" font-size="10" fill="#4A6380" text-anchor="middle">[gated job]</text>
-<rect x="862.125" y="110.5" width="135.75" height="29.0" fill="#FFFFFF"/>
+<rect x="862.075390625" y="110.5" width="135.84921875" height="29.0" fill="#FFFFFF"/>
 <text x="930.0" y="122.2" font-size="10" fill="#2B3640" text-anchor="middle">Rollback: the previous digest</text>
 <text x="930.0" y="134.7" font-size="10" fill="#4A6380" text-anchor="middle">[promote.yml rollback]</text>
 <circle cx="60.0" cy="650.0" r="9.0" fill="#C0392B" stroke="#C0392B"/>
 <text x="60.0" y="653.8" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="bold">!</text>
 <circle cx="710.0" cy="650.0" r="9.0" fill="#C0392B" stroke="#C0392B"/>
 <text x="710.0" y="653.8" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="bold">!</text>
-<rect x="5.725000000000001" y="555.5" width="68.55" height="29.0" fill="#FFFFFF"/>
+<rect x="5.711328125000001" y="555.5" width="68.57734375" height="29.0" fill="#FFFFFF"/>
 <text x="40.0" y="567.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads, writes</text>
 <text x="40.0" y="579.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
-<rect x="319.65" y="686.75" width="40.7" height="16.5" fill="#FFFFFF"/>
+<rect x="319.600390625" y="686.75" width="40.79921875" height="16.5" fill="#FFFFFF"/>
 <text x="340.0" y="698.5" font-size="10" fill="#2B3640" text-anchor="middle">Applies</text>
-<rect x="639.65" y="686.75" width="40.7" height="16.5" fill="#FFFFFF"/>
+<rect x="639.600390625" y="686.75" width="40.79921875" height="16.5" fill="#FFFFFF"/>
 <text x="660.0" y="698.5" font-size="10" fill="#2B3640" text-anchor="middle">Applies</text>
-<rect x="777.35" y="590.5" width="105.3" height="29.0" fill="#FFFFFF"/>
+<rect x="777.366015625" y="590.5" width="105.26796875" height="29.0" fill="#FFFFFF"/>
 <text x="830.0" y="602.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads</text>
 <text x="830.0" y="614.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only roles]</text>
-<rect x="1018.5" y="675.5" width="103.0" height="29.0" fill="#FFFFFF"/>
+<rect x="1018.4671875" y="675.5" width="103.065625" height="29.0" fill="#FFFFFF"/>
 <text x="1070.0" y="687.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the sealed run</text>
 <text x="1070.0" y="699.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
-<rect x="378" y="131" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
+<rect x="378" y="131" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="386.8" y="142.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">7</text>
-<rect x="378" y="261" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="378" y="261" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="386.8" y="272.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">2</text>
-<rect x="378" y="401" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="378" y="401" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="386.8" y="412.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">2</text>
-<rect x="708" y="291" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="708" y="291" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="716.8" y="302.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">3</text>
-<rect x="708" y="491" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="708" y="491" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="716.8" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">3</text>
-<rect x="1218" y="391" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="1218" y="391" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="1226.8" y="402.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">1</text>
-<rect x="1218" y="491" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
+<rect x="1218" y="491" width="17.56171875" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
 <text x="1226.8" y="502.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">4</text>
-<rect x="378" y="641" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
+<rect x="378" y="641" width="17.56171875" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
 <text x="386.8" y="652.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">6</text>
-<rect x="1218" y="631" width="17.55" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
+<rect x="1218" y="631" width="17.56171875" height="16" rx="8" fill="#E67E22" stroke="#E67E22" stroke-width="1.25"/>
 <text x="1226.8" y="642.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">8</text>
-<rect x="1100" y="117" width="17.55" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
+<rect x="1100" y="117" width="17.56171875" height="16" rx="8" fill="#1E8449" stroke="#1E8449" stroke-width="1.25"/>
 <text x="1108.8" y="128.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">5</text>
 <text x="42.0" y="808.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">Key</text>
 <text x="86.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Person</text>
@@ -252,7 +252,7 @@
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 deployment view: environments</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
-<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.4 · 2026-11-26</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.5 · 2026-12-18</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: Platform</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
