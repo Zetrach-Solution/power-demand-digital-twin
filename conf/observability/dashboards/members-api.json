@@ -228,6 +228,65 @@
       }
     },
     {
+      "id": 7,
+      "type": "stat",
+      "title": "Latency objective, 30 days",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pgdt-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 8,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pgdt-metrics"
+          },
+          "expr": "pgdt:members_api_latency_good:ratio_30d{deployment_environment_name=\"production\"}",
+          "legendFormat": "{{job}} {{deployment_environment_name}}",
+          "instant": true
+        }
+      ],
+      "description": "Objective 2 of RUNBOOK \"Service levels\": the share of requests answered within 250 ms over 30 days, measured at the API; p95 at most 250 ms is a share of at least 0.95.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 6,
       "type": "table",
       "title": "Firing alerts of the API",
@@ -236,9 +295,9 @@
         "uid": "pgdt-metrics"
       },
       "gridPos": {
-        "x": 0,
+        "x": 8,
         "y": 16,
-        "w": 24,
+        "w": 16,
         "h": 5
       },
       "targets": [

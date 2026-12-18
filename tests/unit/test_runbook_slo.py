@@ -96,6 +96,16 @@ def test_the_checks_bite_on_the_old_claim():
     }
 
 
+def test_every_series_slo_2_names_is_recorded_by_the_rules():
+    """SLO 2, latency, is measured by the metrics store (#482): every `pgdt:` series its "Measured by" cell names is a record of
+    conf/observability/rules.yaml, so the row cannot name a series the store does not make."""
+    series = [n for n in named(slo_row(RUNBOOK.read_text(encoding="utf-8"), 2)[2]) if n.startswith("pgdt:")]
+    assert series, "SLO 2 names no recorded series of the metrics store"
+    rules = yaml.safe_load((REPO / "conf" / "observability" / "rules.yaml").read_text(encoding="utf-8"))
+    recorded = {r["record"] for g in rules["groups"] for r in g["rules"] if "record" in r}
+    assert not set(series) - recorded, f"SLO 2 names series rules.yaml does not record: {set(series) - recorded}"
+
+
 def test_a_timer_file_counts_only_when_enabled_and_only_for_the_script_its_service_runs(tmp_path):
     """The unit-file half of pinging() bites: a timer file without [Install] is not enabled, and its service's pings count only for the
     script that service runs."""

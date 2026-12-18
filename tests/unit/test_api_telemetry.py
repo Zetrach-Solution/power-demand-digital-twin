@@ -105,6 +105,17 @@ def test_the_health_check_is_not_recorded(reader):
     assert [a["http.route"] for _, a, _ in points(reader)[0]] == ["/v1/version"]
 
 
+def test_the_duration_histogram_has_a_bucket_boundary_at_the_latency_objective(reader):
+    """RUNBOOK "Service levels" objective 2 is measured by pgdt:members_api_latency_good:ratio_30d (conf/observability/rules.yaml),
+    which counts the requests in the bucket le="0.25": the exported histogram must have that boundary, 250 ms in seconds."""
+    app = build({**ENV, telemetry.ENDPOINT_ENV: ENDPOINT})
+    call(app, "/v1/version", headers={"Authorization": "Bearer " + token()})
+    data = reader.get_metrics_data()
+    bounds = [p.explicit_bounds for rm in data.resource_metrics for sm in rm.scope_metrics for m in sm.metrics
+              if m.name == telemetry.METRIC for p in m.data.data_points]
+    assert bounds and all(0.25 in b for b in bounds)
+
+
 def test_the_service_name_defaults_to_pgdt_api_and_the_standard_variables_override_it():
     assert dict(telemetry.resource({}).attributes) == {"service.name": "pgdt-api"}
     assert dict(telemetry.resource({"OTEL_RESOURCE_ATTRIBUTES": "service.name=a,pgdt.audience=part%20ner"}).attributes) == {
