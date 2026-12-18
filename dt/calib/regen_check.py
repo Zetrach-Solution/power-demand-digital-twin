@@ -140,7 +140,7 @@ GOLDEN = "artifacts/golden/fy2024.json"  # the golden reference: inputs_sha256 p
 
 def golden_pins(root, golden=GOLDEN):
     """{path relative to `root`: sha256} of the golden reference as committed at HEAD. Its pins are taken under
-    the "lf" rule (dt/registry/fingerprint.py); a reference under another rule raises."""
+    the "lf" rule (dt/publish/build_record.py); a reference under another rule raises."""
     ref = head_json(root, golden)
     if ref.get("_meta", {}).get("inputs_hash_rule") != "lf":
         raise ValueError(f"{golden} at HEAD does not pin its inputs under the 'lf' rule")
@@ -152,7 +152,7 @@ def compare_pinned(outputs, pins, root):
     (sha256 under the "lf" rule), the form the private data root holds it in (governance/data_files.py, PRIVATE).
     Like compare_files, a rebuild written over the file of record, a missing rebuild and a missing pin are
     reported. `outputs` is {path of record: rebuilt path}; `pins` maps a path relative to `root` to its sha256."""
-    from dt.registry.fingerprint import file_sha256
+    from dt.publish.build_record import file_sha256
 
     problems = []
     for old_path, new_path in outputs.items():

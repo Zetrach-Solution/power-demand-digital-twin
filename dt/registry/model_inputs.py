@@ -50,6 +50,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -326,6 +327,19 @@ def _refusal(model: Model, expected: dict[str, Any]) -> str | None:
     return None
 
 
+def code_state() -> dict[str, Any]:
+    """The commit checked out, whether it is in this repository, whether the tree is dirty, and the sha256 of the diff when it is."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True)
+
+    head = git("rev-parse", "HEAD").stdout.decode().strip() or None
+    dirty = bool(git("status", "--porcelain", "--untracked-files=no").stdout.strip())
+    diff = hashlib.sha256(git("diff", "HEAD").stdout).hexdigest() if dirty else None
+    in_repo = head is not None and git("cat-file", "-t", head).returncode == 0
+    return {"commit": head, "in_repo": in_repo, "dirty": dirty, "diff_sha256": diff}
+
+
 def export(
     out_dir: pathlib.Path | str,
     *,
@@ -389,8 +403,6 @@ def export(
         if f not in covered
     ]
     if commit is None:
-        from dt.registry.runs import code_state
-
         commit = code_state()
     manifest = {
         "engine": "substation_load",

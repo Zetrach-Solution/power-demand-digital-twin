@@ -1,6 +1,7 @@
-"""Persist's registration, target and record rules (IWA-79). No database: a fake one records
-every statement, so the tests check what persist would send, in what order."""
+"""Persist's tracked runs, target and record rules (IWA-79; decision 0082 point 2, #1241). No database and no MLflow: a fake database
+records every statement and a fake run every step, so the tests check what persist would send, in what order."""
 import ast
+import contextlib
 import importlib.util
 import pathlib
 import re
@@ -29,6 +30,11 @@ def _load():
 @pytest.fixture(scope="module")
 def persist():
     return _load()
+
+
+@pytest.fixture(autouse=True)
+def _tracking_server(monkeypatch):
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "sqlite:///never-opened.db")  # the fake run below never opens it
 
 
 class FakeDB:
@@ -86,13 +92,38 @@ def _compute(idx_len):
     return compute
 
 
-def _register(db, refuse_on=None):
-    def register(run_id, utility, model_version, params, **kw):
-        if run_id.endswith(refuse_on or "\0"):
-            raise SystemExit(f"[runs] not registering {run_id}")
-        db.log.append(("REGISTER", run_id))
-        return 1
-    return register
+class FakeRun:
+    """dt/registry/tracking.py EstimateRun's surface: the KPIs copied, then ready() before the first write."""
+
+    def __init__(self, db, name, refuse):
+        self.db, self.name, self.refuse = db, name, refuse
+
+    def log_kpis_from(self, run_id):
+        self.db.log.append(("KPIS", run_id))
+
+    def ready(self):
+        if self.refuse:
+            from dt.registry.tracking import MissingField
+            raise MissingField(f"run {self.name} cannot record: KPIs")
+        self.db.log.append(("READY", self.name))
+        return f"mlflow-{self.name}"
+
+
+def _track(db, refuse_on=None):
+    @contextlib.contextmanager
+    def track(*, engine, run_name, params, inputs, context, derived):
+        db.log.append(("RUN", run_name))
+        db.opened.append(dict(engine=engine, params=params, inputs=inputs, derived=derived))
+        yield FakeRun(db, run_name, run_name.endswith(refuse_on or "\0"))
+    db.opened = []
+    return track
+
+
+def _run(persist, areas, db, compute=None, refuse_on=None, context=None):
+    from dt.registry import tracking
+    return persist.main(areas, db=db, compute=compute or _compute(len(persist.IDX)), track=_track(db, refuse_on),
+                        inputs=[tracking.Input("artifacts/x.csv", "sha256:" + "ab" * 32, "artifacts/x.csv")],
+                        context=context or tracking.Context(git_sha="c" * 40), kpi_run_id="baseline-run")
 
 
 def test_params_come_from_config_and_carry_no_typed_numbers(persist):
@@ -124,30 +155,47 @@ def test_target_rules(persist, monkeypatch):
         persist.ordered(["ATLANTIS"])
 
 
-def test_trial_registers_first_and_writes_only_the_experiment_schema(persist, monkeypatch):
+def test_a_trial_run_is_ready_before_its_rows_and_writes_only_the_experiment_schema(persist, monkeypatch):
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     db = FakeDB(len(persist.IDX))
-    persist.main(["OKINAWA", "HOKURIKU"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+    _run(persist, ["OKINAWA", "HOKURIKU"], db)
     kinds = [k for k, _ in db.log]
-    first_register = kinds.index("REGISTER")
+    first_ready = kinds.index("READY")
     first_row_write = next(i for i, e in enumerate(db.log) if _row_write(e))
-    assert kinds.count("REGISTER") == 2 and first_register < first_row_write
+    assert kinds.count("RUN") == 2 and kinds.count("KPIS") == 2 and first_ready < first_row_write
     assert set(db.writes()) == {"exp_estimation.estimated_demand"}
+    opened = db.opened[0]
+    assert opened["engine"] == persist.ENGINE_NAME and set(opened["derived"]) == {"LF_REAL", "PLOAD_SCALE"}
 
 
-def test_a_refused_registration_writes_no_rows_and_names_the_pending(persist, monkeypatch, capsys):
+def test_a_run_that_cannot_record_a_field_writes_nothing_of_its_area(persist, monkeypatch):
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     db = FakeDB(len(persist.IDX))
-    with pytest.raises(SystemExit):
-        persist.main(["TEPCO", "OKINAWA"], db=db, compute=_compute(len(persist.IDX)),
-                     register=_register(db, refuse_on="okinawa"))
-    assert not any(_row_write(e) for e in db.log)
-    assert "trial_test_tepco" in capsys.readouterr().err
+    from dt.registry.tracking import MissingField
+    with pytest.raises(MissingField):
+        _run(persist, ["TEPCO", "OKINAWA"], db, refuse_on="okinawa")
+    deletes = [s for k, s in db.log if k == "SQL" and s.startswith("DELETE")]
+    assert len(deletes) == 1 and "'TEPCO'" in deletes[0]        # the area before it was written; OKINAWA was not
+
+
+def test_a_missing_field_known_at_the_start_stops_before_anything_is_computed(persist, monkeypatch):
+    monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
+    db = FakeDB(len(persist.IDX))
+    from dt.registry import tracking
+    computed = []
+
+    def compute(u, blend=True):
+        computed.append(u)
+        return _compute(len(persist.IDX))(u, blend)
+    with pytest.raises(tracking.MissingField, match="git sha"):
+        _run(persist, ["TEPCO", "OKINAWA"], db, compute=compute, context=tracking.Context(git_sha=None))
+    assert computed == [] and not any(k == "RUN" for k, _ in db.log) and not any(_row_write(e) for e in db.log)
 
 
 def test_published_rerun_retires_the_old_metrics(persist):
     row = dict(run_id="stage2_pvaware_fy2024_tepco", utility="TEPCO", z1=1, f_src="test", record=dict(fiscal_year=2024, stations=1, rows=1, by_src={"z1": [["TEPCO", "a"]]}))
-    sql = persist.slot_sql(row, 7, persist.build_params("TEPCO", persist.PUBLISHED_TABLE), "abcdef1234")
+    sql = persist.slot_sql(row, "mlflow-run", persist.build_params("TEPCO", persist.PUBLISHED_TABLE), "abcdef1234")
+    assert "mlflow_run_id = EXCLUDED.mlflow_run_id" in sql and "'mlflow-run')" in sql
     # A new record starts with empty metrics; a re-run moves the existing ones under
     # 'superseded' and never copies metrics in from the insert.
     assert "'{}'::jsonb, 'fullyear'" in sql
@@ -186,18 +234,19 @@ def test_persist_no_longer_reads_the_stale_monthly_file():
 def test_published_run_writes_only_the_published_tables_and_the_record_last(persist, monkeypatch, tmp_path):
     """The published branch (review S5 of Zetrach-Solution/power-grid-dt-history#27): with ALLOW_DB_WRITE=1 and the default
     prefix, persist writes lab_data.estimated_demand and lab_data.estimation_run and
-    nothing else. Registration comes before any row write, and each area's run record
+    nothing else. The run is ready before any row write, and each area's run record
     comes after that area's rows."""
     monkeypatch.delenv("DT_RUN_PREFIX", raising=False)
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     monkeypatch.setattr(persist, "SUMMARY", tmp_path / "summary.csv")
     db = FakeDB(len(persist.IDX))
-    persist.main(["OKINAWA"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+    _run(persist, ["OKINAWA"], db)
     assert set(db.writes()) == {"lab_data.estimated_demand", "lab_data.estimation_run"}
     copy = next(i for i, (k, s) in enumerate(db.log) if s.lower().startswith("\\copy"))
     record = next(i for i, (k, s) in enumerate(db.log) if k == "SQL" and "lab_data.estimation_run" in s)
-    register = next(i for i, (k, _) in enumerate(db.log) if k == "REGISTER")
-    assert register < copy < record
+    ready = next(i for i, (k, _) in enumerate(db.log) if k == "READY")
+    assert ready < copy < record
+    assert "'mlflow-stage2_pvaware_fy2024_okinawa')" in db.log[record][1]       # the record carries its MLflow run
     assert (tmp_path / "summary.csv").exists()
     # no DDL (#807): the published table is Flyway's, and pgdt_engine creates nothing; migrate_008 used to be run here as a script on stdin
     assert not [s for k, s in db.log if k == "SQL" and (s == "<script on stdin>" or re.search(r"\b(CREATE|ALTER|COMMENT)\b", s))]
@@ -209,7 +258,7 @@ def test_the_replace_is_one_transaction(persist, monkeypatch):
     the previous rows in place. The separate, self-committing load is gone."""
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     db = FakeDB(len(persist.IDX))
-    persist.main(["OKINAWA"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+    _run(persist, ["OKINAWA"], db)
     replace = [a for a in db.calls if any(str(x).startswith("DELETE") for x in a)]
     assert len(replace) == 1
     a = replace[0]
@@ -238,7 +287,7 @@ def test_the_published_record_shares_the_rows_transaction(persist, monkeypatch, 
         out = _compute(len(persist.IDX))(u, blend)
         out["f_src"] = "自区域(43局·覆蓋100%)"  # cjk-ok: data
         return out
-    persist.main(["OKINAWA"], db=db, compute=compute, register=_register(db))
+    _run(persist, ["OKINAWA"], db, compute=compute)
     replace = [a for a in db.calls if any(str(x).startswith("DELETE") for x in a)]
     assert len(replace) == 1
     a = replace[0]
@@ -259,7 +308,7 @@ def test_the_record_params_round_trip_through_the_ascii_literal(persist):
     tricky = "自区域(43局) it's \"quoted\" back\\slash"  # cjk-ok: data
     row = dict(run_id="stage2_pvaware_fy2024_tepco", utility="TEPCO", z1=1, f_src=tricky, record=dict(fiscal_year=2024, stations=1, rows=1, by_src={}))
     params = persist.build_params("TEPCO", persist.PUBLISHED_TABLE)
-    sql = persist.slot_sql(row, 7, params, "abcdef1234")
+    sql = persist.slot_sql(row, "mlflow-run", params, "abcdef1234")
     assert sql.isascii()
     # The JSON holds backslashes (its \uXXXX escapes), so the bound literal is an E'' string with each backslash doubled (#345 slice 2):
     # other text than the hand-quoted '...' it replaced, the same value.
@@ -268,13 +317,13 @@ def test_the_record_params_round_trip_through_the_ascii_literal(persist):
     literal = m.group(2).replace("''", "'").replace("\\\\", "\\")
     back = json.loads(literal)
     assert back["sector_curve_source"] == tricky
-    assert back == json.loads(json.dumps({**params, "registration": 7, "z1_stations": 1,
+    assert back == json.loads(json.dumps({**params, "z1_stations": 1,
                                           "sector_curve_source": tricky}, default=str))
 
 
-def test_a_failed_area_stops_the_run_and_is_named_pending(persist, monkeypatch, capsys):
+def test_a_failed_area_stops_the_run(persist, monkeypatch):
     """Review S3 of Zetrach-Solution/power-grid-dt-history#68: when the first area's transaction fails, no call is made for the
-    second, and the pending message names the first."""
+    second; the first area's MLflow run ends FAILED with the block."""
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     class Failing(FakeDB):
         def psql(self, args, input=None, **kw):
@@ -285,11 +334,10 @@ def test_a_failed_area_stops_the_run_and_is_named_pending(persist, monkeypatch, 
     db = Failing(len(persist.IDX))
     first, second = persist.ordered(["OKINAWA", "HOKURIKU"])
     with pytest.raises(SystemExit):
-        persist.main([first, second], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+        _run(persist, [first, second], db)
     replaces = [a for a in db.calls if any(str(x).startswith("DELETE") for x in a)]
     assert len(replaces) == 1 and first.lower() in " ".join(replaces[0])
-    err = capsys.readouterr().err
-    assert "wrote nothing" in err and f"trial_test_{first.lower()}" in err
+    assert [n for k, n in db.log if k == "RUN"] == [f"trial_test_{first.lower()}"]
 
 
 def test_a_trial_table_of_another_shape_is_refused(persist):
@@ -317,7 +365,7 @@ def test_a_trial_run_leaves_no_scratch_directory_behind(persist, monkeypatch, ca
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     assert _scratch_dirs() == []
     db = FakeDB(len(persist.IDX))
-    persist.main(["OKINAWA"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+    _run(persist, ["OKINAWA"], db)
     assert _scratch_dirs() == []
     out = capsys.readouterr().out
     assert "[trial summary] (not kept)" in out and "printed above, not kept" in out   # the summary is shown, not filed
@@ -334,7 +382,7 @@ def test_a_run_that_fails_leaves_no_scratch_directory_behind(persist, monkeypatc
             return out
     db = Failing(len(persist.IDX))
     with pytest.raises(SystemExit):
-        persist.main(["OKINAWA"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+        _run(persist, ["OKINAWA"], db)
     assert _scratch_dirs() == []
 
 
@@ -342,12 +390,12 @@ def test_two_runs_at_once_get_different_scratch_directories(persist, monkeypatch
     seen = []
     real = persist._main
 
-    def spy(argv, db, compute, register, scratch):
+    def spy(argv, db, compute, track, scratch, *rest):
         seen.append(scratch)
-        return real(argv, db, compute, register, scratch)
+        return real(argv, db, compute, track, scratch, *rest)
     monkeypatch.setattr(persist, "_main", spy)
     monkeypatch.setenv("DT_RUN_PREFIX", "trial_test_")
     for _ in range(2):
         db = FakeDB(len(persist.IDX))
-        persist.main(["OKINAWA"], db=db, compute=_compute(len(persist.IDX)), register=_register(db))
+        _run(persist, ["OKINAWA"], db)
     assert len(set(seen)) == 2 and all(not d.exists() for d in seen)

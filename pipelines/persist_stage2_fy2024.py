@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Persist the v6.5 estimate, one run per utility area, and register every run.
+"""Persist the v6.5 estimate, one run per utility area, each run an MLflow run.
 
 The engine is dt/engine/estimate/v6_5, imported and never copied. For the areas
 asked for, this script:
 
   1. prepares the target table (a trial's; the published table is the migrations', and is never created here);
-  2. registers each area's run through dt.registry.runs, recording its code, model
-     and data versions (IWA-75, IWA-79). Every area is registered before any
-     estimate is computed or any row written. If a registration is refused, the
-     script stops and no estimate rows are written. Registrations already made
-     stay in the log, which is append-only by design, and the script names them on
-     the way out;
-  3. computes the area's hourly net flow, total demand and PV;
-  4. replaces that run's rows in the target table and checks the row count.
+  2. checks, before any estimate is computed, that each run can record everything decision 0082 point 2
+     requires (dt/registry/tracking.py check): the git sha, the environment's ids, the parameters and the
+     inputs' content hashes. If one is missing, the script stops and nothing is written;
+  3. opens each area's run through dt/registry/tracking.py: its parameters, its inputs (the engine's required
+     files by sha256, its tables by content), the derived quantities LF_REAL and PLOAD_SCALE as metrics, and the
+     eight KPIs of the characterization baseline run, the harness's scoring of the champion;
+  4. computes the area's hourly net flow, total demand and PV;
+  5. once the run holds every field (`ready`), replaces that run's rows in the target table and checks the row
+     count; a published run's record in lab_data.estimation_run carries the MLflow run id (mlflow_run_id).
 
 Two targets, chosen by the run-id prefix:
 
@@ -24,9 +25,7 @@ Two targets, chosen by the run-id prefix:
               estimate task sets DT_DB_ROLE=pgdt_engine and its DSN file).
   trial       any other prefix, e.g. DT_RUN_PREFIX=trial_0911_. Rows go to
               exp_estimation.estimated_demand; lab_data.estimated_demand and
-              lab_data.estimation_run are not touched. The registration is appended
-              to lab_data.run_registration like any other. The parent is the area's
-              current champion, where there is one.
+              lab_data.estimation_run are not touched. The run is an MLflow run like any other.
 
 Scores are not written here. The model's builder does not score its own output
 (project charter, principle 2): the validator's scorer attaches metrics to a run.
@@ -38,8 +37,9 @@ scored the rows that were just deleted.
 Environment:
   DT_RUN_PREFIX            run-id prefix; anything but the default makes a trial
   ALLOW_DB_WRITE=1         required to replace the published runs
-  DT_ALLOW_DIRTY=1         register from a dirty tree; the hash of the diff is recorded
-  DT_ACCEPT_INPUT_CHANGE   why the run is registered although its inputs moved (recorded)
+  MLFLOW_TRACKING_URI      the tracking server; the run stops without it
+  PGDT_RUN_ENVIRONMENT, PGDT_DAG_RUN_ID, PGDT_LINEAGE_RUN_ID, PGDT_IMAGE_DIGEST
+                           where the run happens (dt/registry/tracking.py, Context.from_environment)
 
 Usage:
   DT_RUN_PREFIX=trial_0911_ python pipelines/persist_stage2_fy2024.py OKINAWA
@@ -61,13 +61,15 @@ sys.path.insert(0, str(_R))
 from dt import config as _cfg  # noqa: E402
 from dt.db import bind as _bind  # noqa: E402
 from dt.engine import registry as _engines  # noqa: E402
-from dt.registry import runs as _runs  # noqa: E402
+from dt.registry import derived as _derived  # noqa: E402
+from dt.registry import tracking as _tracking  # noqa: E402
 
 # The engine is the registry's champion (decision 0034): persist calls its interface and imports no engine. What the engine module used to
 # supply is read from conf/ where it always came from, so the values are the ones it gave (tests/unit/test_persist_engine_seam.py holds them equal).
 _ENTRY = _engines.champion()
 MODEL_VERSION = _ENTRY["params"]
 ENGINE_ID = _ENTRY["module"]                                                        # what the run record has always stored
+ENGINE_NAME = _ENTRY["id"]                                                          # its MLflow experiment
 ROOT = str(_cfg.ROOT)
 _ALL = _cfg.regions()
 _RUN = _cfg.run("fy2024")
@@ -81,6 +83,30 @@ TRIAL_TABLE = "exp_estimation.estimated_demand"
 SUMMARY = pathlib.Path(ROOT) / "artifacts/out/persist_stage2_summary.csv"
 SUMMARY_COLUMNS = ["utility", "stations", "rows", "z1", "net_mw", "gross_mw", "pv_mw", "f_src"]
 CHUNK = 150                      # stations per CSV chunk, to bound memory
+# The engine's inputs, each recorded with the run by its content (dt/registry/tracking.py). The files the engine refuses to start without,
+# by sha256 of their committed form; the tables it reads, by md5 of every row's text in order, up to EXACT_MAX_ROWS rows. The estimation
+# input is a view of about 94 million rows over every fiscal year: it is recorded by the run's year's row count and latest hour, as the
+# registration did (FISCAL_YEAR_SCOPED); its full-content hash arrives with the engine's exported inputs (the follow-up of #1241).
+REQUIRED_FILES = [
+    "artifacts/out/station_levels_v6.csv",
+    "artifacts/out/national_verdict_v5.csv",
+    "artifacts/out/monthly_factor_tepco.json",
+    "artifacts/out/hourshape_factor_tepco.json",
+    "artifacts/out/tepco_edges_raw.csv",
+    "artifacts/fit/fit_regional_capacity_202409.csv",
+]
+ENGINE_TABLES = [
+    "canonical.haihen_roster",
+    "canonical.mesh_substation_allocation",
+    "canonical.substation_pv",
+    "lab_data.substation_master",
+    "lab_data.pv_regional_gen",
+    "public_data.census_mesh_1km",
+    "public_data.econ_census_mesh_1km",
+    "public_data.flow_estimation_input",
+]
+FISCAL_YEAR_SCOPED = ("public_data.flow_estimation_input",)
+EXACT_MAX_ROWS = 2_000_000
 
 # Every table this script writes is spelled out below, so the write-direction
 # contract (C23) sees it. Do not build these names from variables.
@@ -99,14 +125,15 @@ TRIAL_INDEX = ("CREATE INDEX IF NOT EXISTS estimated_demand_run_idx "
                "ON exp_estimation.estimated_demand (run_id, utility, fiscal_year)")
 SLOT_SQL = """INSERT INTO lab_data.estimation_run
   (run_id, utility, method, period_start, period_end, params, git_commit, created_by, created_at,
-   is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record)
+   is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record, mlflow_run_id)
   VALUES (%(run_id)s, %(utility)s, 'stage2_pvaware_unified', %(start)s, %(end)s, %(params)s::jsonb, %(commit)s,
           current_user, now(), false, %(notes)s, '{}'::jsonb, 'fullyear', %(fy)s, NULL,
-          %(engine)s, 'capacity_structuralLF_sectorcurve', %(persist_record)s::jsonb)
+          %(engine)s, 'capacity_structuralLF_sectorcurve', %(persist_record)s::jsonb, %(mlflow_run_id)s)
   ON CONFLICT (run_id) DO UPDATE SET
     params = EXCLUDED.params, git_commit = EXCLUDED.git_commit, created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at, notes = EXCLUDED.notes, engine = EXCLUDED.engine,
     level_method = EXCLUDED.level_method, persist_record = EXCLUDED.persist_record,
+    mlflow_run_id = EXCLUDED.mlflow_run_id,
     metrics = CASE WHEN lab_data.estimation_run.metrics = '{}'::jsonb THEN '{}'::jsonb
                    ELSE jsonb_build_object('superseded', lab_data.estimation_run.metrics,
                                            'superseded_at', now()::text,
@@ -161,7 +188,7 @@ def build_params(utility, table):
         "target": table,
         "z1_gate": list(Z1_GATE),
         "level": "capacity x LF_REAL x area adjustment x PLOAD_SCALE x P(load); "
-                 "the derived constants are recorded with the registration (dt.registry.derived)",
+                 "the derived constants are the run's metrics (dt/registry/tracking.py)",
         "shape": "hourly sector-curve regression; z2 stations take the measured shape "
                  "of their nearest measured neighbours",
         "pv": "zero-fit regional PV (lab_data.pv_regional_gen) less curtailment "
@@ -200,41 +227,27 @@ def prepare_trial_table(db):
     _exec(db, TRIAL_INDEX)
 
 
-def champion(utility, db):
-    r = db.text("SELECT run_id FROM lab_data.champion "
-                "WHERE utility = %s AND retired_at IS NULL", params=[utility])
-    return r or None
+def engine_inputs(db):
+    """The run's inputs (dt/registry/tracking.py Input): REQUIRED_FILES by sha256, ENGINE_TABLES by content. Read-only."""
+    out = [_tracking.file_input(rel) for rel in REQUIRED_FILES]
+    for t in ENGINE_TABLES:
+        name = db.sql.Identifier(*t.split("."))
+        if t in FISCAL_YEAR_SCOPED:
+            n, latest = db.rows(db.sql.SQL("SELECT count(*), max(ts)::text FROM {} WHERE fiscal_year = %s").format(name), params=[FY])[0]
+            digest = f"coarse:fy={FY},rows={n},latest={latest}"
+        else:
+            n = int(db.text(db.sql.SQL("SELECT count(*) FROM {}").format(name)))
+            every_row = db.sql.SQL("SELECT md5(coalesce(string_agg(x::text, {} ORDER BY x::text), '')) FROM {} x").format(db.sql.Literal("\n"), name)
+            digest = f"md5:{db.text(every_row)}" if n <= EXACT_MAX_ROWS else f"coarse:rows={n}"
+        out.append(_tracking.Input(t, digest, t))
+    return out
 
 
-def register_all(regions, prefix, table, db, register, pending):
-    """Register every area's run before anything is written. Stops on the first refusal.
-
-    `pending` collects the run ids registered and not yet written, so a failure later
-    on can say which registrations have no rows behind them."""
-    allow_dirty = os.environ.get("DT_ALLOW_DIRTY") == "1"
-    accept = os.environ.get("DT_ACCEPT_INPUT_CHANGE") or None
-    regs = {}
-    for u in regions:
-        run_id = prefix + u.lower()
-        parent = None if prefix == DEFAULT_PREFIX else champion(u, db)
-        if parent == run_id:
-            parent = None
-        regs[u] = register(run_id, u, MODEL_VERSION, build_params(u, table),
-                           parent_run_id=parent, allow_dirty=allow_dirty,
-                           accept_input_change=accept, db=db)
-        pending.append(run_id)
-        print(f"[registered] {run_id}: reg_id {regs[u]}, "
-              + (f"challenges {parent}" if parent else "no champion to challenge"), flush=True)
-    return regs
-
-
-def write_rows(u, run_id, r, table, db, scratch, record=None, pending=None):
+def write_rows(u, run_id, r, table, db, scratch, record=None):
     """Replace one run's rows in `table`, check their count and, for a published run, write
     its record, all in one transaction. Returns the summary row.
 
-    `record(row)` returns the run-record SQL for this area, or `record` is None (trials).
-    `pending` is the list of registered runs not yet written; this run leaves it the moment
-    its transaction commits."""
+    `record(row)` returns the run-record SQL for this area, or `record` is None (trials)."""
     st, net, gross, pv, src = r["stations"], r["net"], r["gross"], r["pv"], r["src"]
     n = len(st)
     path = scratch / f"ed_{u}.csv"
@@ -272,17 +285,14 @@ def write_rows(u, run_id, r, table, db, scratch, record=None, pending=None):
         commands += ["-c", record(dict(row, record=persist_record(st, src, len(IDX), u)))]
     with open(path, "rb") as fh:
         db.psql(["-q", "-1", "-v", "ON_ERROR_STOP=1", *commands], stdin=fh, capture_output=True, strict=True)
-    # Committed. Leave `pending` before anything else can fail, so a later error (a file lock
-    # on the unlink below, say) is never reported as "wrote nothing" for this area.
-    if pending is not None:
-        pending.remove(run_id)
     path.unlink()
     return row
 
 
-def slot_sql(row, reg_id, params, commit):
-    """The published run record. Metrics are left to the validator, and retired on a re-run. `row["record"]` is the persist record: what the rows contain (migrate_056)."""
-    slot = {**params, "registration": reg_id, "z1_stations": row["z1"], "sector_curve_source": row["f_src"]}
+def slot_sql(row, mlflow_run_id, params, commit):
+    """The published run record. Metrics are left to the validator, and retired on a re-run. `row["record"]` is the persist record: what the rows contain (migrate_056).
+    `mlflow_run_id` is the run's MLflow run (migrate_202612181400): its code, inputs, parameters, derived quantities and KPIs."""
+    slot = {**params, "z1_stations": row["z1"], "sector_curve_source": row["f_src"]}
     persist_record = json.dumps(row["record"], sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     notes = ("FY2024 full year, hourly; net flow, total demand and PV; one engine for every area; "
              "no examiner statistic in the estimate. Scores are attached by the validator's scorer.")
@@ -293,7 +303,8 @@ def slot_sql(row, reg_id, params, commit):
     params_json = json.dumps(slot, sort_keys=True, ensure_ascii=True, separators=(",", ":"), default=str)
     return _bind(SLOT_SQL, dict(run_id=row["run_id"], utility=row["utility"],
                                 start=str(IDX[0].date()), end=str(IDX[-1].date()), params=params_json,
-                                commit=(commit or "")[:7], notes=notes, fy=f"FY{FY}", engine=ENGINE_ID, persist_record=persist_record))
+                                commit=(commit or "")[:7], notes=notes, fy=f"FY{FY}", engine=ENGINE_ID, persist_record=persist_record,
+                                mlflow_run_id=mlflow_run_id))
 
 
 def write_summary(rows, published, scratch):
@@ -310,8 +321,9 @@ def write_summary(rows, published, scratch):
     return SUMMARY
 
 
-def main(argv, db=None, compute=None, register=None):
-    """`db`, `compute` and `register` are replaceable for tests; the defaults are the real ones.
+def main(argv, db=None, compute=None, track=None, inputs=None, context=None, kpi_run_id=None):
+    """`db`, `compute`, `track` (dt/registry/tracking.py estimate_run), `inputs` (engine_inputs), `context` (Context.from_environment) and
+    `kpi_run_id` (the characterization baseline run) are replaceable for tests; the defaults are the real ones.
 
     The scratch directory is made here and removed here, whatever happens (an error, a refused run, a
     trial): a run used to leave one behind in the temp directory every time (52 from one reviewer alone).
@@ -319,12 +331,12 @@ def main(argv, db=None, compute=None, register=None):
     (IWA-150)."""
     scratch = pathlib.Path(tempfile.mkdtemp(prefix=f"persist_stage2_{os.getpid()}_"))
     try:
-        return _main(argv, db, compute, register, scratch)
+        return _main(argv, db, compute, track, scratch, inputs, context, kpi_run_id)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _main(argv, db, compute, register, scratch):
+def _main(argv, db, compute, track, scratch, inputs=None, context=None, kpi_run_id=None):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except AttributeError:
@@ -332,7 +344,7 @@ def _main(argv, db, compute, register, scratch):
     if db is None:
         from dt import db
     engine = _engines.create(_ENTRY, compute=compute) if compute else _engines.create(_ENTRY)
-    register = register or _runs.register
+    track = track or _tracking.estimate_run
     regions = ordered([a.upper() for a in argv] or list(_ALL))
     prefix = os.environ.get("DT_RUN_PREFIX", DEFAULT_PREFIX)
     table, published = target_for(prefix)
@@ -347,39 +359,42 @@ def _main(argv, db, compute, register, scratch):
     else:
         prepare_trial_table(db)
 
-    pending, rows = [], []
-    try:
-        regs = register_all(regions, prefix, table, db, register, pending)
-        engine.fit()                            # the TEPCO calibration: the fallback basis for every other area (persisted only if TEPCO is asked for)
-        for u in regions:
-            run_id = prefix + u.lower()
+    # Every field a run records is checked before anything is computed: a run that cannot record one stops here, with nothing written.
+    context = context or _tracking.Context.from_environment()
+    inputs = engine_inputs(db) if inputs is None else inputs
+    for u in regions:
+        _tracking.check(prefix + u.lower(), build_params(u, table), inputs, context)
+    kpi_run_id = kpi_run_id or _tracking.baseline_run_id()
+    derived = _derived.values(MODEL_VERSION)
+
+    rows = []
+    engine.fit()                            # the TEPCO calibration: the fallback basis for every other area (persisted only if TEPCO is asked for)
+    for u in regions:
+        run_id, params = prefix + u.lower(), build_params(u, table)
+        with track(engine=ENGINE_NAME, run_name=run_id, params=params, inputs=inputs, context=context, derived=derived) as run:
+            run.log_kpis_from(kpi_run_id)
             r = engine.predict(u)
+            mlflow_run_id = run.ready()     # every field is recorded, or this raises and nothing of the area is written
             record = None
             if published:
-                commit, params, reg = _runs.code_state()["commit"], build_params(u, table), regs[u]
-                record = lambda row, reg=reg, params=params, commit=commit: slot_sql(row, reg, params, commit)   # noqa: E731
-            row = write_rows(u, run_id, r, table, db, scratch, record=record, pending=pending)
-            rows.append(row)
-            print(f"{u:9} {row['stations']:>5} stations {row['rows']:>11,} rows (z1 {row['z1']:>3})  "
-                  f"net {row['net_mw']:>6} MW  total demand {row['gross_mw']:>6} MW  PV {row['pv_mw']:>5} MW  "
-                  f"sector curve: {row['f_src']}", flush=True)
-    finally:
-        if pending:
-            sys.stderr.write("[persist] registered, but this run wrote nothing for them: their rows and "
-                             "any run record were never started or rolled back, so the previous ones "
-                             "stand: " + ", ".join(pending) + "\n")
+                record = lambda row, params=params, mlflow_run_id=mlflow_run_id: slot_sql(row, mlflow_run_id, params, context.git_sha)   # noqa: E731
+            row = write_rows(u, run_id, r, table, db, scratch, record=record)
+        rows.append(dict(row, mlflow_run_id=mlflow_run_id))
+        print(f"{u:9} {row['stations']:>5} stations {row['rows']:>11,} rows (z1 {row['z1']:>3})  "
+              f"net {row['net_mw']:>6} MW  total demand {row['gross_mw']:>6} MW  PV {row['pv_mw']:>5} MW  "
+              f"sector curve: {row['f_src']}  MLflow run {mlflow_run_id}", flush=True)
 
     where = write_summary(rows, published, scratch)
     s = pd.DataFrame(rows)
     if not published:
         # a trial's summary file is in the scratch directory, which is removed: print it instead of keeping it
-        print("\n[trial summary] (not kept)\n" + s.to_string(index=False))
+        print("\n[trial summary] (not kept)\n" + s.drop(columns="mlflow_run_id").to_string(index=False))
         where = "printed above, not kept (a trial)"
     print(f"\n[persisted] {len(s)} area(s), {int(s.stations.sum())} stations, {int(s.rows.sum()):,} rows "
           f"in {table}; summary {where}")
     print(f"  net {s.net_mw.sum():,} MW, total demand {s.gross_mw.sum():,} MW, PV {s.pv_mw.sum():,} MW, "
           f"z1 {int(s.z1.sum())} stations")
-    print(f"  trail: python -m dt trail {rows[0]['run_id']}")
+    print(f"  MLflow experiment {ENGINE_NAME}: one run per area, its run id in lab_data.estimation_run.mlflow_run_id")
     return 0
 
 

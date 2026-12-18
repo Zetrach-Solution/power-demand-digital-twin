@@ -12,11 +12,9 @@ import sys
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     verbs = {
-        "reproduce": "write or check a run's reproduce.json",
-        "fingerprint": "print the current input fingerprint",
         "derived": "print the recorded derived quantities",
-        "trail": "a run's code, model and data, or what is missing (run id | key_numbers)",
         "promote": "make a registered run its area's champion (utility run_id --reason ...)",
+        "score": "the substation load engine on one area, as a tracked MLflow run (--inputs DIR --area A ...)",
         "model-inputs": "export the substation load engine's input folder (export --out DIR)",
         "evaluation-set": "the registered evaluation set (register MEMBERS --version V ... | show NAME@VERSION)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
@@ -30,17 +28,6 @@ def main(argv=None):
             print(f"  {k:12} {v}")
         return 0
     verb, rest = argv[0], argv[1:]
-    if verb == "reproduce":
-        from dt.registry.reproduce import main as m
-
-        return m(rest)
-    if verb == "fingerprint":
-        import json
-
-        from dt.registry import fingerprint
-
-        print(json.dumps(fingerprint.collect(), ensure_ascii=False, indent=2))
-        return 0
     if verb == "derived":
         import json
 
@@ -48,8 +35,8 @@ def main(argv=None):
 
         print(json.dumps(derived.load(), ensure_ascii=False, indent=2))
         return 0
-    if verb == "trail":
-        from dt.registry.runs import main as m
+    if verb == "score":
+        from dt.engine.substation_load_score import main as m
 
         return m(rest)
     if verb == "model-inputs":

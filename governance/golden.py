@@ -28,7 +28,7 @@ Everything that could move silently:
   - annual capture ratio against EGC distribution demand (the physical band test)
   - blind monthly validation (ratio_med, month_cv)
   - sha256 of the engine's required input files with CRLF read as LF, so the same on
-    every host (dt/registry/fingerprint.py, HASH_RULES; IWA-136). An input that lives
+    every host (dt/publish/build_record.py, HASH_RULES; IWA-136). An input that lives
     in the private data root (station_levels_v6.csv; PRIVATE in governance/data_files.py)
     is compared only where the checkout has it; a clone without it says so and skips
     that one hash, and contract C16b holds the file to the same pin where it is. That is a no-NUL
@@ -65,7 +65,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from dt.db import client as _dbc  # noqa: E402  the role it reads as: pgdt_platform, not the superuser (decision 0023)
-from dt.registry.fingerprint import DEFAULT_RULE, file_sha256  # noqa: E402  one rule for both (IWA-136)
+from dt.publish.build_record import DEFAULT_RULE, file_sha256  # noqa: E402  one rule for both (IWA-136)
 
 sys.path.insert(0, str(ROOT / "governance"))
 import data_files  # noqa: E402  PRIVATE: the inputs that live in the private data root

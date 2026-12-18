@@ -24,7 +24,7 @@ The private data root. PRIVATE lists the files that left Git but are kept at the
 hold estimates, truth or scores per station (the plan's group A), the register and topology files keyed by station name, code or
 coordinates (group B), and the third-party file a build still reads (the plan's B5). Git does not
 track them (.gitignore); they sit at the same paths, so no reader changed. A checkout has the private data root when any of them is present.
-There, each file with a pin must be present and hash-equal to it, under the "lf" rule of dt/registry/fingerprint.py, so a changed or
+There, each file with a pin must be present and hash-equal to it, under the "lf" rule of dt/publish/build_record.py, so a changed or
 missing copy fails as a changed tracked file used to. A public clone holds none of them, and the check reports them as absent. The pin of
 station_levels_v6.csv is the golden reference's (artifacts/golden/fy2024.json), so it is kept in one place. A file without a pin is kept in
 the private data root and read by nothing that must run (the archive). The third-party files with no redistribution right that no build
@@ -357,12 +357,12 @@ def pins(golden_file=GOLDEN_FILE, private=None):
 def private_state(root=ROOT, golden_file=GOLDEN_FILE, private=None):
     """{path: (pin, sha256 now)} for each PRIVATE file; sha256 now is None when the file is absent from this checkout."""
     # The one hash rule (IWA-136), the golden reference's; imported here, so that the sniff alone needs no dt.
-    from dt.registry.fingerprint import file_sha256
+    from dt.publish.build_record import file_sha256
     return {path: (pin, file_sha256(pathlib.Path(root) / path, "lf")) for path, pin in pins(golden_file, private).items()}
 
 
 def _lf_sha256(data):
-    from dt.registry.fingerprint import content_bytes
+    from dt.publish.build_record import content_bytes
     return hashlib.sha256(content_bytes(data, "lf")).hexdigest()
 
 

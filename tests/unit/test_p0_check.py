@@ -194,7 +194,7 @@ def test_the_level_file_is_untracked_and_pinned_by_the_golden_reference():
 
 
 def test_a_pinned_output_is_compared_with_its_pin_under_the_lf_rule(tmp_path):
-    from dt.registry.fingerprint import file_sha256
+    from dt.publish.build_record import file_sha256
 
     root = tmp_path / "repo"
     record = root / "artifacts" / "out"
@@ -235,7 +235,7 @@ def test_a_path_of_record_linked_out_of_the_root_keeps_its_pin_key(tmp_path):
     """The private data root may be mounted by a link under artifacts/out: the pin key is the path as named, not where the link points."""
     import pytest
 
-    from dt.registry.fingerprint import file_sha256
+    from dt.publish.build_record import file_sha256
 
     root = tmp_path / "repo"
     (root / "artifacts").mkdir(parents=True)
