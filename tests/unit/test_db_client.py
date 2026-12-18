@@ -602,6 +602,15 @@ def test_a_named_role_is_used_and_an_unknown_one_stops(recorded, monkeypatch):
     assert len(recorded) == 1
 
 
+def test_the_projections_login_is_a_docker_exec_role(recorded, monkeypatch):
+    # db/migrate_202612181600: pgdt_pipeline's sync_canonical and publish_capture run as pgdt_projection, through docker exec like pgdt_platform
+    monkeypatch.setenv("DT_DB_CONTAINER", "pgdt-db")
+    monkeypatch.setenv("DT_DB_ROLE", "pgdt_projection")
+    assert client.user() == "pgdt_projection" and "pgdt_projection" not in client.DSN_FILE_ROLES
+    client.psql(["-tAc", "SELECT 1"], capture_output=True)
+    assert _user_of(recorded[0][0]) == "pgdt_projection"
+
+
 def test_the_superuser_needs_the_opt_in_and_the_opt_in_is_logged(recorded, monkeypatch, tmp_path):
     monkeypatch.setenv("DT_DB_CONTAINER", "pgdt-db")
     monkeypatch.setenv("PGDT_STATE_DIR", str(tmp_path))

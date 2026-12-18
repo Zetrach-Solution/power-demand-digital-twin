@@ -388,7 +388,7 @@ def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empt
         for name in ROLE_PINS:
             assert merged[name] == "" and name in t.kw["env"]["WSLENV"].split(":"), (t.task_id, name)
         cmd = t.kw["bash_command"]
-        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id == "estimate" else 0), t.task_id
+        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id in ("estimate", *PROJECTION_TASKS) else 0), t.task_id
         if t.task_id != "estimate":
             assert "pgdt_engine" not in cmd and STAND_IN_ENGINE_DSN_FILE not in cmd, t.task_id
     cmd = tasks["estimate"].kw["bash_command"]
@@ -396,6 +396,36 @@ def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empt
             "pipelines/persist_stage2_fy2024.py") in cmd
     assert cmd.index("-m dt.db.lock --status") < cmd.index("DT_DB_ROLE=pgdt_engine")
     assert not DSN_LIKE.search(cmd)                                                    # the path alone; dt/db reads the file
+
+
+# --- the canonical projection's login: pgdt_projection through docker exec (db/migrate_202612181600, decision 0083) ----------------------
+
+PROJECTION_TASKS = ("sync_canonical", "publish_capture")
+
+
+def test_exactly_the_two_projection_tasks_run_as_pgdt_projection_after_the_lock_check(dag):
+    module, tasks = dag
+    assert module.PROJECTION_ROLE == "pgdt_projection"
+    as_projection = [t.task_id for t in tasks.values() if "DT_DB_ROLE=pgdt_projection" in t.kw.get("bash_command", "")]
+    assert as_projection == list(PROJECTION_TASKS)
+    for task_id in PROJECTION_TASKS:
+        cmd = tasks[task_id].kw["bash_command"]
+        assert cmd.count("DT_DB_ROLE=pgdt_projection") == 1 and f'DT_DB_ROLE=pgdt_projection "{module.PYTHON}" {SCRIPTS[task_id]}' in cmd
+        assert cmd.index("-m dt.db.lock --status") < cmd.index("DT_DB_ROLE=pgdt_projection")       # the gate stays, as the pinned session
+        assert "ALLOW_DB_WRITE=1" not in cmd and "DSN_FILE" not in cmd and tasks[task_id].kw["env"]["DT_DB_ROLE"] == ""
+    from dt.db import client
+    assert module.PROJECTION_ROLE in client.ROLES and module.PROJECTION_ROLE not in client.DSN_FILE_ROLES     # docker exec, no DSN file
+
+
+@pytest.mark.parametrize("task_id", PROJECTION_TASKS)
+def test_a_projection_task_runs_its_script_as_pgdt_projection_and_the_lock_check_as_the_pinned_session(monkeypatch, tmp_path, task_id):
+    if BASH is None:
+        pytest.skip("no POSIX bash on this host")
+    stand_in = STAND_IN.replace('echo "ALLOW_DB_WRITE=${{ALLOW_DB_WRITE:-}} $*"', 'echo "DT_DB_ROLE=${{DT_DB_ROLE:-}} $*"')
+    monkeypatch.setenv("DT_DB_ROLE", "pgdt_ci_ro")                                    # the scheduler's environment: the task's pins win over it
+    r, calls = _run(monkeypatch, tmp_path, task_id, stand_in=stand_in)
+    assert r.returncode == 0, r.stderr
+    assert calls == ["DT_DB_ROLE= -m dt.db.lock --status", f"DT_DB_ROLE=pgdt_projection {SCRIPTS[task_id]}"]
 
 
 def test_an_unset_engine_setting_makes_the_estimate_alone_refuse_before_the_lock_and_name_it(monkeypatch):

@@ -18,8 +18,8 @@ moves it.
    (see "The run's ids"). It runs only when the run's param
    `estimate` is true; the default is false, and then the task is skipped (exit 99) and the run re-projects the estimate already stored. Take and
    verify a restore point first (RUNBOOK, "Taking a restore point"): the script replaces the published baseline.
-3. **sync_canonical**: `pipelines/sync_canonical.py`, the projection to canonical. It runs whether `estimate` ran or was skipped.
-4. **publish_capture**: `dt/validate/publish_capture.py`, the published capture percentage (the validation side, after 3).
+3. **sync_canonical**: `pipelines/sync_canonical.py` as pgdt_projection, the projection to canonical. It runs whether `estimate` ran or was skipped.
+4. **publish_capture**: `dt/validate/publish_capture.py` as pgdt_projection, the published capture percentage (the validation side, after 3).
 5. **pgdt_dbt**: a manual run of the DAG `pgdt_dbt`, triggered and waited for. Its manual run builds the whole dbt project into `dbt_prod`, so it
    refreshes `dbt_prod.station_features`, which `canonical.station_features` is a view over (migrate_063). This task is green only when that run
    is green; its tasks stay in `pgdt_dbt`, and none is repeated here.
@@ -70,7 +70,11 @@ the command line of persist_stage2_fy2024.py: `DT_DB_ROLE=pgdt_engine PGDT_ENGIN
 the login role pgdt_engine (db/migrate_080), which writes the estimate, its run records and the run registry and nothing else, over the DSN in
 the file the host setting `PGDT_ENGINE_DSN_FILE` names (no password in it: the password is in the account's pgpass file); dt/db refuses docker
 exec for that role. With the setting unset and `estimate` true, the task refuses before the lock, naming the setting; with `estimate` false it
-skips as before. Every other script runs as it runs by hand.
+skips as before. sync_canonical and publish_capture set one, `DT_DB_ROLE=pgdt_projection`, on their scripts' command lines: the login of
+db/migrate_202612181600 (decision 0083), which reads through pgdt_read and writes canonical.demand, canonical.node, the audit trail
+canonical.correction_log, the naming bridge validation.station_key_map and the run register's t2_capture_pct, and nothing else. It connects
+through docker exec as pgdt_platform does, with no password and no DSN file. Their lock check runs as the pinned session. Every other script runs
+as it runs by hand, as dt/db's default pgdt_platform, which no longer writes the projection.
 
 **The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
 run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
@@ -184,9 +188,15 @@ def step(task_id, body, minutes, skip=None, trigger_rule="all_success", env=None
     )
 
 
-def script(name, write=False):
-    """A script of the pipeline as the runbook runs it; one that writes the database runs only while the lock is FREE."""
-    return f'{CHECK_LOCK}; "{PYTHON}" {name}' if write else f'"{PYTHON}" {name}'
+def script(name, write=False, role=None):
+    """A script of the pipeline as the runbook runs it; one that writes the database runs only while the lock is FREE. `role` is the docker
+    exec login it runs as (DT_DB_ROLE on its command line alone; the lock check stays the pinned session's)."""
+    run = f'DT_DB_ROLE={role} "{PYTHON}" {name}' if role else f'"{PYTHON}" {name}'
+    return f"{CHECK_LOCK}; {run}" if write else run
+
+
+# The canonical projection's login (db/migrate_202612181600, decision 0083): sync_canonical and publish_capture write as it, through docker exec.
+PROJECTION_ROLE = "pgdt_projection"
 
 
 # The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
@@ -311,11 +321,15 @@ with DAG(
     )  # a full national run took 25 to 40 minutes
     canonical = step(
         "sync_canonical",
-        script("pipelines/sync_canonical.py", write=True),
+        script("pipelines/sync_canonical.py", write=True, role=PROJECTION_ROLE),
         60,
         trigger_rule="none_failed",
     )  # after a skipped estimate too
-    capture = step("publish_capture", script("dt/validate/publish_capture.py", write=True), 15)
+    capture = step(
+        "publish_capture",
+        script("dt/validate/publish_capture.py", write=True, role=PROJECTION_ROLE),
+        15,
+    )
     dbt = dbt_run(90)  # pgdt_dbt's four task limits add up to 35 minutes
     blend = step("monthly_blend", script("dt/validate/stage2_monthly_blend.py"), 45)
     figures = step(
