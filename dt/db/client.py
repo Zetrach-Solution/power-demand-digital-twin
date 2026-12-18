@@ -104,8 +104,9 @@ SUPERUSER = "postgres"
 DEFAULT_USER = "pgdt_platform"
 # The login roles a docker-exec session may take with DT_DB_ROLE (db/migrate_018_agent_roles.sql).
 # pgdt_service_ro is a NOLOGIN group role and is not here. pgdt_projection is the canonical projection's login (db/migrate_202612181600):
-# pgdt_pipeline's sync_canonical and publish_capture run as it.
-ROLES = ("pgdt_platform", "pgdt_estimation", "pgdt_projection")
+# pgdt_pipeline's sync_canonical and publish_capture run as it. pgdt_ops_ro is the read layer's docker exec login, read-only by its session
+# default (db/migrate_202612181620): the production jobs that only read and the publication extracts run as it.
+ROLES = ("pgdt_platform", "pgdt_estimation", "pgdt_projection", "pgdt_ops_ro")
 # The read-only role (db/migrate_072_ci_ro_role.sql): the CI contracts job and agent sessions that only read. A session asks for it with
 # DT_DB_ROLE=pgdt_ci_ro and then connects over the DSN in the file the environment variable below names, and over nothing else.
 READ_ONLY_ROLE = "pgdt_ci_ro"

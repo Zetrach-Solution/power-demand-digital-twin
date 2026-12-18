@@ -84,6 +84,17 @@ up, once, in this order, with no load, estimate or `pgdt_pipeline` run in progre
 Until step 2 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
 and apply it in the same release window.
 
+**The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend` and `check_contracts` tasks, `pgdt_check_results`' producer and
+the five publication extracts (`db/pub/build_values.sql` and the four `db/pub/*_input.sql`) write no database, and run as `pgdt_ops_ro`: a
+login that joins `pgdt_read`, holds nothing of its own, and whose sessions are read-only by default (`default_transaction_read_only = on`,
+`statement_timeout = 45min`). Their command lines alone set `DT_DB_ROLE=pgdt_ops_ro`; it connects through docker exec, with no password and no
+DSN file, as `pgdt_platform` does. To set it up, once: rehearse the migration as `pgdt_migrator`
+(`BEGIN; \i db/migrate_202612181620_ops_read_role.sql; ROLLBACK;`), then apply it by the release step ("Migrations through Flyway"); its
+closing notice names any SELECT it granted `pgdt_read` for an extract. If it stops because `pgdt_read` lacks a relation `pgdt_migrator` cannot
+grant, the superuser grants it first through the logged route, in one transaction: `GRANT SELECT ON <relation> TO pgdt_read;`. Then
+`python governance/check_role_grants.py --container pgdt-db`: the `ops_ro` probes pass (they are skipped until the role exists). Until the
+migration is applied, the four jobs fail at their first statement: the role does not exist.
+
 The commands are the fallback, run by hand in a checkout when Airflow is not available. Step 1 runs as `pgdt_engine` there too,
 over the same DSN file:
 
@@ -94,10 +105,10 @@ DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" ALLOW_DB_WRITE=1 \
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python pipelines/sync_canonical.py   # 2. project to canonical
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python dt/validate/publish_capture.py  # 2b. published capture % (validation side, after 2)
 # 2c. trigger the Airflow DAG pgdt_dbt by hand (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`")
-DT_DB_CONTAINER=pgdt-db python dt/validate/stage2_monthly_blend.py  # 3. blind validation
+DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python dt/validate/stage2_monthly_blend.py  # 3. blind validation
 DT_DB_CONTAINER=pgdt-db python dt/publish/gen_key_numbers.py    # 4. published figures
 python dt/publish/claims_check.py --render                         # 4b. claims accounts, rendered from the new figures
-DT_DB_CONTAINER=pgdt-db python governance/check_contracts.py    # 5. gates
+DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python governance/check_contracts.py    # 5. gates
 ```
 
 After step 2, trigger the Airflow DAG `pgdt_dbt` by hand before step 5 (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`"): its
@@ -3890,7 +3901,7 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 | Layer role | Member | Holds |
 |---|---|---|
 | `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer, but the projection's writes (migrate_202612181600 moves them to `pgdt_projection`); the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
-| `pgdt_read` | `pgdt_ci_ro`, and `pgdt_projection` for its reads | what migrate_072 granted the read-only role |
+| `pgdt_read` | `pgdt_ci_ro`, `pgdt_ops_ro`, and `pgdt_projection` for its reads | what migrate_072 granted the read-only role, and SELECT on any relation the five publication extracts read that it lacked (migrate_202612181620 names each in its closing notice) |
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 

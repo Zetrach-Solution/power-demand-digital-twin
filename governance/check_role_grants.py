@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Probe what each agent role can and cannot do, and leave nothing behind.
 
-The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. pgdt_engine's probes are skipped, loudly, while it does not
-exist, and so is a probe naming a relation that one of role_probes.GATES finds absent (#842); a skip is never a pass.
+The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. A probe taking a role that does not exist yet, or naming a relation
+that one of role_probes.GATES finds absent (#842), is skipped, loudly; a skip is never a pass.
 One checker, two sides, one list of probes (governance/role_probes.py), so the two sides cannot come to assert different things:
 
   --container NAME  the superuser side. Each probe runs as the superuser inside BEGIN ... ROLLBACK, takes the role's identity with
@@ -57,7 +57,6 @@ from role_probes import (  # noqa: E402
     DIRECT_HOLDERS,
     DIRECT_READS,
     ENGINE,
-    ENGINE_PRESENT_SQL,
     EST,
     GATES,
     LAYERS,
@@ -244,16 +243,9 @@ def judge(report, what, expect, rc, out):
         report(rc != 0 and refused, what, "succeeded" if rc == 0 else ("" if refused else "wrong error: " + last))
 
 
-def engine_absent(sql, present):
-    """True for a probe that takes pgdt_engine's identity while the role does not exist yet (migrate_080 not applied): skipped, never passed."""
-    return not present and as_role(ENGINE, "") in sql
-
-
-def skip_reason(sql, present, engine_present=True):
-    """Why a probe cannot run on this database, or None when it runs: a missing pgdt_engine first, as the cause, then the first gate of
-    GATES whose relations are absent (`present`: gate -> bool). Both sides print it as SKIP; a skipped probe is never a pass."""
-    if engine_absent(sql, engine_present):
-        return f"the role {ENGINE} does not exist yet: migrate_080"
+def skip_reason(sql, present):
+    """Why a probe cannot run on this database, or None when it runs: the first gate of GATES whose role or relations are absent (`present`:
+    gate -> bool), a missing role first, as the cause. Both sides print it as SKIP; a skipped probe is never a pass."""
     return next((why for gate, (_, _, why) in GATES.items() if needs(gate, sql) and not present[gate]), None)
 
 
@@ -334,12 +326,12 @@ def superuser_main(container):
            "(IWA-100; a migration that creates a view must revoke them, as migrate_024 does)", out[:300])
     layer_coverage(run, report)
 
-    rce, oute = run(ENGINE_PRESENT_SQL)
-    engine_present = rce == 0 and oute.strip() == "t"
+    present = {gate: run(q) for gate, (_, q, _) in GATES.items()}
+    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in present.items()}
 
     print("=== row visibility (row-level security, IWA-86)")
     for role in (EST, PLAT, ENGINE):
-        if role == ENGINE and not engine_present:
+        if role == ENGINE and not present["engine"]:
             print(f"  SKIP  {role} sees every row it reads (the role does not exist yet: migrate_080)")
             continue
         bad, n = hidden_rows(run, role, READS[role])
@@ -347,10 +339,8 @@ def superuser_main(container):
                "; ".join(f"{t}: {v} of {tot} rows visible" for t, v, tot in bad))
 
     print("=== behaviour (each probe inside BEGIN ... ROLLBACK)")
-    present = {gate: run(q) for gate, (_, q, _) in GATES.items()}
-    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in present.items()}
     for what, expect, sql in PROBES:
-        why = skip_reason(sql, present, engine_present)
+        why = skip_reason(sql, present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue

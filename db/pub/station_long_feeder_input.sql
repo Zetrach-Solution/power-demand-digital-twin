@@ -1,6 +1,6 @@
 -- Read-only: each register station's equivalent territory radius, for pub.station_headroom.long_feeder_likely (db/pub/load_headroom.py), on the published 5,968 register basis.
--- Run in an Operator read slot against pgdt-db, SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
---   psql -U postgres -d lab_database -X -A -t -f station_long_feeder_input.sql > station_long_feeder_input.jsonl
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
+--   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < station_long_feeder_input.sql > station_long_feeder_input.jsonl
 -- One JSON object per line, one per REGISTER station, in unit order (utility, then station id, byte order):
 --   key           UTILITY/station_id, the register's own station id (the bridge's src_name): the station key of the publication database, as in station_roster_input.sql.
 --   radius_km     sqrt(n / pi), n = the inhabited 1 km meshes (public_data.census_mesh_1km, population > 0) allocated to the station (canonical.mesh_substation_allocation, 8-digit

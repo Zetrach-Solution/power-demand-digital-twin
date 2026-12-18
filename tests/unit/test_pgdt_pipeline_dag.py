@@ -388,7 +388,7 @@ def test_only_the_estimate_runs_as_pgdt_engine_and_every_task_pins_the_role_empt
         for name in ROLE_PINS:
             assert merged[name] == "" and name in t.kw["env"]["WSLENV"].split(":"), (t.task_id, name)
         cmd = t.kw["bash_command"]
-        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id in ("estimate", *PROJECTION_TASKS) else 0), t.task_id
+        assert cmd.count("DT_DB_ROLE=") == (1 if t.task_id in ("estimate", *PROJECTION_TASKS, *READ_TASKS) else 0), t.task_id
         if t.task_id != "estimate":
             assert "pgdt_engine" not in cmd and STAND_IN_ENGINE_DSN_FILE not in cmd, t.task_id
     cmd = tasks["estimate"].kw["bash_command"]
@@ -426,6 +426,39 @@ def test_a_projection_task_runs_its_script_as_pgdt_projection_and_the_lock_check
     r, calls = _run(monkeypatch, tmp_path, task_id, stand_in=stand_in)
     assert r.returncode == 0, r.stderr
     assert calls == ["DT_DB_ROLE= -m dt.db.lock --status", f"DT_DB_ROLE=pgdt_projection {SCRIPTS[task_id]}"]
+
+
+# --- the read layer's docker exec login: pgdt_ops_ro for the tasks that write no database (db/migrate_202612181620, #479 slice 3) ---------
+
+READ_TASKS = ("monthly_blend", "check_contracts")
+
+
+def test_exactly_monthly_blend_and_check_contracts_run_as_pgdt_ops_ro_and_neither_writes(dag):
+    module, tasks = dag
+    assert module.READ_ROLE == "pgdt_ops_ro"
+    as_read = [t.task_id for t in tasks.values() if "DT_DB_ROLE=pgdt_ops_ro" in t.kw.get("bash_command", "")]
+    assert as_read == list(READ_TASKS)
+    for task_id in READ_TASKS:
+        cmd = tasks[task_id].kw["bash_command"]
+        assert cmd.count("DT_DB_ROLE=pgdt_ops_ro") == 1 and f'DT_DB_ROLE=pgdt_ops_ro "{module.PYTHON}" {SCRIPTS[task_id]}' in cmd
+        assert "dt.db.lock" not in cmd and "DSN_FILE" not in cmd and tasks[task_id].kw["env"]["DT_DB_ROLE"] == ""
+    for t in tasks.values():                                                           # no task that sets the read login opts in to a write
+        assert not ("DT_DB_ROLE=pgdt_ops_ro" in t.kw.get("bash_command", "") and "ALLOW_DB_WRITE=1" in t.kw["bash_command"]), t.task_id
+    from dt.db import client
+    assert module.READ_ROLE in client.ROLES and module.READ_ROLE not in client.DSN_FILE_ROLES     # docker exec, no DSN file
+    doc = module.__doc__
+    assert "`dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro" in doc and "`governance/check_contracts.py` as pgdt_ops_ro" in doc
+
+
+@pytest.mark.parametrize("task_id", READ_TASKS)
+def test_a_read_task_runs_its_script_as_pgdt_ops_ro(monkeypatch, tmp_path, task_id):
+    if BASH is None:
+        pytest.skip("no POSIX bash on this host")
+    stand_in = STAND_IN.replace('echo "ALLOW_DB_WRITE=${{ALLOW_DB_WRITE:-}} $*"', 'echo "DT_DB_ROLE=${{DT_DB_ROLE:-}} $*"')
+    monkeypatch.setenv("DT_DB_ROLE", "pgdt_ci_ro")                                    # the scheduler's environment: the task's pins win over it
+    r, calls = _run(monkeypatch, tmp_path, task_id, stand_in=stand_in)
+    assert r.returncode == 0, r.stderr
+    assert calls == [f"DT_DB_ROLE=pgdt_ops_ro {SCRIPTS[task_id]}"]
 
 
 def test_an_unset_engine_setting_makes_the_estimate_alone_refuse_before_the_lock_and_name_it(monkeypatch):

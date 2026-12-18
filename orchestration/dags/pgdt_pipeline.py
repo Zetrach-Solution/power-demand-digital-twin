@@ -23,13 +23,13 @@ moves it.
 5. **pgdt_dbt**: a manual run of the DAG `pgdt_dbt`, triggered and waited for. Its manual run builds the whole dbt project into `dbt_prod`, so it
    refreshes `dbt_prod.station_features`, which `canonical.station_features` is a view over (migrate_063). This task is green only when that run
    is green; its tasks stay in `pgdt_dbt`, and none is repeated here.
-6. **monthly_blend**: `dt/validate/stage2_monthly_blend.py`, the blind validation.
+6. **monthly_blend**: `dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro, the blind validation.
 7. **key_numbers**: `dt/publish/gen_key_numbers.py`, the published figures. It reads the publication database with the role
    `pub_api_ro`, from the DSN in PGDT_PUB_DSN_RO (see "The publication database's DSN").
 8. **claims_accounts**: `dt/publish/claims_check.py --render`, the claims accounts (`docs/product/claims/*.md`) rewritten from their templates
    and the key_numbers.json task 7 wrote. They are views of that file, so this step keeps them from going stale; the claims unit test, which compares them, runs in the
    hand-back pull request's unit job.
-9. **check_contracts**: `governance/check_contracts.py`, the gates (data checks; the unit suite is not run here).
+9. **check_contracts**: `governance/check_contracts.py` as pgdt_ops_ro, the gates (data checks; the unit suite is not run here).
 10. **hand_back**: Airflow's teardown of the run, with no setup (`as_teardown()`, trigger rule all_done_setup_success): once every task before it
    has ended, it runs, whatever they did. Tasks 1, 2, 6, 7 and 8 rewrite tracked files of the clone (`artifacts/out/national_verdict_v6.csv`,
    `artifacts/calibration/v6_5.json`, `artifacts/out/persist_stage2_summary.csv`, `artifacts/out/stage2_*.csv`, `docs/key_numbers.json`,
@@ -73,8 +73,10 @@ exec for that role. With the setting unset and `estimate` true, the task refuses
 skips as before. sync_canonical and publish_capture set one, `DT_DB_ROLE=pgdt_projection`, on their scripts' command lines: the login of
 db/migrate_202612181600 (decision 0083), which reads through pgdt_read and writes canonical.demand, canonical.node, the audit trail
 canonical.correction_log, the naming bridge validation.station_key_map and the run register's t2_capture_pct, and nothing else. It connects
-through docker exec as pgdt_platform does, with no password and no DSN file. Their lock check runs as the pinned session. Every other script runs
-as it runs by hand, as dt/db's default pgdt_platform, which no longer writes the projection.
+through docker exec as pgdt_platform does, with no password and no DSN file. Their lock check runs as the pinned session. monthly_blend and
+check_contracts, which write no database, set `DT_DB_ROLE=pgdt_ops_ro` on their command lines: the read layer's docker exec login of
+db/migrate_202612181620, which joins pgdt_read, holds nothing of its own, and whose sessions are read-only by default; no task that sets it sets
+ALLOW_DB_WRITE. Every other script runs as it runs by hand, as dt/db's default pgdt_platform, which no longer writes the projection.
 
 **The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
 run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
@@ -197,6 +199,8 @@ def script(name, write=False, role=None):
 
 # The canonical projection's login (db/migrate_202612181600, decision 0083): sync_canonical and publish_capture write as it, through docker exec.
 PROJECTION_ROLE = "pgdt_projection"
+# The read layer's docker exec login (db/migrate_202612181620): monthly_blend and check_contracts read as it, and write no database.
+READ_ROLE = "pgdt_ops_ro"
 
 
 # The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
@@ -331,7 +335,7 @@ with DAG(
         15,
     )
     dbt = dbt_run(90)  # pgdt_dbt's four task limits add up to 35 minutes
-    blend = step("monthly_blend", script("dt/validate/stage2_monthly_blend.py"), 45)
+    blend = step("monthly_blend", script("dt/validate/stage2_monthly_blend.py", role=READ_ROLE), 45)
     figures = step(
         "key_numbers", f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py')}", 20
     )  # the one task given the DSN
@@ -339,7 +343,7 @@ with DAG(
         "claims_accounts", script("dt/publish/claims_check.py --render"), 5
     )  # no database: views of key_numbers.json
     contracts = step(
-        "check_contracts", script("governance/check_contracts.py"), 45
+        "check_contracts", script("governance/check_contracts.py", role=READ_ROLE), 45
     )  # pgdt_verify's limit for the same command
     hand_back = step(
         "hand_back", HAND_BACK, 5

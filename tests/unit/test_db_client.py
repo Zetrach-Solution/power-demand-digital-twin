@@ -611,6 +611,17 @@ def test_the_projections_login_is_a_docker_exec_role(recorded, monkeypatch):
     assert _user_of(recorded[0][0]) == "pgdt_projection"
 
 
+def test_the_read_layers_ops_login_is_a_docker_exec_role(recorded, monkeypatch):
+    # db/migrate_202612181620: the read-only production jobs and the publication extracts run as pgdt_ops_ro, through docker exec; pgdt_ci_ro
+    # alone takes the DSN file
+    monkeypatch.setenv("DT_DB_CONTAINER", "pgdt-db")
+    monkeypatch.setenv("DT_DB_ROLE", "pgdt_ops_ro")
+    assert "pgdt_ops_ro" in client.ROLES and "pgdt_ops_ro" not in client.DSN_FILE_ROLES and client.dsn() is None
+    assert client.user() == "pgdt_ops_ro"
+    client.psql(["-tAc", "SELECT 1"], capture_output=True)
+    assert _user_of(recorded[0][0]) == "pgdt_ops_ro"
+
+
 def test_the_superuser_needs_the_opt_in_and_the_opt_in_is_logged(recorded, monkeypatch, tmp_path):
     monkeypatch.setenv("DT_DB_CONTAINER", "pgdt-db")
     monkeypatch.setenv("PGDT_STATE_DIR", str(tmp_path))

@@ -122,6 +122,21 @@ def test_the_producers_are_the_ones_check_result_lists(dag):
     assert module.RESULTS_FLAG == cr.RESULTS_FLAG
 
 
+def test_the_producer_reads_as_the_read_layers_docker_exec_login(dag):
+    """#479 slice 3: the producer runs as pgdt_ops_ro (db/migrate_202612181620), on its command line alone, and never with the write opt-in."""
+    from dt.db import client
+
+    module, tasks = dag
+    assert module.READ_ROLE == "pgdt_ops_ro" and module.READ_ROLE in client.ROLES and module.READ_ROLE not in client.DSN_FILE_ROLES
+    for task_id, script, _ in module.PRODUCERS:
+        cmd = tasks[task_id].kw["bash_command"]
+        assert cmd.count("DT_DB_ROLE=pgdt_ops_ro") == 1 and f'DT_DB_ROLE=pgdt_ops_ro "{module.PYTHON}" {script}' in cmd, task_id
+        assert "ALLOW_DB_WRITE=1" not in cmd, task_id
+    assert "DT_DB_ROLE" not in tasks["ping_alive"].kw["bash_command"]
+    how = module.__doc__[module.__doc__.index("**How it runs.**"):]
+    assert "`DT_DB_ROLE=pgdt_ops_ro`" in how and "migrate_202612181620" in how
+
+
 def test_the_targets_are_pinned_and_no_task_writes_the_publication_database(dag, monkeypatch):
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     module, tasks = _load(monkeypatch)
@@ -176,7 +191,7 @@ def _bash():
 BASH = _bash()
 STAND_IN = """#!/usr/bin/env bash
 # a stand-in for the Linux project Python: the producer logs its call, writes rows (unless ROWS=0) and exits PRODUCER_RC
-echo "produce ALLOW_DB_WRITE=${{ALLOW_DB_WRITE:-}} $*" >> "{log}"
+echo "produce ALLOW_DB_WRITE=${{ALLOW_DB_WRITE:-}} DT_DB_ROLE=${{DT_DB_ROLE:-}} $*" >> "{log}"
 while [ $# -gt 0 ]; do
   if [ "$1" = "--results-jsonl" ] && [ "${{ROWS:-1}}" = "1" ]; then echo '{{"row": 1}}' > "$2"; fi
   shift
@@ -206,10 +221,11 @@ def _landed(tmp_path):
 @pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 @pytest.mark.parametrize("rc", ["0", "1"])
 def test_the_rows_land_whole_under_their_final_name_and_the_exit_code_is_the_producers(monkeypatch, tmp_path, rc):
-    r, calls = _run(monkeypatch, tmp_path, "freshness", PRODUCER_RC=rc)
+    r, calls = _run(monkeypatch, tmp_path, "freshness", PRODUCER_RC=rc, DT_DB_ROLE="pgdt_platform")   # an inherited role is not used
     assert r.returncode == int(rc), r.stderr
     [call] = calls
-    assert call.startswith("produce ALLOW_DB_WRITE= dt/publish/freshness_rows.py --results-jsonl ")   # never the write opt-in
+    # never the write opt-in; the read layer's login (db/migrate_202612181620)
+    assert call.startswith("produce ALLOW_DB_WRITE= DT_DB_ROLE=pgdt_ops_ro dt/publish/freshness_rows.py --results-jsonl ")
     written = pathlib.Path(call.split("--results-jsonl ", 1)[1])
     assert written.parent == tmp_path / "landing" and written.name.startswith(".") and written.name.endswith(".jsonl.tmp")   # a name the intake never reads
     [name] = _landed(tmp_path)

@@ -20,8 +20,8 @@ Each probe is (what, expect, sql). "ok" passes when the statement succeeds;
 only an owner may run (COMMENT ON), so a probe that breaks for any other reason fails.
 Every statement runs inside BEGIN ... ROLLBACK and leaves nothing.
 
-pgdt_engine (db/migrate_080) is the estimate's own login, pgdt_projection (migrate_202612181600) the
-projection's: the probes of each run only once the role exists, and are skipped, loudly, until then.
+pgdt_engine (db/migrate_080) is the estimate's own login, pgdt_projection (migrate_202612181600) the projection's, pgdt_ops_ro
+(migrate_202612181620) the read layer's docker exec login: the probes of each run only once the role exists, and are skipped, loudly, until then.
 """
 
 import re
@@ -39,8 +39,7 @@ def _on_estimates(template):
     return _sql.SQL(template).format(s=_sql.Identifier(ESTIMATES)).as_string(None)
 
 
-EST, PLAT = "pgdt_estimation", "pgdt_platform"
-CI_RO = "pgdt_ci_ro"
+EST, PLAT, CI_RO, OPS_RO = "pgdt_estimation", "pgdt_platform", "pgdt_ci_ro", "pgdt_ops_ro"   # OPS_RO: read-only production jobs, migrate_202612181620
 # The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181410), writes the estimate,
 # its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
@@ -50,7 +49,10 @@ PROJECTION = "pgdt_projection"
 
 # Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's on dbt_dev (migrate_081), dbt_runner's on the reader schemas (migrate_202612181610; dbt/grants.yml).
-LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+# What the five publication extracts read (db/pub/build_values.sql and the four db/pub/*_input.sql): pgdt_ops_ro reads each through pgdt_read.
+EXTRACT_READS = ("canonical.haihen_roster", "canonical.mesh_substation_allocation", "canonical.substation_voronoi", f"{ESTIMATES}.estimated_demand_fy2024",
+                 f"{ESTIMATES}.estimation_run", f"{ESTIMATES}.substation_master", "public_data.census_mesh_1km", "validation.station_key_map")
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",), "dbt_runner": ("schema canonical", "schema grid", "schema public_data", "schema staging")}
 # The login roles that join no layer and hold their own grants, each by its decision; check_role_grants fails any other login outside LAYERS. A
 # holder of DIRECT_READS also inherits that one read layer, for its reads alone.
@@ -92,14 +94,16 @@ CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_cat
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
 # One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
 # false. proprietary is not PGDT's (#728). migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
-# exists (migrate_080). The projection's probes take its identity with SET ROLE (check_role_grants.as_role): skipped until migrate_202612181600.
+# exists (migrate_080). A login's probes take it with SET ROLE (check_role_grants.as_role), skipped until it exists; the engine's gate first, as the cause.
 GATES = {
+    "engine": (rf'\bSET ROLE "{ENGINE}"', ENGINE_PRESENT_SQL, f"the role {ENGINE} does not exist yet: migrate_080"),
     "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
     "exp_estimation": (r"\bexp_estimation\.", EXP_PRESENT_SQL, "the schema exp_estimation does not exist on this database"),
     "proprietary": (r"\bproprietary\.", EXP_PRESENT_SQL.replace("exp_estimation", "proprietary"), "the schema proprietary does not exist on this database"),
     "calib": (r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b", CALIB_PRESENT_SQL,
               "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
     "projection": (rf'\bSET ROLE "{PROJECTION}"', f"SELECT to_regrole('{PROJECTION}') IS NOT NULL", f"the role {PROJECTION} does not exist yet: migrate_202612181600"),
+    "ops": (rf'\bSET ROLE "{OPS_RO}"', f"SELECT to_regrole('{OPS_RO}') IS NOT NULL", f"the role {OPS_RO} does not exist yet: migrate_202612181620"),
 }
 
 
@@ -257,6 +261,12 @@ PROBES = {
         ("cannot write the estimate", "denied", _on_estimates("DELETE FROM {s}.estimated_demand WHERE false;")),
         ("cannot create in canonical", "denied", "CREATE TABLE canonical._probe(x int);"),
     ],
+    OPS_RO: [("reads the register through the read layer's policy", "ok", _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
+             *((f"reads {rel}, which a publication extract reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") for rel in EXTRACT_READS),  # noqa: S608 (EXTRACT_READS)
+             ("cannot write public_data", "denied", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
+             ("cannot write canonical", "denied", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
+             # a login takes ALTER ROLE ... SET at connection and SET ROLE does not, so its rolconfig is read: 1 / 0 fails when it is not on
+             ("its session is read-only", "ok", "SELECT 1 / count(*) FROM pg_roles WHERE rolname = current_user AND 'default_transaction_read_only=on' = ANY(rolconfig);")],
 }
 
 for _role in (EST, PLAT):

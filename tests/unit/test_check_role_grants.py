@@ -30,9 +30,11 @@ from role_probes import (  # noqa: E402
     GATES,
     GRID_PRESENT_SQL,
     LAYERS,
+    OPS_RO,
     PLAT,
     PROJECTION,
     READS,
+    needs,
 )
 
 KV = "host=localhost port=5432 dbname=lab_database user=pgdt_estimation"
@@ -117,9 +119,10 @@ def test_the_engines_probes_take_its_identity_and_are_skipped_only_while_it_is_a
     engine = [(what, sql) for what, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
     assert len(engine) == len(c.ROLE_PROBES[ENGINE]) and all(what.startswith("engine ") for what, _ in engine)
     for _, sql in engine:
-        assert c.engine_absent(sql, present=False) and not c.engine_absent(sql, present=True)
+        assert c.skip_reason(sql, _present("engine")) == f"the role {ENGINE} does not exist yet: migrate_080" and not c.skip_reason(sql, _present())
     others = [sql for _, _, sql in c.PROBES if not sql.startswith(c.as_role(ENGINE, ""))]
-    assert others and not any(c.engine_absent(sql, present=False) for sql in others)      # the other roles' probes are never skipped for it
+    assert others and not any(needs("engine", sql) for sql in others)                    # the other roles' probes are never skipped for it
+    assert list(GATES)[0] == "engine"                                                    # the missing role is named first, as the cause
 
 
 def _fake_run(tables, total, visible):
@@ -196,7 +199,7 @@ def test_the_statement_is_closed_before_rollback(sql):
 
 
 def test_each_login_role_has_the_layer_role_of_decision_0065():
-    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
     assert EST not in LAYERS                                   # the research lane's role joins no layer role
 
 
@@ -242,8 +245,10 @@ DEV = "dbt_dev_runner"
 def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
     seen, report = _report()
     c.layer_coverage(_layer_run(MEMBERS, (0, "")), report)
-    assert len(seen) == 9 and all(ok for ok, _, _ in seen)
+    assert len(seen) == 11 and all(ok for ok, _, _ in seen)
     assert [what for _, what, _ in seen][4:] == [
+        f"{OPS_RO} inherits the privileges of its layer role pgdt_read",
+        f"{OPS_RO} holds no direct privilege: all of it comes through pgdt_read",
         "dbt_runner inherits the privileges of its layer role pgdt_transform",
         "dbt_runner holds no direct privilege: all of it comes through pgdt_transform",
         f"{DEV} inherits the privileges of its layer role pgdt_transform",
@@ -254,7 +259,7 @@ def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
 def test_the_declared_direct_grant_of_the_dev_login_passes():
     seen, report = _report()
     c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev")), report)
-    assert len(seen) == 9 and all(ok for ok, _, _ in seen)
+    assert len(seen) == 11 and all(ok for ok, _, _ in seen)
 
 
 @pytest.mark.parametrize("grant", ["schema dbt_prod", "relation dbt_dev.some_model", "schema dbt_dev_other", "routine dbt_dev.f(integer)"])
@@ -383,7 +388,7 @@ def test_the_grid_and_engine_skips_are_unchanged():
     grid = [sql for _, _, sql in c.PROBES if "grid." in sql]
     assert grid and all(c.skip_reason(sql, _present("grid")) == "the grid schema is not applied yet: migrate_026/027" for sql in grid)
     engine = [sql for _, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
-    assert all(c.skip_reason(sql, _present(), engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
+    assert all(c.skip_reason(sql, _present("engine")) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
 
 
 def test_the_projections_probes_alone_are_skipped_while_its_role_is_absent_and_named_as_projection():
@@ -394,6 +399,15 @@ def test_the_projections_probes_alone_are_skipped_while_its_role_is_absent_and_n
     assert {what for what, why in reasons.items() if why} == mine
     assert set(filter(None, reasons.values())) == {f"the role {PROJECTION} does not exist yet: migrate_202612181600"}
     assert not any(c.skip_reason(sql, _present()) for _, _, sql in c.ROLE_PROBES[PROJECTION])     # the agent side, its own session
+
+
+def test_the_read_logins_probes_alone_are_skipped_while_its_role_is_absent_and_named_as_ops_ro():
+    """migrate_202612181620 creates pgdt_ops_ro: until then its probes are skipped through the gate, loudly, and no other probe is."""
+    mine = {what for what, _, sql in c.PROBES if sql.startswith(c.as_role(OPS_RO, ""))}
+    assert mine and all(what.startswith("ops_ro ") for what in mine) and len(mine) == len(c.ROLE_PROBES[OPS_RO])
+    reasons = {what: c.skip_reason(sql, _present("ops")) for what, _, sql in c.PROBES}
+    assert {what for what, why in reasons.items() if why} == mine
+    assert set(filter(None, reasons.values())) == {f"the role {OPS_RO} does not exist yet: migrate_202612181620"}
 
 
 def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_why():
@@ -420,7 +434,7 @@ def test_without_the_calibration_view_the_engines_two_reads_of_it_alone_are_skip
     # the missing role is named first: it is the cause, and migrate_080 comes before migrate_202612181410
     engine = [sql for what, _, sql in c.PROBES if what in {"engine " + w for w in CALIB_PROBES}]
     assert len(engine) == 2
-    assert all(c.skip_reason(sql, _present("calib"), engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080"
+    assert all(c.skip_reason(sql, _present("calib", "engine")) == f"the role {ENGINE} does not exist yet: migrate_080"
                for sql in engine)
 
 
