@@ -109,7 +109,7 @@ def _modification_union() -> Any:
     if not models:
         raise RuntimeError(
             "no modification type is installed in the entry-point group pddt.scenarios: "
-            "install the package (uv pip install -e packages/scenario-engine --no-deps)"
+            "install the repository (uv pip install -e . --no-deps --no-build-isolation)"
         )
     # pydantic takes a discriminator only over two or more variants; the one model's Literal `type` still holds.
     if len(models) == 1:

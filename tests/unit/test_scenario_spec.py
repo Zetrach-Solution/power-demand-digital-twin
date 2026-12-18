@@ -8,7 +8,6 @@ import json
 import pytest
 from hypothesis import given
 from pydantic import ValidationError
-from strategies import specs
 
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.spec import (
@@ -18,6 +17,7 @@ from pddt_scenarios.spec import (
     spec_hash,
     spec_json_schema,
 )
+from tests.unit.scenario_strategies import specs
 
 
 def _spec(size_kw: float = 1.5) -> ScenarioSpec:

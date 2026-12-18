@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from strategies import DAYS, base_cases, tile_day
 
 from pddt_scenarios.base_case import BaseCase, apply_delta
 from pddt_scenarios.d3_added_storage import AddStorage, apply, dispatch
+from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _power = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
 _duration = st.floats(min_value=0.25, max_value=24, allow_nan=False, allow_infinity=False)

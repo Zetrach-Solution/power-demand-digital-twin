@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
-from strategies import DAYS, base_cases, tile_day
 
 from pddt_scenarios.base_case import HOURS, BaseCase, apply_delta
 from pddt_scenarios.d2_added_load import AddLoad, apply
+from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
 _profile = st.sampled_from(["flat", "demand"])

@@ -8,8 +8,6 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 from pydantic import BaseModel
-from strategies import DAYS, base_cases, tile_day
-from test_contract import EMPTY
 
 from pddt_scenarios.base_case import BaseCase, apply_delta
 from pddt_scenarios.contract import apply_modification
@@ -18,6 +16,8 @@ from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.engine import run
 from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
+from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
+from tests.unit.test_scenario_contract import EMPTY
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
 _profile = st.sampled_from(["flat", "demand"])
