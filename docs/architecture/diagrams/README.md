@@ -1,6 +1,6 @@
 # PDDT architecture views
 
-Nine views of the Power Demand Digital Twin (PDDT), drawn from one model. The facts (people, systems, containers and their technology, components, deployment
+Ten views of the Power Demand Digital Twin (PDDT), drawn from one model. The facts (people, systems, containers and their technology, components, deployment
 instances with their binds, relations, host job classes, decision statuses, and each view's version and date) are written once,
 in [`../model.yaml`](../model.yaml); `make_diagrams.py` reads it for every view and holds only the layout and the house style. For
 each view, the `.drawio` file is the editable source; the `.svg` (shown in `docs/ARCHITECTURE.md` and the pages of
@@ -16,9 +16,10 @@ the committed `.drawio` and `.svg` files, which must equal a fresh render of the
 |---|---|---|
 | `c4_l1_system_context` | C4 level 1, system context | Who uses PDDT, and which outside systems does it depend on? |
 | `c4_l2_containers_as_is` | C4 level 2, containers | What runs inside PDDT today, and how do the parts talk to each other? |
-| `c4_l2_containers_to_be` | C4 level 2, containers | What would change under decision 0049, and which slice makes each change? |
+| `c4_l2_containers_to_be` | C4 level 2, containers, target | What runs today, what changes, what is new and what retires under decisions 0049, 0080 and 0081, and which record decides each change? |
 | `c4_l3_api_components` | C4 level 3, components | What is inside the API container, the members' boundary: which routes, which checks, and which roles reach `pgdt_pub`? |
 | `c4_l3_web_components` | C4 level 3, components | What is inside the web application: sign-in, the shell, the pages, the state, the generated client and the map stack? |
+| `c4_l3_model_and_scenario_platform` | C4 level 3, components, target | How does a model package run as an MLflow pyfunc in the calibration and batch inference pipelines, how is a scenario delta applied to the base case, and where is each result written and read (decisions 0080 and 0081)? |
 | `c4_deployment` | C4 deployment view | Where does each container run, what does it bind to, and which network zone can reach it? |
 | `data_flow_and_classification` | Data flow, medallion layers | Where does each dataset come from, what class is it, what is kept out of the estimate, and where does data leave the platform? |
 | `well_architected_scorecard` | AWS Well-Architected Framework, six pillars | Where is PDDT weakest, and in what order should the gaps be closed? |
@@ -31,6 +32,12 @@ the committed `.drawio` and `.svg` files, which must equal a fresh render of the
   `[Component: module]`, `[Infrastructure: ...]`. C4 colours: person #08427B, PDDT #1168BD, container #438DD5,
   component #85BBF0, external system #999999. Every relationship is labelled "verb phrase [protocol]". A dashed grey element or line
   is built but not running (status `parked` in the model), or not built yet (`planned`).
+- **Target views** (`target: true` in the model; the containers target and the model and scenario platform): the model's `to_be`
+  block of an element or a relation says how the target differs from today. What runs today and does not change is solid in the C4
+  colours. **Changes**: an orange outline. **New**: a dashed orange outline on a pale blue fill. **Retires**: a red outline on a pale
+  red fill, the name struck through. A dashed line is a new relationship, a red line one that retires. Each changed element carries a
+  chip per decision record that decides the change: navy when the record is accepted, purple with its status when it is not, such
+  as "0081 (proposed)". The statuses come from the model, which the unit test holds to the records.
 - **Data flow view**: Bronze is `public_data`, Silver is `canonical`, Gold is the `lab_data` estimates plus the
   sealed release in `pgdt_pub`. The fill shows the data class: Public, Internal, Restricted.
   The published model's inputs (its model card) are drawn as a boundary, and the egress points E1 to E3 are numbered.
@@ -49,7 +56,7 @@ A fact (a name, a technology, a port, a relation, a status) changes in `model.ya
 and commit the `.drawio`, `.svg` and `.png` it writes:
 
 ```
-python make_diagrams.py --png          # all nine views, with the PNGs
+python make_diagrams.py --png          # all ten views, with the PNGs
 python make_diagrams.py c4_deployment  # one view, .drawio and .svg only
 ```
 

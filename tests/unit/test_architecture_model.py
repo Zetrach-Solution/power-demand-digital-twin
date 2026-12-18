@@ -248,6 +248,28 @@ def test_decision_statuses_are_what_the_records_say():
             assert status.startswith(dec["status"]), f"decision {did}: the model says {dec['status']}, the record says {status!r}"
 
 
+def test_every_target_change_is_a_known_kind_decided_by_a_record_in_the_model():
+    # The target views draw an element's or a relation's to_be.change (new, changes, retires) and a chip per record in to_be.decisions, coloured
+    # by that record's status in the model. Something new is not running today. What retires may be a target never built (Celery for async_jobs).
+    found = 0
+    for sec in ("containers", "components", "relations"):
+        for key, obj in MODEL[sec].items():
+            to_be = obj.get("to_be") or {}
+            if "change" not in to_be and "decisions" not in to_be:
+                continue
+            found += 1
+            change = to_be.get("change")
+            assert change in ("new", "changes", "retires"), f"{sec}/{key}: to_be.change is {change!r}"
+            for did in to_be.get("decisions", []):
+                assert did in MODEL["decisions"], f"{sec}/{key}: decision {did} is not in the model's decisions"
+            if change == "new":
+                assert obj.get("status", "running") in ("planned", "parked"), f"{sec}/{key} is new but {obj.get('status')} today"
+    assert found, "no element or relation of the model carries a target change"
+    for name, view in MODEL["views"].items():
+        for did in view.get("decisions", []):
+            assert did in MODEL["decisions"], f"view {name} cites decision {did}, which the model does not hold"
+
+
 # ---------------------------------------------------------------- the concern registry (its hooks hold the tree to it: test_concern_hooks.py)
 CONCERNS = MODEL["concerns"]
 

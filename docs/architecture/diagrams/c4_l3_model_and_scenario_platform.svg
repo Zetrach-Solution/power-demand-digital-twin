@@ -1,0 +1,381 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="1600" height="900" fill="#FFFFFF"/>
+<rect x="40" y="280" width="1160" height="170" rx="8" fill="none" stroke="#16304F" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="48.0" y="293.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold"></text>
+<rect x="40" y="460" width="750" height="190" rx="8" fill="none" stroke="#16304F" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="48.0" y="473.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold"></text>
+<rect x="800" y="460" width="440" height="310" rx="8" fill="none" stroke="#16304F" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="808.0" y="473.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold"></text>
+<rect x="30" y="790" width="1160" height="100" rx="4" fill="#FFFFFF" stroke="#C9D1DA" stroke-width="1"/>
+<rect x="1210" y="790" width="360" height="100" rx="0" fill="#FFFFFF" stroke="#16304F" stroke-width="1.25"/>
+<rect x="40" y="90" width="240" height="70" rx="8" fill="#438DD5" stroke="#3A78B5" stroke-width="1"/>
+<text x="160.0" y="115.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Manual approval</text>
+<text x="160.0" y="128.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[GitHub environment: production]</text>
+<text x="160.0" y="144.2" font-size="11" fill="#FFFFFF" text-anchor="middle">the project lead approves the release</text>
+<rect x="340" y="90" width="240" height="70" rx="8" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
+<text x="460.0" y="109.1" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold" text-decoration="line-through">Engine registry</text>
+<text x="460.0" y="122.5" font-size="10" fill="#4A6380" text-anchor="middle">[Component: conf/model/engines/,</text>
+<text x="460.0" y="135.0" font-size="10" fill="#4A6380" text-anchor="middle">mlflow_registry.py]</text>
+<text x="460.0" y="150.4" font-size="11" fill="#16304F" text-anchor="middle">YAML aliases, mirrored into MLflow</text>
+<rect x="40" y="200" width="1000" height="60" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="540.0" y="220.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">MLflow</text>
+<text x="540.0" y="233.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: MLflow 3.18]</text>
+<text x="540.0" y="249.2" font-size="11" fill="#FFFFFF" text-anchor="middle">tracking; registry, @champion, @challenger</text>
+<rect x="1080" y="90" width="160" height="70" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="1160.0" y="108.5" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">API</text>
+<text x="1160.0" y="121.8" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: FastAPI]</text>
+<text x="1160.0" y="137.3" font-size="11" fill="#FFFFFF" text-anchor="middle">scenario submit, job status;</text>
+<text x="1160.0" y="151.1" font-size="11" fill="#FFFFFF" text-anchor="middle">reads</text>
+<path d="M1300,100 A130.0,10 0 0 1 1560,100 L1560,150 A130.0,10 0 0 1 1300,150 Z" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<path d="M1300,100 A130.0,10 0 0 0 1560,100" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1430.0" y="119.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario registry</text>
+<text x="1430.0" y="132.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: append-only]</text>
+<text x="1430.0" y="148.2" font-size="11" fill="#16304F" text-anchor="middle">scenario versions by content hash</text>
+<rect x="60" y="330" width="180" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="150.0" y="363.5" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">estimate_run</text>
+<text x="150.0" y="376.8" font-size="10" fill="#4A6380" text-anchor="middle">[Component: Airflow DAG, generic]</text>
+<text x="150.0" y="392.3" font-size="11" fill="#16304F" text-anchor="middle">batch inference: predict, area by</text>
+<text x="150.0" y="406.1" font-size="11" fill="#16304F" text-anchor="middle">area</text>
+<rect x="300" y="330" width="190" height="100" rx="8" fill="#85BBF0" stroke="#E67E22" stroke-width="3"/>
+<text x="395.0" y="357.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Evaluation harness</text>
+<text x="395.0" y="370.6" font-size="10" fill="#2F4A66" text-anchor="middle">[Component:</text>
+<text x="395.0" y="383.1" font-size="10" fill="#2F4A66" text-anchor="middle">dt/validate/evaluation_harness.py]</text>
+<text x="395.0" y="398.6" font-size="11" fill="#16304F" text-anchor="middle">the eight accuracy KPIs, as a</text>
+<text x="395.0" y="412.3" font-size="11" fill="#16304F" text-anchor="middle">pipeline step</text>
+<rect x="550" y="330" width="160" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="630.0" y="357.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Calibration pipeline</text>
+<text x="630.0" y="370.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: Airflow DAG per</text>
+<text x="630.0" y="383.1" font-size="10" fill="#4A6380" text-anchor="middle">model family]</text>
+<text x="630.0" y="398.6" font-size="11" fill="#16304F" text-anchor="middle">features, checks, fit, scoring,</text>
+<text x="630.0" y="412.3" font-size="11" fill="#16304F" text-anchor="middle">gate, registration</text>
+<rect x="770" y="330" width="200" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="870.0" y="357.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Promotion gate</text>
+<text x="870.0" y="370.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component:</text>
+<text x="870.0" y="383.1" font-size="10" fill="#4A6380" text-anchor="middle">mlflow.validate_evaluation_results]</text>
+<text x="870.0" y="398.6" font-size="11" fill="#16304F" text-anchor="middle">a threshold per KPI on the registered</text>
+<text x="870.0" y="412.3" font-size="11" fill="#16304F" text-anchor="middle">protocol</text>
+<rect x="1030" y="330" width="150" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1105.0" y="357.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">scenario_run</text>
+<text x="1105.0" y="370.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: Airflow DAG,</text>
+<text x="1105.0" y="383.1" font-size="10" fill="#4A6380" text-anchor="middle">generic]</text>
+<text x="1105.0" y="398.6" font-size="11" fill="#16304F" text-anchor="middle">Params: the spec&#x27;s JSON</text>
+<text x="1105.0" y="412.3" font-size="11" fill="#16304F" text-anchor="middle">Schema</text>
+<rect x="100" y="510" width="160" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="180.0" y="537.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Pyfunc wrapper</text>
+<text x="180.0" y="550.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: MLflow pyfunc,</text>
+<text x="180.0" y="563.1" font-size="10" fill="#4A6380" text-anchor="middle">models from code]</text>
+<text x="180.0" y="578.6" font-size="11" fill="#16304F" text-anchor="middle">signature: inputs, outputs,</text>
+<text x="180.0" y="592.3" font-size="11" fill="#16304F" text-anchor="middle">params</text>
+<rect x="360" y="510" width="170" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="445.0" y="537.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Estimator</text>
+<text x="445.0" y="550.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: scikit-learn estimator</text>
+<text x="445.0" y="563.1" font-size="10" fill="#4A6380" text-anchor="middle">API]</text>
+<text x="445.0" y="578.6" font-size="11" fill="#16304F" text-anchor="middle">fit: calibration; predict: the</text>
+<text x="445.0" y="592.3" font-size="11" fill="#16304F" text-anchor="middle">hourly estimate</text>
+<rect x="600" y="510" width="170" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="685.0" y="544.1" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Feature preparation</text>
+<text x="685.0" y="557.5" font-size="10" fill="#4A6380" text-anchor="middle">[Component: a module of the</text>
+<text x="685.0" y="570.0" font-size="10" fill="#4A6380" text-anchor="middle">package]</text>
+<text x="685.0" y="585.4" font-size="11" fill="#16304F" text-anchor="middle">apart from the estimator</text>
+<rect x="840" y="510" width="180" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="930.0" y="544.1" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Base case resolver</text>
+<text x="930.0" y="557.5" font-size="10" fill="#4A6380" text-anchor="middle">[Component:</text>
+<text x="930.0" y="570.0" font-size="10" fill="#4A6380" text-anchor="middle">models:/&lt;name&gt;@champion]</text>
+<text x="930.0" y="585.4" font-size="11" fill="#16304F" text-anchor="middle">resolved once, logged</text>
+<rect x="1090" y="510" width="140" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1160.0" y="537.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario spec</text>
+<text x="1160.0" y="550.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: pydantic</text>
+<text x="1160.0" y="563.1" font-size="10" fill="#4A6380" text-anchor="middle">model, JSON Schema]</text>
+<text x="1160.0" y="578.6" font-size="11" fill="#16304F" text-anchor="middle">base case, modifications,</text>
+<text x="1160.0" y="592.3" font-size="11" fill="#16304F" text-anchor="middle">parameters</text>
+<rect x="840" y="660" width="170" height="90" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="925.0" y="689.1" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario delta</text>
+<text x="925.0" y="702.5" font-size="10" fill="#4A6380" text-anchor="middle">[Component: apply(base_case,</text>
+<text x="925.0" y="715.0" font-size="10" fill="#4A6380" text-anchor="middle">spec) -&gt; delta]</text>
+<text x="925.0" y="730.4" font-size="11" fill="#16304F" text-anchor="middle">each modification in order; KPIs</text>
+<rect x="1090" y="660" width="140" height="90" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1160.0" y="682.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Modification types</text>
+<text x="1160.0" y="695.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component: entry points</text>
+<text x="1160.0" y="708.1" font-size="10" fill="#4A6380" text-anchor="middle">pddt.scenarios]</text>
+<text x="1160.0" y="723.6" font-size="11" fill="#16304F" text-anchor="middle">add PV (D1), load,</text>
+<text x="1160.0" y="737.3" font-size="11" fill="#16304F" text-anchor="middle">storage, weather year</text>
+<path d="M40,700 A370.0,10 0 0 1 780,700 L780,760 A370.0,10 0 0 1 40,760 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<path d="M40,700 A370.0,10 0 0 0 780,700" fill="none" stroke="#E67E22" stroke-width="3"/>
+<text x="410.0" y="717.6" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">Warehouse database</text>
+<text x="410.0" y="731.0" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16, PostGIS]</text>
+<text x="410.0" y="746.4" font-size="11" fill="#FFFFFF" text-anchor="middle">run-keyed outputs; catalogue generated</text>
+<text x="410.0" y="760.2" font-size="10" fill="#E3ECF5" text-anchor="middle">(pgdt-db)</text>
+<path d="M1260,230 A150.0,10 0 0 1 1560,230 L1560,290 A150.0,10 0 0 1 1260,290 Z" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<path d="M1260,230 A150.0,10 0 0 0 1560,230" fill="none" stroke="#E67E22" stroke-width="3"/>
+<text x="1410.0" y="254.4" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">pgdt_pub</text>
+<text x="1410.0" y="267.7" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: PostgreSQL 16]</text>
+<text x="1410.0" y="283.2" font-size="11" fill="#FFFFFF" text-anchor="middle">+ check results, scenario KPIs and curves</text>
+<rect x="1260" y="370" width="140" height="100" rx="8" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<text x="1330.0" y="404.1" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="bold">dbt project</text>
+<text x="1330.0" y="417.5" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: dbt-postgres,</text>
+<text x="1330.0" y="430.0" font-size="10" fill="#E3ECF5" text-anchor="middle">dbt-duckdb]</text>
+<text x="1330.0" y="445.4" font-size="11" fill="#FFFFFF" text-anchor="middle">contracts; scenario KPIs</text>
+<rect x="1420" y="370" width="140" height="100" rx="8" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
+<text x="1490.0" y="397.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold" text-decoration="line-through">Headroom loader</text>
+<text x="1490.0" y="410.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component:</text>
+<text x="1490.0" y="423.1" font-size="10" fill="#4A6380" text-anchor="middle">db/pub/load_headroom.py]</text>
+<text x="1490.0" y="438.6" font-size="11" fill="#16304F" text-anchor="middle">loads the indicative</text>
+<text x="1490.0" y="452.3" font-size="11" fill="#16304F" text-anchor="middle">headroom</text>
+<path d="M1260,540 A150.0,10 0 0 1 1560,540 L1560,610 A150.0,10 0 0 1 1260,610 Z" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<path d="M1260,540 A150.0,10 0 0 0 1560,540" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="1410.0" y="569.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario results</text>
+<text x="1410.0" y="582.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: Apache Iceberg, Polaris REST catalog]</text>
+<text x="1410.0" y="598.2" font-size="11" fill="#16304F" text-anchor="middle">by version, run, station, hour</text>
+<rect x="42.0" y="818" width="34" height="18" rx="4" fill="#438DD5" stroke="#3A78B5" stroke-width="1.25"/>
+<rect x="42.0" y="840" width="34" height="18" rx="4" fill="#85BBF0" stroke="#5D82A8" stroke-width="1.25"/>
+<rect x="42.0" y="862" width="34" height="18" rx="4" fill="#438DD5" stroke="#E67E22" stroke-width="3"/>
+<rect x="327.0" y="818" width="34" height="18" rx="4" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
+<rect x="327.0" y="840" width="34" height="18" rx="4" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
+<rect x="327.0" y="863" width="34" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="344.0" y="874.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="612.0" y="819" width="34" height="16" rx="8" fill="#6C3483" stroke="#6C3483" stroke-width="1.25"/>
+<text x="629.0" y="830.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="897.0" y="840" width="34" height="18" rx="4" fill="none" stroke="#16304F" stroke-width="1.25" stroke-dasharray="8 5"/>
+<path d="M160,160 L160,200" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M160.0,200.0 L156.0,191.0 L164.0,191.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M460,160 L460,200" fill="none" stroke="#C0392B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M460.0,200.0 L456.0,191.0 L464.0,191.0 Z" fill="#C0392B" stroke="#C0392B" stroke-width="1"/>
+<path d="M230,330 L230,260" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M230.0,260.0 L234.0,269.0 L226.0,269.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M470,330 L470,260" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M470.0,260.0 L474.0,269.0 L466.0,269.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M880,330 L880,260" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M880.0,260.0 L884.0,269.0 L876.0,269.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1000,510 L1000,260" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1000.0,260.0 L1004.0,269.0 L996.0,269.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M550,380 L490,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M490.0,380.0 L499.0,376.0 L499.0,384.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M710,380 L770,380" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M770.0,380.0 L761.0,384.0 L761.0,376.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M590,430 L590,455 L430,455 L430,510" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M430.0,510.0 L426.0,501.0 L434.0,501.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M200,430 L200,510" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M200.0,510.0 L196.0,501.0 L204.0,501.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M75,430 L75,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M75.0,690.0 L71.0,681.0 L79.0,681.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M260,560 L360,560" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M360.0,560.0 L351.0,564.0 L351.0,556.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M530,560 L600,560" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M600.0,560.0 L591.0,564.0 L591.0,556.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M640,610 L640,690" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M640.0,690.0 L636.0,681.0 L644.0,681.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1240,110 L1300,110" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1300.0,110.0 L1291.0,114.0 L1291.0,106.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1160,160 L1160,330" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1160.0,330.0 L1156.0,321.0 L1164.0,321.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1240,150 L1270,150 L1270,220" fill="none" stroke="#55606B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1270.0,220.0 L1266.0,211.0 L1274.0,211.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1150,430 L1150,510" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1150.0,510.0 L1146.0,501.0 L1154.0,501.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1090,560 L1020,560" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1020.0,560.0 L1029.0,556.0 L1029.0,564.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1160,610 L1160,660" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1160.0,660.0 L1156.0,651.0 L1164.0,651.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M925,610 L925,660" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M925.0,660.0 L921.0,651.0 L929.0,651.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1010,705 L1090,705" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1090.0,705.0 L1081.0,709.0 L1081.0,701.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M840,590 L810,590 L810,730 L780,730" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M780.0,730.0 L789.0,726.0 L789.0,734.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M990,750 L990,760 L1420,760 L1420,620" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1420.0,620.0 L1424.0,629.0 L1416.0,629.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1320,470 L1320,530" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1320.0,530.0 L1316.0,521.0 L1324.0,521.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1320,370 L1320,300" fill="none" stroke="#55606B" stroke-width="1.25" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M1320.0,300.0 L1324.0,309.0 L1316.0,309.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M1490,370 L1490,300" fill="none" stroke="#C0392B" stroke-width="1.25" stroke-linejoin="miter"/>
+<path d="M1490.0,300.0 L1494.0,309.0 L1486.0,309.0 Z" fill="#C0392B" stroke="#C0392B" stroke-width="1"/>
+<path d="M612.0,849 L646.0,849" fill="none" stroke="#55606B" stroke-width="1.5" stroke-linejoin="miter"/>
+<path d="M646.0,849.0 L637.0,853.0 L637.0,845.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M612.0,871 L646.0,871" fill="none" stroke="#55606B" stroke-width="1.5" stroke-dasharray="5 4" stroke-linejoin="miter"/>
+<path d="M646.0,871.0 L637.0,875.0 L637.0,867.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
+<path d="M897.0,827 L931.0,827" fill="none" stroke="#C0392B" stroke-width="1.5" stroke-linejoin="miter"/>
+<path d="M931.0,827.0 L922.0,831.0 L922.0,823.0 Z" fill="#C0392B" stroke="#C0392B" stroke-width="1"/>
+<path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
+<text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">Every model and scenario run is logged in MLflow; a scenario is a delta on the champion&#x27;s base case</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, the components of the model and scenario platform under decisions 0080 and 0081, and the stores each result is written to and read from · as of 2026-12-15</text>
+<rect x="348" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="365.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="390" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="407.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="48" y="191" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="65.1" y="202.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="1088" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1105.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="1130" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1147.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1308" y="81" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1325.1" y="92.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<text x="50.0" y="294.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Airflow</text>
+<text x="50.0" y="307.5" font-size="10" fill="#4A6380" text-anchor="start">[Container: Airflow 3.4]</text>
+<rect x="68" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="85.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="110" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="127.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="308" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="325.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="558" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="575.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="778" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="795.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="1038" y="321" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1055.1" y="332.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<text x="780.0" y="474.7" font-size="11" fill="#16304F" text-anchor="end" font-weight="bold">Model packages</text>
+<text x="780.0" y="487.5" font-size="10" fill="#4A6380" text-anchor="end">[Container: an image per model, @task.docker]</text>
+<rect x="108" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="125.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="368" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="385.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="608" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="625.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<text x="810.0" y="474.7" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">Scenario engine</text>
+<text x="810.0" y="487.5" font-size="10" fill="#4A6380" text-anchor="start">[Container: an image, @task.docker]</text>
+<rect x="848" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="865.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1098" y="501" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1115.1" y="512.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="848" y="651" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="865.1" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1098" y="651" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1115.1" y="662.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="692" y="681" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="709.1" y="692.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="734" y="681" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="751.1" y="692.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0080</text>
+<rect x="1268" y="211" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1285.1" y="222.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="1310" y="211" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1327.1" y="222.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1268" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1285.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0049</text>
+<rect x="1310" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1327.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1428" y="361" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1445.1" y="372.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="1268" y="521" width="34.2" height="16" rx="8" fill="#16304F" stroke="#16304F" stroke-width="1.25"/>
+<text x="1285.1" y="532.5" font-size="10" fill="#FFFFFF" text-anchor="middle" font-weight="bold">0081</text>
+<rect x="81.75" y="165.5" width="156.5" height="29.0" fill="#FFFFFF"/>
+<text x="160.0" y="177.2" font-size="10" fill="#2B3640" text-anchor="middle">Moves @champion</text>
+<text x="160.0" y="189.7" font-size="10" fill="#4A6380" text-anchor="middle">[promote.yml, promotion account]</text>
+<rect x="400.16015625" y="165.5" width="119.6796875" height="29.0" fill="#FFFFFF"/>
+<text x="460.0" y="177.2" font-size="10" fill="#2B3640" text-anchor="middle">Mirrors the YAML aliases</text>
+<text x="460.0" y="189.7" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="177.35" y="280.5" width="105.3" height="29.0" fill="#FFFFFF"/>
+<text x="230.0" y="292.2" font-size="10" fill="#2B3640" text-anchor="middle">Resolves @champion</text>
+<text x="230.0" y="304.7" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="422.104296875" y="280.5" width="95.79140625" height="29.0" fill="#FFFFFF"/>
+<text x="470.0" y="292.2" font-size="10" fill="#2B3640" text-anchor="middle">Logs the eight KPIs</text>
+<text x="470.0" y="304.7" font-size="10" fill="#4A6380" text-anchor="middle">[mlflow.log_metrics]</text>
+<rect x="832.125" y="274.25" width="95.75" height="41.5" fill="#FFFFFF"/>
+<text x="880.0" y="286.0" font-size="10" fill="#2B3640" text-anchor="middle">Registers a passing</text>
+<text x="880.0" y="298.5" font-size="10" fill="#2B3640" text-anchor="middle">version</text>
+<text x="880.0" y="311.0" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="954.075" y="274.25" width="91.85" height="41.5" fill="#FFFFFF"/>
+<text x="1000.0" y="286.0" font-size="10" fill="#2B3640" text-anchor="middle">Resolves the alias,</text>
+<text x="1000.0" y="298.5" font-size="10" fill="#2B3640" text-anchor="middle">logs the run</text>
+<text x="1000.0" y="311.0" font-size="10" fill="#4A6380" text-anchor="middle">[MLflow client]</text>
+<rect x="492.1" y="359.25" width="55.8" height="41.5" fill="#FFFFFF"/>
+<text x="520.0" y="371.0" font-size="10" fill="#2B3640" text-anchor="middle">Scores the</text>
+<text x="520.0" y="383.5" font-size="10" fill="#2B3640" text-anchor="middle">candidate</text>
+<text x="520.0" y="396.0" font-size="10" fill="#4A6380" text-anchor="middle">[task]</text>
+<rect x="714.3" y="359.25" width="51.4" height="41.5" fill="#FFFFFF"/>
+<text x="740.0" y="371.0" font-size="10" fill="#2B3640" text-anchor="middle">Gates the</text>
+<text x="740.0" y="383.5" font-size="10" fill="#2B3640" text-anchor="middle">candidate</text>
+<text x="740.0" y="396.0" font-size="10" fill="#4A6380" text-anchor="middle">[task]</text>
+<rect x="472.55" y="440.5" width="74.9" height="29.0" fill="#FFFFFF"/>
+<text x="510.0" y="452.2" font-size="10" fill="#2B3640" text-anchor="middle">Calls fit</text>
+<text x="510.0" y="464.7" font-size="10" fill="#4A6380" text-anchor="middle">[@task.docker]</text>
+<rect x="149.05" y="449.25" width="101.9" height="41.5" fill="#FFFFFF"/>
+<text x="200.0" y="461.0" font-size="10" fill="#2B3640" text-anchor="middle">Calls predict, area by</text>
+<text x="200.0" y="473.5" font-size="10" fill="#2B3640" text-anchor="middle">area</text>
+<text x="200.0" y="486.0" font-size="10" fill="#4A6380" text-anchor="middle">[@task.docker]</text>
+<rect x="33.2015625" y="619.25" width="83.596875" height="41.5" fill="#FFFFFF"/>
+<text x="75.0" y="631.0" font-size="10" fill="#2B3640" text-anchor="middle">Writes run-keyed</text>
+<text x="75.0" y="643.5" font-size="10" fill="#2B3640" text-anchor="middle">estimates</text>
+<text x="75.0" y="656.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, COPY]</text>
+<rect x="267.925" y="545.5" width="84.15" height="29.0" fill="#FFFFFF"/>
+<text x="310.0" y="557.2" font-size="10" fill="#2B3640" text-anchor="middle">Wraps</text>
+<text x="310.0" y="569.7" font-size="10" fill="#4A6380" text-anchor="middle">[python_function]</text>
+<rect x="536.25" y="539.25" width="57.5" height="41.5" fill="#FFFFFF"/>
+<text x="565.0" y="551.0" font-size="10" fill="#2B3640" text-anchor="middle">Takes the</text>
+<text x="565.0" y="563.5" font-size="10" fill="#2B3640" text-anchor="middle">inputs from</text>
+<text x="565.0" y="576.0" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
+<rect x="588.475" y="629.25" width="103.05" height="41.5" fill="#FFFFFF"/>
+<text x="640.0" y="641.0" font-size="10" fill="#2B3640" text-anchor="middle">Reads contracted dbt</text>
+<text x="640.0" y="653.5" font-size="10" fill="#2B3640" text-anchor="middle">models</text>
+<text x="640.0" y="666.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="1244.9" y="83.0" width="50.2" height="54.0" fill="#FFFFFF"/>
+<text x="1270.0" y="94.7" font-size="10" fill="#2B3640" text-anchor="middle">Registers</text>
+<text x="1270.0" y="107.2" font-size="10" fill="#2B3640" text-anchor="middle">scenario</text>
+<text x="1270.0" y="119.7" font-size="10" fill="#2B3640" text-anchor="middle">versions</text>
+<text x="1270.0" y="132.2" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="1100.102734375" y="224.25" width="119.79453125" height="41.5" fill="#FFFFFF"/>
+<text x="1160.0" y="236.0" font-size="10" fill="#2B3640" text-anchor="middle">Tier 3: triggers, reads the</text>
+<text x="1160.0" y="248.5" font-size="10" fill="#2B3640" text-anchor="middle">state</text>
+<text x="1160.0" y="261.0" font-size="10" fill="#4A6380" text-anchor="middle">[Airflow REST API v2]</text>
+<rect x="1187.05" y="170.5" width="165.9" height="29.0" fill="#FFFFFF"/>
+<text x="1270.0" y="182.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads the sealed run; tier 1: curves</text>
+<text x="1270.0" y="194.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
+<rect x="1092.529296875" y="449.25" width="114.94140625" height="41.5" fill="#FFFFFF"/>
+<text x="1150.0" y="461.0" font-size="10" fill="#2B3640" text-anchor="middle">Runs the engine on the</text>
+<text x="1150.0" y="473.5" font-size="10" fill="#2B3640" text-anchor="middle">spec</text>
+<text x="1150.0" y="486.0" font-size="10" fill="#4A6380" text-anchor="middle">[@task.docker, Params]</text>
+<rect x="1026.825" y="539.25" width="56.35" height="41.5" fill="#FFFFFF"/>
+<text x="1055.0" y="551.0" font-size="10" fill="#2B3640" text-anchor="middle">Names the</text>
+<text x="1055.0" y="563.5" font-size="10" fill="#2B3640" text-anchor="middle">base case</text>
+<text x="1055.0" y="576.0" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
+<rect x="1101.55" y="620.5" width="116.9" height="29.0" fill="#FFFFFF"/>
+<text x="1160.0" y="632.2" font-size="10" fill="#2B3640" text-anchor="middle">Lists typed modifications</text>
+<text x="1160.0" y="644.7" font-size="10" fill="#4A6380" text-anchor="middle">[discriminated union]</text>
+<rect x="862.925" y="620.5" width="124.15" height="29.0" fill="#FFFFFF"/>
+<text x="925.0" y="632.2" font-size="10" fill="#2B3640" text-anchor="middle">Hands over the base case</text>
+<text x="925.0" y="644.7" font-size="10" fill="#4A6380" text-anchor="middle">[call]</text>
+<rect x="1017.35" y="690.5" width="65.3" height="29.0" fill="#FFFFFF"/>
+<text x="1050.0" y="702.2" font-size="10" fill="#2B3640" text-anchor="middle">Calls apply()</text>
+<text x="1050.0" y="714.7" font-size="10" fill="#4A6380" text-anchor="middle">[entry points]</text>
+<rect x="783.225" y="613.0" width="53.55" height="54.0" fill="#FFFFFF"/>
+<text x="810.0" y="624.7" font-size="10" fill="#2B3640" text-anchor="middle">Reads the</text>
+<text x="810.0" y="637.2" font-size="10" fill="#2B3640" text-anchor="middle">base case</text>
+<text x="810.0" y="649.7" font-size="10" fill="#2B3640" text-anchor="middle">run</text>
+<text x="810.0" y="662.2" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="1356.525" y="685.5" width="126.95" height="29.0" fill="#FFFFFF"/>
+<text x="1420.0" y="697.2" font-size="10" fill="#2B3640" text-anchor="middle">Writes deltas and KPIs</text>
+<text x="1420.0" y="709.7" font-size="10" fill="#4A6380" text-anchor="middle">[PyIceberg, Iceberg REST]</text>
+<rect x="1257.1" y="483.5" width="125.8" height="29.0" fill="#FFFFFF"/>
+<text x="1320.0" y="495.2" font-size="10" fill="#2B3640" text-anchor="middle">Reads results by snapshot</text>
+<text x="1320.0" y="507.7" font-size="10" fill="#4A6380" text-anchor="middle">[dbt-duckdb]</text>
+<rect x="1271.55" y="312.25" width="96.9" height="41.5" fill="#FFFFFF"/>
+<text x="1320.0" y="324.0" font-size="10" fill="#2B3640" text-anchor="middle">Builds KPIs, curves,</text>
+<text x="1320.0" y="336.5" font-size="10" fill="#2B3640" text-anchor="middle">headroom</text>
+<text x="1320.0" y="349.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<rect x="1436.55" y="318.5" width="106.9" height="29.0" fill="#FFFFFF"/>
+<text x="1490.0" y="330.2" font-size="10" fill="#2B3640" text-anchor="middle">Loads headroom rows</text>
+<text x="1490.0" y="342.7" font-size="10" fill="#4A6380" text-anchor="middle">[SQL]</text>
+<text x="42.0" y="808.2" font-size="12" fill="#16304F" text-anchor="start" font-weight="bold">Key</text>
+<text x="86.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Container [Container: technology]</text>
+<text x="86.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Component [Component: module]</text>
+<text x="86.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">Changes: orange outline</text>
+<text x="371.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">New: dashed orange outline</text>
+<text x="371.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Retires: red outline, name struck through</text>
+<text x="371.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">Record that decides the change</text>
+<text x="656.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Its status, when not accepted (proposed)</text>
+<text x="656.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Relationship: verb phrase [protocol]</text>
+<text x="656.0" y="874.8" font-size="11" fill="#16304F" text-anchor="start">New relationship</text>
+<text x="941.0" y="830.8" font-size="11" fill="#16304F" text-anchor="start">Relationship that retires</text>
+<text x="941.0" y="852.8" font-size="11" fill="#16304F" text-anchor="start">Container boundary</text>
+<text x="1220.0" y="807.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Name</text>
+<text x="1296.0" y="807.3" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">PDDT model and scenario platform</text>
+<text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
+<text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 3: components (target)</text>
+<text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.0 · 2026-12-15</text>
+<text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
+<text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: Platform</text>
+<text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>
+<text x="1296.0" y="879.3" font-size="11" fill="#16304F" text-anchor="start">0080, 0081</text>
+</svg>

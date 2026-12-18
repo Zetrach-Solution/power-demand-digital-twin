@@ -92,8 +92,9 @@ def wrap(text: str, size: float, bold: bool, width: float) -> list[str]:
 class P:
     """A paragraph of a label."""
 
-    def __init__(self, text, size=11, bold=False, color=NAVY, italic=False, gap=0):
+    def __init__(self, text, size=11, bold=False, color=NAVY, italic=False, gap=0, strike=False):
         self.text, self.size, self.bold, self.color, self.italic, self.gap = text, size, bold, color, italic, gap
+        self.strike = strike
 
 
 def T(text, size=13, color=NAVY, gap=0):
@@ -316,6 +317,8 @@ def _html_label(s: Shape) -> str:
             st += "font-weight:bold;"
         if p.italic:
             st += "font-style:italic;"
+        if p.strike:
+            st += "text-decoration:line-through;"
         if g:
             st += f"display:inline-block;margin-top:{g}px;"
         parts.append(f'<span style="{st}">{html.escape(ln)}</span>')
@@ -437,6 +440,7 @@ def _svg_text_block(s: Shape, out):
             x, anchor = tx + twd / 2, "middle"
         st = ' font-weight="bold"' if p.bold else ""
         st += ' font-style="italic"' if p.italic else ""
+        st += ' text-decoration="line-through"' if p.strike else ""
         out.append(f'<text x="{x:.1f}" y="{base:.1f}" font-size="{p.size}" fill="{p.color}" '
                    f'text-anchor="{anchor}"{st}>{_esc(ln)}</text>')
         y += lh
@@ -620,6 +624,10 @@ C4_COMP = "#85BBF0"     # C4 component
 C4_EDGE = "#55606B"
 C4_TAG = "#E3ECF5"
 HL = "#E67E22"          # to-be highlight (changed or new); not a status colour
+NEW_FILL = "#E1EDF9"    # a new container or component in a target view: a pale C4 blue, dashed orange outline
+NEW_DASH = "6 4"
+DEC_ACCEPTED = NAVY     # the chip of a deciding record that is accepted
+DEC_PROPOSED = TARGET   # the chip of a deciding record that is proposed
 NODE = "#5B6B7A"        # deployment node border
 GHOST_EDGE = "5 4"      # a flow that is not built yet, or not running
 ROLLBACK = RED
@@ -639,7 +647,8 @@ M = load_model()
 
 
 def _is_to_be(d):
-    return d.name.endswith("_to_be")
+    """a target view (`target: true` in the model's views): it draws each element and relation as its to_be gives it."""
+    return bool(M["views"].get(d.name, {}).get("target"))
 
 
 def element(eid):
@@ -656,7 +665,7 @@ def fact(eid, d):
     f = {k: v for k, v in e.items() if k not in ("to_be", "in_view")}
     f["section"] = sec
     if _is_to_be(d):
-        f.update(e.get("to_be", {}))
+        f.update(e.get("to_be", {}))      # with its change marker and its deciding records
     if d.name in e.get("in_view", {}):
         f["description"] = e["in_view"][d.name]
     return f
@@ -674,14 +683,17 @@ def tag_of(f):
 
 
 def kind_of(f):
+    if f.get("change") in ("new", "retires"):        # set only in a target view
+        return {"new": "new", "retires": "retire"}[f["change"]]
     if f.get("status") in ("planned", "parked"):
         return "ghost"
     return {"systems": "sys" if f.get("scope") == "internal" else "ext", "containers": "cont",
             "components": "comp", "infrastructure": "infra", "environments": "cont"}[f["section"]]
 
 
-def E(d, eid, x, y, w, h, sid=None, desc=True, pad=5, kind=None, hl=None):
-    """draw a model element: its name, its [type: technology] and its line, all from the model."""
+def E(d, eid, x, y, w, h, sid=None, desc=True, pad=5, kind=None, hl=None, chips=True, chips_at="left"):
+    """draw a model element: its name, its [type: technology] and its line, all from the model. In a target view, a chip names each record
+    that decides its change."""
     f = fact(eid, d)
     sid = sid or eid
     if f["section"] == "people":
@@ -689,19 +701,34 @@ def E(d, eid, x, y, w, h, sid=None, desc=True, pad=5, kind=None, hl=None):
         d.byid[sid].model = eid
         return d.byid[sid]
     if hl is None:
-        hl = _is_to_be(d) and "slices" in element(eid)[1].get("to_be", {})
+        hl = f.get("change") == "changes"
     s = c4(d, sid, x, y, w, h, f["name"], tag_of(f), f.get("description") if desc else None, kind=kind or kind_of(f),
            cyl=f.get("shape") == "cylinder", hl=hl, pad=pad, caption=f.get("caption"))
     s.model = eid
+    if chips and f.get("decisions"):
+        decision_chips(d, s, f["decisions"], at=chips_at)
     return s
+
+
+def _chip_step(text):
+    """the room a chip takes on its row, reckoned from the text's length and not its measured width, so the layout does not follow the font."""
+    return round(len(text) * 6.5) + 16
+
+
+def decision_chips(d, s, decisions, at="left"):
+    """one chip per deciding record on the top edge of a shape: its id, and its status when it is not accepted (navy: accepted; purple:
+    proposed). at="right" lines them up from the right edge, to leave the left of the edge to a line."""
+    x = s.x + 8 if at == "left" else s.x + s.w - 8 - sum(_chip_step(dec(i)) for i in decisions) + 4
+    for did in decisions:
+        text = dec(did)
+        chip(d, x, s.y - 9, text, fill=DEC_ACCEPTED if M["decisions"][did]["status"] == "accepted" else DEC_PROPOSED)
+        x += _chip_step(text)
 
 
 def relation(rid, d):
     r = dict(M["relations"][rid])
     if _is_to_be(d):
-        r.update(r.pop("to_be", {}))
-        if r.get("status") == "planned":   # the to-be view draws the target: what is planned is drawn as built
-            r["status"] = "running"
+        r.update(r.pop("to_be", {}))     # a planned relation stays dashed: in a target view, dashed is new
     r.pop("to_be", None)
     return r
 
@@ -720,7 +747,7 @@ def Rl(d, rid, pts, at=None, maxw=150, src=None, tgt=None, label=True, **kw):
         if got not in _ends(r[side]):
             raise ValueError(f"{d.name}: relation {rid} {side} is {r[side]}, the shape {sid} draws {got}")
     kw.setdefault("dash", GHOST_EDGE if r.get("status") in ("planned", "parked") else None)
-    kw.setdefault("color", ROLLBACK if r.get("kind") == "rollback" else C4_EDGE)
+    kw.setdefault("color", ROLLBACK if r.get("kind") == "rollback" or r.get("change") == "retires" else C4_EDGE)
     if r.get("kind") == "rollback":
         kw["dash"] = "7 4"
     verb = r.get("verb") if label else None
@@ -815,17 +842,20 @@ def risk(d, cx, cy):
 def c4(d, sid, x, y, w, h, name, tag, desc=None, kind="cont", cyl=False, hl=False, pad=5, caption=None):
     """a C4 element: name, [type: technology], one short line of responsibility; caption: a small last line
     (the physical name, e.g. "(today: lab_database)")."""
-    fill = {"cont": C4_CONT, "sys": C4_SYS, "ext": C4_EXT, "ghost": WHITE, "infra": WHITE, "comp": C4_COMP}[kind]
-    tc = {"ghost": GREY, "infra": NAVY, "comp": NAVY}.get(kind, WHITE)
-    sc = {"ghost": GREY, "infra": SLATE, "comp": "#2F4A66"}.get(kind, C4_TAG)
-    lab = [P(name, 13, True, tc), P(tag, 10, False, sc)]
+    fill = {"cont": C4_CONT, "sys": C4_SYS, "ext": C4_EXT, "ghost": WHITE, "infra": WHITE, "comp": C4_COMP, "new": NEW_FILL,
+            "retire": P_RED}[kind]
+    tc = {"ghost": GREY, "infra": NAVY, "comp": NAVY, "new": NAVY, "retire": NAVY}.get(kind, WHITE)
+    sc = {"ghost": GREY, "infra": SLATE, "comp": "#2F4A66", "new": SLATE, "retire": SLATE}.get(kind, C4_TAG)
+    lab = [P(name, 13, True, tc, strike=kind == "retire"), P(tag, 10, False, sc)]
     if desc:
         lab.append(P(desc, 11, False, tc, gap=2))
     if caption:
         lab.append(P(caption, 10, False, sc, gap=1))
     stroke = {"cont": "#3A78B5", "sys": "#0E5AA7", "ext": "#7F7F7F", "ghost": GREY, "infra": NODE,
-              "comp": "#5D82A8"}[kind]
-    sw, dash = 1, ("5 4" if kind == "ghost" else None)
+              "comp": "#5D82A8", "new": HL, "retire": RED}[kind]
+    sw, dash = 1, ("5 4" if kind == "ghost" else NEW_DASH if kind == "new" else None)
+    if kind in ("new", "retire"):
+        sw = 2
     if hl:
         stroke, sw = HL, 3
     if cyl:
@@ -902,7 +932,7 @@ def key(d, items, x=30, y=790, w=1160, h=100, cols=3, title="Key"):
                   solid=False)
         else:
             dash = it[4] if len(it) > 4 else None
-            sw = 3 if stroke == HL else 1.25
+            sw = it[5] if len(it) > 5 else (2 if dash else 3) if stroke == HL else 1.25
             Shape(d, d.nid("sw"), "cyl" if kind == "cyl" else "rect", sx, sy - (3 if kind == "cyl" else 0), 34,
                   24 if kind == "cyl" else 18, [], fill=fill, stroke=stroke, sw=sw, dash=dash, solid=False, arc=4)
         d.text(d.nid("kt"), sx + 42, sy - 1, cw - 50, 20, [P(words, 11, False, NAVY)], align="left", solid=False)
@@ -915,6 +945,15 @@ K_EXT = ("box", C4_EXT, "#7F7F7F", "External software system")
 K_REL = ("line", None, C4_EDGE, "Relationship: verb phrase [protocol]")
 K_GHOST = ("box", WHITE, GREY, "Built but not running (parked)", GHOST_EDGE)
 K_GHOST_REL = ("line", None, C4_EDGE, "Relationship not running", GHOST_EDGE)
+# the target views' change marker (README, Notation)
+K_TODAY = ("box", C4_CONT, "#3A78B5", "Runs today, unchanged")
+K_CHANGES = ("box", C4_CONT, HL, "Changes: orange outline")
+K_NEW = ("box", NEW_FILL, HL, "New: dashed orange outline", NEW_DASH)
+K_RETIRES = ("box", P_RED, RED, "Retires: red outline, name struck through", None, 2)
+K_DEC = ("chip", "0080", DEC_ACCEPTED, "Record that decides the change")
+K_DEC_PROPOSED = ("chip", "0081", DEC_PROPOSED, "Its status, when not accepted (proposed)")
+K_REL_NEW = ("line", None, C4_EDGE, "New relationship", GHOST_EDGE)
+K_REL_RETIRES = ("line", None, RED, "Relationship that retires")
 
 
 # ================================================================ 1. system context
@@ -953,7 +992,7 @@ def c4_l1_system_context():
     return d
 
 
-# ================================================================ 2 and 3. containers
+# ================================================================ 2. containers, as is
 COLS = [60, 310, 560, 810, 1060]          # five columns, 150 wide, 100 apart
 ROWS = {1: (230, 70), 2: (380, 90), 3: (550, 70), 4: (670, 70)}
 
@@ -963,18 +1002,11 @@ def cell(col, row, w=150):
     return COLS[col - 1], y, w, h
 
 
-def containers(to_be):
-    if not to_be:
-        d = Diagram("c4_l2_containers_as_is",
-                    "The warehouse database builds a run; pgdt_pub serves only the sealed run, one way",
-                    "C4 level 2, containers as they run today; hosts, ports and binds are in the deployment view "
-                    "· as of " + asof("c4_l2_containers_as_is"))
-    else:
-        d = Diagram("c4_l2_containers_to_be",
-                    "Decision 0049: Airflow runs the scripts and dbt; dbt declares every table; one check-result table",
-                    "C4 level 2, containers after decision 0049; orange = new or changed; "
-                    "the panel keys each change to its slice · as of " + asof("c4_l2_containers_to_be"))
-    T2 = to_be
+def c4_l2_containers_as_is():
+    d = Diagram("c4_l2_containers_as_is",
+                "The warehouse database builds a run; pgdt_pub serves only the sealed run, one way",
+                "C4 level 2, containers as they run today; hosts, ports and binds are in the deployment view "
+                "· as of " + asof("c4_l2_containers_as_is"))
     d.zone("bound", 40, 200, 1200, 570, "", NAVY, dash="8 5", sw=1.5, size=11)
     d.text("bound_t", 50, 748, 220, 18, [P("PDDT  [Software System]", 11, True, NAVY)], align="left", solid=False)
     E(d, "public_sources", 40, 90, 230, 80)
@@ -984,8 +1016,7 @@ def containers(to_be):
     E(d, "ingest", *cell(1, 1))
     E(d, "engine", *cell(2, 1))
     E(d, "host_jobs", *cell(3, 1))
-    if not T2:
-        E(d, "watchdog", *cell(4, 1))
+    E(d, "watchdog", *cell(4, 1))
     E(d, "web", *cell(5, 1))
     E(d, "warehouse_db", 60, 380, 150, 100)
     E(d, "publish", *cell(2, 2))
@@ -999,10 +1030,7 @@ def containers(to_be):
     E(d, "airflow", *cell(2, 4), pad=3)
     E(d, "mlflow", *cell(4, 4), pad=3)
     E(d, "keycloak_store", *cell(5, 4), pad=3)
-    if T2:
-        E(d, "probes", *cell(4, 3))
 
-    # shared relationships
     Rl(d, "ingest_downloads", [(100, 230), (100, 170)], at=(100, 200))
     Rl(d, "ingest_writes", [(100, 300), (100, 380)], at=(100, 340), maxw=90)
     Rl(d, "engine_rw", [(385, 300), (385, 340), (180, 340), (180, 380)], at=(282, 340), maxw=140, start=True)
@@ -1023,51 +1051,100 @@ def containers(to_be):
     Rl(d, "airflow_checks", [(420, 670), (420, 620)], at=(420, 645), maxw=100)
     Rl(d, "host_jobs_ping", [(635, 230), (635, 170)], at=(635, 200), maxw=100)
     Rl(d, "host_jobs_probe", [(690, 300), (690, 345), (1080, 345), (1080, 380)], at=(850, 345), maxw=170)
-    if not T2:
-        Rl(d, "watchdog_pings", [(885, 230), (885, 130), (750, 130)], at=(885, 185), maxw=110)
-        d.text("scope", 1290, 500, 280, 140,
-               [P("Not shown here: staging, which runs the Gateway, Keycloak and the API at each merge's digests "
-                  "(environments view); hosts, ports and binds (deployment view); data classes and the published "
-                  "model's inputs (data flow view); CI runners and GitHub (context view).", 11, False, SLATE,
-                  italic=True)], align="left", valign="top", solid=False)
-    else:
-        Rl(d, "dbt_run_results", [(210, 585), (310, 585)], at=(260, 585), maxw=88)
-        Rl(d, "checks_write_results", [(440, 550), (440, 500), (600, 500), (600, 470)], at=(520, 500), maxw=100)
-        Rl(d, "probes_write_results", [(840, 550), (840, 520), (680, 520), (680, 470)], at=(760, 520), maxw=100)
-        Rl(d, "probes_api", [(900, 550), (900, 470)], at=(900, 530), maxw=60)
-        Rl(d, "dbt_lineage", [(80, 620), (80, 670)], at=(80, 645), maxw=100)
-        # slice chips on what changes, from the model's to_be slices
-        for _sid, b in list(d.byid.items()):
-            m = getattr(b, "model", None)
-            if m and m in M["containers"] and "slices" in M["containers"][m].get("to_be", {}):
-                chip(d, b.x + 8, b.y - 9, M["containers"][m]["to_be"]["slices"])
-        legend_frame(d, 1270, 480, 300, 290, "What changes, by slice")
-        yy = 508
-        for t_ in M["decisions"]["0049"]["slices"]:
-            hh = len(wrap(t_, 10, False, 276)) * 12.5 + 4
-            d.text(d.nid("st"), 1280, yy, 284, hh, [P(t_, 10, False, NAVY)], align="left", valign="top",
-                   solid=False)
-            yy += hh + 6
-    items = [K_PERSON, K_CONT, K_DB, K_EXT, ("zone", "none", NAVY, "PDDT system boundary", "8 5"), K_REL]
-    if T2:
-        items = items[:3] + [("box", C4_CONT, HL, "New or changed by decision 0049"),
-                             ("chip", "3", HL, "Slice that makes the change")] + items[3:]
-    else:
-        items = items + [K_GHOST, K_GHOST_REL]
-    key(d, items, cols=3)
-    if T2:
-        title_block(d, "PDDT containers, after decision 0049", "C4 level 2: containers (to be)")
-    else:
-        title_block(d, "PDDT containers, as is", "C4 level 2: containers (as is)")
+    Rl(d, "watchdog_pings", [(885, 230), (885, 130), (750, 130)], at=(885, 185), maxw=110)
+    d.text("scope", 1290, 500, 280, 140,
+           [P("Not shown here: staging, which runs the Gateway, Keycloak and the API at each merge's digests "
+              "(environments view); hosts, ports and binds (deployment view); data classes and the published "
+              "model's inputs (data flow view); CI runners and GitHub (context view).", 11, False, SLATE,
+              italic=True)], align="left", valign="top", solid=False)
+    key(d, [K_PERSON, K_CONT, K_DB, K_EXT, ("zone", "none", NAVY, "PDDT system boundary", "8 5"), K_REL, K_GHOST,
+            K_GHOST_REL], cols=3)
+    title_block(d, "PDDT containers, as is", "C4 level 2: containers (as is)")
     return d
 
 
-def c4_l2_containers_as_is():
-    return containers(False)
+# ================================================================ 3. containers, target (decisions 0049, 0080, 0081)
+TCOLS = [60, 280, 500, 720, 940, 1160, 1380]          # seven columns, 140 wide, 80 apart
+TROWS = {1: (210, 90), 2: (350, 80), 3: (500, 80), 4: (650, 80)}
+
+
+def tcell(col, row, span=1):
+    y, h = TROWS[row]
+    return TCOLS[col - 1], y, 140 + (span - 1) * 220, h
 
 
 def c4_l2_containers_to_be():
-    return containers(True)
+    """The target containers: what decisions 0049, 0080 and 0081 change, add and retire, drawn from each element's to_be."""
+    d = Diagram("c4_l2_containers_to_be",
+                "Target: models in the MLflow registry, scenarios as a base case plus a delta, results in Iceberg",
+                "C4 level 2, the target containers under decisions 0049, 0080 and 0081; a chip names the record that decides each "
+                "change. Unchanged and not shown: host jobs, Healthchecks, the Keycloak store (as-is view) · as of "
+                + asof("c4_l2_containers_to_be"))
+    d.zone("bound", 40, 190, 1520, 590, "", NAVY, dash="8 5", sw=1.5, size=11)
+    d.text("bound_t", 1330, 758, 220, 18, [P("PDDT  [Software System]", 11, True, NAVY)], align="right", solid=False)
+    E(d, "public_sources", 40, 90, 240, 80)
+    E(d, "member", 1370, 70, 160, 100)
+    # row 1: the jobs that read sources and models, MLflow between the two kinds of model, the scenario stores and the web app
+    E(d, "ingest", *tcell(1, 1))
+    E(d, "engine", *tcell(2, 1))
+    E(d, "mlflow", *tcell(3, 1))
+    E(d, "scenario_engine", *tcell(4, 1))
+    E(d, "scenario_registry", *tcell(5, 1))
+    E(d, "scenario_sidecar", *tcell(6, 1))
+    E(d, "web", *tcell(7, 1))
+    # row 2: the warehouse under the jobs that write it; the API and its gateway
+    E(d, "warehouse_db", *tcell(1, 2, span=2))
+    E(d, "publish", *tcell(3, 2))
+    E(d, "api", *tcell(6, 2))
+    E(d, "gateway", *tcell(7, 2))
+    # row 3: the jobs that read the warehouse and write pgdt_pub
+    E(d, "checks", *tcell(1, 3))
+    E(d, "dbt", *tcell(2, 3))
+    E(d, "pub_db", *tcell(3, 3, span=2))
+    E(d, "probes", 1150, 500, 120, 80)
+    E(d, "keycloak", *tcell(7, 3))
+    # row 4: lineage, scheduling, the scenario results and what retires
+    E(d, "marquez", *tcell(1, 4))
+    E(d, "airflow", 280, 650, 200, 80)
+    E(d, "scenario_results", 540, 650, 320, 80)
+    E(d, "celery", *tcell(5, 4))
+
+    # sources, models and the warehouse
+    Rl(d, "ingest_downloads", [(170, 210), (170, 170)], at=(170, 190), maxw=120)
+    Rl(d, "ingest_writes", [(130, 300), (130, 350)], at=(130, 325), maxw=120)
+    Rl(d, "engine_rw", [(330, 300), (330, 350)], at=(330, 325), maxw=130, start=True)
+    Rl(d, "engine_mlflow", [(420, 240), (500, 240)], at=(460, 240), maxw=70)
+    Rl(d, "scenario_mlflow", [(720, 240), (640, 240)], at=(680, 240), maxw=70)
+    Rl(d, "scenario_base_case", [(740, 300), (740, 325), (400, 325), (400, 350)], at=(600, 325), maxw=160)
+    Rl(d, "scenario_writes", [(860, 270), (900, 270), (900, 690), (860, 690)], at=(900, 385), maxw=70)
+    Rl(d, "publish_reads", [(500, 390), (420, 390)], at=(460, 390), maxw=70)
+    Rl(d, "publish_seals", [(600, 430), (600, 500)], at=(600, 470), maxw=120)
+    Rl(d, "dbt_builds", [(330, 500), (330, 430)], at=(330, 470), maxw=120)
+    Rl(d, "checks_warehouse", [(90, 500), (90, 430)], at=(110, 470), maxw=130)
+    Rl(d, "checks_write_results", [(185, 500), (185, 445), (520, 445), (520, 500)], at=(445, 445), maxw=130)
+    Rl(d, "dbt_run_results", [(280, 530), (200, 530)], at=(240, 530), maxw=70)
+    Rl(d, "dbt_serves", [(420, 540), (500, 540)], at=(460, 540), maxw=70)
+    Rl(d, "dbt_reads_results", [(410, 580), (410, 610), (510, 610), (510, 690), (540, 690)], at=(460, 610), maxw=80)
+    Rl(d, "dbt_lineage", [(290, 580), (290, 610), (130, 610), (130, 650)], at=(165, 610), maxw=80)
+    Rl(d, "airflow_lineage", [(280, 700), (200, 700)], at=(240, 700), maxw=70)
+    Rl(d, "airflow_dbt", [(350, 650), (350, 580)], at=(350, 615), maxw=70)
+    Rl(d, "airflow_checks", [(280, 670), (240, 670), (240, 560), (200, 560)], at=(240, 638), maxw=70)
+    # serving
+    Rl(d, "member_web", [(1450, 170), (1450, 210)], at=(1450, 190), maxw=130)
+    Rl(d, "web_gateway", [(1450, 300), (1450, 350)], at=(1450, 325), maxw=130)
+    Rl(d, "gateway_api", [(1380, 390), (1300, 390)], at=(1340, 390), maxw=70)
+    Rl(d, "gateway_keycloak", [(1450, 430), (1450, 500)], at=(1450, 465), maxw=130)
+    Rl(d, "api_jwks", [(1300, 410), (1340, 410), (1340, 550), (1380, 550)], at=(1340, 480), maxw=70)
+    Rl(d, "api_sidecar", [(1230, 350), (1230, 300)], at=(1230, 325), maxw=130)
+    Rl(d, "api_registers", [(1160, 370), (1010, 370), (1010, 300)], at=(1085, 370), maxw=130)
+    Rl(d, "api_reads_pub", [(1180, 430), (1180, 460), (800, 460), (800, 500)], at=(1040, 460), maxw=170)
+    Rl(d, "probes_api", [(1220, 500), (1220, 430)], at=(1220, 467), maxw=80)
+    Rl(d, "probes_write_results", [(1150, 550), (860, 550)], at=(1010, 550), maxw=170)
+    Rl(d, "api_airflow", [(1290, 430), (1290, 755), (400, 755), (400, 730)], at=(830, 755), maxw=300)
+    key(d, [K_PERSON, K_EXT, K_DB, K_TODAY, K_CHANGES, K_NEW, K_RETIRES, K_DEC, K_DEC_PROPOSED, K_REL, K_REL_NEW,
+            ("zone", "none", NAVY, "PDDT system boundary", "8 5")], cols=4)
+    title_block(d, "PDDT containers, target", "C4 level 2: containers (target)")
+    return d
 
 
 # ================================================================ 4. deployment
@@ -1501,7 +1578,94 @@ def c4_l3_web_components():
     return d
 
 
-# ================================================================ 9. environments and promotion
+# ================================================================ 9. model and scenario platform components
+def _zone_title(d, sid, x, y, eid, align="left"):
+    """the name and [Container: technology] of the container a boundary encloses, in two lines, from the model."""
+    f = fact(eid, d)
+    d.text(sid, x, y, 280, 30, [P(f["name"], 11, True, NAVY), P(f"[Container: {f['technology']}]", 10, False, SLATE)],
+           align=align, valign="top", solid=False)
+
+
+def c4_l3_model_and_scenario_platform():
+    """The model and scenario platform one level down (decisions 0080 and 0081): the DAGs in Airflow, a model package and the scenario engine,
+    with MLflow above them and the stores each result is written to and read from."""
+    d = Diagram("c4_l3_model_and_scenario_platform",
+                "Every model and scenario run is logged in MLflow; a scenario is a delta on the champion's base case",
+                "C4 level 3, the components of the model and scenario platform under decisions 0080 and 0081, and the stores each "
+                "result is written to and read from · as of " + asof("c4_l3_model_and_scenario_platform"))
+    # above: who moves the champion, what retires, MLflow across the top; the API and the scenario registry
+    E(d, "approval", 40, 90, 240, 70)
+    E(d, "engine_registry", 340, 90, 240, 70)
+    E(d, "mlflow", 40, 200, 1000, 60)
+    E(d, "api", 1080, 90, 160, 70)
+    E(d, "scenario_registry", 1300, 90, 260, 70)
+    # Airflow: the DAGs
+    d.zone("z_af", 40, 280, 1160, 170, "", NAVY, dash="8 5", sw=1.5)
+    _zone_title(d, "z_af_t", 48, 283, "airflow")
+    E(d, "estimate_run", 60, 330, 180, 100)
+    E(d, "evaluation_harness", 300, 330, 190, 100)
+    E(d, "calibration_pipeline", 550, 330, 160, 100)
+    E(d, "promotion_gate", 770, 330, 200, 100)
+    E(d, "scenario_run", 1030, 330, 150, 100)
+    # a model package
+    d.zone("z_mp", 40, 460, 750, 190, "", NAVY, dash="8 5", sw=1.5)
+    _zone_title(d, "z_mp_t", 502, 463, "engine", align="right")
+    E(d, "model_pyfunc", 100, 510, 160, 100)
+    E(d, "model_estimator", 360, 510, 170, 100)
+    E(d, "model_features", 600, 510, 170, 100)
+    # the scenario engine
+    d.zone("z_se", 800, 460, 440, 310, "", NAVY, dash="8 5", sw=1.5)
+    _zone_title(d, "z_se_t", 808, 463, "scenario_engine")
+    E(d, "base_case_resolver", 840, 510, 180, 100)
+    E(d, "scenario_spec", 1090, 510, 140, 100)
+    E(d, "scenario_delta", 840, 660, 170, 90)
+    E(d, "modification_types", 1090, 660, 140, 90)
+    # the stores each result is written to and read from
+    E(d, "warehouse_db", 40, 690, 740, 80, chips_at="right")
+    E(d, "pub_db", 1260, 220, 300, 80)
+    E(d, "dbt", 1260, 370, 140, 100, pad=4)
+    E(d, "headroom_loader", 1420, 370, 140, 100, pad=4)
+    E(d, "scenario_results", 1260, 530, 300, 90)
+
+    # what MLflow records, and who moves the champion
+    Rl(d, "release_promotes", [(160, 160), (160, 200)], at=(160, 180), maxw=230)
+    Rl(d, "registry_mirrors", [(460, 160), (460, 200)], at=(460, 180), maxw=230)
+    Rl(d, "estimate_resolves", [(230, 330), (230, 260)], at=(230, 295), maxw=110)
+    Rl(d, "harness_logs", [(470, 330), (470, 260)], at=(470, 295), maxw=120)
+    Rl(d, "gate_registers", [(880, 330), (880, 260)], at=(880, 295), maxw=120)
+    Rl(d, "base_case_mlflow", [(1000, 510), (1000, 260)], at=(1000, 295), maxw=96)
+    # training: the calibration pipeline scores, gates and fits
+    Rl(d, "calibration_scores", [(550, 380), (490, 380)], at=(520, 380), maxw=56)
+    Rl(d, "calibration_gates", [(710, 380), (770, 380)], at=(740, 380), maxw=56)
+    Rl(d, "calibration_fit", [(590, 430), (590, 455), (430, 455), (430, 510)], at=(510, 455), maxw=120)
+    # batch inference: estimate_run runs the champion's predict
+    Rl(d, "estimate_predicts", [(200, 430), (200, 510)], at=(200, 470), maxw=96)
+    Rl(d, "estimate_writes", [(75, 430), (75, 690)], at=(75, 640), maxw=120)
+    Rl(d, "pyfunc_estimator", [(260, 560), (360, 560)], at=(310, 560), maxw=90)
+    Rl(d, "estimator_features", [(530, 560), (600, 560)], at=(565, 560), maxw=62)
+    Rl(d, "features_read", [(640, 610), (640, 690)], at=(640, 650), maxw=130)
+    # a scenario: the API registers its spec and starts the run; the engine applies the delta to the base case
+    Rl(d, "api_registers", [(1240, 110), (1300, 110)], at=(1270, 110), maxw=56)
+    Rl(d, "api_starts_run", [(1160, 160), (1160, 330)], at=(1160, 245), maxw=130)
+    Rl(d, "api_reads_pub", [(1240, 150), (1270, 150), (1270, 220)], at=(1270, 185), maxw=200)
+    Rl(d, "scenario_run_engine", [(1150, 430), (1150, 510)], at=(1150, 470), maxw=120)
+    Rl(d, "spec_base_case", [(1090, 560), (1020, 560)], at=(1055, 560), maxw=62)
+    Rl(d, "spec_types", [(1160, 610), (1160, 660)], at=(1160, 635), maxw=130)
+    Rl(d, "base_case_delta", [(925, 610), (925, 660)], at=(925, 635), maxw=130)
+    Rl(d, "delta_applies", [(1010, 705), (1090, 705)], at=(1050, 705), maxw=72)
+    Rl(d, "base_case_reads", [(840, 590), (810, 590), (810, 730), (780, 730)], at=(810, 640), maxw=56)
+    Rl(d, "delta_writes", [(990, 750), (990, 760), (1420, 760), (1420, 620)], at=(1420, 700), maxw=150)
+    # where the results are read and served
+    Rl(d, "dbt_reads_results", [(1320, 470), (1320, 530)], at=(1320, 498), maxw=120)
+    Rl(d, "dbt_serves", [(1320, 370), (1320, 300)], at=(1320, 333), maxw=110)
+    Rl(d, "headroom_loads", [(1490, 370), (1490, 300)], at=(1490, 333), maxw=110)
+    key(d, [K_CONT, ("box", C4_COMP, "#5D82A8", "Component [Component: module]"), K_CHANGES, K_NEW, K_RETIRES, K_DEC,
+            K_DEC_PROPOSED, K_REL, K_REL_NEW, K_REL_RETIRES, ("zone", "none", NAVY, "Container boundary", "8 5")], cols=4)
+    title_block(d, "PDDT model and scenario platform", "C4 level 3: components (target)")
+    return d
+
+
+# ================================================================ 10. environments and promotion
 def c4_environments_and_promotion():
     d = Diagram("c4_environments_and_promotion",
                 "One image per merge: staging gets it at once, prod only after an approval",
@@ -1595,8 +1759,8 @@ def c4_environments_and_promotion():
 
 
 ALL = [c4_l1_system_context, c4_l2_containers_as_is, c4_l2_containers_to_be, c4_l3_api_components,
-       c4_l3_web_components, c4_deployment, data_flow_and_classification, well_architected_scorecard,
-       c4_environments_and_promotion]
+       c4_l3_web_components, c4_l3_model_and_scenario_platform, c4_deployment, data_flow_and_classification,
+       well_architected_scorecard, c4_environments_and_promotion]
 # DIAGRAMS-END
 
 if __name__ == "__main__":

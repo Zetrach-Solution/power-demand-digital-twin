@@ -11,9 +11,12 @@
 # Element fields: name; type (person, system, container, component, infrastructure); scope (internal or external, systems);
 # technology (the [Container: ...] or [Component: ...] text) or tag (the whole bracket text, for elements that are not a C4
 # type); shape (cylinder for a store); status (running, the default; planned: not built yet; parked: built, not running);
-# description (one short line); in_view (a shorter or different line for one view); to_be (the fields that change under
-# decision 0049, with the slices that change them); caption (a small last line, the physical name).
-# Relation fields: from, to, verb, protocol, status (planned or parked: drawn dashed), kind (rollback: drawn red), to_be.
+# description (one short line); in_view (a shorter or different line for one view); to_be (what the target views draw: the
+# fields that change, the change marker `change` (new: not built today; changes; retires) and `decisions`, the records that decide
+# it); caption (a small last line, the physical name). A target view (`target: true` under `views`) draws each element as to_be
+# gives it, with a chip per decision; the other views draw it as it runs today.
+# Relation fields: from, to, verb, protocol, status (planned or parked: drawn dashed), kind (rollback: drawn red), to_be (the fields
+# the target views draw; `change: retires` draws the line red).
 
 decisions:
   # status: what the record's Status line says. A record that reads "accepted when the pull request that carries it merges"
@@ -22,19 +25,7 @@ decisions:
   "0038": {status: accepted}
   "0039": {status: accepted}
   "0041": {status: accepted}
-  "0049":
-    status: accepted
-    slices:
-      - "0  contract: every warehouse and publish table is declared in dbt"
-      - "1  check-result table, /v1/checks and a loader"
-      - "2  dbt contracts enforced; meta carries the dataset id"
-      - "3  dbt run_results loaded into the check-result table"
-      - "4  each contract writes its check result"
-      - "5  the service probes write check results"
-      - "6  dbt lineage into Marquez through openlineage-dbt"
-      - "7  Airflow assets and asset-aware scheduling, per DAG"
-      - "8  DAG files import no data code; the hand lineage list retires"
-      - "9  catalogue generated from the dbt manifest"
+  "0049": {status: accepted}
   "0051":
     status: accepted
     # slice 1: the prod compose file and identity from Git; 2: build once; 3: staging runs the recorded digests (cut over on
@@ -47,6 +38,8 @@ decisions:
   "0065": {status: proposed}
   "0070": {status: accepted}
   "0073": {status: accepted}
+  "0080": {status: accepted}
+  "0081": {status: accepted}
   "SO-10": {status: in force, standing_order: true}
 
 people:
@@ -83,17 +76,22 @@ containers:
     name: Ingest
     technology: Python 3.12
     description: downloads and loads
-    to_be: {technology: "Python 3.12 \u00b7 Airflow task", slices: "7"}
+    to_be: {technology: "Python 3.12 \u00b7 Airflow task", change: changes, decisions: ["0049"]}
   engine:
     name: Estimation engine
     technology: Python 3.12
     description: hourly, per area
-    to_be: {technology: "Python 3.12 \u00b7 Airflow task", slices: "7"}
+    # decision 0080: every model is a package under packages/<model>/ (the first: substation-load), an MLflow pyfunc in an image built from the
+    # lock, run by Airflow with @task.docker; estimate-0.6.5 retires in its phase 4
+    to_be: {name: Model packages, technology: "an image per model, @task.docker", description: "packages/<model>/, MLflow pyfunc",
+            change: changes, decisions: ["0080"]}
   publish:
     name: Publish
     technology: Python 3.12
     description: loads, seals a run
-    to_be: {technology: "Python 3.12 \u00b7 Airflow task", slices: "7"}
+    # decision 0081: db/pub/load_headroom.py retires; dbt builds the served headroom from the scenario job's output
+    to_be: {technology: "Python 3.12 \u00b7 Airflow task", description: "seals a run; no headroom load", change: changes,
+            decisions: ["0049", "0081"]}
   web:
     name: Web app
     technology: React 19 SPA, Vite
@@ -106,7 +104,7 @@ containers:
     description: inputs and estimates
     caption: "(pgdt-db)"
     in_view: {c4_environments_and_promotion: dev and the pipelines write here}
-    to_be: {description: catalogue generated, slices: "0 \u00b7 9"}
+    to_be: {description: "run-keyed outputs; catalogue generated", change: changes, decisions: ["0049", "0080"]}
   pub_db:
     name: pgdt_pub
     technology: PostgreSQL 16
@@ -115,22 +113,25 @@ containers:
     in_view:
       c4_l3_api_components: "schemas pub, pub_internal, metadata; sealed runs only"
       c4_environments_and_promotion: sealed runs; staging and prod read it
-    to_be: {description: + check-result table, slices: "1"}
+    to_be: {description: "+ check results, scenario KPIs and curves", change: changes, decisions: ["0049", "0081"]}
   api:
     name: API
     technology: FastAPI
     description: GET only, disclosure
-    to_be: {description: + /v1/checks, slices: "1"}
+    in_view: {c4_l3_model_and_scenario_platform: "scenario submit, job status; reads"}
+    to_be: {description: "+ /v1/checks; scenario writes", change: changes, decisions: ["0049", "0081"]}
   gateway:
     name: Gateway
     technology: Caddy
     description: one HTTPS origin
     in_view: {c4_l3_api_components: one HTTPS origin; strips /api, c4_l3_web_components: serves /basemap from one PMTiles file}
+    to_be: {description: "+ quotas, rate limits", change: changes, decisions: ["0081"]}
   keycloak:
     name: Keycloak
     technology: Keycloak 26.6
     description: sign-in, realm pgdt
     in_view: {c4_l3_api_components: realm pgdt; signs access tokens, c4_l3_web_components: realm pgdt; code + PKCE}
+    to_be: {description: "+ member organisations", change: changes, decisions: ["0081"]}
   keycloak_store:
     name: Keycloak store
     technology: dev-file
@@ -140,22 +141,25 @@ containers:
     name: dbt project
     technology: dbt-postgres
     description: models beside tables
-    to_be: {description: contract = catalogue, slices: "0 \u00b7 2 \u00b7 3"}
+    to_be: {technology: "dbt-postgres, dbt-duckdb", description: "contracts; scenario KPIs", change: changes,
+            decisions: ["0049", "0081"]}
   checks:
     name: Governance checks
     technology: Python 3.12
     description: contracts, golden
-    to_be: {description: contracts; loads run_results, slices: "4"}
+    to_be: {description: contracts; loads run_results, change: changes, decisions: ["0049"]}
   marquez:
     name: Marquez
     technology: OpenLineage
     description: lineage view
-    to_be: {description: DAG and dbt lineage, slices: "6 \u00b7 8"}
+    to_be: {description: DAG and dbt lineage, change: changes, decisions: ["0049"]}
   airflow:
     name: Airflow
     technology: Airflow 3.3.1
     description: schedules jobs
-    to_be: {description: the only scheduler; assets, slices: "7 \u00b7 8"}
+    # decision 0080: Airflow 3.4 with the LocalExecutor runs every model; decision 0081: the generic DAGs estimate_run and scenario_run
+    to_be: {technology: Airflow 3.4, description: "estimate_run, scenario_run; assets", change: changes,
+            decisions: ["0049", "0080", "0081"]}
   mlflow:
     # Drawn parked in the container views: its WSL2 service retired with the Windows exit (#744), and no DAG calls
     # orchestration/scoring_service.py or weekly_compare.py, which are run by hand. The platform's MLflow on ESI (pgdt-svc's units
@@ -164,7 +168,9 @@ containers:
     technology: tracking server
     status: parked
     description: research experiments
-    to_be: {description: experiments only, slices: rule}
+    # decision 0080: MLflow Tracking and the MLflow Model Registry are the one record of runs and models; the aliases are the one champion pointer
+    to_be: {status: running, technology: "MLflow 3.18", description: "tracking; registry, @champion, @challenger", change: changes,
+            decisions: ["0080"]}
   host_jobs:
     name: Host jobs
     technology: Task Scheduler
@@ -178,7 +184,42 @@ containers:
     technology: Python 3.12
     status: planned
     description: service levels
-    to_be: {status: running, slices: "NEW \u00b7 5"}
+    to_be: {status: running, change: new, decisions: ["0049"]}
+  # The scenario platform of decision 0081 (accepted). None is built; the lake of decision 0060 runs only on the development account.
+  scenario_engine:
+    name: Scenario engine
+    technology: "an image, @task.docker"
+    status: planned
+    description: base case + scenario delta
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  scenario_sidecar:
+    name: Scenario sidecar
+    technology: "the champion's scenario image"
+    status: planned
+    description: "tier 2: one station, on loopback"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  scenario_registry:
+    name: Scenario registry
+    technology: append-only
+    shape: cylinder
+    status: planned
+    description: scenario versions by content hash
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  scenario_results:
+    name: Scenario results
+    technology: "Apache Iceberg, Polaris REST catalog"
+    shape: cylinder
+    status: planned
+    description: "by version, run, station, hour"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  # The background-job runner the concern async_jobs named (decision 0059, ring assess); never built. Decision 0081 drops it: a background
+  # job is an Airflow DAG run started through the Airflow REST API v2.
+  celery:
+    name: Celery workers
+    technology: "Celery, Valkey"
+    status: planned
+    description: "async_jobs; never built"
+    to_be: {change: retires, decisions: ["0081"]}
 
 components:
   # The API container (dt/api and dt/disclosure), C4 level 3.
@@ -273,6 +314,91 @@ components:
     technology: data/api.ts, schema.d.ts
     description: openapi-fetch; fixtures without VITE_API_URL
 
+  # The model and scenario platform (decisions 0080 and 0081), C4 level 3: the components of Airflow, of a model package and of the scenario
+  # engine. The evaluation harness runs today (#1100); the engine registry and the headroom loader retire.
+  calibration_pipeline:
+    name: Calibration pipeline
+    technology: Airflow DAG per model family
+    status: planned
+    description: "features, checks, fit, scoring, gate, registration"
+    to_be: {status: running, change: new, decisions: ["0080"]}
+  evaluation_harness:
+    name: Evaluation harness
+    technology: dt/validate/evaluation_harness.py
+    description: the eight accuracy KPIs, one code for every engine
+    to_be: {description: "the eight accuracy KPIs, as a pipeline step", change: changes, decisions: ["0080"]}
+  promotion_gate:
+    name: Promotion gate
+    technology: mlflow.validate_evaluation_results
+    status: planned
+    description: "a threshold per KPI on the registered protocol"
+    to_be: {status: running, change: new, decisions: ["0080"]}
+  estimate_run:
+    name: estimate_run
+    technology: "Airflow DAG, generic"
+    status: planned
+    description: "batch inference: predict, area by area"
+    to_be: {status: running, change: new, decisions: ["0080", "0081"]}
+  scenario_run:
+    name: scenario_run
+    technology: "Airflow DAG, generic"
+    status: planned
+    description: "Params: the spec's JSON Schema"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  model_features:
+    name: Feature preparation
+    technology: a module of the package
+    status: planned
+    description: apart from the estimator
+    to_be: {status: running, change: new, decisions: ["0080"]}
+  model_estimator:
+    name: Estimator
+    technology: scikit-learn estimator API
+    status: planned
+    description: "fit: calibration; predict: the hourly estimate"
+    to_be: {status: running, change: new, decisions: ["0080"]}
+  model_pyfunc:
+    name: Pyfunc wrapper
+    technology: "MLflow pyfunc, models from code"
+    status: planned
+    description: "signature: inputs, outputs, params"
+    to_be: {status: running, change: new, decisions: ["0080"]}
+  scenario_spec:
+    name: Scenario spec
+    technology: "pydantic model, JSON Schema"
+    status: planned
+    description: "base case, modifications, parameters"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  modification_types:
+    name: Modification types
+    technology: "entry points pddt.scenarios"
+    status: planned
+    description: "add PV (D1), load, storage, weather year"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  base_case_resolver:
+    name: Base case resolver
+    technology: "models:/<name>@champion"
+    status: planned
+    description: "resolved once, logged"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  scenario_delta:
+    name: Scenario delta
+    technology: "apply(base_case, spec) -> delta"
+    status: planned
+    description: "each modification in order; KPIs"
+    to_be: {status: running, change: new, decisions: ["0081"]}
+  # what retires (decision 0081, Consequences): the homegrown champion pointer and the headroom loader
+  engine_registry:
+    name: Engine registry
+    technology: "conf/model/engines/, mlflow_registry.py"
+    description: "YAML aliases, mirrored into MLflow"
+    to_be: {change: retires, decisions: ["0080", "0081"]}
+  headroom_loader:
+    name: Headroom loader
+    technology: db/pub/load_headroom.py
+    description: loads the indicative headroom
+    to_be: {change: retires, decisions: ["0081"]}
+
 infrastructure:
   export_dir: {name: Export folder, technology: PGDT_EXPORT_DIR, shape: cylinder, description: one folder per sealed run}
   audit_record: {name: Disclosure audit record, technology: "JSONL, PGDT_AUDIT_PATH", shape: cylinder,
@@ -302,7 +428,8 @@ environments:
                   description: "compose.lan.yaml, env/staging.env"}
   staging_record: {name: Staging deployment record, tag: "GitHub Deployment: staging", description: both digests; promote checks it}
   staging_api: {name: Staging API, tag: "Container: pgdt-api by digest", slice: 3, description: the read roles prod uses}
-  approval: {name: Manual approval, tag: "GitHub environment: production", description: after the walk on 18443 (SO-10 B)}
+  approval: {name: Manual approval, tag: "GitHub environment: production", description: after the walk on 18443 (SO-10 B),
+             in_view: {c4_l3_model_and_scenario_platform: "the project lead approves the release"}}
   prod_stack: {name: pgdt_gateway_lan, tag: "Container: Caddy, API, Keycloak", description: images by tag (grid-0.6.0)}
   prod_config: {name: Compose and identity from Git, tag: conf/gateway at the release tag, slice: 1,
                 description: "release_up.sh lan up: compose.lan.yaml, env/lan.env"}
@@ -330,10 +457,12 @@ relations:
   # containers
   ingest_downloads: {from: ingest, to: public_sources, verb: Downloads public files, protocol: HTTPS}
   ingest_writes: {from: ingest, to: warehouse_db, verb: Writes raw tables, protocol: SQL}
-  engine_rw: {from: engine, to: warehouse_db, verb: "Reads inputs, writes estimates", protocol: SQL}
+  engine_rw: {from: engine, to: warehouse_db, verb: "Reads inputs, writes estimates", protocol: SQL,
+              to_be: {verb: "Reads dbt models, writes run-keyed outputs"}}
   publish_reads: {from: publish, to: warehouse_db, verb: Reads the champion run, protocol: SQL}
   publish_seals: {from: publish, to: pub_db, verb: Loads and seals a run, protocol: SQL}
-  api_reads_pub: {from: api, to: pub_db, verb: Reads the sealed run, protocol: "SQL, read-only"}
+  api_reads_pub: {from: api, to: pub_db, verb: Reads the sealed run, protocol: "SQL, read-only",
+                  to_be: {verb: "Reads the sealed run; tier 1: curves"}}
   gateway_api: {from: gateway, to: api, verb: Forwards /api/*, protocol: HTTP}
   web_gateway: {from: web, to: gateway, verb: Calls /api and /auth, protocol: "HTTPS, JSON"}
   gateway_keycloak: {from: gateway, to: keycloak, verb: Forwards /auth, protocol: HTTP}
@@ -357,6 +486,49 @@ relations:
   probes_write_results: {from: probes, to: pub_db, verb: Writes probe results, protocol: SQL, status: planned}
   probes_api: {from: probes, to: api, verb: Probes, protocol: HTTPS, status: planned}
   dbt_lineage: {from: dbt, to: marquez, verb: Sends lineage, protocol: OpenLineage, status: planned}
+  # the model and scenario platform (decisions 0080 and 0081), at container level
+  engine_mlflow: {from: engine, to: mlflow, verb: "Logs runs, resolves @champion", protocol: MLflow client, status: planned}
+  scenario_mlflow: {from: scenario_engine, to: mlflow, verb: "Logs the run, resolves the base case", protocol: MLflow client,
+                    status: planned}
+  scenario_base_case: {from: scenario_engine, to: warehouse_db, verb: Reads the base case run, protocol: SQL, status: planned}
+  scenario_writes: {from: scenario_engine, to: scenario_results, verb: Writes deltas and KPIs, protocol: "PyIceberg, Iceberg REST",
+                    status: planned}
+  dbt_reads_results: {from: dbt, to: scenario_results, verb: Reads results by snapshot, protocol: dbt-duckdb, status: planned}
+  dbt_serves: {from: dbt, to: pub_db, verb: "Builds KPIs, curves, headroom", protocol: SQL, status: planned}
+  api_registers: {from: api, to: scenario_registry, verb: Registers scenario versions, protocol: SQL, status: planned}
+  api_sidecar: {from: api, to: scenario_sidecar, verb: "Tier 2: one station", protocol: "HTTP, loopback", status: planned}
+  api_airflow: {from: api, to: airflow, verb: "Tier 3: starts scenario_run, reads its state", protocol: Airflow REST API v2,
+                status: planned}
+  # the model and scenario platform, at component level
+  calibration_fit: {from: calibration_pipeline, to: model_estimator, verb: Calls fit, protocol: "@task.docker", status: planned}
+  calibration_scores: {from: calibration_pipeline, to: evaluation_harness, verb: Scores the candidate, protocol: task, status: planned}
+  calibration_gates: {from: calibration_pipeline, to: promotion_gate, verb: Gates the candidate, protocol: task, status: planned}
+  harness_logs: {from: evaluation_harness, to: mlflow, verb: Logs the eight KPIs, protocol: mlflow.log_metrics, status: planned}
+  gate_registers: {from: promotion_gate, to: mlflow, verb: "Registers a passing version", protocol: MLflow client, status: planned}
+  release_promotes: {from: approval, to: mlflow, verb: Moves @champion, protocol: "promote.yml, promotion account", status: planned}
+  estimate_resolves: {from: estimate_run, to: mlflow, verb: Resolves @champion, protocol: MLflow client, status: planned}
+  estimate_predicts: {from: estimate_run, to: model_pyfunc, verb: "Calls predict, area by area", protocol: "@task.docker", status: planned}
+  estimate_writes: {from: estimate_run, to: warehouse_db, verb: Writes run-keyed estimates, protocol: "SQL, COPY", status: planned}
+  pyfunc_estimator: {from: model_pyfunc, to: model_estimator, verb: Wraps, protocol: python_function, status: planned}
+  estimator_features: {from: model_estimator, to: model_features, verb: Takes the inputs from, protocol: call, status: planned}
+  features_read: {from: model_features, to: warehouse_db, verb: Reads contracted dbt models, protocol: SQL, status: planned}
+  api_starts_run: {from: api, to: scenario_run, verb: "Tier 3: triggers, reads the state", protocol: Airflow REST API v2, status: planned}
+  scenario_run_engine: {from: scenario_run, to: scenario_spec, verb: Runs the engine on the spec, protocol: "@task.docker, Params",
+                        status: planned}
+  spec_types: {from: scenario_spec, to: modification_types, verb: Lists typed modifications, protocol: discriminated union, status: planned}
+  spec_base_case: {from: scenario_spec, to: base_case_resolver, verb: Names the base case, protocol: call, status: planned}
+  base_case_mlflow: {from: base_case_resolver, to: mlflow, verb: "Resolves the alias, logs the run", protocol: MLflow client,
+                     status: planned}
+  base_case_reads: {from: base_case_resolver, to: warehouse_db, verb: Reads the base case run, protocol: SQL, status: planned}
+  base_case_delta: {from: base_case_resolver, to: scenario_delta, verb: Hands over the base case, protocol: call, status: planned}
+  delta_applies: {from: scenario_delta, to: modification_types, verb: "Calls apply()", protocol: entry points,
+                  status: planned}
+  delta_writes: {from: scenario_delta, to: scenario_results, verb: Writes deltas and KPIs, protocol: "PyIceberg, Iceberg REST",
+                 status: planned}
+  # what retires: the YAML aliases and their mirror (decisions 0080, 0081) and the headroom loader (decision 0081)
+  registry_mirrors: {from: engine_registry, to: mlflow, verb: Mirrors the YAML aliases, protocol: MLflow client,
+                     to_be: {change: retires}}
+  headroom_loads: {from: headroom_loader, to: pub_db, verb: Loads headroom rows, protocol: SQL, to_be: {change: retires}}
   # API components
   web_calls_api: {from: web, to: gateway, verb: Calls /api/v1/*, protocol: "HTTPS, bearer token"}
   gateway_mw: {from: gateway, to: api_middleware, verb: Forwards /v1/*, protocol: HTTP}
@@ -630,13 +802,15 @@ host_jobs:
     tasks: [pgdt_check_results (its last task ping_alive), pgdt-prd-check-results (ESI)]
     checks: [check-results, check-results-prd]
 
-# The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites.
+# The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites; target: the view
+# draws the target state (each element's to_be, with its change marker and a chip per deciding record).
 views:
   c4_l1_system_context: {version: "1.2", date: "2026-11-26", decisions: ["0033", "0049"]}
   c4_l2_containers_as_is: {version: "1.4", date: "2026-12-15", decisions: ["0033", "0039"]}
-  c4_l2_containers_to_be: {version: "1.3", date: "2026-12-15", decisions: ["0049", "0033"]}
+  c4_l2_containers_to_be: {version: "2.0", date: "2026-12-15", decisions: ["0080", "0081", "0049"], target: true}
   c4_l3_api_components: {version: "1.2", date: "2026-12-15", decisions: ["0033", "0038", "0049"], owner: PDDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
+  c4_l3_model_and_scenario_platform: {version: "1.0", date: "2026-12-15", decisions: ["0080", "0081"], target: true}
   c4_deployment: {version: "1.8", date: "2026-12-15", decisions: ["0041", "0070", "0073"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}
   well_architected_scorecard: {version: "1.3", date: "2026-11-27", decisions: ["0041", "0049"]}
