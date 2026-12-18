@@ -223,12 +223,13 @@ def test_login_coverage_binds_the_two_agent_roles_with_the_same_text():
 
 
 def test_each_probe_takes_its_role_as_an_identifier_and_is_otherwise_the_same_text():
-    old = [(f"{c.SHORT[role]} {what}", expect, f"SET ROLE {role}; {q}") for role in (EST, PLAT, ENGINE) for what, expect, q in rp.PROBES[role]]
+    short = {**c.SHORT, ENGINE: "engine", rp.PROJECTION: "projection"}           # a role without a SHORT name: its own, without pgdt_
+    old = [(f"{short[role]} {what}", expect, f"SET ROLE {role}; {q}") for role in (EST, PLAT, ENGINE, rp.PROJECTION) for what, expect, q in rp.PROBES[role]]
     old += [("platform sees a table estimation created", "ok",
              f"SET ROLE {EST}; CREATE TABLE exp_estimation.{rp.PROBE}(x int); RESET ROLE; SET ROLE {PLAT}; SELECT * FROM exp_estimation.{rp.PROBE};"),
             ("estimation sees a table platform created in public_data", "ok",
              f"SET ROLE {PLAT}; CREATE TABLE public_data.{rp.PROBE}(x int); RESET ROLE; SET ROLE {EST}; SELECT * FROM public_data.{rp.PROBE};")]
-    for role in (EST, PLAT, ENGINE):
+    for role in (EST, PLAT, ENGINE, rp.PROJECTION):
         old = [(w, e, q.replace(f"SET ROLE {role};", f"SET ROLE {quoted(role)};")) for w, e, q in old]
     assert c.PROBES == old
 

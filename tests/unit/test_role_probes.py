@@ -11,15 +11,18 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance
 from role_probes import (  # noqa: E402
     APPENDS,
     DIRECT_HOLDERS,
+    DIRECT_READS,
     ENGINE,
     ENGINE_PRESENT_SQL,
     EST,
     ESTIMATES,
+    GATES,
     GRID_PROBES,
     LAYERS,
     PLAT,
     PROBE,
     PROBES,
+    PROJECTION,
     READS,
     needs,
     stray_writes_sql,
@@ -165,9 +168,44 @@ def test_the_engine_reads_tepcos_truth_through_the_view_and_no_other_truth():
     assert not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("calib", sql) and (role != ENGINE or sql not in ok)]
 
 
-def test_the_direct_holders_are_the_four_of_their_decisions_and_join_no_layer():
-    assert set(DIRECT_HOLDERS) == {ENGINE, EST, "pgdt_migrator", "postgres"}
+def test_the_direct_holders_are_the_five_of_their_decisions_and_join_no_layer():
+    assert set(DIRECT_HOLDERS) == {ENGINE, EST, PROJECTION, "pgdt_migrator", "postgres"}
     assert not set(DIRECT_HOLDERS) & set(LAYERS)                                # a login is a layer member or a holder, never both
+    assert DIRECT_READS == {PROJECTION: "pgdt_read"}                            # the projection inherits the read layer, for its reads alone
+    assert set(DIRECT_READS) <= set(DIRECT_HOLDERS) and set(DIRECT_READS.values()) <= set(LAYERS.values())
+
+
+# ---- pgdt_projection, the canonical projection's login (db/migrate_202612181600, decision 0083) -------------------------------------------
+
+PROJECTION_WRITES = {"canonical.demand", "canonical.node", "validation.station_key_map", f"{ESTIMATES}.estimation_run"}
+
+
+def test_the_projection_writes_its_relations_and_is_refused_the_rest():
+    ok, denied = _probes(PROJECTION, "ok"), _probes(PROJECTION, "denied")
+    assert "DELETE FROM canonical.demand WHERE false;" in ok
+    assert f"UPDATE {Q}.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;" in ok
+    assert f"UPDATE {Q}.estimation_run SET run_id = run_id WHERE false;" in denied
+    assert "DELETE FROM public_data.area_demand_by_voltage WHERE false;" in denied
+    assert f"DELETE FROM {Q}.estimated_demand WHERE false;" in denied
+    assert f"CREATE TABLE canonical.{PROBE}(x int);" in denied
+    for sql in ok:
+        m = _WRITE.match(sql)
+        assert m and f"{m.group(2)}.{m.group(3)}" in PROJECTION_WRITES, sql
+
+
+def test_the_platform_no_longer_writes_the_projection_and_still_appends_to_the_audit_trail():
+    ok, denied = _probes(PLAT, "ok"), _probes(PLAT, "denied")
+    assert "DELETE FROM canonical.demand WHERE false;" in denied
+    assert "UPDATE lab_data.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;" in denied
+    assert not [sql for sql in ok if "canonical.demand" in sql or "station_key_map" in sql or "t2_capture_pct" in sql]
+    assert "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;" in ok
+
+
+def test_the_projections_probes_wait_for_its_role_through_one_gate():
+    pattern, query, why = GATES["projection"]
+    assert query == "SELECT to_regrole('pgdt_projection') IS NOT NULL" and "migrate_202612181600" in why
+    assert needs("projection", 'SET ROLE "pgdt_projection"; DELETE FROM canonical.demand WHERE false;')
+    assert not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("projection", sql)]     # the raw probes: the agent side never skips
 
 
 def test_each_decision_a_direct_holder_cites_exists():

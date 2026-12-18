@@ -65,6 +65,25 @@ cannot connect as `pgdt_engine` stops, and the setup below is finished first. To
 6. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `engine` probes pass (they are skipped until 080 is applied).
 7. `[Lead]` The next run with `estimate` true, after a restore point, logs `as pgdt_engine (dsn)` and ends green.
 
+**The projection's login (migrate_202612181600, decision 0083).** The `sync_canonical` and `publish_capture` tasks run their scripts as
+`pgdt_projection`, a login that reads through `pgdt_read` and writes exactly what the two scripts write: `canonical.demand`, `canonical.node`,
+the audit trail `canonical.correction_log`, the naming bridge `validation.station_key_map` and the run register's `t2_capture_pct`. Their
+command lines alone set `DT_DB_ROLE=pgdt_projection`; the lock check before them runs as the pinned session. It connects through docker exec,
+as `pgdt_platform` does, with no password and no DSN file. `pgdt_platform`, and so every loader, no longer writes the projection. To set it
+up, once, in this order, with no load, estimate or `pgdt_pipeline` run in progress:
+
+1. `[Lead]` With the project lead's recorded approval (a one-way door: it widens what `pgdt_migrator` may grant in `validation`), as the
+   superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
+   `GRANT INSERT ON validation.station_key_map TO pgdt_migrator WITH GRANT OPTION;`. Migration 202612181600 stops at its preconditions until then.
+2. `[Lead]` Rehearse it as `pgdt_migrator` (`BEGIN; \i db/migrate_202612181600_projection_role.sql; ROLLBACK;`), then apply it by the release
+   step ("Migrations through Flyway"). Its closing notice lists the grant of `pgdt_ingest` it could not revoke.
+3. `[Lead]` As the superuser through the logged route, in one transaction: `REVOKE INSERT ON validation.station_key_map FROM pgdt_ingest;`.
+4. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `projection` probes pass (they are skipped until the role exists),
+   and so do the `platform` probes that expect `canonical.demand` and `t2_capture_pct` refused.
+
+Until step 2 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
+and apply it in the same release window.
+
 The commands are the fallback, run by hand in a checkout when Airflow is not available. Step 1 runs as `pgdt_engine` there too,
 over the same DSN file:
 
@@ -72,8 +91,8 @@ over the same DSN file:
 DT_DB_CONTAINER=pgdt-db python -m dt.calib.p0_phantom_lf   # 0. the level file station_levels_v6.csv, before the estimate
 DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>" ALLOW_DB_WRITE=1 \
   python pipelines/persist_stage2_fy2024.py     # 1. estimate -> single source of truth
-DT_DB_CONTAINER=pgdt-db python pipelines/sync_canonical.py   # 2. project to canonical
-DT_DB_CONTAINER=pgdt-db python dt/validate/publish_capture.py  # 2b. published capture % (validation side, after 2)
+DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python pipelines/sync_canonical.py   # 2. project to canonical
+DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python dt/validate/publish_capture.py  # 2b. published capture % (validation side, after 2)
 # 2c. trigger the Airflow DAG pgdt_dbt by hand (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`")
 DT_DB_CONTAINER=pgdt-db python dt/validate/stage2_monthly_blend.py  # 3. blind validation
 DT_DB_CONTAINER=pgdt-db python dt/publish/gen_key_numbers.py    # 4. published figures
@@ -3847,12 +3866,12 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 
 | Layer role | Member | Holds |
 |---|---|---|
-| `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer; the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
-| `pgdt_read` | `pgdt_ci_ro` | what migrate_072 granted the read-only role |
+| `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer, but the projection's writes (migrate_202612181600 moves them to `pgdt_projection`); the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
+| `pgdt_read` | `pgdt_ci_ro`, and `pgdt_projection` for its reads | what migrate_072 granted the read-only role |
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 
-Four login roles join no layer and hold their own grants by decision (`role_probes.DIRECT_HOLDERS`): `pgdt_engine` (0065, 0075), `pgdt_estimation` (0065), `pgdt_migrator` and `postgres` (0064); `check_role_grants.py --container` fails on any other login role outside the table above, and names it.
+Five login roles join no layer and hold their own grants by decision (`role_probes.DIRECT_HOLDERS`): `pgdt_engine` (0065, 0075), `pgdt_estimation` (0065), `pgdt_projection` (0083), `pgdt_migrator` and `postgres` (0064); `check_role_grants.py --container` fails on any other login role outside the table above, and names it. `pgdt_projection` also inherits `pgdt_read`, for its reads alone (`role_probes.DIRECT_READS`), and the checker fails it if it does not.
 
 The row-level policies on the two row-secured tables (the run register and the
 distribution register) name the layer role, and apply to its member. What a login role owns stays its

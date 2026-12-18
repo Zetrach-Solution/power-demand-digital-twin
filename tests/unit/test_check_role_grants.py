@@ -23,6 +23,7 @@ from role_probes import (  # noqa: E402
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
     DIRECT_HOLDERS,
+    DIRECT_READS,
     ENGINE,
     EST,
     EXP_PRESENT_SQL,
@@ -30,6 +31,7 @@ from role_probes import (  # noqa: E402
     GRID_PRESENT_SQL,
     LAYERS,
     PLAT,
+    PROJECTION,
     READS,
 )
 
@@ -232,25 +234,26 @@ def _report():
     return seen, (lambda ok, what, detail="": seen.append((ok, what, detail)) or ok)     # returns ok, as reporter()'s report does
 
 
-MEMBERS = {role: (0, "t") for role in LAYERS}
+MEMBERS = {role: (0, "t") for role in {**LAYERS, **DIRECT_READS}}
 DEV = "dbt_dev_runner"
 
 
 def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
     seen, report = _report()
     c.layer_coverage(_layer_run(MEMBERS, (0, "")), report)
-    assert len(seen) == 8 and all(ok for ok, _, _ in seen)
+    assert len(seen) == 9 and all(ok for ok, _, _ in seen)
     assert [what for _, what, _ in seen][4:] == [
         "dbt_runner inherits the privileges of its layer role pgdt_transform",
         "dbt_runner holds no direct privilege: all of it comes through pgdt_transform",
         f"{DEV} inherits the privileges of its layer role pgdt_transform",
-        f"{DEV} holds no direct privilege: all of it comes through pgdt_transform"]
+        f"{DEV} holds no direct privilege: all of it comes through pgdt_transform",
+        f"{PROJECTION} inherits the privileges of its layer role pgdt_read"]          # a direct holder: its own writes are not reported
 
 
 def test_the_declared_direct_grant_of_the_dev_login_passes():
     seen, report = _report()
     c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev")), report)
-    assert len(seen) == 8 and all(ok for ok, _, _ in seen)
+    assert len(seen) == 9 and all(ok for ok, _, _ in seen)
 
 
 @pytest.mark.parametrize("grant", ["schema dbt_prod", "relation dbt_dev.some_model", "schema dbt_dev_other", "routine dbt_dev.f(integer)"])
@@ -380,6 +383,16 @@ def test_the_grid_and_engine_skips_are_unchanged():
     assert grid and all(c.skip_reason(sql, _present("grid")) == "the grid schema is not applied yet: migrate_026/027" for sql in grid)
     engine = [sql for _, _, sql in c.PROBES if sql.startswith(c.as_role(ENGINE, ""))]
     assert all(c.skip_reason(sql, _present(), engine_present=False) == f"the role {ENGINE} does not exist yet: migrate_080" for sql in engine)
+
+
+def test_the_projections_probes_alone_are_skipped_while_its_role_is_absent_and_named_as_projection():
+    """migrate_202612181600 creates pgdt_projection: until then its probes are skipped through the gate, loudly, and no other probe is."""
+    mine = {what for what, _, sql in c.PROBES if sql.startswith(c.as_role(PROJECTION, ""))}
+    assert mine and all(what.startswith("projection ") for what in mine) and len(mine) == len(c.ROLE_PROBES[PROJECTION])
+    reasons = {what: c.skip_reason(sql, _present("projection")) for what, _, sql in c.PROBES}
+    assert {what for what, why in reasons.items() if why} == mine
+    assert set(filter(None, reasons.values())) == {f"the role {PROJECTION} does not exist yet: migrate_202612181600"}
+    assert not any(c.skip_reason(sql, _present()) for _, _, sql in c.ROLE_PROBES[PROJECTION])     # the agent side, its own session
 
 
 def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_why():

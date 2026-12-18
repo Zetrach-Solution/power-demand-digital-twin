@@ -55,6 +55,7 @@ from role_probes import (  # noqa: E402
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
     DIRECT_HOLDERS,
+    DIRECT_READS,
     ENGINE,
     ENGINE_PRESENT_SQL,
     EST,
@@ -73,16 +74,14 @@ from dt import db as _db  # noqa: E402  values bound by _db.bind, names composed
 # Decision 0003: estimation reads these four schemas, nothing withheld. A sealed
 # set, if one is ruled, is withheld row by row, so it does not appear here.
 READ_SCHEMAS = READS[EST]
-SHORT = {EST: "estimation", PLAT: "platform", ENGINE: "engine"}
+SHORT = {EST: "estimation", PLAT: "platform"}   # any other role by its name without pgdt_: engine, projection
 
-# Japanese text through both routes of the agent's session (IWA-84). CI and the superuser side only take the docker route, where a non-ASCII
-# command always worked. On the DSN route psql's command line arrived in cp932 and every such query failed, and no gate walked that path.
+# Japanese text through both routes of the agent's session (IWA-84): on the DSN route psql's command line arrived in cp932 and every such query failed.
 JA = "\u914d\u5909"
 JA_SQL = "SELECT '\u914d\u5909'::text;"
 
-# 'N|tables': how many row-secured tables in the schemas bound to %s there are, and those with no SELECT policy for the current user. A grant
-# without a policy shows a role no rows and raises no error (IWA-86). The agent's session cannot count what it cannot see, but it can read the
-# catalogue: a row-secured table it reads must carry a policy for it, directly, through a role it belongs to, or for public.
+# 'N|tables': the row-secured tables in the schemas bound to %s, and those with no SELECT policy for the current user, directly, through a role it
+# belongs to, or for public: the agent's session cannot count rows it cannot see, but it reads the catalogue (IWA-86).
 UNPOLICED_SQL = """WITH rls AS (
         SELECT n.nspname AS s, c.relname AS t FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -121,15 +120,16 @@ def hidden_rows(run, role, schemas):
 
 
 def layer_coverage(run, report):
-    """Decision 0065 (db/migrate_078, 082): each login role of LAYERS inherits its layer role, and holds no privilege directly on a schema,
-    relation, column or routine but its DECLARED_DIRECT. `run(sql)` runs as the superuser and returns (returncode, output); a missing role fails."""
+    """Decision 0065 (db/migrate_078, 082): each login of LAYERS inherits its layer role and holds directly on a schema, relation, column or routine
+    only its DECLARED_DIRECT; each of DIRECT_READS inherits its read layer. `run(sql)` runs as the superuser; a missing role fails."""
     rc_direct, direct = run(DIRECT_GRANTS_SQL + ";")
-    for role, layer in LAYERS.items():
+    for role, layer in {**LAYERS, **DIRECT_READS}.items():
         rc, out = run(f"SELECT pg_has_role('{role}', '{layer}', 'USAGE');")
         report(rc == 0 and out == "t", f"{role} inherits the privileges of its layer role {layer}", "" if rc == 0 and out == "t" else out[:160])
         mine = (o.split(":", 1)[1] for o in sorted(direct.splitlines()) if o.startswith(role + ":"))
         held = "; ".join(o for o in mine if o not in DECLARED_DIRECT.get(role, ())) if rc_direct == 0 else direct
-        report(rc_direct == 0 and held == "", f"{role} holds no direct privilege: all of it comes through {layer}", held[:300])
+        if role in LAYERS:
+            report(rc_direct == 0 and held == "", f"{role} holds no direct privilege: all of it comes through {layer}", held[:300])
 
 
 def login_coverage(run, report):
@@ -150,8 +150,8 @@ def as_role(role, stmt):      # `stmt` taken as `role`: SET ROLE with the role c
 
 
 # Each role's own probes, taken as that role; then the two that need both roles.
-PROBES = [(f"{SHORT[role]} {what}", expect, as_role(role, sql))
-          for role in (EST, PLAT, ENGINE) for what, expect, sql in ROLE_PROBES[role]] + [
+PROBES = [(f"{SHORT.get(role, role.removeprefix('pgdt_'))} {what}", expect, as_role(role, sql))
+          for role in ROLE_PROBES for what, expect, sql in ROLE_PROBES[role]] + [
     ("platform sees a table estimation created", "ok",
      as_role(EST, "CREATE TABLE exp_estimation._probe(x int); RESET ROLE; ") + as_role(PLAT, "SELECT * FROM exp_estimation._probe;")),
     ("estimation sees a table platform created in public_data", "ok",
@@ -279,7 +279,7 @@ def agent_main():
     report(got == JA, "Japanese text in a query, through text()", "" if got == JA else got)
     rc, got = run(JA_SQL)
     report(rc == 0 and got == JA, "Japanese text in a query, through psql()", "" if got == JA else got[:160])
-    checked, unpoliced = _db.text(UNPOLICED_SQL, params=[list(READS[role])]).split("|", 1)
+    checked, unpoliced = _db.text(UNPOLICED_SQL, params=[list(READS.get(role, ()))]).split("|", 1)
     report(unpoliced == "", f"every row-secured table it reads ({checked}) has a policy for it",
            f"no SELECT policy for {role}: {unpoliced}" if unpoliced else "")
     if role == EST:

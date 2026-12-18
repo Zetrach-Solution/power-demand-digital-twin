@@ -1522,7 +1522,9 @@ names:
     - {name: dbt_dev_runner, kind: database role,
        note: "the dbt dev target's login role (db/migrate_081): joins pgdt_transform for its reads, creates in dbt_dev and owns what it builds there, holds nothing on dbt_prod; dbt_runner stays the prod target's login"}
     - {name: pgdt_read, kind: database role,
-       note: "the read-only layer's NOLOGIN group role of decision 0065; member: pgdt_ci_ro"}
+       note: "the read-only layer's NOLOGIN group role of decision 0065; members: pgdt_ci_ro, and pgdt_projection for its reads"}
+    - {name: pgdt_projection, kind: database role,
+       note: "the canonical projection's login role (decision 0083; db/migrate_202612181600): pgdt_pipeline's sync_canonical and publish_capture run as it through docker exec, with no password; reads through pgdt_read; writes canonical.demand, canonical.node, canonical.correction_log, validation.station_key_map and lab_data.estimation_run.t2_capture_pct, and nothing else; creates nothing"}
     - {name: changelog.d, kind: folder,
        note: "the changelog fragments of decision 0072, one folder per product (changelog.d/<product>/) with its towncrier.toml, and the release entry's template"}
     - {name: templates/experiment/, kind: folder,
