@@ -24,7 +24,8 @@ them (#1148).
    common guiding principles.
 2. **0080's three work items are named as functions**: conceptual soundness under Map and Measure; ongoing monitoring (0080 point 5)
    under Manage and Measure; outcomes analysis (0080 point 4) under Measure.
-3. **The model card holds the governance crosswalk**: one row per existing control, with its path, its NIST AI RMF function, its
+3. **The model card holds the governance crosswalk**: one row per existing control the card's framework tables name, and one per gap they
+   evidence, with its path, its NIST AI RMF function, its
    ISO/IEC 42001 Annex A area, its METI principle and its status (`docs/MODEL_CARD.md`, "Governance").
 4. This record decides vocabulary only. It adds no control, tool or check.
 

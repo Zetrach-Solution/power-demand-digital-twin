@@ -419,7 +419,8 @@ Each row says how far its mechanism has got:
 
 ### Governance crosswalk
 
-One row per control, and one per gap the sections below evidence. Model risk management's
+One row per control the tables below name, and one per gap they evidence. A control that a
+required check of the pull request gate runs cites that check as its run. Model risk management's
 three elements fall under the functions: conceptual soundness under Map and Measure,
 ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 
@@ -429,6 +430,14 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | registered evaluation set and the eight KPIs | `dt/validate/evaluation_set.py` (#1254); `dt/validate/evaluation_harness.py` | Measure | A.6 life cycle | Transparency | built, not yet run |
 | MLflow run lineage | `dt/registry/tracking.py` (decision 0082 point 2), used by `pipelines/persist_stage2_fy2024.py` | Measure, Govern | A.6 life cycle, A.7 data | Accountability, Transparency | built, not yet run |
 | this model card | `docs/MODEL_CARD.md` | Govern, Map | A.8 information for interested parties | Transparency | running |
+| the contracts (C1 keeps transformer truth out of the engine's input view) | `governance/check_contracts.py`, run on every pull request by the database job of `.github/workflows/gates.yml` | Map, Measure | A.7 data | Safety, Fairness | running |
+| the golden reference | `governance/golden.py --check`, run beside the contracts in the same job | Measure | A.6 life cycle | Safety, Transparency | running |
+| versions in tags and changelogs (decision 0026) | the pre-commit hook against a version or state word in a file name, `.pre-commit-config.yaml`, run by the pull request gate | Govern, Manage | A.6 life cycle | Accountability | running |
+| roles and owners | `governance/policies/roles.yaml`, read by `governance/policy.py`; `tests/unit/test_policy.py`, run on every pull request, checks that every tracked path has one owner | Govern | A.3 internal organisation | Accountability | running |
+| the project lead's approval of a release | `.github/workflows/promote.yml`, its `production` environment's required reviewer | Govern | A.6 life cycle | Human-centric, Accountability | running for releases |
+| the locked environment | `requirements_lock.txt` | Govern, Manage | A.4 resources | Safety | running |
+| published figures only from the generated record | `docs/key_numbers.json`, written by `dt/publish/gen_key_numbers.py` | Govern | A.8 information for interested parties | Transparency | running |
+| known limits and incidents | **Limitations**; `docs/incidents.md` | Manage | A.8 information for interested parties | Transparency, Safety | running as a record |
 | an impact assessment | none | Map | A.5 impact assessment | Human-centric | gap |
 | a written AI policy | none | Govern | A.2 AI policy | Accountability | gap |
 | uncertainty outside TEPCO | none (limit 8) | Measure | A.6 life cycle | Safety | gap |
@@ -446,7 +455,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | Map: context, intended use, impacts | Intended and out-of-scope use, the station-count ladder | **Intended use**, **Out-of-scope use**; `docs/DATA_CONTRACT.md` §2 | running |
 | Map | What the model learns from and what it may not read | **Data**; the contracts, `governance/check_contracts.py` (C1 keeps transformer truth out of the engine's input view) | running |
 | Map | An assessment of the impacts on people and organisations who rely on the estimate | none | gap |
-| Measure: metrics, trustworthiness, tracking over time | One scoring code for every engine, the eight KPIs | the evaluation harness, `dt/validate/evaluation_harness.py` | running |
+| Measure: metrics, trustworthiness, tracking over time | One scoring code for every engine, the eight KPIs | the evaluation harness, `dt/validate/evaluation_harness.py` | built, not yet run |
 | Measure | A registered protocol: development folds, a sealed hold-out scored once per frozen candidate, its ledger | decision 0080 point 4; the registered evaluation set, `dt/validate/evaluation_set.py` | built, not yet run for the evaluation set; decided for the hold-out and its ledger (phase 2) |
 | Measure | Reproduction of a run | `governance/golden.py --check`, bit-exact against the golden reference | running |
 | Measure | Uncertainty outside TEPCO | none; numeric bands exist only for TEPCO (limit 8). Decision 0080 point 8 plans a parameter bootstrap | gap |
@@ -463,7 +472,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | A.3 Internal organisation | roles and owners: the project charter, `governance/policies/roles.yaml`, **Owner** below | running |
 | A.4 Resources for AI systems | code, parameters and derived constants by path (**Version and reproducibility**); the locked environment `requirements_lock.txt`; the image with its SBOM and attestation (decision 0080 point 2), `packages/substation-load/Dockerfile` | running for the lock; built, not yet run for the image; decided for its SBOM and attestation (phase 2) |
 | A.5 Assessing impacts of AI systems | none beyond **Out-of-scope use** | gap |
-| A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions, the harness and the golden reference; built, not yet run for the gate and alias |
+| A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions and the golden reference; built, not yet run for the harness, the gate and the alias |
 | A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); run lineage, `dt/registry/tracking.py`; data lineage by OpenLineage | running for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2); built, not yet run for run lineage; a gap for data lineage while Airflow on ESI runs with `PGDT_LINEAGE=off` |
 | A.8 Information for interested parties | this card; `docs/ACCURACY.md`; published figures only from `docs/key_numbers.json` | running |
 | A.9 Use of AI systems | **Intended use** and **Out-of-scope use** | running |
