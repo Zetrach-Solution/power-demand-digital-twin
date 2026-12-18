@@ -14,7 +14,9 @@ GET and HEAD only. The disclosure middleware runs on every request before and af
 | **Reference routes** | `routes/meta.py`, `routes/catalogue.py` | `/healthz`, `/v1/copy`, `/v1/key-numbers`, `/v1/version`, `/v1/files`, `/v1/register-sources`, `/v1/stations`, `/v1/bundle`, `/v1/findings/opening` |
 | **Series and map routes** | `routes/stations.py`, `frames.py`, `areas.py`, `service_areas.py`, `lens.py` | `/v1/stations/{key}/series`, `typical`, `duration`; `/v1/frames`, `/v1/areas/frame`, `/v1/aggregate`, `/v1/service-areas`, `/v1/lens/{lens}` |
 | **Headroom and export routes** | `routes/headroom.py`, `exports.py` | `/v1/headroom/map`, `/export`, `/v1/stations/{key}/headroom`; `/v1/export/series`, `/v1/export/stations`; each delivery recorded by the disclosure audit |
-| **Store** | `store.py` | PubStore; `pg_query` checks `current_user`; reads `pgdt_pub` as `pub_api_ro` (member view) or `pub_api_internal` (internal view); `pg_access_log` |
+| **Check routes** | `routes/checks.py` | `/v1/checks`: what each check said and when, from `metadata.check_result` |
+| **Scenario routes** | `routes/scenarios.py` | `/v1/scenarios/runs/{run_id}`: the status of one of the caller's organisation's scenario runs; the write path (POST) is a later slice |
+| **Store** | `store.py` | PubStore; `pg_query` checks `current_user`; reads `pgdt_pub` as `pub_api_ro` (member view) or `pub_api_internal` (internal view); `ScenarioRuns` reads `scenario.scenario_run` as `pub_scenario_w` under row-level security; `pg_access_log` |
 | **Disclosure audit** | `dt/disclosure` | One line per export delivered, into the audit volume (`PGDT_AUDIT_PATH`) |
 
 The gateway (Caddy) serves one origin (`/`, `/api`, `/auth`, `/basemap`); it strips `/api` and refuses a request with no bearer token, except `GET /api/v1/copy` and `/key-numbers`; it forwards `/v1/*` with the token to the middleware. Each feature router declares its grain, and `check_routes` runs at start.
@@ -51,7 +53,7 @@ Warehouse to publication, in one direction. The publish planners select what may
 | **Ingest** | `dt/ingest/fetch_*`, `ingest_*` | Downloads public files, parses and loads them into `public_data` |
 | **Foundation and calibration** | `dt/foundation`, `dt/calib` | Mesh, PV, roster and the canonical inputs, into `canonical` |
 | **Engine** | `dt/engine`: `registry.py`, `interface.py`, `estimate/national_estimate.py`, `v6_5/engine.py`; `conf/model/engines/*.yaml` | Reads inputs from `pgdt-db`; hourly estimates, one area at a time |
-| **Persist** | `pipelines/persist_stage2_fy2024.py` | Writes `estimated_demand`, one run per area; registers each run first |
+| **Persist** | `pipelines/persist_stage2_fy2024.py` | Writes `estimated_demand`, one run per area; opens each area's run as an MLflow run through `dt/registry/tracking.py` before it writes |
 | **Run tracking** | `dt/registry/tracking.py` | every estimate run is an MLflow run (decision 0082) |
 | **Area champions** | `dt/registry/runs.py` | the champion by promote, until the champions move to MLflow aliases |
 | **Validator** | `dt/validate` | Reads estimates and truth to score; never imported by the engine |
