@@ -1,4 +1,5 @@
-"""Register a logged pyfunc as a model version in the MLflow Model Registry, and resolve an alias (decision 0080 points 1 and 2, #1177).
+"""Register a logged pyfunc as a model version in the MLflow Model Registry, resolve an alias, promote `@challenger` to `@champion`
+through a passed promotion gate run, and roll `@champion` back (decision 0080 points 1, 2 and 4, #1177, #1277).
 
 The MLflow Model Registry is the one registry. A new version enters as `@challenger`; a consumer resolves an alias, never a version
 number:
@@ -8,6 +9,8 @@ number:
     info = mlflow.pyfunc.log_model(name="model", python_model="model.py", signature=signature)   # inside a run
     R.register(info.model_uri, "<engine>", engine_class="R", image_digest="sha256:<64 hex>")      # <engine>-candidates@challenger
     version, run_id, model_id = R.resolve("<engine>")                                             # <engine>@champion
+    R.promote("<engine>", gate_run_id="<gate run>")                                               # the promotion account, in a release
+    R.rollback("<engine>", "<earlier promoted version>")                                          # the same account, the way back
 
 Each engine has two registered models, because MLflow grants permissions per registered model, never per alias: `<engine>` holds
 `@champion` and only the promotion service account may write it, and `<engine>-candidates` holds every other alias and the versions the
@@ -16,8 +19,17 @@ and moves `@champion` there, so the server, not only this code, refuses `@champi
 
 `register` creates the candidates model if it is missing, tagged `engine_class` (decision 0036), and a version from the model URI
 (`models:/m-...` from `log_model`, or `runs:/...`), tagged `git_sha` (the source run's `mlflow.source.git.commit`, read, never passed in)
-and `image_digest`. It is idempotent: a version already registered from the same source is returned. Nothing here sets `@champion`:
-promotion is the promotion service account's, in an approved release (decision 0080 point 4).
+and `image_digest`. It is idempotent: a version already registered from the same source is returned. `register` and `set_alias` refuse
+`@champion`: only `promote` and `rollback` move it, run as the promotion service account in a release the project lead approves (decision
+0080 point 4); nothing in validation, the pipelines or orchestration calls them.
+
+`promote` acts only on a passed gate run that matches the registry as it stands: the gate run (`dt/validate/promotion_gate.py`, through
+`dt/validate/challenger.py` `compare`) is finished, passed and names its characterization baseline; the version at `@challenger` carries
+that run as its latest gate; the gate's challenger run scored that version; and the gate's champion run scored the version now at
+`@champion` (`champion_source` `registry`), or, while `@champion` is unset, the baseline run (`champion_source` `baseline_run`). It then
+copies the candidate into `<engine>` (`copy_model_version`, which keeps its tags), tags the copy `promoted_from` = `<engine>-candidates/<n>`
+and points `@champion` at it. Promoting again from the same gate run creates no version. `rollback` points `@champion` back at an earlier
+promoted version, the way back within the one-release window of decision 0080 point 4. Any refusal raises ValueError and changes nothing.
 
 The client reads `MLFLOW_TRACKING_URI` and `~/.mlflow/credentials`; nothing here names a server or an account. RUNBOOK, "Registering a
 model version", names the account and its permission. As a task, `pgdt_pins.task(..., "dt.registry.model_registry:main", args=...)`.
@@ -40,6 +52,16 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 ENGINE_CLASS = re.compile(r"[A-Z]")
 LOGGED = re.compile(r"models:/(m-[0-9a-f]+)")
 COPIED = re.compile(r"models:/([^/@]+)/([0-9]+)")
+PROMOTED_FROM = "promoted_from"
+# The tags the promotion gate (dt/validate/promotion_gate.py) and the comparison (dt/validate/challenger.py) record, read by `promote`.
+GATE_TAG, GATE_RUN_TAG, PASSED = "promotion_gate", "promotion_gate_run_id", "passed"
+BASELINE_TAG, CHALLENGER_RUN_TAG, CHAMPION_RUN_TAG = (
+    "baseline_run_id",
+    "challenger_run_id",
+    "champion_run_id",
+)
+CHAMPION_SOURCE_TAG, REGISTRY, BASELINE_RUN = "champion_source", "registry", "baseline_run"
+MODEL_NAME_TAG, MODEL_VERSION_TAG = "model_name", "model_version"
 
 
 def candidates(name: str) -> str:
@@ -170,6 +192,131 @@ def resolve(
     )
 
 
+_MISSING = ("RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE")
+
+
+def _by_alias(client: MlflowClient, model: str, alias: str) -> ModelVersion | None:
+    """The version `alias` of the registered model `model` points at, or None when the alias or the model is not set."""
+    from mlflow.exceptions import MlflowException
+
+    try:
+        return client.get_model_version_by_alias(model, alias)
+    except MlflowException as e:
+        if e.error_code not in _MISSING:
+            raise
+        return None
+
+
+def _run(client: MlflowClient, run_id: str | None, role: str) -> Any:
+    from mlflow.exceptions import MlflowException
+
+    if not run_id:
+        raise ValueError(f"the gate run names no {role} run")
+    try:
+        return client.get_run(run_id)
+    except MlflowException as e:
+        if e.error_code not in _MISSING:
+            raise
+        raise ValueError(f"{role} run {run_id} does not exist") from None
+
+
+def _copies(client: MlflowClient, name: str, source: str) -> list[ModelVersion]:
+    return sorted(
+        (v for v in client.search_model_versions(f"name = '{name}'") if v.source == source),
+        key=lambda v: int(v.version),
+    )
+
+
+def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) -> ModelVersion:
+    """Copy the version at `<name>-candidates@challenger` into `name`, tag the copy `promoted_from` and point `@champion` at it, only
+    when the gate run `gate_run_id` passed and matches the registry as it stands (see the module's docstring); return the copy.
+    ValueError, with nothing changed, when refused."""
+    client = _client(client)
+    held = candidates(name)
+    candidate = _by_alias(client, held, CHALLENGER)
+    if candidate is None:
+        raise ValueError(f"{alias_uri(name, CHALLENGER)} is not set: there is nothing to promote")
+    source = f"models:/{held}/{candidate.version}"
+    champion = _by_alias(client, name, CHAMPION)
+    done = _copies(client, name, source)
+    gate = _run(client, gate_run_id, "gate")
+    tags = gate.data.tags
+    if gate.info.status != "FINISHED":
+        raise ValueError(f"gate run {gate_run_id} is {gate.info.status}, not FINISHED")
+    if tags.get(GATE_TAG) != PASSED:
+        raise ValueError(
+            f"gate run {gate_run_id} is {GATE_TAG}={tags.get(GATE_TAG)!r}, not {PASSED}"
+        )
+    if not tags.get(BASELINE_TAG):
+        raise ValueError(
+            f"gate run {gate_run_id} names no {BASELINE_TAG}: a promotion is gated on the characterization baseline too"
+        )
+    version_tags = candidate.tags or {}
+    if version_tags.get(GATE_TAG) != PASSED or version_tags.get(GATE_RUN_TAG) != gate_run_id:
+        raise ValueError(
+            f"{held} version {candidate.version} (@{CHALLENGER}) is {GATE_TAG}={version_tags.get(GATE_TAG)!r} by gate run "
+            f"{version_tags.get(GATE_RUN_TAG)!r}: its latest gate is not a pass by {gate_run_id}"
+        )
+    scored = _run(client, tags.get(CHALLENGER_RUN_TAG), "challenger").data.tags
+    if (scored.get(MODEL_NAME_TAG), scored.get(MODEL_VERSION_TAG)) != (
+        held,
+        str(candidate.version),
+    ):
+        raise ValueError(
+            f"gate run {gate_run_id}'s challenger run scored {scored.get(MODEL_NAME_TAG)}/{scored.get(MODEL_VERSION_TAG)}, "
+            f"not {held}/{candidate.version}"
+        )
+    if champion is not None and any(v.version == champion.version for v in done):
+        return champion  # promoted from this gate run before: no new version, no alias moved
+    expected = BASELINE_RUN if champion is None else REGISTRY
+    if tags.get(CHAMPION_SOURCE_TAG) != expected:
+        now = "not set" if champion is None else f"version {champion.version}"
+        raise ValueError(
+            f"{alias_uri(name, CHAMPION)} is {now}, but gate run {gate_run_id} is {CHAMPION_SOURCE_TAG}="
+            f"{tags.get(CHAMPION_SOURCE_TAG)!r}, not {expected}"
+        )
+    if champion is not None:
+        held_by = _run(client, tags.get(CHAMPION_RUN_TAG), "champion").data.tags
+        if (held_by.get(MODEL_NAME_TAG), held_by.get(MODEL_VERSION_TAG)) != (
+            name,
+            str(champion.version),
+        ):
+            raise ValueError(
+                f"gate run {gate_run_id}'s champion run scored {held_by.get(MODEL_NAME_TAG)}/{held_by.get(MODEL_VERSION_TAG)}, "
+                f"not the champion now in place, {name}/{champion.version}"
+            )
+    copy = done[0] if done else client.copy_model_version(source, name)
+    client.set_model_version_tag(name, copy.version, PROMOTED_FROM, f"{held}/{candidate.version}")
+    client.set_registered_model_alias(name, CHAMPION, str(copy.version))
+    return client.get_model_version(name, str(copy.version))
+
+
+def rollback(
+    name: str, version: str | int, *, client: MlflowClient | None = None
+) -> ModelVersion | None:
+    """Point `@champion` of `name` back at `version`, an earlier promoted version; return the version it replaced (None when
+    `@champion` was unset). ValueError, with nothing changed, for a version that does not exist, was not promoted, or already holds
+    `@champion`."""
+    from mlflow.exceptions import MlflowException
+
+    client = _client(client)
+    try:
+        target = client.get_model_version(name, str(version))
+    except MlflowException as e:
+        if e.error_code not in _MISSING:
+            raise
+        raise ValueError(f"{name} has no version {version}") from None
+    if not (target.tags or {}).get(PROMOTED_FROM):
+        raise ValueError(
+            f"{name} version {version} has no {PROMOTED_FROM} tag: it was never promoted"
+        )
+    replaced = _by_alias(client, name, CHAMPION)
+    if replaced is not None and str(replaced.version) == str(target.version):
+        raise ValueError(f"{name} version {version} already holds @{CHAMPION}")
+    client.set_registered_model_alias(name, CHAMPION, str(target.version))
+    return replaced
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="model_registry", description=__doc__.splitlines()[0] if __doc__ else None
@@ -183,9 +330,29 @@ def main(argv: list[str] | None = None) -> int:
     res = sub.add_parser("resolve", help="the version, run and logged model an alias points at")
     res.add_argument("name")
     res.add_argument("--alias", default=CHAMPION)
+    pro = sub.add_parser(
+        "promote", help="@challenger to @champion, through a passed promotion gate run"
+    )
+    pro.add_argument("name")
+    pro.add_argument("--gate-run", required=True)
+    back = sub.add_parser("rollback", help="point @champion back at an earlier promoted version")
+    back.add_argument("name")
+    back.add_argument("--version", required=True)
     args: Any = parser.parse_args(argv)
+    from mlflow.exceptions import MlflowException
+
     try:
-        if args.command == "register":
+        if args.command == "promote":
+            v = promote(args.name, gate_run_id=args.gate_run)
+            print(
+                f"{args.name} version {v.version} @{CHAMPION} ({PROMOTED_FROM} {v.tags[PROMOTED_FROM]})"
+            )
+        elif args.command == "rollback":
+            old = rollback(args.name, args.version)
+            print(
+                f"{args.name} @{CHAMPION}: version {old.version if old else None} -> {args.version}"
+            )
+        elif args.command == "register":
             v = register(
                 args.model_uri,
                 args.name,
@@ -197,5 +364,12 @@ def main(argv: list[str] | None = None) -> int:
             print(*resolve(args.name, args.alias))
     except ValueError as e:
         print(f"refused: {e}")
+        return 2
+    except MlflowException as e:
+        if (
+            e.error_code != "PERMISSION_DENIED"
+        ):  # an account other than the one the registered model grants
+            raise
+        print(f"refused: {' '.join(str(e.message).split())}")
         return 2
     return 0

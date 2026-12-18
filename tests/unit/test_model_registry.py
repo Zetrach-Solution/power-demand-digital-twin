@@ -36,7 +36,9 @@ def store(tmp_path, monkeypatch):
     )  # nothing leaves the host from a unit test
     uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
-    monkeypatch.setenv("MLFLOW_REGISTRY_URI", uri)  # set_registry_uri writes it too; monkeypatch removes it after the test
+    monkeypatch.setenv(
+        "MLFLOW_REGISTRY_URI", uri
+    )  # set_registry_uri writes it too; monkeypatch removes it after the test
     mlflow.set_tracking_uri(uri)
     mlflow.set_registry_uri(uri)
     exp = mlflow.create_experiment("toy", artifact_location=(tmp_path / "artifacts").as_uri())
@@ -188,6 +190,223 @@ def test_champion_is_never_set_here(store):
     with pytest.raises(ValueError, match="champion"):
         R.set_alias("toy", "champion", v.version, client=client)
     assert "champion" not in client.get_registered_model("toy-candidates").aliases
+
+
+def candidate(tmp_path, exp, client):
+    """A fresh version of toy-candidates at @challenger, and its logged model."""
+    info = log_toy(tmp_path, exp)
+    return R.register(
+        info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client
+    ), info
+
+
+def gate_run(
+    client, exp, version, *, champion=None, passed=True, baseline="baseline-run", tag_version=True
+):
+    """The runs `challenger.compare` leaves: the challenger's evaluation run of `version`, the champion's run (an evaluation run of
+    `champion`, toy's version, or the baseline run while it is None), and a finished gate run, its verdict tagged on `version`."""
+    scored = client.create_run(
+        exp, tags={R.MODEL_NAME_TAG: "toy-candidates", R.MODEL_VERSION_TAG: str(version.version)}
+    )
+    held = client.create_run(
+        exp,
+        tags={}
+        if champion is None
+        else {R.MODEL_NAME_TAG: "toy", R.MODEL_VERSION_TAG: str(champion)},
+    )
+    verdict = R.PASSED if passed else "failed"
+    tags = {
+        R.CHALLENGER_RUN_TAG: scored.info.run_id,
+        R.CHAMPION_RUN_TAG: held.info.run_id,
+        R.GATE_TAG: verdict,
+        R.CHAMPION_SOURCE_TAG: R.BASELINE_RUN if champion is None else R.REGISTRY,
+    }
+    if baseline:
+        tags[R.BASELINE_TAG] = baseline
+    gate = client.create_run(exp, run_name="promotion-gate", tags=tags)
+    client.set_terminated(gate.info.run_id)
+    if tag_version:
+        client.set_model_version_tag("toy-candidates", version.version, R.GATE_TAG, verdict)
+        client.set_model_version_tag(
+            "toy-candidates", version.version, R.GATE_RUN_TAG, gate.info.run_id
+        )
+    return gate.info.run_id, scored.info.run_id, held.info.run_id
+
+
+def registry_state(client):
+    """Every version of toy and toy-candidates with its source and tags, and both aliases."""
+    versions = sorted(
+        (v.name, int(v.version), v.source, tuple(sorted((v.tags or {}).items())))
+        for name in ("toy", "toy-candidates")
+        for v in client.search_model_versions(f"name = '{name}'")
+    )
+    aliases = {}
+    for model, alias in (("toy", "champion"), ("toy-candidates", "challenger")):
+        v = R._by_alias(client, model, alias)
+        aliases[alias] = None if v is None else int(v.version)
+    return versions, aliases
+
+
+def test_a_passed_matching_gate_promotes_the_challenger(store):
+    tmp_path, exp, client = store
+    v, info = candidate(tmp_path, exp, client)
+    gate, _, _ = gate_run(client, exp, v)
+    promoted = R.promote("toy", gate_run_id=gate, client=client)
+    versions = client.search_model_versions("name = 'toy'")
+    assert [x.version for x in versions] == [promoted.version]
+    assert promoted.source == f"models:/toy-candidates/{v.version}"
+    assert promoted.tags["git_sha"] == SHA and promoted.tags["image_digest"] == DIGEST
+    assert promoted.tags[R.GATE_TAG] == R.PASSED and promoted.tags[R.GATE_RUN_TAG] == gate
+    assert promoted.tags[R.PROMOTED_FROM] == f"toy-candidates/{v.version}"
+    assert client.get_model_version_by_alias("toy", "champion").version == promoted.version
+    assert R.resolve("toy", client=client) == (int(promoted.version), info.run_id, info.model_id)
+    assert R.resolve("toy", "challenger", client=client)[0] == int(v.version)
+    before = registry_state(client)
+    again = R.promote("toy", gate_run_id=gate, client=client)
+    assert again.version == promoted.version and registry_state(client) == before
+
+
+def test_a_challenger_is_promoted_over_the_champion_it_was_gated_against(store):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    second, info = candidate(tmp_path, exp, client)
+    two = R.promote(
+        "toy", gate_run_id=gate_run(client, exp, second, champion=one.version)[0], client=client
+    )
+    assert int(two.version) == int(one.version) + 1
+    assert R.resolve("toy", client=client) == (int(two.version), info.run_id, info.model_id)
+
+
+def _refused(client, gate, match):
+    before = registry_state(client)
+    with pytest.raises(ValueError, match=match):
+        R.promote("toy", gate_run_id=gate, client=client)
+    assert registry_state(client) == before
+
+
+def test_promote_refuses_a_gate_that_did_not_pass_or_finish(store):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    _refused(client, gate_run(client, exp, v, passed=False)[0], "not passed")
+    gate, _, _ = gate_run(client, exp, v)
+    client.update_run(gate, status="RUNNING")
+    _refused(client, gate, "not FINISHED")
+    _refused(client, gate_run(client, exp, v, baseline=None)[0], R.BASELINE_TAG)
+    _refused(client, "0" * 32, "does not exist")
+
+
+def test_promote_refuses_a_gate_that_is_not_the_challengers_latest(store):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    _refused(client, gate_run(client, exp, v, tag_version=False)[0], "latest gate")
+    old, _, _ = gate_run(client, exp, v)
+    gate_run(client, exp, v)  # a later gate of the same version
+    _refused(client, old, "latest gate")
+    later, _, _ = gate_run(client, exp, v, passed=False)
+    client.set_tag(later, R.GATE_TAG, R.PASSED)  # the run says passed, the version says failed
+    _refused(client, later, "latest gate")
+
+
+def test_promote_refuses_a_gate_of_another_version(store):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate, scored, _ = gate_run(client, exp, v)
+    client.set_tag(scored, R.MODEL_VERSION_TAG, str(int(v.version) + 1))
+    _refused(client, gate, "challenger run scored")
+    client.set_tag(scored, R.MODEL_VERSION_TAG, str(v.version))
+    client.set_tag(scored, R.MODEL_NAME_TAG, "toy")
+    _refused(client, gate, "challenger run scored")
+    newer, _ = candidate(tmp_path, exp, client)  # @challenger moved on after the gate
+    client.set_tag(scored, R.MODEL_NAME_TAG, "toy-candidates")
+    assert R.resolve("toy", "challenger", client=client)[0] == int(newer.version)
+    _refused(client, gate, "latest gate")
+
+
+def test_promote_refuses_a_gate_against_another_champion(store):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    _refused(client, gate_run(client, exp, first, champion="1")[0], "not set")
+    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    second, _ = candidate(tmp_path, exp, client)
+    _refused(client, gate_run(client, exp, second)[0], f"is version {one.version}")
+    _refused(
+        client,
+        gate_run(client, exp, second, champion=int(one.version) + 1)[0],
+        "champion now in place",
+    )
+
+
+def test_rollback_points_champion_back_at_an_earlier_promoted_version(store):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    second, _ = candidate(tmp_path, exp, client)
+    two = R.promote(
+        "toy", gate_run_id=gate_run(client, exp, second, champion=one.version)[0], client=client
+    )
+    replaced = R.rollback("toy", one.version, client=client)
+    assert replaced is not None and replaced.version == two.version
+    assert R.resolve("toy", client=client)[0] == int(one.version)
+    assert R.resolve("toy", "challenger", client=client)[0] == int(second.version)
+
+
+def test_rollback_refuses_a_missing_unpromoted_or_current_version(store):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    hand = client.copy_model_version(f"models:/toy-candidates/{first.version}", "toy")
+    before = registry_state(client)
+    for version, match in (
+        (int(hand.version) + 1, "has no version"),
+        (hand.version, R.PROMOTED_FROM),
+        (one.version, "already holds"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            R.rollback("toy", version, client=client)
+        assert registry_state(client) == before
+
+
+def test_main_promotes_and_rolls_back(store, capsys):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, first)[0]]) == 0
+    second, _ = candidate(tmp_path, exp, client)
+    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, second)[0]]) == 2
+    assert capsys.readouterr().out.splitlines()[-1].startswith("refused: ")
+    gate = gate_run(client, exp, second, champion=1)[0]
+    assert R.main(["promote", "toy", "--gate-run", gate]) == 0
+    assert R.main(["rollback", "toy", "--version", "1"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "toy @champion: version 2 -> 1"
+    assert R.main(["rollback", "toy", "--version", "1"]) == 2
+
+
+def test_main_refuses_on_permission_denied(store, monkeypatch, capsys):
+    from mlflow.exceptions import MlflowException
+    from mlflow.protos.databricks_pb2 import PERMISSION_DENIED
+
+    def denied(*args, **kwargs):
+        raise MlflowException("Permission denied", error_code=PERMISSION_DENIED)
+
+    monkeypatch.setattr(R, "promote", denied)
+    assert R.main(["promote", "toy", "--gate-run", "x"]) == 2
+    assert capsys.readouterr().out.strip() == "refused: Permission denied"
+
+
+def test_promote_and_rollback_are_called_only_by_a_release():
+    """Nothing in validation, the pipelines or orchestration moves @champion (decision 0080 point 4)."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    call = re.compile(r"\b(?:R|model_registry)\.(?:promote|rollback)\b")
+    found = [
+        str(p.relative_to(root))
+        for top in ("dt/validate", "pipelines", "orchestration")
+        for p in (root / top).rglob("*.py")
+        if call.search(p.read_text(encoding="utf-8"))
+    ]
+    assert found == []
 
 
 def test_main_registers_and_resolves(store, capsys):
