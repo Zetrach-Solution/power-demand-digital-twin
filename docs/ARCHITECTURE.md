@@ -90,7 +90,7 @@ The model and scenario platform one level down, as decisions 0080 and 0081 targe
 
 ![PGDT model and scenario platform components, C4 level 3](architecture/diagrams/c4_l3_model_and_scenario_platform.svg)
 
-How a change travels from a developer's worktree to the members: one image per merge, deployed to staging (18443) with no GO and to prod (8443) only after an approval, with the rollback path and the shared databases. Dashed parts are not built yet; each carries the slice of decision 0051 that builds it, and a green chip marks a slice that is done (1: prod is defined in Git; 2: build once; 3: staging runs each merge's digests; 5: rollback by digest).
+How a change travels from a developer's worktree to the members: one image per merge, deployed to staging (18443) with no GO and to prod (8443) only after an approval, with the rollback path and the shared databases. Dashed parts are not built yet; each carries the slice of decision 0051 that builds it, and a green chip marks a slice that is done (1: prod is defined in Git; 2: build once; 3: staging runs each merge's digests; 5: rollback by digest; 7: the images published to GHCR).
 
 ![PGDT environments and promotion](architecture/diagrams/c4_environments_and_promotion.svg)
 

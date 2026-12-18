@@ -43,10 +43,10 @@
 <text x="460.0" y="581.8" font-size="10" fill="#2F4A66" text-anchor="middle">[Component: tokens.py, audience.py]</text>
 <text x="460.0" y="597.3" font-size="11" fill="#16304F" text-anchor="middle">RS256, issuer, aud, expiry; one audience</text>
 <text x="460.0" y="611.1" font-size="11" fill="#16304F" text-anchor="middle">claim</text>
-<rect x="640" y="130" width="220" height="70" rx="8" fill="#FFFFFF" stroke="#7F8C9A" stroke-width="1" stroke-dasharray="5 4"/>
-<text x="750.0" y="155.4" font-size="13" fill="#7F8C9A" text-anchor="middle" font-weight="bold">Check routes</text>
-<text x="750.0" y="168.7" font-size="10" fill="#7F8C9A" text-anchor="middle">[Component: not built]</text>
-<text x="750.0" y="184.2" font-size="11" fill="#7F8C9A" text-anchor="middle">/v1/checks, slice 1 of decision 0049</text>
+<rect x="640" y="130" width="220" height="70" rx="8" fill="#85BBF0" stroke="#5D82A8" stroke-width="1"/>
+<text x="750.0" y="155.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Check routes</text>
+<text x="750.0" y="168.7" font-size="10" fill="#2F4A66" text-anchor="middle">[Component: routes/checks.py]</text>
+<text x="750.0" y="184.2" font-size="11" fill="#16304F" text-anchor="middle">/v1/checks, slice 1 of decision 0049</text>
 <rect x="640" y="220" width="220" height="80" rx="8" fill="#85BBF0" stroke="#5D82A8" stroke-width="1"/>
 <text x="750.0" y="250.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Meta and copy</text>
 <text x="750.0" y="263.7" font-size="10" fill="#2F4A66" text-anchor="middle">[Component: routes/meta.py]</text>
@@ -139,7 +139,7 @@
 <path d="M836.0,827.0 L827.0,831.0 L827.0,823.0 Z" fill="#55606B" stroke="#55606B" stroke-width="1"/>
 <path d="M1288,790 L1288,890" fill="none" stroke="#C9D1DA" stroke-width="1" stroke-linejoin="miter"/>
 <text x="42.0" y="46.3" font-size="24" fill="#16304F" text-anchor="start" font-weight="bold">One middleware stands in front of every route; the API reaches pgdt_pub only through three roles</text>
-<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, components of the API container (FastAPI, dt/api), the members&#x27; boundary; routes grouped by feature · as of 2026-12-15</text>
+<text x="42.0" y="72.5" font-size="13" fill="#4A6380" text-anchor="start">C4 level 3, components of the API container (FastAPI, dt/api), the members&#x27; boundary; routes grouped by feature · as of 2026-12-18</text>
 <text x="312.0" y="760.8" font-size="11" fill="#16304F" text-anchor="start" font-weight="bold">API [Container: FastAPI, dt/api]</text>
 <text x="342.0" y="151.7" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">Every request: the token is verified, the</text>
 <text x="342.0" y="165.4" font-size="11" fill="#4A6380" text-anchor="start" font-style="italic">audience set, the route run, what a member</text>
@@ -209,7 +209,7 @@
 <text x="1220.0" y="825.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">View</text>
 <text x="1296.0" y="825.3" font-size="11" fill="#16304F" text-anchor="start">C4 level 3: components</text>
 <text x="1220.0" y="843.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Version</text>
-<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.2 · 2026-12-15</text>
+<text x="1296.0" y="843.3" font-size="11" fill="#16304F" text-anchor="start">1.3 · 2026-12-18</text>
 <text x="1220.0" y="861.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Status</text>
 <text x="1296.0" y="861.3" font-size="11" fill="#16304F" text-anchor="start">Draft for review · owner: PDDT Lead</text>
 <text x="1220.0" y="879.0" font-size="10" fill="#4A6380" text-anchor="start" font-weight="bold">Decisions</text>

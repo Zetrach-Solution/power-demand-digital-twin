@@ -29,8 +29,10 @@ decisions:
   "0051":
     status: accepted
     # slice 1: the prod compose file and identity from Git; 2: build once; 3: staging runs the recorded digests (cut over on
-    # 2026-11-25, the dryrun stack and api_demo retired); 5: rollback by digest. 4, 6, 7 and 8 are open.
-    slices_done: [1, 2, 3, 5]
+    # 2026-11-25, the dryrun stack and api_demo retired); 5: rollback by digest; 7: GHCR (build_images.yml's job publish pushes and attests
+    # pgdt-api and pgdt-web, public packages, the GO of 2026-12-11). 4, 6 and 8 are open: 6 because the staging deploy applies no migration
+    # (promote.yml's deploy-svc runs Flyway for a data platform release only).
+    slices_done: [1, 2, 3, 5, 7]
   "0059": {status: accepted}
   "0060": {status: proposed}
   "0063": {status: proposed}
@@ -173,7 +175,7 @@ containers:
             decisions: ["0080"]}
   host_jobs:
     name: Host jobs
-    technology: Task Scheduler
+    technology: systemd timers
     description: backups, pings, keep-alives
   watchdog:
     name: Watchdog
@@ -185,13 +187,14 @@ containers:
     status: planned
     description: service levels
     to_be: {status: running, change: new, decisions: ["0049"]}
-  # The scenario platform of decision 0081 (accepted). None is built; the lake of decision 0060 runs only on the development account.
+  # The scenario platform of decision 0081 (accepted). Parked: built on main (packages/scenario-engine, its Iceberg tables in pddt_scenarios.lake),
+  # not running; the lake of decision 0060 runs only on the development account. The sidecar of tier 2 is not built.
   scenario_engine:
     name: Scenario engine
-    technology: "an image, @task.docker"
-    status: planned
+    technology: "pddt_scenarios, Python"
+    status: parked
     description: base case + scenario delta
-    to_be: {status: running, change: new, decisions: ["0081"]}
+    to_be: {status: running, technology: "an image, @task.docker", change: new, decisions: ["0081"]}
   scenario_sidecar:
     name: Scenario sidecar
     technology: "the champion's scenario image"
@@ -202,14 +205,14 @@ containers:
     name: Scenario registry
     technology: append-only
     shape: cylinder
-    status: planned
+    status: parked
     description: scenario versions by content hash
     to_be: {status: running, change: new, decisions: ["0081"]}
   scenario_results:
     name: Scenario results
     technology: "Apache Iceberg, Polaris REST catalog"
     shape: cylinder
-    status: planned
+    status: parked
     description: "by version, run, station, hour"
     to_be: {status: running, change: new, decisions: ["0081"]}
   # The background-job runner the concern async_jobs named (decision 0059, ring assess); never built. Decision 0081 drops it: a background
@@ -233,8 +236,7 @@ components:
     description: RS256, issuer, aud, expiry; one audience claim
   api_checks:
     name: Check routes
-    tag: "Component: not built"
-    status: planned
+    technology: routes/checks.py
     description: /v1/checks, slice 1 of decision 0049
   api_meta:
     name: Meta and copy
@@ -315,7 +317,9 @@ components:
     description: openapi-fetch; fixtures without VITE_API_URL
 
   # The model and scenario platform (decisions 0080 and 0081), C4 level 3: the components of Airflow, of a model package and of the scenario
-  # engine. The evaluation harness runs today (#1100); the engine registry and the headroom loader retire.
+  # engine. The evaluation harness runs today (#1100); parked (built on main, not running): the promotion gate (dt/validate/promotion_gate.py),
+  # the model package packages/substation-load (features.py, estimator.py, pyfunc.py), the DAG scenario_run and the scenario engine
+  # packages/scenario-engine (spec.py, contract.py and the entry points, tracking.py, engine.py). The engine registry and the headroom loader retire.
   calibration_pipeline:
     name: Calibration pipeline
     technology: Airflow DAG per model family
@@ -330,7 +334,7 @@ components:
   promotion_gate:
     name: Promotion gate
     technology: mlflow.validate_evaluation_results
-    status: planned
+    status: parked
     description: "a threshold per KPI on the registered protocol"
     to_be: {status: running, change: new, decisions: ["0080"]}
   estimate_run:
@@ -342,49 +346,49 @@ components:
   scenario_run:
     name: scenario_run
     technology: "Airflow DAG, generic"
-    status: planned
+    status: parked
     description: "Params: the spec's JSON Schema"
     to_be: {status: running, change: new, decisions: ["0081"]}
   model_features:
     name: Feature preparation
     technology: a module of the package
-    status: planned
+    status: parked
     description: apart from the estimator
     to_be: {status: running, change: new, decisions: ["0080"]}
   model_estimator:
     name: Estimator
     technology: scikit-learn estimator API
-    status: planned
+    status: parked
     description: "fit: calibration; predict: the hourly estimate"
     to_be: {status: running, change: new, decisions: ["0080"]}
   model_pyfunc:
     name: Pyfunc wrapper
     technology: "MLflow pyfunc, models from code"
-    status: planned
+    status: parked
     description: "signature: inputs, outputs, params"
     to_be: {status: running, change: new, decisions: ["0080"]}
   scenario_spec:
     name: Scenario spec
     technology: "pydantic model, JSON Schema"
-    status: planned
+    status: parked
     description: "base case, modifications, parameters"
     to_be: {status: running, change: new, decisions: ["0081"]}
   modification_types:
     name: Modification types
     technology: "entry points pddt.scenarios"
-    status: planned
+    status: parked
     description: "add PV (D1), load, storage, weather year"
     to_be: {status: running, change: new, decisions: ["0081"]}
   base_case_resolver:
     name: Base case resolver
     technology: "models:/<name>@champion"
-    status: planned
+    status: parked
     description: "resolved once, logged"
     to_be: {status: running, change: new, decisions: ["0081"]}
   scenario_delta:
     name: Scenario delta
     technology: "apply(base_case, spec) -> delta"
-    status: planned
+    status: parked
     description: "each modification in order; KPIs"
     to_be: {status: running, change: new, decisions: ["0081"]}
   # what retires (decision 0081, Consequences): the homegrown champion pointer and the headroom loader
@@ -416,9 +420,11 @@ infrastructure:
 # The environments and promotion view (decision 0051). slice: the slice that builds or built the element.
 environments:
   worktree: {name: Developer worktree, tag: "git worktree, host .venv", description: one branch per change}
-  ci_gates: {name: CI gates, tag: "GitHub Actions: self-hosted runners", description: three required checks per pull request}
+  # gates.yml: the one required check `unit tests (no database)` runs on a GitHub-hosted runner (decision 0068).
+  ci_gates: {name: CI gates, tag: "GitHub Actions: GitHub-hosted runners", description: "one required check: unit tests (no database)"}
   main_branch: {name: main, tag: "Git: protected branch", description: merged on green checks}
-  registry: {name: Container registry, tag: "GHCR, private", shape: cylinder, status: planned, slice: 7,
+  # build_images.yml's job publish pushes and attests both images (decision 0051 slice 7).
+  registry: {name: Container registry, tag: "GHCR, public", shape: cylinder, slice: 7,
              description: "images by digest, no data; an off-host copy"}
   image_store: {name: Host image store, tag: "Docker: containerd store", shape: cylinder, slice: 2,
                 description: pgdt-api and pgdt-web by digest; one record per commit}
@@ -578,7 +584,7 @@ relations:
   ci_main: {from: ci_gates, to: main_branch, verb: Merges on green, protocol: ruleset}
   main_build: {from: main_branch, to: build_job, verb: Triggers, protocol: push}
   build_store: {from: build_job, to: image_store, verb: "Stores, records", protocol: by digest}
-  store_registry: {from: image_store, to: registry, verb: Pushes the digest, protocol: OCI, status: planned}
+  store_registry: {from: image_store, to: registry, verb: Pushes the digest, protocol: OCI}
   stakeholders_walk: {from: stakeholders, to: staging_stack, verb: Walks the build, protocol: HTTPS}
   staging_api_route: {from: staging_stack, to: staging_api, verb: /api, protocol: ""}
   store_staging: {from: image_store, to: staging_stack, verb: Auto-deploys, protocol: by digest}
@@ -589,7 +595,8 @@ relations:
   rollback: {from: registry, to: prod_release, verb: "Rollback: the previous digest", protocol: promote.yml rollback,
              kind: rollback, slice: 5}
   wt_warehouse: {from: worktree, to: warehouse_db, verb: "Reads, writes", protocol: SQL}
-  migration_warehouse: {from: migration_step, to: warehouse_db, verb: Applies, protocol: "", status: planned}
+  # promote.yml's deploy-svc runs Flyway on the warehouse for a data platform release; the pgdt_pub step at staging (slice 6) is open.
+  migration_warehouse: {from: migration_step, to: warehouse_db, verb: Applies, protocol: ""}
   migration_pub: {from: migration_step, to: pub_db, verb: Applies, protocol: "", status: planned}
   staging_api_pub: {from: staging_api, to: pub_db, verb: Reads, protocol: "SQL, read-only roles"}
   prod_pub_read: {from: prod_stack, to: pub_db, verb: Reads the sealed run, protocol: "SQL, read-only"}
@@ -806,15 +813,15 @@ host_jobs:
 # draws the target state (each element's to_be, with its change marker and a chip per deciding record).
 views:
   c4_l1_system_context: {version: "1.2", date: "2026-11-26", decisions: ["0033", "0049"]}
-  c4_l2_containers_as_is: {version: "1.4", date: "2026-12-15", decisions: ["0033", "0039"]}
+  c4_l2_containers_as_is: {version: "1.5", date: "2026-12-18", decisions: ["0033", "0039"]}
   c4_l2_containers_to_be: {version: "2.0", date: "2026-12-15", decisions: ["0080", "0081", "0049"], target: true}
-  c4_l3_api_components: {version: "1.2", date: "2026-12-15", decisions: ["0033", "0038", "0049"], owner: PDDT Lead}
+  c4_l3_api_components: {version: "1.3", date: "2026-12-18", decisions: ["0033", "0038", "0049"], owner: PDDT Lead}
   c4_l3_web_components: {version: "1.0", date: "2026-11-26", decisions: ["0033", "0041"]}
   c4_l3_model_and_scenario_platform: {version: "1.0", date: "2026-12-15", decisions: ["0080", "0081"], target: true}
   c4_deployment: {version: "1.8", date: "2026-12-15", decisions: ["0041", "0070", "0073"]}
   data_flow_and_classification: {version: "1.1", date: "2026-11-26", decisions: ["0039", "0049"]}
   well_architected_scorecard: {version: "1.3", date: "2026-11-27", decisions: ["0041", "0049"]}
-  c4_environments_and_promotion: {version: "1.4", date: "2026-11-26", decisions: ["0051", "SO-10"]}
+  c4_environments_and_promotion: {version: "1.5", date: "2026-12-18", decisions: ["0051", "SO-10"]}
 
 # The concern registry (the paved road; the architecture review of 2026-11-26, section B; the project lead's ask A4). Each concern the
 # project already handles names its one canonical mechanism: a change extends that mechanism and never adds a second one beside it. A
