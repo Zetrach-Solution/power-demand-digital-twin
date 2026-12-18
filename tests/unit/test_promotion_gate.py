@@ -229,6 +229,75 @@ def test_a_registered_version_is_tagged_and_no_alias_moves(store):
     )  # a runs:/ URI names no version
 
 
+# ---------------------------------------------------------------- the comparison report (#1101)
+
+
+def test_every_number_of_the_comparison_table_is_a_metric_of_the_gate_run(store):
+    client, _, runs = store
+    result = G.gate(runs["wiggle"], runs["champion"])
+    run = client.get_run(result.run_id)
+    logged = run.data.metrics
+    table = mlflow.load_table(G.COMPARISON_FILE, run_ids=[result.run_id])
+    assert list(table.columns) == list(G.COMPARISON_COLUMNS)
+    gated = table[table.gated]
+    assert sorted(gated.kpi) == sorted(H.NAMES) and set(gated.stratum) == {"all"}
+    assert {"capacity_t1", "season_winter"} <= set(
+        table.stratum
+    )  # the strata, reported and not gated
+    assert table[~table.gated][["threshold", "margin"]].isna().all().all()
+    assert logged["threshold_correlation"] == result.thresholds["correlation"]
+
+    def same(value, metric):  # log_table writes JSON through pandas, to 10 decimal places
+        return value == pytest.approx(logged[metric], rel=0, abs=G.TABLE_DECIMALS_TOLERANCE)
+
+    for row in table.itertuples():
+        key = row.kpi if row.stratum == "all" else f"{row.stratum}_{row.kpi}"
+        assert same(row.champion, f"champion_{key}") and same(row.challenger, f"challenger_{key}")
+        if row.gated:
+            assert same(row.threshold, f"threshold_{row.kpi}") and same(
+                row.margin, f"margin_{row.kpi}"
+            )
+
+
+def test_the_report_names_the_verdict_the_runs_and_the_failures_but_no_figure(store):
+    client, _, runs = store
+    result = G.gate(runs["wiggle"], runs["champion"])
+    run = client.get_run(result.run_id)
+    text = mlflow.artifacts.load_text(f"{run.info.artifact_uri}/{G.REPORT_FILE}")
+    assert text.startswith("# Promotion gate: failed")
+    assert runs["wiggle"] in text and runs["champion"] in text and "runs:/wiggle/model" in text
+    assert "no registered evaluation set" in text and "Baseline: none" in text
+    assert "## Failed thresholds" in text and "correlation" in text
+    passed = G.gate(runs["better"], runs["champion"])
+    text = mlflow.artifacts.load_text(
+        f"{client.get_run(passed.run_id).info.artifact_uri}/{G.REPORT_FILE}"
+    )
+    assert text.startswith("# Promotion gate: passed") and "## Failed thresholds" not in text
+    assert (
+        "toy version" not in text and "models:/toy@challenger" in text
+    )  # no model_name tags: the model_uri
+
+
+def test_the_report_names_the_baseline_its_regressions_and_the_cleared_failures(store):
+    client, exp, runs = store
+    regressed = _with_invariants(
+        client,
+        scored(1.05 * BIG, "runs:/report-regressed/model"),
+        pv_shapes_differ=True,
+        pv_peak_within_capacity=False,
+    )
+    baseline = _baseline(client, exp)
+    result = G.gate(regressed, runs["champion"], baseline_run_id=baseline)
+    run = client.get_run(result.run_id)
+    text = mlflow.artifacts.load_text(f"{run.info.artifact_uri}/{G.REPORT_FILE}")
+    assert f"Baseline: run `{baseline}`" in text
+    regressions = text.split("## Regressions against the baseline")[1].split("##")[0]
+    assert "pv_peak_within_capacity" in regressions
+    assert (
+        "- pv_shapes_differ (#9999)" in text.split("## Known failures cleared pending promotion")[1]
+    )
+
+
 # ---------------------------------------------------------------- the characterization baseline (decision 0082 point 1, #1240)
 
 

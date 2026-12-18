@@ -16,6 +16,7 @@ from dt.validate import challenger as CH
 from dt.validate import characterization as C
 from dt.validate import evaluation_harness as H
 from dt.validate import evaluation_set as ES
+from dt.validate import promotion_gate as G
 
 mlflow = pytest.importorskip("mlflow")
 from mlflow.pyfunc import PythonModel  # noqa: E402
@@ -75,10 +76,15 @@ def rows(net, gross, pv):
 
 
 class Stub(PythonModel):
-    """The engine's interface: the rows of the requested areas from `<inputs>/rows.parquet`, with the lineage columns."""
+    """The engine's interface: the rows of the requested areas from `<inputs>/rows.parquet`, with the lineage columns. With `own`, the
+    rows are read from that folder whatever the input location: the version's own output, as a fitted version's coefficients are its own."""
+
+    def __init__(self, own=None):
+        self.own = own
 
     def load_context(self, context):
-        self.inputs = pathlib.Path(context.model_config["input_location"]["inputs"])
+        self.inputs = pathlib.Path(self.own or context.model_config["input_location"]["inputs"])
+
 
     def predict(self, context, model_input, params=None):
         frame = pd.read_parquet(self.inputs / "rows.parquet")
@@ -90,6 +96,23 @@ def stub_log_model(estimator, name="substation-load", input_location=None, git_s
     return mlflow.pyfunc.log_model(
         name=name,
         python_model=Stub(),
+        signature=pyfunc.SIGNATURE,
+        model_config={"input_location": input_location.model_dump(mode="json")},
+        tags={"git_sha": git_sha, "image_digest": image_digest},
+    )
+
+
+def own_log_model(
+    estimator,
+    name="substation-load",
+    input_location=None,
+    git_sha=None,
+    image_digest=None,
+    **kwargs,
+):
+    return mlflow.pyfunc.log_model(
+        name=name,
+        python_model=Stub(own=str(input_location.inputs)),
         signature=pyfunc.SIGNATURE,
         model_config={"input_location": input_location.model_dump(mode="json")},
         tags={"git_sha": git_sha, "image_digest": image_digest},
@@ -259,3 +282,250 @@ def test_the_verb_is_dispatched():
     with pytest.raises(SystemExit) as exit_:
         main(["challenger", "--help"])
     assert exit_.value.code == 0
+    with pytest.raises(SystemExit) as exit_:
+        main(["challenger", "compare", "--help"])
+    assert exit_.value.code == 0
+
+
+# ---------------------------------------------------------------- champion and challenger on one evaluation set (#1101)
+#
+# A store of its own, so the tests above keep theirs: no `@champion` at first, a stub 8 % over the truth at `@challenger`, the set
+# registered at versions 1 and 2 with the same members, and the baseline pinned on version 1 from outputs 10 % over. `promoted` then
+# copies that version to `substation-load@champion`, as a promotion would, and registers a stub 5 % over at `@challenger`.
+
+
+@pytest.fixture(scope="module")
+def arena(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("arena")
+    before = mlflow.get_tracking_uri()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+        mp.setattr(golden, "collect", lambda *a, **k: {"regions": {}})
+        mp.setattr(pyfunc, "log_model", own_log_model)
+        uri = f"sqlite:///{(folder / 'mlflow.db').as_posix()}"
+        mlflow.set_tracking_uri(uri)
+        exp = mlflow.create_experiment(
+            CH.EXPERIMENT, artifact_location=(folder / "artifacts").as_uri()
+        )
+        mlflow.set_experiment(experiment_id=exp)
+        manifest, results = folder / "manifest.json", folder / "run_results.json"
+        nodes = {
+            f"model.pgdt.evaluation_set.v{v}": {
+                "resource_type": "model",
+                "name": "evaluation_set",
+                "version": v,
+            }
+            for v in (1, 2)
+        }
+        manifest.write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
+        results.write_text(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "unique_id": f"test.pgdt.{C.CAPACITY_TEST}",
+                            "status": "pass",
+                            "failures": 0,
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        paths = {"manifest_path": manifest, "run_results_path": results}
+        sets = {}
+        for v in ("1", "2"):
+            members = pd.DataFrame(
+                {
+                    "evaluation_set": "evaluation_set",
+                    "version": v,
+                    "node_id": SUBS.index,
+                    "utility": SUBS.area.to_numpy(),
+                    "period_start": HOURS[0].tz_localize(ES.TIMEZONE),
+                    "period_end": HOURS[-1].tz_localize(ES.TIMEZONE),
+                }
+            )
+            ES.register(members, name="evaluation_set", version=v, manifest_path=manifest)
+            sets[v] = ES.load(f"evaluation_set@{v}")
+        baseline = C.pin(
+            *outputs(1.1),
+            TRUTH,
+            SUBS,
+            evaluation_set=sets["1"],
+            protocol=PROTOCOL,
+            git_sha=SHA,
+            known_failures={"pv_shapes_differ": KNOWN},
+            **paths,
+        )
+        first = location(folder / "first", *outputs(1.08))
+        CH.register(object(), input_location=first, git_sha=SHA, image_digest=DIGEST)
+        mlflow.set_tracking_uri(before)
+        try:
+            yield {
+                "uri": uri,
+                "folder": folder,
+                "baseline": baseline,
+                "paths": paths,
+                "sets": sets,
+                "first": first,
+            }
+        finally:
+            mlflow.set_tracking_uri(before)
+
+
+@pytest.fixture
+def ring(arena):
+    """The arena's store as the tracking store for one test, and its client."""
+    before = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri(arena["uri"])
+    try:
+        yield mlflow.MlflowClient()
+    finally:
+        mlflow.set_tracking_uri(before)
+
+
+def compare(arena, loc=None, version="1", **kwargs):
+    return CH.compare(
+        TRUTH,
+        SUBS,
+        evaluation_set=arena["sets"][version],
+        input_location=loc or arena["first"],
+        protocol=PROTOCOL,
+        baseline_run_id=arena["baseline"],
+        areas=("TEPCO", "KANSAI"),
+        **arena["paths"],
+        **kwargs,
+    )
+
+
+def runs(client, filter_string):
+    experiment = client.get_experiment_by_name(CH.EXPERIMENT).experiment_id
+    return client.search_runs([experiment], filter_string, max_results=1000)
+
+
+def evaluations(client):
+    return runs(client, f"tags.{CH.MODEL_VERSION_TAG} != ''")
+
+
+def gates(client):
+    return runs(client, "tags.promotion_gate != ''")
+
+
+def test_an_unset_champion_needs_the_baseline_run(arena, ring):
+    assert CH.resolved(R.CHAMPION) is None
+    with pytest.raises(ValueError, match="not set: name the champion's run"):
+        compare(arena)
+    result = compare(arena, champion_run_id=arena["baseline"])
+    assert result.champion_source == CH.BASELINE_RUN and result.champion_version is None
+    assert result.champion_run_id == arena["baseline"] and result.gate.passed
+    tags = ring.get_run(result.gate.run_id).data.tags
+    assert (
+        tags[CH.CHAMPION_SOURCE_TAG] == CH.BASELINE_RUN
+        and tags["champion_run_id"] == arena["baseline"]
+    )
+    assert R.CHAMPION not in ring.get_registered_model(R.candidates(CH.NAME)).aliases
+
+
+@pytest.fixture(scope="module")
+def promoted(arena):
+    """The first version copied to `substation-load@champion` by the test, as a promotion would; a stub 5 % over at `@challenger`."""
+    before = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri(arena["uri"])
+    try:
+        client = mlflow.MlflowClient()
+        copy = client.copy_model_version(R.alias_uri(CH.NAME, R.CHALLENGER), CH.NAME)
+        client.set_registered_model_alias(CH.NAME, R.CHAMPION, copy.version)
+        second = location(arena["folder"] / "second", *outputs(1.05))
+        version = CH.register(object(), input_location=second, git_sha=SHA, image_digest=DIGEST)
+        return {"champion": str(copy.version), "challenger": str(version.version), "second": second}
+    finally:
+        mlflow.set_tracking_uri(before)
+
+
+def test_compare_scores_both_aliases_on_one_set_and_moves_no_alias(arena, promoted, ring):
+    aliases = ring.get_registered_model(CH.NAME).aliases
+    result = compare(arena, promoted["second"])
+    assert (
+        ring.get_registered_model(CH.NAME).aliases
+        == aliases
+        == {R.CHAMPION: int(promoted["champion"])}
+    )
+    assert result.champion_source == CH.REGISTRY and result.champion_version == promoted["champion"]
+    assert result.challenger_version == promoted["challenger"]
+    challenger, champion = (
+        ring.get_run(result.challenger_run_id),
+        ring.get_run(result.champion_run_id),
+    )
+    assert challenger.data.tags[CH.MODEL_NAME_TAG] == R.candidates(CH.NAME)
+    assert champion.data.tags[CH.MODEL_NAME_TAG] == CH.NAME
+    assert champion.data.tags["model_uri"] == R.alias_uri(CH.NAME, R.CHAMPION)
+    for tag in (
+        "kpi_set",
+        "evaluation_protocol",
+        "evaluation_set_digest",
+        ES.NAME_TAG,
+        ES.VERSION_TAG,
+    ):
+        assert challenger.data.tags[tag] == champion.data.tags[tag]
+    assert result.gate.passed, result.gate.message
+    gate = ring.get_run(result.gate.run_id)
+    assert gate.data.tags[CH.CHAMPION_SOURCE_TAG] == CH.REGISTRY
+    assert gate.data.tags["champion_run_id"] == result.champion_run_id
+    report = mlflow.artifacts.load_text(f"{gate.info.artifact_uri}/{G.REPORT_FILE}")
+    assert "# Promotion gate: passed" in report and "evaluation_set@1" in report
+    assert f"{CH.NAME} version {promoted['champion']}" in report
+    assert f"{R.candidates(CH.NAME)} version {promoted['challenger']}" in report
+    version = ring.get_model_version(R.candidates(CH.NAME), promoted["challenger"])
+    assert (
+        version.tags["promotion_gate"] == "passed"
+        and version.tags["promotion_gate_run_id"] == result.gate.run_id
+    )
+
+
+def test_a_champion_run_beside_a_set_champion_is_refused(arena, promoted, ring):
+    with pytest.raises(ValueError, match="it is scored, not a champion_run_id"):
+        compare(arena, promoted["second"], champion_run_id=arena["baseline"])
+
+
+def test_repeating_compare_reuses_the_evaluation_runs_and_rescore_does_not(arena, promoted, ring):
+    first = compare(arena, promoted["second"])
+    scored, gated = len(evaluations(ring)), len(gates(ring))
+    again = compare(arena, promoted["second"])
+    assert len(evaluations(ring)) == scored and len(gates(ring)) == gated + 1
+    assert (again.challenger_run_id, again.champion_run_id) == (
+        first.challenger_run_id,
+        first.champion_run_id,
+    )
+    fresh = compare(arena, promoted["second"], rescore=True)
+    assert len(evaluations(ring)) == scored + 2 and len(gates(ring)) == gated + 2
+    assert (
+        fresh.challenger_run_id != first.challenger_run_id
+        and fresh.champion_run_id != first.champion_run_id
+    )
+
+
+def test_another_set_version_is_refused_against_the_baseline(arena, promoted, ring):
+    gated = len(gates(ring))
+    with pytest.raises(ValueError, match="evaluation_set_version"):
+        compare(arena, promoted["second"], version="2")
+    assert len(gates(ring)) == gated
+    assert ring.get_registered_model(CH.NAME).aliases == {R.CHAMPION: int(promoted["champion"])}
+
+
+def test_the_compare_verb_exits_as_the_gate_does(arena, promoted, ring, tmp_path, capsys):
+    TRUTH.to_parquet(tmp_path / "truth.parquet")
+    SUBS.to_parquet(tmp_path / "substations.parquet")
+    argv = [
+        "compare", "--inputs", str(promoted["second"].inputs), "--truth-folder", str(promoted["second"].truth),
+        "--truth", str(tmp_path / "truth.parquet"), "--substations", str(tmp_path / "substations.parquet"),
+        "--protocol", PROTOCOL, "--manifest", str(arena["paths"]["manifest_path"]),
+        "--run-results", str(arena["paths"]["run_results_path"]), "--baseline", arena["baseline"],
+    ]  # fmt: skip
+    assert CH.main([*argv, "--evaluation-set", "evaluation_set@1"]) == 0
+    out = capsys.readouterr().out
+    assert "evaluation set evaluation_set@1" in out and "gate run" in out and ": passed" in out
+    assert CH.main([*argv, "--evaluation-set", "evaluation_set@2"]) == 2
+    assert (
+        CH.main([*argv, "--evaluation-set", "evaluation_set@1", "--champion", arena["baseline"]])
+        == 2
+    )

@@ -42,7 +42,8 @@ or `models:/<name>@<alias>`), that version gets the tags `promotion_gate` and `p
 recommendation, recorded on the version and acted on only by an approved release.
 
 The comparison report (decision 0080 point 4, #1101) is two artifacts of the gate run, written from its own metrics (each threshold is
-logged too, as `threshold_<kpi>`), so every number in them is a metric of the gate run: `promotion_gate/comparison.json` (`log_table`),
+logged too, as `threshold_<kpi>`), so every number in them is a metric of the gate run (in the table to the 10 decimal places pandas'
+`to_json`, which `log_table` uses, keeps): `promotion_gate/comparison.json` (`log_table`),
 one row per KPI figure of either run, `all` and every stratum, with the KPI, the stratum, the champion's and the challenger's value, and
 for the gated figures of `all` the threshold and the margin; and `promotion_gate/report.md`: the verdict, the two versions (the runs'
 `model_name` and `model_version` tags, else their `model_uri`) and runs, the evaluation set `name@version` and its digest, the baseline,
@@ -78,6 +79,9 @@ REGRESSIONS_FILE = "promotion_gate/regressions.txt"
 COMPARISON_FILE = "promotion_gate/comparison.json"
 REPORT_FILE = "promotion_gate/report.md"
 COMPARISON_COLUMNS = ("kpi", "stratum", "champion", "challenger", "threshold", "margin", "gated")
+TABLE_DECIMALS_TOLERANCE = (
+    1e-10  # log_table writes JSON through pandas' to_json, which keeps 10 decimal places
+)
 CLEARED_TAG = "cleared_pending_promotion"
 # The tags an evaluation run of a registered version carries (dt/validate/challenger.py, `score`), read into the report when present.
 MODEL_NAME_TAG, MODEL_VERSION_TAG, IN_SAMPLE_TAG = "model_name", "model_version", "in_sample"
@@ -369,7 +373,9 @@ def gate(
     for i in range(0, len(entries), _BATCH):
         client.log_batch(gate_id, metrics=entries[i : i + _BATCH])
     client.log_table(
-        gate_id, pd.DataFrame(comparison(figures), columns=list(COMPARISON_COLUMNS)), COMPARISON_FILE
+        gate_id,
+        pd.DataFrame(comparison(figures), columns=list(COMPARISON_COLUMNS)),
+        COMPARISON_FILE,
     )
     client.log_text(
         gate_id,

@@ -485,7 +485,8 @@ def compare_main(argv=None):
     )
     _arguments(ap)
     ap.add_argument(
-        "--champion", help="while @champion is unset: the champion's evaluation run id, the baseline run"
+        "--champion",
+        help="while @champion is unset: the champion's evaluation run id, the baseline run",
     )
     ap.add_argument(
         "--rescore", action="store_true", help="score both versions again, not reusing a run"
