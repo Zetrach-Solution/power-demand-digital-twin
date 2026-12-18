@@ -18,6 +18,20 @@ Estimation tables other than `estimated_demand_fy2024` (the historical versions 
 
 **A run or a season added to a shared table constrains every consumer.** A new run id in `estimated_demand` pollutes anything that groups without filtering by run, the map's weekly series among them. Constrain every consumer in the same change, and confirm afterwards that known stable values have not moved. The web repository's emitter does not filter by run id today, so a trial run would silently double its figures.
 
+**Capacity concepts.** Each capacity concept has one authoritative column, named by its meaning and its unit, and one system of record
+(decision 0082 point 7; `docs/GLOSSARY.md`). The conformed dimension `dim_substation` (`dbt/models/conformed/`) carries the three that are
+attributes of a substation; the others are derived quantities, each with its own home. Other columns that hold the same values under other
+names are listed for versioned deprecation in the pull request of #1263; until they retire, a reader takes the column below.
+
+| Concept | Definition | Unit | System of record | Column in `dim_substation` |
+|---|---|---|---|---|
+| operating capacity | The capacity a utility files as a substation's operating capacity; indicative headroom rests on it | MW (filed in MVA, read as MW) | `lab_data.substation_master.opcap_mva` (the register) | `operating_capacity_mw` |
+| equipment capacity | The installed transformer capacity of a utility's capacity list, which can count standby banks | MW | `canonical.haihen_roster.equip_mw` (the canonical roster) | `equipment_capacity_mw`, its document in `equipment_capacity_source_id` |
+| available capacity | The headroom a utility publishes per substation in its capacity list | MW | `canonical.haihen_roster.aki_mw` (the canonical roster) | `available_capacity_mw`, its document in `available_capacity_source_id`, the list's date in `capacity_list_date` |
+| hosting capacity | The project's own earlier PV screening metric (`hc.def` in `canonical.metric_catalog`), superseded by indicative headroom | MW | `canonical.hosting_capacity.hc_*` (`dt/foundation/hc_engine.py`) | not a substation attribute |
+| indicative headroom | A screening bound on thermal capacity from operating capacity and the estimated hourly net flow, for added load and for added generation | MW | the publication database's `pub.station_headroom` and `pub.headroom_load` | not a substation attribute |
+| engine capacity choice | The level the estimate takes where no published flow sets one: equipment capacity first, operating capacity where none is recorded | MW | `roster_levels` in `dt/engine/estimate/v6_5/engine.py`, reading `canonical.haihen_roster.equip_mw` and `opcap_mw` | not a substation attribute: an engine input, to be chosen and named in its contracted input model (decision 0082 point 7) |
+
 ## 2. The station-count ladder (the number differs with what is counted)
 
 Even for the same "number of distribution substations", there are four numbers, depending on the range counted. **An artefact must always say which range it means, and use only the numbers in the table below.**

@@ -427,7 +427,7 @@ sources:
             description: "The commit of the code that made the run, as the run registered it: an abbreviated or full hexadecimal object name."
   - name: canonical_engine_inputs
     schema: canonical
-    description: "Read only. dbt never writes this schema. Three relations of canonical that are inputs of the substation load engine's contracted models (models/engine_inputs/substation_load/), not catalogue entries: the capacity lists, and two views a migration made so that dbt_runner reads the columns the engine may read and nothing more of the tables behind them."
+    description: "Read only. dbt never writes this schema. Three relations of canonical that are inputs of the substation load engine's contracted models (models/engine_inputs/substation_load/), not catalogue entries: the capacity lists, which the conformed model dim_substation (models/conformed/) reads as well, and two views a migration made so that dbt_runner reads the columns the engine may read and nothing more of the tables behind them."
     meta: {grant_migration: "202612151030"}
     tables:
       - name: haihen_roster
@@ -447,6 +447,20 @@ sources:
             description: "The installed transformer capacity, in MW."
           - name: opcap_mw
             description: "The operating capacity, in MW."
+          - name: aki_mw
+            description: "The available capacity the utility's list publishes, in MW (read by the conformed model dim_substation)."
+          - name: src_capacity
+            description: "The source id, in the source catalogue, of the document the capacities were read from (read by dim_substation)."
+          - name: src_aki
+            description: "The source id, in the source catalogue, of the document the available capacity was read from (read by dim_substation)."
+          - name: doc_date
+            description: "The date the utility's list states, its edition (read by dim_substation)."
+          - name: roster_no
+            description: "The station's serial number within its utility area, assigned by the roster build and kept from one build to the next; unique with the utility (read by dim_substation)."
+          - name: national_id
+            description: "The station's national number, the area code times ten thousand plus the roster number; unique (read by dim_substation)."
+          - name: legacy_sid
+            description: "The register station id the roster build matched the row to by name; empty where it matched none. dim_substation matches on it, never on a name."
       - name: v_pv_regional_gen
         description: "Every row of the hourly potential PV per area (the estimates schema's pv_regional_gen, written by dt/foundation/compute_pv_regional_fy2024.py) with its four columns. A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:

@@ -1,0 +1,171 @@
+version: 2
+
+# The conformed dimensions (decision 0082 point 7): silver tables every fact table and data product is to share, with the same keys, column names
+# and meanings. dim_substation is the first, the pilot slice of substation identity and capacity (#1263): each capacity concept is one column named
+# <meaning>_<unit>, and every column says its unit, grain and concept in its description and in meta, with the schema.table.column it is read from
+# (system_of_record). The register's schema is named there by its role, estimates, as its dbt source names it (the naming registry retires its
+# physical name). Built by dbt alone; nothing reads it yet. tests/unit/test_dbt_project.py holds the contracts and the four meta keys.
+models:
+  - name: dim_substation
+    description: "The substation dimension: one row per distribution substation of the register, with its permanent key (substation_id), its codes in the register and in the canonical roster, and each capacity concept once, named by its meaning and its unit. The golden record of decision 0082. The roster's columns are filled only where exactly one roster row of the same utility names the register station as its legacy_sid; every other case is a row of dim_substation_match_exception, never a name join. Internal, silver."
+    config:
+      contract:
+        enforced: true
+      meta:
+        layer: silver
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, register_station_id]
+          description: "(utility, register_station_id), the register's key, is the key; any row returned is a key held by more than one row."
+    columns:
+      - name: substation_id
+        description: "The substation's permanent identifier: dbt_utils' surrogate key (an MD5 hash) of the register key, utility and register station id. Never derived from a name; a split or a merge will give new identifiers linked to their predecessors. Grain: one per substation. Concept: substation identifier (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: substation identifier, system_of_record: dbt_prod.dim_substation.substation_id}
+        data_tests: [not_null, unique]
+      - name: utility
+        description: "The utility area of the substation, as an upper-case code (TEPCO, KANSAI and the rest), as the register holds it. Grain: one per substation. Concept: utility area. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: utility area, system_of_record: estimates.substation_master.utility}
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: register_station_id
+        description: "The substation's identifier in the register, unique within its utility area. Grain: one per substation. Concept: register. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
+        data_tests: [not_null]
+      - name: node_id
+        description: "The substation's node identifier, the utility and the register station id joined by a colon, as the decision layer and the evaluation set key a station. Grain: one per substation. Concept: register. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
+        data_tests: [not_null, unique]
+      - name: station_key
+        description: "The substation's register key in its published form, the utility and the register station id joined by a slash: the join key of the published datasets. Grain: one per substation. Concept: register. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
+        data_tests: [not_null, unique]
+      - name: roster_official_code
+        description: "The substation's code in its utility's published capacity list, as the canonical roster keys it with the utility. Null where the match rule found no single roster row. Grain: one per substation. Concept: canonical roster. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: canonical roster, system_of_record: canonical.haihen_roster.official_code}
+      - name: roster_no
+        description: "The substation's serial number within its utility area in the canonical roster, assigned by the roster build and kept from one build to the next. Null where the match rule found no single roster row. Grain: one per substation. Concept: canonical roster. An integer, no unit."
+        data_type: integer
+        meta: {unit: none, grain: substation, concept: canonical roster, system_of_record: canonical.haihen_roster.roster_no}
+      - name: national_id
+        description: "The substation's national number in the canonical roster: the area code times ten thousand plus the roster number. Null where the match rule found no single roster row. Grain: one per substation. Concept: canonical roster. An integer, no unit."
+        data_type: integer
+        meta: {unit: none, grain: substation, concept: canonical roster, system_of_record: canonical.haihen_roster.national_id}
+        data_tests:
+          - unique
+          - relationships:
+              arguments:
+                to: source('canonical_engine_inputs', 'haihen_roster')
+                field: national_id
+      - name: operating_capacity_mw
+        description: "The substation's operating capacity, in MW: the register's filed value, filed in MVA and read as MW, null where it is missing or not positive, as the station roster publishes it. The capacity indicative headroom rests on. Grain: one per substation. Concept: operating capacity (docs/GLOSSARY.md)."
+        data_type: numeric
+        meta: {unit: MW, grain: substation, concept: operating capacity, system_of_record: estimates.substation_master.opcap_mva}
+        data_tests:
+          - dbt_utils.accepted_range:
+              name: dim_substation_operating_capacity_is_positive
+              arguments: {min_value: 0, inclusive: false}
+              description: "An operating capacity is above zero where it is held; any row returned is one at or below zero."
+          - dbt_utils.accepted_range:
+              name: dim_substation_operating_capacity_is_at_most_300_mw
+              arguments: {max_value: 300}
+              config: {severity: warn}
+              description: "A warning, not a failure: a distribution substation's operating capacity above 300 MW, about twice the bound above which the engine reads a list row as an upstream station, is probably an upstream station or a mislabelled value."
+      - name: equipment_capacity_mw
+        description: "The substation's equipment capacity, in MW: the installed transformer capacity of its utility's list, which can count standby banks, from the canonical roster. Null where the match rule found no single roster row or the list gives none. Grain: one per substation. Concept: equipment capacity (docs/GLOSSARY.md)."
+        data_type: numeric
+        meta: {unit: MW, grain: substation, concept: equipment capacity, system_of_record: canonical.haihen_roster.equip_mw}
+        data_tests:
+          - dbt_utils.accepted_range:
+              name: dim_substation_equipment_capacity_is_positive
+              arguments: {min_value: 0, inclusive: false}
+              description: "An equipment capacity is above zero where it is held; any row returned is one at or below zero."
+          - dbt_utils.accepted_range:
+              name: dim_substation_equipment_capacity_is_at_most_300_mw
+              arguments: {max_value: 300}
+              config: {severity: warn}
+              description: "A warning, not a failure: a distribution substation's equipment capacity above 300 MW is probably an upstream station or a mislabelled value."
+      - name: equipment_capacity_source_id
+        description: "The document the equipment capacity was read from, a source id of the source catalogue. Grain: one per substation. Concept: system of record (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: system of record, system_of_record: canonical.haihen_roster.src_capacity}
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('source_catalog')
+                field: source_id
+      - name: available_capacity_mw
+        description: "The substation's available capacity, in MW: the headroom its utility publishes in its list, from the canonical roster. Not hosting capacity and not indicative headroom. Null where the match rule found no single roster row or the list gives none. Grain: one per substation. Concept: available capacity (docs/GLOSSARY.md)."
+        data_type: numeric
+        meta: {unit: MW, grain: substation, concept: available capacity, system_of_record: canonical.haihen_roster.aki_mw}
+        data_tests:
+          - dbt_utils.accepted_range:
+              name: dim_substation_available_capacity_is_not_negative
+              arguments: {min_value: 0}
+              description: "An available capacity is zero or above where it is held; any row returned is one below zero."
+          - dbt_utils.accepted_range:
+              name: dim_substation_available_capacity_is_at_most_300_mw
+              arguments: {max_value: 300}
+              config: {severity: warn}
+              description: "A warning, not a failure: a distribution substation's available capacity above 300 MW is probably an upstream station or a mislabelled value."
+      - name: available_capacity_source_id
+        description: "The document the available capacity was read from, a source id of the source catalogue. Grain: one per substation. Concept: system of record (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: system of record, system_of_record: canonical.haihen_roster.src_aki}
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('source_catalog')
+                field: source_id
+      - name: capacity_list_date
+        description: "The date the utility's capacity list states, the edition the roster's capacities were read from. Grain: one per substation. Concept: canonical roster. A date, no unit."
+        data_type: date
+        meta: {unit: none, grain: substation, concept: canonical roster, system_of_record: canonical.haihen_roster.doc_date}
+
+  - name: dim_substation_match_exception
+    description: "The reviewed exception list of dim_substation's match rule: one row per case the rule cannot settle. A register distribution substation no canonical roster row names (no_roster_row); one of several roster rows that name the same register station (several_roster_rows); a roster row whose legacy_sid is empty or names no register distribution substation of its utility (roster_row_unmatched). The roster's columns of an affected substation stay null in dim_substation; the case is settled by review, never by a name join. Internal, silver."
+    config:
+      contract:
+        enforced: true
+      meta:
+        layer: silver
+    columns:
+      - name: exception_id
+        description: "The case's identifier: dbt_utils' surrogate key (an MD5 hash) of the reason, the utility, the register station id and the roster code. Grain: one per case. Concept: match exception (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: match exception, system_of_record: dbt_prod.dim_substation_match_exception.exception_id}
+        data_tests: [not_null, unique]
+      - name: utility
+        description: "The utility area of the case, as an upper-case code. Grain: one per case. Concept: utility area. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: utility area, system_of_record: estimates.substation_master.utility}
+        data_tests: [not_null]
+      - name: register_station_id
+        description: "The register station of the case; null for a roster row that matches none (roster_row_unmatched). Grain: one per case. Concept: register. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: register, system_of_record: estimates.substation_master.station_id}
+      - name: roster_official_code
+        description: "The canonical roster row of the case, its code in the utility's list; null for a register station no roster row names (no_roster_row). Grain: one per case. Concept: canonical roster. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: canonical roster, system_of_record: canonical.haihen_roster.official_code}
+      - name: roster_legacy_sid
+        description: "The register station id the roster row names as its legacy_sid, as the roster build matched it; null where the row names none or no roster row is involved. Grain: one per case. Concept: canonical roster. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: canonical roster, system_of_record: canonical.haihen_roster.legacy_sid}
+      - name: reason
+        description: "Why the match rule could not settle the case: no_roster_row, several_roster_rows or roster_row_unmatched. Grain: one per case. Concept: match exception. Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: match exception, concept: match exception, system_of_record: dbt_prod.dim_substation_match_exception.reason}
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [no_roster_row, several_roster_rows, roster_row_unmatched]
