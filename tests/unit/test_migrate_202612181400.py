@@ -55,7 +55,7 @@ def test_it_adds_one_nullable_column_and_rewrites_no_row():
     statements = set(re.findall(r"^\s*([A-Z]+)\b", code, re.M))
     assert not statements & {"CREATE", "DROP", "GRANT", "REVOKE", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "COPY"}
     assert re.findall(r"^ALTER TABLE .*;$", code, re.M) == ["ALTER TABLE lab_data.estimation_run ADD COLUMN mlflow_run_id text;"]
-    assert "NOT NULL" not in code.split("-- 3.")[0] and "DEFAULT" not in code
+    assert "NOT NULL" not in _code(SQL.split("-- 3.")[0]) and "DEFAULT" not in code
     assert "COMMENT ON COLUMN lab_data.estimation_run.mlflow_run_id IS" in code
 
 

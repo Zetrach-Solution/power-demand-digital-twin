@@ -23,13 +23,17 @@ Before the first run on a new host whose estimate depends on the rebuild, `pytho
 rebuild with the file's pin in `artifacts/golden/fy2024.json` and writes nothing. Explain a difference in the issue before you run the
 estimate.
 
-A run with `estimate` true whose inputs moved since the last registration is refused by the run registry until the param
-`accept_input_change` holds the reason, which is recorded with the run's registration (the registry's `run_registration.input_change`).
-The known case is the first registration under input fingerprints: the registrations before it recorded no inputs, so every
-input counts as added.
+**Every estimate run is an MLflow run (decision 0082, #1241).** `dt/registry/tracking.py` opens it before the first write and
+stops the run, writing nothing, when a field is missing: `MLFLOW_TRACKING_URI`, the git commit, the params, an input or its digest,
+the derived constants, or a KPI. The run is tagged with the git commit (`mlflow.source.git.commit`), the image digest, the DAG run id
+and the OpenLineage run id. The DAG passes the last two to the task as `PGDT_DAG_RUN_ID` and `PGDT_LINEAGE_RUN_ID`. A run outside
+a built image, or with a dirty tree, records `none` for what it lacks and is tagged `promotable=false`. A run with
+`PGDT_RUN_ENVIRONMENT` set to `production` or `staging` stops instead. Persist writes the run id to
+`lab_data.estimation_run.mlflow_run_id`. Its KPIs are copied from the newest run tagged `characterization_baseline=true`. When
+the inputs moved, compare the two runs' inputs in MLflow. There is no longer a param that accepts the change.
 
 **The estimate's login (migrate_080, decision 0075).** The `estimate` task runs `persist_stage2_fy2024.py` as `pgdt_engine`, a login
-role that reads what the estimate reads, writes the estimate, its run records and the two run-registry logs, creates nothing and joins
+role that reads what the estimate reads, writes the estimate and its run records (the run itself is an MLflow run), creates nothing and joins
 no layer role. Its command line alone sets `DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="<path>"
 ALLOW_DB_WRITE=1`; every task's environment pins the first two empty. The path is the host setting `PGDT_ENGINE_DSN_FILE` of
 `pgdt-svc`'s host env file: a file outside the repository, mode 600, whose first line is the role's DSN with no password
@@ -3778,12 +3782,10 @@ stored until it is persisted. `engine_equivalence.py` answers that question
 
 **Numbers changed and you do not know why.** Compare provenance:
 
-```bash
-python -m dt reproduce --check artifacts/runs/<run_id>.reproduce.json
-```
-
-This reports which input moved: a required file's digest, the raw data manifest,
-the model config, or a table's row count.
+Open the two estimate runs in MLflow (the run id is in
+`lab_data.estimation_run.mlflow_run_id`) and compare them. Each input is logged with
+its digest, and its full hash is a tag. The git commit, the params and the derived
+constants are logged on the run too, so the comparison shows which one moved.
 
 **A published number cannot be reproduced.** This has happened. In July 2026 the
 level calibration lost a closure factor during a migration; the value existed only

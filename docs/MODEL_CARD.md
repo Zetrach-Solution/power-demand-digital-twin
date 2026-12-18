@@ -38,11 +38,11 @@ below are where each part of a release lives.
 | | where |
 |---|---|
 | Code | `dt/engine/estimate/v6_5/`. Each run's commit is `lab_data.estimation_run.git_commit` |
-| Model parameters | `conf/model/v6_5.yaml`. `python -m dt fingerprint` prints the digest as `model.model_sha256`. The digest covers the whole file, including keys the engine does not read. Rules written directly in `engine.py` are covered only by the git commit |
+| Model parameters | `conf/model/v6_5.yaml`. Each estimate run logs the file as an MLflow input with its digest (`dt/registry/tracking.py`). The digest covers the whole file, including keys the engine does not read. Rules written directly in `engine.py` are covered only by the git commit |
 | Derived constants | `artifacts/calibration/v6_5.json`, recomputed on every calibration run |
 | Published runs | `docs/key_numbers.json` `_provenance.ssot_run_ids` |
 | Reproduction check | `governance/golden.py --check`, bit-exact against the golden reference |
-| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. `python -m dt trail key_numbers` shows each run's code, model and data, or what is missing |
+| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. Each estimate run's code, model and data are on its MLflow run (`lab_data.estimation_run.mlflow_run_id`) |
 
 ### Method
 

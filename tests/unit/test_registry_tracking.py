@@ -234,9 +234,8 @@ def test_the_substation_load_caller_records_the_run_before_the_package_writes(st
     """dt/engine/substation_load_score.py: the package estimates with the run's id, the derived load factor and the KPIs are recorded,
     and only a ready run reaches write_area; a run that cannot record its KPIs writes nothing."""
     pytest.importorskip("substation_load")
-    from substation_load import batch
-
     from dt.engine import substation_load_score as S
+    from substation_load import batch
 
     client, evaluation = store
     (tmp_path / "in").mkdir()

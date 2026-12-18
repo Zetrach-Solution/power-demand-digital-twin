@@ -61,8 +61,13 @@ DIGEST_CHARS = 32  # dt/validate/evaluation_mlflow.py DIGEST_CHARS: MLflow store
 GIT_TAG = "mlflow.source.git.commit"  # dt/registry/model_registry.py GIT_TAG
 NONE = "none"
 ENVIRONMENTS = ("production", "staging", "dev", "experiment")
-STRICT = ("production", "staging")  # the environments a missing image digest, DAG id, lineage id or manifest stops
-IN_SAMPLE_AREA = "TEPCO"  # the calibration area: a KPI scored on it is in-sample (decision 0082 point 2)
+STRICT = (
+    "production",
+    "staging",
+)  # the environments a missing image digest, DAG id, lineage id or manifest stops
+IN_SAMPLE_AREA = (
+    "TEPCO"  # the calibration area: a KPI scored on it is in-sample (decision 0082 point 2)
+)
 TRACKING_VAR = "MLFLOW_TRACKING_URI"
 ENV = {
     "environment": "PGDT_RUN_ENVIRONMENT",
@@ -112,7 +117,9 @@ def manifest_inputs(folder: str | pathlib.Path) -> list[Input]:
 
     path = pathlib.Path(folder) / MANIFEST
     if not path.is_file():
-        raise MissingField(f"{path}: the input folder has no manifest, so its inputs' hashes cannot be recorded")
+        raise MissingField(
+            f"{path}: the input folder has no manifest, so its inputs' hashes cannot be recorded"
+        )
     doc = json.loads(path.read_text(encoding="utf-8"))
     algorithm = doc.get("hash", {}).get("algorithm", "sha256")
     out = [
@@ -153,7 +160,9 @@ class Context:
         env = os.environ if environ is None else environ
         sha = env.get(ENV["git_sha"]) or _git("rev-parse", "HEAD") or None
         # A built image carries its commit and no checkout; a checkout's own state decides whether it is dirty.
-        dirty = not env.get(ENV["git_sha"]) and bool(_git("status", "--porcelain", "--untracked-files=no"))
+        dirty = not env.get(ENV["git_sha"]) and bool(
+            _git("status", "--porcelain", "--untracked-files=no")
+        )
         return cls(
             environment=env.get(ENV["environment"]) or "dev",
             git_sha=sha,
@@ -161,7 +170,9 @@ class Context:
             image_digest=env.get(ENV["image_digest"]) or None,
             dag_run_id=env.get(ENV["dag_run_id"]) or None,
             lineage_run_id=env.get(ENV["lineage_run_id"]) or None,
-            dbt_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest() if manifest.is_file() else None,
+            dbt_manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest()
+            if manifest.is_file()
+            else None,
             snapshots=dict(snapshots or {}),
         )
 
@@ -179,13 +190,13 @@ class Context:
         }
 
 
-def missing(
-    params: Mapping[str, Any], inputs: Sequence[Input], context: Context
-) -> list[str]:
+def missing(params: Mapping[str, Any], inputs: Sequence[Input], context: Context) -> list[str]:
     """The fields a run cannot record, in a fixed order: empty when the run may open."""
     out = []
     if context.environment not in ENVIRONMENTS:
-        out.append(f"environment ({ENV['environment']}={context.environment!r}, not one of {', '.join(ENVIRONMENTS)})")
+        out.append(
+            f"environment ({ENV['environment']}={context.environment!r}, not one of {', '.join(ENVIRONMENTS)})"
+        )
     if not context.git_sha:
         out.append("git sha")
     if not params:
@@ -196,13 +207,21 @@ def missing(
     if bad:
         out.append(f"the content hash of input {bad[0]}")
     if context.strict:
-        out += [f"{k} (a {context.environment} run)" for k, v in context.environmental().items() if not v]
+        out += [
+            f"{k} (a {context.environment} run)"
+            for k, v in context.environmental().items()
+            if not v
+        ]
         if context.dirty:
-            out.append(f"a clean tree (a {context.environment} run is not made from uncommitted code)")
+            out.append(
+                f"a clean tree (a {context.environment} run is not made from uncommitted code)"
+            )
     return out
 
 
-def check(run_name: str, params: Mapping[str, Any], inputs: Sequence[Input], context: Context) -> None:
+def check(
+    run_name: str, params: Mapping[str, Any], inputs: Sequence[Input], context: Context
+) -> None:
     """MissingField when a run could not open (`missing`, or no tracking server): what a caller asks before it computes anything."""
     gaps = missing(params, inputs, context)
     if not os.environ.get(TRACKING_VAR):
@@ -224,7 +243,9 @@ def baseline_run_id() -> str:
         output_format="list",
     )
     if not found:
-        raise MissingField("no characterization baseline run is pinned (python -m dt baseline pin), so the KPIs cannot be recorded")
+        raise MissingField(
+            "no characterization baseline run is pinned (python -m dt baseline pin), so the KPIs cannot be recorded"
+        )
     return str(found[0].info.run_id)
 
 
@@ -235,7 +256,11 @@ def _kpi_names() -> tuple[str, ...]:
 
 
 def _param(value: Any) -> str:
-    return value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    return (
+        value
+        if isinstance(value, str)
+        else json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    )
 
 
 class EstimateRun:
@@ -263,7 +288,9 @@ class EstimateRun:
         names = _kpi_names()
         kpis = {k: float(values[k]) for k in names if k in values}
         mlflow.log_metrics(kpis)
-        mlflow.set_tags({"kpi_in_sample": str(bool(in_sample)).lower(), "kpi_source_run_id": source_run_id})
+        mlflow.set_tags(
+            {"kpi_in_sample": str(bool(in_sample)).lower(), "kpi_source_run_id": source_run_id}
+        )
         self._kpis.update(kpis)
 
     def log_kpis_from(self, evaluation_run_id: str) -> None:
@@ -282,7 +309,9 @@ class EstimateRun:
         if lacking:
             out.append(f"KPIs ({', '.join(lacking)})")
         if out:
-            raise MissingField(f"run {self.run_id} cannot record: {'; '.join(out)}; nothing is written")
+            raise MissingField(
+                f"run {self.run_id} cannot record: {'; '.join(out)}; nothing is written"
+            )
         return self.run_id
 
 
@@ -322,10 +351,14 @@ def estimate_run(
         **{k: v or NONE for k, v in env.items()},
         **{f"snapshot.{t}": str(s) for t, s in context.snapshots.items()},
     }
-    with mlflow.start_run(experiment_id=_experiment_id(experiment or engine), run_name=run_name, tags=tags) as active:
+    with mlflow.start_run(
+        experiment_id=_experiment_id(experiment or engine), run_name=run_name, tags=tags
+    ) as active:
         mlflow.log_params({k: _param(v) for k, v in params.items()})
         for i in inputs:
-            data = MetaDataset(CodeDatasetSource({"source": i.source}), name=i.name, digest=i.dataset_digest())  # type: ignore[abstract]
+            data = MetaDataset(
+                CodeDatasetSource({"source": i.source}), name=i.name, digest=i.dataset_digest()
+            )  # type: ignore[abstract]
             mlflow.log_input(data, context="input", tags={"digest": i.digest})
         run = EstimateRun(active.info.run_id, mlflow.MlflowClient())
         if derived:

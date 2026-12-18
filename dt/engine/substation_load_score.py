@@ -38,12 +38,21 @@ def score(
     from substation_load.inputs import InputLocation
 
     year = FISCAL_YEAR if fiscal_year is None else fiscal_year
-    location = InputLocation(inputs=str(inputs_dir), truth=str(truth_dir))
-    params = {"area": area, "fiscal_year": year, "model_uri": model_uri or "published", "model_version": model_version}
+    location = InputLocation(inputs=pathlib.Path(inputs_dir), truth=pathlib.Path(truth_dir))
+    params = {
+        "area": area,
+        "fiscal_year": year,
+        "model_uri": model_uri or "published",
+        "model_version": model_version,
+    }
     inputs = tracking.manifest_inputs(inputs_dir)
     context = context or tracking.Context.from_environment()
     with tracking.estimate_run(
-        engine=ENGINE, run_name=f"{ENGINE}-{area.lower()}-fy{year}", params=params, inputs=inputs, context=context
+        engine=ENGINE,
+        run_name=f"{ENGINE}-{area.lower()}-fy{year}",
+        params=params,
+        inputs=inputs,
+        context=context,
     ) as run:
         run.log_kpis_from(kpi_run_id)
         frame, derived = batch.estimate(location, area, year, model_uri, run.run_id, model_version)
@@ -54,19 +63,37 @@ def score(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dt score", description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("--inputs", required=True, help="the input folder (python -m dt model-inputs export), with its MANIFEST.json")
-    ap.add_argument("--truth", required=True, help="the ground-truth folder: the load factor is recomputed on every run")
+    ap.add_argument(
+        "--inputs",
+        required=True,
+        help="the input folder (python -m dt model-inputs export), with its MANIFEST.json",
+    )
+    ap.add_argument(
+        "--truth",
+        required=True,
+        help="the ground-truth folder: the load factor is recomputed on every run",
+    )
     ap.add_argument("--area", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--kpi-run-id", required=True, help="the model version's evaluation run, whose eight KPIs the run records")
+    ap.add_argument(
+        "--kpi-run-id",
+        required=True,
+        help="the model version's evaluation run, whose eight KPIs the run records",
+    )
     ap.add_argument("--model-uri", default=None)
     ap.add_argument("--model-version", default="")
     ap.add_argument("--fiscal-year", type=int, default=None)
     a = ap.parse_args(argv)
     try:
         written, run_id = score(
-            a.inputs, a.truth, a.area, a.out, kpi_run_id=a.kpi_run_id, model_uri=a.model_uri,
-            model_version=a.model_version, fiscal_year=a.fiscal_year,
+            a.inputs,
+            a.truth,
+            a.area,
+            a.out,
+            kpi_run_id=a.kpi_run_id,
+            model_uri=a.model_uri,
+            model_version=a.model_version,
+            fiscal_year=a.fiscal_year,
         )
     except tracking.MissingField as e:
         print(f"refused: {e}")

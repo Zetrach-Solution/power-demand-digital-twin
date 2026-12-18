@@ -37,9 +37,10 @@ POLICIES = [
 CLOSURE = [
     "pipelines/persist_stage2_fy2024.py",
     "dt/engine/estimate/v6_5/engine.py",
-    "dt/registry/runs.py",
-    "dt/registry/fingerprint.py",
 ]
+# Granted for the run registration, which retired with decision 0082 point 2 (#1241): the estimate's run is an MLflow run, and persist reads
+# and writes none of them. The grants stay until the migration that revokes them (the follow-up the pull request of #1241 names).
+RETIRED = {f"{S}.run_registration", f"{S}.run_input", f"{S}.latest_ingestion", f"{S}.champion"}
 _REL = re.compile(rf"\b((?:{S}|public_data|canonical|metadata|validation|grid|proprietary)\.[a-z_][a-z0-9_]*)\b")
 
 
@@ -159,7 +160,7 @@ def test_the_read_list_is_the_estimates_and_names_the_module_that_reads_each():
     for path in CLOSURE:
         read |= set(_REL.findall(_python_code(path)))
     read -= {"exp_estimation.estimated_demand"}                       # the trial table: a trial is the research role's, by hand
-    assert read == set(declared)
+    assert not read & RETIRED and read | RETIRED == set(declared)
     assert not [r for r in declared if r.startswith(("validation.", "metadata.", "proprietary.", "grid."))]
     assert _values("m080_declared_usage") == ["canonical", S, "public_data"]
     assert sorted({r.split(".")[0] for r in declared}) == _values("m080_declared_usage")

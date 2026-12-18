@@ -406,8 +406,8 @@ bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger 
 ```
 
 To replace the estimate first, take and verify a restore point (RUNBOOK, "Taking a restore point"), then trigger it from the
-UI with `estimate` set to true in the trigger form. When the inputs moved since the last registration, set `accept_input_change`
-in the same form to the reason (RUNBOOK, "The pipeline").
+UI with `estimate` set to true in the trigger form. The run is an MLflow run tagged with the DAG run id; compare its inputs with
+the last run's in MLflow (RUNBOOK, "The pipeline").
 
 ## Upgrading Airflow
 

@@ -171,10 +171,14 @@ def champion_provenance(engine, client=None):
     try:
         version, run_id, _ = R.resolve(engine, client=client)
     except MlflowException as e:
-        raise RecordStop(f"stop: models:/{engine}@{R.CHAMPION} does not resolve ({e.message}); the build records the champion's commit and version") from e
+        raise RecordStop(
+            f"stop: models:/{engine}@{R.CHAMPION} does not resolve ({e.message}); the build records the champion's commit and version"
+        ) from e
     sha = client.get_run(run_id).data.tags.get(R.GIT_TAG, "") if run_id else ""
     if not HEX40.fullmatch(sha):
-        raise RecordStop(f"stop: the run behind models:/{engine}@{R.CHAMPION} records no full commit hash ({R.GIT_TAG})")
+        raise RecordStop(
+            f"stop: the run behind models:/{engine}@{R.CHAMPION} records no full commit hash ({R.GIT_TAG})"
+        )
     return sha, f"{engine}.{version}"
 
 
