@@ -1,0 +1,134 @@
+# Dependabot's patch and minor updates of the pip, uv, npm and docker ecosystems merge by themselves once the ruleset's required check is green:
+# GitHub's documented pattern ("Automating Dependabot with GitHub Actions"), dependabot/fetch-metadata, then an approval and auto-merge.
+# Scope approved by the project lead on 2026-12-18: https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1250#issuecomment-7830845400
+#
+# Scope. fetch-metadata's package-ecosystem output is Dependabot's own name for the ecosystem, the second part of its branch name
+# (dependabot/<ecosystem>/...): pip, uv, npm_and_yarn and docker are in scope, and nothing else is. The github-actions ecosystem
+# (github_actions) is out entirely, whatever its update type: an action runs inside workflows that hold this repository's secrets, so a person
+# reviews every update of one. Out too, because the ruling does not name it: docker_compose. A major update is left for a person;
+# .github/dependabot.yml proposes none for the ecosystems in scope (fetch-metadata's update-type is the highest change in a group).
+#
+# Product: dependabot/fetch-metadata and GitHub's auto-merge. Before this, Dependabot's pull requests waited on REVIEW_REQUIRED: the reviewer
+# (reviewer.yml) reviews pgdt-agents[bot]'s pull requests only.
+#
+# Who approves. The ruleset of main (infra/terraform/github/main.tf) requires one approving review, and a code owner's when a changed path is in
+# .github/CODEOWNERS. The job's own token cannot approve: the repository does not let GitHub Actions approve pull requests
+# (actions/permissions/workflow, can_approve_pull_request_reviews false), and that stays. The reviewer App approves, as it approves an agent's
+# pull request, at the head fetch-metadata read. No path Dependabot updates is in CODEOWNERS; if one ever were, the ruleset would still wait for
+# the code owner's review, which no App gives.
+#
+# Who merges. The agents App turns auto-merge on, with a merge commit (the ruleset's only method), as claude_publish.yml does for an agent's pull
+# request, and only for the head that was read. A merge that the job's own token had enabled would start no workflow on main (gates, the full
+# unit suite, the image build); the App's merge starts them.
+#
+# Like every pull_request_target workflow this runs main's copy with a token of this repository. It checks out nothing and runs none of the pull
+# request's code: fetch-metadata reads the pull request through the API, and gh names it by number. Both App keys reach
+# actions/create-github-app-token as inputs and are never written to disk; their tokens are made only for an update in scope whose every
+# commit is Dependabot's, signed (fetch-metadata verifies the first one only). GitHub
+# withholds Actions secrets from a Dependabot run of `pull_request`, not of `pull_request_target` into a branch Dependabot did not create.
+
+name: dependabot auto-merge
+
+on:
+  pull_request_target:  # zizmor: ignore[dangerous-triggers] checks out nothing and runs none of the pull request's code; reads it through the API
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: "approve and auto-merge a Dependabot patch or minor update of pip, uv, npm or docker"
+    # Dependabot's own pull request, on a branch of this repository, into main; fetch-metadata checks again that its commits are Dependabot's.
+    # The author, not github.actor: the actor is whoever caused the event, which zizmor's bot-conditions audit calls spoofable.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agent-job   # PGDT_AGENTS_KEY_PEM; deployment branches main only, and a pull_request_target run's ref is main
+    concurrency:
+      # One run per pull request: a rebase by Dependabot cancels the run of the head it superseded.
+      group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read    # fetch-metadata reads the pull request's commits
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: what the pull request updates, read through the API
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98   # v3.1.0
+
+      # In scope: a patch or minor update of pip, uv, npm or docker. A GitHub Actions update, a major, another ecosystem, or one fetch-metadata
+      # cannot class, gets no approval and no auto-merge.
+      - name: out of scope (an Actions update, a major, another ecosystem) waits for a person
+        if: >-
+          ${{ !((steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
+          && contains(fromJSON('["pip", "uv", "npm_and_yarn", "docker"]'), steps.meta.outputs.package-ecosystem)) }}
+        env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          echo "::notice::#${PR} is a '${UPDATE_TYPE:-unknown}' update of '${ECOSYSTEM:-unknown}': out of scope, no approval and no auto-merge; a person decides"
+
+      # fetch-metadata verifies the first commit only. A commit anyone else pushed to the branch (a person, or an App that may push) would be
+      # approved with it, so every commit must be Dependabot's and signed, and the head must still be the one read.
+      - name: every commit is Dependabot's and signed, and the head has not moved
+        id: commits
+        if: >-
+          ${{ (steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
+          && contains(fromJSON('["pip", "uv", "npm_and_yarn", "docker"]'), steps.meta.outputs.package-ecosystem) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          others="$(gh api --paginate "repos/${REPO}/pulls/${PR}/commits?per_page=100" \
+            --jq '.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true) | .sha' | tr '\n' ' ')"
+          now="$(gh api "repos/${REPO}/pulls/${PR}" --jq .head.sha)"
+          if [ -n "$others" ]; then echo "::notice::#${PR} has commits that are not Dependabot's signed ones (${others}): a person decides"
+          elif [ "$now" != "$HEAD_SHA" ]; then echo "the head is now ${now}, not ${HEAD_SHA}: the run of the new head decides"
+          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: a token for the reviewer App (the key is an input, never written to disk)
+        id: reviewer
+        if: ${{ steps.commits.outputs.ok == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: ${{ vars.PGDT_REVIEWER_APP_ID || '4954199' }}
+          private-key: ${{ secrets.PGDT_REVIEWER_KEY_PEM }}
+          permission-pull-requests: write
+
+      - name: approve, at the head that was read
+        if: ${{ steps.reviewer.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          NAMES: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR}/reviews" -f event=APPROVE -f commit_id="$HEAD_SHA" \
+            -f body="Approved at \`${HEAD_SHA}\` by policy (.github/workflows/dependabot_auto_merge.yml): a Dependabot ${UPDATE_TYPE#version-update:} update of ${NAMES}." > /dev/null
+          echo "approved #${PR} at ${HEAD_SHA} (${UPDATE_TYPE})"
+
+      - name: a token for the agents App (the key is an input, never written to disk)
+        id: agents
+        if: ${{ steps.reviewer.outcome == 'success' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: "4929812"
+          private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: auto-merge on, with a merge commit, for the head that was read
+        if: ${{ steps.agents.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.agents.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR" --repo "$REPO" --auto --merge --match-head-commit "$HEAD_SHA"
+          echo "auto-merge on for #${PR} at ${HEAD_SHA}"
