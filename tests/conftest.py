@@ -11,9 +11,9 @@ The shared fixtures are tests/unit/conftest.py's.
 
 Hypothesis runs under a settings profile: `unit` (the default) draws fewer examples per property so the scenario engine's property tests fit the unit
 job's time; `thorough` draws Hypothesis' own default and more, for a run by hand or a nightly (`HYPOTHESIS_PROFILE=thorough`). A test's own
-`@settings` still overrides either. Neither has a deadline: an example over 8,760 hours can take longer than Hypothesis' default 200 ms on a
-loaded runner (the whole suite on every worker, mypy beside it), and a slow example fails a correct property as DeadlineExceeded or Flaky.
-The unit job's time limit bounds the run instead.
+`@settings` still overrides either. Neither has a deadline, and neither runs the too_slow health check: an example over 8,760 hours can take
+longer than Hypothesis' default 200 ms on a loaded runner (the whole suite on every worker, mypy beside it), and a slow example or a slow
+draw fails a correct property as DeadlineExceeded, Flaky or FailedHealthCheck. The unit job's time limit bounds the run instead.
 """
 import os
 import pathlib
@@ -22,10 +22,10 @@ import sys
 
 import ci_shard
 import pytest
-from hypothesis import settings
+from hypothesis import HealthCheck, settings
 
-settings.register_profile("unit", max_examples=15, deadline=None)
-settings.register_profile("thorough", max_examples=200, deadline=None)
+settings.register_profile("unit", max_examples=15, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+settings.register_profile("thorough", max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "unit"))
 
 

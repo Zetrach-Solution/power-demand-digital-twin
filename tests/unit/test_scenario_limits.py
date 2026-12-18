@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
@@ -94,7 +94,7 @@ def _large(draw: st.DrawFn) -> dict[str, Any]:
     )
 
 
-@settings(max_examples=12, suppress_health_check=[HealthCheck.too_slow])
+@settings(max_examples=12)  # the profile (tests/conftest.py) has no deadline and no too_slow check
 @given(_large())
 def test_a_large_spec_validates_exactly_when_it_is_under_the_cost_cap(spec: dict[str, Any]):
     n = len(spec["modifications"])
