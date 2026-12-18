@@ -328,6 +328,7 @@ def test_the_report_carries_intervals_per_stratum_and_leaves_the_point_values():
         "layer_b",
         *H.TERCILES,
         *(f"season_{s}" for s in H.SEASONS),
+        H.BELOW_ZERO,
     }
     alls = rep["figures"]["all"]
     for name in H.NAMES:
@@ -344,6 +345,57 @@ def test_the_strata_of_score_may_be_a_function_of_the_scored_rows():
     est, tru, cap = synthetic()
     r = H.score(est, tru, cap, strata=H.capacity_terciles)
     assert sum(r[t]["substations"] for t in H.TERCILES) == r["substations"]
+
+
+# ---------------------------------------------------------------- the hours of measured net flow below zero (#1291)
+
+
+def below_zero_report(series, capacity):
+    return H.report(*frames(series, capacity), n_resamples=50)["figures"]
+
+
+def test_the_hours_below_zero_are_scored_as_their_own_group():
+    y, x = daily(), 1.1 * daily()
+    hours = np.arange(40) * 200 + 100
+    y[hours], x[hours] = -2.0, -1.5
+    g = below_zero_report({"s": (x, y)}, {"s": 20})[H.BELOW_ZERO]
+    assert g["substations"] == 1 and g["station_hours"] == 40
+    assert g["hourly_absolute_error_mw"] == pytest.approx(0.5, rel=1e-12)
+    assert g["annual_absolute_error_mw"] == pytest.approx(0.5, rel=1e-12)
+    others = [name for name in H.NAMES if name not in H.BELOW_ZERO_KPIS]
+    assert len(others) == 6 and all(np.isnan(g[name]) for name in others)
+
+
+def test_with_no_hour_below_zero_the_group_is_present_and_empty():
+    g = below_zero_report({"s": (1.1 * daily(), daily())}, {"s": 20})[H.BELOW_ZERO]
+    assert g["substations"] == 0 and g["station_hours"] == 0
+    assert all(np.isnan(g[name]) for name in H.NAMES)
+
+
+def test_a_zero_hour_is_in_no_group_and_a_hour_just_below_zero_is_in_the_new_one():
+    y = daily()
+    y[1000], y[3000] = 0.0, -0.1
+    est, tru, cap = frames({"s": (1.1 * y, y)}, {"s": 20})
+    g = H.report(est, tru, cap, n_resamples=50)["figures"][H.BELOW_ZERO]
+    assert g["substations"] == 1 and g["station_hours"] == 1
+    keep = H.evaluation_hours(y[:, None])[:, 0]
+    assert not keep[995:1006].any() and not keep[2995:3006].any()
+    assert H.score(est, tru, cap)["per_substation"].evaluation_hours.tolist() == [len(T) - 22]
+
+
+def test_the_group_leaves_the_others_and_is_logged_with_its_prefix_and_no_rates():
+    est, tru, cap = synthetic()
+    rep = H.report(est, tru, cap, n_resamples=50)
+    plain = H.score(est, tru, cap)
+    assert {k: rep["figures"]["all"][k] for k in H.NAMES} == {k: plain["all"][k] for k in H.NAMES}
+    g = rep["figures"][H.BELOW_ZERO]
+    assert g["substations"] == 3 and 0 < g["station_hours"] <= 60
+    metrics = M.report_metrics(rep)
+    for key in ("hourly_absolute_error_mw", "substations", "station_hours"):
+        assert f"{H.BELOW_ZERO}_{key}" in metrics
+    assert not [k for k in metrics if k.startswith(H.BELOW_ZERO) and "error_rate_pct" in k]
+    with pytest.raises(ValueError, match="net-flow-below-zero"):
+        H.report(est, tru, cap, strata={"s0": H.BELOW_ZERO}, n_resamples=50)
 
 
 # ---------------------------------------------------------------- MLflow

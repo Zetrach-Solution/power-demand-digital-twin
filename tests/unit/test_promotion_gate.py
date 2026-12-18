@@ -146,6 +146,14 @@ def test_correlation_may_rise_but_not_fall_beyond_its_tolerance():
     assert _validates(champion, dict(challenger, annual_error_rate_pct=4.0))
 
 
+def test_the_net_flow_below_zero_group_is_an_ungated_stratum():
+    key = f"{H.BELOW_ZERO}_hourly_absolute_error_mw"
+    assert G._figure(key) == ("hourly_absolute_error_mw", H.BELOW_ZERO)
+    assert G._figure(f"{H.BELOW_ZERO}_station_hours") is None
+    (row,) = G.comparison({f"champion_{key}": 0.5, f"challenger_{key}": 0.4})
+    assert row["stratum"] == H.BELOW_ZERO and not row["gated"] and row["threshold"] is None
+
+
 # ---------------------------------------------------------------- the gate on evaluation runs
 
 
@@ -347,7 +355,10 @@ def test_an_invariant_that_passed_on_the_baseline_and_fails_blocks_the_gate(stor
     assert not result.passed and len(result.regressions) == 1
     assert "pv_peak_within_capacity" in result.regressions[0]
     run = client.get_run(result.run_id)
-    assert run.data.tags["promotion_gate"] == "failed" and run.data.metrics["baseline_regressions"] == 1
+    assert (
+        run.data.tags["promotion_gate"] == "failed"
+        and run.data.metrics["baseline_regressions"] == 1
+    )
     text = mlflow.artifacts.load_text(f"{run.info.artifact_uri}/{G.REGRESSIONS_FILE}")
     assert "pv_peak_within_capacity" in text
 
@@ -414,14 +425,19 @@ def test_runs_on_different_versions_of_the_registered_set_are_refused(store):
         client.set_tag(run_id, "evaluation_set_version", version)
     with pytest.raises(ValueError, match="evaluation_set_version"):
         G.gate(one, two)
-    with pytest.raises(ValueError, match="evaluation_set: challenger 'evaluation_set', champion None"):
+    with pytest.raises(
+        ValueError, match="evaluation_set: challenger 'evaluation_set', champion None"
+    ):
         G.gate(one, runs["champion"])  # a run on a registered set against one on none
     assert G.main([one, two]) == 2
     client.set_tag(two, "evaluation_set_version", "1")
     result = G.gate(one, two)
     assert result.passed
     gate_tags = client.get_run(result.run_id).data.tags
-    assert gate_tags["evaluation_set"] == "evaluation_set" and gate_tags["evaluation_set_version"] == "1"
+    assert (
+        gate_tags["evaluation_set"] == "evaluation_set"
+        and gate_tags["evaluation_set_version"] == "1"
+    )
     baseline = _baseline(client, exp)
     with pytest.raises(ValueError, match="challenger 'evaluation_set', baseline None"):
         G.gate(_with_invariants(client, one), two, baseline_run_id=baseline)

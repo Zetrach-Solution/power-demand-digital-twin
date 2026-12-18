@@ -44,6 +44,11 @@ Intervals and strata (decision 0080 point 4, #1146). Each figure carries a perce
 A season's figures are the eight KPIs recomputed over that season's evaluation hours, on the full year's population and weights; the
 peak and correlation then need the share of MIN_HOURS that the season's share of the calendar gives (`per_substation`'s `within`).
 
+The hours of measured net flow below zero, which the evaluation hours leave out, are scored as a group of their own, `net_flow_below_zero`
+(#1291, the glossary's "net-flow-below-zero hours (scoring)"): each station's hours with finite truth strictly below zero, on the full year's
+population and weights (`per_substation`'s `below_zero`). Only BELOW_ZERO_KPIS are defined there; the other six are NaN. The group holds the
+stations with at least one such hour, and its figures carry `station_hours` beside `substations`. It is always reported, empty or not.
+
 This module does not import MLflow and runs without it. Logging the result to an MLflow run, and the optional custom metrics of MLflow's
 classic evaluation API, are in `dt/validate/evaluation_mlflow.py`.
 
@@ -75,6 +80,9 @@ SEASONS = {
     "winter": (12, 1, 2),
 }
 TERCILES = ("capacity_t1", "capacity_t2", "capacity_t3")  # smallest capacity first
+# the group of the hours of measured net flow below zero (#1291), and the KPIs defined over them
+BELOW_ZERO = "net_flow_below_zero"
+BELOW_ZERO_KPIS = ("hourly_absolute_error_mw", "annual_absolute_error_mw")
 
 # (name, label, greater is better), in the reference evaluator's order
 KPIS = (
@@ -166,13 +174,16 @@ def calendar(truth):
     return hours
 
 
-def per_substation(estimate, truth, capacity, within=None):
+def per_substation(estimate, truth, capacity, within=None, below_zero=False):
     """(scored, dropped): one row per scored substation with its metered mean, capacity, evaluation hours and eight KPIs; and the candidates
     dropped because their metered mean exceeds their capacity. Substations are in sorted key order.
 
     `within`, optional, is a boolean per hour of the calendar (a season): the KPIs are computed over the evaluation hours inside it, after
     the reverse-flow window has run over the whole calendar. The population and the metered mean stay the whole calendar's, and the peak
-    and correlation need MIN_HOURS scaled by the share of the calendar inside `within`, rounded up."""
+    and correlation need MIN_HOURS scaled by the share of the calendar inside `within`, rounded up.
+
+    `below_zero`: the hours scored are those of finite truth below zero (inside `within`, if given) instead of the evaluation hours, and
+    only BELOW_ZERO_KPIS are computed; the other six are NaN."""
     hours = calendar(truth)
     min_hours = MIN_HOURS
     if within is not None:
@@ -198,9 +209,20 @@ def per_substation(estimate, truth, capacity, within=None):
         (over if mt > cap[j] else rows).append((j, k, mt, cap[j]))
     month = (hours.year * 100 + hours.month).to_numpy()
     cols = [j for j, _, _, _ in rows]
-    keep = evaluation_hours(Y[:, cols])
+    if below_zero:
+        with np.errstate(invalid="ignore"):
+            keep = Y[:, cols] < 0.0  # NaN compares false
+    else:
+        keep = evaluation_hours(Y[:, cols])
     if within is not None:
         keep &= within[:, None]
+
+    def kpis(i, j):
+        out = substation_kpis(X[:, j], Y[:, j], keep[:, i], month, min_hours)
+        if below_zero:
+            out = {name: out[name] if name in BELOW_ZERO_KPIS else float("nan") for name in NAMES}
+        return out
+
     scored = pd.DataFrame(
         [
             dict(
@@ -208,7 +230,7 @@ def per_substation(estimate, truth, capacity, within=None):
                 metered_mw=mt,
                 capacity_mw=c,
                 evaluation_hours=int(keep[:, i].sum()),
-                **substation_kpis(X[:, j], Y[:, j], keep[:, i], month, min_hours),
+                **kpis(i, j),
             )
             for i, (j, k, mt, c) in enumerate(rows)
         ],
@@ -334,8 +356,8 @@ def report(
     seed=SEED,
 ):
     """Decision 0080 point 4's report for one area: {substations, series_dropped_over_capacity, figures: {group: `figures`}}. The groups
-    are `all`; each label of `strata` (optional, a map as in `score`, for example the measurement layer); the capacity terciles; and each
-    season with hours in the calendar, `season_<name>`. The point values of `all` and of the caller's strata are `score`'s."""
+    are `all`; each label of `strata` (optional, a map as in `score`, for example the measurement layer); the capacity terciles; each
+    season with hours in the calendar, `season_<name>`; and BELOW_ZERO, with `station_hours`. The point values of `all` and of the caller's strata are `score`'s."""
     result = score(estimate, truth, capacity, strata)
     scored = result["per_substation"]
     groups = {"all": scored}
@@ -356,12 +378,16 @@ def report(
             if label in groups:
                 raise ValueError(f"the stratum label {label!r} is a season's")
             groups[label], _ = per_substation(estimate, truth, capacity, within=of_hour == name)
+    if BELOW_ZERO in groups:
+        raise ValueError(f"the stratum label {BELOW_ZERO!r} is the net-flow-below-zero group's")
+    below, _ = per_substation(estimate, truth, capacity, below_zero=True)
+    groups[BELOW_ZERO] = below = below[below.evaluation_hours > 0]
+    out = {label: figures(rows, n_resamples, confidence, seed) for label, rows in groups.items()}
+    out[BELOW_ZERO]["station_hours"] = int(below.evaluation_hours.sum())
     return {
         "substations": result["substations"],
         "series_dropped_over_capacity": result["series_dropped_over_capacity"],
-        "figures": {
-            label: figures(rows, n_resamples, confidence, seed) for label, rows in groups.items()
-        },
+        "figures": out,
     }
 
 
