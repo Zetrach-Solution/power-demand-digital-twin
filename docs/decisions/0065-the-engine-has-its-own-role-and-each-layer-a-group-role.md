@@ -2,7 +2,7 @@
 
 - Date: 2026-12-06
 - Decided by: the project lead, in the Lead session (the decision of 2026-12-06); recorded by an agent job (issue #554, slice 1 of V9, part of #479)
-- Status: proposed, amended by 0075 (points 1, 5 and 6: the engine reads what the estimate reads, with no row-scoped policy and no `firewall_scope`)
+- Status: proposed, amended by 0075 (points 1, 5 and 6: the engine reads what the estimate reads, with no row-scoped policy and no `firewall_scope`) and by 0083 (point 3's table: `pgdt_projection` reads through `pgdt_read` and holds its writes directly)
 
 ## Context
 
