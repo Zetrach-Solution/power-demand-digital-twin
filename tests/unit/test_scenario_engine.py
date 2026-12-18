@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import assume, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
@@ -23,9 +23,6 @@ _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity
 _profile = st.sampled_from(["flat", "demand"])
 _duration = st.floats(min_value=0.25, max_value=24, allow_nan=False, allow_infinity=False)
 _efficiency = st.floats(min_value=0.05, max_value=1, allow_nan=False, allow_infinity=False)
-# D3's dispatch walks a year of hours over as many bands as the frame has depths below the power: an example with storage can take longer
-# than Hypothesis's default deadline of 200 ms, which would fail a correct example.
-_no_deadline = settings(deadline=None)
 
 
 def _spec(*modifications: BaseModel) -> ScenarioSpec:
@@ -56,7 +53,6 @@ def test_a_spec_of_every_types_empty_modification_gives_the_empty_delta(base: Ba
     assert apply_delta(base, delta).equals(base)
 
 
-@_no_deadline
 @given(
     base_cases(),
     st.one_of(
@@ -102,7 +98,6 @@ def test_a_larger_added_load_never_raises_curtailed_energy_with_the_added_pv_hel
     assert curtailed(large) <= curtailed(small)
 
 
-@_no_deadline
 @given(base_cases(), _size, _size, _size, _duration, _efficiency, st.booleans())
 def test_a_larger_storage_power_never_raises_curtailed_energy_with_the_added_pv_held_fixed(
     base: BaseCase,
