@@ -3,7 +3,8 @@ version: 2
 # The conformed dimensions (decision 0082 point 7): silver tables every fact table and data product is to share, with the same keys, column names
 # and meanings. dim_substation is the first, the pilot slice of substation identity and capacity (#1263): each capacity concept is one column named
 # <meaning>_<unit>, and every column says its unit, grain and concept in its description and in meta, with the schema.table.column it is read from
-# (system_of_record). Built by dbt alone; nothing reads it yet. tests/unit/test_conformed_models.py holds the contracts and the four meta keys.
+# (system_of_record). The register's schema is named there by its role, estimates, as its dbt source names it (the naming registry retires its
+# physical name). Built by dbt alone; nothing reads it yet. tests/unit/test_dbt_project.py holds the contracts and the four meta keys.
 models:
   - name: dim_substation
     description: "The substation dimension: one row per distribution substation of the register, with its permanent key (substation_id), its codes in the register and in the canonical roster, and each capacity concept once, named by its meaning and its unit. The golden record of decision 0082. The roster's columns are filled only where exactly one roster row of the same utility names the register station as its legacy_sid; every other case is a row of dim_substation_match_exception, never a name join. Internal, silver."
@@ -26,7 +27,7 @@ models:
       - name: utility
         description: "The utility area of the substation, as an upper-case code (TEPCO, KANSAI and the rest), as the register holds it. Grain: one per substation. Concept: utility area. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: substation, concept: utility area, system_of_record: lab_data.substation_master.utility}
+        meta: {unit: none, grain: substation, concept: utility area, system_of_record: estimates.substation_master.utility}
         data_tests:
           - not_null
           - dbt_utils.at_least_one:
@@ -34,17 +35,17 @@ models:
       - name: register_station_id
         description: "The substation's identifier in the register, unique within its utility area. Grain: one per substation. Concept: register. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: substation, concept: register, system_of_record: lab_data.substation_master.station_id}
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
         data_tests: [not_null]
       - name: node_id
         description: "The substation's node identifier, the utility and the register station id joined by a colon, as the decision layer and the evaluation set key a station. Grain: one per substation. Concept: register. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: substation, concept: register, system_of_record: lab_data.substation_master.station_id}
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
         data_tests: [not_null, unique]
       - name: station_key
         description: "The substation's register key in its published form, the utility and the register station id joined by a slash: the join key of the published datasets. Grain: one per substation. Concept: register. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: substation, concept: register, system_of_record: lab_data.substation_master.station_id}
+        meta: {unit: none, grain: substation, concept: register, system_of_record: estimates.substation_master.station_id}
         data_tests: [not_null, unique]
       - name: roster_official_code
         description: "The substation's code in its utility's published capacity list, as the canonical roster keys it with the utility. Null where the match rule found no single roster row. Grain: one per substation. Concept: canonical roster. Text, no unit."
@@ -67,7 +68,7 @@ models:
       - name: operating_capacity_mw
         description: "The substation's operating capacity, in MW: the register's filed value, filed in MVA and read as MW, null where it is missing or not positive, as the station roster publishes it. The capacity indicative headroom rests on. Grain: one per substation. Concept: operating capacity (docs/GLOSSARY.md)."
         data_type: numeric
-        meta: {unit: MW, grain: substation, concept: operating capacity, system_of_record: lab_data.substation_master.opcap_mva}
+        meta: {unit: MW, grain: substation, concept: operating capacity, system_of_record: estimates.substation_master.opcap_mva}
         data_tests:
           - dbt_utils.accepted_range:
               name: dim_substation_operating_capacity_is_positive
@@ -145,12 +146,12 @@ models:
       - name: utility
         description: "The utility area of the case, as an upper-case code. Grain: one per case. Concept: utility area. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: match exception, concept: utility area, system_of_record: lab_data.substation_master.utility}
+        meta: {unit: none, grain: match exception, concept: utility area, system_of_record: estimates.substation_master.utility}
         data_tests: [not_null]
       - name: register_station_id
         description: "The register station of the case; null for a roster row that matches none (roster_row_unmatched). Grain: one per case. Concept: register. Text, no unit."
         data_type: text
-        meta: {unit: none, grain: match exception, concept: register, system_of_record: lab_data.substation_master.station_id}
+        meta: {unit: none, grain: match exception, concept: register, system_of_record: estimates.substation_master.station_id}
       - name: roster_official_code
         description: "The canonical roster row of the case, its code in the utility's list; null for a register station no roster row names (no_roster_row). Grain: one per case. Concept: canonical roster. Text, no unit."
         data_type: text
