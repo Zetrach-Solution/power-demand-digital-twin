@@ -146,7 +146,7 @@ models:
       - {name: method, data_type: text, description: "How the value was made, as text: the same text on every row."}
 
   - name: reader_fit_pv_city_solar
-    description: "The feed-in-tariff solar totals of each city for the latest data month, under the name its readers use: the rows of the model fit_pv_city_solar (dbt_prod.fit_pv_city_solar), certified capacity and number of certifications below 10 kW and from 10 kW. Built by dbt (models/reader_views). Public feed-in-tariff figures only."
+    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month), under the name its readers use: the rows of the model fit_pv_city_solar (dbt_prod.fit_pv_city_solar), certified capacity and number of certifications below 10 kW and from 10 kW. Built by dbt (models/reader_views). Public feed-in-tariff figures only."
     config:
       schema: staging
       alias: fit_pv_city_solar
