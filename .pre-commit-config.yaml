@@ -448,7 +448,6 @@ repos:
             dt/publish/grid_platform\.py$|
             dt/publish/hourly_export\.py$|
             dt/publish/register_sources\.py$|
-            dt/registry/__init__\.py$|
             dt/registry/run_record\.py$|
             dt/registry/runs\.py$|
             dt/validate/apply_h0_registry\.py$|
