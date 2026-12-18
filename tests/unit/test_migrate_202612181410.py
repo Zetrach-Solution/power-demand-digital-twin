@@ -1,5 +1,5 @@
 """migrate_202612181410 (the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what
-dt/calib/p0_phantom_lf.py reads beyond migrate_080; #479 slice 1): what needs no database.
+dt/training/p0_phantom_lf.py reads beyond migrate_080; #479 slice 1): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep
 the file in the form both run, keep the refusal, the lock timeout and the preconditions first, hold the grants to the step's own reads and to pgdt_engine
@@ -27,7 +27,7 @@ WINDOWS_ID = "7652183840304943142"         # the retired Windows server: no new 
 VIEW = "validation.v_tepco_truth_key"
 BRIDGE = "validation.station_key_map"
 # p0_phantom_lf.py and the modules of this repository it imports: regen_check, derived, and the v6_5 engine through qdf
-CLOSURE = ["dt/calib/p0_phantom_lf.py", "dt/calib/regen_check.py", "dt/registry/derived.py", "dt/engine/estimate/v6_5/__init__.py",
+CLOSURE = ["dt/training/p0_phantom_lf.py", "dt/training/regen_check.py", "dt/registry/derived.py", "dt/engine/estimate/v6_5/__init__.py",
            "dt/engine/estimate/v6_5/engine.py"]
 # The warehouse's schemas, from the catalogue facts the repository keeps: every schema governance/policies/layering.yaml declares or plans, and every
 # schema dbt/grants.yml keeps dbt out of (no_access). A relation is any schema.relation token whose schema is one of them; the lookahead finds a token
@@ -134,13 +134,13 @@ def test_the_read_list_is_the_codes():
     assert not mine & theirs                                                                   # 080's grants are asserted, not granted again
     assert _granted(SQL, "USAGE") == {"validation"}
     declared = re.findall(r"[(]'([a-z_0-9.]+)'[)]", _code(SQL)[_code(SQL).index("m202612181410_step_reads (rel)") :].split(";")[0])
-    p0 = _as_engine(_relations(_python_code("dt/calib/p0_phantom_lf.py")))
+    p0 = _as_engine(_relations(_python_code("dt/training/p0_phantom_lf.py")))
     assert set(declared) == p0                                                                 # the assertions hold the step's own list
 
 
 def test_nothing_reads_the_view_until_it_is_applied():
     """The reader change merges after the migration is applied (review of #1234): the step still reads the bridge, as pgdt_platform."""
-    code = _python_code("dt/calib/p0_phantom_lf.py")
+    code = _python_code("dt/training/p0_phantom_lf.py")
     assert VIEW not in code and code.count(BRIDGE) == 4                                       # the two truth queries, each joined twice
     dag = (REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8")
     assert VIEW not in dag and "migrate_202612181410" not in dag
