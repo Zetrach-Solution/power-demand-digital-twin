@@ -109,7 +109,9 @@ def strata(substations):
     out = substations[["area", "layer", "capacity_mw"]].copy()
     out["tercile"] = UNKNOWN_TERCILE
     for _, rows in out.groupby("area", sort=True):
-        frame = pd.DataFrame({"substation": rows.index, "capacity_mw": rows["capacity_mw"].to_numpy()})
+        frame = pd.DataFrame(
+            {"substation": rows.index, "capacity_mw": rows["capacity_mw"].to_numpy()}
+        )
         t = H.capacity_terciles(frame)
         out.loc[t.index, "tercile"] = t
     return out
@@ -120,10 +122,12 @@ def golden_sample(substations, per_stratum=SAMPLE_PER_STRATUM, seed=H.SEED):
     of a smaller stratum; strata in sorted order from one generator seeded with `seed`. A frame indexed by substation, sorted."""
     s = strata(substations)
     rng = np.random.default_rng(seed)
-    chosen = []
+    chosen: list[str] = []
     for _, rows in s.groupby(["area", "layer", "tercile"], sort=True):
         keys = sorted(rows.index)
-        chosen.extend(keys if len(keys) <= per_stratum else rng.choice(keys, per_stratum, replace=False))
+        chosen.extend(
+            keys if len(keys) <= per_stratum else rng.choice(keys, per_stratum, replace=False)
+        )
     return s.loc[sorted(chosen), ["area", "layer", "tercile"]]
 
 
@@ -136,7 +140,10 @@ def samples(net, gross, pv, sample):
         out[str(area)] = {
             "stations": np.array([str(k) for k in keys]),
             "hours": np.array([str(h) for h in net.index]),
-            **{f: frame.reindex(columns=keys).to_numpy(float).T for f, frame in zip(FIELDS, (net, gross, pv), strict=True)},
+            **{
+                f: frame.reindex(columns=keys).to_numpy(float).T
+                for f, frame in zip(FIELDS, (net, gross, pv), strict=True)
+            },
         }
     return out
 
@@ -164,7 +171,11 @@ def pv_peak_within_capacity(pv, capacity, k=PV_PEAK_PER_CAPACITY):
     worst = float(ratio.max()) if len(ratio) else 0.0
     over = int((ratio > k).sum())
     return Invariant(
-        "pv_peak_within_capacity", over == 0, worst, k, {"substations": int(len(ratio)), "over": over}
+        "pv_peak_within_capacity",
+        over == 0,
+        worst,
+        k,
+        {"substations": int(len(ratio)), "over": over},
     )
 
 
@@ -189,7 +200,9 @@ def pv_shapes_differ(pv, area, r=PV_SHAPE_CORRELATION, s=PV_SHAPE_SHARE):
         if share is not None:
             shares[str(name)] = share
     worst = max(shares.values(), default=0.0)
-    return Invariant("pv_shapes_differ", worst < s, worst, s, {"share_by_area": shares, "correlation_above": r})
+    return Invariant(
+        "pv_shapes_differ", worst < s, worst, s, {"share_by_area": shares, "correlation_above": r}
+    )
 
 
 def _is_capacity_column(name, column):
@@ -218,7 +231,11 @@ def capacity_columns_described(manifest):
                 if not (unit and concept):
                     missing.append(f"{uid}.{name}")
     return Invariant(
-        "capacity_columns_described", not missing, float(len(missing)), 0.0, {"checked": checked, "missing": missing}
+        "capacity_columns_described",
+        not missing,
+        float(len(missing)),
+        0.0,
+        {"checked": checked, "missing": missing},
     )
 
 
@@ -252,7 +269,9 @@ def _log(net, gross, pv, substations, found, manifest_digest):
     import mlflow
 
     for inv in found:
-        mlflow.log_metrics({f"invariant_{inv.name}": float(inv.passed), f"invariant_{inv.name}_value": inv.value})
+        mlflow.log_metrics(
+            {f"invariant_{inv.name}": float(inv.passed), f"invariant_{inv.name}_value": inv.value}
+        )
         mlflow.log_dict(dataclasses.asdict(inv), f"invariants/{inv.name}.json")
     mlflow.set_tag("dbt_manifest_sha256", manifest_digest)
     with tempfile.TemporaryDirectory(prefix="golden_samples_") as tmp:
@@ -286,7 +305,9 @@ def pin(
     found = invariants(pv, substations, manifest)
     unrecorded = [i.name for i in found if not i.passed and i.name not in known]
     if unrecorded:
-        raise ValueError(f"the champion fails {unrecorded}: name each one's open finding (known_failures)")
+        raise ValueError(
+            f"the champion fails {unrecorded}: name each one's open finding (known_failures)"
+        )
     passing = [i.name for i in found if i.passed and i.name in known]
     if passing:
         raise ValueError(f"{passing} pass: they are not known failures")
@@ -303,7 +324,10 @@ def pin(
                 **{f"{KNOWN_FAILURE}{name}": str(issue) for name, issue in known.items()},
             }
         )
-        M.log_kpis(H.score(net, truth, capacity), report=H.report(net, truth, capacity, substations["layer"]))
+        M.log_kpis(
+            H.score(net, truth, capacity),
+            report=H.report(net, truth, capacity, substations["layer"]),
+        )
         mlflow.log_dict(aggregates, AGGREGATES_FILE)
         _log(net, gross, pv, substations, found, digest)
         return run.info.run_id
@@ -343,7 +367,9 @@ def compare(candidate, baseline, byte_identical=False, *, client=None):
         missing = [n for n in INVARIANTS if f"invariant_{n}" not in run.data.metrics]
         if missing:
             raise ValueError(f"the {role}'s run lacks the invariants {missing}")
-    regressions, known, cleared = [], {}, {}
+    regressions: list[str] = []
+    known: dict[str, str] = {}
+    cleared: dict[str, str] = {}
     for name in INVARIANTS:
         was, now = base.data.metrics[f"invariant_{name}"], cand.data.metrics[f"invariant_{name}"]
         issue = base.data.tags.get(f"{KNOWN_FAILURE}{name}", "")
@@ -370,12 +396,21 @@ def compare(candidate, baseline, byte_identical=False, *, client=None):
 
 def main(argv=None):
     """`pin` (prints the run id) and `compare` (0 no regression, 1 a regression, 2 refused)."""
-    ap = argparse.ArgumentParser(prog="python -m dt baseline", description="The characterization baseline (decision 0082 point 1).")
+    ap = argparse.ArgumentParser(
+        prog="python -m dt baseline",
+        description="The characterization baseline (decision 0082 point 1).",
+    )
     sub = ap.add_subparsers(dest="verb", required=True)
     p = sub.add_parser("pin", help="pin the champion's characterization baseline run")
     for name in ("net", "gross", "pv", "truth"):
-        p.add_argument(f"--{name}", required=True, help="a Parquet file: hours x substations, in MW")
-    p.add_argument("--substations", required=True, help="a Parquet file indexed by substation: area, layer, capacity_mw")
+        p.add_argument(
+            f"--{name}", required=True, help="a Parquet file: hours x substations, in MW"
+        )
+    p.add_argument(
+        "--substations",
+        required=True,
+        help="a Parquet file indexed by substation: area, layer, capacity_mw",
+    )
     p.add_argument("--protocol", required=True)
     p.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
     p.add_argument("--git-sha", required=True)
@@ -388,10 +423,20 @@ def main(argv=None):
     try:
         if a.verb == "pin":
             known = dict(item.split("=", 1) for item in a.known_failure)
-            frames = {n: pd.read_parquet(getattr(a, n)) for n in ("net", "gross", "pv", "truth", "substations")}
+            frames = {
+                n: pd.read_parquet(getattr(a, n))
+                for n in ("net", "gross", "pv", "truth", "substations")
+            }
             run_id = pin(
-                frames["net"], frames["gross"], frames["pv"], frames["truth"], frames["substations"],
-                protocol=a.protocol, manifest_path=a.manifest, git_sha=a.git_sha, known_failures=known,
+                frames["net"],
+                frames["gross"],
+                frames["pv"],
+                frames["truth"],
+                frames["substations"],
+                protocol=a.protocol,
+                manifest_path=a.manifest,
+                git_sha=a.git_sha,
+                known_failures=known,
             )
             print(f"characterization baseline pinned: run {run_id}")
             return 0

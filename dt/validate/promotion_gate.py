@@ -285,8 +285,14 @@ def main(argv=None):
     )
     parser.add_argument("challenger_run_id")
     parser.add_argument("champion_run_id")
-    parser.add_argument("--baseline", help="the characterization baseline's run id (decision 0082 point 1)")
-    parser.add_argument("--byte-identical", action="store_true", help="with --baseline: compare the golden samples exactly")
+    parser.add_argument(
+        "--baseline", help="the characterization baseline's run id (decision 0082 point 1)"
+    )
+    parser.add_argument(
+        "--byte-identical",
+        action="store_true",
+        help="with --baseline: compare the golden samples exactly",
+    )
     args = parser.parse_args(argv)
     try:
         result = gate(
