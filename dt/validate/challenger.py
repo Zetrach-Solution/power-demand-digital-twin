@@ -192,9 +192,7 @@ def onboard(
         )
         frames = wide(rows, key_map)
         scored_in_sample = in_sample(rows, truth, key_map)
-        mlflow.set_tags(
-            {IN_SAMPLE_TAG: str(scored_in_sample).lower(), **ES.tags(evaluation_set)}
-        )
+        mlflow.set_tags({IN_SAMPLE_TAG: str(scored_in_sample).lower(), **ES.tags(evaluation_set)})
         M.evaluate(
             frames["net"],
             truth,

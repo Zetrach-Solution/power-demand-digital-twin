@@ -371,7 +371,7 @@ sources:
             description: "Whether the run is the published one."
   - name: canonical_tier
     schema: canonical
-    description: "Read only. dbt never writes this schema. The decision layer's tier, which only the contract tests of tests/contracts read (C4, C14): a view a migration made so that dbt_runner reads two columns of canonical.demand and nothing more of it."
+    description: "Read only. dbt never writes this schema. The decision layer's tier, which the contract tests of tests/contracts (C4, C14) and the model evaluation_set (its measured substations, models/evaluation/) read: a view a migration made so that dbt_runner reads two columns of canonical.demand and nothing more of it."
     meta: {grant_migration: "083"}
     tables:
       - name: v_demand_tier

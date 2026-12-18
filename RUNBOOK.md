@@ -3543,14 +3543,26 @@ promotion gate reads them from the run.
 
 **The promotion gate** (decision 0080 point 4) holds a challenger's evaluation run to the champion's:
 `dt.validate.promotion_gate.gate(challenger_run_id, champion_run_id)`, or as a task `dt.validate.promotion_gate:main` with the two run
-ids (exit 0 passed, 1 failed, 2 refused). It refuses two runs that differ in `kpi_set`, `evaluation_protocol` or
-`evaluation_set_digest`, or that lack a KPI. `mlflow.validate_evaluation_results` then decides on the figures of `all`: the challenger's
+ids (exit 0 passed, 1 failed, 2 refused). It refuses two runs that differ in `kpi_set`, `evaluation_protocol`,
+`evaluation_set_digest`, `evaluation_set` or `evaluation_set_version` (with `--baseline`, the baseline's set too), or that lack a KPI. `mlflow.validate_evaluation_results` then decides on the figures of `all`: the challenger's
 hourly error rate must be strictly below the champion's, and each of the seven other KPIs may be worse than the champion's by at most
 half the width of the champion's bootstrap interval for it. One gate run in the challenger's experiment records the thresholds, both
 run ids, `promotion_gate` = `passed` or `failed`, each KPI's two values and margin, and every stratum's figures of both runs, reported
 and not gated. A registered version named by the challenger's `model_uri` gets the tags `promotion_gate` and `promotion_gate_run_id`.
 The gate moves no alias. A TEPCO score of an engine calibrated on TEPCO is in-sample: its pass says the challenger fits the data it was
 calibrated on better, not that it generalises to the other areas.
+
+**Registering the evaluation set** (decision 0080 point 4, `dt/validate/evaluation_set.py`, #1254). The versioned dbt model
+`evaluation_set` (`dbt/models/evaluation/`, an enforced contract) states which substations and which hours a scoring covers, one row per
+member substation; version 1 is the calibration area's `T1_measured` substations over FY2024, hourly, JST. An operator's step on ESI,
+never CI, before the baseline is pinned. As `pgdt-svc`: build the version (`dbt build --select evaluation_set.v1` in `dbt/`, which writes
+`target/manifest.json`), export its rows through `dt/db` to a Parquet file (never into git: decision 0057), then
+`MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt evaluation-set register <members.parquet> --version 1 --manifest
+dbt/target/manifest.json`. It writes one run in the experiment `evaluation-sets`: the members as its input dataset with a full-content
+digest and as the artifact `members.parquet`, tagged `evaluation_set`, `evaluation_set_version`, `dbt_model` and `dbt_manifest_sha256`.
+Registering the same rows again prints the existing run; other rows under a registered version are refused (exit 2): a changed rule is a
+new model version (`evaluation_set_v2.sql`), never an edit of a registered one. `python -m dt evaluation-set show evaluation_set@1`
+prints the version's run, digest, size and period. The pin, the challenger and an experiment load it as `evaluation_set@<version>`.
 
 **The characterization baseline** (decision 0082 point 1, `dt/validate/characterization.py`) is the champion pinned as one MLflow run:
 the harness's KPIs with their intervals, golden output samples (hourly net flow, total demand and PV of a fixed sample stratified by area,
@@ -3559,9 +3571,12 @@ measurement layer and capacity tercile, as artifacts, never in git), `governance
 (hours x substations in MW; the substations file indexed by substation with `area`, `layer`, `capacity_mw`), and dbt's test of the
 published capacity columns run (`dbt test --select published_capacity_columns_name_a_unit_and_a_concept` in `dbt/`, which writes
 `target/manifest.json` and `target/run_results.json`): `MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt baseline pin --net N
---gross G --pv P --truth T --substations S --protocol <protocol> --manifest dbt/target/manifest.json --run-results
-dbt/target/run_results.json --git-sha "$(git rev-parse HEAD)" --known-failure pv_shapes_differ=<issue>`. It refuses a failing invariant
-that names no issue, a named one that passes, and run results without that test's verdict. The release that pins it names the run id in its changelog entry.
+--gross G --pv P --truth T --substations S --evaluation-set evaluation_set@1 --protocol <protocol> --manifest dbt/target/manifest.json
+--run-results dbt/target/run_results.json --git-sha "$(git rev-parse HEAD)" --known-failure pv_shapes_differ=<issue>` (`--key-map M`,
+a Parquet file of `utility`, `substation` and `key`, when the truth's columns are not the members' node ids: `substation` is the
+member's register identifier). It refuses truth whose columns are not the set's members or whose hours are not the set's period, a
+failing invariant that names no issue, a named one that passes, and run results without that test's verdict; the run carries the tags
+`evaluation_set`, `evaluation_set_version` and `evaluation_set_run_id`. The release that pins it names the run id in its changelog entry.
 A candidate logs its invariants and golden samples in its evaluation run with `characterization.characterize`; then `python -m dt
 baseline compare <candidate run> <baseline run> [--byte-identical]` (exit 0 no regression, 1 a regression, 2 refused), or the gate with
 `--baseline <baseline run>`: a regression fails the gate, a known failure that now passes is tagged `cleared_pending_promotion` on the
@@ -3572,10 +3587,11 @@ gate run and clears only on promotion. `--byte-identical` compares the golden sa
 CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder (`python -m dt model-inputs export`), its ground-truth
 folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin:
 `MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt challenger --inputs <input folder> --truth-folder <truth folder> --truth T
---substations S --protocol <protocol> --manifest dbt/target/manifest.json --run-results dbt/target/run_results.json --git-sha "$(git
+--substations S --evaluation-set evaluation_set@1 --protocol <protocol> --manifest dbt/target/manifest.json --run-results dbt/target/run_results.json --git-sha "$(git
 rev-parse HEAD)" --image-digest <the substation load image's sha256 digest> --baseline <baseline run>` (`--champion <run>` when the
 champion's evaluation run is not the baseline run; `--key-map M`, a Parquet file of `utility`, `substation` and `key`, when the
-engine's substation keys are not the truth's columns). It logs the engine as a pyfunc in the experiment `substation-load`, registers it
+engine's substation keys are not the truth's columns). It refuses, before registering anything, truth that is not the evaluation set's,
+as the pin does. It logs the engine as a pyfunc in the experiment `substation-load`, registers it
 at `substation-load-candidates@challenger`, predicts area by area through that alias, scores the net flow in one evaluation run (the
 harness's KPIs with their intervals, the invariants and golden samples, the tag `in_sample`), and runs the gate with `--baseline`. It
 prints the version and the two run ids; the gate run is the comparison report and its verdict is not acted on: nothing moves

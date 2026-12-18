@@ -154,7 +154,9 @@ def register(members: pd.DataFrame, *, name: str, version, manifest_path, client
     """Register the members as name@version (see the module's docstring) and return the registration run's id. ValueError when the
     members name another set or version, the manifest lacks the model version, or the version is registered with other members."""
     import mlflow
-    from mlflow.data.pandas_dataset import from_pandas  # mlflow.data.from_pandas, by the module mypy can see
+    from mlflow.data.pandas_dataset import (
+        from_pandas,  # mlflow.data.from_pandas, by the module mypy can see
+    )
 
     version = str(version)
     parse(f"{name}@{version}")
@@ -178,17 +180,19 @@ def register(members: pd.DataFrame, *, name: str, version, manifest_path, client
             )
         return run_id
     experiment = client.get_experiment_by_name(EXPERIMENT)
-    experiment_id = (
-        experiment.experiment_id if experiment else client.create_experiment(EXPERIMENT)
-    )
+    experiment_id = experiment.experiment_id if experiment else client.create_experiment(EXPERIMENT)
     tags = {
         NAME_TAG: name,
         VERSION_TAG: version,
         "dbt_model": dbt_model,
         "dbt_manifest_sha256": hashlib.sha256(raw).hexdigest(),
     }
-    with mlflow.start_run(experiment_id=experiment_id, run_name=f"{name}@{version}", tags=tags) as run:
-        mlflow.log_input(from_pandas(frame, name=f"{name}@{version}", digest=found), context=CONTEXT)
+    with mlflow.start_run(
+        experiment_id=experiment_id, run_name=f"{name}@{version}", tags=tags
+    ) as run:
+        mlflow.log_input(
+            from_pandas(frame, name=f"{name}@{version}", digest=found), context=CONTEXT
+        )
         with tempfile.TemporaryDirectory(prefix="evaluation_set_") as tmp:
             path = pathlib.Path(tmp) / MEMBERS_FILE
             frame.to_parquet(path, index=False)
@@ -283,8 +287,13 @@ def main(argv=None):
         description="The registered evaluation set (decision 0080 point 4).",
     )
     sub = ap.add_subparsers(dest="verb", required=True)
-    r = sub.add_parser("register", help="register the rows of the dbt model evaluation_set as one version")
-    r.add_argument("members", help="a Parquet file of the model version's rows, its columns " + ", ".join(COLUMNS))
+    r = sub.add_parser(
+        "register", help="register the rows of the dbt model evaluation_set as one version"
+    )
+    r.add_argument(
+        "members",
+        help="a Parquet file of the model version's rows, its columns " + ", ".join(COLUMNS),
+    )
     r.add_argument("--name", default="evaluation_set")
     r.add_argument("--version", required=True, help="the dbt model's version")
     r.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
@@ -304,5 +313,7 @@ def main(argv=None):
         return 2
     hours = calendar(registered)
     print(f"evaluation set {registered.ref}: run {registered.run_id}, digest {registered.digest}")
-    print(f"  {len(registered.members)} substations, {hours[0]} to {hours[-1]} ({len(hours)} hours)")
+    print(
+        f"  {len(registered.members)} substations, {hours[0]} to {hours[-1]} ({len(hours)} hours)"
+    )
     return 0

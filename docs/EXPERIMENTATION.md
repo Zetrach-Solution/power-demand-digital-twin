@@ -28,7 +28,9 @@ experiment brief, experimentation workspace, experiment template, sandbox schema
 
 - In the platform's dev environment on ESI (decision 0051), never against the warehouse of record or in production.
 - Inputs derive from silver and gold through `dt/db`. The only schema an experiment writes is its sandbox schema, which holds no data
-  of record. `load_evaluation_set` in `run.py` is the one function the experiment writes besides the variant.
+  of record. `load_evaluation_set` in `run.py` loads the registered evaluation set by name (`EVALUATION_SET`, `evaluation_set@<version>`,
+  `dt/validate/evaluation_set.py`); `read_truth`, which reads its members' truth and capacity, is the one function the experiment writes
+  besides the variant. `run` refuses truth that is not the set's members over its period, and tags the run with the set.
 - The variant changes the one factor the brief names (*The change*); everything else is held at the champion.
 - Each variant is one run:
 
@@ -47,7 +49,8 @@ experiment brief, experimentation workspace, experiment template, sandbox schema
 ## Record
 
 - One MLflow experiment per workspace, `experiment-<n>`. Every run carries the tags `hypothesis`, `issue`, `data_snapshot` and
-  `git_sha`, the harness's tags (`kpi_set`, `evaluation_protocol`, `model_uri`, `evaluation_set_digest`) and the eight KPIs.
+  `git_sha`, the harness's tags (`kpi_set`, `evaluation_protocol`, `model_uri`, `evaluation_set_digest`), the evaluation set's
+  (`evaluation_set`, `evaluation_set_version`, `evaluation_set_run_id`) and the eight KPIs.
 - The issue's *Result* section lists the run ids and links the runs at close.
 - A pull request labelled `experiment` names its issue (`#<n>`) and links an MLflow run (the run's URL or `runs:/<run id>`).
   `python -m dt change-record` checks this against the pull request in the GitHub event (`GITHUB_EVENT_PATH`). No gate runs it yet;
