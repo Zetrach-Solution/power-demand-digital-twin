@@ -49,8 +49,9 @@ experiment brief, experimentation workspace, experiment template, sandbox schema
 - One MLflow experiment per workspace, `experiment-<n>`. Every run carries the tags `hypothesis`, `issue`, `data_snapshot` and
   `git_sha`, the harness's tags (`kpi_set`, `evaluation_protocol`, `model_uri`, `evaluation_set_digest`) and the eight KPIs.
 - The issue's *Result* section lists the run ids and links the runs at close.
-- A pull request labelled `experiment` names its issue (`#<n>`) and links an MLflow run (the run's URL or `runs:/<run id>`); the
-  hook `model-change-record` (`python -m dt change-record`) fails it otherwise.
+- A pull request labelled `experiment` names its issue (`#<n>`) and links an MLflow run (the run's URL or `runs:/<run id>`).
+  `python -m dt change-record` checks this against the pull request in the GitHub event (`GITHUB_EVENT_PATH`). No gate runs it yet;
+  the reviewer checks the record by hand until a gate does.
 
 ## Close
 
