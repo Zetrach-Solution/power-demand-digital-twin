@@ -20,8 +20,8 @@ Each probe is (what, expect, sql). "ok" passes when the statement succeeds;
 only an owner may run (COMMENT ON), so a probe that breaks for any other reason fails.
 Every statement runs inside BEGIN ... ROLLBACK and leaves nothing.
 
-pgdt_engine (db/migrate_080) is the estimate's own login: its probes run only once the
-role exists, and are skipped, loudly, until then.
+pgdt_engine (db/migrate_080) is the estimate's own login, pgdt_projection (migrate_202612181600) the
+projection's: the probes of each run only once the role exists, and are skipped, loudly, until then.
 """
 
 import re
@@ -45,13 +45,18 @@ CI_RO = "pgdt_ci_ro"
 # its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
 ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
+# The canonical projection's login (db/migrate_202612181600): sync_canonical and publish_capture write as it; it reads through pgdt_read alone.
+PROJECTION = "pgdt_projection"
 
 # Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's USAGE and CREATE on dbt_dev (migrate_081, dbt/grants.yml).
 LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",)}
-# The login roles that join no layer and hold their own grants, each by its decision; check_role_grants fails any other login outside LAYERS.
-DIRECT_HOLDERS = {ENGINE: "decision 0065 point 4, 0075", EST: "decision 0065 points 2 and 4", "pgdt_migrator": "decision 0064, the owner", "postgres": "decision 0064, break-glass"}
+# The login roles that join no layer and hold their own grants, each by its decision; check_role_grants fails any other login outside LAYERS. A
+# holder of DIRECT_READS also inherits that one read layer, for its reads alone.
+DIRECT_HOLDERS = {ENGINE: "decision 0065 point 4, 0075", EST: "decision 0065 points 2 and 4", "pgdt_migrator": "decision 0064, the owner", "postgres": "decision 0064, break-glass",
+                  PROJECTION: "decision 0065 point 4, as 0083 applies it"}
+DIRECT_READS = {PROJECTION: "pgdt_read"}
 
 # Each schema, relation, column and routine a login of LAYERS holds a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
 DIRECT_GRANTS_SQL = bind("""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
@@ -62,11 +67,8 @@ DIRECT_GRANTS_SQL = bind("""SELECT coalesce(string_agg(DISTINCT x.grantee::regro
                 UNION ALL SELECT 'routine ' || oid::regprocedure::text, proowner, proacl FROM pg_proc) o(name, owner, acl), aclexplode(o.acl) x
          WHERE x.grantee = ANY(%s::regrole[]) AND x.grantee <> o.owner""", [list(LAYERS)])
 
-# The schemas each role reads. A grant says a role may read a table; row-level
-# security can still show it no rows at all, without an error. On 2026-09-11 both
-# roles read lab_data.estimation_run and lab_data.substation_master as empty for
-# that reason (IWA-86). So both sides of the checker also ask, for every row-secured table in
-# these schemas, whether the role actually sees its rows.
+# The schemas each role reads. Row-level security can show a granted role no rows, without an error (IWA-86, 2026-09-11), so both sides of the
+# checker also ask, for every row-secured table in these schemas, whether the role actually sees its rows.
 READS = {
     EST: ("canonical", "grid", "lab_data", "public_data", "validation"),
     PLAT: ("canonical", "grid", "lab_data", "metadata", "public_data", "raw_data", "release",
@@ -75,37 +77,29 @@ READS = {
     ENGINE: (ESTIMATES, "validation"),
 }
 
-# The only writes outside exp_estimation a role may hold: INSERT, and nothing else,
-# on these tables. Estimation appends its run registrations (db/migrate_019, option
-# A on IWA-75, ruled 2026-09-11). The two logs are also append-only by trigger, and
-# promoting a champion stays with the project lead.
+# The only writes outside exp_estimation a role may hold: INSERT on these tables. Estimation appends its run registrations (db/migrate_019, option A
+# on IWA-75); the logs are append-only by trigger, and promoting a champion stays with the project lead.
 APPENDS = {EST: ("lab_data.run_registration", "lab_data.run_input")}
 
-# The grid schema (migrate_026/027, IWA-154, decision 0019) exists only once the apply window
-# has run, and this list is checked on every gate run. A probe that names grid.* is therefore
-# skipped, loudly, while the schema is absent -- never counted as a pass -- and runs as soon as
-# it exists. Both roles read it and neither writes it: the owner (the migration role) is the only
-# writer, and stray_writes_sql() below already lists any other writer in every schema.
-# Probes name their columns and never SELECT *: after an h3-pg rollback SELECT * on grid.cell_500m
-# fails outright (db/Dockerfile).
-# It reads the catalogue, never to_regclass(): to_regclass needs USAGE on the schema, so a role that does not read the grid (pgdt_engine)
-# got "permission denied for schema grid" there, and the agent side stopped before any of its probes ran (#559, 2026-12-11).
+# The grid schema (migrate_026/027, decision 0019) exists once the apply window has run: a probe naming grid.* is skipped, loudly, while it is absent.
+# Both roles read it and neither writes it; probes name their columns, never SELECT * (it fails after an h3-pg rollback, db/Dockerfile). Every
+# presence query reads the catalogue, never to_regclass(), which needs USAGE on the schema: a role that lacks it stopped the agent side (#559).
 GRID_PRESENT_SQL = ("SELECT count(*) = 2 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                     "WHERE n.nspname = 'grid' AND c.relname IN ('cell_500m', 'crosswalk_substation')")
-# The research schema exp_estimation is not created on the ESI warehouse of record; it lives on the frozen copy (RUNBOOK, "Freezing the
-# Windows warehouse"), and its probes are skipped where it is absent, as the grid's are (#842). The catalogue again, so that no role needs USAGE to ask.
+# exp_estimation is not on the ESI warehouse of record, only on the frozen copy (RUNBOOK, "Freezing the Windows warehouse"; #842).
 EXP_PRESENT_SQL = "SELECT count(*) = 1 FROM pg_catalog.pg_namespace n WHERE n.nspname = 'exp_estimation'"
 CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
-# One mechanism for every absent relation: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is false.
-# proprietary is not PGDT's (#728). db/migrate_202612181410 creates the calibration step's view and grants pgdt_engine its two reads, and can be
-# unapplied while pgdt_engine exists (migrate_080).
+# One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
+# false. proprietary is not PGDT's (#728). migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
+# exists (migrate_080). The projection's probes take its identity with SET ROLE (check_role_grants.as_role): skipped until migrate_202612181600.
 GATES = {
     "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
     "exp_estimation": (r"\bexp_estimation\.", EXP_PRESENT_SQL, "the schema exp_estimation does not exist on this database"),
     "proprietary": (r"\bproprietary\.", EXP_PRESENT_SQL.replace("exp_estimation", "proprietary"), "the schema proprietary does not exist on this database"),
     "calib": (r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b", CALIB_PRESENT_SQL,
               "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
+    "projection": (rf'\bSET ROLE "{PROJECTION}"', f"SELECT to_regrole('{PROJECTION}') IS NOT NULL", f"the role {PROJECTION} does not exist yet: migrate_202612181600"),
 }
 
 
@@ -126,13 +120,10 @@ GRID_PROBES = [
 
 
 def stray_writes_sql(role):
-    """SQL listing every table outside exp_estimation `role` can write, beyond APPENDS.
+    """SQL listing every table outside exp_estimation `role` can write, beyond APPENDS: 'schema.table:PRIV,...' per table, space-separated, or ''.
 
-    Gives 'schema.table:PRIV,...' per table, space-separated, or '' when clean.
-    INSERT and UPDATE use has_any_column_privilege, so a grant on one column counts.
-    INSERT on a table in APPENDS[role] is expected and not listed; any other
-    privilege on it is. Both sides of the checker run this, so they cannot disagree on it.
-    """
+    INSERT and UPDATE use has_any_column_privilege, so a grant on one column counts. INSERT on a table in APPENDS[role] is not listed; any other
+    privilege on it is. Both sides of the checker run this, so they cannot disagree on it."""
     return bind("""SELECT coalesce(string_agg(t || ':' || privs, ' ' ORDER BY t), '') FROM (
         SELECT n.nspname || '.' || c.relname AS t, concat_ws(',',
           CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'INSERT')
@@ -205,11 +196,12 @@ PROBES = {
          "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
         ("writes measured flows through the partition parent", "ok",
          "DELETE FROM public_data.flow_measured WHERE false;"),
-        ("rebuilds canonical.demand", "ok",
+        # the projection's writes are pgdt_projection's (migrate_202612181600); the naming bridge's INSERT goes in the superuser's step after it
+        ("cannot rebuild canonical.demand", "denied",
          "DELETE FROM canonical.demand WHERE false;"),
         ("cannot write the estimate", "denied",
          "DELETE FROM lab_data.estimated_demand WHERE false;"),
-        ("updates t2_capture_pct on the run register", "ok",
+        ("cannot update t2_capture_pct on the run register", "denied",
          "UPDATE lab_data.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;"),
         ("cannot update other run-register columns", "denied",
          "UPDATE lab_data.estimation_run SET run_id = run_id WHERE false;"),
@@ -217,8 +209,6 @@ PROBES = {
          "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
         ("cannot delete from the audit trail", "denied",
          "DELETE FROM canonical.correction_log WHERE false;"),
-        ("completes the naming bridge", "ok",
-         "INSERT INTO validation.station_key_map SELECT * FROM validation.station_key_map WHERE false;"),
         ("cannot delete from the naming bridge", "denied",
          "DELETE FROM validation.station_key_map WHERE false;"),
         ("creates a scratch table in staging", "ok",
@@ -258,6 +248,15 @@ PROBES = {
         ("cannot comment on the estimate (only its owner can)", "denied", _on_estimates("COMMENT ON TABLE {s}.estimated_demand IS 'probe';")),
         ("cannot promote a champion", "denied", _on_estimates("INSERT INTO {s}.champion SELECT * FROM {s}.champion WHERE false;")),
     ],
+    PROJECTION: [   # the writes of pipelines/sync_canonical.py and dt/validate/publish_capture.py, and nothing else (migrate_202612181600)
+        ("rebuilds canonical.demand", "ok", "DELETE FROM canonical.demand WHERE false;"),
+        ("updates t2_capture_pct", "ok", _on_estimates("UPDATE {s}.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;")),
+        ("completes the naming bridge", "ok", "INSERT INTO validation.station_key_map SELECT * FROM validation.station_key_map WHERE false;"),
+        ("cannot update other run-register columns", "denied", _on_estimates("UPDATE {s}.estimation_run SET run_id = run_id WHERE false;")),
+        ("cannot write public_data", "denied", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
+        ("cannot write the estimate", "denied", _on_estimates("DELETE FROM {s}.estimated_demand WHERE false;")),
+        ("cannot create in canonical", "denied", "CREATE TABLE canonical._probe(x int);"),
+    ],
 }
 
 for _role in (EST, PLAT):
@@ -266,5 +265,5 @@ for _role in (EST, PLAT):
 # Every probe that creates a table names it `_probe`, and two sessions running the checkers at once would
 # contend for that one name. Each process gets its own, so two runs cannot collide (IWA-150, criterion 1).
 PROBE = "_probe_" + uuid.uuid4().hex[:8]
-for _role in (EST, PLAT, ENGINE):
+for _role in PROBES:
     PROBES[_role] = [(what, expect, sql.replace("._probe", "." + PROBE)) for what, expect, sql in PROBES[_role]]
