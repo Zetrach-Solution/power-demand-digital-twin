@@ -10,7 +10,8 @@
          pinned value of pgdt-db, the warehouse of record (var pinned_system_identifier). A server that cannot
          say who it is, or says another name, is refused: unknown means refuse;
       4. the target is one of profiles.yml's two, and its schema is the one var target_schemas pins for it: dev writes dbt_dev, prod
-         writes dbt_prod, and no model lands anywhere else;
+         writes dbt_prod, and no model lands anywhere else but the views readers read under their own names, which prod alone builds in the
+         schemas of var reader_schemas (generate_schema_name below);
       5. the prod target runs only inside the Airflow DAG pgdt_dbt (var prod_dag_id, read from AIRFLOW_CTX_DAG_ID, which Airflow sets
          for each of its tasks). It is a fence against a manual `--target prod` by mistake, not against someone who sets the variable:
          the role and the schema ownership are the database's line (dbt/README.md). The one other caller is the nightly check, the DAG
@@ -112,18 +113,27 @@
 {% endmacro %}
 
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
-    dbt_prod) and nowhere else, so no custom schema can send a model to canonical. A test's default custom schema (dbt_test__audit,
+    dbt_prod) and nowhere else, but for the views readers read under their own names (below). A test's default custom schema (dbt_test__audit,
     used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
     builds nothing (var ci_target): its schema is named and never created, and a test that would store its failures is refused.
-    One custom schema is admitted: the elementary package's own models (dbt_project.yml, models.elementary) land in the target's schema with the
-    suffix _elementary (dbt's default naming of a custom schema), so its run history never mixes with the models production reads. -#}
+    Two custom schemas are admitted:
+      * a model of this project's folder models/reader_views/ (#1245) lands in the schema it names, one of var reader_schemas (canonical, grid,
+        public_data, staging), as it is: the view its readers read under its own name, which dbt owns. On every target the folder is on (not dev,
+        dbt_project.yml), so contract C43 sees the same name declared on ci as on prod; only prod builds it. Any other schema, and the same schema on a
+        model of another folder or package, is refused;
+      * the elementary package's own models (dbt_project.yml, models.elementary) land in the target's schema with the suffix _elementary (dbt's
+        default naming of a custom schema), so its run history never mixes with the models production reads. -#}
 {% macro generate_schema_name(custom_schema_name, node) -%}
   {%- set schemas = var('target_schemas') -%}
   {%- set is_elementary = custom_schema_name == 'elementary' and node.package_name == 'elementary' and node.resource_type != 'test' -%}
-  {%- if custom_schema_name is not none and node.resource_type != 'test' and not is_elementary -%}
+  {%- set is_reader_view = custom_schema_name in var('reader_schemas') and node.package_name == 'pgdt' and node.resource_type == 'model'
+                           and (node.fqn | length) > 2 and node.fqn[1] == 'reader_views' -%}
+  {%- if custom_schema_name is not none and node.resource_type != 'test' and not is_elementary and not is_reader_view -%}
     {{ exceptions.raise_compiler_error("custom schema '" ~ custom_schema_name ~ "' on " ~ node.name ~ ": a model writes only its target's schema") }}
   {%- endif -%}
-  {%- if target.name in ('ci', 'ci_read') -%}
+  {%- if is_reader_view -%}
+    {{ custom_schema_name }}
+  {%- elif target.name in ('ci', 'ci_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}
     {%- endif -%}

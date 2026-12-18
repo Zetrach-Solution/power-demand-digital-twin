@@ -3,8 +3,8 @@
 -- The one writer of these rows: canonical.station_features, the name every reader reads, is a view over dbt_prod.station_features, this model as the prod
 -- target builds it (migrate_063). Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt).
 --
--- A materialized view that a build refreshes in place and never replaces (models/schema.yml), so the view over it survives every build. A change of
--- this SQL is therefore not applied by a build: it takes a migration (drop the view, let dbt build the new definition, create the view again).
+-- A materialized view that a build refreshes in place (models/schema.yml), so the view over it survives every build. A change of this SQL is therefore
+-- not applied by a build: it ships with dbt run --full-refresh -s station_features+, which rebuilds this and the view dbt builds over it (dbt/README.md).
 --
 -- Two choices fixed by a rule, so two builds of the same rows agree:
 --   * peak_ts is the earliest hour among the hours that share the maximum (net flow descending, then the hour): ties are common, the reconciled product

@@ -4,7 +4,7 @@
 -- builds it (migrate_066), and the four columns are text, as that table's were. Both inputs are pinned (tests/japan_land_is_the_pinned_polygon.sql
 -- beside them: mesh_grid and admin_boundaries), and on them this recipe is exactly repeatable: no cell has centroid in two cities and no cell has two
 -- cities at the same distance (tests/mesh_city_map_*). Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A
--- materialized view (models/schema.yml): a build refreshes it with its stored definition, so a change of this SQL takes a migration (tests/unit/test_dbt_project.py).
+-- materialized view (models/schema.yml): a build refreshes it with its stored definition, so a change of this SQL ships with dbt run --full-refresh -s mesh_city_map+ (dbt/README.md).
 with contained as (
     select g.mesh_1km, min(a.city_code) as city_code, a.pref_name || a.city_name as city_key, 'contains'::text as method
     from {{ source('canonical_geometry', 'mesh_grid') }} g

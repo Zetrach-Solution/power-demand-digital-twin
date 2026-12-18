@@ -69,7 +69,7 @@ def test_the_pinned_columns_are_the_models_in_both_blocks_and_the_model_is_a_mat
     assert ", ".join(f"{c} text" for c in COLUMNS) == TYPED
     model = next(m for m in yaml.safe_load((REPO / "dbt" / "models" / "schema.yml").read_text(encoding="utf-8"))["models"] if m["name"] == "substation_mesh")
     assert [c["name"] for c in model["columns"]] == COLUMNS
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}          # the view's base is refreshed in place, never replaced
+    assert model["config"] == {"materialized": "materialized_view"}          # the view's base is refreshed in place, never replaced
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_every_precondition_comes_before_the_drop():

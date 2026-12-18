@@ -3,7 +3,7 @@
 -- The same SQL as the INSERT of db/migrate_031_grid_pv_capacity.sql (step 1; there is no Python builder, the table was made by that migration).
 -- The one writer of these rows: grid.pv_capacity_cell is a view over this model as the prod target builds it (migrate_067), which found the two equal on
 -- every column before the swap. Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A materialized view (models/schema.yml):
--- a build refreshes it with its stored definition, so a change of this SQL takes a migration (tests/unit/test_dbt_project.py).
+-- a build refreshes it with its stored definition, so a change of this SQL ships with dbt run --full-refresh -s pv_capacity_cell+ (dbt/README.md).
 -- `kids` is the migration's temp table _kids: how many 500 m children each 1 km parent has in the registry.
 -- The residential PV is the model pv_mesh_1km, named by ref so dbt builds it first: the rows public_data.pv_mesh_1km is a view over since migrate_066.
 with kids as (

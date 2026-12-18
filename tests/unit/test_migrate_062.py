@@ -81,7 +81,7 @@ def test_the_repoint_replaces_the_one_view_in_place_over_the_model_s_eight_colum
     assert code.count(view) == 1 and re.sub(r"'(?:[^']|'')*'", "''", code).count("create ") == 1    # one statement creates (a message may say "create")
     model = next(m for m in yaml.safe_load((REPO / "dbt" / "models" / "schema.yml").read_text(encoding="utf-8"))["models"] if m["name"] == "input_coverage")
     assert [c["name"] for c in model["columns"]] == COLUMNS
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}          # the view's base is refreshed in place, never replaced
+    assert model["config"] == {"materialized": "materialized_view"}          # the view's base is refreshed in place, never replaced
     assert not re.search(r"\bdrop\b", re.sub(r"'(?:[^']|'')*'", "''", code))                      # no statement drops (a message may say DROP)
     assert not re.search(r"\b(grant|revoke)\b", re.sub(r"'(?:[^']|'')*'", "''", code))             # the view keeps its grants: dbt_prod opens to no role
     assert "alter view" not in code                                                                 # the owner, a superuser, is kept

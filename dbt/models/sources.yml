@@ -65,7 +65,7 @@ sources:
             - {source: "Internal substation list (not public)", publisher: "Internal source files whose provenance is still being established", page: "none: not a public source", year: "not recorded", terms: "none: not a public source, no terms apply", terms_read: "not applicable", consent: "Not applicable: not a public source"}
             - {source: "A third party's published web map, not named or linked here because no terms were found", publisher: "A third party", page: "none: not named here", year: "not recorded", terms: "none: no terms were found", terms_read: "not applicable", consent: "Unknown: no terms were found"}
         # catalogue-facts:end
-        description: "The engine's PV input under the name its readers use: a view over dbt_prod.substation_pv, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_070). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it.\n\n{{ doc('catalogue_inputs__canonical__substation_pv') }}"
+        description: "The engine's PV input under the name its readers use: a view over dbt_prod.substation_pv, the model of the same name as the prod target builds it, created by migrate_070. dbt builds the rows and, since migrate_202612181500, this view too: models/reader_views/reader_substation_pv.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it.\n\n{{ doc('catalogue_inputs__canonical__substation_pv') }}"
         columns:
           - name: utility
             description: "The utility area the station belongs to, as the register names it."
@@ -191,9 +191,9 @@ sources:
   # grid.v_pv_generation_station carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue.
   # Columns of tables built by 031 to 033 are documented once those migrations are on main.
   # pv_capacity_cell, substation_pv_area_weighted, pv_rollup_report and pv_rollup_movement are, since migrate_067, views over the models of the same
-  # names in dbt_prod, owned by Platform with the readers' grants. They stay declared so the declared-table contract (C43) sees dbt_runner's SELECT of
-  # migrate_034; no model or test reads them (the models read each other by ref). crosswalk_utility_area and pv_cell_weight are the same, since
-  # migrate_069.
+  # names in dbt_prod; since migrate_202612181500 dbt builds and owns them (models/reader_views/). They stay declared so the declared-table contract
+  # (C43) sees dbt_runner's SELECT of migrate_034; no model or test reads them (the models read each other by ref). crosswalk_utility_area and
+  # pv_cell_weight are the same, since migrate_069.
   - name: grid
     schema: grid
     description: >

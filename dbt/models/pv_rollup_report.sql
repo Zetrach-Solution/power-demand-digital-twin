@@ -4,7 +4,7 @@
 -- reading the dbt-built cells and roll-up (pv_capacity_cell, substation_pv_area_weighted) instead of the grid tables, as pv_cell_weight does. The one
 -- writer of these rows: grid.pv_rollup_report is a view over this model as the prod target builds it (migrate_067). Lands in its target's schema only
 -- (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A materialized view (models/schema.yml): a build refreshes it with its stored definition, so a change
--- of this SQL takes a migration (tests/unit/test_dbt_project.py).
+-- of this SQL ships with dbt run --full-refresh -s pv_rollup_report+ (dbt/README.md).
 -- Public feed-in-tariff capacity, the grid and the service-area crosswalk only: no estimate, no measured flow, no examiner statistic. The crosswalk's
 -- station_key column is not read. `kids` and `cov` are the migration's temp tables _kids and _cov.
 -- Each value is cast to double precision, the stored table's column type, as the INSERT's assignment does; the two input sums are exact numeric sums.

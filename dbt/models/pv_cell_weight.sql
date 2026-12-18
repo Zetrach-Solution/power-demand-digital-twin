@@ -2,8 +2,8 @@
 -- no Python builder; the table was made by that migration), reading the dbt-built cells (pv_capacity_cell) instead of grid.pv_capacity_cell, as
 -- substation_pv_area_weighted does. The one writer of these rows: grid.pv_cell_weight is a view over this model as the prod target builds it (migrate_069).
 -- Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A materialized view (models/schema.yml): a build refreshes it with
--- its stored definition, so a change of this SQL takes a migration (tests/unit/test_dbt_project.py). As a materialized view it depends on the model
--- pv_capacity_cell, so a migration that replaces that relation replaces this one with it.
+-- its stored definition, so a change of this SQL ships with dbt run --full-refresh -s pv_cell_weight+ (dbt/README.md). As a materialized view it depends
+-- on the model pv_capacity_cell, so a full refresh of that relation drops this one with it: pv_capacity_cell+ rebuilds both.
 -- Public feed-in-tariff capacity and the service-area crosswalk only: neither the owner's pv1 tables nor anything fitted to an examiner statistic.
 -- `cov` is the sum of a cell's overlaps over all stations; `inarea` the part of the cell's capacity inside each utility area; `tot` the area's total.
 -- cap_kw and w_cell are double precision sums over rows that arrive in no fixed order, so their last digits can differ between two builds of the

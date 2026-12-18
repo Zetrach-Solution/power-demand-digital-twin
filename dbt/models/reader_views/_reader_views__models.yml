@@ -1,0 +1,242 @@
+version: 2
+
+# The views readers read, under the names they read them by: one model per view, built by dbt in the reader's schema (config schema and alias) over the
+# model that holds the rows in dbt_prod. dbt owns the whole chain from the model to the name readers use (#1245): a change of a model's SQL ships with
+# `dbt run --full-refresh -s <model>+`, which rebuilds the materialized view and then this view over it (dbt/README.md, "Changing a model readers read").
+#
+# dbt_project.yml sets this folder's models to views with an enforced contract, their descriptions written to the database (persist_docs: the view's
+# comment and each column's), and enabled on every target but dev: the prod target builds them, as dbt_runner, which owns them and holds CREATE in the
+# four reader schemas (db/migrate_202612181500_dbt_owns_reader_views.sql); the ci targets only parse them, so contract C43 sees each name declared; a dev
+# login may create nothing outside dbt_dev. macros/guards.sql admits the custom schema for this folder alone.
+#
+# grants: SELECT to exactly the roles that held it on the view when dbt took the view over; the migration refuses unless the database agrees, and
+# tests/unit/test_migrate_202612181500.py holds its list equal to the grants here. dbt grants them again each time it builds the view.
+models:
+  - name: reader_substation_pv
+    description: "Certified PV capacity (kW) behind each distribution substation, the engine's PV input, under the name its readers use: the rows of the model substation_pv (dbt_prod.substation_pv), rolled up from the 1 km mesh PV through the register allocation and rounded to 0.1 kW. One row per utility and station_id. Built by dbt (models/reader_views). Public data only."
+    config:
+      schema: canonical
+      alias: substation_pv
+      grants:
+        select: [pgdt_engine, pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro, pgdt_transform]
+    columns:
+      - name: utility
+        description: The utility area the station belongs to, as the register names it.
+        data_type: text
+      - name: station_id
+        description: The station's identifier within its utility, as the register uses it. Together with the utility it is the key.
+        data_type: text
+      - name: pv_res_kw
+        description: Certified residential PV capacity behind the substation, in kW, rounded to 0.1 kW.
+        data_type: numeric
+      - name: pv_com_kw
+        description: Certified commercial PV capacity behind the substation, in kW, rounded to 0.1 kW.
+        data_type: numeric
+      - name: pv_total_kw
+        description: Certified residential plus commercial PV capacity behind the substation, in kW, rounded to 0.1 kW. Summed before rounding, so it can differ from the two rounded columns by 0.1 kW.
+        data_type: numeric
+      - name: n_com_mesh
+        description: Number of commercial-PV 1 km meshes allocated to the station.
+        data_type: bigint
+
+  - name: reader_station_features
+    description: "A summary of each station's hourly estimate for the fiscal year, one row per station and product, under the name its readers use: the rows of the model station_features (dbt_prod.station_features), read by the headroom calculation, the map, the station tier notes and the contracts on the station counts. Built by dbt (models/reader_views). No measured value, no answer key, no held device."
+    config:
+      schema: canonical
+      alias: station_features
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro, pgdt_transform]
+    columns:
+      - {name: node_id, data_type: text, description: "The station's node identifier: its utility and the station's identifier in the register, joined by a colon. With the product it is the key."}
+      - {name: utility, data_type: text, description: "The utility area the station belongs to, as the register names it."}
+      - {name: station_key, data_type: text, description: "The station's identifier in the engine, which is the key the estimate carries."}
+      - {name: fiscal_year, data_type: integer, description: "The fiscal year the summary covers."}
+      - {name: product, data_type: text, description: "Which estimate the row summarises: v5_blind, the blind estimate, or v5r_reconciled, the reconciled one, which is not a validation claim."}
+      - {name: run_id, data_type: text, description: "The estimation run the row was computed from."}
+      - {name: mean_mw, data_type: double precision, description: "Mean net flow over the year, in MW."}
+      - {name: peak_mw, data_type: double precision, description: "Highest net flow in the year, in MW."}
+      - {name: peak_ts, data_type: timestamp with time zone, description: "The hour of the highest net flow. Where two or more hours share the maximum, the earliest of them."}
+      - {name: min_mw, data_type: double precision, description: "Lowest net flow in the year, in MW. Negative when net flow is below zero."}
+      - {name: load_factor, data_type: double precision, description: "Mean net flow divided by the highest net flow, empty where the highest is not above zero."}
+      - {name: summer_peak_mw, data_type: double precision, description: "Highest net flow in July, August and September, in MW."}
+      - {name: winter_peak_mw, data_type: double precision, description: "Highest net flow in December, January and February, in MW."}
+      - {name: peak_month, data_type: integer, description: "The calendar month of the highest net flow."}
+      - {name: min_day_load_mw, data_type: double precision, description: "Lowest net flow between 09:00 and 15:59, in MW."}
+      - {name: gross_peak_mw, data_type: double precision, description: "Highest total demand in the year, before PV is taken off, in MW."}
+      - {name: pv_mean_mw, data_type: double precision, description: "Mean PV generation over the year, in MW."}
+      - {name: pv_peak_mw, data_type: double precision, description: "Highest PV generation in the year, in MW."}
+      - {name: reverse_hours, data_type: integer, description: "Number of hours in which net flow is below zero."}
+      - {name: reverse_max_mw, data_type: double precision, description: "How far net flow falls below zero at its lowest, in MW; zero where net flow is never below zero."}
+      - {name: src, data_type: text, description: "Which method produced the station's series, as the estimate records it."}
+      - {name: confidence, data_type: text, description: "How far the method can be relied on for this station: high, med or low, from the method."}
+      - {name: n_hours, data_type: integer, description: "Number of hourly values the summary rests on."}
+      - {name: computed_at, data_type: timestamp with time zone, description: "When dbt last built these rows: the time of the build, not of the data."}
+
+  - name: reader_substation_mesh
+    description: "Each distribution substation's JIS regional mesh code, 1 km and 500 m, computed from the station's latitude and longitude, under the name its readers use: the rows of the model substation_mesh (dbt_prod.substation_mesh). Stations without coordinates have no row. Built by dbt (models/reader_views). Computed from the register alone."
+    config:
+      schema: canonical
+      alias: substation_mesh
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro, pgdt_transform]
+    columns:
+      - {name: utility, data_type: text, description: "The utility area the station belongs to, as the register names it."}
+      - {name: station_id, data_type: text, description: "The station's identifier within its utility, as the register uses it. Together with the utility it is the key."}
+      - {name: mesh_1km, data_type: text, description: "The 1 km (third-order) mesh code, 8 digits: the first eight digits of the 500 m code."}
+      - {name: mesh_500m, data_type: text, description: "The 500 m (quarter) mesh code, 9 digits: the 1 km code plus one digit, 1 south-west, 2 south-east, 3 north-west, 4 north-east."}
+
+  - name: reader_mesh_city_map
+    description: "The city each 1 km mesh cell of the national grid belongs to, under the name its readers use: the rows of the model mesh_city_map (dbt_prod.mesh_city_map), the city whose boundary contains the cell's centre, or for a coastal cell the nearest city. Built by dbt (models/reader_views). Public geography only."
+    config:
+      schema: canonical
+      alias: mesh_city_map
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro, pgdt_transform]
+    columns:
+      - {name: mesh_1km, data_type: text, description: "The cell's 1 km (third-order) mesh code, 8 digits. The key."}
+      - {name: city_code, data_type: text, description: "The administrative code of the city the cell belongs to."}
+      - {name: city_key, data_type: text, description: "The prefecture name followed by the city name; a designated city's wards share the city's key."}
+      - {name: method, data_type: text, description: "How the cell was assigned: contains (its centre is inside the city) or nearest (a coastal cell: the nearest city)."}
+
+  - name: reader_source_catalog
+    description: "The documents the register's values rest on, one row per source id, under the name its readers use: the rows of the seed source_catalog (dbt_prod.source_catalog), the id each src_* column of canonical.haihen_roster holds with its kind, title, publisher, document date, page address and the path of the copy held. Built by dbt (models/reader_views)."
+    config:
+      schema: canonical
+      alias: source_catalog
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro]
+    columns:
+      - {name: source_id, data_type: text, description: "The id a src_* column of the register holds."}
+      - {name: kind, data_type: text, description: "Where the document comes from: official (the utility's own publication), internal, thirdparty or geocode."}
+      - {name: title, data_type: text, description: "The document's name, in the publisher's language; in English where we describe a document that has no publisher of its own."}
+      - {name: publisher, data_type: text, description: "Who publishes it, in the publisher's language."}
+      - {name: doc_date, data_type: date, description: "The date the document states; empty where it states none."}
+      - {name: url, data_type: text, description: "The page it is published on; empty for a source with no public page."}
+      - {name: local_path, data_type: text, description: "Where the copy that was read is held, under the repository; empty where none is held."}
+      - {name: note, data_type: text, description: "What the register reads from it, in the roster build's words; a source with no redistribution right opens with \"Not redistributed\" and the reason."}
+
+  - name: reader_input_coverage
+    description: "What the estimation input holds, one row per utility and fiscal year, under the name its readers use: the rows of the model input_coverage (dbt_prod.input_coverage), read by the data freshness page and by the key `freshness` of docs/key_numbers.json (contract C15). Built by dbt (models/reader_views). Counts and times only: no measured value, no answer key, no held device."
+    config:
+      schema: public_data
+      alias: input_coverage
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform, pi_admin, researcher_rw, student_ro]
+    columns:
+      - {name: utility, data_type: text, description: "The utility area the records were published by. With the fiscal year it is the key."}
+      - {name: fiscal_year, data_type: integer, description: "The fiscal year, April to March."}
+      - {name: n_rows, data_type: bigint, description: "How many rows of the estimation input the utility and year hold."}
+      - {name: n_devices, data_type: bigint, description: "How many distinct equipment identifiers they hold."}
+      - {name: min_ts, data_type: timestamp with time zone, description: "The first hour held."}
+      - {name: max_ts, data_type: timestamp with time zone, description: "The last hour held."}
+      - {name: loaded_at, data_type: timestamp with time zone, description: "The load time of the newest row (max of ingested_at), not a claim about the published file."}
+      - {name: refreshed_at, data_type: timestamp with time zone, description: "When dbt last built these rows: the time of the build, not of the data. Contract C15 reads it: the rows are stale when a successful flow load is newer."}
+
+  - name: reader_pv_mesh_1km
+    description: "Residential PV capacity (certified under 10 kW) of each 1 km mesh cell, under the name its readers use: the rows of the model pv_mesh_1km (dbt_prod.pv_mesh_1km), each city's total spread over its cells by detached houses, falling back to households. A cell with no PV has no row. Built by dbt (models/reader_views). Public feed-in-tariff figures and census counts only."
+    config:
+      schema: public_data
+      alias: pv_mesh_1km
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform, pi_admin, researcher_rw, student_ro]
+    columns:
+      - {name: mesh_1km, data_type: text, description: "The cell's 1 km (third-order) mesh code. The key."}
+      - {name: pv_res_kw, data_type: numeric, description: "Residential PV capacity allocated to the cell, in kW, rounded to 0.01."}
+      - {name: city_key, data_type: text, description: "The city the cell belongs to: the prefecture name followed by the city name."}
+      - {name: method, data_type: text, description: "How the value was made, as text: the same text on every row."}
+
+  - name: reader_fit_pv_city_solar
+    description: "The feed-in-tariff solar totals of each city for the latest data month, under the name its readers use: the rows of the model fit_pv_city_solar (dbt_prod.fit_pv_city_solar), certified capacity and number of certifications below 10 kW and from 10 kW. Built by dbt (models/reader_views). Public feed-in-tariff figures only."
+    config:
+      schema: staging
+      alias: fit_pv_city_solar
+      grants:
+        select: [pgdt_ingest]
+    columns:
+      - {name: city_key, data_type: text, description: "The prefecture name followed by the city name. The key."}
+      - {name: res_kw, data_type: numeric, description: "Certified capacity below 10 kW, in kW."}
+      - {name: com_kw, data_type: numeric, description: "Certified capacity from 10 kW, in kW."}
+      - {name: res_cnt, data_type: numeric, description: "Number of certifications below 10 kW."}
+      - {name: com_cnt, data_type: numeric, description: "Number of certifications from 10 kW."}
+
+  - name: reader_pv_capacity_cell
+    description: "Certified PV capacity on the 500 m grid, in kW, under the name its readers use: the rows of the model pv_capacity_cell (dbt_prod.pv_capacity_cell), each 1 km mesh's capacity divided equally among its 500 m children in the registry. Built by dbt (models/reader_views). Public feed-in-tariff figures and the grid only."
+    config:
+      schema: grid
+      alias: pv_capacity_cell
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: mesh_code, data_type: text, description: "The 500 m cell's JIS half-mesh code; the key."}
+      - {name: pv_res_kw, data_type: double precision, description: "Certified residential PV capacity placed on the cell, in kW."}
+      - {name: pv_com_kw, data_type: double precision, description: "Certified commercial PV capacity placed on the cell, in kW."}
+
+  - name: reader_substation_pv_area_weighted
+    description: "Certified PV capacity behind each substation, in kW, rolled up from the 500 m cells by overlap area, under the name its readers use: the rows of the model substation_pv_area_weighted (dbt_prod.substation_pv_area_weighted), the headroom calculation's PV input. Built by dbt (models/reader_views). Public feed-in-tariff figures and the grid only."
+    config:
+      schema: grid
+      alias: substation_pv_area_weighted
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: utility, data_type: text, description: "The utility area the station belongs to, as the register names it."}
+      - {name: station_id, data_type: text, description: "The station's identifier within its utility, as the register uses it. Together with the utility it is the key."}
+      - {name: station_key, data_type: text, description: "The station's key in the crosswalk; empty where the crosswalk has none."}
+      - {name: pv_res_kw, data_type: double precision, description: "Certified residential PV capacity rolled up to the station, in kW."}
+      - {name: pv_com_kw, data_type: double precision, description: "Certified commercial PV capacity rolled up to the station, in kW."}
+      - {name: pv_total_kw, data_type: double precision, description: "Certified residential plus commercial PV capacity rolled up to the station, in kW."}
+
+  - name: reader_pv_rollup_report
+    description: "The totals behind the area-weighted PV roll-up, one row per named total, under the name its readers use: the rows of the model pv_rollup_report (dbt_prod.pv_rollup_report). Built by dbt (models/reader_views). A comparison table: nothing reads it to estimate."
+    config:
+      schema: grid
+      alias: pv_rollup_report
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: item, data_type: text, description: "The name of the total the row records. The key: one row per total."}
+      - {name: pv_res_kw, data_type: double precision, description: "The certified residential PV capacity of that total, in kW."}
+      - {name: pv_com_kw, data_type: double precision, description: "The certified commercial PV capacity of that total, in kW."}
+      - {name: note, data_type: text, description: "A short text on what the row is."}
+
+  - name: reader_pv_rollup_movement
+    description: "How much certified PV capacity the area-weighted roll-up puts on a different substation than the register allocation did, one row per class of 1 km mesh, under the name its readers use: the rows of the model pv_rollup_movement (dbt_prod.pv_rollup_movement). The classes sum to the whole. Built by dbt (models/reader_views). A comparison table: nothing reads it to estimate."
+    config:
+      schema: grid
+      alias: pv_rollup_movement
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: class, data_type: text, description: "The class of 1 km mesh the row describes. The key: one row per class that has a mesh."}
+      - {name: meshes, data_type: bigint, description: "The number of 1 km meshes in the class."}
+      - {name: pv_res_kw, data_type: double precision, description: "The certified residential PV capacity of the meshes in the class, in kW."}
+      - {name: pv_res_moved, data_type: double precision, description: "The part of that residential capacity the roll-up puts on a station other than the one the register allocation chose, in kW."}
+      - {name: pv_com_kw, data_type: double precision, description: "The certified commercial PV capacity of the meshes in the class, in kW."}
+      - {name: pv_com_moved, data_type: double precision, description: "The part of that commercial capacity the roll-up moves, in kW."}
+
+  - name: reader_crosswalk_utility_area
+    description: "Each 500 m cell's utility area, under the name its readers use: the rows of the model crosswalk_utility_area (dbt_prod.crosswalk_utility_area), the utility whose stations' service areas cover the largest share of the cell, a tie going to the lower name. Built by dbt (models/reader_views). A comparison table: nothing reads it to estimate."
+    config:
+      schema: grid
+      alias: crosswalk_utility_area
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: mesh_code, data_type: text, description: "The 500 m cell's JIS half-mesh code. The key: one row per cell of the grid."}
+      - {name: utility_area, data_type: text, description: "The utility area of the cell, as the register names it."}
+
+  - name: reader_pv_cell_weight
+    description: "Each 500 m cell's share of the certified PV capacity of its utility area, under the name its readers use: the rows of the model pv_cell_weight (dbt_prod.pv_cell_weight). Built by dbt (models/reader_views). Public feed-in-tariff data only. A comparison table: nothing reads it to estimate."
+    config:
+      schema: grid
+      alias: pv_cell_weight
+      grants:
+        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_transform]
+    columns:
+      - {name: utility_area, data_type: text, description: "The utility area the share is within, as the register names it. With the cell it is the key."}
+      - {name: mesh_code, data_type: text, description: "The 500 m cell's JIS half-mesh code. With the utility area it is the key."}
+      - {name: cap_kw, data_type: double precision, description: "Certified PV capacity of the part of the cell inside the utility area, in kW."}
+      - {name: w_cell, data_type: double precision, description: "The cell's share of the utility area's certified PV capacity, from 0 to 1. Empty where the area has no capacity."}
+      - {name: native_resolution, data_type: text, description: "The resolution of the public table the capacity rests on."}
+      - {name: derivation, data_type: text, description: "How the cell's value was derived: equal_split or undefined_zero_weight."}
+      - {name: basis_source, data_type: text, description: "The public source the capacity rests on, as text."}

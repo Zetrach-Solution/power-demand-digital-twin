@@ -643,7 +643,7 @@ def test_the_parse_placeholders_meet_the_guard_in_a_parse_and_a_run_against_them
         _render_guard(port=5432, execute=False)                                                             # the old placeholder: the parse C43 met
 
 
-def _schema_for(target_name, custom=None, resource_type="model", store_failures=None, store_failures_as=None, package="pgdt"):
+def _schema_for(target_name, custom=None, resource_type="model", store_failures=None, store_failures_as=None, package="pgdt", fqn=("pgdt", "substation_pv")):
     """Render macros/guards.sql's generate_schema_name() for one node, as dbt calls it when it parses (with the node's config already built)."""
     import jinja2
 
@@ -653,7 +653,7 @@ def _schema_for(target_name, custom=None, resource_type="model", store_failures=
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     template = jinja2.Environment().from_string(_text("macros/guards.sql") + "{{ generate_schema_name(custom, node) }}")
     return template.render(target=types.SimpleNamespace(name=target_name, schema="ignored"), var=lambda key: pins[key], custom=custom,
-                           node=types.SimpleNamespace(name="substation_pv", resource_type=resource_type, package_name=package,
+                           node=types.SimpleNamespace(name=fqn[-1], resource_type=resource_type, package_name=package, fqn=list(fqn),
                                                       config=types.SimpleNamespace(store_failures=store_failures, store_failures_as=store_failures_as)),
                            exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error)).strip()
 
@@ -678,6 +678,36 @@ def test_the_one_custom_schema_is_elementarys_own_beside_the_targets():
             _schema_for("prod", custom="elementary", package=package)
     with pytest.raises(_Refused, match="a model writes only its target's schema"):
         _schema_for("prod", custom="canonical", package="elementary")
+
+
+READER = ("pgdt", "reader_views", "reader_substation_pv")
+
+
+def test_a_reader_view_lands_in_its_reader_schema_and_no_other_model_may_name_one():
+    """#1245: the views readers read over dbt_prod are dbt models in models/reader_views/, each in its schema of today (vars.reader_schemas); the name
+    admits nothing for a model outside that folder, another package, a test, or a schema off the list."""
+    schemas = yaml.safe_load(_text("dbt_project.yml"))["vars"]["reader_schemas"]
+    assert schemas == ["canonical", "grid", "public_data", "staging"]
+    for target in ("prod", "ci", "ci_read"):
+        for schema in schemas:
+            assert _schema_for(target, custom=schema, fqn=READER) == schema
+    assert _schema_for("prod", custom="canonical", fqn=READER, resource_type="test") == "dbt_prod"           # a test on it stores failures at home
+    for kw in ({"fqn": ("pgdt", "substation_pv")}, {"fqn": ("pgdt", "reader_views")}, {"fqn": ("pgdt", "marts", "reader_substation_pv")},
+               {"fqn": READER, "package": "dbt_utils"}, {"fqn": READER, "resource_type": "seed"}):
+        with pytest.raises(_Refused, match="a model writes only its target's schema"):
+            _schema_for("prod", custom="canonical", **kw)
+    for schema in ("dbt_prod", "metadata", "lab_data", "public"):
+        with pytest.raises(_Refused, match="a model writes only its target's schema"):
+            _schema_for("prod", custom=schema, fqn=READER)
+
+
+def test_the_reader_views_are_contracted_documented_views_built_by_every_target_but_dev():
+    """#1245: a view (never a table or a materialized view, so a build replaces only it), its contract enforced, its descriptions persisted to the
+    database, and off on dev, whose login may create only in dbt_dev; ci and ci_read parse it, so C43 sees one set of declarations."""
+    folder = yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["reader_views"]
+    assert folder["+materialized"] == "view" and folder["+contract"] == {"enforced": True}
+    assert folder["+persist_docs"] == {"relation": True, "columns": True}
+    assert folder["+enabled"] == "{{ (target.name != 'dev') | as_bool }}"
 
 
 # --- the ci target: dbt's tests in the gates workflow's database job, on the development copy, as the read-only role --------------------------------
@@ -1532,12 +1562,12 @@ GRID_ROLLUP_RELATIONS = {
 
 def test_the_grid_rollup_models_are_materialized_views_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_067: grid.pv_capacity_cell, grid.substation_pv_area_weighted, grid.pv_rollup_report and grid.pv_rollup_movement are views over the four
-    models in dbt_prod, so each follows input_coverage's two rules (a materialized view a build refreshes in place, --full-refresh off), returns the stored
+    models in dbt_prod, so each follows input_coverage's two rules (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns the stored
     table's columns in its order, and is the only definition: the four strangler proofs and the report of the roll-up's proof are gone, and no model or
     test reads the four names. The sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_ROLLUP_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert "migrate_067" in models[name]["description"] and stored in models[name]["description"], name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
@@ -1552,8 +1582,8 @@ def test_the_grid_rollup_models_are_materialized_views_dbt_never_replaces_with_o
 
 def test_a_change_of_the_grid_rollup_sql_is_seen_because_a_build_does_not_apply_it():
     """As for station_features: an edit of the four models never reaches dbt_prod by a build, so the views of migrate_067 would go on showing the old
-    rows. The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build the new
-    definitions and creates the views again; then these digests move with it."""
+    rows. The SQL, comments and spacing aside, is pinned here: a change ships with dbt run --full-refresh -s <model>+, which rebuilds the model and the
+    reader view dbt builds over it (#1245); then these digests move with it."""
     import hashlib
     pins = {"models/pv_capacity_cell.sql": "5a95043bbdaa31f7", "models/substation_pv_area_weighted.sql": "c324f926f7d94b89",
             "models/pv_rollup_report.sql": "50a8929320a2a40e", "models/pv_rollup_movement.sql": "e8c19137e116ddef"}
@@ -1571,12 +1601,12 @@ GRID_AREA_RELATIONS = {
 
 def test_the_utility_area_and_cell_weight_models_are_materialized_views_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_069: grid.crosswalk_utility_area and grid.pv_cell_weight are views over the two models in dbt_prod, so each follows input_coverage's two
-    rules (a materialized view a build refreshes in place, --full-refresh off), returns the stored table's columns in its order, and is the only
+    rules (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns the stored table's columns in its order, and is the only
     definition: the two strangler proofs are gone, and no model or test reads the two names. The test of a near tie reads the model and stays. The
     sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_AREA_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert "migrate_069" in models[name]["description"] and stored in models[name]["description"], name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
@@ -1592,8 +1622,8 @@ def test_the_utility_area_and_cell_weight_models_are_materialized_views_dbt_neve
 
 def test_a_change_of_the_utility_area_or_cell_weight_sql_is_seen_because_a_build_does_not_apply_it():
     """As for the grid roll-up: an edit of the two models never reaches dbt_prod by a build, so the views of migrate_069 would go on showing the old rows.
-    The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build the new definitions
-    and creates the views again; then these digests move with it."""
+    The SQL, comments and spacing aside, is pinned here: a change ships with dbt run --full-refresh -s <model>+, which rebuilds the model and the reader
+    view dbt builds over it (#1245); then these digests move with it."""
     import hashlib
     pins = {"models/crosswalk_utility_area.sql": "a49bb1469302f437", "models/pv_cell_weight.sql": "c3bd3799eddfa4b3"}
     for path, digest in pins.items():
@@ -1607,11 +1637,11 @@ SUBSTATION_PV_COLUMNS = ["utility", "station_id", "pv_res_kw", "pv_com_kw", "pv_
 
 def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_070: canonical.substation_pv, the engine's PV input, is a view over dbt_prod.substation_pv, so the model follows input_coverage's two rules
-    (a materialized view a build refreshes in place, --full-refresh off), returns the builder's six columns in its order, and is the only writer: the
+    (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns the builder's six columns in its order, and is the only writer: the
     hand-run builder, the strangler proof and its report of known differences are gone. The model's own tests read the model; the source keeps the view
     declared for C43 (dbt_runner's SELECT of migrate_030), and no model or test reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_pv")
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
+    assert model["config"] == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_PV_COLUMNS
     assert not (REPO / "dt" / "foundation" / "build_substation_pv.py").exists()
     assert not (REPO / "tests" / "unit" / "test_build_substation_pv_sums.py").exists()           # its D49 guard reads the model now (test_substation_pv_sums.py)
@@ -1635,8 +1665,8 @@ def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_
 
 def test_a_change_of_the_substation_pv_sql_is_seen_because_a_build_does_not_apply_it():
     """As for station_features: an edit of models/substation_pv.sql never reaches dbt_prod by a build, so canonical.substation_pv, which the engine reads,
-    would go on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change of it takes a migration that drops the view of
-    migrate_070, lets the DAG pgdt_dbt build the new definition and creates the view again; then this digest moves with it."""
+    would go on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change of it ships with dbt run --full-refresh -s
+    substation_pv+, which rebuilds the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_pv.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "5c56f3e237574634"
@@ -1647,10 +1677,10 @@ INPUT_COVERAGE_COLUMNS = ["utility", "fiscal_year", "n_rows", "n_devices", "min_
 
 def test_the_input_coverage_is_a_materialized_view_dbt_never_replaces_and_its_proof_is_retired():
     """migrate_058 and 062: public_data.input_coverage is a view over dbt_prod.input_coverage. dbt-postgres replaces a relation with DROP ... CASCADE, which would drop
-    that view, so the model is a materialized view that a build refreshes in place, and --full-refresh is switched off for it. The strangler proof compared the
+    that view, so the model is a materialized view that a build refreshes in place; a change ships with --full-refresh -s input_coverage+, which rebuilds the reader view too. The strangler proof compared the
     model with the stored copy that migrate_058 removes (its last run is inside the migration), so it is gone; the source keeps the view declared for C43."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "input_coverage")
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
+    assert model["config"] == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == INPUT_COVERAGE_COLUMNS
     assert all(c.get("data_tests")[0] == "not_null" and c["data_tests"][1:] in ([], [{"dbt_utils.at_least_one": {
         "description": "Fails when the model built no rows: an empty build passes every not_null test."}}]) for c in model["columns"])
@@ -1671,10 +1701,10 @@ STATION_FEATURES_COLUMNS = ["node_id", "utility", "station_key", "fiscal_year", 
 
 def test_the_station_features_are_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_063: canonical.station_features is a view over dbt_prod.station_features, so the model follows input_coverage's two rules (a materialized view a
-    build refreshes in place, --full-refresh off), returns the table's 24 columns in its order, and is the only writer: the hand-run builder and the strangler
+    build refreshes in place; a change ships by --full-refresh -s <model>+), returns the table's 24 columns in its order, and is the only writer: the hand-run builder and the strangler
     proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "station_features")
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
+    assert model["config"] == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == STATION_FEATURES_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))
     final = body[body.rindex("\nselect "):]
@@ -1691,8 +1721,8 @@ def test_the_station_features_are_a_materialized_view_dbt_never_replaces_with_on
 
 def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_apply_it():
     """A materialized view is refreshed with its stored definition, so an edit of models/station_features.sql never reaches dbt_prod by a build, and
-    canonical.station_features would go on showing the old rows without a word. The SQL, comments and spacing aside, is pinned here: a change of it takes a
-    migration that drops the view of migrate_063, lets the DAG pgdt_dbt build the new definition and creates the view again; then this digest moves with it."""
+    canonical.station_features would go on showing the old rows without a word. The SQL, comments and spacing aside, is pinned here: a change of it ships
+    with dbt run --full-refresh -s station_features+, which rebuilds the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b68ad725ea8d3e60"
@@ -1704,10 +1734,10 @@ SUBSTATION_MESH_COLUMNS = ["utility", "station_id", "mesh_1km", "mesh_500m"]
 
 def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_064: canonical.substation_mesh is a view over dbt_prod.substation_mesh, so the model follows input_coverage's two rules (a materialized view a
-    build refreshes in place, --full-refresh off), returns the table's four columns in its order, and is the only writer: the hand-run builder, its unit test
+    build refreshes in place; a change ships by --full-refresh -s <model>+), returns the table's four columns in its order, and is the only writer: the hand-run builder, its unit test
     and the strangler proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_mesh")
-    assert model["config"] == {"materialized": "materialized_view", "full_refresh": False}
+    assert model["config"] == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_MESH_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))
     assert re.findall(r"\b(utility|station_id|as \w+)\b", body[:body.index("\nfrom")]) == ["utility", "station_id", "as mesh_1km", "as mesh_500m"]
@@ -1723,8 +1753,8 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
 
 def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_apply_it():
     """As for station_features: an edit of models/substation_mesh.sql never reaches dbt_prod by a build, so canonical.substation_mesh would go on showing the
-    old rows. The SQL, comments and spacing aside, is pinned here: a change of it takes a migration that drops the view of migrate_064, lets the DAG pgdt_dbt
-    build the new definition and creates the view again; then this digest moves with it."""
+    old rows. The SQL, comments and spacing aside, is pinned here: a change of it ships with dbt run --full-refresh -s substation_mesh+, which rebuilds
+    the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "a3d330b6bde74b48"
@@ -1740,12 +1770,12 @@ PV_MESH_RELATIONS = {
 
 def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_writer_and_no_proof():
     """migrate_066: canonical.mesh_city_map, staging.fit_pv_city_solar and public_data.pv_mesh_1km are views over the three models in dbt_prod, so each follows
-    input_coverage's two rules (a materialized view a build refreshes in place, --full-refresh off), returns the stored table's columns in its order, and is the
+    input_coverage's two rules (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns the stored table's columns in its order, and is the
     only writer: the hand-run builder and the three strangler proofs that compared the two are gone. The models that read the residential PV name the model
     by ref, so dbt orders them after it; canonical.v_fit_pv_city_solar, which only a proof read, is declared nowhere."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (_stored, columns) in PV_MESH_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
     final = re.sub(r"--[^\n]*", "", _text("models/pv_mesh_1km.sql"))
@@ -1761,8 +1791,8 @@ def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_w
 
 def test_a_change_of_the_pv_mesh_sql_is_seen_because_a_build_does_not_apply_it():
     """As for station_features: an edit of the three models or of the labels they use never reaches dbt_prod by a build, so the views of migrate_066 would go
-    on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change takes a migration that drops the views, lets the DAG pgdt_dbt build
-    the new definitions and creates the views again; then these digests move with it."""
+    on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change ships with dbt run --full-refresh -s <model>+, which rebuilds
+    the model and the reader view dbt builds over it (#1245); then these digests move with it."""
     import hashlib
     pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "465bcf558402e711", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
     for path, digest in pins.items():
@@ -1776,7 +1806,7 @@ def test_the_input_coverage_model_is_the_defining_query_of_migrate_054():
     """The model is the defining query of the materialized view in db/migrate_054_input_coverage_stored.sql, refreshed_at included, and its readers read it
     through migrate_058's view. The grouping, the two counts, the first and last hour, loaded_at as max(ingested_at) and refreshed_at as now() must stay the
     migration's: they are what the readers and C15 were proven against. A change of this SQL is not applied by a build (a materialized view is refreshed with
-    its stored definition) and takes a migration; this test is where such a change is seen. migrate_035's view, which 054 replaced, is the same query
+    its stored definition) and ships with dbt run --full-refresh -s input_coverage+; this test is where such a change is seen. migrate_035's view, which 054 replaced, is the same query
     without refreshed_at."""
     def norm(text):
         body = re.sub(r"--[^\n]*", "", text)

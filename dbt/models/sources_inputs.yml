@@ -22,7 +22,7 @@ sources:
     meta: {grant_migration: "047"}
     tables:
       - name: station_features
-        description: "The station features under the name their readers use: a view over dbt_prod.station_features, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_063). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it, and the test of contract C4 counts its rows."
+        description: "The station features under the name their readers use: a view over dbt_prod.station_features, the model of the same name as the prod target builds it, created by migrate_063. dbt builds the rows and, since migrate_202612181500, this view too: models/reader_views/reader_station_features.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it, and the test of contract C4 counts its rows."
         columns:
           - name: node_id
             description: "The station's node identifier, the utility and the register identifier joined by a colon."
@@ -43,7 +43,7 @@ sources:
     meta: {grant_migration: "049"}
     tables:
       - name: substation_mesh
-        description: "The mesh code of each station under the name its readers use: a view over dbt_prod.substation_mesh, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_064). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it."
+        description: "The mesh code of each station under the name its readers use: a view over dbt_prod.substation_mesh, the model of the same name as the prod target builds it, created by migrate_064. dbt builds the rows and, since migrate_202612181500, this view too: models/reader_views/reader_substation_mesh.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         columns:
           - name: utility
             description: "The utility area, as the register names it."
@@ -59,7 +59,7 @@ sources:
     meta: {grant_migration: "051"}
     tables:
       - name: mesh_city_map
-        description: "The city of each 1 km mesh cell under the name its readers use: a view over dbt_prod.mesh_city_map, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_066). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it."
+        description: "The city of each 1 km mesh cell under the name its readers use: a view over dbt_prod.mesh_city_map, the model of the same name as the prod target builds it, created by migrate_066. dbt builds the rows and, since migrate_202612181500, this view too: models/reader_views/reader_mesh_city_map.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         columns:
           - name: mesh_1km
             description: "The cell's 1 km mesh code."
@@ -286,7 +286,7 @@ sources:
     meta: {grant_migration: "057"}
     tables:
       - name: input_coverage
-        description: "The coverage of the estimation input, one row per utility and fiscal year of public_data.flow_estimation_input, under the name its readers use: a view over dbt_prod.input_coverage, the model of the same name as the prod target builds it, owned by Platform with the readers' grants (migrate_058, migrate_062). dbt builds the rows; it neither owns nor writes this view. Declared so the declared-table contract (C43) sees it; no model reads it."
+        description: "The coverage of the estimation input, one row per utility and fiscal year of public_data.flow_estimation_input, under the name its readers use: a view over dbt_prod.input_coverage, the model of the same name as the prod target builds it, created by migrate_058 and repointed by migrate_062. dbt builds the rows and, since migrate_202612181500, this view too: models/reader_views/reader_input_coverage.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         loaded_at_field: loaded_at
         freshness:                                         # public_data.flow_measured is irregular: yearly's thresholds (the rule above)
           warn_after: {count: 732, period: day}
