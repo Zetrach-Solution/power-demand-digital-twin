@@ -162,7 +162,7 @@ containers:
             decisions: ["0049", "0080", "0081"]}
   mlflow:
     # Drawn parked in the container views: its WSL2 service retired with the Windows exit (#744), and no DAG calls
-    # orchestration/scoring_service.py or weekly_compare.py, which are run by hand. The platform's MLflow on ESI (pgdt-svc's units
+    # weekly_compare.py, which is run by hand. The platform's MLflow on ESI (pgdt-svc's units
     # pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy, enabled by hand: RUNBOOK, "MLflow on ESI") is the deployment view's instance mlflow_svc.
     name: MLflow
     technology: tracking server

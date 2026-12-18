@@ -17,8 +17,7 @@
 #
 # Retire condition: the research lane's WSL MLflow (this file, start_mlflow.sh, status_mlflow.sh, stop_mlflow.sh and
 # check_mlflow_listener.sh) retires when the platform's MLflow on ESI (RUNBOOK, "MLflow on ESI") has served the research lane
-# for a week: its runs are logged there and nothing reads 127.0.0.1:5500. Then the five scripts and scoring_service.py's
-# fallback to that port go in one change.
+# for a week: its runs are logged there and nothing reads 127.0.0.1:5500. Then the five scripts go in one change.
 
 _pgdt_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export MLFLOW_HOME="${MLFLOW_HOME:-$HOME/pgdt-mlflow}"
