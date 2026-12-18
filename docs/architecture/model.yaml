@@ -185,7 +185,7 @@ containers:
     status: planned
     description: service levels
     to_be: {status: running, change: new, decisions: ["0049"]}
-  # The scenario platform of decision 0081 (proposed). None is built; the lake of decision 0060 runs only on the development account.
+  # The scenario platform of decision 0081 (accepted). None is built; the lake of decision 0060 runs only on the development account.
   scenario_engine:
     name: Scenario engine
     technology: "an image, @task.docker"

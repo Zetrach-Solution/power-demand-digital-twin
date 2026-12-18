@@ -4,7 +4,8 @@
 - Decided by: the project lead, the decisions of 2026-12-15 recorded on epic #1123
   (https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1123#issuecomment-7734984113); drafted by an agent job on four research
   reports and an enterprise red-team review of the same day
-- Status: Accepted. The project lead approved pull request #1132, which carried it, on 2026-12-15.
+- Status: Accepted. The project lead approved pull request #1132, which carried it, on 2026-12-15
+  (https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1132#pullrequestreview-6351530166).
 - Amends:
   - 0059 point 4, the row `async_jobs`: Celery with Valkey is dropped; a background job is an Airflow DAG run started through the Airflow
     REST API v2 (point 3). Point 7's open item "Polaris against Lakekeeper" is closed by point 2;
