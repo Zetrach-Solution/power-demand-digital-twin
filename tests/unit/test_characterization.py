@@ -58,30 +58,12 @@ def outputs(subs, alike=False):
     return net, gross, pv, net / 1.1
 
 
-def manifest(**overrides):
-    column = {
-        "name": "capacity_mw",
-        "description": "The operating capacity the headroom rests on, in MW.",
-        "data_type": "real",
-        "meta": {"unit": "MW"},
-    }
-    column.update(overrides)
+def run_results(status="pass", failures=0, tests=(C.CAPACITY_TEST,)):
+    """dbt's run_results.json with the capacity test's verdict, beside another test's."""
+    other = {"unique_id": "test.pgdt.station_features_not_empty", "status": "fail", "failures": 3}
     return {
-        "nodes": {},
-        "sources": {
-            "source.pgdt.published.headroom": {
-                "original_file_path": "models/published/indicative_headroom.yml",
-                "columns": {
-                    "capacity_mw": column,
-                    "capacity_field": {"description": "The register field.", "data_type": "text"},
-                    "exceeds_capacity": {"description": "True where ...", "data_type": "boolean"},
-                },
-            },
-            "source.pgdt.inputs.unpublished": {
-                "original_file_path": "models/sources.yml",
-                "columns": {"opcap_mva": {"description": "", "data_type": "real"}},
-            },
-        },
+        "results": [other]
+        + [{"unique_id": f"test.pgdt.{t}", "status": status, "failures": failures} for t in tests]
     }
 
 
@@ -94,7 +76,8 @@ def store(tmp_path, monkeypatch):
     exp = mlflow.create_experiment("baseline", artifact_location=(tmp_path / "artifacts").as_uri())
     mlflow.set_experiment(experiment_id=exp)
     path = tmp_path / "manifest.json"
-    path.write_text(json.dumps(manifest()), encoding="utf-8")
+    path.write_text(json.dumps({"nodes": {}, "sources": {}}), encoding="utf-8")
+    (tmp_path / "run_results.json").write_text(json.dumps(run_results()), encoding="utf-8")
     try:
         yield mlflow.MlflowClient(), path
     finally:
@@ -143,13 +126,28 @@ def test_identical_pv_shapes_trip_the_shape_invariant():
     assert C.pv_shapes_differ(pv_frame(subs), subs["area"]).passed
 
 
-def test_published_capacity_columns_name_a_unit_and_a_concept():
-    found = C.capacity_columns_described(manifest())
-    assert found.passed and found.detail["checked"] == 1  # text, boolean and unpublished columns are not checked
-    no_unit = C.capacity_columns_described(manifest(meta={}, description="The operating capacity."))
-    assert not no_unit.passed and no_unit.detail["missing"] == ["source.pgdt.published.headroom.capacity_mw"]
-    assert not C.capacity_columns_described(manifest(description="The capacity, in MW.")).passed
-    assert C.capacity_columns_described(manifest(meta={}, description="The equipment capacity, in MVA.")).passed
+def test_the_capacity_invariant_is_the_dbt_tests_verdict():
+    found = C.capacity_columns_described(run_results())
+    assert found.passed and found.value == 0.0  # the other test's failure is not this invariant's
+    assert found.detail == {"test": f"test.pgdt.{C.CAPACITY_TEST}", "status": "pass"}
+    failed = C.capacity_columns_described(run_results("fail", 2))
+    assert not failed.passed and failed.value == 2.0
+    for status in ("error", "skipped"):
+        with pytest.raises(ValueError, match="no verdict"):
+            C.capacity_columns_described(run_results(status))
+    for tests in ((), (C.CAPACITY_TEST, C.CAPACITY_TEST)):
+        with pytest.raises(ValueError, match="not once"):
+            C.capacity_columns_described(run_results(tests=tests))
+
+
+def test_the_dbt_test_exists_and_names_the_glossarys_capacity_concepts():
+    sql = pathlib.Path(__file__).resolve().parents[2] / "dbt" / "tests" / f"{C.CAPACITY_TEST}.sql"
+    text = sql.read_text(encoding="utf-8")
+    assert "models/published/" in text and "graph.sources" in text and "graph.nodes" in text
+    glossary = (sql.parents[2] / "docs" / "GLOSSARY.md").read_text(encoding="utf-8").lower()
+    concepts = text.split("set concepts = [", 1)[1].split("]", 1)[0]
+    for concept in (c.strip().strip("'") for c in concepts.split(",")):
+        assert concept.lower() in glossary, concept
 
 
 # ---------------------------------------------------------------- the baseline run and the comparison
@@ -160,7 +158,8 @@ def _pin(store, subs=None, alike=True, known=None):
     subs = population(12) if subs is None else subs
     net, gross, pv, truth = outputs(subs, alike)
     return C.pin(
-        net, gross, pv, truth, subs, protocol="synthetic", manifest_path=path, git_sha="abc123",
+        net, gross, pv, truth, subs, protocol="synthetic", manifest_path=path,
+        run_results_path=path.with_name("run_results.json"), git_sha="abc123",
         known_failures={"pv_shapes_differ": "#9999"} if known is None else known,
     )
 
@@ -168,7 +167,7 @@ def _pin(store, subs=None, alike=True, known=None):
 def _candidate(store, subs, net, gross, pv):
     _, path = store
     with mlflow.start_run() as run:
-        C.characterize(net, gross, pv, subs, path)
+        C.characterize(net, gross, pv, subs, path, path.with_name("run_results.json"))
     return run.info.run_id
 
 

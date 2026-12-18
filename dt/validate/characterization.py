@@ -6,7 +6,7 @@ mechanism. A regression against it blocks promotion (`dt/validate/promotion_gate
     from dt.validate import characterization as C
 
     run_id = C.pin(net, gross, pv, truth, substations, protocol="<registered protocol>", manifest_path="dbt/target/manifest.json",
-                   git_sha="<sha>", known_failures={"pv_shapes_differ": "<issue>"})
+                   run_results_path="dbt/target/run_results.json", git_sha="<sha>", known_failures={"pv_shapes_differ": "<issue>"})
     C.compare("<candidate run id>", run_id, byte_identical=False).regressions
 
 or `python -m dt baseline pin ...` and `python -m dt baseline compare CANDIDATE BASELINE [--byte-identical]` (exit 0 no regression, 1 a
@@ -38,9 +38,10 @@ one is a visible diff):
   capacity. Measured: the largest ratio;
 - `pv_shapes_differ`: within each area, the share of substation pairs whose hourly PV correlation exceeds PV_SHAPE_CORRELATION stays below
   PV_SHAPE_SHARE. Measured: the largest share over the areas. The champion fails it (the area-wide PV shape, an open finding);
-- `capacity_columns_described`: every published capacity column of the dbt manifest (a model or source under `models/published/`, a
-  numeric column whose name names a capacity) carries a unit (its `meta.unit`, or one of CAPACITY_UNITS in its description) and a concept
-  (one of CAPACITY_CONCEPTS, rows of `docs/GLOSSARY.md`, in its description). Measured: the columns that do not.
+- `capacity_columns_described`: every published capacity column (a model or source under `models/published/`, a numeric column whose
+  name names a capacity) carries a unit and a concept of `docs/GLOSSARY.md`. A dbt data test holds it, CAPACITY_TEST in `dbt/tests/`, which
+  states the units and concepts; this module reads its verdict from dbt's `run_results.json`. Measured: the rows it returned, the columns
+  that do not.
 """
 
 import argparse
@@ -49,7 +50,6 @@ import hashlib
 import importlib
 import json
 import pathlib
-import re
 import sys
 import tempfile
 
@@ -71,20 +71,8 @@ PV_PEAK_PER_CAPACITY = 2.0
 # gives exactly 1. Neighbours may share a weather point, so up to half the pairs of an area may; more means the area has one PV shape.
 PV_SHAPE_CORRELATION = 0.999
 PV_SHAPE_SHARE = 0.5
-# The units and the capacity concepts of docs/GLOSSARY.md a published capacity column's description must name.
-CAPACITY_UNITS = ("MW", "MVA", "kW", "kVA")
-CAPACITY_CONCEPTS = (
-    "operating capacity",
-    "equipment capacity",
-    "available capacity",
-    "hosting capacity",
-    "indicative headroom",
-    "installed PV capacity",
-    "certified capacity",
-)
-_CAPACITY_NAME = re.compile(r"capacity|opcap|op_cap")
-_NOT_NUMERIC = ("text", "bool", "date", "timestamp", "char", "varchar")
-PUBLISHED = "models/published/"
+# The dbt data test that holds invariant c; its units and concepts are its own.
+CAPACITY_TEST = "published_capacity_columns_name_a_unit_and_a_concept"
 
 INVARIANTS = ("pv_peak_within_capacity", "pv_shapes_differ", "capacity_columns_described")
 BASELINE_TAG = "characterization_baseline"
@@ -205,62 +193,54 @@ def pv_shapes_differ(pv, area, r=PV_SHAPE_CORRELATION, s=PV_SHAPE_SHARE):
     )
 
 
-def _is_capacity_column(name, column):
-    data_type = str(column.get("data_type") or "").lower()
-    return bool(_CAPACITY_NAME.search(name.lower())) and not data_type.startswith(_NOT_NUMERIC)
-
-
-def capacity_columns_described(manifest):
-    """Invariant c: every published capacity column of a dbt manifest (a dict) names a unit and a concept. The detail lists the
-    columns that do not, `<resource>.<column>`."""
-    missing = []
-    checked = 0
-    for section in ("nodes", "sources"):
-        for uid, res in sorted(manifest.get(section, {}).items()):
-            if not str(res.get("original_file_path", "")).startswith(PUBLISHED):
-                continue
-            for name, column in sorted(res.get("columns", {}).items()):
-                if not _is_capacity_column(name, column):
-                    continue
-                checked += 1
-                text = column.get("description") or ""
-                unit = (column.get("meta") or {}).get("unit") in CAPACITY_UNITS or any(
-                    re.search(rf"\b{u}\b", text) for u in CAPACITY_UNITS
-                )
-                concept = any(c.lower() in text.lower() for c in CAPACITY_CONCEPTS)
-                if not (unit and concept):
-                    missing.append(f"{uid}.{name}")
+def capacity_columns_described(run_results):
+    """Invariant c, held by the dbt data test CAPACITY_TEST (`dbt/tests/<CAPACITY_TEST>.sql`): its verdict in dbt's run_results.json (a
+    dict). Measured: the rows it returned, the published capacity columns without a unit and a concept. ValueError when the results hold
+    the test other than once, or no verdict for it (an error or a skip)."""
+    found = [
+        r
+        for r in run_results.get("results", [])
+        if str(r.get("unique_id", "")).split(".")[-1] == CAPACITY_TEST
+    ]
+    if len(found) != 1:
+        raise ValueError(
+            f"dbt's run results hold the test {CAPACITY_TEST} {len(found)} times, not once"
+        )
+    status = found[0].get("status")
+    if status not in ("pass", "fail"):
+        raise ValueError(f"the dbt test {CAPACITY_TEST} gave no verdict: {status}")
     return Invariant(
         "capacity_columns_described",
-        not missing,
-        float(len(missing)),
+        status == "pass",
+        float(found[0].get("failures") or 0),
         0.0,
-        {"checked": checked, "missing": missing},
+        {"test": found[0]["unique_id"], "status": status},
     )
 
 
-def invariants(pv, substations, manifest):
-    """The three invariants over a run's PV, its substations frame and the dbt manifest (a dict), in INVARIANTS order."""
+def invariants(pv, substations, run_results):
+    """The three invariants over a run's PV, its substations frame and dbt's run results (a dict), in INVARIANTS order."""
     return [
         pv_peak_within_capacity(pv, substations["capacity_mw"]),
         pv_shapes_differ(pv, substations["area"]),
-        capacity_columns_described(manifest),
+        capacity_columns_described(run_results),
     ]
 
 
 # ---------------------------------------------------------------- recording in MLflow
 
 
-def _manifest(manifest_path):
-    raw = pathlib.Path(manifest_path).read_bytes()
-    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+def _dbt(manifest_path, run_results_path):
+    """dbt's run results (a dict) and the manifest's sha256."""
+    digest = hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest()
+    return json.loads(pathlib.Path(run_results_path).read_bytes()), digest
 
 
-def characterize(net, gross, pv, substations, manifest_path):
+def characterize(net, gross, pv, substations, manifest_path, run_results_path):
     """Log a run's invariants and golden samples to the active MLflow run; returns the invariants. A candidate's run calls this;
     `pin` calls it for the baseline."""
-    manifest, digest = _manifest(manifest_path)
-    found = invariants(pv, substations, manifest)
+    run_results, digest = _dbt(manifest_path, run_results_path)
+    found = invariants(pv, substations, run_results)
     _log(net, gross, pv, substations, found, digest)
     return found
 
@@ -289,6 +269,7 @@ def pin(
     *,
     protocol,
     manifest_path,
+    run_results_path,
     git_sha,
     known_failures=None,
     dataset_name="characterization-baseline",
@@ -301,8 +282,8 @@ def pin(
     unknown = sorted(set(known) - set(INVARIANTS))
     if unknown:
         raise ValueError(f"no such invariant: {unknown}")
-    manifest, digest = _manifest(manifest_path)
-    found = invariants(pv, substations, manifest)
+    run_results, digest = _dbt(manifest_path, run_results_path)
+    found = invariants(pv, substations, run_results)
     unrecorded = [i.name for i in found if not i.passed and i.name not in known]
     if unrecorded:
         raise ValueError(
@@ -413,6 +394,11 @@ def main(argv=None):
     )
     p.add_argument("--protocol", required=True)
     p.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
+    p.add_argument(
+        "--run-results",
+        required=True,
+        help=f"dbt's run results holding the test {CAPACITY_TEST} (dbt/target/run_results.json)",
+    )
     p.add_argument("--git-sha", required=True)
     p.add_argument("--known-failure", action="append", default=[], metavar="INVARIANT=ISSUE")
     c = sub.add_parser("compare", help="compare a candidate run with the baseline run")
@@ -435,6 +421,7 @@ def main(argv=None):
                 frames["substations"],
                 protocol=a.protocol,
                 manifest_path=a.manifest,
+                run_results_path=a.run_results,
                 git_sha=a.git_sha,
                 known_failures=known,
             )

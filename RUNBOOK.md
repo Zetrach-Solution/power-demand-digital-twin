@@ -3552,10 +3552,12 @@ calibrated on better, not that it generalises to the other areas.
 the harness's KPIs with their intervals, golden output samples (hourly net flow, total demand and PV of a fixed sample stratified by area,
 measurement layer and capacity tercile, as artifacts, never in git), `governance/golden.py`'s per-area aggregates, and three invariants
 (`invariant_<name>`, 1 pass, 0 fail). Pinning is an operator step on ESI, never CI. As `pgdt-svc`, with the frames written as Parquet
-(hours x substations in MW; the substations file indexed by substation with `area`, `layer`, `capacity_mw`) and the dbt manifest built:
-`MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt baseline pin --net N --gross G --pv P --truth T --substations S --protocol
-<protocol> --manifest dbt/target/manifest.json --git-sha "$(git rev-parse HEAD)" --known-failure pv_shapes_differ=<issue>`. It refuses
-a failing invariant that names no issue, and a named one that passes. The release that pins it names the run id in its changelog entry.
+(hours x substations in MW; the substations file indexed by substation with `area`, `layer`, `capacity_mw`), and dbt's test of the
+published capacity columns run (`dbt test --select published_capacity_columns_name_a_unit_and_a_concept` in `dbt/`, which writes
+`target/manifest.json` and `target/run_results.json`): `MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt baseline pin --net N
+--gross G --pv P --truth T --substations S --protocol <protocol> --manifest dbt/target/manifest.json --run-results
+dbt/target/run_results.json --git-sha "$(git rev-parse HEAD)" --known-failure pv_shapes_differ=<issue>`. It refuses a failing invariant
+that names no issue, a named one that passes, and run results without that test's verdict. The release that pins it names the run id in its changelog entry.
 A candidate logs its invariants and golden samples in its evaluation run with `characterization.characterize`; then `python -m dt
 baseline compare <candidate run> <baseline run> [--byte-identical]` (exit 0 no regression, 1 a regression, 2 refused), or the gate with
 `--baseline <baseline run>`: a regression fails the gate, a known failure that now passes is tagged `cleared_pending_promotion` on the
