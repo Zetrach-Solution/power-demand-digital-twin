@@ -38,7 +38,15 @@ the tags `challenger_run_id`, `champion_run_id` and `promotion_gate` (`passed` o
 decides on the figures of `all` only. Every other figure of both runs, the intervals and the strata (`capacity_t*_`, `season_*`, a caller's
 strata), is copied beside the decision as `challenger_<key>` and `champion_<key>`, reported and not gated: decision 0080 never reports a
 KPI as one pooled figure alone. When the challenger run's `model_uri` tag names a registered model version (`models:/<name>/<version>`
-or `models:/<name>@<alias>`), that version gets the tags `promotion_gate` and `promotion_gate_run_id`.
+or `models:/<name>@<alias>`), that version gets the tags `promotion_gate` and `promotion_gate_run_id`: the verdict is the promotion
+recommendation, recorded on the version and acted on only by an approved release.
+
+The comparison report (decision 0080 point 4, #1101) is two artifacts of the gate run, written from its own metrics (each threshold is
+logged too, as `threshold_<kpi>`), so every number in them is a metric of the gate run: `promotion_gate/comparison.json` (`log_table`),
+one row per KPI figure of either run, `all` and every stratum, with the KPI, the stratum, the champion's and the challenger's value, and
+for the gated figures of `all` the threshold and the margin; and `promotion_gate/report.md`: the verdict, the two versions (the runs'
+`model_name` and `model_version` tags, else their `model_uri`) and runs, the evaluation set `name@version` and its digest, the baseline,
+the challenger's `in_sample`, the regressions and the cleared known failures. The report carries no figure.
 
 The characterization baseline (decision 0082 point 1, #1240). With `baseline_run_id`, the challenger's run is also compared with the
 baseline run by `characterization.compare` (the challenger's run carries its invariants and golden samples, `characterization.characterize`;
@@ -54,6 +62,8 @@ import math
 import sys
 from dataclasses import dataclass, field
 
+import pandas as pd
+
 from dt.validate import evaluation_harness as H
 
 PRIMARY, _, PRIMARY_GREATER_IS_BETTER = H.KPIS[0]
@@ -65,7 +75,12 @@ PASSED, FAILED = "passed", "failed"
 THRESHOLDS_FILE = "promotion_gate/thresholds.json"
 FAILURES_FILE = "promotion_gate/failures.txt"
 REGRESSIONS_FILE = "promotion_gate/regressions.txt"
+COMPARISON_FILE = "promotion_gate/comparison.json"
+REPORT_FILE = "promotion_gate/report.md"
+COMPARISON_COLUMNS = ("kpi", "stratum", "champion", "challenger", "threshold", "margin", "gated")
 CLEARED_TAG = "cleared_pending_promotion"
+# The tags an evaluation run of a registered version carries (dt/validate/challenger.py, `score`), read into the report when present.
+MODEL_NAME_TAG, MODEL_VERSION_TAG, IN_SAMPLE_TAG = "model_name", "model_version", "in_sample"
 _BATCH = 1000  # MLflow's log_batch takes at most 1,000 metrics a call
 
 
@@ -179,6 +194,89 @@ def _model_version(client, model_uri):
         return None
 
 
+def _figure(key):
+    """(KPI, stratum) of a run metric that is a KPI's point figure (`<kpi>` of `all`, `<stratum>_<kpi>`), or None (intervals, counts,
+    invariants)."""
+    if key in H.NAMES:
+        return key, "all"
+    for name in H.NAMES:
+        if key.endswith(f"_{name}"):
+            return name, key[: -len(name) - 1]
+    return None
+
+
+def _number(value):
+    return None if value is None else float(value)  # as the gate run logs it
+
+
+def comparison(figures):
+    """The comparison table, one row per KPI figure of either run (COMPARISON_COLUMNS), every number read from the gate run's `figures`:
+    `champion_<key>`, `challenger_<key>`, and for the gated figures of `all` `threshold_<kpi>` and `margin_<kpi>`. A figure one run lacks
+    is None."""
+    keys = {k.split("_", 1)[1] for k in figures if k.startswith(("champion_", "challenger_"))}
+    rows = []
+    for key in sorted(keys):
+        found = _figure(key)
+        if found is None:
+            continue
+        kpi, stratum = found
+        gated = stratum == "all"
+        rows.append(
+            {
+                "kpi": kpi,
+                "stratum": stratum,
+                "champion": _number(figures.get(f"champion_{key}")),
+                "challenger": _number(figures.get(f"challenger_{key}")),
+                "threshold": _number(figures.get(f"threshold_{kpi}")) if gated else None,
+                "margin": _number(figures.get(f"margin_{kpi}")) if gated else None,
+                "gated": gated,
+            }
+        )
+    return rows
+
+
+def _model(run):
+    """The registered version an evaluation run scored, `<name> version <n>`, or its `model_uri`."""
+    tags = run.data.tags
+    if MODEL_NAME_TAG in tags and MODEL_VERSION_TAG in tags:
+        return f"{tags[MODEL_NAME_TAG]} version {tags[MODEL_VERSION_TAG]}"
+    return tags.get("model_uri", "no registered version")
+
+
+def report(passed, challenger, champion, *, baseline_run_id, regressions, cleared, message):
+    """The gate's report in Markdown: the verdict, both versions and runs, the evaluation set, the baseline, `in_sample`, the regressions
+    and the cleared known failures. No figure: those are `COMPARISON_FILE`'s."""
+    tags = challenger.data.tags
+    the_set = (
+        f"{tags['evaluation_set']}@{tags['evaluation_set_version']}"
+        if all(t in tags for t in SET_TAGS)
+        else "no registered evaluation set"
+    )
+    lines = [
+        f"# Promotion gate: {PASSED if passed else FAILED}",
+        "",
+        "The verdict is the promotion recommendation; promotion itself is an approved release (decision 0080 point 4).",
+        "",
+        f"- Challenger: {_model(challenger)}, evaluation run `{challenger.info.run_id}`",
+        f"- Champion: {_model(champion)}, evaluation run `{champion.info.run_id}`",
+        f"- Evaluation set: `{the_set}`, digest `{tags['evaluation_set_digest']}`",
+        f"- Baseline: {f'run `{baseline_run_id}`' if baseline_run_id else 'none'}",
+        f"- In-sample: {tags.get(IN_SAMPLE_TAG, 'not recorded')}",
+        f"- Figures: `{COMPARISON_FILE}`",
+        "",
+        "## Regressions against the baseline",
+        "",
+        *([f"- {r}" for r in regressions] or ["None."]),
+        "",
+        "## Known failures cleared pending promotion",
+        "",
+        *([f"- {n} ({i})" for n, i in cleared.items()] or ["None."]),
+    ]
+    if message:
+        lines += ["", "## Failed thresholds", "", "```", message, "```"]
+    return "\n".join(lines) + "\n"
+
+
 def gate(
     challenger_run_id, champion_run_id, *, baseline_run_id=None, byte_identical=False, client=None
 ):
@@ -261,6 +359,7 @@ def gate(
     figures = {f"challenger_{k}": v for k, v in ours.items()}
     figures.update({f"champion_{k}": v for k, v in theirs.items()})
     figures.update({f"margin_{n}": v for n, v in margins.items()})
+    figures.update({f"threshold_{n}": v for n, v in bounds.items()})
     if against:
         base = client.get_run(baseline_run_id).data.metrics
         figures.update({f"baseline_invariant_{n}": base[f"invariant_{n}"] for n in C.INVARIANTS})
@@ -269,6 +368,22 @@ def gate(
     entries = [Metric(k, float(v), stamp, 0) for k, v in sorted(figures.items())]
     for i in range(0, len(entries), _BATCH):
         client.log_batch(gate_id, metrics=entries[i : i + _BATCH])
+    client.log_table(
+        gate_id, pd.DataFrame(comparison(figures), columns=list(COMPARISON_COLUMNS)), COMPARISON_FILE
+    )
+    client.log_text(
+        gate_id,
+        report(
+            passed,
+            challenger,
+            champion,
+            baseline_run_id=baseline_run_id,
+            regressions=regressions,
+            cleared=cleared,
+            message=message,
+        ),
+        REPORT_FILE,
+    )
     client.set_terminated(gate_id)
 
     version = _model_version(client, challenger.data.tags.get("model_uri"))
