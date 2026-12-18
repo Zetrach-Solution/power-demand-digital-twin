@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 from hypothesis import given
 from pydantic import BaseModel
-from strategies import base_cases
 
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta
 from pddt_scenarios.contract import ModificationType, apply_modification, modification_types
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
+from tests.unit.scenario_strategies import base_cases
 
 # Each registered type's empty modification at a station: the one that changes nothing. A new type adds its row here, or the first test fails.
 EMPTY: dict[str, Callable[[str], BaseModel]] = {

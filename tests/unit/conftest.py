@@ -49,6 +49,30 @@ def _loader_tests_do_not_ask_the_database_whether_the_run_is_sealed(request, mon
         monkeypatch.setattr(apply_pub, "refuse_if_sealed", lambda run, name=None: None)
 
 
+@pytest.fixture(autouse=True)
+def _mlflow_uris_do_not_leak():
+    """`mlflow.set_tracking_uri`, `set_registry_uri` and `set_experiment` set process globals, which win over MLFLOW_TRACKING_URI,
+    MLFLOW_REGISTRY_URI and MLFLOW_EXPERIMENT_ID, and write the variables into os.environ behind monkeypatch. A test that sets them would point
+    every later test of its worker at its deleted SQLite store and experiment (the scenario engine's tests, which set only the variables, failed
+    that way). After each test the three globals are cleared and the three variables are what they were before it. `set_experiment` has no public
+    reset, so its global is cleared as MLflow's own test suite clears it."""
+    import os
+    import sys
+    names = ("MLFLOW_TRACKING_URI", "MLFLOW_REGISTRY_URI", "MLFLOW_EXPERIMENT_ID")
+    before = {name: os.environ.get(name) for name in names}
+    yield
+    mlflow = sys.modules.get("mlflow")
+    if mlflow is not None:
+        mlflow.set_tracking_uri(None)
+        mlflow.set_registry_uri(None)
+        mlflow.tracking.fluent._active_experiment_id = None
+    for name, value in before.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
 # ---- a test that writes or creates in a database needs a named throw-away target --------------------------------------------------
 # 2026-10-30, 11:08: a test run with no DT_DB_CONTAINER fell back to dt/db's default container, pgdt-db, and about 30 superuser transactions of
 # test_flow_reload.py (CREATE SCHEMA ... ROLLBACK) reached it while the merge gate held the lock. A database test therefore never uses the default: it takes the

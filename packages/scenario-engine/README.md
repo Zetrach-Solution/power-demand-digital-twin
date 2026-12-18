@@ -2,8 +2,8 @@
 
 The scenario platform's spec, modification-type contract and modification types (decision 0081,
 `docs/decisions/0081-the-scenario-platform.md`). Import name: `pddt_scenarios`. A pure Python package: no Airflow or API, Iceberg only
-behind the optional `lake` extra, and MLflow only behind the optional `tracking` extra. The run job, `pddt_scenarios.job`, is pure
-Python as well: the Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow (it needs the `jobs` extra).
+in `pddt_scenarios.lake`, and MLflow only in `pddt_scenarios.tracking`. The run job, `pddt_scenarios.job`, is pure Python as well: the
+Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
 
 - `ScenarioSpec` (`pddt_scenarios.spec`): a base case (a registered model through its MLflow alias, `champion` by default, and a weather
   year), an ordered list of modifications (a discriminated union on `type` over the installed modification types) and parameters.
@@ -22,13 +22,20 @@ Python as well: the Airflow DAG `scenario_run` calls its steps and it imports no
   so that a larger store charges at least as much in every hour); `dispatch` gives its hourly flow and state of charge. It changes the
   net flow only.
 
-A new modification type is a module with its model and `apply`, an entry point in `pyproject.toml`, a row in the tests' `EMPTY` table
-(the empty-delta identity), property-based tests of its own metamorphic property, and its glossary row.
+The package has no `pyproject.toml` of its own: the repository's root `pyproject.toml` lists `src/` among its package roots, so the
+repository's `-e .` install (CLAUDE.md, the CI action setup-pgdt) installs `pddt_scenarios` from source with its dependencies from
+`requirements_lock.txt`, and declares the entry-point group `pddt.scenarios`, the one place a modification type is registered.
+
+A new modification type is a module with its model and `apply`, an entry point under `[project.entry-points."pddt.scenarios"]` in the
+root `pyproject.toml`, a row in the tests' `EMPTY` table (the empty-delta identity), property-based tests of its own metamorphic property,
+and its glossary row.
+
+The tests are the repository's: `tests/unit/test_scenario_*.py`, with the shared Hypothesis strategies in
+`tests/unit/scenario_strategies.py`, run by the unit job like any other. Hypothesis runs under the profile `unit` of `tests/conftest.py`;
+`HYPOTHESIS_PROFILE=thorough` draws more examples.
 
 ```bash
-uv pip install -p .venv/bin/python -r requirements_lock.txt                        # pydantic, numpy, rfc8785, Hypothesis, pytest; PyIceberg, SQLAlchemy, MLflow
-uv pip install -p .venv/bin/python -e packages/scenario-engine --no-deps
-.venv/bin/python -m pytest -q packages/scenario-engine
+.venv/bin/python -m pytest -q tests/unit/test_scenario_*.py
 ```
 
 The tests use synthetic series only.
@@ -48,7 +55,7 @@ row, so a stored spec over a bound added since fails its run at `plan`, with the
 
 ## Scenario results in Apache Iceberg
 
-`pddt_scenarios.lake`, behind the extra `lake` (PyIceberg with PyArrow; both already in the lock), holds the scenario results as Iceberg
+`pddt_scenarios.lake`, on PyIceberg with PyArrow (both in the lock), holds the scenario results as Iceberg
 tables (decision 0081 points 1 and 2) in the namespace `scenario`:
 
 - `scenario_version`: spec hash, parent hash, canonical spec JSON, organisation, created at, registered by. Append-only.
@@ -74,7 +81,7 @@ functions take the Polaris REST catalog (#459). Snapshot expiry and retention ar
 
 ## Scenario runs in MLflow
 
-`pddt_scenarios.tracking`, behind the extra `tracking` (MLflow 3.18.1, in the lock), makes each scenario run an MLflow run (decision 0081
+`pddt_scenarios.tracking`, on MLflow (in the lock), makes each scenario run an MLflow run (decision 0081
 point 4) in the experiment `scenario-engine`, which carries the tag `engine_class=W` (point 1):
 
 - `resolve_base_case(ref, client)` resolves the spec's `models:/<name>@<alias>` to one model version with one registry call,
@@ -118,12 +125,12 @@ of a resolved model version (a source never resolves an alias itself). The catal
 source is the one object installed in the entry-point group `pddt.base_cases`; none is installed yet (the production source is the next
 slice), so on a host a run fails at `plan` and its row says why.
 
-`PgRunStore` is the PostgreSQL `RunStore`, behind the extra `jobs` (psycopg, already in the lock): it logs in as `pub_scenario_runner`
+`PgRunStore` is the PostgreSQL `RunStore`, on psycopg (in the lock): it logs in as `pub_scenario_runner`
 (`db/pub/migrate_pub_202612152230_scenario_runner.sql`), refuses any other `current_user`, binds every value, and claims with one
 conditional UPDATE. Its DSN is the first line of the file the host setting `PGDT_PUB_DSN_RUNNER_FILE` names (`conf/deploy/host.env.template`),
 which the DAG passes into the task's environment. It does not go through `dt/db`: that is the warehouse's client, while `pgdt_pub` is
 another database whose services each log in with their own role's DSN, as `dt/api/store.py` does. The DAG maps `run_area` one area at a
 time and runs one scenario run at a time, because `lake`'s read-before-write checks let two writers at once both pass (above).
 
-The tests (`tests/test_job.py`) run the steps on a `SqlCatalog` and an MLflow store and registry, each over SQLite, an in-memory store
+The tests (`tests/unit/test_scenario_job.py`) run the steps on a `SqlCatalog` and an MLflow store and registry, each over SQLite, an in-memory store
 and a synthetic source.

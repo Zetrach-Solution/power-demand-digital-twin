@@ -4,6 +4,7 @@ pyproject.toml declares the package so that `import dt` works from any folder, w
 list of dependencies: the [project] table has no dependencies key, and the install is --no-deps --no-build-isolation with the setuptools the lock pins.
 """
 
+import importlib.metadata
 import os
 import pathlib
 import subprocess
@@ -27,8 +28,23 @@ def test_the_package_declares_no_dependencies_and_builds_with_setuptools():
     assert "dependencies" not in cfg["project"] and "optional-dependencies" not in cfg["project"] and "dynamic" not in cfg["project"]
     assert cfg["build-system"]["build-backend"] == "setuptools.build_meta"
     find = cfg["tool"]["setuptools"]["packages"]["find"]
-    assert find["include"] == ["dt", "dt.*", "substation_load", "substation_load.*"]     # the repository and the substation load package, from source
-    assert find["where"] == [".", "packages/substation-load/src"]
+    # the repository, the substation load package and the scenario engine's package, from source
+    assert find["include"] == ["dt", "dt.*", "substation_load", "substation_load.*", "pddt_scenarios", "pddt_scenarios.*"]
+    assert find["where"] == [".", "packages/substation-load/src", "packages/scenario-engine/src"]
+
+
+def test_the_scenario_types_are_declared_once_in_the_root_pyproject():
+    assert not (REPO / "packages" / "scenario-engine" / "pyproject.toml").exists()     # no second place to declare an entry point
+    declared = _pyproject()["project"]["entry-points"]["pddt.scenarios"]
+    assert sorted(declared) == ["add_load", "add_pv", "add_storage"]
+
+
+def test_the_installed_group_holds_each_scenario_type_exactly_once():
+    names = [ep.name for ep in importlib.metadata.entry_points(group="pddt.scenarios")]
+    assert sorted(names) == ["add_load", "add_pv", "add_storage"], names
+    import pddt_scenarios.job  # noqa: F401  (the DAG scenario_run's module: every dependency comes from the lock)
+    from pddt_scenarios.contract import modification_types
+    assert sorted(modification_types()) == ["add_load", "add_pv", "add_storage"]
 
 
 def test_the_lock_pins_the_build_backend_with_hashes():

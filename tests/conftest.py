@@ -8,13 +8,23 @@ and the tests that read a file as text), or the whole suite when that rule answe
 selected nothing in its shard ends green (exit code 5 becomes 0) when this option was given, and only then.
 
 The shared fixtures are tests/unit/conftest.py's.
+
+Hypothesis runs under a settings profile: `unit` (the default) draws fewer examples per property so the scenario engine's property tests fit the unit
+job's time; `thorough` draws Hypothesis' own default and more, for a run by hand or a nightly (`HYPOTHESIS_PROFILE=thorough`). A test's own
+`@settings` still overrides either.
 """
+import os
 import pathlib
 import subprocess
 import sys
 
 import ci_shard
 import pytest
+from hypothesis import settings
+
+settings.register_profile("unit", max_examples=15)
+settings.register_profile("thorough", max_examples=200)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "unit"))
 
 
 def pytest_addoption(parser):

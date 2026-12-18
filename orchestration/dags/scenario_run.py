@@ -32,7 +32,7 @@ resolved; none is installed yet, so a run fails at plan and its row says so unti
 
 **The asset URIs.** `iceberg://scenario/<table>`: the Iceberg namespace and table, in whichever catalogue PyIceberg's configuration names.
 
-**How it runs.** In Ubuntu, in the Linux clone and its `.venv`, which holds `packages/scenario-engine` (orchestration/wsl/install_linux_env.sh),
+**How it runs.** In Ubuntu, in the Linux clone and its `.venv`, whose `-e .` install holds `pddt_scenarios` (orchestration/wsl/install_linux_env.sh),
 never through WSL interop (decision 0009). Each task is judged by its exit code alone.
 """
 

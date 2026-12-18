@@ -19,12 +19,12 @@ pytest.importorskip("sqlalchemy")
 import mlflow  # noqa: E402
 import numpy as np  # noqa: E402
 from mlflow import MlflowClient  # noqa: E402
-from strategies import base_cases, tile_day  # noqa: E402
 
 from pddt_scenarios import tracking  # noqa: E402
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta  # noqa: E402
 from pddt_scenarios.engine import run  # noqa: E402
 from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
+from tests.unit.scenario_strategies import base_cases, tile_day  # noqa: E402
 
 MODEL = "toy-estimate"
 ORG = "org-sentinel-7f3a"

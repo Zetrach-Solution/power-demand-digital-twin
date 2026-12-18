@@ -24,16 +24,25 @@ description = "Hourly net flow, total demand and PV for distribution substations
 license = "LicenseRef-PolyForm-Shield-1.0.0"   # PEP 639; PolyForm Shield has no SPDX id, so a LicenseRef; the text is LICENSE, and setuptools adds LICENSE and NOTICE to the metadata by default
 requires-python = ">=3.12"
 
-# The package roots: the repository itself (dt) and the substation load engine, packages/substation-load/src, a package with its own
-# uv project, lock and image (packages/substation-load/pyproject.toml). Listing its source here makes `-e .` install it too, so the
-# repository's tests and tools import `substation_load` from source with no second install and no second dependency list: its
-# dependencies are in requirements_lock.txt at the same versions as its own uv.lock.
+# The package roots: the repository itself (dt), the substation load engine, packages/substation-load/src, a package with its own
+# uv project, lock and image (packages/substation-load/pyproject.toml), and the scenario engine, packages/scenario-engine/src
+# (decision 0081). Listing their sources here makes `-e .` install them too, so the repository's tests and tools import
+# `substation_load` and `pddt_scenarios` from source with no second install and no second dependency list: their dependencies are
+# in requirements_lock.txt (substation_load's at the same versions as its own uv.lock).
 [tool.setuptools.packages.find]
-where = [".", "packages/substation-load/src"]
-include = ["dt", "dt.*", "substation_load", "substation_load.*"]
+where = [".", "packages/substation-load/src", "packages/scenario-engine/src"]
+include = ["dt", "dt.*", "substation_load", "substation_load.*", "pddt_scenarios", "pddt_scenarios.*"]
 
 [tool.setuptools.package-data]
 substation_load = ["constants.toml", "published_calibration.json"]
+pddt_scenarios = ["py.typed"]
+
+# The scenario engine's modification types (decision 0081), declared here and nowhere else: the name is the value of its model's
+# `type` field, the object a pddt_scenarios.contract.ModificationType. pddt_scenarios.contract.modification_types() reads this group.
+[project.entry-points."pddt.scenarios"]
+add_pv = "pddt_scenarios.d1_added_pv:MODIFICATION_TYPE"
+add_load = "pddt_scenarios.d2_added_load:MODIFICATION_TYPE"
+add_storage = "pddt_scenarios.d3_added_storage:MODIFICATION_TYPE"
 
 # Lint and format: plain ruff, configured here and nowhere else. CI (gates.yml, the unit job), the agent job's pre-commit manual stage and the pre-commit hooks run
 #   python -m ruff check .

@@ -14,7 +14,6 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from strategies import modifications, specs, station_ids
 
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
@@ -37,8 +36,9 @@ from pddt_scenarios.spec import (
     spec_hash,
     spec_json_schema,
 )
+from tests.unit.scenario_strategies import modifications, specs, station_ids
 
-KEY_NUMBERS = Path(__file__).resolve().parents[3] / "docs" / "key_numbers.json"
+KEY_NUMBERS = Path(__file__).resolve().parents[2] / "docs" / "key_numbers.json"
 BASE = {"model_name": "m", "weather_year": 2024}
 # The longest shortest-form double JSON writes (17 significant digits and a three-digit exponent), inside every float's bounds.
 LONG_FLOAT = 1.2345678901234567e-300
