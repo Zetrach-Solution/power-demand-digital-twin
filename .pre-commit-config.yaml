@@ -336,7 +336,6 @@ repos:
           (?x)^(
             db/migrate_.*\.sql$|
             db/pub/migrate_pub_.*\.sql$|
-            tests/unit/test_migrate_.*\.py$|
             db/rollback/|
             docs/decisions/|
             docs/changelog/|
