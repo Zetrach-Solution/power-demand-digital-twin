@@ -336,6 +336,28 @@ def test_a_different_tag_is_refused(store, tag):
         G.gate(run_id, runs["champion"])
 
 
+def test_runs_on_different_versions_of_the_registered_set_are_refused(store):
+    client, exp, runs = store
+    one = scored(1.05 * BIG, "runs:/set-one/model")
+    two = scored(1.1 * BIG, "runs:/set-two/model")
+    for run_id, version in ((one, "1"), (two, "2")):
+        client.set_tag(run_id, "evaluation_set", "evaluation_set")
+        client.set_tag(run_id, "evaluation_set_version", version)
+    with pytest.raises(ValueError, match="evaluation_set_version"):
+        G.gate(one, two)
+    with pytest.raises(ValueError, match="evaluation_set: challenger 'evaluation_set', champion None"):
+        G.gate(one, runs["champion"])  # a run on a registered set against one on none
+    assert G.main([one, two]) == 2
+    client.set_tag(two, "evaluation_set_version", "1")
+    result = G.gate(one, two)
+    assert result.passed
+    gate_tags = client.get_run(result.run_id).data.tags
+    assert gate_tags["evaluation_set"] == "evaluation_set" and gate_tags["evaluation_set_version"] == "1"
+    baseline = _baseline(client, exp)
+    with pytest.raises(ValueError, match="challenger 'evaluation_set', baseline None"):
+        G.gate(_with_invariants(client, one), two, baseline_run_id=baseline)
+
+
 def test_a_missing_kpi_is_refused(store):
     client, _, runs = store
     source = client.get_run(runs["better"])

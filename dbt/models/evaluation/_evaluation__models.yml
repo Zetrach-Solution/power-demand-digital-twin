@@ -1,0 +1,44 @@
+version: 2
+
+# The evaluation set (decision 0080 point 4, decision 0082 points 1 and 5, #1254): which substations and which hours a scoring covers. A versioned
+# model with an enforced contract: a version's rule is fixed in its own file (evaluation_set_v<n>.sql), and a build fails when the query stops
+# returning the declared columns and types. `python -m dt evaluation-set register` records a version's rows as one MLflow run with a
+# full-content digest (dt/validate/evaluation_set.py); the baseline, the challenger and an experiment load it as evaluation_set@<version>.
+models:
+  - name: evaluation_set
+    description: "The evaluation set: one row per member substation of a version, with the hourly period it is scored over. Version 1 is the calibration area's measured substations (tier T1_measured of the decision layer) over fiscal year 2024. Internal: it decides what a scoring covers and is never published."
+    latest_version: 1
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: evaluation_set
+        description: "The set's name, the same on every row; with the version it is the reference a scoring loads (evaluation_set@<version>). Concept: evaluation set (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        data_tests: [not_null]
+      - name: version
+        description: "The model version whose rule chose the row, the same on every row of a version. Concept: evaluation set. An integer, no unit."
+        data_type: integer
+        data_tests: [not_null]
+      - name: node_id
+        description: "The member substation's node identifier, the utility and the register identifier joined by a colon. One row per substation: the grain of the model. Concept: substation. Text, no unit."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: utility
+        description: "The utility area of the substation, as an upper-case code (TEPCO, KANSAI and the rest), read from the node identifier. Concept: utility area. Text, no unit."
+        data_type: text
+        data_tests: [not_null]
+      - name: period_start
+        description: "The first hour the substation is scored over, the start of an hourly interval, JST (+09:00). Concept: evaluation set. A timestamp with time zone; the grain of the period is one hour."
+        data_type: timestamp with time zone
+        data_tests: [not_null]
+      - name: period_end
+        description: "The last hour the substation is scored over, the start of the last hourly interval, inclusive, JST (+09:00). Concept: evaluation set. A timestamp with time zone; the grain of the period is one hour."
+        data_type: timestamp with time zone
+        data_tests: [not_null]
+    versions:
+      - v: 1

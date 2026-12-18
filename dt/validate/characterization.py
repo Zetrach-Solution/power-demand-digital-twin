@@ -5,8 +5,9 @@ mechanism. A regression against it blocks promotion (`dt/validate/promotion_gate
 
     from dt.validate import characterization as C
 
-    run_id = C.pin(net, gross, pv, truth, substations, protocol="<registered protocol>", manifest_path="dbt/target/manifest.json",
-                   run_results_path="dbt/target/run_results.json", git_sha="<sha>", known_failures={"pv_shapes_differ": "<issue>"})
+    run_id = C.pin(net, gross, pv, truth, substations, evaluation_set=ES.load("evaluation_set@1"), protocol="<registered protocol>",
+                   manifest_path="dbt/target/manifest.json", run_results_path="dbt/target/run_results.json", git_sha="<sha>",
+                   known_failures={"pv_shapes_differ": "<issue>"})
     C.compare("<candidate run id>", run_id, byte_identical=False).regressions
 
 or `python -m dt baseline pin ...` and `python -m dt baseline compare CANDIDATE BASELINE [--byte-identical]` (exit 0 no regression, 1 a
@@ -14,7 +15,9 @@ regression, 2 refused).
 
 Inputs. `net`, `gross` (total demand) and `pv` are wide frames, hours x substations in MW, as the harness takes them; `truth` the measured
 net flow on the same calendar; `substations` a frame indexed by substation with the columns `area`, `layer` (the measurement layer) and
-`capacity_mw` (the operating capacity). The pin step takes them as arguments: no evaluation set is registered yet (decision 0080 point 4).
+`capacity_mw` (the operating capacity). The truth is held to the registered evaluation set (`dt/validate/evaluation_set.py`, decision 0080
+point 4) before any run starts: its columns are the set's members (their node ids, or the keys a `key_map` gives them) and its index the
+set's calendar, or `pin` refuses it.
 
 What the baseline run records (`pin`):
 - the harness's report on the net flow (`evaluation_mlflow.log_kpis`): the eight KPIs of `all`, their bootstrap intervals and the strata;
@@ -26,7 +29,8 @@ What the baseline run records (`pin`):
 - the invariants, the metrics `invariant_<name>` (1 pass, 0 fail) and `invariant_<name>_value` (the measured value), with each one's
   detail in `invariants/<name>.json`;
 - the tags `characterization_baseline=true`, `known_failure_<name>=<issue>` for each invariant the champion already fails, `git_sha`,
-  `dbt_manifest_sha256`, and the harness's `kpi_set`, `evaluation_protocol` and `evaluation_set_digest`.
+  `dbt_manifest_sha256`, the harness's `kpi_set`, `evaluation_protocol` and `evaluation_set_digest`, and the evaluation set's
+  `evaluation_set`, `evaluation_set_version` and `evaluation_set_run_id` (`evaluation_set.tags`).
 
 A candidate records the invariants and the golden samples in its own run with `characterize`. `compare` finds the regressions: an invariant
 that passed on the baseline and fails, and, for a change claimed byte-identical, any difference from the golden samples, exactly. A known
@@ -58,6 +62,7 @@ import pandas as pd
 
 from dt.validate import evaluation_harness as H
 from dt.validate import evaluation_mlflow as M
+from dt.validate import evaluation_set as ES
 
 GOVERNANCE = pathlib.Path(__file__).resolve().parents[2] / "governance"
 
@@ -267,16 +272,21 @@ def pin(
     truth,
     substations,
     *,
+    evaluation_set,
     protocol,
     manifest_path,
     run_results_path,
     git_sha,
     known_failures=None,
+    key_map=None,
     dataset_name="characterization-baseline",
 ):
-    """Pin the baseline run (see the module's docstring) and return its run id. `known_failures` maps each invariant the champion fails
-    to its open finding's issue. ValueError, before any run starts, when a failing invariant has no issue or a named one passes."""
+    """Pin the baseline run (see the module's docstring) and return its run id. `evaluation_set` is the registered set (`ES.load`), and
+    `known_failures` maps each invariant the champion fails to its open finding's issue. ValueError, before any run starts, when the truth
+    is not the set's (`ES.check`, with `key_map`), a failing invariant has no issue or a named one passes."""
     import mlflow
+
+    ES.check(truth, evaluation_set, key_map)
 
     known = dict(known_failures or {})
     unknown = sorted(set(known) - set(INVARIANTS))
@@ -302,6 +312,7 @@ def pin(
                 "kpi_set": M.kpi_set(),
                 "evaluation_protocol": protocol,
                 "evaluation_set_digest": M.evaluation_set_digest(truth, capacity),
+                **ES.tags(evaluation_set),
                 **{f"{KNOWN_FAILURE}{name}": str(issue) for name, issue in known.items()},
             }
         )
@@ -392,6 +403,13 @@ def main(argv=None):
         required=True,
         help="a Parquet file indexed by substation: area, layer, capacity_mw",
     )
+    p.add_argument(
+        "--evaluation-set", required=True, help="the registered evaluation set, <name>@<version>"
+    )
+    p.add_argument(
+        "--key-map",
+        help="a Parquet file with the columns utility, substation, key: each member's column in the truth",
+    )
     p.add_argument("--protocol", required=True)
     p.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
     p.add_argument(
@@ -409,6 +427,7 @@ def main(argv=None):
     try:
         if a.verb == "pin":
             known = dict(item.split("=", 1) for item in a.known_failure)
+            registered = ES.load(a.evaluation_set)
             frames = {
                 n: pd.read_parquet(getattr(a, n))
                 for n in ("net", "gross", "pv", "truth", "substations")
@@ -423,7 +442,9 @@ def main(argv=None):
                 manifest_path=a.manifest,
                 run_results_path=a.run_results,
                 git_sha=a.git_sha,
+                evaluation_set=registered,
                 known_failures=known,
+                key_map=ES.read_key_map(a.key_map) if a.key_map else None,
             )
             print(f"characterization baseline pinned: run {run_id}")
             return 0

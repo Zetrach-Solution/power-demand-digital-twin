@@ -10,8 +10,9 @@ or, as a task (`pgdt_pins.task("promotion_gate", "dt.validate.promotion_gate:mai
 the gate passes, 1 when it fails, 2 when it refuses the comparison.
 
 The runs are those `dt/validate/evaluation_mlflow.evaluate` writes. The gate refuses (ValueError) two runs that do not share their tags
-`kpi_set`, `evaluation_protocol` and `evaluation_set_digest`, or that lack one of the eight KPIs, or a champion that lacks a guardrail's
-bootstrap interval. `evaluation_set_digest` is the full-content hash of the evaluation set without the estimate: the input dataset's own
+`kpi_set`, `evaluation_protocol` and `evaluation_set_digest`, or whose registered evaluation sets differ in name or version (SET_TAGS, the
+tags `evaluation_set.tags` sets; with `baseline_run_id`, the baseline's too), or that lack one of the eight KPIs, or a champion that lacks a
+guardrail's bootstrap interval. `evaluation_set_digest` is the full-content hash of the evaluation set without the estimate: the input dataset's own
 digest hashes the estimate column as well, so it differs between any two models and cannot tell whether they were judged on one truth.
 
 The metrics, named from `evaluation_harness.KPIS` with its direction, never retyped:
@@ -135,14 +136,26 @@ def margin(name, value, bound):
 
 
 COMPARABLE_TAGS = ("kpi_set", "evaluation_protocol", "evaluation_set_digest")
+# The registered evaluation set's name and version (dt/validate/evaluation_set.py, #1254): two runs on different versions are refused; a run
+# scored before any set was registered carries neither, and is comparable only with another such run.
+SET_TAGS = ("evaluation_set", "evaluation_set_version")
+
+
+def same_set(run, other, roles=("challenger", "champion")):
+    """ValueError unless the two runs carry the same SET_TAGS (both absent counts as the same)."""
+    for tag in SET_TAGS:
+        a, b = run.data.tags.get(tag), other.data.tags.get(tag)
+        if a != b:
+            raise ValueError(f"the runs differ in {tag}: {roles[0]} {a!r}, {roles[1]} {b!r}")
 
 
 def comparable(challenger, champion):
-    """ValueError unless the two runs share the tags COMPARABLE_TAGS and both log all eight KPIs."""
+    """ValueError unless the two runs share the tags COMPARABLE_TAGS and SET_TAGS and both log all eight KPIs."""
     for tag in COMPARABLE_TAGS:
         a, b = challenger.data.tags.get(tag), champion.data.tags.get(tag)
         if a is None or b is None or a != b:
             raise ValueError(f"the runs differ in {tag}: challenger {a!r}, champion {b!r}")
+    same_set(challenger, champion)
     for role, run in (("challenger", challenger), ("champion", champion)):
         missing = [name for name in H.NAMES if name not in run.data.metrics]
         if missing:
@@ -183,6 +196,8 @@ def gate(
     client = client or MlflowClient()
     challenger, champion = client.get_run(challenger_run_id), client.get_run(champion_run_id)
     comparable(challenger, champion)
+    if baseline_run_id:
+        same_set(challenger, client.get_run(baseline_run_id), ("challenger", "baseline"))
     against = (
         C.compare(challenger_run_id, baseline_run_id, byte_identical, client=client)
         if baseline_run_id
@@ -218,6 +233,7 @@ def gate(
             "champion_run_id": champion_run_id,
             "promotion_gate": PASSED if passed else FAILED,
             **{tag: challenger.data.tags[tag] for tag in COMPARABLE_TAGS},
+            **{tag: challenger.data.tags[tag] for tag in SET_TAGS if tag in challenger.data.tags},
             **baseline_tags,
         },
     )

@@ -18,6 +18,7 @@ def main(argv=None):
         "trail": "a run's code, model and data, or what is missing (run id | key_numbers)",
         "promote": "make a registered run its area's champion (utility run_id --reason ...)",
         "model-inputs": "export the substation load engine's input folder (export --out DIR)",
+        "evaluation-set": "the registered evaluation set (register MEMBERS --version V ... | show NAME@VERSION)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
         "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ...)",
         "experiment": "render an experimentation workspace (new --issue N --slug S ...)",
@@ -53,6 +54,10 @@ def main(argv=None):
         return m(rest)
     if verb == "model-inputs":
         from dt.registry.model_inputs import main as m
+
+        return m(rest)
+    if verb == "evaluation-set":
+        from dt.validate.evaluation_set import main as m
 
         return m(rest)
     if verb == "baseline":
