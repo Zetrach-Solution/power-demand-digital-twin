@@ -28,12 +28,34 @@ registered, the truth's columns must be the set's members (`evaluation_set.keys`
 `onboard` refuses it. The evaluation run carries the set's tags (`evaluation_set.tags`). They must be the ones the baseline was pinned with,
 or the gate refuses the comparison (`evaluation_set_digest`, `evaluation_set_version`). A column of the wide frames is the row's `substation`
 key, or, with `key_map`, the key that map gives each (utility, substation) pair; rows it does not map are left out.
+
+Champion and challenger on one evaluation set (decision 0080 point 4, decision 0082 point 1, #1101):
+
+    compared = CH.compare(truth, substations, evaluation_set=ES.load("evaluation_set@1"), input_location=location, protocol="<protocol>",
+                          manifest_path=..., run_results_path=..., baseline_run_id="<baseline run>")
+    compared.gate.passed, compared.gate.run_id, compared.champion_source
+
+or `python -m dt challenger compare ...` (exit 0 passed, 1 failed, 2 refused). `score(alias, ...)` is step 2 for any alias: the version the
+alias points at predicts through `models:/<holder>@<alias>` (`model_registry.alias_uri`), and its evaluation run is tagged `model_name`
+and `model_version`, and with the data snapshot it read: `input_snapshot_sha256`, the sha256 over each input file's full-content hash
+(every file of the input and ground-truth folders, `input_hashes`, logged as `input_snapshot.json`), `dbt_manifest_sha256`,
+`dbt_run_results_sha256` (the dbt test results the invariants are logged from), `key_map_sha256` (which columns are scored) and `areas`
+(the areas predicted, comma-joined in name order). A FINISHED run of the same version on the same set name, version and digest, `kpi_set`,
+protocol, input snapshot, dbt manifest and run results, key map and areas is found by `search_runs` and reused (`rescore=True` scores
+again): a registered version is immutable and carries its git sha and image digest, and the version loads the caller's input folder, so
+the same version on other inputs is scored again.
+`compare` scores `@challenger` and `@champion` and gates the one against the other and the baseline; the gate run carries the comparison
+report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the tag `champion_source`, `registry`, or `baseline_run` while
+`@champion` is unset and the champion's run is the baseline run. The verdict is the promotion recommendation the release names; nothing
+here writes `@champion`.
 """
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
+import json
 import pathlib
 import sys
 from collections.abc import Mapping
@@ -53,8 +75,18 @@ if TYPE_CHECKING:
 
 NAME = "substation-load"
 EXPERIMENT = "substation-load"
-MODEL_URI = f"models:/{R.candidates(NAME)}@{R.CHALLENGER}"
-IN_SAMPLE_TAG = "in_sample"
+MODEL_URI = R.alias_uri(NAME, R.CHALLENGER)
+IN_SAMPLE_TAG = G.IN_SAMPLE_TAG
+MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
+CHAMPION_SOURCE_TAG = "champion_source"
+INPUT_SNAPSHOT_TAG = "input_snapshot_sha256"
+MANIFEST_TAG = "dbt_manifest_sha256"  # characterization's tag of the manifest's sha256
+RUN_RESULTS_TAG = "dbt_run_results_sha256"
+KEY_MAP_TAG = "key_map_sha256"
+AREAS_TAG = "areas"
+DATA_TAGS = (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)
+INPUT_SNAPSHOT_FILE = "input_snapshot.json"
+REGISTRY, BASELINE_RUN = "registry", "baseline_run"
 FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
 
 
@@ -65,6 +97,19 @@ class Onboarded:
     version: str
     evaluation_run_id: str
     in_sample: bool
+    gate: G.GateResult
+
+
+@dataclasses.dataclass
+class Compared:
+    """What `compare` did: both evaluation runs, the versions they scored (no champion version when its run is the baseline run), where
+    the champion's run came from (REGISTRY or BASELINE_RUN), and the gate."""
+
+    challenger_version: str
+    challenger_run_id: str
+    champion_version: str | None
+    champion_run_id: str
+    champion_source: str
     gate: G.GateResult
 
 
@@ -96,14 +141,18 @@ def register(
     )
 
 
-def predict(input_location: InputLocation, areas, *, run_id="", model_version=""):
-    """The `@challenger` version's hourly rows for `areas`, one request per area, through MODEL_URI."""
+def predict(
+    input_location: InputLocation, areas, *, alias=R.CHALLENGER, run_id="", model_version=""
+):
+    """The hourly rows for `areas` of the version `alias` points at (`@challenger` by default), one request per area, loaded through
+    the alias's URI (`model_registry.alias_uri`)."""
     import mlflow
 
     from substation_load.config import FISCAL_YEAR
 
     model = mlflow.pyfunc.load_model(
-        MODEL_URI, model_config={"input_location": input_location.model_dump(mode="json")}
+        R.alias_uri(NAME, alias),
+        model_config={"input_location": input_location.model_dump(mode="json")},
     )
     params = {"run_id": run_id, "model_version": str(model_version)}
     frames = [
@@ -146,6 +195,164 @@ def in_sample(rows: pd.DataFrame, truth: pd.DataFrame, key_map=None) -> bool:
     return bool(present.notna().any().any())
 
 
+def _client(client=None):
+    if client is not None:
+        return client
+    from mlflow import MlflowClient
+
+    return MlflowClient()
+
+
+def resolved(alias: str, *, client=None) -> tuple[int, str | None] | None:
+    """(version, logged-model id) `alias` of NAME points at, or None when the alias (or its registered model) is not set."""
+    from mlflow.exceptions import MlflowException
+
+    try:
+        version, _, model_id = R.resolve(NAME, alias, client=client)
+    except MlflowException:
+        return None
+    return version, model_id
+
+
+def input_hashes(location: InputLocation) -> dict[str, str]:
+    """`inputs/<path>` and `truth/<path>` -> `sha256:<hex>` of the file's bytes, for every file under the location's input and
+    ground-truth folders: what a version reads when it predicts (the public inputs, `line_flows/<AREA>.parquet`, the export's
+    MANIFEST.json, and the ground truth the load factor is recomputed from). ValueError when the input folder holds no file."""
+    out: dict[str, str] = {}
+    for label, folder in (("inputs", location.inputs), ("truth", location.truth)):
+        if folder is None:
+            continue
+        root = pathlib.Path(folder)
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            with path.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            out[f"{label}/{path.relative_to(root).as_posix()}"] = f"sha256:{digest}"
+    if not any(k.startswith("inputs/") for k in out):
+        raise ValueError(f"no input file under {location.inputs}")
+    return out
+
+
+def snapshot_digest(hashes: Mapping[str, str]) -> str:
+    """The input snapshot's tag: the sha256 of the files' names and hashes, in name order."""
+    return hashlib.sha256(json.dumps(dict(sorted(hashes.items()))).encode("utf-8")).hexdigest()
+
+
+def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
+    """The key map's tag: the sha256 of its (utility, substation, key) triples in order, or of `null` without a map."""
+    triples = None if key_map is None else sorted([*pair, key] for pair, key in key_map.items())
+    return hashlib.sha256(json.dumps(triples).encode("utf-8")).hexdigest()
+
+
+def reusable(client, filters: Mapping[str, str]) -> str | None:
+    """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None."""
+    experiment = client.get_experiment_by_name(EXPERIMENT)
+    if experiment is None:
+        return None
+    if any("'" in str(v) for v in filters.values()):
+        raise ValueError(f"a quote in {sorted(filters)}: the run search cannot match it")
+    clauses = [f"tags.{k} = '{v}'" for k, v in filters.items()]
+    found = client.search_runs(
+        [experiment.experiment_id],
+        " and ".join([*clauses, "attributes.status = 'FINISHED'"]),
+        order_by=["attributes.start_time DESC"],
+        max_results=1,
+    )
+    return found[0].info.run_id if found else None
+
+
+def score(
+    alias: str,
+    truth: pd.DataFrame,
+    substations: pd.DataFrame,
+    *,
+    evaluation_set: ES.EvaluationSet,
+    input_location: InputLocation,
+    protocol: str,
+    manifest_path,
+    run_results_path,
+    areas=None,
+    key_map: Mapping[tuple[str, str], str] | None = None,
+    dataset_name: str = "characterization-baseline",
+    rescore: bool = False,
+    client=None,
+) -> str:
+    """The id of the evaluation run of the version `alias` points at, on the registered evaluation set: the version predicts through the
+    alias, `evaluation_mlflow.evaluate` scores the net flow and `characterization.characterize` logs the invariants and golden samples; the
+    run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256`, `dbt_manifest_sha256`,
+    `dbt_run_results_sha256`, `key_map_sha256` and `areas`, and logs each input's hash (`input_snapshot.json`). A FINISHED run of the same
+    version on the same set name, version and digest, `kpi_set`, protocol, input snapshot, dbt manifest and run results, key map and
+    areas is returned instead of a new one, unless `rescore`. ValueError for truth that is
+    not the set's, an alias that is not set, or an empty input folder."""
+    import mlflow
+
+    from substation_load.config import AREAS
+
+    ES.check(truth, evaluation_set, key_map)
+    client = _client(client)
+    found = resolved(alias, client=client)
+    if found is None:
+        raise ValueError(f"{R.alias_uri(NAME, alias)} is not set")
+    version, model_id = found
+    capacity = substations["capacity_mw"].astype(float)
+    hashes = input_hashes(input_location)
+    scored_areas = tuple(areas or AREAS)
+    key = {
+        MODEL_NAME_TAG: R.holder(NAME, alias),
+        MODEL_VERSION_TAG: str(version),
+        **{k: v for k, v in ES.tags(evaluation_set).items() if k != ES.RUN_TAG},
+        "evaluation_set_digest": M.evaluation_set_digest(truth, capacity),
+        "kpi_set": M.kpi_set(),
+        "evaluation_protocol": protocol,
+        INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
+        MANIFEST_TAG: hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest(),
+        RUN_RESULTS_TAG: hashlib.sha256(pathlib.Path(run_results_path).read_bytes()).hexdigest(),
+        KEY_MAP_TAG: key_map_digest(key_map),
+        AREAS_TAG: ",".join(sorted(scored_areas)),
+    }
+    if not rescore and (run_id := reusable(client, key)):
+        return run_id
+    mlflow.set_experiment(EXPERIMENT)
+    with mlflow.start_run(run_name=f"{NAME}-{alias}-evaluation") as run:
+        rows = predict(
+            input_location,
+            scored_areas,
+            alias=alias,
+            run_id=run.info.run_id,
+            model_version=str(version),
+        )
+        frames = wide(rows, key_map)
+        scored_in_sample = in_sample(rows, truth, key_map)
+        mlflow.set_tags(
+            {
+                IN_SAMPLE_TAG: str(scored_in_sample).lower(),
+                MODEL_NAME_TAG: key[MODEL_NAME_TAG],
+                MODEL_VERSION_TAG: key[MODEL_VERSION_TAG],
+                **{k: key[k] for k in DATA_TAGS},
+                **ES.tags(evaluation_set),
+            }
+        )
+        mlflow.log_dict(hashes, INPUT_SNAPSHOT_FILE)
+        M.evaluate(
+            frames["net"],
+            truth,
+            capacity,
+            model_uri=R.alias_uri(NAME, alias),
+            protocol=protocol,
+            dataset_name=dataset_name,
+            model_id=model_id,
+            strata=substations["layer"],
+        )
+        C.characterize(
+            frames["net"],
+            frames["gross"],
+            frames["pv"],
+            substations,
+            manifest_path,
+            run_results_path,
+        )
+        return run.info.run_id
+
+
 def onboard(
     estimator: SubstationLoadEstimator,
     truth: pd.DataFrame,
@@ -165,14 +372,11 @@ def onboard(
     dataset_name: str = "characterization-baseline",
     client=None,
 ) -> Onboarded:
-    """Register the estimator at `@challenger`, score it in one evaluation run and hold that run to the champion's and the baseline in
-    a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise; truth that is
-    not the evaluation set's raises ValueError before anything is registered."""
-    import mlflow
-
-    from substation_load.config import AREAS
-
+    """Register the estimator at `@challenger`, score it in one evaluation run (`score`) and hold that run to the champion's and the
+    baseline in a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise;
+    truth that is not the evaluation set's raises ValueError before anything is registered."""
     ES.check(truth, evaluation_set, key_map)
+    client = _client(client)
     version = register(
         estimator,
         input_location=input_location,
@@ -180,38 +384,21 @@ def onboard(
         image_digest=image_digest,
         client=client,
     )
-    _, _, model_id = R.resolve(NAME, R.CHALLENGER, client=client)
-    capacity = substations["capacity_mw"].astype(float)
-    mlflow.set_experiment(EXPERIMENT)
-    with mlflow.start_run(run_name=f"{NAME}-challenger-evaluation") as run:
-        rows = predict(
-            input_location,
-            tuple(areas or AREAS),
-            run_id=run.info.run_id,
-            model_version=version.version,
-        )
-        frames = wide(rows, key_map)
-        scored_in_sample = in_sample(rows, truth, key_map)
-        mlflow.set_tags({IN_SAMPLE_TAG: str(scored_in_sample).lower(), **ES.tags(evaluation_set)})
-        M.evaluate(
-            frames["net"],
-            truth,
-            capacity,
-            model_uri=MODEL_URI,
-            protocol=protocol,
-            dataset_name=dataset_name,
-            model_id=model_id,
-            strata=substations["layer"],
-        )
-        C.characterize(
-            frames["net"],
-            frames["gross"],
-            frames["pv"],
-            substations,
-            manifest_path,
-            run_results_path,
-        )
-        evaluation_run_id = run.info.run_id
+    evaluation_run_id = score(
+        R.CHALLENGER,
+        truth,
+        substations,
+        evaluation_set=evaluation_set,
+        input_location=input_location,
+        protocol=protocol,
+        manifest_path=manifest_path,
+        run_results_path=run_results_path,
+        areas=areas,
+        key_map=key_map,
+        dataset_name=dataset_name,
+        client=client,
+    )
+    scored_in_sample = client.get_run(evaluation_run_id).data.tags[IN_SAMPLE_TAG] == "true"
     gate = G.gate(
         evaluation_run_id,
         champion_run_id or baseline_run_id,
@@ -219,6 +406,66 @@ def onboard(
         client=client,
     )
     return Onboarded(str(version.version), evaluation_run_id, scored_in_sample, gate)
+
+
+def compare(
+    truth: pd.DataFrame,
+    substations: pd.DataFrame,
+    *,
+    evaluation_set: ES.EvaluationSet,
+    input_location: InputLocation,
+    protocol: str,
+    manifest_path,
+    run_results_path,
+    baseline_run_id: str,
+    champion_run_id: str | None = None,
+    areas=None,
+    key_map: Mapping[tuple[str, str], str] | None = None,
+    dataset_name: str = "characterization-baseline",
+    rescore: bool = False,
+    client=None,
+) -> Compared:
+    """Score `@challenger` and `@champion` on one registered evaluation set (`score`, which reuses a run of an unchanged version) and
+    hold the one to the other and to the baseline in one gate run, tagged `champion_source`; its report is the comparison report. While
+    `@champion` is unset, the champion's run is `champion_run_id`, the baseline run; while it is set, `champion_run_id` is refused, so the
+    report cannot hold the challenger to anything but the registry's champion. Nothing here moves an alias. ValueError when refused."""
+    client = _client(client)
+    champion = resolved(R.CHAMPION, client=client)
+    if champion is None and not champion_run_id:
+        raise ValueError(
+            f"{R.alias_uri(NAME, R.CHAMPION)} is not set: name the champion's run (the baseline run)"
+        )
+    if champion is not None and champion_run_id:
+        raise ValueError(
+            f"{R.alias_uri(NAME, R.CHAMPION)} is version {champion[0]}: it is scored, not a champion_run_id"
+        )
+    common = dict(
+        evaluation_set=evaluation_set,
+        input_location=input_location,
+        protocol=protocol,
+        manifest_path=manifest_path,
+        run_results_path=run_results_path,
+        areas=areas,
+        key_map=key_map,
+        dataset_name=dataset_name,
+        rescore=rescore,
+        client=client,
+    )
+    challenger_run_id = score(R.CHALLENGER, truth, substations, **common)
+    if champion is None:
+        champion_run, source = str(champion_run_id), BASELINE_RUN
+    else:
+        champion_run, source = score(R.CHAMPION, truth, substations, **common), REGISTRY
+    gate = G.gate(challenger_run_id, champion_run, baseline_run_id=baseline_run_id, client=client)
+    client.set_tag(gate.run_id, CHAMPION_SOURCE_TAG, source)
+    return Compared(
+        challenger_version=client.get_run(challenger_run_id).data.tags[MODEL_VERSION_TAG],
+        challenger_run_id=challenger_run_id,
+        champion_version=None if champion is None else str(champion[0]),
+        champion_run_id=champion_run,
+        champion_source=source,
+        gate=gate,
+    )
 
 
 def published(location: InputLocation) -> SubstationLoadEstimator:
@@ -235,14 +482,9 @@ def published(location: InputLocation) -> SubstationLoadEstimator:
 # ---------------------------------------------------------------- the verb `python -m dt challenger`
 
 
-def main(argv=None):
-    """Register, score and gate the substation load engine; 0 when the gate run is written, whatever its verdict, 2 when refused."""
-    from substation_load.inputs import InputLocation
-
-    ap = argparse.ArgumentParser(
-        prog="python -m dt challenger",
-        description="The substation load engine at @challenger, scored against the characterization baseline (decision 0080 phase 2).",
-    )
+def _arguments(ap: argparse.ArgumentParser) -> None:
+    """The arguments the onboarding and `compare` share: the engine's folders, the evaluation set and its truth, the protocol, dbt's
+    artifacts and the baseline run."""
     ap.add_argument(
         "--inputs", required=True, help="the engine's input folder (dt model-inputs export)"
     )
@@ -268,33 +510,100 @@ def main(argv=None):
     ap.add_argument(
         "--run-results", required=True, help="dbt's run results (dbt/target/run_results.json)"
     )
+    ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
+
+
+def _common(a):
+    """The keyword arguments `onboard` and `compare` share, from the parsed arguments."""
+    from substation_load.inputs import InputLocation
+
+    return dict(
+        evaluation_set=ES.load(a.evaluation_set),
+        input_location=InputLocation(
+            inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder)
+        ),
+        protocol=a.protocol,
+        manifest_path=a.manifest,
+        run_results_path=a.run_results,
+        baseline_run_id=a.baseline,
+        key_map=ES.read_key_map(a.key_map) if a.key_map else None,
+    )
+
+
+def compare_main(argv=None):
+    """`python -m dt challenger compare`: @challenger against @champion (or the baseline run while it is unset) on one evaluation set;
+    0 when the gate passes, 1 when it fails, 2 when refused."""
+    ap = argparse.ArgumentParser(
+        prog="python -m dt challenger compare",
+        description="@challenger and @champion scored on one registered evaluation set and compared in one gate run (decision 0080 point 4).",
+    )
+    _arguments(ap)
+    ap.add_argument(
+        "--champion",
+        help="while @champion is unset: the champion's evaluation run id, the baseline run",
+    )
+    ap.add_argument(
+        "--rescore", action="store_true", help="score both versions again, not reusing a run"
+    )
+    a = ap.parse_args(argv)
+    try:
+        kwargs = _common(a)
+        result = compare(
+            pd.read_parquet(a.truth),
+            pd.read_parquet(a.substations),
+            champion_run_id=a.champion,
+            rescore=a.rescore,
+            **kwargs,
+        )
+    except ValueError as exc:
+        print(f"challenger compare refused: {exc}", file=sys.stderr)
+        return 2
+    the_set = kwargs["evaluation_set"]
+    champion = (
+        f"{NAME} version {result.champion_version} @{R.CHAMPION}"
+        if result.champion_version
+        else f"the baseline run (@{R.CHAMPION} unset)"
+    )
+    print(f"model {NAME}")
+    print(
+        f"challenger: {R.candidates(NAME)} version {result.challenger_version}, run {result.challenger_run_id}"
+    )
+    print(f"champion: {champion}, run {result.champion_run_id}")
+    print(f"evaluation set {the_set.ref}")
+    print(f"gate run {result.gate.run_id}: {G.PASSED if result.gate.passed else G.FAILED}")
+    return 0 if result.gate.passed else 1
+
+
+def main(argv=None):
+    """Register, score and gate the substation load engine; 0 when the gate run is written, whatever its verdict, 2 when refused.
+    `compare ...` runs `compare_main`."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["compare"]:
+        return compare_main(argv[1:])
+    ap = argparse.ArgumentParser(
+        prog="python -m dt challenger",
+        description="The substation load engine at @challenger, scored against the characterization baseline (decision 0080 phase 2); "
+        "`compare ...` compares @challenger with @champion.",
+    )
+    _arguments(ap)
     ap.add_argument("--git-sha", required=True)
     ap.add_argument(
         "--image-digest", required=True, help="the substation load image, sha256:<64 hex>"
     )
-    ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
     ap.add_argument(
         "--champion", help="the champion's evaluation run id (default: the baseline run)"
     )
     a = ap.parse_args(argv)
-    location = InputLocation(inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder))
-    key_map = ES.read_key_map(a.key_map) if a.key_map else None
     try:
-        registered = ES.load(a.evaluation_set)
+        kwargs = _common(a)
         result = onboard(
-            published(location),
+            published(kwargs["input_location"]),
             pd.read_parquet(a.truth),
             pd.read_parquet(a.substations),
-            evaluation_set=registered,
-            input_location=location,
-            protocol=a.protocol,
-            manifest_path=a.manifest,
-            run_results_path=a.run_results,
             git_sha=a.git_sha,
             image_digest=a.image_digest,
-            baseline_run_id=a.baseline,
             champion_run_id=a.champion,
-            key_map=key_map,
+            **kwargs,
         )
     except ValueError as exc:
         print(f"challenger refused: {exc}", file=sys.stderr)

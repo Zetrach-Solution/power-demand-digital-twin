@@ -18,7 +18,7 @@ def main(argv=None):
         "model-inputs": "export the substation load engine's input folder (export --out DIR)",
         "evaluation-set": "the registered evaluation set (register MEMBERS --version V ... | show NAME@VERSION)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
-        "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ...)",
+        "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ... | compare ...)",
         "experiment": "render an experimentation workspace (new --issue N --slug S ...)",
         "change-record": "check a pull request's model change record (the GitHub event)",
     }

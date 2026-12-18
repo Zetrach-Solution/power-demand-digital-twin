@@ -47,8 +47,14 @@ def candidates(name: str) -> str:
     return f"{name}-candidates"
 
 
-def _holder(name: str, alias: str) -> str:
+def holder(name: str, alias: str) -> str:
+    """The registered model that holds `alias` of `name`: `name` itself for `@champion`, its candidates model for any other."""
     return name if alias == CHAMPION else candidates(name)
+
+
+def alias_uri(name: str, alias: str) -> str:
+    """The `models:/` URI of `alias` of `name`, on the registered model that holds it."""
+    return f"models:/{holder(name, alias)}@{alias}"
 
 
 def _client(client: MlflowClient | None) -> MlflowClient:
@@ -152,7 +158,7 @@ def resolve(
     one call a consumer makes. MLflow 3.18.1's SQL registry store keeps no model id on a version, so it is read from the version's
     `models:/m-...` source when the field is empty, through the candidate a promoted copy (`models:/<name>-candidates/<n>`) names."""
     client = _client(client)
-    version = client.get_model_version_by_alias(_holder(name, alias), alias)
+    version = client.get_model_version_by_alias(holder(name, alias), alias)
     source = version.source or ""
     if copied := COPIED.fullmatch(source):
         source = client.get_model_version(copied.group(1), copied.group(2)).source or ""
