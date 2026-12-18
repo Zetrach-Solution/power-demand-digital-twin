@@ -10,6 +10,8 @@ import pathlib
 import re
 import sys
 
+import yaml
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
@@ -27,7 +29,13 @@ BRIDGE = "validation.station_key_map"
 # p0_phantom_lf.py and the modules of this repository it imports: regen_check, derived, and the v6_5 engine through qdf
 CLOSURE = ["dt/calib/p0_phantom_lf.py", "dt/calib/regen_check.py", "dt/registry/derived.py", "dt/engine/estimate/v6_5/__init__.py",
            "dt/engine/estimate/v6_5/engine.py"]
-_REL = re.compile(r"\b((?:lab_data|public_data|canonical|metadata|validation|grid|proprietary)\.[a-z_][a-z0-9_]*)\b")
+# The warehouse's schemas, from the catalogue facts the repository keeps: every schema governance/policies/layering.yaml declares or plans, and every
+# schema dbt/grants.yml keeps dbt out of (no_access). A relation is any schema.relation token whose schema is one of them; the lookahead finds a token
+# at every word boundary, so one inside a longer dotted name is found too.
+_LAYERING = yaml.safe_load((REPO / "governance" / "policies" / "layering.yaml").read_text(encoding="utf-8"))
+SCHEMAS = set(_LAYERING["schemas"]) | set(_LAYERING.get("future") or {}) \
+    | set(yaml.safe_load((REPO / "dbt" / "grants.yml").read_text(encoding="utf-8"))["no_access"])
+_TOKEN = re.compile(r"(?=\b([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b)")
 _GRANT = re.compile(r"^GRANT (SELECT|USAGE) ON (?:SCHEMA )?([\w.]+) TO (\w+);", re.M)
 
 
@@ -41,6 +49,18 @@ def _header():
 
 def _granted(sql, priv="SELECT"):
     return {rel for p, rel, _ in _GRANT.findall(_code(sql)) if p == priv}
+
+
+def _relations(text):
+    """Every schema.relation token of the text whose schema is one of the warehouse's."""
+    return {f"{schema}.{rel}" for schema, rel in _TOKEN.findall(text) if schema in SCHEMAS}
+
+
+def test_the_schema_list_holds_every_schema_the_two_migrations_grant_on():
+    granted = _granted(SQL) | _granted(M080) | _granted(SQL, "USAGE") | _granted(M080, "USAGE")
+    assert granted and {rel.split(".")[0] for rel in granted} <= SCHEMAS
+    assert {"public_data", "canonical", "metadata", "validation", "grid", "proprietary"} <= SCHEMAS
+    assert _relations("x.validation.station_key_map, re.compile, self.grid") == {"validation.station_key_map"}
 
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
@@ -106,7 +126,7 @@ def test_the_read_list_is_the_codes():
     """Every relation the step's SQL names is granted to pgdt_engine here or by migrate_080, and this file grants nothing the step does not read."""
     read = set()
     for path in CLOSURE:
-        read |= set(_REL.findall(_python_code(path)))
+        read |= _relations(_python_code(path))
     read = _as_engine(read)
     mine, theirs = _granted(SQL), _granted(M080)
     assert read <= mine | theirs, sorted(read - mine - theirs)
@@ -114,7 +134,7 @@ def test_the_read_list_is_the_codes():
     assert not mine & theirs                                                                   # 080's grants are asserted, not granted again
     assert _granted(SQL, "USAGE") == {"validation"}
     declared = re.findall(r"[(]'([a-z_0-9.]+)'[)]", _code(SQL)[_code(SQL).index("m202612181300_step_reads (rel)") :].split(";")[0])
-    p0 = _as_engine(set(_REL.findall(_python_code("dt/calib/p0_phantom_lf.py"))))
+    p0 = _as_engine(_relations(_python_code("dt/calib/p0_phantom_lf.py")))
     assert set(declared) == p0                                                                 # the assertions hold the step's own list
 
 
