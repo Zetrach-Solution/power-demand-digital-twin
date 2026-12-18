@@ -566,8 +566,9 @@ def test_every_sensitivity_the_graph_can_give_the_generated_catalogue_is_one_its
     for path in sorted((DBT / "models").rglob("*.yml")):
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for s in doc.get("sources") or []:
-            for label, entry in [(s["name"], s), *((f"{s['name']}.{t['name']}", t) for t in s.get("tables") or [])]:
-                found[f"{path.name}: source {label}"] = ((entry.get("config") or {}).get("meta") or {}).get("sensitivity")
+            found[f"{path.name}: source {s['name']}"] = ((s.get("config") or {}).get("meta") or {}).get("sensitivity")
+            for t in s.get("tables") or []:
+                found[f"{path.name}: source {s['name']}.{t['name']}"] = ((t.get("config") or {}).get("meta") or {}).get("sensitivity")
         for m in doc.get("models") or []:
             found[f"{path.name}: model {m['name']}"] = ((m.get("config") or {}).get("meta") or {}).get("sensitivity")
     assert any(v is not None for v in found.values())
