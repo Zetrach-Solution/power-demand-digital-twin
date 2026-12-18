@@ -1194,7 +1194,7 @@ below is sized for that and is revised when it changes.
 | # | Objective | Measured by | Target over a rolling 30 days | Error budget |
 |---|---|---|---|---|
 | 1 | **Availability.** The members' site (8443) serves its login page and `GET /api/v1/copy` with status 200. | The probe below, every deploy and every promotion; between them the blackbox exporter every minute (the store's job `blackbox-members`): the members' site's `/healthz` and the API's `GET /api/v1/copy` through the site, as `probe_success`, recorded as `pgdt:members_site_availability:ratio_30d` (`conf/observability/rules.yaml`). The login page is seen only by the probe below. | 99.0% of 10-minute intervals | 7.2 hours |
-| 2 | **Latency.** `GET /api/v1/copy` through the gateway (the cheapest call that goes browser, gateway, API, database). | The latency sample below, run at every promotion and by hand. | p95 at most 250 ms | 5% of requests slower than 250 ms by definition of a p95 |
+| 2 | **Latency.** `GET /api/v1/copy` through the gateway (the cheapest call that goes browser, gateway, API, database). | The metrics store: `pgdt:members_api_latency_good:ratio_30d` (`conf/observability/rules.yaml`), the good-request ratio of production's requests answered within 250 ms over 30 days, from the API's own request duration, so the gateway's time is not counted. The latency sample below still runs at every deploy and every promotion, through the gateway. | p95 at most 250 ms | 5% of requests slower than 250 ms by definition of a p95 |
 | 3 | **Data freshness.** Every night a new archive of `lab_database` (the warehouse of record) and of `pgdt_pub_prd` (the served publication database) is written, whole and encrypted. This bounds how much published data a restore can lose. | Two Healthchecks checks, one per backup: `warehouse-backup-svc` (the ESI timer `pgdt-warehouse-backup`, `db/archive_warehouse.py`) and `pub-backup-prd` (the timer `pgdt-prd-pub-backup`, `db/pub/archive_pub.py`). Each unit pings success only when its writer's own judge passed on the new archive (`check_backup_fresh.assess_files`: encrypted, not shrunken) and `/fail` otherwise; a check is down on a `/fail` or when no success arrives within its period plus grace (`infra/terraform/healthchecks/main.tf`). `tests/unit/test_runbook_slo.py` holds this cell to those files. | Both checks up 99.0% of the time | 7.2 hours |
 
 **Measured on 2026-11-24, 100 requests each, from the host.** `GET /api/v1/copy` through the gateway: members' site (8443, by its LAN address) p50 36 ms, p95 61 ms, max 224 ms,
@@ -1211,7 +1211,11 @@ below is sized for that and is revised when it changes.
   probes and from the alerts for the causes that took the site down before: the engine or a database down (September 2026: 32 hours when a Windows Update restart signed in
   the wrong account, 13 hours when Docker Desktop's engine stopped; 2026-11-26: about 10 hours when Docker Desktop stopped before 02:00, with no alert). **One such event is
   more than four times the whole 30-day budget**, which is the honest size of the risk of a single host and is what the objective is there to show.
-- *Latency* is measured by sample, not continuously, for the same reason.
+- *Latency* is measured continuously by the metrics store as a good-request ratio: of production's requests over 30 days, without `/healthz`
+  and `/v1/export/*`, the share answered within 250 ms (`pgdt:members_api_latency_good:ratio_30d`). A p95 of at most 250 ms is the same
+  statement as a share of at least 0.95. It is timed at the API, so the gateway's time is not in it; the sample below, through the gateway,
+  covers that at every deploy and promotion. The figure fills once production's agent collector runs ("Observability on ESI", the
+  production API's metrics).
 - *Freshness* is measured by the two backup checks' state on Healthchecks, and the budget is counted from their down time (each check's flips in the Healthchecks API). No
   script measures it on a schedule: the watchdog does not run `governance/check_backup_fresh.py`, `verify.py` runs it only when a person runs `verify.py`, and on Linux it is
   not applicable there unless `PGDT_PITR_CONTAINER` is set. The hourly pgBackRest check (`warehouse-pitr-check-svc`), which would read the warehouse's age continuously, is
@@ -3713,6 +3717,8 @@ from the browser; export a panel's JSON there to start a change.
 and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the members' API's 5xx ratio and p95 from
 `http_server_request_duration_seconds` without `/healthz` and `/v1/export/*`, the fast burn of objective 1 of "Service levels"
 (14.4 times the budget over 1 hour and 5 minutes, at least 20 requests in the hour) and a p95 over 250 ms for 15 minutes (objective 2).
+Objective 2 itself is the good-request ratio over 30 days, `pgdt:members_api_latency_good:ratio_30d`: the requests within 250 ms
+(`pgdt:http_server_requests_fast:rate5m`, the histogram's bucket `le="0.25"`) over all of them (`pgdt:http_server_requests:rate5m`).
 Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues". After a
 change to the rules, `systemctl --user reload pgdt-prometheus.service` once the clone is at the change.
 
@@ -3744,7 +3750,8 @@ within a few minutes of a request to the members' site the store answers
 `http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production"}` and the members' API dashboard
 shows data. A start of `pgdt-svc`'s gateway after its runtime folder was made again (a restart of the server, or its user manager)
 needs a restart of `pgdt-prd-otelcol.service` too: the container holds the old folder's mount. Record the result in the pull request's
-thread. Then the hand-run latency sample of "Service levels" can leave this file.
+thread. From then on `pgdt:members_api_latency_good:ratio_30d` measures objective 2 of "Service levels"; the latency sample there is a
+deploy and promotion check, not the measurement.
 
 **The staging API's metrics.** Staging is the same pattern in `pgdt-stg`: `pgdt-stg-api.service` sends to `pgdt-stg-otelcol.service`
 (the network `pgdt-stg`, the same `otelcol-agent.yaml`) with `deployment.environment.name=staging`, and the gateway's list names

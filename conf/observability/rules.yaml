@@ -51,6 +51,14 @@ groups:
           / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
       - record: pgdt:http_server_request_duration_seconds:p95_rate5m
         expr: histogram_quantile(0.95, sum by (job, deployment_environment_name, le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m])))
+      # Objective 2 over its 30 days, as a good-request ratio (docs/GLOSSARY.md): the share of requests answered within 250 ms, the bucket
+      # le="0.25" of the API's histogram (tests/unit/test_api_telemetry.py holds that boundary). p95 at most 250 ms is the ratio at least 0.95.
+      - record: pgdt:http_server_requests_fast:rate5m
+        expr: sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[5m]))
+      - record: pgdt:members_api_latency_good:ratio_30d
+        expr: |
+          sum_over_time(pgdt:http_server_requests_fast:rate5m{deployment_environment_name="production"}[30d])
+          / sum_over_time(pgdt:http_server_requests:rate5m{deployment_environment_name="production"}[30d])
       - alert: PgdtMembersApiErrorBudgetFastBurn
         expr: |
           pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"} > (14.4 * 0.01)

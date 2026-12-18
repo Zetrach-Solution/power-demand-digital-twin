@@ -151,6 +151,50 @@ tests:
             exp_annotations:
               summary: "pgdt-api (production) p95 is 487.5ms, over 250 ms"
 
+  # Objective 2 as a good-request ratio. production: 4 requests a second on /v1/stations, 3 of them within 250 ms and 1 at 0.3 s, which
+  # is not good (it falls in le="0.5", not le="0.25"); beside 10 a second on /healthz, all fast, and 10 a second on /v1/export/frames,
+  # all slow, which the rules leave out (counted in, the ratio would be 13/24, not 0.75). staging: 1 request a second on /v1/stations,
+  # all fast, is never recorded.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+0x11 240+240x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", http_response_status_code="200"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", http_response_status_code="200"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.25"}'
+        values: '0+0x11 180+180x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.5"}'
+        values: '0+0x11 240+240x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="+Inf"}'
+        values: '0+0x11 240+240x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="0.25"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/healthz", le="+Inf"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="0.25"}'
+        values: '0+0x70'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/export/frames", le="+Inf"}'
+        values: '0+0x11 600+600x58'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="0.25"}'
+        values: '0+0x11 60+60x58'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="staging", http_route="/v1/stations", le="+Inf"}'
+        values: '0+0x11 60+60x58'
+    promql_expr_test:
+      - expr: 'round(pgdt:http_server_requests_fast:rate5m, 0.001)'          # no staging series: it is never recorded
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 3
+      - expr: 'round(pgdt:members_api_latency_good:ratio_30d, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.75
+
   # The members' site's probes: the API probe fails from 0m on and pages once that has lasted 5 minutes; the site's /healthz probe fails
   # for 4 minutes (2m to 5m) and never pages. The recorded success is the lower of the two.
   - interval: 1m
