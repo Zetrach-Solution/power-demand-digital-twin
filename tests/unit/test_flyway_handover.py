@@ -22,7 +22,7 @@ PUB = (FLYWAY / "handover_pub.sql").read_text(encoding="utf-8")
 NEVER = {"proprietary", "dbt_dev", "dbt_prod", "exp_estimation"}
 # A schema pgdt_migrator creates in by a superuser's grant, not by the handover: the one migration that creates in it, whose header writes the grant out
 # (validation was never handed over: migrate_082's header; RUNBOOK.md, "The pipeline", step 5)
-GRANTED = {"validation": "migrate_202612170100_engine_calibration_reads.sql"}
+GRANTED = {"validation": "migrate_202612181300_engine_calibration_reads.sql"}
 ROLE = "pgdt_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS"
 
 

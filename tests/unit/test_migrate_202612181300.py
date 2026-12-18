@@ -1,4 +1,4 @@
-"""migrate_202612170100 (the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what
+"""migrate_202612181300 (the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what
 dt/calib/p0_phantom_lf.py reads beyond migrate_080; #479 slice 1): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests keep
@@ -16,9 +16,9 @@ sys.path.insert(0, str(REPO / "tests" / "unit"))
 import migration_engine_reads as mer  # noqa: E402
 from test_migrate_080 import _python_code  # noqa: E402
 
-FILE = REPO / "db" / "migrate_202612170100_engine_calibration_reads.sql"
+FILE = REPO / "db" / "migrate_202612181300_engine_calibration_reads.sql"
 SQL = FILE.read_text(encoding="utf-8")
-VERSION = "202612170100"
+VERSION = "202612181300"
 M080 = (REPO / "db" / "migrate_080_engine_role.sql").read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 WINDOWS_ID = "7652183840304943142"         # the retired Windows server: no new migration is pinned to it
@@ -49,10 +49,10 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
-    # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request
-    # changes max(numbers) here to the greatest version below its own.
+    # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. The version sorts after
+    # 202612181130, the latest on main when it was rebased, and no file may take a version between the two
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
+    assert numbers.count(int(VERSION)) == 1 and max(n for n in numbers if n < int(VERSION)) == 202612181130
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
@@ -113,7 +113,7 @@ def test_the_read_list_is_the_codes():
     assert mine <= read and mine == {"validation.tepco_bank_fy2024_full", VIEW, "public_data.area_demand_by_voltage"}
     assert not mine & theirs                                                                   # 080's grants are asserted, not granted again
     assert _granted(SQL, "USAGE") == {"validation"}
-    declared = re.findall(r"[(]'([a-z_0-9.]+)'[)]", _code(SQL)[_code(SQL).index("m202612170100_step_reads (rel)") :].split(";")[0])
+    declared = re.findall(r"[(]'([a-z_0-9.]+)'[)]", _code(SQL)[_code(SQL).index("m202612181300_step_reads (rel)") :].split(";")[0])
     p0 = _as_engine(set(_REL.findall(_python_code("dt/calib/p0_phantom_lf.py"))))
     assert set(declared) == p0                                                                 # the assertions hold the step's own list
 
@@ -123,7 +123,7 @@ def test_nothing_reads_the_view_until_it_is_applied():
     code = _python_code("dt/calib/p0_phantom_lf.py")
     assert VIEW not in code and code.count(BRIDGE) == 4                                       # the two truth queries, each joined twice
     dag = (REPO / "orchestration" / "dags" / "pgdt_pipeline.py").read_text(encoding="utf-8")
-    assert VIEW not in dag and "migrate_202612170100" not in dag
+    assert VIEW not in dag and "migrate_202612181300" not in dag
 
 
 def test_the_header_carries_the_reversal_the_decision_and_which_answer():
@@ -155,5 +155,5 @@ def test_the_closing_assertions_are_there():
 def test_the_temporary_objects_are_dropped_at_the_end():
     code = _code(SQL)
     made = re.findall(r"CREATE TEMP VIEW (\w+)", code)
-    tail = code[code.index("DROP VIEW m202612170100_") :]
+    tail = code[code.index("DROP VIEW m202612181300_") :]
     assert made and all(re.search(rf"\b{name}\b", tail) for name in made)

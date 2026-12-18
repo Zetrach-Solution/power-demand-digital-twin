@@ -1,4 +1,4 @@
--- migrate_202612170100: the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what dt/calib/p0_phantom_lf.py reads beyond migrate_080 (#479 slice 1; decision 0065 point 1 as 0075 amends it)
+-- migrate_202612181300: the estimate's calibration step reads as pgdt_engine: TEPCO's truth through one TEPCO-only view, and SELECT on what dt/calib/p0_phantom_lf.py reads beyond migrate_080 (#479 slice 1; decision 0065 point 1 as 0075 amends it)
 --
 -- Why. pgdt_pipeline's station_levels task runs python -m dt.calib.p0_phantom_lf, the production estimate's calibration: it builds the level file
 -- artifacts/out/station_levels_v6.csv and the derived constants LF_REAL and PLOAD_SCALE. It runs as dt/db's docker exec default, pgdt_platform, a
@@ -42,7 +42,7 @@
 -- (f) as pgdt_engine the view counts what the running role counts and the bridge itself is refused.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
--- Reversal: REVOKE SELECT ON validation.tepco_bank_fy2024_full, public_data.area_demand_by_voltage FROM pgdt_engine; REVOKE USAGE ON SCHEMA validation FROM pgdt_engine; DROP VIEW validation.v_tepco_truth_key; and Flyway's history row for 202612170100 (once the step reads the view as pgdt_engine, revert its command line and dt/calib/p0_phantom_lf.py's two truth queries to pgdt_platform and the table in the same change).
+-- Reversal: REVOKE SELECT ON validation.tepco_bank_fy2024_full, public_data.area_demand_by_voltage FROM pgdt_engine; REVOKE USAGE ON SCHEMA validation FROM pgdt_engine; DROP VIEW validation.v_tepco_truth_key; and Flyway's history row for 202612181300 (once the step reads the view as pgdt_engine, revert its command line and dt/calib/p0_phantom_lf.py's two truth queries to pgdt_platform and the table in the same change).
 
 -- 0. the refusal: only the warehouse of record
 DO $$
@@ -51,7 +51,7 @@ DECLARE
 BEGIN
   SELECT system_identifier::text INTO got FROM pg_control_system();
   IF got IS DISTINCT FROM '7715257019992313899' THEN
-    RAISE EXCEPTION 'migrate_202612170100 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
+    RAISE EXCEPTION 'migrate_202612181300 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
   END IF;
 END $$;
 
@@ -63,29 +63,29 @@ DECLARE
   missing text;
 BEGIN
   IF current_setting('server_version_num')::int < 160000 THEN
-    RAISE EXCEPTION 'migrate_202612170100: PostgreSQL 16 or later is needed for GRANT ... WITH SET; this server is %', current_setting('server_version');
+    RAISE EXCEPTION 'migrate_202612181300: PostgreSQL 16 or later is needed for GRANT ... WITH SET; this server is %', current_setting('server_version');
   END IF;
   SELECT string_agg(r, ', ') INTO missing FROM unnest(ARRAY['pgdt_engine', 'pgdt_migrator']) r WHERE to_regrole(r) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: these roles do not exist: % (migrate_080, the handover)', missing;
+    RAISE EXCEPTION 'migrate_202612181300: these roles do not exist: % (migrate_080, the handover)', missing;
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['validation.station_key_map', 'validation.tepco_bank_fy2024_full', 'public_data.area_demand_by_voltage']) t
    WHERE to_regclass(t) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: these relations do not exist: %', missing;
+    RAISE EXCEPTION 'migrate_202612181300: these relations do not exist: %', missing;
   END IF;
   SELECT string_agg(c.col, ', ') INTO missing FROM unnest(ARRAY['utility', 'kind', 'src_name', 'key']) c(col)
    WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('validation.station_key_map') AND a.attname = c.col
                        AND a.attnum > 0 AND NOT a.attisdropped);
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: validation.station_key_map lacks the columns the view is written for: %', missing;
+    RAISE EXCEPTION 'migrate_202612181300: validation.station_key_map lacks the columns the view is written for: %', missing;
   END IF;
   IF to_regclass('validation.v_tepco_truth_key') IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: validation.v_tepco_truth_key already exists; this migration never replaces a view';
+    RAISE EXCEPTION 'migrate_202612181300: validation.v_tepco_truth_key already exists; this migration never replaces a view';
   END IF;
   IF NOT has_schema_privilege(current_user, 'validation', 'CREATE') OR NOT has_schema_privilege(current_user, 'validation', 'USAGE WITH GRANT OPTION') THEN
-    RAISE EXCEPTION 'migrate_202612170100: the running role % cannot create in validation or grant USAGE on it (validation was never handed over: the header''s Needs)', current_user;
+    RAISE EXCEPTION 'migrate_202612181300: the running role % cannot create in validation or grant USAGE on it (validation was never handed over: the header''s Needs)', current_user;
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['validation.tepco_bank_fy2024_full', 'public_data.area_demand_by_voltage']) t
@@ -94,14 +94,14 @@ BEGIN
     missing := 'validation.station_key_map (the view reads it with its owner''s rights)';
   END IF;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: the running role % cannot grant SELECT on: %', current_user, missing;
+    RAISE EXCEPTION 'migrate_202612181300: the running role % cannot grant SELECT on: %', current_user, missing;
   END IF;
   SELECT string_agg(t, ', ') INTO missing
     FROM unnest(ARRAY['canonical.haihen_roster', 'canonical.mesh_substation_allocation', 'lab_data.substation_master',
                       'public_data.census_mesh_1km', 'public_data.econ_census_mesh_1km']) t
    WHERE to_regclass(t) IS NULL OR NOT has_table_privilege('pgdt_engine', t, 'SELECT');
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine cannot read what migrate_080 gives the step: %', missing;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine cannot read what migrate_080 gives the step: %', missing;
   END IF;
 END $$;
 
@@ -110,7 +110,7 @@ CREATE VIEW validation.v_tepco_truth_key WITH (security_barrier) AS
   SELECT utility, kind, src_name, key FROM validation.station_key_map WHERE utility = 'TEPCO' AND kind = 'truth';
 
 COMMENT ON VIEW validation.v_tepco_truth_key IS
-  'The rows of validation.station_key_map with utility = ''TEPCO'' and kind = ''truth'': what dt/calib/p0_phantom_lf.py reads of the naming bridge as pgdt_engine, which cannot read the table. Pinned by migrate_202612170100 and tests/unit/test_migrate_202612170100.py.';
+  'The rows of validation.station_key_map with utility = ''TEPCO'' and kind = ''truth'': what dt/calib/p0_phantom_lf.py reads of the naming bridge as pgdt_engine, which cannot read the table. Pinned by migrate_202612181300 and tests/unit/test_migrate_202612181300.py.';
 
 -- validation's default privileges (pg_default_acl) hand a new relation to more roles than this view may reach: strip every grant on it but its owner's
 DO $$
@@ -130,7 +130,7 @@ GRANT SELECT ON validation.v_tepco_truth_key TO pgdt_engine;                 -- 
 GRANT SELECT ON public_data.area_demand_by_voltage TO pgdt_engine;           -- dt/calib/p0_phantom_lf.py (section 3, the national level); DECISION: area_demand_by_voltage (the whole relation, decision 0075)
 
 -- 4. what the step reads, for the proof: 080's five and this file's three
-CREATE TEMP VIEW m202612170100_step_reads (rel) AS VALUES
+CREATE TEMP VIEW m202612181300_step_reads (rel) AS VALUES
   ('canonical.haihen_roster'),
   ('canonical.mesh_substation_allocation'),
   ('lab_data.substation_master'),
@@ -141,7 +141,7 @@ CREATE TEMP VIEW m202612170100_step_reads (rel) AS VALUES
   ('validation.v_tepco_truth_key');
 
 -- migrate_080's writes, which this file leaves as they are
-CREATE TEMP VIEW m202612170100_engine_writes (rel, priv) AS VALUES
+CREATE TEMP VIEW m202612181300_engine_writes (rel, priv) AS VALUES
   ('lab_data.estimated_demand', 'DELETE'),
   ('lab_data.estimated_demand', 'INSERT'),
   ('lab_data.estimation_run', 'INSERT'),
@@ -149,7 +149,7 @@ CREATE TEMP VIEW m202612170100_engine_writes (rel, priv) AS VALUES
   ('lab_data.run_registration', 'INSERT'),
   ('lab_data.run_input', 'INSERT');
 
-CREATE TEMP VIEW m202612170100_writable (rel, priv) AS
+CREATE TEMP VIEW m202612181300_writable (rel, priv) AS
 SELECT format('%s.%s', n.nspname, c.relname), p.priv
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
        unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'TRIGGER', 'REFERENCES']) p(priv)
@@ -163,16 +163,16 @@ DECLARE
   bad text;
 BEGIN
   -- (a) it reads what the step reads; in validation the two relations alone, the whole bridge not at all
-  SELECT string_agg(d.rel, ', ') INTO bad FROM m202612170100_step_reads d
+  SELECT string_agg(d.rel, ', ') INTO bad FROM m202612181300_step_reads d
    WHERE to_regclass(d.rel) IS NULL OR NOT has_table_privilege('pgdt_engine', to_regclass(d.rel), 'SELECT');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine cannot read what the calibration step reads: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine cannot read what the calibration step reads: %', bad;
   END IF;
   IF NOT has_schema_privilege('pgdt_engine', 'validation', 'USAGE') THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine cannot use the schema validation';
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine cannot use the schema validation';
   END IF;
   IF has_table_privilege('pgdt_engine', 'validation.station_key_map', 'SELECT') THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine can read the whole naming bridge validation.station_key_map';
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine can read the whole naming bridge validation.station_key_map';
   END IF;
   SELECT string_agg(c.relname, ', ') INTO bad
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -180,31 +180,31 @@ BEGIN
      AND c.relname NOT IN ('tepco_bank_fy2024_full', 'v_tepco_truth_key')
      AND has_table_privilege('pgdt_engine', c.oid, 'SELECT');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine can read other relations of validation: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine can read other relations of validation: %', bad;
   END IF;
 
   -- (b) it writes migrate_080's four relations and nothing else, and creates nothing
   SELECT string_agg(w.rel || ':' || w.priv, ', ') INTO bad
-    FROM (SELECT * FROM m202612170100_writable EXCEPT SELECT * FROM m202612170100_engine_writes) w;
+    FROM (SELECT * FROM m202612181300_writable EXCEPT SELECT * FROM m202612181300_engine_writes) w;
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine can write more than the estimate writes: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine can write more than the estimate writes: %', bad;
   END IF;
   SELECT string_agg(nspname, ', ') INTO bad FROM pg_namespace
    WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' AND has_schema_privilege('pgdt_engine', oid, 'CREATE');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine can create objects in: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine can create objects in: %', bad;
   END IF;
 
   -- (c) nothing on proprietary, if it still exists
   IF to_regnamespace('proprietary') IS NOT NULL THEN
     IF has_schema_privilege('pgdt_engine', 'proprietary', 'USAGE') OR has_schema_privilege('pgdt_engine', 'proprietary', 'CREATE') THEN
-      RAISE EXCEPTION 'migrate_202612170100: pgdt_engine holds a privilege on the schema proprietary';
+      RAISE EXCEPTION 'migrate_202612181300: pgdt_engine holds a privilege on the schema proprietary';
     END IF;
     SELECT string_agg(c.relname, ', ') INTO bad FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'proprietary' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
        AND has_table_privilege('pgdt_engine', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER');
     IF bad IS NOT NULL THEN
-      RAISE EXCEPTION 'migrate_202612170100: pgdt_engine holds a privilege on relations in proprietary: %', bad;
+      RAISE EXCEPTION 'migrate_202612181300: pgdt_engine holds a privilege on relations in proprietary: %', bad;
     END IF;
   END IF;
 
@@ -213,24 +213,24 @@ BEGIN
              EXCEPT ALL SELECT utility, kind, src_name, key FROM validation.station_key_map WHERE utility = 'TEPCO' AND kind = 'truth')
      OR EXISTS (SELECT utility, kind, src_name, key FROM validation.station_key_map WHERE utility = 'TEPCO' AND kind = 'truth'
                 EXCEPT ALL SELECT utility, kind, src_name, key FROM validation.v_tepco_truth_key) THEN
-    RAISE EXCEPTION 'migrate_202612170100: validation.v_tepco_truth_key does not hold exactly the TEPCO truth rows of validation.station_key_map';
+    RAISE EXCEPTION 'migrate_202612181300: validation.v_tepco_truth_key does not hold exactly the TEPCO truth rows of validation.station_key_map';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'validation.v_tepco_truth_key'::regclass AND c.relkind = 'v'
                    AND c.reloptions @> ARRAY['security_barrier=true'] AND c.relowner = 'pgdt_migrator'::regrole) THEN
-    RAISE EXCEPTION 'migrate_202612170100: validation.v_tepco_truth_key is not a security_barrier view owned by pgdt_migrator';
+    RAISE EXCEPTION 'migrate_202612181300: validation.v_tepco_truth_key is not a security_barrier view owned by pgdt_migrator';
   END IF;
 
   -- (e) a member of no role; and the view is its owner's and pgdt_engine's alone (PUBLIC is grantee 0)
   SELECT string_agg(m.roleid::regrole::text, ', ') INTO bad FROM pg_auth_members m WHERE m.member = to_regrole('pgdt_engine');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: pgdt_engine is a member of a role: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: pgdt_engine is a member of a role: %', bad;
   END IF;
   SELECT string_agg(coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO bad
     FROM pg_class c, aclexplode(c.relacl) a
    WHERE c.oid = 'validation.v_tepco_truth_key'::regclass AND a.grantee <> c.relowner
      AND NOT (a.grantee = to_regrole('pgdt_engine') AND a.privilege_type = 'SELECT');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612170100: validation.v_tepco_truth_key is granted to more than pgdt_engine''s SELECT: %', bad;
+    RAISE EXCEPTION 'migrate_202612181300: validation.v_tepco_truth_key is granted to more than pgdt_engine''s SELECT: %', bad;
   END IF;
 END $$;
 
@@ -254,12 +254,12 @@ BEGIN
   RESET ROLE;
   EXECUTE format('REVOKE pgdt_engine FROM %I', current_user);
   IF role_n IS DISTINCT FROM owner_n OR owner_n = 0 THEN
-    RAISE EXCEPTION 'migrate_202612170100: as pgdt_engine validation.v_tepco_truth_key has % rows; the running role sees %', role_n, owner_n;
+    RAISE EXCEPTION 'migrate_202612181300: as pgdt_engine validation.v_tepco_truth_key has % rows; the running role sees %', role_n, owner_n;
   END IF;
   IF NOT refused THEN
-    RAISE EXCEPTION 'migrate_202612170100: as pgdt_engine validation.station_key_map was not refused';
+    RAISE EXCEPTION 'migrate_202612181300: as pgdt_engine validation.station_key_map was not refused';
   END IF;
 END $$;
 
 -- 7. the temporary objects, gone with the file
-DROP VIEW m202612170100_writable, m202612170100_engine_writes, m202612170100_step_reads;
+DROP VIEW m202612181300_writable, m202612181300_engine_writes, m202612181300_step_reads;

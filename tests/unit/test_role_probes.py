@@ -146,7 +146,7 @@ def test_the_engine_is_refused_canonical_public_data_ddl_and_a_comment():
 
 def test_the_engine_joins_no_layer_writes_no_append_and_its_probes_need_the_role():
     assert ENGINE not in LAYERS and ENGINE not in APPENDS                       # decision 0065 point 4; its writes are its own grants
-    assert READS[ENGINE] == (ESTIMATES, "validation")                           # its two row-secured tables, and TEPCO's truth (migrate_202612170100)
+    assert READS[ENGINE] == (ESTIMATES, "validation")                           # its two row-secured tables, and TEPCO's truth (migrate_202612181300)
     assert ENGINE_PRESENT_SQL == "SELECT to_regrole('pgdt_engine') IS NOT NULL"
     assert not [sql for _, _, sql in PROBES[ENGINE] if needs_grid(sql)]
 
@@ -160,7 +160,7 @@ def test_the_engine_reads_tepcos_truth_through_the_view_and_no_other_truth():
         assert f"SELECT 1 FROM {relation} LIMIT 1;" in denied, relation
     assert "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;" in denied   # the whole answer key (#1249)
     assert not [sql for sql in ok if "validation.station_key_map" in sql or "proprietary." in sql]
-    # migrate_202612170100 grants both reads: they, and no other probe of any role, wait for it (check_role_grants.skip_reason)
+    # migrate_202612181300 grants both reads: they, and no other probe of any role, wait for it (check_role_grants.skip_reason)
     assert [sql for sql in ok if needs_calib(sql)] == [s for s in ok if "tepco_bank_fy2024_full" in s or "v_tepco_truth_key" in s]
     assert len([sql for sql in ok if needs_calib(sql)]) == 2
     assert not [sql for role in PROBES for _, _, sql in PROBES[role] if needs_calib(sql) and (role != ENGINE or sql not in ok)]

@@ -382,19 +382,19 @@ def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_w
     assert c.PROPRIETARY_PRESENT_SQL == c.EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")    # the catalogue alone, as below
 
 
-CALIB_REASON = ("migrate_202612170100 is not applied yet: validation.v_tepco_truth_key does not exist, "
+CALIB_REASON = ("migrate_202612181300 is not applied yet: validation.v_tepco_truth_key does not exist, "
                 "nor pgdt_engine's grants on TEPCO's truth")
 CALIB_PROBES = {"reads TEPCO's truth banks", "reads the TEPCO truth keys"}
 
 
 def test_without_the_calibration_view_the_engines_two_reads_of_it_alone_are_skipped_and_name_the_migration():
-    """pgdt_engine exists (migrate_080) but migrate_202612170100 is unapplied: its two 'ok' probes would FAIL, so they are skipped, loudly."""
+    """pgdt_engine exists (migrate_080) but migrate_202612181300 is unapplied: its two 'ok' probes would FAIL, so they are skipped, loudly."""
     for probes, prefix in ((c.PROBES, "engine "), (c.ROLE_PROBES[ENGINE], "")):
         reasons = {what: c.skip_reason(sql, True, True, calib_present=False) for what, _, sql in probes}
         assert {what for what, why in reasons.items() if why} == {prefix + what for what in CALIB_PROBES}
         assert set(filter(None, reasons.values())) == {CALIB_REASON}
         assert not any(c.skip_reason(sql, True, True, calib_present=True) for _, _, sql in probes)
-    # the missing role is named first: it is the cause, and migrate_080 comes before migrate_202612170100
+    # the missing role is named first: it is the cause, and migrate_080 comes before migrate_202612181300
     engine = [sql for what, _, sql in c.PROBES if what in {"engine " + w for w in CALIB_PROBES}]
     assert len(engine) == 2
     assert all(c.skip_reason(sql, True, True, engine_present=False, calib_present=False) == f"the role {ENGINE} does not exist yet: migrate_080"
