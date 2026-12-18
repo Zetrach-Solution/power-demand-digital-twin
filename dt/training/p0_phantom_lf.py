@@ -42,9 +42,9 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 from dt import db  # values are bound by dt.db (params=); the engine's qdf takes none
-from dt.training import regen_check as _check
 from dt.engine.estimate.v6_5 import REGIONS, ROOT, norm2, qdf
 from dt.registry import derived as _derived
+from dt.training import regen_check as _check
 
 # Check mode (IWA-110; hardened in IWA-132). See Usage above and dt/training/regen_check.py.
 CHECK = "--check" in sys.argv[1:]
