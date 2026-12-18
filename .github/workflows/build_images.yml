@@ -9,10 +9,12 @@
 # against the sha256 pinned below before they run; neither sends an image anywhere, and grype downloads only its vulnerability database.
 #
 # GHCR (#497; decision 0051, slice 7): the `publish` job builds the same two images again on a GitHub-hosted runner (the repository is public, so it costs
-# nothing), pushes them to ghcr.io/zetrach-solution/pgdt-api and pgdt-web tagged by the commit, attests each digest's build provenance with GitHub's artifact
+# nothing), and with them the substation load engine's batch image pgdt-substation-load (packages/substation-load/Dockerfile, its own folder as the build
+# context; decision 0080, #1101: dt/registry/model_registry.py `register` takes its digest), pushes the three to ghcr.io/zetrach-solution/pgdt-api,
+# pgdt-web and pgdt-substation-load tagged by the commit, attests each digest's build provenance with GitHub's artifact
 # attestations (actions/attest; Sigstore, stored with this repository and pushed beside the image) and uploads the record `image-digests.json` (the commit, each image and its
 # digest; conf/deploy/image_digests.py `published`) as the run artifact `image-digests`. A later job reads it by run id with its own job token. The
-# images are built from the same commit and Dockerfiles as the host's, but they are a second build with digests of their own: until the Windows staging
+# pgdt-api and pgdt-web are built from the same commit and Dockerfiles as the host's, but they are a second build with digests of their own: until the Windows staging
 # deploy and the promotion record retire (#803, #799 slice 2), the host build and its records stay, and they are what staging (18443) and `promote` read.
 # The retire condition of `build` and `deploy`: no job and no tool reads PGDT_IMAGE_RECORDS any more; the host's fetch of syft and grype goes with `build`.
 # The GHCR images' own supply chain, in `publish`: an SPDX JSON SBOM of each pushed digest (anchore/sbom-action, syft), attested as an SBOM attestation (actions/attest,
@@ -21,7 +23,7 @@
 # findings are the run artifact `image-supply-chain`. syft and grype are the versions the two actions pin at their pinned commits.
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
 # https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
-# the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds both build contexts to that.
+# the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds the three build contexts to that.
 #
 # Staging deploys itself (decision 0051, slice 3; rule A of 2026-11-22): the `deploy` job then starts the committed `staging` identity (compose.lan.yaml, the members'
 # site's own stack definition) at the digests just recorded, probes https://localhost:18443 and records a GitHub Deployment in the environment `staging` with both
@@ -33,7 +35,7 @@
 # Only pushes to main, which are code a pull request already went through, and a dispatch from main: no pull request reaches this runner, which has Docker (Zetrach-Solution/power-grid-dt-history#1809).
 # It reads the repository, builds into the host's own image store (until the registry of slice 7) and writes the record into the folder that PGDT_IMAGE_RECORDS names in the
 # runner's environment, outside the repository; there is no default, and the job stops when it is unset. The deploy reads the operator's secrets file through
-# PGDT_ENV_DIR, also from the runner's environment. This workflow holds no secret; the `publish` job's token writes only its two packages and their
+# PGDT_ENV_DIR, also from the runner's environment. This workflow holds no secret; the `publish` job's token writes only its three packages and their
 # attestations, and the `deploy` job's only deployment records.
 name: build images
 
@@ -138,14 +140,14 @@ jobs:
           retention-days: 7
 
   publish:
-    name: publish pgdt-api and pgdt-web to GHCR, attest them and record their digests
+    name: publish pgdt-api, pgdt-web and pgdt-substation-load to GHCR, attest them and record their digests
     # A push to main only: a dispatch or a later run of the same commit would build again and move the commit's tag to new digests (build once).
     if: ${{ (github.event_name == 'push') && (github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write             # push the two images to GHCR
+      packages: write             # push the three images to GHCR
       id-token: write             # the OIDC token Sigstore signs the provenance with
       attestations: write         # store the attestations with this repository
     defaults:
@@ -156,6 +158,7 @@ jobs:
     outputs:
       api-digest: ${{ steps.api.outputs.digest }}
       web-digest: ${{ steps.web.outputs.digest }}
+      engine-digest: ${{ steps.engine.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -205,6 +208,20 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
+      # The engine's context is its own package folder: Dockerfile.dockerignore beside its Dockerfile lets in pyproject.toml, uv.lock and src/ only.
+      - name: build and push pgdt-substation-load
+        id: engine
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc   # v7.4.0
+        with:
+          context: packages/substation-load
+          file: packages/substation-load/Dockerfile
+          push: true
+          provenance: false
+          tags: ${{ env.REGISTRY }}/pgdt-substation-load:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
       - name: attest the build provenance of pgdt-api
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
         with:
@@ -217,6 +234,13 @@ jobs:
         with:
           subject-name: ${{ env.REGISTRY }}/pgdt-web
           subject-digest: ${{ steps.web.outputs.digest }}
+          push-to-registry: true
+
+      - name: attest the build provenance of pgdt-substation-load
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pgdt-substation-load
+          subject-digest: ${{ steps.engine.outputs.digest }}
           push-to-registry: true
 
       # The SBOM of each pushed digest, read from GHCR by digest with the login above, and its attestation. The SBOM attestation goes beside the image in GHCR only
@@ -240,6 +264,15 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
+      - name: the SBOM of pgdt-substation-load
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56   # v0.24.4
+        with:
+          image: ${{ env.REGISTRY }}/pgdt-substation-load@${{ steps.engine.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-pgdt-substation-load.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
       - name: attest the SBOM of pgdt-api
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
         with:
@@ -256,14 +289,23 @@ jobs:
           sbom-path: ${{ runner.temp }}/sbom-pgdt-web.spdx.json
           push-to-registry: ${{ vars.PGDT_SBOM_PUSH_TO_REGISTRY == 'true' }}
 
+      - name: attest the SBOM of pgdt-substation-load
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/pgdt-substation-load
+          subject-digest: ${{ steps.engine.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom-pgdt-substation-load.spdx.json
+          push-to-registry: ${{ vars.PGDT_SBOM_PUSH_TO_REGISTRY == 'true' }}
+
       - name: write the digest record
         env:
           BUILD_SHA: ${{ github.sha }}
           API_DIGEST: ${{ steps.api.outputs.digest }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
+          ENGINE_DIGEST: ${{ steps.engine.outputs.digest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
-          .venv/bin/python conf/deploy/image_digests.py published --sha "$BUILD_SHA" --api "$API_DIGEST" --web "$WEB_DIGEST" --run "$RUN_URL"
+          .venv/bin/python conf/deploy/image_digests.py published --sha "$BUILD_SHA" --api "$API_DIGEST" --web "$WEB_DIGEST" --engine "$ENGINE_DIGEST" --run "$RUN_URL"
           --out "$RUNNER_TEMP/image-digests/image-digests.json" --summary "$GITHUB_STEP_SUMMARY"
 
       # Kept 90 days, the most a public repository allows by default: a deploy reads it within minutes; the images stay in the registry beyond.
@@ -294,6 +336,15 @@ jobs:
           fail-build: false
           output-format: json
           output-file: ${{ runner.temp }}/grype-pgdt-web.json
+
+      - name: scan the SBOM of pgdt-substation-load
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          sbom: ${{ runner.temp }}/sbom-pgdt-substation-load.spdx.json
+          fail-build: false
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-pgdt-substation-load.json
 
       - name: keep the SBOMs and the findings as the run artifact image-supply-chain
         if: ${{ !cancelled() }}
