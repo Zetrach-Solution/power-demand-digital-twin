@@ -111,6 +111,18 @@ def needs_exp(sql):
     return bool(_EXP_REF.search(sql))
 
 
+# The calibration step's two reads (dt/calib/p0_phantom_lf.py) are granted to pgdt_engine by db/migrate_202612170100, which also creates the
+# view. pgdt_engine can exist (migrate_080) while that migration is unapplied, so a probe that names either relation is skipped, loudly, until
+# the view is in the catalogue -- never counted as a pass. The catalogue again, so that no role needs USAGE on validation to ask.
+CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                     "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
+_CALIB_REF = re.compile(r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b")
+
+
+def needs_calib(sql):
+    return bool(_CALIB_REF.search(sql))
+
+
 GRID_PROBES = [
     ("reads the grid registry (migrate_026)", "ok",
      "SELECT count(*) FROM (SELECT mesh_code FROM grid.cell_500m LIMIT 1) s;"),

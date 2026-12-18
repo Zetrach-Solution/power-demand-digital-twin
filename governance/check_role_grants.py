@@ -2,7 +2,8 @@
 """Probe what each agent role can and cannot do, and leave nothing behind.
 
 The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. pgdt_engine's probes are skipped, loudly, while it does not
-exist, and so is a probe naming the grid or exp_estimation on a database without that schema (#842); a skip is never a pass.
+exist, and so is a probe naming the grid or exp_estimation on a database without that schema (#842), and pgdt_engine's two probes of
+the calibration step's reads while db/migrate_202612170100 is unapplied; a skip is never a pass.
 One checker, two sides, one list of probes (governance/role_probes.py), so the two sides cannot come to assert different things:
 
   --container NAME  the superuser side. Each probe runs as the superuser inside BEGIN ... ROLLBACK, takes the role's identity with
@@ -52,6 +53,7 @@ sys.path.insert(0, str(_R))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from role_probes import (  # noqa: E402
     APPENDS,
+    CALIB_PRESENT_SQL,
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
     DIRECT_HOLDERS,
@@ -65,6 +67,7 @@ from role_probes import (  # noqa: E402
     PROBE,
     PROPRIETARY_PRESENT_SQL,
     READS,
+    needs_calib,
     needs_exp,
     needs_grid,
     stray_writes_sql,
@@ -252,7 +255,7 @@ def engine_absent(sql, present):
     return not present and as_role(ENGINE, "") in sql
 
 
-def skip_reason(sql, grid_present, exp_present, engine_present=True, proprietary_present=True):
+def skip_reason(sql, grid_present, exp_present, engine_present=True, proprietary_present=True, calib_present=True):
     """Why a probe cannot run on this database, or None when it runs. Both sides print it as SKIP; a skipped probe is never a pass."""
     if needs_grid(sql) and not grid_present:
         return "the grid schema is not applied yet: migrate_026/027"
@@ -260,6 +263,8 @@ def skip_reason(sql, grid_present, exp_present, engine_present=True, proprietary
         return f"the schema {'exp_estimation' if needs_exp(sql) else 'proprietary'} does not exist on this database"
     if engine_absent(sql, engine_present):
         return f"the role {ENGINE} does not exist yet: migrate_080"
+    if needs_calib(sql) and not calib_present:
+        return "migrate_202612170100 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"
     return None
 
 
@@ -292,9 +297,9 @@ def agent_main():
         stray = _db.text(stray_writes_sql(role))         # the same query the superuser side runs
         report(stray == "", "writes nothing outside exp_estimation but appending run registrations", stray[:300])
     grid_present = _db.text(GRID_PRESENT_SQL).strip() == "t"
-    exp_present, proprietary_present = (_db.text(q).strip() == "t" for q in (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL))
+    exp_present, proprietary_present, calib_present = (_db.text(q).strip() == "t" for q in (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL, CALIB_PRESENT_SQL))
     for what, expect, sql in ROLE_PROBES[role]:
-        why = skip_reason(sql, grid_present, exp_present, proprietary_present=proprietary_present)
+        why = skip_reason(sql, grid_present, exp_present, proprietary_present=proprietary_present, calib_present=calib_present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue
@@ -356,9 +361,10 @@ def superuser_main(container):
     print("=== behaviour (each probe inside BEGIN ... ROLLBACK)")
     rcg, outg = run(GRID_PRESENT_SQL)
     grid_present = rcg == 0 and outg.strip() == "t"
-    exp_present, proprietary_present = ((rc, out.strip()) == (0, "t") for rc, out in map(run, (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL)))
+    exp_present, proprietary_present, calib_present = ((rc, out.strip()) == (0, "t")
+                                                       for rc, out in map(run, (EXP_PRESENT_SQL, PROPRIETARY_PRESENT_SQL, CALIB_PRESENT_SQL)))
     for what, expect, sql in PROBES:
-        why = skip_reason(sql, grid_present, exp_present, engine_present, proprietary_present)
+        why = skip_reason(sql, grid_present, exp_present, engine_present, proprietary_present, calib_present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue
