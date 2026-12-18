@@ -12,6 +12,7 @@ import pytest
 
 from dt.validate import characterization as C
 from dt.validate import evaluation_harness as H
+from dt.validate import evaluation_set as ES
 
 mlflow = pytest.importorskip("mlflow")
 
@@ -76,12 +77,25 @@ def store(tmp_path, monkeypatch):
     exp = mlflow.create_experiment("baseline", artifact_location=(tmp_path / "artifacts").as_uri())
     mlflow.set_experiment(experiment_id=exp)
     path = tmp_path / "manifest.json"
-    path.write_text(json.dumps({"nodes": {}, "sources": {}}), encoding="utf-8")
+    node = {"resource_type": "model", "name": "evaluation_set", "version": 1}
+    path.write_text(json.dumps({"nodes": {"model.pgdt.evaluation_set.v1": node}, "sources": {}}), encoding="utf-8")
     (tmp_path / "run_results.json").write_text(json.dumps(run_results()), encoding="utf-8")
     try:
         yield mlflow.MlflowClient(), path
     finally:
         mlflow.set_tracking_uri(before)
+
+
+def registered(path, keys, version="1"):
+    """The evaluation set `evaluation_set@<version>` of the keys over HOURS, registered and loaded."""
+    members = pd.DataFrame(
+        {
+            "evaluation_set": "evaluation_set", "version": version, "node_id": list(keys), "utility": "A",
+            "period_start": HOURS[0].tz_localize(ES.TIMEZONE), "period_end": HOURS[-1].tz_localize(ES.TIMEZONE),
+        }
+    )
+    ES.register(members, name="evaluation_set", version=version, manifest_path=path)
+    return ES.load(f"evaluation_set@{version}")
 
 
 # ---------------------------------------------------------------- the golden sample
@@ -153,12 +167,13 @@ def test_the_dbt_test_exists_and_names_the_glossarys_capacity_concepts():
 # ---------------------------------------------------------------- the baseline run and the comparison
 
 
-def _pin(store, subs=None, alike=True, known=None):
+def _pin(store, subs=None, alike=True, known=None, truth=None):
     _, path = store
     subs = population(12) if subs is None else subs
-    net, gross, pv, truth = outputs(subs, alike)
+    net, gross, pv, scored = outputs(subs, alike)
     return C.pin(
-        net, gross, pv, truth, subs, protocol="synthetic", manifest_path=path,
+        net, gross, pv, scored if truth is None else truth, subs, evaluation_set=registered(path, subs.index),
+        protocol="synthetic", manifest_path=path,
         run_results_path=path.with_name("run_results.json"), git_sha="abc123",
         known_failures={"pv_shapes_differ": "#9999"} if known is None else known,
     )
@@ -179,6 +194,8 @@ def test_pin_logs_every_key(store):
     assert tags["known_failure_pv_shapes_differ"] == "#9999"
     assert tags["dbt_manifest_sha256"] == __import__("hashlib").sha256(path.read_bytes()).hexdigest()
     assert {"kpi_set", "evaluation_protocol", "evaluation_set_digest"} <= set(tags)
+    the_set = ES.load("evaluation_set@1")
+    assert {k: tags[k] for k in ES.tags(the_set)} == ES.tags(the_set)
     for name in H.NAMES:
         assert name in metrics and f"{name}_ci_low" in metrics
     assert "capacity_t1_hourly_error_rate_pct" in metrics
@@ -198,7 +215,21 @@ def test_pin_refuses_an_unrecorded_failure_and_a_known_failure_that_passes(store
         _pin(store, known={})
     with pytest.raises(ValueError, match="not known failures"):
         _pin(store, alike=False)
-    assert mlflow.search_runs(search_all_experiments=True).empty, "no run starts before the refusal"
+    assert mlflow.search_runs(experiment_names=["baseline"]).empty, "no run starts before the refusal"
+
+
+def test_pin_refuses_truth_that_is_not_the_evaluation_sets(store):
+    subs = population(12)
+    truth = outputs(subs)[3]
+    with pytest.raises(ValueError, match="1 members missing"):
+        _pin(store, subs, truth=truth.drop(columns=["s03"]))
+    with pytest.raises(ValueError, match="calendar"):
+        _pin(store, subs, truth=truth.set_axis(HOURS + pd.Timedelta(hours=1)))
+    assert mlflow.search_runs(experiment_names=["baseline"]).empty, "no run starts before the refusal"
+    _, path = store
+    assert C.main(["pin", *(f"--{n}=x.parquet" for n in ("net", "gross", "pv", "truth", "substations")),
+                   "--evaluation-set=evaluation_set@9", "--protocol=p", f"--manifest={path}",
+                   f"--run-results={path}", "--git-sha=abc"]) == 2
 
 
 def test_compare_finds_a_regression_ignores_a_known_failure_and_reports_a_clearance(store):

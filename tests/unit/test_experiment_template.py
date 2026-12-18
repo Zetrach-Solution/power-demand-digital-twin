@@ -1,6 +1,7 @@
 """The experiment template (#1242, decision 0082 points 5-6): rendered by Copier into tmp_path, the README's sections equal to the brief's,
 and the skeleton's run logged and scored by the harness on synthetic frames in a local SQLite MLflow."""
 
+import json
 import shutil
 import sys
 
@@ -122,9 +123,30 @@ def mlflow_store(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "MLFLOW_DISABLE_TELEMETRY", "true"
     )  # nothing leaves the host from a unit test
+    before = mlflow.get_tracking_uri()
     mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
     mlflow.create_experiment("experiment-1300", artifact_location=(tmp_path / "artifacts").as_uri())
-    return mlflow
+    yield mlflow
+    mlflow.set_tracking_uri(before)
+
+
+@pytest.fixture()
+def registered(mlflow_store, tmp_path):
+    """evaluation_set@1 over the synthetic substations and year, registered and loaded."""
+    from dt.validate import evaluation_set as ES
+
+    truth, _ = synthetic()
+    manifest = tmp_path / "manifest.json"
+    node = {"resource_type": "model", "name": "evaluation_set", "version": 1}
+    manifest.write_text(json.dumps({"nodes": {"model.pgdt.evaluation_set.v1": node}}), encoding="utf-8")
+    members = pd.DataFrame(
+        {
+            "evaluation_set": "evaluation_set", "version": "1", "node_id": list(truth.columns), "utility": "TEPCO",
+            "period_start": truth.index[0].tz_localize(ES.TIMEZONE), "period_end": truth.index[-1].tz_localize(ES.TIMEZONE),
+        }
+    )
+    ES.register(members, name="evaluation_set", version="1", manifest_path=manifest)
+    return ES.load("evaluation_set@1")
 
 
 def synthetic():
@@ -144,10 +166,10 @@ def synthetic():
     return truth, capacity
 
 
-def test_the_skeleton_logs_and_scores_a_run_in_the_workspace_experiment(run_module, mlflow_store):
+def test_the_skeleton_logs_and_scores_a_run_in_the_workspace_experiment(run_module, mlflow_store, registered):
     mlflow = mlflow_store
     truth, capacity = synthetic()
-    run_id = run_module.run(truth, capacity, data_snapshot="snapshot-1", git_sha=SHA)
+    run_id = run_module.run(truth, capacity, data_snapshot="snapshot-1", git_sha=SHA, evaluation_set=registered)
     logged = mlflow.get_run(run_id)
     assert mlflow.get_experiment(logged.info.experiment_id).name == "experiment-1300"
     tags = logged.data.tags
@@ -161,10 +183,24 @@ def test_the_skeleton_logs_and_scores_a_run_in_the_workspace_experiment(run_modu
     # The placeholder estimate is flat, so its correlation is undefined; every error rate is a number.
     assert all(np.isfinite(logged.data.metrics[n]) for n in H.NAMES if n != "correlation")
     assert logged.inputs.dataset_inputs  # the evaluation set is the run's input dataset
+    assert tags["evaluation_set"] == "evaluation_set" and tags["evaluation_set_version"] == "1"
+    assert tags["evaluation_set_run_id"] == registered.run_id
 
 
-def test_a_run_without_a_data_snapshot_stops_before_it_logs(run_module, mlflow_store):
+def test_a_run_without_a_data_snapshot_or_on_truth_not_the_sets_stops_before_it_logs(run_module, mlflow_store, registered):
     truth, capacity = synthetic()
     with pytest.raises(ValueError, match="data snapshot"):
-        run_module.run(truth, capacity, data_snapshot="", git_sha=SHA)
+        run_module.run(truth, capacity, data_snapshot="", git_sha=SHA, evaluation_set=registered)
+    with pytest.raises(ValueError, match="1 members missing"):
+        run_module.run(truth.drop(columns=["s2"]), capacity, data_snapshot="s", git_sha=SHA, evaluation_set=registered)
     assert mlflow_store.search_runs(experiment_names=["experiment-1300"]).empty
+
+
+def test_the_evaluation_set_is_loaded_by_name_and_its_members_go_to_read_truth(run_module, registered, monkeypatch):
+    truth, capacity = synthetic()
+    seen = []
+    monkeypatch.setattr(run_module, "read_truth", lambda members: seen.append(members) or (truth, capacity))
+    got_truth, got_capacity, got = run_module.load_evaluation_set()
+    assert run_module.EVALUATION_SET == "evaluation_set@1" and got.run_id == registered.run_id
+    pd.testing.assert_frame_equal(seen[0], registered.members)
+    assert got_truth is truth and got_capacity is capacity

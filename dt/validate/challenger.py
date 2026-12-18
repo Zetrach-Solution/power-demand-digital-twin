@@ -3,7 +3,7 @@ decision 0082 points 1 and 4; #1246).
 
     from dt.validate import challenger as CH
 
-    result = CH.onboard(estimator, truth, substations, input_location=location, protocol="<protocol>",
+    result = CH.onboard(estimator, truth, substations, evaluation_set=ES.load("evaluation_set@1"), input_location=location, protocol="<protocol>",
                         manifest_path="dbt/target/manifest.json", run_results_path="dbt/target/run_results.json",
                         git_sha="<sha>", image_digest="sha256:<64 hex>", baseline_run_id="<baseline run>")
     result.version, result.evaluation_run_id, result.gate.run_id
@@ -23,9 +23,11 @@ It composes the platform's pieces and adds no scoring of its own:
    release the project lead approves (decision 0080 phase 3).
 
 The truth, the substations frame (indexed by substation, with `area`, `layer` and `capacity_mw`, the operating capacity) and the protocol
-are arguments, as `characterization.pin` takes them: no evaluation set is registered yet. They must be the ones the baseline was pinned
-with, or the gate refuses the comparison (`evaluation_set_digest`). A column of the wide frames is the row's `substation` key, or, with
-`key_map`, the key that map gives each (utility, substation) pair; rows it does not map are left out.
+are arguments, as `characterization.pin` takes them, with the registered evaluation set (`dt/validate/evaluation_set.py`): before anything is
+registered, the truth's columns must be the set's members (`evaluation_set.keys`, with `key_map`) and its index the set's calendar, or
+`onboard` refuses it. The evaluation run carries the set's tags (`evaluation_set.tags`). They must be the ones the baseline was pinned with,
+or the gate refuses the comparison (`evaluation_set_digest`, `evaluation_set_version`). A column of the wide frames is the row's `substation`
+key, or, with `key_map`, the key that map gives each (utility, substation) pair; rows it does not map are left out.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ import pandas as pd
 from dt.registry import model_registry as R
 from dt.validate import characterization as C
 from dt.validate import evaluation_mlflow as M
+from dt.validate import evaluation_set as ES
 from dt.validate import promotion_gate as G
 
 if TYPE_CHECKING:
@@ -148,6 +151,7 @@ def onboard(
     truth: pd.DataFrame,
     substations: pd.DataFrame,
     *,
+    evaluation_set: ES.EvaluationSet,
     input_location: InputLocation,
     protocol: str,
     manifest_path,
@@ -162,11 +166,13 @@ def onboard(
     client=None,
 ) -> Onboarded:
     """Register the estimator at `@challenger`, score it in one evaluation run and hold that run to the champion's and the baseline in
-    a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise."""
+    a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise; truth that is
+    not the evaluation set's raises ValueError before anything is registered."""
     import mlflow
 
     from substation_load.config import AREAS
 
+    ES.check(truth, evaluation_set, key_map)
     version = register(
         estimator,
         input_location=input_location,
@@ -186,7 +192,7 @@ def onboard(
         )
         frames = wide(rows, key_map)
         scored_in_sample = in_sample(rows, truth, key_map)
-        mlflow.set_tag(IN_SAMPLE_TAG, str(scored_in_sample).lower())
+        mlflow.set_tags({IN_SAMPLE_TAG: str(scored_in_sample).lower(), **ES.tags(evaluation_set)})
         M.evaluate(
             frames["net"],
             truth,
@@ -252,6 +258,11 @@ def main(argv=None):
         help="a Parquet file indexed by substation: area, layer, capacity_mw, as the baseline was pinned with",
     )
     ap.add_argument("--key-map", help="a Parquet file with the columns utility, substation, key")
+    ap.add_argument(
+        "--evaluation-set",
+        required=True,
+        help="the registered evaluation set, <name>@<version>, as the baseline was pinned with",
+    )
     ap.add_argument("--protocol", required=True)
     ap.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
     ap.add_argument(
@@ -267,17 +278,14 @@ def main(argv=None):
     )
     a = ap.parse_args(argv)
     location = InputLocation(inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder))
-    key_map = None
-    if a.key_map:
-        m = pd.read_parquet(a.key_map)
-        key_map = {
-            (str(u), str(s)): str(k) for u, s, k in zip(m.utility, m.substation, m.key, strict=True)
-        }
+    key_map = ES.read_key_map(a.key_map) if a.key_map else None
     try:
+        registered = ES.load(a.evaluation_set)
         result = onboard(
             published(location),
             pd.read_parquet(a.truth),
             pd.read_parquet(a.substations),
+            evaluation_set=registered,
             input_location=location,
             protocol=a.protocol,
             manifest_path=a.manifest,

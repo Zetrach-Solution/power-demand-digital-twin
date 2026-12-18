@@ -15,6 +15,7 @@ from dt.registry import model_registry as R
 from dt.validate import challenger as CH
 from dt.validate import characterization as C
 from dt.validate import evaluation_harness as H
+from dt.validate import evaluation_set as ES
 
 mlflow = pytest.importorskip("mlflow")
 from mlflow.pyfunc import PythonModel  # noqa: E402
@@ -121,28 +122,39 @@ def store(tmp_path_factory):
         client.create_model_version(CH.NAME, source=(folder / "artifacts" / "champion").as_uri())
         client.set_registered_model_alias(CH.NAME, R.CHAMPION, "1")
         manifest, results = folder / "manifest.json", folder / "run_results.json"
-        manifest.write_text(json.dumps({"nodes": {}}), encoding="utf-8")
+        node = {"resource_type": "model", "name": "evaluation_set", "version": 1}
+        manifest.write_text(json.dumps({"nodes": {"model.pgdt.evaluation_set.v1": node}}), encoding="utf-8")
         results.write_text(
             json.dumps({"results": [{"unique_id": f"test.pgdt.{C.CAPACITY_TEST}", "status": "pass", "failures": 0}]}),
             encoding="utf-8",
         )
         paths = {"manifest_path": manifest, "run_results_path": results}
+        members = pd.DataFrame(
+            {
+                "evaluation_set": "evaluation_set", "version": "1", "node_id": SUBS.index, "utility": SUBS.area.to_numpy(),
+                "period_start": HOURS[0].tz_localize(ES.TIMEZONE), "period_end": HOURS[-1].tz_localize(ES.TIMEZONE),
+            }
+        )
+        ES.register(members, name="evaluation_set", version="1", manifest_path=manifest)
+        the_set = ES.load("evaluation_set@1")
         baseline = C.pin(
-            *outputs(1.1), TRUTH, SUBS, protocol=PROTOCOL, git_sha=SHA, known_failures={"pv_shapes_differ": KNOWN}, **paths
+            *outputs(1.1), TRUTH, SUBS, evaluation_set=the_set, protocol=PROTOCOL, git_sha=SHA,
+            known_failures={"pv_shapes_differ": KNOWN}, **paths
         )
         try:
-            yield client, folder, baseline, paths
+            yield client, folder, baseline, paths, the_set
         finally:
             mlflow.set_tracking_uri(before)
 
 
-def onboard(store, label, **kwargs):
-    client, folder, baseline, paths = store
+def onboard(store, label, truth=TRUTH, **kwargs):
+    client, folder, baseline, paths, the_set = store
     loc = location(folder / label, *outputs(**kwargs))
     return CH.onboard(
         object(),  # the stub logs no estimator
-        TRUTH,
+        truth,
         SUBS,
+        evaluation_set=the_set,
         input_location=loc,
         protocol=PROTOCOL,
         git_sha=SHA,
@@ -184,16 +196,18 @@ def test_the_evaluation_run_has_every_kpi_interval_and_tag(store, known):
     assert {"kpi_set", "evaluation_protocol", "evaluation_set_digest", "model_uri", CH.IN_SAMPLE_TAG} <= set(tags)
     assert tags["model_uri"] == CH.MODEL_URI and tags["evaluation_protocol"] == PROTOCOL
     assert tags[CH.IN_SAMPLE_TAG] == "true" and known.in_sample
+    assert {k: tags[k] for k in ES.tags(store[4])} == ES.tags(store[4])
     assert run.data.metrics["invariant_pv_shapes_differ"] == 0  # the engine's area-wide PV shape fails it too
 
 
 def test_a_known_failure_on_both_passes_the_gate_which_names_both_runs_and_the_baseline(store, known):
-    client, _, baseline, _ = store
+    client, _, baseline, _, the_set = store
     gate = known.gate
     assert gate.passed and gate.regressions == [] and gate.cleared == {}
     tags = client.get_run(gate.run_id).data.tags
     assert tags["challenger_run_id"] == known.evaluation_run_id
     assert tags["champion_run_id"] == baseline and tags["baseline_run_id"] == baseline
+    assert tags[ES.VERSION_TAG] == the_set.version
     assert client.get_run(gate.run_id).data.metrics["baseline_invariant_pv_shapes_differ"] == 0
     assert gate.model_version == f"{R.candidates(CH.NAME)}/{known.version}"
 
@@ -207,6 +221,16 @@ def test_an_injected_regression_fails_the_gate(store, known):
     assert "pv_peak_within_capacity" in result.gate.regressions[0]
     assert client.get_run(result.gate.run_id).data.tags["promotion_gate"] == "failed"
     assert client.get_registered_model(CH.NAME).aliases == {R.CHAMPION: 1}
+
+
+def test_truth_that_is_not_the_evaluation_sets_is_refused_before_anything_is_registered(store):
+    client = store[0]
+    before = len(client.search_model_versions(f"name = '{R.candidates(CH.NAME)}'"))
+    with pytest.raises(ValueError, match="1 members missing"):
+        onboard(store, "fewer", truth=TRUTH.drop(columns=["K3"]), scale=1.05)
+    with pytest.raises(ValueError, match="calendar"):
+        onboard(store, "shifted", truth=TRUTH.iloc[1:], scale=1.05)
+    assert len(client.search_model_versions(f"name = '{R.candidates(CH.NAME)}'")) == before
 
 
 # ---------------------------------------------------------------- the reshaping, on its own
