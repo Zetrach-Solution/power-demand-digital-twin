@@ -399,9 +399,16 @@ frameworks: the NIST AI Risk Management Framework (AI RMF), ISO/IEC 42001 and th
 AI Guidelines for Business (`docs/GLOSSARY.md` has a row for each). It is a map, not a
 certification or a conformity claim. The model is treated as an AI system in the
 frameworks' broad sense: it learns coefficients and a classifier from data (**Data**).
+The frameworks frame the model's governance (decision 0084).
 
 Each row says how far its mechanism has got:
-- **running**: the mechanism exists in this repository and runs today;
+- **running**: the mechanism exists in this repository and runs today, and its row cites
+  where its runs are recorded: a required check of the pull request gate, or a workflow's
+  runs on GitHub Actions;
+- **in force**: a record or a rule, kept in a document or a repository setting, that no
+  mechanism of the project runs; review holds it, and its row says where it is kept;
+- **built, not yet run**: the mechanism's code is on main, and no run of it that main can
+  show is cited;
 - **decided**: a decision record fixes it, and it is not built yet; the row names the
   phase of decision 0080 that builds it;
 - **gap**: no mechanism does it. A gap is stated, never claimed as met.
@@ -414,38 +421,77 @@ Each row says how far its mechanism has got:
 | ISO/IEC 42001 | ISO/IEC 42001:2023, AI management system | https://www.iso.org/standard/81230.html | not yet, as above |
 | METI AI Guidelines for Business | version 1.1, 2025-03-28, the latest edition this section's author could confirm; a later edition may exist, and the owner confirms the current one on reading | https://www.meti.go.jp/shingikai/mono_info_service/ai_shakai_jisso/20240419_report.html | not yet, as above |
 
+### Governance crosswalk
+
+One row per existing control the tables below name (running, in force, or built, not yet
+run), and one per gap they evidence; a decided control gets its row when it is built. A row
+of the tables below takes the status and the cited run of its control's row here. Model risk management's
+three elements fall under the functions: conceptual soundness under Map and Measure,
+ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
+
+| control | path | NIST AI RMF | ISO/IEC 42001 Annex A | METI principle | status |
+|---|---|---|---|---|---|
+| champion/challenger promotion gate | `dt/validate/promotion_gate.py` (MLflow `validate_evaluation_results`, #1178); `dt/validate/challenger.py` (#1246); aliases `@champion` and `@challenger` in `dt/registry/model_registry.py` | Manage, Measure | A.6 life cycle | Accountability, Safety | built, not yet run |
+| registered evaluation set and the eight KPIs | `dt/validate/evaluation_set.py` (#1254); `dt/validate/evaluation_harness.py` | Measure | A.6 life cycle | Transparency | built, not yet run |
+| MLflow run lineage | `dt/registry/tracking.py` (decision 0082 point 2), used by `pipelines/persist_stage2_fy2024.py` | Measure, Govern | A.6 life cycle, A.7 data | Accountability, Transparency | built, not yet run |
+| this model card | `docs/MODEL_CARD.md` | Govern, Map | A.8 information for interested parties | Transparency | in force |
+| intended and out-of-scope use | **Intended use**, **Out-of-scope use**; the station-count ladder, `docs/DATA_CONTRACT.md` §2 | Map | A.9 use of AI systems | Human-centric, Safety | in force |
+| the record of data, inputs and provenance gaps | **Data**, **Inputs**, **Provenance gaps** | Map | A.7 data | Transparency | in force |
+| the accuracy account and the method record | `docs/ACCURACY.md`; `docs/method_v65/` | Measure | A.8 information for interested parties | Transparency | in force |
+| version and reproducibility | **Version and reproducibility**: code, parameters and derived constants by path, each run's git commit | Govern, Measure | A.4 resources | Accountability | in force |
+| public data only | `CLAUDE.md`; census inputs aggregated to the 1 km mesh (**Inputs**) | Map | A.7 data | Privacy protection | in force |
+| the contracts (C1 keeps transformer truth out of the engine's input view) | `governance/check_contracts.py`, in the database job `gates` of `.github/workflows/gates.yml`, run on request by the project lead (workflow_dispatch); its runs are on GitHub Actions | Map, Measure | A.7 data | Safety, Fairness | running |
+| the golden reference | `governance/golden.py --check`, beside the contracts in the same job | Measure | A.6 life cycle | Safety, Transparency | running |
+| versions in tags and changelogs (decision 0026) | the pre-commit hook against a version or state word in a file name, `.pre-commit-config.yaml`, run by the required check `unit tests (no database)` of `.github/workflows/gates.yml` | Govern, Manage | A.6 life cycle | Accountability | running |
+| roles and owners | the project charter; `governance/policies/roles.yaml`, read by `governance/policy.py`; `tests/unit/test_policy.py`, which checks that every tracked path has one owner, run by the required check when a change reaches it and in full by `.github/workflows/full_suite.yml` on every push to main | Govern | A.3 internal organisation | Accountability | running |
+| decision records approved by the project lead | `docs/decisions/` and its index `docs/decisions/README.md` | Govern | A.2 AI policy | Accountability | in force |
+| the project lead's approval of a release | `.github/workflows/promote.yml`, its `production` environment's required reviewer, a repository setting | Govern | A.6 life cycle | Human-centric, Accountability | in force for releases |
+| the locked environment | `requirements_lock.txt`, from which the required check `unit tests (no database)` installs its environment | Govern, Manage | A.4 resources | Safety | running |
+| published figures only from the generated record | `docs/key_numbers.json`, written by `dt/publish/gen_key_numbers.py`; its `--check`, in the database job `gates`, run on request | Govern | A.8 information for interested parties | Transparency | running |
+| the image | `packages/substation-load/Dockerfile` (decision 0080 point 2) | Manage | A.4 resources | Safety | built, not yet run |
+| known limits and incidents | **Limitations**; `docs/incidents.md` | Manage | A.8 information for interested parties | Transparency, Safety | in force |
+| the source register | `docs/product/copy/register-sources.md`; **Ethical and governance considerations** | Govern | A.10 third parties | Accountability | in force |
+| how to read the model's figures | the "How to read" notes in **Evaluation**; `docs/GLOSSARY.md` | Govern | A.8 information for interested parties | Education and literacy | in force |
+| an impact assessment | none | Map | A.5 impact assessment | Human-centric | gap |
+| validation outside TEPCO | none: station-level validation is almost entirely TEPCO (limit 3) | Measure | A.6 life cycle | Fairness | gap |
+| a written AI policy | none | Govern | A.2 AI policy | Accountability | gap |
+| uncertainty outside TEPCO | none (limit 8) | Measure | A.6 life cycle | Safety | gap |
+| training for buyers | none | Govern | A.8 information for interested parties | Education and literacy | gap |
+| data lineage while OpenLineage is off | none: Airflow on ESI runs with `PGDT_LINEAGE=off` (`docs/architecture/deployment.md`) | Map, Govern | A.7 data | Transparency | gap |
+| the open third-party terms | `docs/product/copy/register-sources.md` | Govern | A.10 third parties | Accountability | gap |
+
 ### NIST AI RMF 1.0: the four functions
 
 | function | what this model has | mechanism | status |
 |---|---|---|---|
-| Govern: policies, accountability, third parties | Who owns the model, who scores it, who promotes it | **Owner** below; `governance/policies/roles.yaml` (this card's owner); the project charter and decision records | running |
-| Govern | Promotion is the project lead's approval of a release | `promote.yml`, its `production` environment's required reviewer | running for releases; for models, decided (decision 0080 point 4, phase 3) |
-| Govern | Third-party data whose terms are incomplete | **Ethical and governance considerations**; `docs/product/copy/register-sources.md` | running as a record; the open terms are a gap |
-| Map: context, intended use, impacts | Intended and out-of-scope use, the station-count ladder | **Intended use**, **Out-of-scope use**; `docs/DATA_CONTRACT.md` §2 | running |
-| Map | What the model learns from and what it may not read | **Data**; the contracts, `governance/check_contracts.py` (C1 keeps transformer truth out of the engine's input view) | running |
+| Govern: policies, accountability, third parties | Who owns the model, who scores it, who promotes it | **Owner** below; `governance/policies/roles.yaml` (this card's owner); the project charter and decision records | in force; running for the one-owner check of `roles.yaml` |
+| Govern | Promotion is the project lead's approval of a release | `promote.yml`, its `production` environment's required reviewer | in force for releases; built, not yet run for models (`dt/registry/model_registry.py` `promote`) |
+| Govern | Third-party data whose terms are incomplete | **Ethical and governance considerations**; `docs/product/copy/register-sources.md` | in force as a record; the open terms are a gap |
+| Map: context, intended use, impacts | Intended and out-of-scope use, the station-count ladder | **Intended use**, **Out-of-scope use**; `docs/DATA_CONTRACT.md` §2 | in force |
+| Map | What the model learns from and what it may not read | **Data**; the contracts, `governance/check_contracts.py` (C1 keeps transformer truth out of the engine's input view) | in force for **Data**; running for the contracts |
 | Map | An assessment of the impacts on people and organisations who rely on the estimate | none | gap |
-| Measure: metrics, trustworthiness, tracking over time | One scoring code for every engine, the eight KPIs | the evaluation harness, `dt/validate/evaluation_harness.py` | running |
-| Measure | A registered protocol: development folds, a sealed hold-out scored once per frozen candidate, its ledger | decision 0080 point 4 | decided (phase 2) |
+| Measure: metrics, trustworthiness, tracking over time | One scoring code for every engine, the eight KPIs | the evaluation harness, `dt/validate/evaluation_harness.py` | built, not yet run |
+| Measure | A registered protocol: development folds, a sealed hold-out scored once per frozen candidate, its ledger | decision 0080 point 4; the registered evaluation set, `dt/validate/evaluation_set.py` | built, not yet run for the evaluation set; decided for the hold-out and its ledger (phase 2) |
 | Measure | Reproduction of a run | `governance/golden.py --check`, bit-exact against the golden reference | running |
 | Measure | Uncertainty outside TEPCO | none; numeric bands exist only for TEPCO (limit 8). Decision 0080 point 8 plans a parameter bootstrap | gap |
-| Manage: response, monitoring, rollback | The gate a challenger passes before it replaces the champion | decision 0080 point 4: the harness's figures against `MetricThreshold`s, then the project lead's approval | decided (phases 2 and 3) |
-| Manage | Which version production runs, and how it is rolled back | the MLflow alias `@champion`, moved only by the promotion service account; rollback moves it back (decision 0080 points 1 and 4). Until the first promotion, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record | decided (phase 3) |
+| Manage: response, monitoring, rollback | The gate a challenger passes before it replaces the champion | decision 0080 point 4: the harness's figures against `MetricThreshold`s, then the project lead's approval; `dt/validate/promotion_gate.py`, `dt/validate/challenger.py` | built, not yet run |
+| Manage | Which version production runs, and how it is rolled back | the MLflow alias `@champion`, moved only by the promotion service account; rollback moves it back (decision 0080 points 1 and 4). Until the first promotion, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record; `promote` and `rollback` in `dt/registry/model_registry.py` | built, not yet run |
 | Manage | Monitoring of inputs and outputs | decision 0080 point 5: dbt tests on the inputs, output checks and KPI tables in PostgreSQL, read by Grafana | decided (with the pipelines of phase 2) |
-| Manage | Known limits and incidents | **Limitations**; `docs/incidents.md` | running |
+| Manage | Known limits and incidents | **Limitations**; `docs/incidents.md` | in force |
 
 ### ISO/IEC 42001:2023: the Annex A control areas this model touches
 
 | control area | mechanism | status |
 |---|---|---|
 | A.2 Policies related to AI | decision 0080 (the model platform) and decision 0069 (the validation firewall as a research rule); no single AI policy document | decided; a written AI policy is a gap |
-| A.3 Internal organisation | roles and owners: the project charter, `governance/policies/roles.yaml`, **Owner** below | running |
-| A.4 Resources for AI systems | code, parameters and derived constants by path (**Version and reproducibility**); the locked environment `requirements_lock.txt`; the image with its SBOM and attestation (decision 0080 point 2) | running for the lock; decided for the image (phase 2) |
+| A.3 Internal organisation | roles and owners: the project charter, `governance/policies/roles.yaml`, **Owner** below | in force; running for the one-owner check of `roles.yaml` |
+| A.4 Resources for AI systems | code, parameters and derived constants by path (**Version and reproducibility**); the locked environment `requirements_lock.txt`; the image with its SBOM and attestation (decision 0080 point 2), `packages/substation-load/Dockerfile` | in force for the record by path; running for the lock; built, not yet run for the image; decided for its SBOM and attestation (phase 2) |
 | A.5 Assessing impacts of AI systems | none beyond **Out-of-scope use** | gap |
-| A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions, the harness and the golden reference; decided for the gate and alias (phases 2 and 3) |
-| A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); lineage by OpenLineage | running for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2) |
-| A.8 Information for interested parties | this card; `docs/ACCURACY.md`; published figures only from `docs/key_numbers.json` | running |
-| A.9 Use of AI systems | **Intended use** and **Out-of-scope use** | running |
-| A.10 Third-party and customer relationships | the source register, `docs/product/copy/register-sources.md`; terms not found for some sources (**Ethical and governance considerations**) | running as a record; the open terms are a gap |
+| A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions and the golden reference; built, not yet run for the harness, the gate and the alias |
+| A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); run lineage, `dt/registry/tracking.py`; data lineage by OpenLineage | in force for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2); built, not yet run for run lineage; a gap for data lineage while Airflow on ESI runs with `PGDT_LINEAGE=off` |
+| A.8 Information for interested parties | this card; `docs/ACCURACY.md`; published figures only from `docs/key_numbers.json` | in force for this card and `docs/ACCURACY.md`; running for the published figures |
+| A.9 Use of AI systems | **Intended use** and **Out-of-scope use** | in force |
+| A.10 Third-party and customer relationships | the source register, `docs/product/copy/register-sources.md`; terms not found for some sources (**Ethical and governance considerations**) | in force as a record; the open terms are a gap |
 
 ISMS certification and a security statement are decisions outside this card, and no
 claim is made for them here.
@@ -457,14 +503,14 @@ using its output is the AI business user.
 
 | principle | mechanism | status |
 |---|---|---|
-| Human-centric | a connection decision stays with the utility (**Out-of-scope use**); a person approves every promotion (`promote.yml`; decision 0080 point 4) | running for releases; decided for models (phase 3) |
-| Safety | **Out-of-scope use**: indicative headroom is a screening bound, not a connection study | running |
+| Human-centric | a connection decision stays with the utility (**Out-of-scope use**); a person approves every promotion (`promote.yml`; decision 0080 point 4) | in force for the connection decision and for releases; built, not yet run for models (`dt/registry/model_registry.py` `promote`) |
+| Safety | **Out-of-scope use**: indicative headroom is a screening bound, not a connection study | in force |
 | Fairness | areas are validated unevenly: station-level validation is almost entirely TEPCO (limit 3); the KPIs are reported per area (decision 0080 point 4) | gap for the uneven validation; decided for per-area reporting (phase 2) |
-| Privacy protection | public data only (`CLAUDE.md`); census inputs are aggregated to the 1 km mesh (**Inputs**) | running |
+| Privacy protection | public data only (`CLAUDE.md`); census inputs are aggregated to the 1 km mesh (**Inputs**) | in force |
 | Ensuring security | decision 0041: OWASP ASVS 5.0 level 2 is the security target for the platform's own components, which serve this model's output; ISMS certification is outside this card | decided as a target; no assessment result or certification is claimed |
-| Transparency | this card, the method record `docs/method_v65/`, `docs/ACCURACY.md` | running |
-| Accountability | **Owner**; decision records with the project lead's approving reviews; each run's git commit (**Version and reproducibility**) | running |
-| Education and literacy | the "How to read" notes in **Evaluation**; `docs/GLOSSARY.md`; no training for buyers | gap for buyer training |
+| Transparency | this card, the method record `docs/method_v65/`, `docs/ACCURACY.md` | in force |
+| Accountability | **Owner**; decision records with the project lead's approving reviews; each run's git commit (**Version and reproducibility**) | in force |
+| Education and literacy | the "How to read" notes in **Evaluation**; `docs/GLOSSARY.md`; no training for buyers | in force for the notes and the glossary; gap for buyer training |
 | Fair competition | none relevant to this model | no claim |
 | Innovation | none relevant to this model | no claim |
 
