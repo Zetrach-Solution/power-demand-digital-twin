@@ -221,7 +221,8 @@ sources:
             description: "How the mesh value was made, as text."
   # The grid layer (decision 0019 section 5.2). Granted by migration 034, applied in window 2 after 031 to 033; until then
   # these are declared and NOT YET LOADED for dbt_runner. Public tables only: grid.pv_station_weight, grid.pv_weight_report and
-  # grid.v_pv_generation_station carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue.
+  # grid.v_pv_generation_station carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue; they are declared, for the
+  # catalogue alone and with no grant, by the catalogue_only source grid_catalogued of sources_inputs.yml.
   # Columns of tables built by 031 to 033 are documented once those migrations are on main.
   # pv_capacity_cell, substation_pv_area_weighted, pv_rollup_report and pv_rollup_movement are, since migrate_067, views over the models of the same
   # names in dbt_prod; since migrate_202612181610 dbt builds and owns them (models/reader_views/). They stay declared so the declared-table contract

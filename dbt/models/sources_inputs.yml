@@ -6,7 +6,8 @@ version: 2
 # So they are internal inputs: not served, not in the catalogue, and no catalogue fact is made up for them (Zetrach-Solution/power-grid-dt-history#1585, the Lead's ruling).
 #
 # Every check that reads sources.yml reads this file too (C43, the grants test, the catalogue tests' scan): a check that read only one
-# of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml).
+# of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml), but for the sources at the
+# end whose meta says catalogue_only: catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
@@ -1588,3 +1589,276 @@ sources:
             description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
           - name: _dlt_id
             description: "dlt's id of the row."
+  # The catalogued relations dbt does not read (#1172, slice 2b): every relation outside validation and proprietary that has a row in
+  # metadata.table_catalog and no other declaration here, declared so the declared-table contract (C43) and the generated catalogue
+  # (models/catalogue/table_catalog.sql) know it. Each carries the catalogue's five facts in config meta, and its notes where the catalogue has
+  # some, as the development database's metadata.table_catalog held them on 2026-12-18 (read as pgdt_ci_ro), in English: a fact the catalogue
+  # holds in Japanese is composed in English here, and a count or measured figure in its text is left out. A source of this kind says
+  # catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml lists none of them), and no model, test or macro reads it,
+  # which tests/unit/test_dbt_project.py holds.
+  - name: canonical_catalogued
+    schema: canonical
+    description: "Catalogued relations of canonical that dbt does not read: declared for the catalogue and contract C43 alone."
+    meta: {catalogue_only: true}
+    tables:
+      - name: admin_city_simplified
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: admin_pref_simplified
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: audit_scorecard
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "internal self-assessment, graded per dimension with violation text. Never leaves the machine."
+      - name: channel_map
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: correction_log
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "append-only internal correction history (actor = script, reason = engineering note). Not product."
+      - name: demand
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: edge
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: flow
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: mesh_msm
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: mesh_substation_allocation_v1_bak
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "previous version of the allocation matrix, kept for comparison. Not product."
+      - name: metric_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: node
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: pdf_edge
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: release
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: substation_voronoi
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: topology
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+      - name: uncertainty_band
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via canonical"
+  - name: grid_catalogued
+    schema: grid
+    description: "Catalogued relations of grid that dbt does not read: the three that carry the owner's fitted pv1 values, which the catalogue marks evaluation_only. Declared for the catalogue alone; C43 leaves an evaluation_only relation out."
+    meta: {catalogue_only: true}
+    tables:
+      - name: pv_station_weight
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
+        description: "Station shares of the area's PV on the owner's basis (pv1) and the grid basis, with the uniform-shape caveat in every row. Carries the owner's fitted values: not for the estimating side."
+      - name: pv_weight_report
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
+        description: "The comparison of the two share bases per utility area (matched, one-sided, mass, distance, correlation)."
+      - name: v_pv_generation_station
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
+        description: "The owner's area-hour PV series times station shares, both bases. Fitted to OCCTO figures: not for the estimating side."
+  - name: estimates_catalogued
+    schema: lab_data
+    description: "Catalogued relations of the warehouse's estimates schema that dbt does not read: declared for the catalogue and contract C43 alone. Nothing here is granted to dbt (dbt/grants.yml)."
+    meta: {catalogue_only: true}
+    tables:
+      - name: estimated_demand
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "per run", source: "laboratory estimate (IPF and similar methods)"}
+        description: "Distribution substation demand estimates as a time series, one row per run, station and hour of a representative week. It holds a TEPCO run (tepco_b8_fy2023) and a CHUBU run (chubu_fy2023_v1); is_published controls publication, and the CHUBU run's is false (not validated). run_id is a foreign key to estimation_run; station_id joins substation_master."
+      - name: estimation_run
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "per run", source: "laboratory estimate"}
+        description: "The register of estimation runs."
+      - name: grid_node_degree
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "as needed", source: "derived (grid_topology)"}
+        description: "A view of the degree of each node of the grid graph."
+      - name: grid_raster
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "as needed", source: "derived / public"}
+        description: "Raster layers of gridded or area data, such as demand density, as PostGIS rasters."
+      - name: grid_topology
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "as needed", source: "utilities' grid diagrams / KML"}
+        description: "The grid topology as a property graph of edges, per utility: from_node to to_node, with voltage_kv, yoso_mw (the forecast flow), kuyo_mw (the operating capacity) and cap_mva. CHUBU's edges come from the KML's flow directions and line attributes. The published flow directions mostly describe local connections, so the graph splits into many connected components and its backbone is sparse. A recursive CTE can search it."
+      - name: method_catalog
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "as needed", source: "laboratory"}
+        description: "The registry of estimation methods, one method per plugin; estimation_run refers to it."
+      - name: pv1_accuracy
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "PI", update_freq: "annual", source: "derived (pv1)",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "An output of pv1_national.py."
+      - name: pv1_fit_device_regional
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "fit-portal, business plan certification records",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "FIT facility-level records by area and tier, with the panel-to-inverter (overloading) ratio, as of September 2024."
+      - name: pv1_fit_muni_capacity
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "fit-portal, Table B",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "FIT Table B part 2, by municipality, as of September 2024."
+      - name: pv1_fit_regional_capacity
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "fit-portal, published Tables A and B",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "FIT Table B part 2: installed capacity by area and tier, as of September 2024."
+      - name: pv1_haihen_capacity
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "PI", update_freq: "annual", source: "FIT Table B part 2, facility-level records and mesh allocation",
+                 notes: "Lineage: pv_estimation_run, run_id pv1_haihen_fy2024. Extra-high-voltage facilities left out; the totals are conserved exactly."}
+        description: "pv1's PV capacity and mean annual generation per distribution substation, FY2024."
+      - name: pv1_jika_kensu
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "fit-portal",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "The number of FIT facilities under 10 kW."
+      - name: pv1_k_monthly
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "PI", update_freq: "annual", source: "derived (pv1)",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "An output of pv1_national.py."
+      - name: pv1_totalgen_regional
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "PI", update_freq: "annual", source: "MSM weather, FIT capacity and the utilities' electricity forecast pages",
+                 notes: "Lineage: pv_estimation_run, run_id pv1_regional_fy2024. totalgen_lowhi is the total generation of low- and high-voltage PV, self-consumption included."}
+        description: "pv1's national hourly PV generation, FY2024, for the ten utility areas."
+      - name: pv_estimation_run
+        config:
+          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
+        description: "The PV run register. Its metrics carry hourly R2 and k means against the potential output, and a truth-table caveat; its params a k_fit_truth: the fit to the examiner basis is recorded here (decision 0013)."
+      - name: transmission_line
+        config:
+          meta: {sensitivity: "lab", usage: null, owner: "PI", update_freq: "as needed", source: "utilities' KML / National Land Numerical Information"}
+        description: "The actual routes of transmission lines, as LineStrings by voltage: the spatial geometry layer of grid_topology, for drawing maps and for spatial analysis."
+  - name: metadata_catalogued
+    schema: metadata
+    description: "Catalogued relations of the warehouse's metadata schema that dbt does not read: declared for the catalogue and contract C43 alone."
+    meta: {catalogue_only: true}
+    tables:
+      - name: column_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+        description: "The data dictionary, one entry per column."
+      - name: raw_ingestion
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+        description: "The raw data intake log: a record of the range of each original file taken into the bronze layer."
+      - name: source_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+        description: "The data provenance ledger: each raw dataset's provider, address, specification and checksum."
+      - name: table_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+        description: "The data dictionary, one entry per table."
+  - name: public_data_catalogued
+    schema: public_data
+    description: "Catalogued relations of public_data that dbt does not read: declared for the catalogue and contract C43 alone (an evaluation_only or source relation, which C43 leaves out, for the catalogue alone)."
+    meta: {catalogue_only: true}
+    tables:
+      - name: area_demand_by_voltage
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028"}
+        description: "EGC area demand by voltage (examiner statistics)."
+      - name: fit_area_pv
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_043"}
+        description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
+      - name: flow_input_hold
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_029"}
+        description: "The hold list of equipment kept out of the estimation input until its classification is settled, on the safe side. It is not an answer key."
+      - name: flow_measured
+        config:
+          meta: {sensitivity: "public", usage: "source", owner: "PI", update_freq: "annual", source: "utilities' grid information disclosure, past records",
+                 notes: "The single canonical table of power flows, unified on 2026-07-16. Parsing the raw files by column position removed the former utility_flow table's identification defect (stations of the same name colliding, with differing values); no primary key is duplicated. Checked area by area against the former table; its provenance is complete."}
+        description: "The canonical table of the transmission and distribution operators' measured power flows: measured values, partitioned by list on utility and then by range on fiscal_year, with FY2024 complete for the ten utility areas."
+      - name: landuse_mesh_1km
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_032"}
+        description: "KSJ L03-b-16 land use on a 1 km mesh: the number of 100 m cells of each class (n100 at most 100). Rebuilt from the raw files by dt/grid/rebuild_mesh_1km.py (D28, IWA-154) after the first load had doubled every count."
+      - name: mesh_economic
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Economic Census"}
+        description: "The economic census on the 500 m mesh (the 2016 census). Superseded by the dbt source estat_econ_census_2021 (#1219)."
+      - name: mesh_population
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Population Census"}
+        description: "Population and households on the 500 m mesh."
+      - name: meti_demand_stats
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
+                 notes: "FY2024 loaded on 2026-07-16."}
+        description: "Demand and PV reverse flow by municipality."
+      - name: national_holiday
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_042"}
+        description: "Japanese national holidays (Cabinet Office syukujitsu.csv, PDL 1.0 / CC BY 4.0, attribution required), replaced whole on each load. A calendar fact; no engine reads it."
+      - name: occto_supply_demand
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "OCCTO"}
+        description: "Area supply and demand actuals."
+      - name: pv_curtailment_fy2024
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "the utilities' electricity forecast pages",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
+        description: "Each utility's PV output curtailment, from its electricity forecast page."
+  - name: raw_data_catalogued
+    schema: raw_data
+    description: "Catalogued relations of raw_data that dbt does not read: the one the catalogue has a row for, an evaluation_only relation, declared for the catalogue alone. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
+    meta: {catalogue_only: true}
+    tables:
+      - name: occto_area_demand
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028"}
+        description: "OCCTO area demand: the intake table as loaded (examiner statistics)."
+  - name: release_catalogued
+    schema: release
+    description: "Catalogued relations of release that dbt does not read: declared for the catalogue and contract C43 alone."
+    meta: {catalogue_only: true}
+    tables:
+      - name: v63_run_meta
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via release"
+      - name: v63_station_monthly
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via release"
+      - name: v63_station_monthly_v5r
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
+        description: "publication surface: served to sponsors via release"

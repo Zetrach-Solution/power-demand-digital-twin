@@ -229,12 +229,14 @@ def test_the_sources_meta_names_the_licence_the_attribution_and_the_superseded_t
     )
     (old,) = [t for s in INPUTS for t in s["tables"] if t["name"] == "econ_census_mesh_1km"]
     assert "Superseded by the source estat_econ_census_2021" in old["description"]
-    project = (REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8")
-    assert re.search(
-        r"^\s+mesh_economic: platform\s+# .*superseded by the dbt source estat_econ_census_2021",
-        project,
-        re.M,
-    )
+    (superseded,) = [
+        t
+        for s in INPUTS
+        if s["schema"] == "public_data"
+        for t in s["tables"]
+        if t["name"] == "mesh_economic"
+    ]
+    assert "Superseded by the dbt source estat_econ_census_2021" in superseded["description"]
 
 
 def test_the_staging_model_pivots_the_three_indicators_by_the_loaders_labels():
