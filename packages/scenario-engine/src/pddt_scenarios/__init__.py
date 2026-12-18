@@ -10,6 +10,7 @@ A scenario is a base case plus a scenario delta. The modules:
 - `d1_added_pv`: D1, added PV;
 - `d2_added_load`: D2, added load;
 - `d3_added_storage`: D3, added storage;
-- `lake`: scenario results as Apache Iceberg tables (extra `lake`);
-- `tracking`: each scenario run as an MLflow run (extra `tracking`).
+- `lake`: scenario results as Apache Iceberg tables;
+- `tracking`: each scenario run as an MLflow run;
+- `pub_source`: the base case of a resolved model version, from its published build.
 """

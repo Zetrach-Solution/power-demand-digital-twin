@@ -4181,13 +4181,14 @@ The Airflow DAG `scenario_run` (decision 0081 point 3) claims and finishes the s
 USAGE on `scenario`, SELECT on `scenario.scenario_run` and UPDATE of `status`, `updated_at`, `dag_run_id` and `error` only (`db/pub/grants.yml`).
 Its two policies cover every organisation, since it runs every member's runs. `pddt_scenarios.job.PgRunStore` refuses a connection whose
 `current_user` is not `pub_scenario_runner`.
+It also reads `pub.station`, `pub.station_series` and `metadata.build_info` (USAGE on `pub` and `metadata`, migrate_pub_202612181611), for the base case of the resolved model version's published build (`pddt_scenarios.pub_source`).
 
 The Lead's host steps, after the migration: set the role's password with `ALTER ROLE pub_scenario_runner PASSWORD ...` over stdin, as for the other
 login roles. Then write its DSN as the first line of a file outside every repository, mode 600, on the Airflow account (`pgdt-svc`), and name
 that file in the host setting `PGDT_PUB_DSN_RUNNER_FILE` (`conf/deploy/host.env.template`). The DAG passes the path into its tasks' environment.
 Each run is also an MLflow run in the experiment `scenario-engine` (`pddt_scenarios.tracking`), so the host setting `MLFLOW_TRACKING_URI` must
-be set for Airflow ("MLflow on ESI"): a step refuses to start without it. Until a base case source is installed (the next slice of decision 0081
-point 4), a triggered run fails at `plan`, and its row's `error` says so.
+be set for Airflow ("MLflow on ESI"): a step refuses to start without it. A model version with no published build fails the run at its first area, and its row's
+`error` names the model URI.
 
 ## Things that cost someone an afternoon
 

@@ -1,4 +1,4 @@
-"""Each scenario run is an MLflow run (decision 0081 point 4), behind the optional extra `tracking` (MLflow).
+"""Each scenario run is an MLflow run (decision 0081 point 4).
 
 The base case's engine is resolved through its alias, `models:/<name>@<alias>`, once, when the run starts (`resolve_base_case`). The
 resolution is logged with the run, so a rerun of the same scenario version that reuses it (`ResolvedBaseCase.from_run`) reads the same

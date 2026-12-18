@@ -28,11 +28,10 @@ Where things come from:
   setting of this package;
 - MLflow from `MLFLOW_TRACKING_URI` (the host setting of the same name, which `orchestration/wsl/airflow_env.sh` exports to Airflow and its
   tasks); a step refuses to start without it, rather than log to a local store no one reads;
-- the run rows from `PgRunStore`, as the login role `pub_scenario_runner` (extra `jobs`), over the DSN in the file the environment variable
+- the run rows from `PgRunStore`, as the login role `pub_scenario_runner`, over the DSN in the file the environment variable
   `PGDT_PUB_DSN_RUNNER_FILE` names (the host setting of the same name; the DAG passes it on);
 - the base cases from the one `BaseCaseSource` installed in the entry-point group `pddt.base_cases`, given the model version `plan` resolved
-  (a source never resolves an alias itself). None is installed yet: the production source, which reads a resolved version's base case,
-  is the next slice, and until then `plan` fails the row saying so.
+  (a source never resolves an alias itself): `pub_source.PubBaseCaseSource`, the published build of that version, as the same role.
 """
 
 from __future__ import annotations
@@ -256,26 +255,11 @@ class PgRunStore:
     def from_env(cls, env: dict[str, str] | None = None) -> PgRunStore:
         """The store over the DSN in the file `PGDT_PUB_DSN_RUNNER_FILE` names; the Airflow run's id from AIRFLOW_CTX_DAG_RUN_ID."""
         env = dict(os.environ) if env is None else env
-        path = env.get(DSN_FILE_VAR)
-        if not path:
-            raise RuntimeError(
-                f"{DSN_FILE_VAR} is not set: the file that holds {RUNNER_ROLE}'s DSN (conf/deploy/host.env.template)"
-            )
-        return cls(_first_line(path), dag_run_id=env.get("AIRFLOW_CTX_DAG_RUN_ID") or None)
+        return cls(runner_dsn(env), dag_run_id=env.get("AIRFLOW_CTX_DAG_RUN_ID") or None)
 
     def _rows(self, sql: str, params: Sequence[Any]) -> list[dict[str, Any]]:
         if self._conn is None:
-            conn = self.connect(self.dsn)
-            try:
-                who = conn.execute("SELECT current_user AS who").fetchall()[0]["who"]
-                if who != RUNNER_ROLE:
-                    raise RuntimeError(
-                        f"{DSN_FILE_VAR} connects as {who}, not {RUNNER_ROLE}; refusing to change scenario runs"
-                    )
-            except BaseException:
-                conn.close()
-                raise
-            self._conn = conn
+            self._conn = connect_as_runner(self.dsn, self.connect)
         return list(self._conn.execute(sql, params).fetchall())
 
     def claim(self, run_id: str) -> tuple[ScenarioSpec, str]:
@@ -298,6 +282,30 @@ class PgRunStore:
         return bool(self._rows(self.FINISH, (status, error, run_id)))
 
 
+def connect_as_runner(dsn: str, connect: Callable[[str], Any]) -> Any:
+    """A connection over `dsn`, asked `current_user` first and closed and refused unless it is `pub_scenario_runner`."""
+    conn = connect(dsn)
+    try:
+        who = conn.execute("SELECT current_user AS who").fetchall()[0]["who"]
+        if who != RUNNER_ROLE:
+            raise RuntimeError(f"{DSN_FILE_VAR} connects as {who}, not {RUNNER_ROLE}; refusing it")
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def runner_dsn(env: dict[str, str] | None = None) -> str:
+    """The DSN in the file `PGDT_PUB_DSN_RUNNER_FILE` names: the first line."""
+    env = dict(os.environ) if env is None else env
+    path = env.get(DSN_FILE_VAR)
+    if not path:
+        raise RuntimeError(
+            f"{DSN_FILE_VAR} is not set: the file that holds {RUNNER_ROLE}'s DSN (conf/deploy/host.env.template)"
+        )
+    return _first_line(path)
+
+
 def _pg_connect(dsn: str) -> Any:
     import psycopg
     from psycopg.rows import dict_row
@@ -316,8 +324,7 @@ def installed_source() -> BaseCaseSource:
     found = list(entry_points(group=SOURCE_GROUP))
     if len(found) != 1:
         raise RuntimeError(
-            f"{len(found)} base case sources are installed in the entry-point group {SOURCE_GROUP}, not one "
-            "(the production source, models:/<name>@champion, is the next slice of decision 0081 point 4)"
+            f"{len(found)} base case sources are installed in the entry-point group {SOURCE_GROUP}, not one"
         )
     obj = found[0].load()
     source: BaseCaseSource = obj if hasattr(obj, "area_of") else obj()

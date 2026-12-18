@@ -28,7 +28,7 @@ host setting `PGDT_PUB_DSN_RUNNER_FILE` names; the DAG passes the path, never th
 PyIceberg's own configuration (`.pyiceberg.yaml`, or `PYICEBERG_CATALOG__...` in the scheduler's environment, which reaches the tasks).
 MLflow: `MLFLOW_TRACKING_URI`, the host setting that orchestration/wsl/airflow_env.sh exports to Airflow and its tasks; a step refuses to
 start without it. The base cases: the `BaseCaseSource` installed in the entry-point group `pddt.base_cases`, given the model version plan
-resolved; none is installed yet, so a run fails at plan and its row says so until the production source arrives.
+resolved: the published build of that version in pgdt_pub (`pddt_scenarios.pub_source`).
 
 **The asset URIs.** `iceberg://scenario/<table>`: the Iceberg namespace and table, in whichever catalogue PyIceberg's configuration names.
 
