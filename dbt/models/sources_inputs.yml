@@ -383,8 +383,8 @@ sources:
             sensitivity: "public"
             usage: null
             owner: "PI"
-            update_freq: "\u5e74\u6b21"
-            source: "\u56fd\u571f\u6570\u5024\u60c5\u5831 N03"
+            update_freq: "annual"
+            source: "MLIT National Land Numerical Information N03"
         description: "The administrative boundaries (the N03 data, version of 1 January 2024), one row per city, with its prefecture; the source the land polygon was built from. Pinned by tests/admin_boundaries_is_the_pinned_source.sql: if its content changes, the polygon built from it is no longer known to match and a person decides."
         columns:
           - name: city_code
@@ -465,8 +465,8 @@ sources:
             sensitivity: "lab"
             usage: null
             owner: "PI"
-            update_freq: "\u968f\u6642"
-            source: "\u5404\u96fb\u529b\u4f1a\u793eKML/\u7cfb\u7d71\u56f3/\u6b8b\u5dee\u6cd5"
+            update_freq: "as needed"
+            source: "utilities' KML / system diagrams / residual method"
         description: "The laboratory's register of distribution substations."
   - name: estimates
     schema: lab_data
@@ -491,8 +491,8 @@ sources:
             sensitivity: "lab"
             usage: null
             owner: "PI"
-            update_freq: "\u968f\u6642"
-            source: "\u5404\u96fb\u529b\u4f1a\u793eKML/\u7cfb\u7d71\u56f3/\u6b8b\u5dee\u6cd5"
+            update_freq: "as needed"
+            source: "utilities' KML / system diagrams / residual method"
         description: "The register of distribution substations."
   - name: canonical_checks
     schema: canonical

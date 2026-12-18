@@ -512,6 +512,12 @@ def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivit
             assert meta["sensitivity"] in allowed, (label, meta["sensitivity"])
 
 
+def test_every_catalogue_fact_is_english_ascii_text():
+    """The language rule (CLAUDE.md): a catalogue fact is English. The parsed value is checked, so a YAML \\u escape does not hide other text."""
+    bad = {(k, f): m[f] for k, m in _catalogue_facts().items() for f in CATALOGUE_FACTS if isinstance(m.get(f), str) and not m[f].isascii()}
+    assert not bad, bad
+
+
 def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_and_carry_no_dbt_test():
     """dbt connects to the warehouse database only (profiles.yml), so a published dataset's source is a definition, never a relation dbt reads: it is in schema pub
     of the publication database (no warehouse schema has that name; metadata.yml alone declares schema metadata, which the warehouse database has too, so the last
