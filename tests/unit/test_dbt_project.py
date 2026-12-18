@@ -58,6 +58,11 @@ def _models():
     return [m for p in _model_files() for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]]
 
 
+def _build_config(model):
+    """A model's config without its meta (the catalogue facts, which do not change how it is built)."""
+    return {k: v for k, v in (model.get("config") or {}).items() if k != "meta"}
+
+
 def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target():
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
@@ -473,6 +478,38 @@ def test_the_grants_file_equals_the_declared_sources():
                 assert (src.get("meta") or {}).get("grant_migration") == m, (src["name"], m)
             elif rels & later[m]:
                 assert rels - later[m] <= set(grants["select"]), (src["name"], m)      # the rest of a mixed source is granted by 030
+
+
+CATALOGUE_FACTS = ("sensitivity", "usage", "owner", "update_freq", "source")
+
+
+def _catalogue_facts():
+    """{label: config meta} of every table dbt declares: each table of the warehouse's source files and each model (#1172)."""
+    out = {f"source {s['name']}.{t['name']}": (t.get("config") or {}).get("meta") or {} for s in _all_sources() for t in s["tables"]}
+    out.update({f"model {m['name']}": (m.get("config") or {}).get("meta") or {} for m in _models()})
+    return out
+
+
+def test_every_declared_tables_catalogue_owner_is_one_of_the_projects_owners():
+    owners = yaml.safe_load(_text("dbt_project.yml"))["vars"]["owners"]
+    facts = _catalogue_facts()
+    assert facts and owners
+    bad = {k: m.get("owner") for k, m in facts.items() if m.get("owner") is not None and m["owner"] not in owners}
+    assert not bad, bad
+
+
+def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivity_the_catalogue_allows():
+    """The five facts of metadata.table_catalog, each key present; sensitivity one of the values its CHECK allows. A table the catalogue has no row
+    for carries all five as null, never some."""
+    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    allowed = set(re.findall(r"'([^']*)'", check[1]))
+    assert allowed == {"public", "lab", "proprietary"}
+    for label, meta in _catalogue_facts().items():
+        assert set(CATALOGUE_FACTS) <= set(meta), (label, sorted(set(CATALOGUE_FACTS) - set(meta)))
+        if meta["sensitivity"] is None:
+            assert all(meta[f] is None for f in CATALOGUE_FACTS), label
+        else:
+            assert meta["sensitivity"] in allowed, (label, meta["sensitivity"])
 
 
 def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_and_carry_no_dbt_test():
@@ -1623,7 +1660,7 @@ def test_the_grid_rollup_models_are_materialized_views_dbt_never_replaces_with_o
     test reads the four names. The sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_ROLLUP_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view"}, name
+        assert _build_config(models[name]) == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert "migrate_067" in models[name]["description"] and stored in models[name]["description"], name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
@@ -1662,7 +1699,7 @@ def test_the_utility_area_and_cell_weight_models_are_materialized_views_dbt_neve
     sources stay declared for C43 (dbt_runner's SELECT of migrate_034)."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (stored, columns) in GRID_AREA_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view"}, name
+        assert _build_config(models[name]) == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert "migrate_069" in models[name]["description"] and stored in models[name]["description"], name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
@@ -1697,7 +1734,7 @@ def test_the_substation_pv_model_is_a_materialized_view_dbt_never_replaces_with_
     hand-run builder, the strangler proof and its report of known differences are gone. The model's own tests read the model; the source keeps the view
     declared for C43 (dbt_runner's SELECT of migrate_030), and no model or test reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_pv")
-    assert model["config"] == {"materialized": "materialized_view"}
+    assert _build_config(model) == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_PV_COLUMNS
     assert not (REPO / "dt" / "foundation" / "build_substation_pv.py").exists()
     assert not (REPO / "tests" / "unit" / "test_build_substation_pv_sums.py").exists()           # its D49 guard reads the model now (test_substation_pv_sums.py)
@@ -1736,7 +1773,7 @@ def test_the_input_coverage_is_a_materialized_view_dbt_never_replaces_and_its_pr
     that view, so the model is a materialized view that a build refreshes in place; a change ships with --full-refresh -s input_coverage+, which rebuilds the reader view too. The strangler proof compared the
     model with the stored copy that migrate_058 removes (its last run is inside the migration), so it is gone; the source keeps the view declared for C43."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "input_coverage")
-    assert model["config"] == {"materialized": "materialized_view"}
+    assert _build_config(model) == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == INPUT_COVERAGE_COLUMNS
     assert all(c.get("data_tests")[0] == "not_null" and c["data_tests"][1:] in ([], [{"dbt_utils.at_least_one": {
         "description": "Fails when the model built no rows: an empty build passes every not_null test."}}]) for c in model["columns"])
@@ -1760,7 +1797,7 @@ def test_the_station_features_are_a_materialized_view_dbt_never_replaces_with_on
     build refreshes in place; a change ships by --full-refresh -s <model>+), returns the table's 24 columns in its order, and is the only writer: the hand-run builder and the strangler
     proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "station_features")
-    assert model["config"] == {"materialized": "materialized_view"}
+    assert _build_config(model) == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == STATION_FEATURES_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))
     final = body[body.rindex("\nselect "):]
@@ -1793,7 +1830,7 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
     build refreshes in place; a change ships by --full-refresh -s <model>+), returns the table's four columns in its order, and is the only writer: the hand-run builder, its unit test
     and the strangler proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_mesh")
-    assert model["config"] == {"materialized": "materialized_view"}
+    assert _build_config(model) == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_MESH_COLUMNS
     body = re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))
     assert re.findall(r"\b(utility|station_id|as \w+)\b", body[:body.index("\nfrom")]) == ["utility", "station_id", "as mesh_1km", "as mesh_500m"]
@@ -1831,7 +1868,7 @@ def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_w
     by ref, so dbt orders them after it; canonical.v_fit_pv_city_solar, which only a proof read, is declared nowhere."""
     models = {m["name"]: m for m in yaml.safe_load(_text("models/schema.yml"))["models"]}
     for name, (_stored, columns) in PV_MESH_RELATIONS.items():
-        assert models[name]["config"] == {"materialized": "materialized_view"}, name
+        assert _build_config(models[name]) == {"materialized": "materialized_view"}, name
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert not (DBT / "tests" / f"strangler_{name}_identical.sql").exists(), name
     final = re.sub(r"--[^\n]*", "", _text("models/pv_mesh_1km.sql"))

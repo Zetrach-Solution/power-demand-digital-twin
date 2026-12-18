@@ -192,6 +192,9 @@ vars:
   # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
   # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.
   c43_withheld_on_copy: [archive, exp_estimation]
+  # The owners a dbt-declared table's catalogue facts may name (its config meta: sensitivity, usage, owner, update_freq, source; #1172): the values the
+  # column owner of metadata.table_catalog holds for the tables dbt declares. tests/unit/test_dbt_project.py holds every meta.owner to this list.
+  owners: [PI, pgdt, platform]
   # The feed-in-tariff data month the city totals read (models/fit_pv_city_solar.sql), as public_data.fit_b_city writes it (yyyymm text). Pinned, never
   # max(data_month): a reload of the sheet or an unrelated build must not move the served PV or the engine's PV input. tests/fit_b_city_has_the_pinned_month.sql
   # fails if the source has no row of it. Moving to a newer month is a change of this line with a release note (RUNBOOK.md).

@@ -22,6 +22,13 @@ sources:
     meta: {grant_migration: "047"}
     tables:
       - name: station_features
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_063"
         description: "The station features under the name their readers use: a view over dbt_prod.station_features, the model of the same name as the prod target builds it, created by migrate_063. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_station_features.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it, and the test of contract C4 counts its rows."
         columns:
           - name: node_id
@@ -29,6 +36,13 @@ sources:
           - name: product
             description: "Which estimate the row summarises: v5_blind or v5r_reconciled."
       - name: v_station_key_master
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The register's master station keys, one row per engine station id and register key, from the naming bridge with every non-master row left out. A view the database owner holds: dbt_runner reads this view and has no access to the bridge itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
@@ -43,6 +57,13 @@ sources:
     meta: {grant_migration: "049"}
     tables:
       - name: substation_mesh
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_064"
         description: "The mesh code of each station under the name its readers use: a view over dbt_prod.substation_mesh, the model of the same name as the prod target builds it, created by migrate_064. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_substation_mesh.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         columns:
           - name: utility
@@ -59,6 +80,13 @@ sources:
     meta: {grant_migration: "051"}
     tables:
       - name: mesh_city_map
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_066"
         description: "The city of each 1 km mesh cell under the name its readers use: a view over dbt_prod.mesh_city_map, the model of the same name as the prod target builds it, created by migrate_066. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_mesh_city_map.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         columns:
           - name: mesh_1km
@@ -75,11 +103,25 @@ sources:
     meta: {grant_migration: "050"}
     tables:
       - name: japan_land
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_017"
         description: "The land polygon of Japan, one row: the administrative boundaries (public_data.admin_boundaries, 1,905 rows) dissolved and simplified once by ST_MakeValid(ST_SimplifyPreserveTopology(ST_Union(geom), 0.002)). A pinned input, not a transform: that recipe is not repeatable on one server (two runs on the same data differ by 5.49 km2 in 259 pieces, all coastal slivers within 100 m, the largest 0.19 km2; the same size as a run against this table), so it is not rebuilt in dbt. Its content is pinned by tests/japan_land_is_the_pinned_polygon.sql (md5 bc700d4d7e3bfc01ac3e97b1e255ae82 over its 650,896 points); if the pin fails, a person decides. Read only."
         columns:
           - name: geom
             description: "The land geometry, in the project's longitude and latitude coordinates."
       - name: mesh_grid
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_017"
         description: "The national 1 km mesh grid of land cells, JIS third-order codes: a cell is kept when its envelope intersects a simplified prefecture polygon of public_data.admin_boundaries. A pinned input, not a transform: that recipe is not exactly repeatable on one server (two runs on the same data: only 14 of the 47 simplified prefecture polygons equal run against run, and 1 to 4 border cells of 388,753 flip), while the cell geometry is exact (each envelope equals the arithmetic of its code). The allocation builder reads this table (every land mesh), so a rebuild would move its input: it needs a deterministic recipe and a check on the allocation. Its content is pinned by tests/mesh_grid_is_the_pinned_grid.sql (388,753 cells, md5 99396306a475c6c2767350dfdcb99b07). Read only."
         columns:
           - name: mesh_1km
@@ -92,6 +134,13 @@ sources:
     meta: {grant_migration: "052"}
     tables:
       - name: v_fit_city_xwalk
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The crosswalk from a feed-in-tariff sheet's municipality name to the city, one row per sheet name (1,742 rows). It has no generator anywhere (IWA-94): it was made once and cannot be regenerated, so it is a pinned input, not a transform. Its content is pinned by tests/fit_city_xwalk_is_the_pinned_crosswalk.sql (1,742 rows, md5 5826381cc1efcd93ea6639416ccc92a8); if the pin fails, a person decides. Read only."
         columns:
           - name: fit_name
@@ -108,6 +157,13 @@ sources:
     meta: {grant_migration: "052"}
     tables:
       - name: fit_b_city
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The feed-in-tariff municipal sheets, one row per sheet, municipality, energy type, capacity class and value. The city totals read one data month, the project variable fit_data_month, never the latest loaded; tests/fit_b_city_has_the_pinned_month.sql fails if the source has no row of it."
         columns:
           - name: data_month
@@ -125,6 +181,13 @@ sources:
           - name: value
             description: "The sheet's value, kW or a count by sheet type."
       - name: census_mesh_1km
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The census households of each 1 km mesh cell."
         columns:
           - name: mesh_1km
@@ -134,6 +197,13 @@ sources:
           - name: households
             description: "Households in the cell."
       - name: census_dwelling_mesh_1km
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "rebuild_mesh_1km"
         description: "The census dwellings of each 1 km mesh cell, by type."
         columns:
           - name: mesh_1km
@@ -146,6 +216,13 @@ sources:
     meta: {grant_migration: "073"}
     tables:
       - name: climate_mesh_1km
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The climate normals of each 1 km mesh cell (KSJ G02): the parent values the 500 m climate feature table must copy exactly."
         columns:
           - name: mesh_1km
@@ -166,6 +243,13 @@ sources:
     meta: {grant_migration: "073"}
     tables:
       - name: feature_dwelling_500m
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_032"
         description: "Households and detached households per 500 m cell: the exact sum of the 250 m census dwelling cells (nested_sum)."
         columns:
           - name: mesh_code
@@ -183,6 +267,13 @@ sources:
           - name: derivation
             description: "How the value was derived: nested_sum, nested_mean, equal_split, replicated or undefined_zero_weight."
       - name: feature_landuse_500m
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_032"
         description: "Land-use cell counts per 500 m cell: the exact count of the 100 m source cells (nested_sum), so at most 25."
         columns:
           - name: mesh_code
@@ -220,6 +311,13 @@ sources:
           - name: derivation
             description: "How the value was derived: nested_sum, nested_mean, equal_split, replicated or undefined_zero_weight."
       - name: feature_census_500m
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_032"
         description: "Census population and households per 500 m cell: an equal split of the 1 km table among the registry children (equal_split). Not an observation at 500 m."
         columns:
           - name: mesh_code
@@ -233,6 +331,13 @@ sources:
           - name: derivation
             description: "How the value was derived: nested_sum, nested_mean, equal_split, replicated or undefined_zero_weight."
       - name: feature_climate_500m
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_032"
         description: "Climate normals per 500 m cell: each value copied from the 1 km parent (replicated). Not an observation at 500 m."
         columns:
           - name: mesh_code
@@ -252,6 +357,13 @@ sources:
           - name: derivation
             description: "How the value was derived: nested_sum, nested_mean, equal_split, replicated or undefined_zero_weight."
       - name: feature_report
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_032"
         description: "What the loader recorded: rows loaded per table, losses, and the source totals; one row per item."
         columns:
           - name: item
@@ -266,6 +378,13 @@ sources:
     meta: {grant_migration: "050"}
     tables:
       - name: admin_boundaries
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "PI"
+            update_freq: "\u5e74\u6b21"
+            source: "\u56fd\u571f\u6570\u5024\u60c5\u5831 N03"
         description: "The administrative boundaries (the N03 data, version of 1 January 2024), one row per city, with its prefecture; the source the land polygon was built from. Pinned by tests/admin_boundaries_is_the_pinned_source.sql: if its content changes, the polygon built from it is no longer known to match and a person decides."
         columns:
           - name: city_code
@@ -286,6 +405,13 @@ sources:
     meta: {grant_migration: "057"}
     tables:
       - name: input_coverage
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_062"
         description: "The coverage of the estimation input, one row per utility and fiscal year of public_data.flow_estimation_input, under the name its readers use: a view over dbt_prod.input_coverage, the model of the same name as the prod target builds it, created by migrate_058 and repointed by migrate_062. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_input_coverage.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
         loaded_at_field: loaded_at
         freshness:                                         # public_data.flow_measured is irregular: yearly's thresholds (the rule above)
@@ -316,10 +442,31 @@ sources:
     meta: {grant_migration: "047"}
     tables:
       - name: estimated_demand_fy2024
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The estimated hourly net flow, total demand and PV of each distribution substation for FY2024, one row per station and hour, as the engine wrote it."
       - name: estimated_demand_fy2024_v5r
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The reconciled version of the same estimate, kept for comparison. It is not a validation claim."
       - name: substation_master
+        config:
+          meta:
+            sensitivity: "lab"
+            usage: null
+            owner: "PI"
+            update_freq: "\u968f\u6642"
+            source: "\u5404\u96fb\u529b\u4f1a\u793eKML/\u7cfb\u7d71\u56f3/\u6b8b\u5dee\u6cd5"
         description: "The laboratory's register of distribution substations."
   - name: estimates
     schema: lab_data
@@ -330,8 +477,22 @@ sources:
     meta: {grant_migration: "047"}
     tables:
       - name: estimated_demand_fy2024
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The estimated hourly net flow, total demand and PV of each distribution substation for FY2024, one row per station and hour, as the engine wrote it."
       - name: substation_master
+        config:
+          meta:
+            sensitivity: "lab"
+            usage: null
+            owner: "PI"
+            update_freq: "\u968f\u6642"
+            source: "\u5404\u96fb\u529b\u4f1a\u793eKML/\u7cfb\u7d71\u56f3/\u6b8b\u5dee\u6cd5"
         description: "The register of distribution substations."
   - name: canonical_checks
     schema: canonical
@@ -339,11 +500,25 @@ sources:
     meta: {grant_migration: "065"}
     tables:
       - name: hosting_capacity
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_017"
         description: "The headroom screen per station, as dt/foundation/hc_engine.py writes it. The test of its coverage counts its rows against the station features."
         columns:
           - name: node_id
             description: "The station's node identifier, the utility and the register identifier joined by a colon."
       - name: v_demand_values
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of canonical.demand, the decision layer's representative week of the estimate, with four of its columns: no tier and no confidence, which say which stations have a station-level answer key. A view the database owner holds (migrate_065); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: node_id
@@ -355,6 +530,13 @@ sources:
           - name: demand_mw
             description: "The net flow the projection took from the estimate, in MW."
       - name: v_estimation_run_published
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of the run register, lab_data.estimation_run, with two of its columns. A view the database owner holds (migrate_065); dbt_runner reads this view and has no access to the register itself (dbt/grants.yml, views_by_migration)."
         data_tests:
           - dbt_utils.expression_is_true:
@@ -375,6 +557,13 @@ sources:
     meta: {grant_migration: "083"}
     tables:
       - name: v_demand_tier
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of canonical.demand with two of its columns, the station and its tier. A view the database owner holds (migrate_083); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: node_id
@@ -387,6 +576,13 @@ sources:
     meta: {grant_migration: "084"}
     tables:
       - name: v_table_classification
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of metadata.table_catalog with four of its columns, the relation and its two labels. A view the database owner holds (migrate_084); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: schema_name
@@ -403,6 +599,13 @@ sources:
     meta: {grant_migration: "085"}
     tables:
       - name: v_flow_secondary_voltage
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The rows of public_data.flow_measured whose secondary voltage is not null, with four of their columns: the device and its type, not the voltage or the flow. A view the database owner holds (migrate_085); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
@@ -419,6 +622,13 @@ sources:
     meta: {grant_migration: "089"}
     tables:
       - name: v_published_run_commit
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The rows of the run register, lab_data.estimation_run, whose published flag is true, with two of their columns: the run and its commit, not the flag, parameters, metrics or notes. A view the database owner holds (migrate_089); dbt_runner reads this view and has no access to the register itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: run_id
@@ -431,6 +641,13 @@ sources:
     meta: {grant_migration: "202612151030"}
     tables:
       - name: haihen_roster
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_017"
         description: "The distribution substations of the ten utilities' published capacity lists, one row per utility and official code, with voltages and capacities as the lists give them (dt/foundation/build_canonical_roster.py)."
         columns:
           - name: utility
@@ -462,6 +679,13 @@ sources:
           - name: legacy_sid
             description: "The register station id the roster build matched the row to by name; empty where it matched none. dim_substation matches on it, never on a name."
       - name: v_pv_regional_gen
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of the hourly potential PV per area (the estimates schema's pv_regional_gen, written by dt/foundation/compute_pv_regional_fy2024.py) with its four columns. A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
@@ -473,6 +697,13 @@ sources:
           - name: fy
             description: "The fiscal year the row belongs to, as the generator writes it (FY2024)."
       - name: v_pv_curtailment
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Every row of public_data.pv_curtailment_fy2024 with three of its columns: the curtailment and never the actual output, pv_actual_mw (decision 0006). A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
@@ -487,6 +718,13 @@ sources:
     meta: {grant_migration: "202612151030"}
     tables:
       - name: econ_census_mesh_1km
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The Economic Census for Business Activity on the 1 km grid (e-Stat statistical GIS, table T000918), one row per cell (dt/ingest/ingest_econ_mesh_national.py). A suppressed value is empty. Superseded by the source estat_econ_census_2021 (the 2021 census on the 500 m half mesh, with industry and size breakdowns); it stays until the engine input that reads it is repointed."
         columns:
           - name: mesh_1km
@@ -503,6 +741,13 @@ sources:
     meta: {grant_migration: "202612152330"}
     tables:
       - name: _dlt_loads
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "dlt's record of each completed load: one row per load, with the schema it loaded under. The rows a load wrote carry its load_id in their column _dlt_load_id."
         columns:
           - name: load_id
@@ -516,6 +761,13 @@ sources:
           - name: schema_version_hash
             description: "The hash of the dlt schema version the load was made under (_dlt_version.version_hash)."
       - name: _dlt_version
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "dlt's stored schema, one row per schema version it loaded under: the column names, types and hints it holds for the tables, and the contract."
         columns:
           - name: version
@@ -531,6 +783,13 @@ sources:
           - name: schema
             description: "The schema itself, as dlt's JSON."
       - name: _dlt_pipeline_state
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "dlt's pipeline state, one row per state version: dlt restores the pipeline from here on each run, so the loader keeps no state of its own on the host."
         columns:
           - name: version
@@ -567,6 +826,13 @@ sources:
       consent: "none"
     tables:
       - name: ksj_railway_line
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per N02 railway section, in the file's order."
         columns:
           - name: feature_no
@@ -592,6 +858,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_railway_station
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per N02 line-station: a station served by n lines has n rows, which share one station group code. The station is drawn as its platform line."
         columns:
           - name: feature_no
@@ -623,6 +896,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_railway_class
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The railway class code list (ordinary railway, tramway, monorail and the rest), the source codes as they are."
         columns: &ksj_code_list_columns
           - name: code
@@ -636,6 +916,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_institution_type
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The institution type code list (JR Shinkansen, JR conventional line, public, private, third sector), the source codes as they are."
         columns: *ksj_code_list_columns
   - name: ksj_station_ridership
@@ -653,6 +940,13 @@ sources:
       consent: "none"
     tables:
       - name: ksj_station_ridership
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per station code and year. Sum only duplicate_code = 1 for a total."
         columns:
           - name: station_code
@@ -676,9 +970,23 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_ridership_duplicate_code
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "S12's duplicate code list, the source codes as they are: 1 marks the row a total counts."
         columns: *ksj_code_list_columns
       - name: ksj_ridership_data_code
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "S12's data code list, the source codes as they are: whether a figure is published for the station and year."
         columns: *ksj_code_list_columns
   # The 2021 Economic Census on the half mesh (#1219): e-Stat's statistical GIS, loaded by dlt (dt/ingest/estat_econ_census_2021.py), the tables created by
@@ -699,6 +1007,13 @@ sources:
       consent: "none"
     tables:
       - name: estat_econ_census_2021_mesh500_industry
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "e-Stat T001162: establishments and employees by industry division (A to S) on the half mesh, one row per mesh and indicator; the indicators are described in estat_econ_census_2021_indicator."
         meta: {stats_id: "T001162"}
         columns: &estat_econ_census_2021_mesh_columns
@@ -723,10 +1038,24 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: estat_econ_census_2021_mesh500_size
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "e-Stat T001165: establishments and employees by employee-size band, organisation type and opening period on the half mesh, one row per mesh and indicator."
         meta: {stats_id: "T001165"}
         columns: *estat_econ_census_2021_mesh_columns
       - name: estat_econ_census_2021_indicator
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per indicator of T001162 and T001165: its column in the published file, the published Japanese label, an English label and the unit."
         columns:
           - name: indicator_code
@@ -765,6 +1094,13 @@ sources:
       consent: "none"
     tables:
       - name: ksj_zoning
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per polygon of the A55 zoning layer, by prefecture file, municipality layer and position. Reference information only; see the source's restriction."
         columns:
           - name: source_file
@@ -796,6 +1132,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_zoning_youto
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "The zoning code list: each code the files use, paired with the statutory zone (of the thirteen of the City Planning Act) its name gives, and that zone's group."
         columns:
           - name: code
@@ -811,6 +1154,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: ksj_zoning_mesh500
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "Square metres of zoning per JIS half mesh (500 m) and zone group, from the intersection of each polygon with the cell (grid.cell_geom), built by the loader in PostGIS after each load. A mesh with no row has no zoning designated: that is not unknown."
         columns:
           - name: mesh_code
@@ -843,6 +1193,13 @@ sources:
       consent: "none"
     tables:
       - name: estat_housing_2023_municipality
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per municipality and indicator of the six workbooks; the indicators are described in estat_housing_2023_indicator."
         columns:
           - name: municipality_code
@@ -870,6 +1227,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: estat_housing_2023_indicator
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per indicator of the six workbooks: its workbook and column, the published Japanese label, an English label, the unit and the reference period."
         columns: &estat_municipal_lookup_columns
           - name: dimension
@@ -909,6 +1273,13 @@ sources:
       consent: "none"
     tables:
       - name: estat_manufactures_2020_municipality
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per municipality, industry major group and indicator; establishments with 4 or more persons; the indicators and industries are described in estat_manufactures_2020_indicator."
         columns: &estat_municipal_industry_columns
           - name: municipality_code
@@ -938,6 +1309,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: estat_manufactures_2020_indicator
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2020 table: Japanese and English label, unit and reference period."
         columns: *estat_municipal_lookup_columns
   - name: estat_manufacturing_2025
@@ -956,9 +1334,23 @@ sources:
       consent: "none"
     tables:
       - name: estat_manufacturing_2025_municipality
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per municipality, industry major group and indicator; all establishments; the indicators and industries are described in estat_manufacturing_2025_indicator."
         columns: *estat_municipal_industry_columns
       - name: estat_manufacturing_2025_indicator
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per measure (dimension indicator) and per industry code (dimension industry) of the 2025 table: Japanese and English label, unit and reference period."
         columns: *estat_municipal_lookup_columns
   # PLATEAU buildings (#1221): Project PLATEAU's 3D City Models, loaded by dlt (dt/ingest/plateau_buildings.py), the tables created by
@@ -979,6 +1371,13 @@ sources:
       consent: "none"
     tables:
       - name: plateau_building_mesh500
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per JIS half mesh holding at least one building (by its footprint's centroid) of a covered city: building count, footprint area and estimated floor area by usage group, and PLATEAU's own floor area beside them. A mesh with no row is unknown, not zero: it lies outside the covered cities, or inside one with no building there; plateau_municipality says which cities are covered. A mesh on the edge of a covered city counts only that city's buildings. A building with no footprint is in no mesh (plateau_municipality.buildings_placed)."
         columns:
           - name: mesh_code
@@ -1038,6 +1437,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: plateau_building_usage
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per usage code of PLATEAU's Building_usage code list: the group it is summed in, the label the cities' code lists give it, and an English label."
         columns:
           - name: usage_code
@@ -1053,6 +1459,13 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: plateau_municipality
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per city PLATEAU covers, as loaded: the newest edition with a CityGML zip in PLATEAU's catalogue. The coverage plateau_building_mesh500 is read against. A designated city appears under its city code, not its wards'."
         columns:
           - name: municipality_code
@@ -1097,6 +1510,13 @@ sources:
       consent: "none"
     tables:
       - name: estat_pop_census_2020_mesh500_households
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "e-Stat T001141: the household items of the census on the half mesh (households by size and family type), one row per mesh and indicator; the indicators are described in estat_pop_census_2020_indicator."
         meta: {stats_id: "T001141"}
         columns: &estat_pop_census_2020_mesh_columns
@@ -1121,14 +1541,35 @@ sources:
           - name: _dlt_id
             description: "dlt's id of the row."
       - name: estat_pop_census_2020_mesh500_labour_commuting
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "e-Stat T001144: migration (place of residence five years before), labour force status, and place of work or schooling on the half mesh, one row per mesh and indicator; mostly persons, by sex."
         meta: {stats_id: "T001144"}
         columns: *estat_pop_census_2020_mesh_columns
       - name: estat_pop_census_2020_mesh500_housing
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "e-Stat T001194: households by the tenure of their dwelling (owned, public or private rented, employer-provided, rented room) and the type of building (detached, row house, apartment building by storeys) on the half mesh, one row per mesh and indicator. It counts households, not dwellings: a vacant dwelling is not in it, and two households sharing one dwelling count twice."
         meta: {stats_id: "T001194"}
         columns: *estat_pop_census_2020_mesh_columns
       - name: estat_pop_census_2020_indicator
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         description: "One row per indicator of T001141, T001144 and T001194: its column in the published file, the published Japanese label, an English label and the unit."
         columns:
           - name: indicator_code

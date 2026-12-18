@@ -12,6 +12,11 @@ models:
       contract:
         enforced: true
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         layer: silver
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -136,6 +141,11 @@ models:
       contract:
         enforced: true
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         layer: silver
     columns:
       - name: exception_id

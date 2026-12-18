@@ -140,7 +140,7 @@ def test_the_pinned_columns_are_the_builders_and_the_models_in_both_blocks_and_t
     assert ", ".join(c.split(" ")[0] for c in TYPED.split(", ")) == ", ".join(COLUMNS)
     model = next(m for m in yaml.safe_load((REPO / "dbt" / "models" / "schema.yml").read_text(encoding="utf-8"))["models"] if m["name"] == "substation_pv")
     assert [c["name"] for c in model["columns"]] == COLUMNS
-    assert model["config"] == {"materialized": "materialized_view"}
+    assert {k: v for k, v in model["config"].items() if k != "meta"} == {"materialized": "materialized_view"}
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_every_precondition_comes_before_the_drop():

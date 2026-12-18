@@ -3,6 +3,13 @@ version: 2
 # The staging models: one source each, cleaned and keyed, no business logic.
 models:
   - name: stg_ksj__railway_station
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
     description: "One row per KSJ N02 station group: the line-stations of one station made one, with the 500 m JIS mesh cell its centre falls in. From the source ksj_railway (CC BY 4.0: a product that uses it credits KSJ N02 with the attribution in the source's meta)."
     columns:
       - name: station_group_code
@@ -29,6 +36,13 @@ models:
       - name: geometry
         description: "The centre, a PostGIS point in EPSG:4326."
   - name: stg_estat__econ_census_2021_mesh500
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
     description: "One row per JIS half mesh (500 m) of the 2021 Economic Census for Business Activity (e-Stat T001162), with the three indicators the substation load estimate reads today from the older tables as wide columns: establishments, employees, and employees in manufacturing. From the source estat_econ_census_2021 (Government of Japan Standard Terms of Use 2.0, CC BY 4.0 compatible: a product that uses it credits the source with the attribution in the source's meta). A suppressed value is null with its flag true; nothing is imputed. No engine input reads it yet."
     columns:
       - name: mesh_code
@@ -61,6 +75,13 @@ models:
         data_tests:
           - not_null
   - name: stg_estat__census_2020_mesh500
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
     description: "One row per JIS half mesh (500 m) of the 2020 Population Census, with four household indicators as wide columns: total households and single-person households (e-Stat T001141), and households in detached houses and in apartment buildings (T001194). T001194 counts households by the type of building they live in, not dwellings: a vacant dwelling is not counted, and two households sharing one dwelling count twice. From the source estat_pop_census_2020 (Government of Japan Standard Terms of Use 2.0, CC BY 4.0 compatible: a product that uses it credits the source with the attribution in the source's meta). A suppressed value is null with its flag true; nothing is imputed. No engine input reads it."
     columns:
       - name: mesh_code
