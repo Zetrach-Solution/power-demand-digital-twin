@@ -1,0 +1,13 @@
+# [experiment] #{{ issue }} {{ slug }}
+
+- Hypothesis: {{ hypothesis }}
+- Engine: `packages/{{ engine }}/`
+- MLflow experiment: `experiment-{{ issue }}`
+- Sandbox schema: `sandbox_{{ issue }}` (the dbt variable `sandbox_schema`, `dbt_vars.yml`)
+- Run: `.venv/bin/python experiments/{{ issue }}-{{ slug }} --data-snapshot <id>`
+- How an experiment is opened, run, scored, recorded and closed: `docs/EXPERIMENTATION.md`
+
+The brief below is the issue's, section for section (`docs/charter/templates/experiment-brief.md`). Everything down to the
+decision rule is filled in before the first run.
+
+{{ brief }}

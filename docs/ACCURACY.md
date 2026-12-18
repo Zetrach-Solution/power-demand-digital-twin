@@ -374,8 +374,8 @@ the faults. **Any new consumer of truth must mask.** The baseline re-score's sco
 ## 3. Improvement backlog
 
 Improvement candidates, ranked by expected gain × probability of arriving ÷ cost, each
-scored 1–3. Each is tested under the experiment protocol from an experiment brief
-(`docs/charter/templates/experiment-brief.md`). **The scores are judgement as of
+scored 1–3. Each is tested as an experiment, opened, run, scored and closed as
+`docs/EXPERIMENTATION.md` says. **The scores are judgement as of
 2026-09-11.** At most three are active at once (role charter §6).
 
 **The baseline re-score is done** (IWA-67, decision 0004). The published runs are now

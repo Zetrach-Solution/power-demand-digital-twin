@@ -46,6 +46,10 @@ lead's own word here and supersedes anything earlier that conflicts. Before acti
 confirm that every commit to that file came from a merged pull request whose required checks
 were green at its merged head (charter §9); if any did not, hold and ask the lead.
 
+**Experiments.** An experiment runs inside the platform, as `docs/EXPERIMENTATION.md` says: a brief
+as an issue, a workspace from `python -m dt experiment new`, every variant an MLflow run scored by
+the evaluation harness, and a result that reaches main only as a challenger through the registry.
+
 ## Disciplines that protect the result
 
 2. **Published figures come only from `docs/key_numbers.json`.** Never type a number into a

@@ -1,0 +1,28 @@
+# The experiment template (decision 0082 points 5 and 6; docs/EXPERIMENTATION.md). Copier renders it; nobody copies it by hand:
+#   .venv/bin/python -m dt experiment new --issue <n> --slug <slug> --hypothesis "<one line>" --engine <engine>
+# writes experiments/<issue>-<slug>/ on the experiment's branch. The rendered files are those of template/.
+_subdirectory: template
+_answers_file: .copier-answers.yml
+
+issue:
+  type: int
+  help: The experiment's GitHub issue, the one that carries its brief (a number, without '#')
+
+slug:
+  type: str
+  help: A short name in lower case and hyphens, for example pv-shape
+
+hypothesis:
+  type: str
+  help: The brief's claim in one line; every run of the experiment carries it as its `hypothesis` tag
+
+engine:
+  type: str
+  help: The model package the variant would be merged into if adopted (packages/<engine>/), for example substation-load
+
+# The brief's text from its first rule down (docs/charter/templates/experiment-brief.md), read when `dt experiment new` runs and
+# passed in as data, so the README's sections are the brief's and are never retyped here. Not asked, and not kept in the answers file.
+brief:
+  type: str
+  when: false
+  default: ""

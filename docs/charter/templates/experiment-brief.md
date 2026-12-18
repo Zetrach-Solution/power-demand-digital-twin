@@ -1,9 +1,10 @@
 # Template: experiment brief
 
-*The brief for one improvement candidate (`docs/ACCURACY.md` §3). Copy into a new
-Linear ticket. The tracker's labels are `type` › `hypothesis`, `role` › `estimation`,
-and `source` › `professor`, `sponsor` or `internal`. Everything down to the decision
-rule is filled in before the first run.*
+*The brief for one experiment (`docs/EXPERIMENTATION.md`). Copy everything below the
+first rule into a new GitHub issue labelled `kind/build` and `experiment`. These sections
+are also the README of the experiment's workspace: `python -m dt experiment new` reads
+them from this file, so a section changes here and nowhere else. Everything down to the
+decision rule is filled in before the first run.*
 
 ---
 
