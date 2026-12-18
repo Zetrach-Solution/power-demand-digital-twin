@@ -38,6 +38,14 @@ decides on the figures of `all` only. Every other figure of both runs, the inter
 strata), is copied beside the decision as `challenger_<key>` and `champion_<key>`, reported and not gated: decision 0080 never reports a
 KPI as one pooled figure alone. When the challenger run's `model_uri` tag names a registered model version (`models:/<name>/<version>`
 or `models:/<name>@<alias>`), that version gets the tags `promotion_gate` and `promotion_gate_run_id`.
+
+The characterization baseline (decision 0082 point 1, #1240). With `baseline_run_id`, the challenger's run is also compared with the
+baseline run by `characterization.compare` (the challenger's run carries its invariants and golden samples, `characterization.characterize`;
+`byte_identical` for a change claimed byte-identical). A regression, an invariant that passed on the baseline and fails or a golden-sample
+difference, fails the gate as a broken guardrail does. The gate run then also records the tag `baseline_run_id`, per invariant the metric
+`baseline_invariant_<name>` beside the challenger's, the metric `baseline_regressions` (their count) and the regressions in
+`promotion_gate/regressions.txt`. A known failure of the baseline that still fails is not a regression; one that now passes is named in the
+tag `cleared_pending_promotion` (`<invariant>:<issue>`, comma-separated), and clears only when the challenger is promoted.
 """
 
 import argparse
@@ -55,6 +63,8 @@ TOLERANCE_RULE = "half the width of the champion's bootstrap confidence interval
 PASSED, FAILED = "passed", "failed"
 THRESHOLDS_FILE = "promotion_gate/thresholds.json"
 FAILURES_FILE = "promotion_gate/failures.txt"
+REGRESSIONS_FILE = "promotion_gate/regressions.txt"
+CLEARED_TAG = "cleared_pending_promotion"
 _BATCH = 1000  # MLflow's log_batch takes at most 1,000 metrics a call
 
 
@@ -71,6 +81,8 @@ class GateResult:
     model_version: str | None = None
     challenger: dict[str, float] = field(default_factory=dict)
     champion: dict[str, float] = field(default_factory=dict)
+    regressions: list[str] = field(default_factory=list)
+    cleared: dict[str, str] = field(default_factory=dict)
 
 
 def tolerances(champion_metrics):
@@ -154,18 +166,28 @@ def _model_version(client, model_uri):
         return None
 
 
-def gate(challenger_run_id, champion_run_id, *, client=None):
-    """Hold the challenger's evaluation run to the champion's and record the decision in a gate run (see the module's docstring).
-    Returns a GateResult; a failed gate does not raise. ValueError when the runs are not comparable."""
+def gate(
+    challenger_run_id, champion_run_id, *, baseline_run_id=None, byte_identical=False, client=None
+):
+    """Hold the challenger's evaluation run to the champion's, and to the characterization baseline when `baseline_run_id` is given, and
+    record the decision in a gate run (see the module's docstring). Returns a GateResult; a failed gate does not raise. ValueError when
+    the runs are not comparable."""
     import mlflow
     from mlflow import MlflowClient
     from mlflow.entities import Metric
     from mlflow.models import EvaluationResult
     from mlflow.models.evaluation.validation import ModelValidationFailedException
 
+    from dt.validate import characterization as C
+
     client = client or MlflowClient()
     challenger, champion = client.get_run(challenger_run_id), client.get_run(champion_run_id)
     comparable(challenger, champion)
+    against = (
+        C.compare(challenger_run_id, baseline_run_id, byte_identical, client=client)
+        if baseline_run_id
+        else None
+    )
     ours, theirs = dict(challenger.data.metrics), dict(champion.data.metrics)
     bounds = limits(theirs)
     tol = tolerances(theirs)
@@ -179,6 +201,14 @@ def gate(challenger_run_id, champion_run_id, *, client=None):
     except ModelValidationFailedException as exc:
         passed, message = False, exc.message
     margins = {n: margin(n, ours[n], bounds[n]) for n in H.NAMES}
+    regressions = against.regressions if against else []
+    cleared = against.cleared if against else {}
+    passed = passed and not regressions
+    baseline_tags = {}
+    if against:
+        baseline_tags["baseline_run_id"] = baseline_run_id
+        if cleared:
+            baseline_tags[CLEARED_TAG] = ",".join(f"{n}:{i}" for n, i in cleared.items())
 
     run = client.create_run(
         challenger.info.experiment_id,
@@ -188,6 +218,7 @@ def gate(challenger_run_id, champion_run_id, *, client=None):
             "champion_run_id": champion_run_id,
             "promotion_gate": PASSED if passed else FAILED,
             **{tag: challenger.data.tags[tag] for tag in COMPARABLE_TAGS},
+            **baseline_tags,
         },
     )
     gate_id = run.info.run_id
@@ -209,9 +240,15 @@ def gate(challenger_run_id, champion_run_id, *, client=None):
     )
     if message:
         client.log_text(gate_id, message, FAILURES_FILE)
+    if regressions:
+        client.log_text(gate_id, "\n".join(regressions) + "\n", REGRESSIONS_FILE)
     figures = {f"challenger_{k}": v for k, v in ours.items()}
     figures.update({f"champion_{k}": v for k, v in theirs.items()})
     figures.update({f"margin_{n}": v for n, v in margins.items()})
+    if against:
+        base = client.get_run(baseline_run_id).data.metrics
+        figures.update({f"baseline_invariant_{n}": base[f"invariant_{n}"] for n in C.INVARIANTS})
+        figures["baseline_regressions"] = len(regressions)
     stamp = run.info.start_time
     entries = [Metric(k, float(v), stamp, 0) for k, v in sorted(figures.items())]
     for i in range(0, len(entries), _BATCH):
@@ -235,6 +272,8 @@ def gate(challenger_run_id, champion_run_id, *, client=None):
         model_version=None if version is None else f"{version.name}/{version.version}",
         challenger={n: ours[n] for n in H.NAMES},
         champion={n: theirs[n] for n in H.NAMES},
+        regressions=list(regressions),
+        cleared=dict(cleared),
     )
 
 
@@ -246,9 +285,22 @@ def main(argv=None):
     )
     parser.add_argument("challenger_run_id")
     parser.add_argument("champion_run_id")
+    parser.add_argument(
+        "--baseline", help="the characterization baseline's run id (decision 0082 point 1)"
+    )
+    parser.add_argument(
+        "--byte-identical",
+        action="store_true",
+        help="with --baseline: compare the golden samples exactly",
+    )
     args = parser.parse_args(argv)
     try:
-        result = gate(args.challenger_run_id, args.champion_run_id)
+        result = gate(
+            args.challenger_run_id,
+            args.champion_run_id,
+            baseline_run_id=args.baseline,
+            byte_identical=args.byte_identical,
+        )
     except ValueError as exc:
         print(f"promotion gate refused: {exc}", file=sys.stderr)
         return 2
@@ -260,4 +312,8 @@ def main(argv=None):
         )
     if result.message:
         print(result.message)
+    for line in result.regressions:
+        print(f"  regression against the baseline: {line}")
+    for name, issue in result.cleared.items():
+        print(f"  known failure {name} ({issue}) passes: cleared pending promotion")
     return 0 if result.passed else 1

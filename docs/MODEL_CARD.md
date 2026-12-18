@@ -260,6 +260,20 @@ No figure is copied into this card. Read them where they are:
 - `docs/ACCURACY.md` §1.3 and §1.6 point to the same files.
 
 A challenger is held to the champion by the promotion gate, `dt/validate/promotion_gate.py` (RUNBOOK, "The promotion gate"): the hourly error rate strictly better, the seven other KPIs within half the champion's bootstrap interval, recorded in an MLflow gate run.
+It is also held to the characterization baseline (decision 0082 point 1; `dt/validate/characterization.py`; RUNBOOK, "The characterization
+baseline"): an invariant that passed on the baseline and fails blocks promotion.
+
+### Known failures
+
+The invariants the champion already fails. Each is recorded on the baseline run as `known_failure_<invariant>` with its open finding's
+issue, is not a regression while it still fails, and clears only when a promoted model passes it.
+
+| invariant | what fails | open finding |
+|---|---|---|
+| `pv_shapes_differ` | Estimated PV has one hourly shape across every substation of a utility area: one area-summed curve (`dt/foundation/compute_pv_regional_fy2024.py`) allocated by capacity (`dt/engine/estimate/v6_5/engine.py`), so every pair of substations in an area correlates at 1 | the area-wide PV shape (decision 0082, Context 1); its issue is the one the baseline run's tag `known_failure_pv_shapes_differ` names |
+
+`pv_peak_within_capacity` and `capacity_columns_described` are expected to pass; the pin step refuses a baseline with a failure that names
+no issue, so any other failure is added here with its issue when the baseline is pinned.
 
 ## Limitations
 

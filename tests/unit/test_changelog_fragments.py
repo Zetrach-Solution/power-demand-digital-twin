@@ -92,6 +92,8 @@ def test_the_rendered_entry_has_a_heading_promote_accepts_and_the_fixed_sentence
     assert entry.splitlines()[1] == "", "a blank line under the heading, as in the released entries"
     assert "\n### Added\n- **A planted change** (#1).\n  Its second line.\n\n### Fixed\n- **A planted fix** (#2).\n" in entry
     assert entry.index("<summary:") < entry.index(_released_sentence()) < entry.index("### Added")
+    baseline = [line for line in entry.splitlines() if line.startswith("<characterization baseline:")]
+    assert len(baseline) == (product == "data-platform"), "a data-platform release names its baseline run (decision 0082 point 1)"
 
 
 def test_the_fixed_sentence_in_the_template_is_the_released_one_byte_for_byte():

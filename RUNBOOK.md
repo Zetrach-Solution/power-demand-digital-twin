@@ -3550,6 +3550,22 @@ and not gated. A registered version named by the challenger's `model_uri` gets t
 The gate moves no alias. A TEPCO score of an engine calibrated on TEPCO is in-sample: its pass says the challenger fits the data it was
 calibrated on better, not that it generalises to the other areas.
 
+**The characterization baseline** (decision 0082 point 1, `dt/validate/characterization.py`) is the champion pinned as one MLflow run:
+the harness's KPIs with their intervals, golden output samples (hourly net flow, total demand and PV of a fixed sample stratified by area,
+measurement layer and capacity tercile, as artifacts, never in git), `governance/golden.py`'s per-area aggregates, and three invariants
+(`invariant_<name>`, 1 pass, 0 fail). Pinning is an operator step on ESI, never CI. As `pgdt-svc`, with the frames written as Parquet
+(hours x substations in MW; the substations file indexed by substation with `area`, `layer`, `capacity_mw`), and dbt's test of the
+published capacity columns run (`dbt test --select published_capacity_columns_name_a_unit_and_a_concept` in `dbt/`, which writes
+`target/manifest.json` and `target/run_results.json`): `MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt baseline pin --net N
+--gross G --pv P --truth T --substations S --protocol <protocol> --manifest dbt/target/manifest.json --run-results
+dbt/target/run_results.json --git-sha "$(git rev-parse HEAD)" --known-failure pv_shapes_differ=<issue>`. It refuses a failing invariant
+that names no issue, a named one that passes, and run results without that test's verdict. The release that pins it names the run id in its changelog entry.
+A candidate logs its invariants and golden samples in its evaluation run with `characterization.characterize`; then `python -m dt
+baseline compare <candidate run> <baseline run> [--byte-identical]` (exit 0 no regression, 1 a regression, 2 refused), or the gate with
+`--baseline <baseline run>`: a regression fails the gate, a known failure that now passes is tagged `cleared_pending_promotion` on the
+gate run and clears only on promotion. `--byte-identical` compares the golden samples exactly, by `governance/engine_equivalence.py`'s
+`first_difference`.
+
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`, and `scoring_service.py`'s fallback to 127.0.0.1:5500): when this server has served the
 research lane for a week. They go in one change.

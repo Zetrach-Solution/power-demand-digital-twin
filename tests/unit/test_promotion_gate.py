@@ -229,6 +229,77 @@ def test_a_registered_version_is_tagged_and_no_alias_moves(store):
     )  # a runs:/ URI names no version
 
 
+# ---------------------------------------------------------------- the characterization baseline (decision 0082 point 1, #1240)
+
+
+def _with_invariants(client, run_id, **passed):
+    """The run with every invariant's metric logged: passing unless named False."""
+    from dt.validate import characterization as C
+
+    for name in C.INVARIANTS:
+        client.log_metric(run_id, f"invariant_{name}", float(passed.get(name, True)))
+    return run_id
+
+
+def _baseline(client, exp):
+    """A baseline run whose PV shape invariant is a known failure."""
+    from dt.validate import characterization as C
+
+    run = client.create_run(
+        exp, tags={C.BASELINE_TAG: "true", "known_failure_pv_shapes_differ": "#9999"}
+    )
+    return _with_invariants(client, run.info.run_id, pv_shapes_differ=False)
+
+
+def test_a_known_failure_still_failing_does_not_block_the_gate(store):
+    client, exp, runs = store
+    challenger = _with_invariants(
+        client, scored(1.05 * BIG, "runs:/known/model"), pv_shapes_differ=False
+    )
+    baseline = _baseline(client, exp)
+    result = G.gate(challenger, runs["champion"], baseline_run_id=baseline)
+    assert result.passed and result.regressions == [] and result.cleared == {}
+    run = client.get_run(result.run_id)
+    assert run.data.tags["baseline_run_id"] == baseline and G.CLEARED_TAG not in run.data.tags
+    assert run.data.metrics["baseline_regressions"] == 0
+    assert run.data.metrics["baseline_invariant_pv_shapes_differ"] == 0
+
+
+def test_an_invariant_that_passed_on_the_baseline_and_fails_blocks_the_gate(store):
+    client, exp, runs = store
+    challenger = _with_invariants(
+        client,
+        scored(1.05 * BIG, "runs:/regressed/model"),
+        pv_shapes_differ=False,
+        pv_peak_within_capacity=False,
+    )
+    result = G.gate(challenger, runs["champion"], baseline_run_id=_baseline(client, exp))
+    assert all(m >= 0 for m in result.margins.values()), "better on every KPI"
+    assert not result.passed and len(result.regressions) == 1
+    assert "pv_peak_within_capacity" in result.regressions[0]
+    run = client.get_run(result.run_id)
+    assert run.data.tags["promotion_gate"] == "failed" and run.data.metrics["baseline_regressions"] == 1
+    text = mlflow.artifacts.load_text(f"{run.info.artifact_uri}/{G.REGRESSIONS_FILE}")
+    assert "pv_peak_within_capacity" in text
+
+
+def test_a_known_failure_now_passing_is_tagged_cleared_pending_promotion(store):
+    client, exp, runs = store
+    challenger = _with_invariants(client, scored(1.05 * BIG, "runs:/cleared/model"))
+    baseline = _baseline(client, exp)
+    result = G.gate(challenger, runs["champion"], baseline_run_id=baseline)
+    assert result.passed and result.cleared == {"pv_shapes_differ": "#9999"}
+    assert client.get_run(result.run_id).data.tags[G.CLEARED_TAG] == "pv_shapes_differ:#9999"
+    assert client.get_run(baseline).data.tags["known_failure_pv_shapes_differ"] == "#9999"
+    assert G.main([challenger, runs["champion"], "--baseline", baseline]) == 0
+
+
+def test_a_challenger_without_invariants_is_refused_against_a_baseline(store):
+    client, exp, runs = store
+    with pytest.raises(ValueError, match="lacks the invariants"):
+        G.gate(runs["better"], runs["champion"], baseline_run_id=_baseline(client, exp))
+
+
 # ---------------------------------------------------------------- refusals
 
 
