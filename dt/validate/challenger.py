@@ -38,10 +38,12 @@ Champion and challenger on one evaluation set (decision 0080 point 4, decision 0
 or `python -m dt challenger compare ...` (exit 0 passed, 1 failed, 2 refused). `score(alias, ...)` is step 2 for any alias: the version the
 alias points at predicts through `models:/<holder>@<alias>` (`model_registry.alias_uri`), and its evaluation run is tagged `model_name`
 and `model_version`, and with the data snapshot it read: `input_snapshot_sha256`, the sha256 over each input file's full-content hash
-(every file of the input and ground-truth folders, `input_hashes`, logged as `input_snapshot.json`), and `dbt_manifest_sha256`. A
-FINISHED run of the same version on the same set name, version and digest, `kpi_set`, protocol, input snapshot and dbt manifest is found
-by `search_runs` and reused (`rescore=True` scores again): a registered version is immutable and carries its git sha and image digest, and
-the version loads the caller's input folder, so the same version on other inputs is scored again.
+(every file of the input and ground-truth folders, `input_hashes`, logged as `input_snapshot.json`), `dbt_manifest_sha256`,
+`dbt_run_results_sha256` (the dbt test results the invariants are logged from), `key_map_sha256` (which columns are scored) and `areas`
+(the areas predicted, comma-joined in name order). A FINISHED run of the same version on the same set name, version and digest, `kpi_set`,
+protocol, input snapshot, dbt manifest and run results, key map and areas is found by `search_runs` and reused (`rescore=True` scores
+again): a registered version is immutable and carries its git sha and image digest, and the version loads the caller's input folder, so
+the same version on other inputs is scored again.
 `compare` scores `@challenger` and `@champion` and gates the one against the other and the baseline; the gate run carries the comparison
 report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the tag `champion_source`, `registry`, or `baseline_run` while
 `@champion` is unset and the champion's run is the baseline run. The verdict is the promotion recommendation the release names; nothing
@@ -79,6 +81,9 @@ MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
 CHAMPION_SOURCE_TAG = "champion_source"
 INPUT_SNAPSHOT_TAG = "input_snapshot_sha256"
 MANIFEST_TAG = "dbt_manifest_sha256"  # characterization's tag of the manifest's sha256
+RUN_RESULTS_TAG = "dbt_run_results_sha256"
+KEY_MAP_TAG = "key_map_sha256"
+AREAS_TAG = "areas"
 INPUT_SNAPSHOT_FILE = "input_snapshot.json"
 REGISTRY, BASELINE_RUN = "registry", "baseline_run"
 FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
@@ -231,6 +236,12 @@ def snapshot_digest(hashes: Mapping[str, str]) -> str:
     return hashlib.sha256(json.dumps(dict(sorted(hashes.items()))).encode("utf-8")).hexdigest()
 
 
+def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
+    """The key map's tag: the sha256 of its (utility, substation, key) triples in order, or of `null` without a map."""
+    triples = None if key_map is None else sorted([*pair, key] for pair, key in key_map.items())
+    return hashlib.sha256(json.dumps(triples).encode("utf-8")).hexdigest()
+
+
 def reusable(client, filters: Mapping[str, str]) -> str | None:
     """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None."""
     experiment = client.get_experiment_by_name(EXPERIMENT)
@@ -266,9 +277,10 @@ def score(
 ) -> str:
     """The id of the evaluation run of the version `alias` points at, on the registered evaluation set: the version predicts through the
     alias, `evaluation_mlflow.evaluate` scores the net flow and `characterization.characterize` logs the invariants and golden samples; the
-    run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256` and `dbt_manifest_sha256`, and
-    logs each input's hash (`input_snapshot.json`). A FINISHED run of the same version on the same set name, version and digest,
-    `kpi_set`, protocol, input snapshot and dbt manifest is returned instead of a new one, unless `rescore`. ValueError for truth that is
+    run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256`, `dbt_manifest_sha256`,
+    `dbt_run_results_sha256`, `key_map_sha256` and `areas`, and logs each input's hash (`input_snapshot.json`). A FINISHED run of the same
+    version on the same set name, version and digest, `kpi_set`, protocol, input snapshot, dbt manifest and run results, key map and
+    areas is returned instead of a new one, unless `rescore`. ValueError for truth that is
     not the set's, an alias that is not set, or an empty input folder."""
     import mlflow
 
@@ -282,6 +294,7 @@ def score(
     version, model_id = found
     capacity = substations["capacity_mw"].astype(float)
     hashes = input_hashes(input_location)
+    scored_areas = tuple(areas or AREAS)
     key = {
         MODEL_NAME_TAG: R.holder(NAME, alias),
         MODEL_VERSION_TAG: str(version),
@@ -291,6 +304,9 @@ def score(
         "evaluation_protocol": protocol,
         INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
         MANIFEST_TAG: hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest(),
+        RUN_RESULTS_TAG: hashlib.sha256(pathlib.Path(run_results_path).read_bytes()).hexdigest(),
+        KEY_MAP_TAG: key_map_digest(key_map),
+        AREAS_TAG: ",".join(sorted(scored_areas)),
     }
     if not rescore and (run_id := reusable(client, key)):
         return run_id
@@ -298,7 +314,7 @@ def score(
     with mlflow.start_run(run_name=f"{NAME}-{alias}-evaluation") as run:
         rows = predict(
             input_location,
-            tuple(areas or AREAS),
+            scored_areas,
             alias=alias,
             run_id=run.info.run_id,
             model_version=str(version),
@@ -310,8 +326,7 @@ def score(
                 IN_SAMPLE_TAG: str(scored_in_sample).lower(),
                 MODEL_NAME_TAG: key[MODEL_NAME_TAG],
                 MODEL_VERSION_TAG: key[MODEL_VERSION_TAG],
-                INPUT_SNAPSHOT_TAG: key[INPUT_SNAPSHOT_TAG],
-                MANIFEST_TAG: key[MANIFEST_TAG],
+                **{k: key[k] for k in (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)},
                 **ES.tags(evaluation_set),
             }
         )

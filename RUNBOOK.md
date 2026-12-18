@@ -3608,8 +3608,9 @@ ESI, never CI, for each release that names a challenger. As `pgdt-svc`, with the
 dbt/target/run_results.json --baseline <baseline run>`, and while `substation-load@champion` is unset `--champion <baseline run>` (refused
 once it is set). It scores `substation-load-candidates@challenger` and `substation-load@champion`, each through its alias, on the one
 evaluation set, each in an evaluation run tagged `model_name`, `model_version`, `input_snapshot_sha256` (over each file's full-content
-hash in the input and truth folders, listed in the run's `input_snapshot.json`) and `dbt_manifest_sha256`; a FINISHED run of the same
-version on the same set version and digest, `kpi_set`, protocol, input snapshot and manifest is reused (`--rescore` scores again). One gate run holds the challenger to the champion and the
+hash in the input and truth folders, listed in the run's `input_snapshot.json`), `dbt_manifest_sha256`, `dbt_run_results_sha256`,
+`key_map_sha256` and `areas`; a FINISHED run of the same version on the same set version and digest, `kpi_set`, protocol, input snapshot,
+manifest, run results, key map and areas is reused (`--rescore` scores again). One gate run holds the challenger to the champion and the
 baseline, tagged `champion_source` (`registry` or `baseline_run`), with the comparison report: `promotion_gate/comparison.json` and
 `promotion_gate/report.md`. It prints the model, both versions and runs, the set, the verdict and the gate run; exit 0 passed, 1 failed,
 2 refused. The release entry's third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.

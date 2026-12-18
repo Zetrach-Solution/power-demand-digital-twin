@@ -3,6 +3,7 @@ the characterization baseline in a gate run, on a SQLite MLflow in a temporary f
 signature, which returns synthetic rows from the input folder it is configured with; `golden.collect` is replaced. No database, network
 or real data."""
 
+import hashlib
 import json
 import pathlib
 import sys
@@ -392,8 +393,7 @@ def compare(arena, loc=None, version="1", **kwargs):
         input_location=loc or arena["first"],
         protocol=PROTOCOL,
         baseline_run_id=arena["baseline"],
-        areas=("TEPCO", "KANSAI"),
-        **{**arena["paths"], **kwargs},
+        **{"areas": ("TEPCO", "KANSAI"), **arena["paths"], **kwargs},
     )
 
 
@@ -528,6 +528,35 @@ def test_other_inputs_or_manifest_are_scored_again(arena, promoted, ring, tmp_pa
     reparsed = compare(arena, promoted["second"], manifest_path=manifest)
     assert len(evaluations(ring)) == scored + 4
     assert reparsed.challenger_run_id != first.challenger_run_id
+    assert compare(arena, promoted["second"]).challenger_run_id == first.challenger_run_id
+
+
+def test_other_run_results_key_map_or_areas_are_scored_again(arena, promoted, ring, tmp_path):
+    """The invariants come from dbt's run results, the key map picks the scored columns and the areas the predicted rows: each is in the
+    reuse key and tagged on the run."""
+    first = compare(arena, promoted["second"])
+    tags = ring.get_run(first.challenger_run_id).data.tags
+    results = arena["paths"]["run_results_path"]
+    assert tags[CH.RUN_RESULTS_TAG] == hashlib.sha256(results.read_bytes()).hexdigest()
+    assert tags[CH.KEY_MAP_TAG] == CH.key_map_digest(None) and tags[CH.AREAS_TAG] == "KANSAI,TEPCO"
+    assert compare(arena, promoted["second"], areas=("KANSAI", "TEPCO")).challenger_run_id == first.challenger_run_id
+    scored = len(evaluations(ring))
+
+    failing = tmp_path / "run_results.json"
+    failing.write_text(results.read_text(encoding="utf-8").replace('"pass"', '"fail"'), encoding="utf-8")
+    rerun = compare(arena, promoted["second"], run_results_path=failing)
+    assert len(evaluations(ring)) == scored + 2 and rerun.challenger_run_id != first.challenger_run_id
+    assert ring.get_run(rerun.challenger_run_id).data.tags[CH.RUN_RESULTS_TAG] != tags[CH.RUN_RESULTS_TAG]
+
+    long = rows(*outputs(1.0))
+    key_map = {(u, s): s for u, s in zip(long.utility, long.substation, strict=True)}
+    mapped = compare(arena, promoted["second"], key_map=key_map)
+    assert len(evaluations(ring)) == scored + 4 and mapped.challenger_run_id != first.challenger_run_id
+    assert ring.get_run(mapped.challenger_run_id).data.tags[CH.KEY_MAP_TAG] == CH.key_map_digest(key_map)
+
+    wider = compare(arena, promoted["second"], areas=("TEPCO", "KANSAI", "HOKKAIDO"))
+    assert len(evaluations(ring)) == scored + 6 and wider.challenger_run_id != first.challenger_run_id
+    assert ring.get_run(wider.challenger_run_id).data.tags[CH.AREAS_TAG] == "HOKKAIDO,KANSAI,TEPCO"
     assert compare(arena, promoted["second"]).challenger_run_id == first.challenger_run_id
 
 
