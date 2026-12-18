@@ -19,6 +19,7 @@ def main(argv=None):
         "promote": "make a registered run its area's champion (utility run_id --reason ...)",
         "model-inputs": "export the substation load engine's input folder (export --out DIR)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
+        "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ...)",
         "experiment": "render an experimentation workspace (new --issue N --slug S ...)",
         "change-record": "check a pull request's model change record (the GitHub event)",
     }
@@ -56,6 +57,10 @@ def main(argv=None):
         return m(rest)
     if verb == "baseline":
         from dt.validate.characterization import main as m
+
+        return m(rest)
+    if verb == "challenger":
+        from dt.validate.challenger import main as m
 
         return m(rest)
     if verb == "experiment":

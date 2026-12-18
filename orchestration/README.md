@@ -1,7 +1,7 @@
 # orchestration/
 
 Airflow DAGs for PGDT, the scripts that run Airflow, and the research lane's local
-MLflow tracking server and scoring service (decision 0019 phase 0). The DAGs run on
+MLflow tracking server (decision 0019 phase 0). The DAGs run on
 ESI, in the Airflow of the data platform account `pgdt-svc` (RUNBOOK, "The data
 platform on ESI"), the one data scheduler (decision 0070). Owned by the platform engineer (decision 0007, point 5). How to operate
 Airflow: `docs/runbook/airflow_wsl.md`. How to register a research-lane candidate:
@@ -28,8 +28,6 @@ pgdt_loaders.py        the loader DAGs' one declaration: each family, its loader
 freshness.py           what the platform holds per utility and fiscal year, beside what each utility has published,
                          as freshness.html (freshness_published.yaml is the by-hand record of the utilities' pages; the year
                          each page lists is in the dbt catalogue, dbt/models/sources.yml)
-scoring_service.py     the research lane's scoring service (IWA-147): an estimate
-                         export in, dt/validate's own metrics out; never writes
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)
 (the heartbeat DAG `pgdt_heartbeat` and the team-health, retention and role-waker tools live in the agents' operating space,
  the private repository pgdt-ops, `$PGDT_OPS/orchestration/`)
