@@ -47,6 +47,19 @@ def test_the_installed_group_holds_each_scenario_type_exactly_once():
     assert sorted(modification_types()) == ["add_load", "add_pv", "add_storage"]
 
 
+def test_the_one_base_case_source_is_the_published_build_and_the_job_finds_it(tmp_path, monkeypatch):
+    declared = _pyproject()["project"]["entry-points"]["pddt.base_cases"]
+    assert declared == {"pub": "pddt_scenarios.pub_source:PubBaseCaseSource.from_env"}   # the classmethod: installed_source calls it
+    names = [ep.name for ep in importlib.metadata.entry_points(group="pddt.base_cases")]
+    assert names == ["pub"], names
+    from pddt_scenarios import job
+    from pddt_scenarios.pub_source import PubBaseCaseSource
+    dsn = tmp_path / "runner.dsn"
+    dsn.write_text("dbname=pgdt_pub user=pub_scenario_runner\n", encoding="utf-8")
+    monkeypatch.setenv(job.DSN_FILE_VAR, str(dsn))
+    assert isinstance(job.installed_source(), PubBaseCaseSource)
+
+
 def test_the_lock_pins_the_build_backend_with_hashes():
     lock = (REPO / "requirements_lock.txt").read_text(encoding="utf-8").splitlines()
     i = next(n for n, line in enumerate(lock) if line.startswith("setuptools=="))

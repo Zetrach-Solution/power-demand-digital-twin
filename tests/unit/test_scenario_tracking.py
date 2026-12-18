@@ -210,7 +210,7 @@ def _deltas(cases: list[BaseCase]) -> list[Delta]:
     ]
 
 
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=20)
 @given(st.data())
 def test_the_summary_is_the_hand_sum_over_the_stations(data: st.DataObject):
     cases = [data.draw(base_cases(station_id=f"S{i}")) for i in range(data.draw(st.integers(0, 3)))]

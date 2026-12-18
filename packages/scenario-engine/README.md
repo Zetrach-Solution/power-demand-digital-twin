@@ -122,8 +122,8 @@ catalogue and base case source, and each with a `main()`-style function that `pg
 The `RunStore` protocol is the run rows (`claim`, `load`, `finish`); the `BaseCaseSource` protocol is a station's area and its base case
 of a resolved model version (a source never resolves an alias itself). The catalogue is PyIceberg's own configuration (`load_catalog()`:
 `.pyiceberg.yaml` or `PYICEBERG_CATALOG__...`); MLflow is `MLFLOW_TRACKING_URI`, and a step refuses to start without it. The base case
-source is the one object installed in the entry-point group `pddt.base_cases`; none is installed yet (the production source is the next
-slice), so on a host a run fails at `plan` and its row says why.
+source is the one object installed in the entry-point group `pddt.base_cases`, `pub_source.PubBaseCaseSource`: the
+resolved version's published build in pgdt_pub (`metadata.build_info.estimate_version` = `<model_name>.<version>`), read as the runner's role.
 
 `PgRunStore` is the PostgreSQL `RunStore`, on psycopg (in the lock): it logs in as `pub_scenario_runner`
 (`db/pub/migrate_pub_202612152230_scenario_runner.sql`), refuses any other `current_user`, binds every value, and claims with one

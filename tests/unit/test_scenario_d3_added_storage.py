@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from pddt_scenarios.base_case import BaseCase, apply_delta
@@ -22,12 +22,8 @@ _storages = st.builds(
     duration_h=_duration,
     round_trip_efficiency=_efficiency,
 )
-# The dispatch walks a year of hours over as many bands as the frame has depths below the power: an example can take longer than
-# Hypothesis's default deadline of 200 ms, which would fail a correct example.
-_no_deadline = settings(deadline=None)
 
 
-@_no_deadline
 @given(base_cases(), _storages)
 def test_the_store_stays_within_its_power_and_energy_limits_in_every_hour(
     base: BaseCase, spec: AddStorage
@@ -49,7 +45,6 @@ def test_the_store_stays_within_its_power_and_energy_limits_in_every_hour(
     assert kpis["energy_capacity_kwh"] == capacity
 
 
-@_no_deadline
 @given(base_cases(), _storages)
 def test_the_store_charges_only_from_export_and_discharges_only_into_load_without_pv(
     base: BaseCase, spec: AddStorage
@@ -63,7 +58,6 @@ def test_the_store_charges_only_from_export_and_discharges_only_into_load_withou
     assert np.all(scenario[flow < 0] >= 0)
 
 
-@_no_deadline
 @given(base_cases(), _storages)
 def test_storage_alone_never_raises_reverse_flow_or_overload_hours(
     base: BaseCase, spec: AddStorage

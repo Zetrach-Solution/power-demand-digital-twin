@@ -44,6 +44,10 @@ add_pv = "pddt_scenarios.d1_added_pv:MODIFICATION_TYPE"
 add_load = "pddt_scenarios.d2_added_load:MODIFICATION_TYPE"
 add_storage = "pddt_scenarios.d3_added_storage:MODIFICATION_TYPE"
 
+# The scenario job's base case source (pddt_scenarios.job.installed_source): exactly one, a callable that returns the source.
+[project.entry-points."pddt.base_cases"]
+pub = "pddt_scenarios.pub_source:PubBaseCaseSource.from_env"
+
 # Lint and format: plain ruff, configured here and nowhere else. CI (gates.yml, the unit job), the agent job's pre-commit manual stage and the pre-commit hooks run
 #   python -m ruff check .
 #   python -m ruff format --check .

@@ -411,9 +411,40 @@ def test_a_step_takes_a_run_id_that_is_a_uuid_only():
     assert job._args(["--run-id", run_id, "--area", "kanto"], area=True).area == "kanto"
 
 
-def test_no_base_case_source_is_installed_yet():
-    with pytest.raises(
-        RuntimeError,
-        match="0 base case sources are installed in the entry-point group pddt.base_cases",
-    ):
-        job.installed_source()
+def test_a_run_goes_end_to_end_on_the_published_build_source(
+    catalog: SqlCatalog, client: MlflowClient
+):
+    from test_scenario_pub_source import (  # same folder: one stand-in for both files
+        BUILD_RUN,
+        FakePub,
+        series,
+    )
+
+    from pddt_scenarios.pub_source import PubBaseCaseSource
+
+    keys = ("TEPCO/A1", "TEPCO/A2", "KYUSHU/B1")
+    conn = FakePub(
+        builds={"m.1": BUILD_RUN},
+        stations={k: {**series(i), "capacity_mw": 20.0} for i, k in enumerate(keys)},
+    )
+    source = PubBaseCaseSource("dsn", connect=lambda dsn: conn)
+    spec = ScenarioSpec.model_validate(
+        {
+            "base_case": {"model_name": "m", "weather_year": 2024},
+            "modifications": [
+                {"type": "add_pv", "station_id": keys[0], "size_kw": 120},
+                {"type": "add_load", "station_id": keys[1], "size_kw": 25, "profile": "demand"},
+                {"type": "add_storage", "station_id": keys[2], "power_kw": 50, "duration_h": 2},
+            ],
+        }
+    )
+    store = MemoryRuns()
+    run_id = store.add(spec)
+    areas = job.plan(run_id, store=store, catalog=catalog, source=source, client=client)
+    assert areas == ["KYUSHU", "TEPCO"]
+    for a in areas:
+        job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
+    job.succeed(run_id, store=store, catalog=catalog, client=client)
+    assert store.rows[run_id]["status"] == "succeeded"
+    assert [d.station_id for d in lake.read_result(catalog, spec_hash(spec), run_id)] == sorted(keys)
+    assert [p for s, p in conn.seen if s == PubBaseCaseSource.BUILD] == [("m.1",)]
