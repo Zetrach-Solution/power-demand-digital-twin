@@ -20,6 +20,12 @@
 --     031, 033, 034, 047, 049, 051, 057, 072, 078 to 080, 082, db/init/03_roles.sql) and has not been compared with the database by its author: if the
 --     database disagrees the file stops, names the view and both lists, and changes nothing. Correct the grants in the model file and this list together,
 --     in a pull request, then apply. dbt grants exactly those roles each time it builds a view, so a reader missing from the list would lose the view.
+--   * the eight views migrate_202612181130 drops (canonical.substation_pv, the five grid names of the PV roll-up, public_data.pv_mesh_1km and
+--     staging.fit_pv_city_solar; the list rebuilt below): this file works whether or not 181130 has been applied. Flyway applies 181130 first
+--     (outOfOrder is off), so on the warehouse of record they are absent here; a copy without 181130 still has them. One of the eight that exists is
+--     checked and handed over like the other six. One that is absent is skipped if canonical.correction_log holds 181130's line for it, and the next
+--     pgdt_dbt run rebuilds it (#1247), as a model of models/reader_views/ owned by dbt_runner, with its contract, comments and grants. Absent without
+--     that line, it stops the file. Every other precondition is as strict for them as for the six, which must exist.
 --   * the hand-off: GRANT USAGE, CREATE on canonical, grid, public_data and staging to dbt_runner, the prod target's login; then ALTER VIEW ... OWNER TO
 --     dbt_runner for each view (PostgreSQL asks that the new owner may create in the view's schema). The grants on each view stay as they are, the
 --     grantor now dbt_runner. The rows do not move: each view still reads its dbt_prod relation, which dbt_runner owns, with its owner's rights.
@@ -32,7 +38,9 @@
 -- Who reads them. Nothing changes for a reader: the same name, columns, types, rows and grants. The engine reads canonical.substation_pv, so
 -- governance/migration_engine_reads.py rehearses this file before it is applied:
 --     DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_202612181500_dbt_owns_reader_views.sql
--- and the Lead expects SAME (exit 0): an owner change moves no row.
+-- and the Lead expects SAME (exit 0): an owner change moves no row. Where migrate_202612181130 has been applied, canonical.substation_pv is absent
+-- before and after this file, until the next pgdt_dbt run rebuilds it (#1247): the rehearsal then reports that it could not rehearse, never SAME, and
+-- this file's own assertions are the proof.
 --
 -- Approval. This file widens what an agent login may do. dbt_runner gains CREATE on four production schemas and ownership of fourteen views readers
 -- read, canonical.substation_pv among them, which the engine reads. With full_refresh false gone from the models, any run of the DAG pgdt_dbt with
@@ -44,11 +52,13 @@
 --
 -- Lock. ALTER VIEW ... OWNER takes ACCESS EXCLUSIVE on the view until the transaction ends; lock_timeout makes the file fail, not queue. Apply it when no
 -- dbt run and no estimate is in progress. After it, the next run of the DAG pgdt_dbt builds the fourteen views as dbt models (a view is replaced at each
--- build); until then they are the views of the migrations, owned by dbt_runner.
+-- build); until then those that exist are the views of the migrations, owned by dbt_runner, and those migrate_202612181130 dropped are absent: the next
+-- pgdt_dbt run rebuilds them (#1247).
 --
--- It runs on the warehouse of record and nowhere else, as Flyway's pgdt_migrator (decision 0064). Ends with assertions: each view owned by dbt_runner,
--- reading its relation alone, with nothing depending on it and exactly its readers' SELECT; dbt_runner's USAGE and CREATE on the four schemas, and no
--- CREATE there for pgdt_transform or dbt_dev_runner.
+-- It runs on the warehouse of record and nowhere else, as Flyway's pgdt_migrator (decision 0064). Ends with assertions: each view that exists (one of the
+-- eight of migrate_202612181130 may be absent, as above) owned by dbt_runner, reading its relation alone, which dbt_runner can read, with no grant but
+-- SELECT and none for PUBLIC; every other of the fourteen present; dbt_runner's USAGE and CREATE on the four schemas, and no CREATE there for
+-- pgdt_transform or dbt_dev_runner.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
 -- Reversal: db/rollback/202612181500_dbt_owns_reader_views_before.sql, as the superuser, AFTER the code of this pull request is reverted (the reverted
@@ -95,6 +105,9 @@ DECLARE
     'pgdt_estimation,pgdt_ingest,pgdt_read,pgdt_transform,pi_admin,researcher_rw,student_ro',
     'pgdt_estimation,pgdt_ingest,pgdt_read,pgdt_transform,pi_admin,researcher_rw,student_ro',
     'pgdt_ingest'];
+  -- the eight views migrate_202612181130 drops: each may be absent, and then the next pgdt_dbt run rebuilds it (#1247)
+  rebuilt constant text[] := ARRAY['canonical.substation_pv', 'grid.pv_capacity_cell', 'grid.pv_cell_weight', 'grid.pv_rollup_movement',
+                                   'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.pv_mesh_1km', 'staging.fit_pv_city_solar'];
   reader_schemas constant text[] := ARRAY['canonical', 'grid', 'public_data', 'staging'];
   i int;
   s text;
@@ -116,7 +129,11 @@ BEGIN
 
   FOR i IN 1 .. array_length(views, 1) LOOP
     IF to_regclass(views[i]) IS NULL THEN
-      RAISE EXCEPTION 'migrate_202612181500: % does not exist', views[i];
+      -- absent: allowed only for a view migrate_202612181130 dropped, with its record, and then nothing here touches it
+      IF views[i] = ANY (rebuilt) AND EXISTS (SELECT 1 FROM canonical.correction_log l WHERE l.actor = 'migrate_202612181130' AND l.target = views[i]) THEN
+        CONTINUE;
+      END IF;
+      RAISE EXCEPTION 'migrate_202612181500: % does not exist, and it is not a view migrate_202612181130 dropped and recorded in canonical.correction_log', views[i];
     END IF;
     SELECT c.relkind, c.relowner::regrole::text INTO kind, owner_ FROM pg_class c WHERE c.oid = to_regclass(views[i]);
     IF kind <> 'v' THEN
@@ -164,7 +181,7 @@ BEGIN
     EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO dbt_runner', s);
   END LOOP;
   FOR i IN 1 .. array_length(views, 1) LOOP
-    IF (SELECT c.relowner::regrole::text FROM pg_class c WHERE c.oid = to_regclass(views[i])) <> 'dbt_runner' THEN
+    IF to_regclass(views[i]) IS NOT NULL AND (SELECT c.relowner::regrole::text FROM pg_class c WHERE c.oid = to_regclass(views[i])) <> 'dbt_runner' THEN
       EXECUTE format('ALTER VIEW %s OWNER TO dbt_runner', views[i]);
     END IF;
   END LOOP;
@@ -177,6 +194,8 @@ DECLARE
                                  'canonical.substation_pv', 'grid.crosswalk_utility_area', 'grid.pv_capacity_cell', 'grid.pv_cell_weight',
                                  'grid.pv_rollup_movement', 'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.input_coverage',
                                  'public_data.pv_mesh_1km', 'staging.fit_pv_city_solar'];
+  rebuilt constant text[] := ARRAY['canonical.substation_pv', 'grid.pv_capacity_cell', 'grid.pv_cell_weight', 'grid.pv_rollup_movement',
+                                   'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.pv_mesh_1km', 'staging.fit_pv_city_solar'];
   reader_schemas constant text[] := ARRAY['canonical', 'grid', 'public_data', 'staging'];
   i int;
   s text;
@@ -184,6 +203,10 @@ DECLARE
   bad text;
 BEGIN
   FOR i IN 1 .. array_length(views, 1) LOOP
+    -- one of the eight migrate_202612181130 dropped, still absent (the preconditions found its record): the next pgdt_dbt run rebuilds it (#1247)
+    IF to_regclass(views[i]) IS NULL AND views[i] = ANY (rebuilt) THEN
+      CONTINUE;
+    END IF;
     SELECT c.relowner::regrole::text INTO got FROM pg_class c WHERE c.oid = to_regclass(views[i]) AND c.relkind = 'v';
     IF got IS DISTINCT FROM 'dbt_runner' THEN
       RAISE EXCEPTION 'migrate_202612181500: % is not a view owned by dbt_runner (owner %)', views[i], coalesce(got, 'none: not a view');

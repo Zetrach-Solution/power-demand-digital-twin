@@ -4,6 +4,9 @@
 -- Order. Revert the pull request of migrate_202612181500 first, and let the Airflow clone take the reverted dbt project: the reverted code no longer
 -- builds the views, so no dbt run replaces one after this file. The views are then whatever dbt built last (or the migrations' views, if no run came
 -- between), with the same names, columns and readers' grants; this file changes their owner only, and leaves every grant on them as it is.
+-- One of the eight views migrate_202612181130 dropped (the list rebuilt below) is absent if no pgdt_dbt run has rebuilt it since (#1247): this file skips
+-- it, and after the revert nothing builds it, since the reverted code builds no reader view. Creating it again then takes a migration in the revert's
+-- pull request, from 181130's record of it in canonical.correction_log.
 --
 -- The Lead runs it under its own GO, as the superuser (pgdt_migrator may not act for dbt_runner's objects: it joins dbt_runner WITH INHERIT FALSE), on
 -- the warehouse of record only, in one transaction, when no dbt run and no estimate is in progress:
@@ -28,6 +31,8 @@ DECLARE
                                  'canonical.substation_pv', 'grid.crosswalk_utility_area', 'grid.pv_capacity_cell', 'grid.pv_cell_weight',
                                  'grid.pv_rollup_movement', 'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.input_coverage',
                                  'public_data.pv_mesh_1km', 'staging.fit_pv_city_solar'];
+  rebuilt constant text[] := ARRAY['canonical.substation_pv', 'grid.pv_capacity_cell', 'grid.pv_cell_weight', 'grid.pv_rollup_movement',
+                                   'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.pv_mesh_1km', 'staging.fit_pv_city_solar'];
   reader_schemas constant text[] := ARRAY['canonical', 'grid', 'public_data', 'staging'];
   i int;
   s text;
@@ -37,6 +42,9 @@ BEGIN
     RAISE EXCEPTION 'the rollback of migrate_202612181500 runs as the superuser, not %', current_user;
   END IF;
   FOR i IN 1 .. array_length(views, 1) LOOP
+    IF to_regclass(views[i]) IS NULL AND views[i] = ANY (rebuilt) THEN
+      CONTINUE;   -- dropped by migrate_202612181130 and not rebuilt since: nothing to hand back (header)
+    END IF;
     SELECT c.relowner::regrole::text INTO got FROM pg_class c WHERE c.oid = to_regclass(views[i]) AND c.relkind = 'v';
     IF got IS NULL THEN
       RAISE EXCEPTION '% is not a view: look before going on', views[i];
@@ -55,7 +63,7 @@ BEGIN
   END LOOP;
 
   FOR i IN 1 .. array_length(views, 1) LOOP
-    IF (SELECT c.relowner::regrole::text FROM pg_class c WHERE c.oid = to_regclass(views[i])) <> 'pgdt_migrator' THEN
+    IF to_regclass(views[i]) IS NOT NULL AND (SELECT c.relowner::regrole::text FROM pg_class c WHERE c.oid = to_regclass(views[i])) <> 'pgdt_migrator' THEN
       RAISE EXCEPTION '% is not owned by pgdt_migrator after the rollback', views[i];
     END IF;
   END LOOP;

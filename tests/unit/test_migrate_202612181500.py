@@ -4,7 +4,9 @@ needs no database.
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the file in the form both run, keep the refusal and the preconditions before the hand-off, hold the file's lists equal to the reader models in
 dbt/models/reader_views/ (schema and alias, the model each reads, the grants), hold each model to the view a migration created (columns, in order, and
-the types the migration pinned), and hold that no Flyway migration after this change creates a view over a dbt_prod relation.
+the types the migration pinned), hold that the file works whether or not migrate_202612181130 has dropped its eight views (one of them absent, with
+181130's record, is skipped; the next pgdt_dbt run rebuilds it, #1247), and hold that no Flyway migration after this change creates a view over a
+dbt_prod relation.
 """
 
 import pathlib
@@ -92,6 +94,29 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
                          "grants more than SELECT, or anything to PUBLIC", "correct the model''s grants"):
         assert code.index(precondition) < hand_off, precondition
     assert hand_off < code.index("ALTER VIEW %s OWNER TO dbt_runner")
+
+
+def test_a_view_migrate_202612181130_dropped_is_skipped_when_absent_with_its_record_and_every_other_view_must_exist():
+    """#1247: dbt, not a later migration, builds again the eight views 181130 drops. Flyway applies 181130 before this file, so the eight are absent on
+    the warehouse of record; a copy without 181130 still has them. Absent is allowed for those eight alone, and in the preconditions only with 181130's
+    line in canonical.correction_log; nothing else is relaxed."""
+    dropped = _array("stored", _code((REPO / "db" / "migrate_202612181130_fit_month_drop_pv_models.sql").read_text(encoding="utf-8")))
+    blocks = _code(SQL).split("DO $$")
+    pre, post = blocks[2], blocks[3]
+    rebuilt = _array("rebuilt", pre)
+    assert rebuilt == sorted(dropped) and _array("rebuilt", post) == rebuilt and _array("rebuilt", _code(ROLLBACK)) == rebuilt
+    assert set(rebuilt) < set(_array("views", pre))
+    skip = ("IF views[i] = ANY (rebuilt) AND EXISTS (SELECT 1 FROM canonical.correction_log l WHERE l.actor = 'migrate_202612181130' "
+            "AND l.target = views[i]) THEN")
+    assert pre.count("CONTINUE;") == 1 and pre.count(skip) == 1
+    absent = pre.index("IF to_regclass(views[i]) IS NULL THEN")
+    assert absent < pre.index(skip) < pre.index("CONTINUE;") < pre.index("does not exist, and it is not a view migrate_202612181130 dropped") \
+        < pre.index("is not a view (relkind")
+    assert "IF to_regclass(views[i]) IS NOT NULL AND (SELECT c.relowner::regrole::text" in pre        # the hand-off touches only what exists
+    assert post.count("CONTINUE;") == 1 and post.index("IF to_regclass(views[i]) IS NULL AND views[i] = ANY (rebuilt) THEN") < post.index("CONTINUE;") \
+        < post.index("is not a view owned by dbt_runner")
+    header = re.sub(r"\n-- ", " ", SQL[: SQL.index("-- 0. the refusal")])
+    assert "whether or not 181130 has been applied" in header and "the next pgdt_dbt run rebuilds it (#1247)" in header
 
 
 def test_the_hand_off_transfers_ownership_and_drops_nothing():
