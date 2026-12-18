@@ -13,10 +13,10 @@ import re
 import subprocess
 import tempfile
 
-from dt.calib import regen_check as rc
+from dt.training import regen_check as rc
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-P0 = ROOT / "dt" / "calib" / "p0_phantom_lf.py"
+P0 = ROOT / "dt" / "training" / "p0_phantom_lf.py"
 
 
 def _files(d, **content):

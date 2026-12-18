@@ -125,7 +125,7 @@ def csv_text(rows, header=None):
     return buf.getvalue()
 
 
-# ── dt/calib/dd_monthly_factor.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── dt/training/dd_monthly_factor.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 REGN = {
     1: "HOKKAIDO",
     2: "TOHOKU",
@@ -239,7 +239,7 @@ def dd_serve(text):
     return []
 
 
-# ── dt/calib/p0_phantom_lf.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── dt/training/p0_phantom_lf.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # (name, cap, units, sec, pri, truth or None): loaded and phantom stations mixed over the features, so the classifier does not separate them.
 P0_TEPCO = [
     ("Aoba", 40.0, 2, "6.6kV", "154kV", 15.0),

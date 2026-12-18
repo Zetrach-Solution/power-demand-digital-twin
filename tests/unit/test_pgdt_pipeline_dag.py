@@ -22,7 +22,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 DAG_FILE = REPO / "orchestration" / "dags" / "pgdt_pipeline.py"
 ORDER = ["station_levels", "estimate", "sync_canonical", "publish_capture", "pgdt_dbt", "monthly_blend", "key_numbers", "claims_accounts",
          "check_contracts", "hand_back"]
-LEVELS = "-m dt.calib.p0_phantom_lf"         # station_levels runs a module, as a new task must (test_dag_files.py)
+LEVELS = "-m dt.training.p0_phantom_lf"      # station_levels runs a module, as a new task must (test_dag_files.py)
 SCRIPTS = {                                   # RUNBOOK.md, "The pipeline": each step's command
     "estimate": "pipelines/persist_stage2_fy2024.py",
     "sync_canonical": "pipelines/sync_canonical.py",
@@ -226,7 +226,7 @@ def test_the_level_file_is_built_before_the_estimate_and_skipped_with_it(dag):
     cmd = t.kw["bash_command"]
     assert cmd.index(f"exit {module.SKIPPED}") < cmd.index(LEVELS) and "--check" not in cmd
     assert '"artifacts/out/station_levels_v6.csv"' in (REPO / "pipelines" / "persist_stage2_fy2024.py").read_text(encoding="utf-8")
-    assert (REPO / "dt" / "calib" / "p0_phantom_lf.py").is_file() and (REPO / "dt" / "calib" / "__init__.py").is_file()   # -m finds it
+    assert (REPO / "dt" / "training" / "p0_phantom_lf.py").is_file() and (REPO / "dt" / "training" / "__init__.py").is_file()   # -m finds it
 
 
 def test_the_hand_back_is_the_runs_teardown_and_no_task_runs_after_a_failure_as_all_done(dag):

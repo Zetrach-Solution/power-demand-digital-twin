@@ -5,7 +5,7 @@ the estimate, instead of typing the pipeline's commands. Each task runs the same
 gives; a red task skips the ones after it. The clone is at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"); no task
 moves it.
 
-1. **station_levels**: `python -m dt.calib.p0_phantom_lf`, the estimate's level file `artifacts/out/station_levels_v6.csv` (one of
+1. **station_levels**: `python -m dt.training.p0_phantom_lf`, the estimate's level file `artifacts/out/station_levels_v6.csv` (one of
    persist's REQUIRED_FILES, each an input of the estimate's MLflow run by its sha256), built in the host's private data root from the database, with
    `national_verdict_v6.csv` and the derived constants LF_REAL and PLOAD_SCALE (`artifacts/calibration/v6_5.json`, dt.registry.derived). The
    file is per-station data and is not tracked (DATA_CONTRACT §5.4), so the host that runs the estimate builds it here rather than receive
@@ -219,7 +219,7 @@ NO_ENGINE_DSN = (
     'or in the host env file (conf/deploy/host.env.template)" >&2; exit 1'
 )
 # The estimate's level file, built on this host before the estimate (the docstring's task 1, #846): skipped with the estimate.
-LEVELS_MODULE = "dt.calib.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)
+LEVELS_MODULE = "dt.training.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)
 LEVELS_BODY = (
     f'if [ "{ESTIMATE}" != 1 ]; then echo "estimate is false (the default): the level file is not rebuilt"; exit {SKIPPED}; fi; '
     + call(LEVELS_MODULE)

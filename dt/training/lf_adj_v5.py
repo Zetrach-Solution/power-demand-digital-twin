@@ -33,7 +33,7 @@ It reads the file as committed at HEAD, so an uncommitted edit cannot pass. It n
 database.
 
 Usage:
-  python dt/calib/lf_adj_v5.py      exit 0 if every area is within its bound, else 1
+  python dt/training/lf_adj_v5.py      exit 0 if every area is within its bound, else 1
 """
 
 import csv
@@ -46,7 +46,7 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 ROOT = _R
-from dt.calib import regen_check as _check  # noqa: E402
+from dt.training import regen_check as _check  # noqa: E402
 
 NATIONAL_VERDICT_V5 = pathlib.Path(ROOT) / "artifacts" / "out" / "national_verdict_v5.csv"
 

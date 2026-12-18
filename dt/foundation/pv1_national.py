@@ -49,7 +49,7 @@ import numpy as np
 import pandas as pd
 
 from dt import db as _db
-from dt.calib import regen_check as _check
+from dt.training import regen_check as _check
 
 sys.stdout.reconfigure(encoding="utf-8")
 CHECK = "--check" in sys.argv

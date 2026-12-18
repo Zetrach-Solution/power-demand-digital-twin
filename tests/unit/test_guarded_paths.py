@@ -67,7 +67,7 @@ def test_the_merged_policy_gives_every_guarded_path_its_class_and_approver():
 
 
 # the guarded paths, as a literal: what every reader of the policy must see (2026-11-23)
-CLAIMS = {"docs/key_numbers.json": False, "artifacts/golden/": False, "dt/engine/": True, "dt/calib/": True, "pipelines/persist_stage2_fy2024.py": True, "conf/model/": True,
+CLAIMS = {"docs/key_numbers.json": False, "artifacts/golden/": False, "dt/engine/": True, "dt/training/": True, "pipelines/persist_stage2_fy2024.py": True, "conf/model/": True,
           "artifacts/out/": True}
 
 
