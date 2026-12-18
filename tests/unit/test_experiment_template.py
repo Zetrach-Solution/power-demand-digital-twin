@@ -51,9 +51,9 @@ def test_the_template_holds_no_copy_of_the_brief():
 
 @pytest.mark.parametrize("slug", ["PV", "pv_shape", "-pv", "pv--shape", ""])
 def test_a_slug_is_lower_case_words_and_hyphens(slug, tmp_path):
-    pytest.importorskip("copier")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="slug"):
         E.new(1300, slug, "h", "substation-load", workspaces=tmp_path)
+    assert not (tmp_path / f"1300-{slug}").exists()
 
 
 @pytest.fixture()

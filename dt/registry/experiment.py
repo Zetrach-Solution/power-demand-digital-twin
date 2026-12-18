@@ -45,8 +45,6 @@ def new(
     workspaces: pathlib.Path = WORKSPACES,
 ) -> pathlib.Path:
     """Render the workspace `<workspaces>/<issue>-<slug>/` with Copier's `run_copy`, asking nothing; returns its folder."""
-    from copier import run_copy
-
     if issue <= 0:
         raise ValueError(f"issue must be a GitHub issue number, not {issue}")
     if not SLUG.fullmatch(slug):
@@ -56,6 +54,8 @@ def new(
     dst = workspaces / f"{issue}-{slug}"
     if dst.exists():
         raise FileExistsError(f"{dst} exists: one workspace per experiment")
+    from copier import run_copy
+
     data = {
         "issue": issue,
         "slug": slug,
