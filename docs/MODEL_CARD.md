@@ -465,7 +465,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | function | what this model has | mechanism | status |
 |---|---|---|---|
 | Govern: policies, accountability, third parties | Who owns the model, who scores it, who promotes it | **Owner** below; `governance/policies/roles.yaml` (this card's owner); the project charter and decision records | in force; running for the one-owner check of `roles.yaml` |
-| Govern | Promotion is the project lead's approval of a release | `promote.yml`, its `production` environment's required reviewer | in force for releases; for models, decided (decision 0080 point 4, phase 3) |
+| Govern | Promotion is the project lead's approval of a release | `promote.yml`, its `production` environment's required reviewer | in force for releases; built, not yet run for models (`dt/registry/model_registry.py` `promote`) |
 | Govern | Third-party data whose terms are incomplete | **Ethical and governance considerations**; `docs/product/copy/register-sources.md` | in force as a record; the open terms are a gap |
 | Map: context, intended use, impacts | Intended and out-of-scope use, the station-count ladder | **Intended use**, **Out-of-scope use**; `docs/DATA_CONTRACT.md` §2 | in force |
 | Map | What the model learns from and what it may not read | **Data**; the contracts, `governance/check_contracts.py` (C1 keeps transformer truth out of the engine's input view) | in force for **Data**; running for the contracts |
