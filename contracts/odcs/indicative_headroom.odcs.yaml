@@ -5,7 +5,7 @@ apiVersion: v3.0.2
 kind: DataContract
 id: indicative_headroom
 name: indicative_headroom
-version: 1.0.0
+version: 1.1.0
 status: active
 dataProduct: Power Demand Digital Twin (PDDT)
 description:
@@ -49,7 +49,15 @@ schema:
       - name: capacity_mw
         logicalType: number
         physicalType: real
-        description: "The operating capacity the headroom rests on, in MW."
+        description: "Deprecated: use operating_capacity_mw. The operating capacity the headroom rests on, in MW; kept for one data-platform release, then removed."
+        customProperties:
+          - {property: unit, value: MW}
+          - {property: deprecated, value: true}
+          - {property: replacedBy, value: operating_capacity_mw}
+      - name: operating_capacity_mw
+        logicalType: number
+        physicalType: real
+        description: "The operating capacity the headroom rests on, in MW: the same value as dim_substation's operating_capacity_mw, the authoritative column."
         customProperties:
           - {property: unit, value: MW}
       - name: capacity_field

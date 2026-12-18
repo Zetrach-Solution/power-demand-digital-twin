@@ -46,6 +46,16 @@ def test_a_member_file_has_the_columns_the_copy_asks_for_and_no_run_id():
     assert first["built"] == "2026-10-22" and first["as_of"] == "2026-10-22" and first["basis"] == "model estimate" and first["long_feeder_likely"] == "true"
     assert first["caveat"] == "Indicative headroom, built 2026-10-22, as of 2026-10-22."
     assert len(rows) == 3 and all(len(r) == len(rows[0]) for r in rows)
+    assert first["operating_capacity_mw"] == first["capacity_mw"] == "40"
+
+
+def test_both_files_carry_operating_capacity_right_after_the_deprecated_capacity_with_its_values():
+    """The conformed name (dbt_prod.dim_substation.operating_capacity_mw) beside the deprecated one, for one data-platform release."""
+    for audience in ("partner", "internal"):
+        rows = table(get(audience, "kind=reverse"))
+        at = rows[0].index("capacity_mw")
+        assert rows[0][at + 1] == "operating_capacity_mw", audience
+        assert len(rows) > 1 and all(r[at] == r[at + 1] for r in rows[1:]), audience
 
 
 def test_nothing_a_member_may_not_see_is_in_the_member_file_by_name_or_by_value():
@@ -109,7 +119,8 @@ def test_a_japanese_file_says_its_area_kind_and_basis_values_in_japanese_under_t
     load = table(get("partner", "kind=load&lang=ja"))
     assert {r[3] for r in load[1:]} == {"ja load"}
     en = table(get("partner", "kind=reverse"))
-    assert [(r[2], r[3], r[11]) for r in en[1:]] == [("A", "reverse", "model estimate"), ("B", "reverse", "built on a published flow")]
+    basis = en[0].index("basis")
+    assert [(r[2], r[3], r[basis]) for r in en[1:]] == [("A", "reverse", "model estimate"), ("B", "reverse", "built on a published flow")]
 
 
 def test_a_value_with_no_copy_row_in_the_language_asked_stops_the_file():

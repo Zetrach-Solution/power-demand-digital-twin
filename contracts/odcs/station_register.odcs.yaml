@@ -45,7 +45,7 @@ schema:
       - name: operating_capacity_mw
         logicalType: number
         physicalType: real
-        description: "The substation's operating capacity, filed in MVA and read as MW: the capacity indicative headroom rests on. Empty where none is filed."
+        description: "The substation's operating capacity, filed in MVA and read as MW: the capacity indicative headroom rests on. Empty where none is filed. The authoritative column is dim_substation's operating_capacity_mw."
         customProperties:
           - {property: unit, value: MW}
       - name: capacity_field

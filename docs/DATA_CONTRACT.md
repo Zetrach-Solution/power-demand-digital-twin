@@ -21,7 +21,7 @@ Estimation tables other than `estimated_demand_fy2024` (the historical versions 
 **Capacity concepts.** Each capacity concept has one authoritative column, named by its meaning and its unit, and one system of record
 (decision 0082 point 7; `docs/GLOSSARY.md`). The conformed dimension `dim_substation` (`dbt/models/conformed/`) carries the three that are
 attributes of a substation; the others are derived quantities, each with its own home. Other columns that hold the same values under other
-names are listed for versioned deprecation in the pull request of #1263; until they retire, a reader takes the column below.
+names are listed below the table, each with its status; until they retire, a reader takes the column in the table.
 
 | Concept | Definition | Unit | System of record | Column in `dim_substation` |
 |---|---|---|---|---|
@@ -31,6 +31,29 @@ names are listed for versioned deprecation in the pull request of #1263; until t
 | hosting capacity | The project's own earlier PV screening metric (`hc.def` in `canonical.metric_catalog`), superseded by indicative headroom | MW | `canonical.hosting_capacity.hc_*` (`dt/foundation/hc_engine.py`) | not a substation attribute |
 | indicative headroom | A screening bound on thermal capacity from operating capacity and the estimated hourly net flow, for added load and for added generation | MW | the publication database's `pub.station_headroom` and `pub.headroom_load` | not a substation attribute |
 | engine capacity choice | The level the estimate takes where no published flow sets one: equipment capacity first, operating capacity where none is recorded | MW | `roster_levels` in `dt/engine/estimate/v6_5/engine.py`, reading `canonical.haihen_roster.equip_mw` and `opcap_mw` | not a substation attribute: an engine input, to be chosen and named in its contracted input model (decision 0082 point 7) |
+
+A column dbt declares that holds one of these concepts outside `dim_substation` carries two column `meta` keys, and says the same in its
+description:
+
+- `authoritative_column: dbt_prod.dim_substation.<column>`: the authoritative column this copy holds the same concept as.
+- `deprecated: true` with `replaced_by: <column of the same table>`: the column is kept for one data-platform release and then removed. Its
+  description starts `Deprecated: use <replaced_by>.`
+
+`tests/unit/test_dbt_project.py` checks both keys and pins the columns below, so the next copy is added on purpose.
+
+| Duplicate column | Authoritative column | Status |
+|---|---|---|
+| `pgdt_pub.indicative_headroom.capacity_mw` (the headroom file) | `operating_capacity_mw` | deprecated, replaced by `operating_capacity_mw` |
+| `pgdt_pub.indicative_headroom.operating_capacity_mw` (the headroom file) | `operating_capacity_mw` | pointer only |
+| `pgdt_pub.station_register.operating_capacity_mw` | `operating_capacity_mw` | pointer only |
+| `pgdt_pub.headroom_load.capacity_mw` (a copy of `pub.station.capacity_mw`) | `operating_capacity_mw` | pointer only |
+| `substation_load_substation_locations.opcap_mva` (engine input) | `operating_capacity_mw` | pointer only |
+| `substation_load_capacity_tables.opcap_mw` (engine input) | `operating_capacity_mw` | pointer only |
+| `substation_load_capacity_tables.equip_mw` (engine input) | `equipment_capacity_mw` | pointer only |
+| `pub.station.capacity_mw` (published as `station_register.operating_capacity_mw`) and the API's JSON `capacity` | `operating_capacity_mw` | not declared in dbt under this name; follow-up |
+| `canonical.hosting_capacity.opcap_mva` | `operating_capacity_mw` | not declared in dbt; follow-up |
+| `public_data.haihen_capacity.op_cap_mw` | `operating_capacity_mw` | not declared in dbt; follow-up |
+| the ingesters' `equip_cap_mw` | `equipment_capacity_mw` | not declared in dbt; follow-up |
 
 ## 2. The station-count ladder (the number differs with what is counted)
 

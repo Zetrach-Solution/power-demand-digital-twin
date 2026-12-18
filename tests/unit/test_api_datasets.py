@@ -106,7 +106,7 @@ REGISTER = source("station_register", "station",
                   group="register_grid", unit=None, grain="station", period="built", shape="table", variable=None, order_by=["utility", "station_key"],
                   disclosure_grain="station_summary", csv="file", file_notes=["workbench.Series export, terms"])
 HEADROOM = source("indicative_headroom", "station_headroom", [column(c, t) for c, t in zip(dataset_export.HEADROOM_COLUMNS, (
-    "text", "text", "text", "text", "real", "real", "text", "boolean", "date", "date", "text", "text", "text"), strict=False)],
+    "text", "text", "text", "text", "real", "real", "real", "text", "boolean", "date", "date", "text", "text", "text"), strict=True)],
     grain="station_year", period="fiscal_year", shape="headroom", variable=None, disclosure_grain="station_summary", csv="file", order=40,
     file_notes=["headroom.Download, file note, member", "workbench.Series export, terms"])
 
@@ -299,6 +299,7 @@ def test_the_headroom_file_holds_both_sides_and_fills_its_note_with_the_dates(en
     assert b"as of 2026-11-15" in table.schema.metadata[b"pgdt.notes.en"]
     # Every row carries the build date and the caveat, as the member headroom export does (docs/product/copy/headroom.md), in its columns and order.
     assert tuple(table.column_names) == hroom_export.MEMBER_COLUMNS
+    assert table.column("operating_capacity_mw").to_pylist() == table.column("capacity_mw").to_pylist() == [10.0, 10.0]
     assert [d.isoformat() for d in table.column("built").to_pylist()] == [BUILT, BUILT]
     assert table.column("caveat").to_pylist() == ["Headroom built 2026-11-16, as of 2026-11-15."] * 2
     header, rows = csv_rows(download(application, "indicative_headroom", "csv")["body"].decode("utf-8"))

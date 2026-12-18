@@ -46,9 +46,13 @@ sources:
             data_type: real
             meta: {unit: MW}
           - name: capacity_mw
-            description: "The operating capacity the headroom rests on, in MW."
+            description: "Deprecated: use operating_capacity_mw. The operating capacity the headroom rests on, in MW; kept for one data-platform release, then removed."
             data_type: real
-            meta: {unit: MW}
+            meta: {unit: MW, authoritative_column: dbt_prod.dim_substation.operating_capacity_mw, deprecated: true, replaced_by: operating_capacity_mw}
+          - name: operating_capacity_mw
+            description: "The operating capacity the headroom rests on, in MW: the same value as dim_substation's operating_capacity_mw, the authoritative column."
+            data_type: real
+            meta: {unit: MW, authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}
           - name: capacity_field
             description: "The register field the capacity was read from."
             data_type: text

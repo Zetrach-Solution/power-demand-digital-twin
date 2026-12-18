@@ -1161,6 +1161,46 @@ def test_every_conformed_model_is_silver_contracted_and_each_column_names_its_un
     assert capacities == ["operating_capacity_mw", "equipment_capacity_mw", "available_capacity_mw"]       # each concept once
 
 
+# Every copy of a conformed column outside models/conformed/, as docs/DATA_CONTRACT.md §1 ("Capacity concepts") lists it: <table>.<column> -> its
+# authoritative column. Pinned, so the next copy is added on purpose (#1268).
+AUTHORITATIVE_COPIES = {
+    "indicative_headroom.capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "indicative_headroom.operating_capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "station_register.operating_capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "headroom_load.capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "substation_load_substation_locations.opcap_mva": "dbt_prod.dim_substation.operating_capacity_mw",
+    "substation_load_capacity_tables.opcap_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "substation_load_capacity_tables.equip_mw": "dbt_prod.dim_substation.equipment_capacity_mw",
+}
+
+
+def test_each_copy_names_an_existing_authoritative_column_and_a_deprecated_column_its_replacement():
+    """docs/DATA_CONTRACT.md §1 (decision 0082 point 7, #1268): meta.authoritative_column names dbt_prod.<model>.<column> of a conformed model, and
+    that column exists; meta.deprecated names in replaced_by a column of the same table, and the description starts `Deprecated: use <replaced_by>.`"""
+    conformed = DBT / "models" / "conformed"
+    targets = {f"dbt_prod.{m['name']}.{c['name']}" for p in _model_files() if conformed in p.parents
+               for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"] for c in m["columns"]}
+    tables = []
+    for p in sorted((DBT / "models").rglob("*.yml")):
+        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        tables += doc.get("models") or []
+        tables += [t for s in doc.get("sources") or [] for t in s["tables"]]
+    found = {}
+    for t in tables:
+        names = [c["name"] for c in t.get("columns") or []]
+        for c in t.get("columns") or []:
+            where, meta = f"{t['name']}.{c['name']}", c.get("meta") or {}
+            if "authoritative_column" in meta:
+                assert meta["authoritative_column"] in targets, where
+                found[where] = meta["authoritative_column"]
+            if meta.get("deprecated"):
+                assert meta["deprecated"] is True and meta.get("replaced_by") in names and meta["replaced_by"] != c["name"], where
+                assert c["description"].startswith(f"Deprecated: use {meta['replaced_by']}."), where
+            else:
+                assert "deprecated" not in meta and "replaced_by" not in meta, where
+    assert found == AUTHORITATIVE_COPIES
+
+
 def test_the_curtailment_input_never_carries_the_actual_output():
     """Decision 0006: the engine reads the curtailment column of the utilities' area supply-demand files and never pv_actual_mw. The model's contract
     has no such column, its query names none, it reads the view of dbt/grants.yml that leaves the column out, and the table itself is granted to no one
