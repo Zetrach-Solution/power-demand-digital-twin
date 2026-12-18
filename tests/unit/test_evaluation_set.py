@@ -165,6 +165,12 @@ def _entry():
     return model
 
 
+def _query(version):
+    """A version's query without its comments, from the file its `defined_in` names."""
+    (entry,) = [v for v in _entry()["versions"] if v["v"] == version]
+    return re.sub(r"--[^\n]*", "", (MODELS / f"{entry['defined_in']}.sql").read_text(encoding="utf-8"))
+
+
 def test_the_model_is_versioned_and_contracted_with_every_column_described():
     model = _entry()
     assert model["name"] == "evaluation_set" and model["latest_version"] == 1
@@ -173,14 +179,15 @@ def test_the_model_is_versioned_and_contracted_with_every_column_described():
     assert [c["name"] for c in model["columns"]] == list(ES.COLUMNS)
     for c in model["columns"]:
         assert c["data_type"] and c["description"].strip(), c["name"]
-    sql = re.sub(r"--[^\n]*", "", (MODELS / "evaluation_set_v1.sql").read_text(encoding="utf-8"))
-    assert re.findall(r"\bas (\w+),?\s*$", sql, re.M) == list(ES.COLUMNS)
+    assert re.findall(r"\bas (\w+),?\s*$", _query(1), re.M) == list(ES.COLUMNS)
+    # every query file is a version's (decision 0026: the file is named by its rule, the version lives in the properties)
+    assert {p.stem for p in MODELS.glob("*.sql")} == {v["defined_in"] for v in model["versions"]}
 
 
 def test_version_1_is_a_rule_over_the_tier_view_not_a_list_of_substations():
     from substation_load.config import CALIBRATION_AREA, FISCAL_YEAR
 
-    sql = re.sub(r"--[^\n]*", "", (MODELS / "evaluation_set_v1.sql").read_text(encoding="utf-8"))
+    sql = _query(1)
     assert "source('canonical_tier', 'v_demand_tier')" in sql and "'T1_measured'" in sql
     assert f"'{CALIBRATION_AREA}'" in sql and "ref(" not in sql
     assert f"{FISCAL_YEAR}-04-01 00:00:00+09" in sql and f"{FISCAL_YEAR + 1}-03-31 23:00:00+09" in sql

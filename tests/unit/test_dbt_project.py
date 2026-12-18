@@ -1796,7 +1796,7 @@ def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner():
     sql = {f: f.read_text(encoding="utf-8") for f in DBT.rglob("*.sql") if not {".venv", "target", "dbt_packages"} & set(f.parts)}
     reading = sorted(f.name for f, text in sql.items() if "valid_tier" in text)
     assert reading == ["c04_t1_stations_are_no_more_than_the_station_features.sql", "c14_register_holds_the_estimate_holds_the_decision_layer.sql",
-                       "evaluation_set_v1.sql"]   # the two contract tests and the evaluation set's rule (#1254) alone read the tier
+                       "evaluation_set_calibration_area_measured_fy2024.sql"]   # the two contract tests and the evaluation set's rule (#1254) alone read the tier
     for f, text in sql.items():
         assert "canonical.demand" not in re.sub(r"--[^\n]*", "", text), f.name                # and only through the views of 065 and 083
 

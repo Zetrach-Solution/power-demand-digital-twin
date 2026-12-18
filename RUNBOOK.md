@@ -3561,7 +3561,7 @@ never CI, before the baseline is pinned. As `pgdt-svc`: build the version (`dbt 
 dbt/target/manifest.json`. It writes one run in the experiment `evaluation-sets`: the members as its input dataset with a full-content
 digest and as the artifact `members.parquet`, tagged `evaluation_set`, `evaluation_set_version`, `dbt_model` and `dbt_manifest_sha256`.
 Registering the same rows again prints the existing run; other rows under a registered version are refused (exit 2): a changed rule is a
-new model version (`evaluation_set_v2.sql`), never an edit of a registered one. `python -m dt evaluation-set show evaluation_set@1`
+new model version in a file of its own named by its rule (`defined_in`), never an edit of a registered one. `python -m dt evaluation-set show evaluation_set@1`
 prints the version's run, digest, size and period. The pin, the challenger and an experiment load it as `evaluation_set@<version>`.
 
 **The characterization baseline** (decision 0082 point 1, `dt/validate/characterization.py`) is the champion pinned as one MLflow run:

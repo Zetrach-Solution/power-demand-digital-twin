@@ -1,8 +1,8 @@
 version: 2
 
 # The evaluation set (decision 0080 point 4, decision 0082 points 1 and 5, #1254): which substations and which hours a scoring covers. A versioned
-# model with an enforced contract: a version's rule is fixed in its own file (evaluation_set_v<n>.sql), and a build fails when the query stops
-# returning the declared columns and types. `python -m dt evaluation-set register` records a version's rows as one MLflow run with a
+# model with an enforced contract: a version's rule is fixed in its own file, named by the rule and tied to the version by `defined_in` (decision
+# 0026: no version number in a file name), and a build fails when the query stops returning the declared columns and types. `python -m dt evaluation-set register` records a version's rows as one MLflow run with a
 # full-content digest (dt/validate/evaluation_set.py); the baseline, the challenger and an experiment load it as evaluation_set@<version>.
 models:
   - name: evaluation_set
@@ -42,3 +42,4 @@ models:
         data_tests: [not_null]
     versions:
       - v: 1
+        defined_in: evaluation_set_calibration_area_measured_fy2024
