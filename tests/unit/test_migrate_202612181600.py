@@ -20,6 +20,7 @@ import migration_engine_reads as mer  # noqa: E402
 from test_migrate_080 import _python_code  # noqa: E402
 
 from dt.db import client  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
 
 VERSION = "202612181600"
 FILE = REPO / "db" / f"migrate_{VERSION}_projection_role.sql"
@@ -32,11 +33,11 @@ WRITES = {
     "canonical.node": {"INSERT", "UPDATE"},
     "canonical.correction_log": {"INSERT"},
     "validation.station_key_map": {"INSERT"},
-    "lab_data.estimation_run": {"UPDATE"},
+    f"{S}.estimation_run": {"UPDATE"},
 }
 REVOKED = [("canonical.demand", "INSERT", None), ("canonical.demand", "UPDATE", None), ("canonical.demand", "DELETE", None),
            ("canonical.node", "INSERT", None), ("canonical.node", "UPDATE", None),
-           ("lab_data.estimation_run", "UPDATE", "t2_capture_pct"), ("validation.station_key_map", "INSERT", None)]
+           (f"{S}.estimation_run", "UPDATE", "t2_capture_pct"), ("validation.station_key_map", "INSERT", None)]
 _WRITE = re.compile(r"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([a-z_]+\.[a-z_]+)\b")
 _GRANT = re.compile(rf"^GRANT ([A-Z, ]+?)(?: \((\w+)\))? ON (\w+\.\w+) TO {ROLE};", re.M)
 
@@ -109,9 +110,9 @@ def test_the_writes_are_the_codes():
 
 def test_the_run_register_grant_is_the_capture_column_alone():
     code = _code(SQL)
-    assert f"GRANT UPDATE (t2_capture_pct) ON lab_data.estimation_run TO {ROLE};" in code
-    assert [(p, c) for p, c, rel in _GRANT.findall(code) if rel == "lab_data.estimation_run"] == [("UPDATE", "t2_capture_pct")]
-    assert re.search(rf"^CREATE POLICY p_run_pgdt_projection_update ON lab_data\.estimation_run FOR UPDATE TO {ROLE} USING \(true\) WITH CHECK \(true\);$",
+    assert f"GRANT UPDATE (t2_capture_pct) ON {S}.estimation_run TO {ROLE};" in code
+    assert [(p, c) for p, c, rel in _GRANT.findall(code) if rel == f"{S}.estimation_run"] == [("UPDATE", "t2_capture_pct")]
+    assert re.search(rf"^CREATE POLICY p_run_pgdt_projection_update ON {S}\.estimation_run FOR UPDATE TO {ROLE} USING \(true\) WITH CHECK \(true\);$",
                      code, re.M)
     assert len(re.findall(r"^\s*CREATE POLICY", code, re.M)) == 1
 
@@ -131,7 +132,7 @@ def test_the_ingest_layer_loses_the_declared_writes_and_keeps_the_audit_trail():
     code = _code(SQL)
     assert "REVOKE %s%s ON TABLE %s FROM pgdt_ingest" in code
     assert len(re.findall(r"EXECUTE format\('REVOKE", code)) == 2              # the loop's, and SET on the role after the count
-    assert "DROP POLICY IF EXISTS p_run_pgdt_ingest_update ON lab_data.estimation_run;" in code
+    assert f"DROP POLICY IF EXISTS p_run_pgdt_ingest_update ON {S}.estimation_run;" in code
     # the key map: sync_canonical is its only writer, so the grant goes; the superuser's step, in the header, revokes what pgdt_migrator cannot
     writers = [p for p in [*REPO.glob("dt/**/*.py"), *REPO.glob("pipelines/**/*.py")]
                if "INTO validation.station_key_map" in p.read_text(encoding="utf-8", errors="replace")]
@@ -149,10 +150,10 @@ def test_the_closing_assertions_are_there():
                     "cannot write what the projection writes", "can write more than the projection writes",
                     "is not t2_capture_pct alone",                                                     # (c)
                     "can create objects in", "holds a privilege on relations in proprietary",          # (d)
-                    "pgdt_platform still writes the projection", "can still update lab_data.estimation_run.t2_capture_pct",
+                    "pgdt_platform still writes the projection", f"can still update {S}.estimation_run.t2_capture_pct",
                     "can no longer append to canonical.correction_log",                                # (e)
                     "pgdt_platform lost reads it held",                                                # (f)
-                    "as pgdt_projection lab_data.estimation_run has"):                                 # (g)
+                    f"as pgdt_projection {S}.estimation_run has"):                                 # (g)
         assert message in code, message
     writable = code[code.index("CREATE TEMP VIEW m202612181600_writable"):]
     writable = writable[: writable.index(";")]
@@ -173,7 +174,7 @@ def test_the_temporary_objects_are_dropped_at_the_end():
 def test_the_header_carries_the_reversal_and_the_lock_note():
     header = SQL[: SQL.index("-- 0. the refusal")]
     assert "Reversal" in header and f"DROP OWNED BY {ROLE};  DROP ROLE {ROLE};" in header
-    assert "DROP POLICY p_run_pgdt_projection_update ON lab_data.estimation_run;" in header
+    assert f"DROP POLICY p_run_pgdt_projection_update ON {S}.estimation_run;" in header
     assert "no lock longer than 10 s" in header and "Flyway runs it in one transaction" in header
 
 
