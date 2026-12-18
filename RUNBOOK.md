@@ -3601,6 +3601,18 @@ harness's KPIs with their intervals, the invariants and golden samples, the tag 
 prints the version and the two run ids; the gate run is the comparison report and its verdict is not acted on: nothing moves
 `@champion`. Exit 0 when the gate run is written, whatever its verdict, 2 when refused.
 
+**Comparing @challenger with @champion** (decision 0080 point 4, `dt/validate/challenger.py`'s `compare`, #1101): an operator's step on
+ESI, never CI, for each release that names a challenger. As `pgdt-svc`, with the same files as above:
+`MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt challenger compare --inputs <input folder> --truth-folder <truth folder> --truth T
+--substations S --evaluation-set evaluation_set@1 --protocol <protocol> --manifest dbt/target/manifest.json --run-results
+dbt/target/run_results.json --baseline <baseline run>`, and while `substation-load@champion` is unset `--champion <baseline run>` (refused
+once it is set). It scores `substation-load-candidates@challenger` and `substation-load@champion`, each through its alias, on the one
+evaluation set, each in an evaluation run tagged `model_name` and `model_version`; a FINISHED run of the same version on the same set
+version and digest, `kpi_set` and protocol is reused (`--rescore` scores again). One gate run holds the challenger to the champion and the
+baseline, tagged `champion_source` (`registry` or `baseline_run`), with the comparison report: `promotion_gate/comparison.json` and
+`promotion_gate/report.md`. It prints the model, both versions and runs, the set, the verdict and the gate run; exit 0 passed, 1 failed,
+2 refused. The release entry's third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
+
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.
 

@@ -4,11 +4,14 @@
    The sentence under it is contract C42's fixed sentence while C42 is PENDING. It goes in the pull request that ends C42's
    PENDING state (dt/foundation/area_allocation.py, PENDING_ENDS).
    A fragment carries its own issue and decision references in the house style, so no issue list is appended here.
-   A data-platform release names its characterization baseline run and its data snapshot (decision 0082 point 1): the second placeholder. #}
+   A data-platform release names its characterization baseline run and its data snapshot (decision 0082 point 1): the second placeholder.
+   It names its champion-challenger comparison, the gate run of `python -m dt challenger compare` and its verdict, and no KPI figure
+   (decision 0080 point 4; the figures publish through docs/key_numbers.json): the third placeholder. #}
 
 <summary: what a user sees differently, Baseline, Scope, Numbers (decision 0026 point 5)>
 {% if versiondata["name"] == "data-platform" %}
 <characterization baseline: the MLflow run id of the baseline this release is held to, and its data snapshot (each input's full-content hash, the dbt manifest hash; decision 0082 point 1)>
+<champion-challenger comparison: the MLflow run id of the promotion gate run of `python -m dt challenger compare` and its verdict, passed or failed, the promotion recommendation; no KPI figure (decision 0080 point 4)>
 {% endif %}
 The mesh-to-substation allocation is unchanged in this release; the within-utility-area rule ([Zetrach-Solution/power-grid-dt-history#1240](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1240)) is not yet applied.
 {% for section, categories in sections.items() %}
