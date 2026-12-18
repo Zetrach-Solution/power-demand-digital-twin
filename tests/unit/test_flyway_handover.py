@@ -2,7 +2,7 @@
 Flyway's baseline. Read as text; nothing runs against a database.
 
 What is held here: the schemas handed over are the ones the migrations create objects in, read from the files, and never proprietary, dbt_dev, dbt_prod or
-exp_estimation; each script refuses to run outside one transaction, as a role that is not a superuser, or on the wrong server; the role has the attributes of
+exp_estimation, but for a schema pgdt_migrator creates in by a superuser's grant (GRANTED: one migration each, whose header writes the grant out); each script refuses to run outside one transaction, as a role that is not a superuser, or on the wrong server; the role has the attributes of
 decision 0064 and no password; the four traps of issue #550 are handled (the views' reads before the move, the default privileges, dbt_runner and
 pg_control_system(), proprietary); and every closing assertion the issue names is present.
 """
@@ -20,6 +20,9 @@ FLYWAY = REPO / "db" / "flyway"
 WAREHOUSE = (FLYWAY / "handover_warehouse.sql").read_text(encoding="utf-8")
 PUB = (FLYWAY / "handover_pub.sql").read_text(encoding="utf-8")
 NEVER = {"proprietary", "dbt_dev", "dbt_prod", "exp_estimation"}
+# A schema pgdt_migrator creates in by a superuser's grant, not by the handover: the one migration that creates in it, whose header writes the grant out
+# (validation was never handed over: migrate_082's header; RUNBOOK.md, "The pipeline", step 5)
+GRANTED = {"validation": "migrate_202612181410_engine_calibration_reads.sql"}
 ROLE = "pgdt_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS"
 
 
@@ -56,8 +59,13 @@ def test_the_warehouse_hands_over_exactly_the_schemas_the_migrations_from_060_on
     assert files
     # the estimates schema is not written in the file (a retired name, docs/architecture/model.yaml `names`): it joins the list as the schema of the
     # run register that carries migrate_072's policy, which is where dt/db's ESTIMATES_SCHEMA names it
-    assert set(_schemas(WAREHOUSE)) | {ESTIMATES_SCHEMA} == _created_in(files) - NEVER
+    assert set(_schemas(WAREHOUSE)) | {ESTIMATES_SCHEMA} | set(GRANTED) == _created_in(files) - NEVER
     assert ESTIMATES_SCHEMA not in _schemas(WAREHOUSE)
+    assert not set(GRANTED) & (set(_schemas(WAREHOUSE)) | NEVER)
+    for schema, name in GRANTED.items():
+        assert schema not in _created_in([p for p in files if p.name != name]), schema   # no other migration creates in it
+        header = (REPO / "db" / name).read_text(encoding="utf-8").split("\n\n")[0]
+        assert f"--   GRANT CREATE ON SCHEMA {schema} TO pgdt_migrator;" in header, name
     m072 = _flat((REPO / "db" / "migrate_072_ci_ro_role.sql").read_text(encoding="utf-8"))
     assert f"CREATE POLICY p_run_pgdt_ci_ro_read ON {ESTIMATES_SCHEMA}.estimation_run" in m072
     flat = _flat(WAREHOUSE)

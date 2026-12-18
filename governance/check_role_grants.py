@@ -2,7 +2,7 @@
 """Probe what each agent role can and cannot do, and leave nothing behind.
 
 The roles are role_probes.LAYERS and role_probes.DIRECT_HOLDERS. pgdt_engine's probes are skipped, loudly, while it does not
-exist, and so is a probe naming the grid or exp_estimation on a database without that schema (#842); a skip is never a pass.
+exist, and so is a probe naming a relation that one of role_probes.GATES finds absent (#842); a skip is never a pass.
 One checker, two sides, one list of probes (governance/role_probes.py), so the two sides cannot come to assert different things:
 
   --container NAME  the superuser side. Each probe runs as the superuser inside BEGIN ... ROLLBACK, takes the role's identity with
@@ -58,14 +58,12 @@ from role_probes import (  # noqa: E402
     ENGINE,
     ENGINE_PRESENT_SQL,
     EST,
-    EXP_PRESENT_SQL,
-    GRID_PRESENT_SQL,
+    GATES,
     LAYERS,
     PLAT,
     PROBE,
     READS,
-    needs_exp,
-    needs_grid,
+    needs,
     stray_writes_sql,
 )
 from role_probes import PROBES as ROLE_PROBES
@@ -251,15 +249,12 @@ def engine_absent(sql, present):
     return not present and as_role(ENGINE, "") in sql
 
 
-def skip_reason(sql, grid_present, exp_present, engine_present=True):
-    """Why a probe cannot run on this database, or None when it runs. Both sides print it as SKIP; a skipped probe is never a pass."""
-    if needs_grid(sql) and not grid_present:
-        return "the grid schema is not applied yet: migrate_026/027"
-    if needs_exp(sql) and not exp_present:
-        return "the schema exp_estimation does not exist on this database"
+def skip_reason(sql, present, engine_present=True):
+    """Why a probe cannot run on this database, or None when it runs: a missing pgdt_engine first, as the cause, then the first gate of
+    GATES whose relations are absent (`present`: gate -> bool). Both sides print it as SKIP; a skipped probe is never a pass."""
     if engine_absent(sql, engine_present):
         return f"the role {ENGINE} does not exist yet: migrate_080"
-    return None
+    return next((why for gate, (_, _, why) in GATES.items() if needs(gate, sql) and not present[gate]), None)
 
 
 def summary(fails):
@@ -290,10 +285,9 @@ def agent_main():
     if role == EST:
         stray = _db.text(stray_writes_sql(role))         # the same query the superuser side runs
         report(stray == "", "writes nothing outside exp_estimation but appending run registrations", stray[:300])
-    grid_present = _db.text(GRID_PRESENT_SQL).strip() == "t"
-    exp_present = _db.text(EXP_PRESENT_SQL).strip() == "t"
+    present = {gate: _db.text(q).strip() == "t" for gate, (_, q, _) in GATES.items()}
     for what, expect, sql in ROLE_PROBES[role]:
-        why = skip_reason(sql, grid_present, exp_present)
+        why = skip_reason(sql, present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue
@@ -353,12 +347,10 @@ def superuser_main(container):
                "; ".join(f"{t}: {v} of {tot} rows visible" for t, v, tot in bad))
 
     print("=== behaviour (each probe inside BEGIN ... ROLLBACK)")
-    rcg, outg = run(GRID_PRESENT_SQL)
-    grid_present = rcg == 0 and outg.strip() == "t"
-    rcx, outx = run(EXP_PRESENT_SQL)
-    exp_present = rcx == 0 and outx.strip() == "t"
+    present = {gate: run(q) for gate, (_, q, _) in GATES.items()}
+    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in present.items()}
     for what, expect, sql in PROBES:
-        why = skip_reason(sql, grid_present, exp_present, engine_present)
+        why = skip_reason(sql, present, engine_present)
         if why:
             print(f"  SKIP  {what} ({why})")
             continue

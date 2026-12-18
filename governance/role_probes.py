@@ -41,8 +41,8 @@ def _on_estimates(template):
 
 EST, PLAT = "pgdt_estimation", "pgdt_platform"
 CI_RO = "pgdt_ci_ro"
-# The published estimate's login (db/migrate_080): reads what the estimate reads, writes the estimate, its run records and the run registry,
-# creates nothing, and joins no layer role. It exists once migrate_080 is applied; until then its probes are skipped, loudly, as the grid's are.
+# The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181410), writes the estimate,
+# its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
 ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
 
@@ -71,8 +71,8 @@ READS = {
     EST: ("canonical", "grid", "lab_data", "public_data", "validation"),
     PLAT: ("canonical", "grid", "lab_data", "metadata", "public_data", "raw_data", "release",
            "staging", "validation"),
-    # the row-secured tables it reads (estimation_run, substation_master) are in the estimates schema; it reads canonical and public_data too
-    ENGINE: (ESTIMATES,),
+    # the row-secured tables it reads (estimation_run, substation_master) are in the estimates schema; canonical and public_data too, and two of validation
+    ENGINE: (ESTIMATES, "validation"),
 }
 
 # The only writes outside exp_estimation a role may hold: INSERT, and nothing else,
@@ -92,22 +92,25 @@ APPENDS = {EST: ("lab_data.run_registration", "lab_data.run_input")}
 # got "permission denied for schema grid" there, and the agent side stopped before any of its probes ran (#559, 2026-12-11).
 GRID_PRESENT_SQL = ("SELECT count(*) = 2 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                     "WHERE n.nspname = 'grid' AND c.relname IN ('cell_500m', 'crosswalk_substation')")
-_GRID_REF = re.compile(r"\bgrid\.")
-
-
-def needs_grid(sql):
-    return bool(_GRID_REF.search(sql))
-
-
 # The research schema exp_estimation is not created on the ESI warehouse of record; it lives on the frozen copy (RUNBOOK, "Freezing the
-# Windows warehouse"). A probe that names it is skipped, loudly, where the schema is absent, as the grid's are (#842). The catalogue again,
-# so that no role needs USAGE to ask.
+# Windows warehouse"), and its probes are skipped where it is absent, as the grid's are (#842). The catalogue again, so that no role needs USAGE to ask.
 EXP_PRESENT_SQL = "SELECT count(*) = 1 FROM pg_catalog.pg_namespace n WHERE n.nspname = 'exp_estimation'"
-_EXP_REF = re.compile(r"\bexp_estimation\.")
+CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                     "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
+# One mechanism for every absent relation: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is false.
+# proprietary is not PGDT's (#728). db/migrate_202612181410 creates the calibration step's view and grants pgdt_engine its two reads, and can be
+# unapplied while pgdt_engine exists (migrate_080).
+GATES = {
+    "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
+    "exp_estimation": (r"\bexp_estimation\.", EXP_PRESENT_SQL, "the schema exp_estimation does not exist on this database"),
+    "proprietary": (r"\bproprietary\.", EXP_PRESENT_SQL.replace("exp_estimation", "proprietary"), "the schema proprietary does not exist on this database"),
+    "calib": (r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b", CALIB_PRESENT_SQL,
+              "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
+}
 
 
-def needs_exp(sql):
-    return bool(_EXP_REF.search(sql))
+def needs(gate, sql):
+    return bool(re.search(GATES[gate][0], sql))
 
 
 GRID_PROBES = [
@@ -235,30 +238,25 @@ PROBES = {
     ],
     ENGINE: [
         # the roster, not canonical.substation_pv: migrate_070's header lists every code reader of that name, and a probe is not one
-        ("reads an input of the estimate", "ok",
-         "SELECT count(*) FROM (SELECT 1 FROM canonical.haihen_roster LIMIT 1) s;"),
-        ("reads the register through its row policy", "ok",
-         _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
-        ("deletes from the estimate", "ok",
-         _on_estimates("DELETE FROM {s}.estimated_demand WHERE false;")),
-        ("inserts into the estimate", "ok",
-         _on_estimates("INSERT INTO {s}.estimated_demand SELECT * FROM {s}.estimated_demand WHERE false;")),
-        ("appends a run registration", "ok",
-         _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
-        ("writes a run record", "ok",
-         _on_estimates("UPDATE {s}.estimation_run SET notes = notes WHERE false;")),
+        ("reads an input of the estimate", "ok", "SELECT count(*) FROM (SELECT 1 FROM canonical.haihen_roster LIMIT 1) s;"),
+        ("reads the register through its row policy", "ok", _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
+        ("deletes from the estimate", "ok", _on_estimates("DELETE FROM {s}.estimated_demand WHERE false;")),
+        ("inserts into the estimate", "ok", _on_estimates("INSERT INTO {s}.estimated_demand SELECT * FROM {s}.estimated_demand WHERE false;")),
+        ("appends a run registration", "ok", _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
+        ("writes a run record", "ok", _on_estimates("UPDATE {s}.estimation_run SET notes = notes WHERE false;")),
+        # the calibration step, dt/calib/p0_phantom_lf.py (migrate_202612181410): TEPCO's truth through one view, and no other truth
+        ("reads TEPCO's truth banks", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.tepco_bank_fy2024_full LIMIT 1) s;"),
+        ("reads the TEPCO truth keys", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.v_tepco_truth_key LIMIT 1) s;"),
+        ("cannot read the whole naming bridge", "denied", "SELECT 1 FROM validation.station_key_map LIMIT 1;"),
+        ("cannot read the whole answer key, only TEPCO's view of it", "denied", "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;"),
+        ("cannot read proprietary", "denied", "SELECT 1 FROM proprietary.sm_catalog LIMIT 1;"),
         # tables, not views: an insert into a view that cannot be updated fails for that reason before any privilege is checked
-        ("cannot write canonical", "denied",
-         "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
+        ("cannot write canonical", "denied", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
         ("cannot write public_data", "denied",
          "INSERT INTO public_data.area_demand_by_voltage SELECT * FROM public_data.area_demand_by_voltage WHERE false;"),
-        ("cannot read the answer key (migrate_080 grants it no validation relation)", "denied", "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;"),
-        ("cannot create a table in the estimates schema", "denied",
-         _on_estimates("CREATE TABLE {s}._probe(x int);")),
-        ("cannot comment on the estimate (only its owner can)", "denied",
-         _on_estimates("COMMENT ON TABLE {s}.estimated_demand IS 'probe';")),
-        ("cannot promote a champion", "denied",
-         _on_estimates("INSERT INTO {s}.champion SELECT * FROM {s}.champion WHERE false;")),
+        ("cannot create a table in the estimates schema", "denied", _on_estimates("CREATE TABLE {s}._probe(x int);")),
+        ("cannot comment on the estimate (only its owner can)", "denied", _on_estimates("COMMENT ON TABLE {s}.estimated_demand IS 'probe';")),
+        ("cannot promote a champion", "denied", _on_estimates("INSERT INTO {s}.champion SELECT * FROM {s}.champion WHERE false;")),
     ],
 }
 
