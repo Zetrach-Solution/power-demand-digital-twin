@@ -25,7 +25,8 @@ Logging a result already scored to the active run, with `substations` (n) and `s
         M.log_kpis(result, report=H.report(estimate, truth, capacity))   # the report adds the intervals and strata (decision 0080 point 4)
 
 Beside each figure of `all` its bootstrap interval is logged as `<kpi>_ci_low` and `<kpi>_ci_high`; a stratum's figures carry its prefix,
-`capacity_t1_hourly_error_rate_pct`, `season_winter_correlation_ci_high`, `capacity_t1_substations`.
+`capacity_t1_hourly_error_rate_pct`, `season_winter_correlation_ci_high`, `capacity_t1_substations`; the hours of measured net flow below
+zero as `net_flow_below_zero_hourly_absolute_error_mw` and `net_flow_below_zero_station_hours` (#1291; its NaN rates are not logged).
 
 The custom metrics on their own: the same eight (`mlflow.models.make_metric`) of `mlflow.models.evaluate`, the classic evaluation API
 (`mlflow.evaluate` is its name deprecated since MLflow 3.0.0). Its evaluation frame is long, one row per substation and hour:

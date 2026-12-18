@@ -146,6 +146,14 @@ def test_correlation_may_rise_but_not_fall_beyond_its_tolerance():
     assert _validates(champion, dict(challenger, annual_error_rate_pct=4.0))
 
 
+def test_the_net_flow_below_zero_group_is_an_ungated_stratum():
+    key = f"{H.BELOW_ZERO}_hourly_absolute_error_mw"
+    assert G._figure(key) == ("hourly_absolute_error_mw", H.BELOW_ZERO)
+    assert G._figure(f"{H.BELOW_ZERO}_station_hours") is None
+    (row,) = G.comparison({f"champion_{key}": 0.5, f"challenger_{key}": 0.4})
+    assert row["stratum"] == H.BELOW_ZERO and not row["gated"] and row["threshold"] is None
+
+
 # ---------------------------------------------------------------- the gate on evaluation runs
 
 
