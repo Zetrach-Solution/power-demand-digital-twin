@@ -156,6 +156,9 @@ def test_no_model_names_a_schema_or_writes_canonical():
         assert "schema=" not in text.replace(" ", "") and "+schema" not in text, f.name
     for f in (DBT / "models").rglob("*.sql"):
         text = f.read_text(encoding="utf-8")
+        if f.relative_to(DBT / "models").parts[0] == "catalogue":                     # the catalogue reads dbt's graph, not a relation (#1172)
+            assert "graph.sources" in text, f.name
+            continue
         assert "{{ source(" in text or "{{ ref(" in text, f"{f.name} reads no declared relation"
 
 
@@ -515,6 +518,61 @@ def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivit
 def test_every_catalogue_fact_is_english_ascii_text():
     """The language rule (CLAUDE.md): a catalogue fact is English. The parsed value is checked, so a YAML \\u escape does not hide other text."""
     bad = {(k, f): m[f] for k, m in _catalogue_facts().items() for f in CATALOGUE_FACTS if isinstance(m.get(f), str) and not m[f].isascii()}
+    assert not bad, bad
+
+
+# The DDL's types as dbt's contract names them (information_schema's names, which the reader views use too).
+_CONTRACT_TYPES = {"text": "text", "timestamptz": "timestamp with time zone"}
+
+
+def _table_catalog_ddl_columns():
+    """[(column, type, not null)] of metadata.table_catalog as the repository's SQL declares it: the CREATE TABLE of db/init/04_metadata_catalog.sql,
+    then each ADD COLUMN of a migration, in migration order (migrate_028's usage). Parsed from the text; no database."""
+    ddl = (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8")
+    body = re.sub(r"--[^\n]*", "", re.search(r"CREATE TABLE IF NOT EXISTS metadata\.table_catalog \((.*?)\n\);", ddl, re.S)[1])
+    cols = [(name.lower(), _CONTRACT_TYPES[kind.lower()], "NOT NULL" in rest.upper())
+            for name, kind, rest in re.findall(r"^\s*(\w+)\s+(\w+)([^\n]*)", body, re.M) if name.upper() not in ("PRIMARY", "CONSTRAINT", "UNIQUE")]
+    for path in sorted((REPO / "db").glob("migrate_*.sql")):
+        for name, kind, rest in re.findall(r"ALTER TABLE metadata\.table_catalog ADD COLUMN IF NOT EXISTS (\w+) (\w+)([^;]*);", path.read_text(encoding="utf-8")):
+            cols.append((name.lower(), _CONTRACT_TYPES[kind.lower()], "NOT NULL" in rest.upper()))
+    return cols
+
+
+def test_the_generated_table_catalogue_has_metadata_table_catalogs_columns_in_its_order_with_its_types():
+    """#1172 slice 2: the model table_catalog (models/catalogue/) is a table with an enforced contract whose columns, their order, their types and their
+    NOT NULLs are those metadata.table_catalog's DDL declares, so slice 3 can make the catalogue a view over it without changing what its readers read.
+    Its rows come from dbt's graph, never from a typed list or a relation."""
+    ddl = _table_catalog_ddl_columns()
+    assert [c for c, _t, _n in ddl] == ["schema_name", "table_name", "description", "source", "sensitivity", "update_freq", "owner", "notes",
+                                        "updated_at", "usage"]                                       # the parse found the CREATE TABLE and migrate_028
+    model = next(m for m in _models() if m["name"] == "table_catalog")
+    assert _build_config(model) == {"materialized": "table", "contract": {"enforced": True}}
+    assert [(c["name"], c["data_type"], {"type": "not_null"} in (c.get("constraints") or [])) for c in model["columns"]] == ddl
+    assert model["constraints"] == [{"type": "primary_key", "columns": ["schema_name", "table_name"]}]
+    sql = re.sub(r"--[^\n]*", "", _text("models/catalogue/table_catalog.sql"))
+    assert "graph.sources" in sql and "graph.nodes" in sql and "source(" not in sql and "ref(" not in sql
+    final = sql[sql.rindex("\nselect"):]
+    final = final[:final.index("\nfrom")]
+    assert re.findall(r"\bas (\w+),?$", final, re.M) == [c for c, _t, _n in ddl]                    # the query returns them in the same order
+
+
+def test_every_sensitivity_the_graph_can_give_the_generated_catalogue_is_one_its_check_allows():
+    """The model's sensitivity is a declaration's config meta, so its values are held here, before any build, rather than by a dbt accepted_values
+    test, whose list would spell a value the retired-names hook refuses (docs/architecture/model.yaml, names). Every properties file under models/
+    is read, as the graph reads them all (models/published/ too): a source's own meta, each of its tables' and each model's."""
+    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    allowed = set(re.findall(r"'([^']*)'", check[1]))
+    found = {}
+    for path in sorted((DBT / "models").rglob("*.yml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for s in doc.get("sources") or []:
+            found[f"{path.name}: source {s['name']}"] = ((s.get("config") or {}).get("meta") or {}).get("sensitivity")
+            for t in s.get("tables") or []:
+                found[f"{path.name}: source {s['name']}.{t['name']}"] = ((t.get("config") or {}).get("meta") or {}).get("sensitivity")
+        for m in doc.get("models") or []:
+            found[f"{path.name}: model {m['name']}"] = ((m.get("config") or {}).get("meta") or {}).get("sensitivity")
+    assert any(v is not None for v in found.values())
+    bad = {k: v for k, v in found.items() if v is not None and v not in allowed}
     assert not bad, bad
 
 
@@ -1082,6 +1140,7 @@ PACKAGE_KEYS = {
     "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
     "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
     "substation_load_area_pv_curtailment": ["utility", "ts"], "dim_substation": ["utility", "register_station_id"],
+    "table_catalog": ["schema_name", "table_name"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
