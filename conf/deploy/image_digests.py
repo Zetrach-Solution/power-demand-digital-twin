@@ -9,8 +9,7 @@
     python conf/deploy/image_digests.py prepare --glyphs DIR [--github-output FILE]   # the build inputs beyond the checkout; no Docker, no record folder
     python conf/deploy/image_digests.py published --sha SHA --api DIGEST --web DIGEST --engine DIGEST --out FILE [--run URL] [--summary FILE]   # the GHCR record; no record folder
 
-The GHCR record (#497; decision 0051, slice 7). The workflow's hosted `publish` job pushes pgdt-api, pgdt-web and the substation load engine's batch image
-pgdt-substation-load (packages/substation-load/Dockerfile; decision 0080, #1101) to REGISTRY, tagged by the commit, attests
+The GHCR record (#497; decision 0051, slice 7). The workflow's hosted `publish` job pushes the PUBLISHED images to REGISTRY, tagged by the commit, attests
 their build provenance (GitHub artifact attestations) and writes `published`'s record, `image-digests.json`: the commit, and for each image its repository, its
 manifest digest and the reference `<repository>@<digest>` a stack pins. It is the run's artifact `image-digests`, which a later job downloads by run id with
 its own job token; `read_published` checks it. The host records below stay until the Windows staging and promotion retire (#803 and #799 slice 2).
@@ -86,7 +85,7 @@ RUN_VARS = {"workflow": "GITHUB_WORKFLOW_REF", "run_id": "GITHUB_RUN_ID", "run_a
 RUNNER_VARS = {"name": "RUNNER_NAME", "os": "RUNNER_OS", "arch": "RUNNER_ARCH"}
 # the GHCR record: the registry namespace (lower case, as GHCR requires; the workflow's REGISTRY), the images pushed, the run artifact and its one file
 REGISTRY = "ghcr.io/zetrach-solution"
-PUBLISHED = ("pgdt-api", "pgdt-web", "pgdt-substation-load")      # the engine's digest is the one dt/registry/model_registry.py `register` takes
+PUBLISHED = {"pgdt-api": "api", "pgdt-web": "web", "pgdt-substation-load": "engine"}   # image -> `published` flag; the engine's digest is what dt/registry/model_registry.py `register` takes
 PUBLISHED_ARTIFACT = "image-digests"
 PUBLISHED_FILE = "image-digests.json"
 
@@ -773,16 +772,15 @@ def main(argv=None) -> int:
     p.add_argument("--github-output", default="", help="a file the two lines are appended to ($GITHUB_OUTPUT)")
     g = sub.add_parser("published")
     g.add_argument("--sha", required=True)
-    g.add_argument("--api", required=True, help="the manifest digest build-push-action reported for pgdt-api")
-    g.add_argument("--web", required=True, help="the manifest digest build-push-action reported for pgdt-web")
-    g.add_argument("--engine", required=True, help="the manifest digest build-push-action reported for pgdt-substation-load")
+    for name, flag in PUBLISHED.items():
+        g.add_argument(f"--{flag}", required=True, help=f"the manifest digest build-push-action reported for {name}")
     g.add_argument("--out", required=True, help=f"the file the record is written to ({PUBLISHED_FILE}, uploaded as the artifact {PUBLISHED_ARTIFACT})")
     g.add_argument("--run", default="", help="the workflow run's URL, kept in the record")
     g.add_argument("--summary", default="", help="a file the table is appended to (the job summary)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "published":
-            rec = published_record(a.sha, {"pgdt-api": a.api, "pgdt-web": a.web, "pgdt-substation-load": a.engine}, a.run)
+            rec = published_record(a.sha, {name: getattr(a, flag) for name, flag in PUBLISHED.items()}, a.run)
             out = pathlib.Path(a.out)
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes((json.dumps(rec, indent=1, sort_keys=True) + NL).encode("utf-8"))
