@@ -34,6 +34,13 @@
 --     DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_202612181500_dbt_owns_reader_views.sql
 -- and the Lead expects SAME (exit 0): an owner change moves no row.
 --
+-- Approval. This file widens what an agent login may do. dbt_runner gains CREATE on four production schemas and ownership of fourteen views readers
+-- read, canonical.substation_pv among them, which the engine reads. With full_refresh false gone from the models, any run of the DAG pgdt_dbt with
+-- --full-refresh may drop and rebuild those views (dbt-postgres drops with CASCADE). A grant under db/ stays with the project lead (standing orders,
+-- SO-7 part D). Decision 0065 says where such a grant goes (the login, not its layer role), not whether to make it. No approval is recorded yet: this
+-- file waits for the project lead's own approval of exactly these grants, ownership transfers and the end of full_refresh false. The link to it
+-- replaces this paragraph's last two sentences before the pull request merges (as migrate_202612152200 cites #1020).
+--
 -- Lock. ALTER VIEW ... OWNER takes ACCESS EXCLUSIVE on the view until the transaction ends; lock_timeout makes the file fail, not queue. Apply it when no
 -- dbt run and no estimate is in progress. After it, the next run of the DAG pgdt_dbt builds the fourteen views as dbt models (a view is replaced at each
 -- build); until then they are the views of the migrations, owned by dbt_runner.
