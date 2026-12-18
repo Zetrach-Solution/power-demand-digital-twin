@@ -77,7 +77,7 @@ def manifest(**overrides):
                     "exceeds_capacity": {"description": "True where ...", "data_type": "boolean"},
                 },
             },
-            "source.pgdt.lab.other": {
+            "source.pgdt.inputs.unpublished": {
                 "original_file_path": "models/sources.yml",
                 "columns": {"opcap_mva": {"description": "", "data_type": "real"}},
             },
