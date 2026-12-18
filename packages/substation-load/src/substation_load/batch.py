@@ -46,16 +46,26 @@ def write_hourly(out: pathlib.Path, area: str, frame: pd.DataFrame, lineage: boo
     pq.write_table(_table(frame, lineage), out / f"hourly_{area}.parquet", compression="zstd")
 
 
-def score(
+def derived(report: dict) -> dict[str, float]:
+    """A run's derived quantities, from its fit report: the calibration-area load factor recomputed from the inputs, the model
+    version's, and their difference, as an experiment tracker records them (metrics)."""
+    r = report.get("calibration_area_load_factor") or {}
+    return {
+        f"calibration_area_load_factor_{k}": float(r[k])
+        for k in ("recomputed", "used", "difference")
+        if k in r
+    }
+
+
+def estimate(
     location: inputs.InputLocation,
     area: str,
-    out: pathlib.Path,
     fiscal_year: int = FISCAL_YEAR,
     model_uri: str | None = None,
     run_id: str = "",
     model_version: str = "",
-) -> pathlib.Path:
-    """Estimate one area and write it; return the file written."""
+) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Estimate one area, writing nothing: (the hourly frame, with the run id and model version on every row; its derived quantities)."""
     request = pd.DataFrame({"area": [area], "fiscal_year": [fiscal_year]})
     params = {"run_id": run_id, "model_version": model_version}
     _require_truth(location)
@@ -66,6 +76,7 @@ def score(
             model_uri, model_config={"input_location": location.model_dump(mode="json")}
         )
         frame = model.predict(request, params=params)
+        report = getattr(model.unwrap_python_model(), "fit_report_", {})
     else:
         from .pyfunc import selection
 
@@ -74,6 +85,26 @@ def score(
         X = features.build_features(inputs.load_inputs(location, areas), cfg, areas)
         est = SubstationLoadEstimator.from_published(X, _target(location), cfg)
         frame = est.predict(X).assign(**params)
+        report = est.fit_report_
+    return frame, derived(report)
+
+
+def score(
+    location: inputs.InputLocation,
+    area: str,
+    out: pathlib.Path,
+    fiscal_year: int = FISCAL_YEAR,
+    model_uri: str | None = None,
+    run_id: str = "",
+    model_version: str = "",
+) -> pathlib.Path:
+    """Estimate one area and write it; return the file written."""
+    frame, _ = estimate(location, area, fiscal_year, model_uri, run_id, model_version)
+    return write_area(out, area, frame)
+
+
+def write_area(out: pathlib.Path, area: str, frame: pd.DataFrame) -> pathlib.Path:
+    """hourly_<AREA>.parquet with its lineage columns; return the file written."""
     out.mkdir(parents=True, exist_ok=True)
     write_hourly(out, area, frame, lineage=True)
     return out / f"hourly_{area}.parquet"

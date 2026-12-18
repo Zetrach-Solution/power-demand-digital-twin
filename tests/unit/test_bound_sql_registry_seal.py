@@ -23,7 +23,7 @@ import seal_run  # noqa: E402
 from dt.core import seal  # noqa: E402
 from dt.db import bind  # noqa: E402
 from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  (the estimates schema, named once: the naming registry retires its spelling)
-from dt.registry import fingerprint, run_record, runs  # noqa: E402
+from dt.registry import run_record, runs  # noqa: E402
 
 UTILITIES = yaml.safe_load((ROOT / "conf" / "run" / "fy2024.yaml").read_text(encoding="utf-8"))["regions"]
 RUN_IDS = ["stage2_pvaware_fy2024_tepco", "trial_0911_kansai", "stage2_pvaware_fy2024_okinawa"]
@@ -40,7 +40,7 @@ def old_lit(v):
     if isinstance(v, (int, float)):
         return repr(v)
     if isinstance(v, (dict, list)):
-        return old_lit(runs.canonical_json(v)) + "::jsonb"
+        return old_lit(json.dumps(v, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)) + "::jsonb"
     return "'" + str(v).replace("'", "''") + "'"
 
 
@@ -65,90 +65,6 @@ class Recorder:
 
 
 # ---- dt/registry/runs.py ------------------------------------------------------------------------------------------------------------------------------
-SMALL, VIEW, BASE = "public_data.census_mesh_1km", "public_data.flow_estimation_input", "public_data.flow_measured"
-
-
-def _inputs_db():
-    def answer(s):
-        if "to_regclass" in s:
-            return "t"
-        if s.startswith("SELECT count(*), max(ts)::text"):
-            return [["10", "2025-03-31 23:00:00+09", "2026-09-01 00:00:00+00"]]
-        if s == f"SELECT count(*) FROM {SMALL}":
-            return "3"
-        if s == f"SELECT count(*) FROM {VIEW}":
-            return "10"
-        if "information_schema.columns" in s:
-            return "1"
-        if s.startswith("SELECT max(ts)::text"):
-            return "2025-03-31 23:00:00+09"
-        if s.startswith("SELECT md5("):
-            return "abc"
-        if f"{E}.latest_ingestion" in s:
-            return [["src", "2026-10-01 00:00:00+00"]]
-        if "pg_rewrite" in s:
-            return [[BASE]]
-        raise AssertionError(s)
-    return Recorder(answer)
-
-
-@pytest.fixture
-def two_tables(monkeypatch):
-    """One table hashed exactly and the estimation view, too large to hash; no file or model is read."""
-    from dt import config
-    monkeypatch.setattr(fingerprint, "ENGINE_TABLES", (SMALL, VIEW))
-    monkeypatch.setattr(fingerprint, "files", lambda rule: {})
-    monkeypatch.setattr(fingerprint, "data_manifest", lambda: {"present": False})
-    monkeypatch.setattr(config, "fingerprint", lambda version: {"model_sha256": "m"})
-    monkeypatch.setattr(runs, "EXACT_MAX_ROWS", 5)
-
-
-def _old_latest_load(table):
-    s, t = table.split(".", 1)
-    return f"""SELECT source_id, loaded_at::text FROM {E}.latest_ingestion
-                    WHERE target_schema = {old_lit(s)} AND target_table = {old_lit(t)}
-                    ORDER BY loaded_at DESC, source_id LIMIT 1"""
-
-
-def _old_base_tables(relation):
-    return f"""SELECT DISTINCT n.nspname || '.' || c.relname
-                    FROM pg_rewrite w JOIN pg_depend d ON d.objid = w.oid
-                    JOIN pg_class c ON c.oid = d.refobjid JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE w.ev_class = {old_lit(relation)}::regclass AND c.oid <> w.ev_class
-                      AND c.relkind IN ('r', 'p') ORDER BY 1"""
-
-
-def test_the_input_digest_statements_are_the_old_text(two_tables):
-    db = _inputs_db()
-    runs.collect_inputs("v6_5", db)
-    t = VIEW
-    assert db.seen == [
-        f"SELECT to_regclass({old_lit(SMALL)}) IS NOT NULL",
-        f"SELECT count(*) FROM {SMALL}",
-        _old_latest_load(SMALL),
-        f"SELECT md5(coalesce(string_agg(x::text, E'\\n' ORDER BY x::text), '')) FROM {SMALL} x",
-        f"SELECT to_regclass({old_lit(VIEW)}) IS NOT NULL",
-        f"SELECT count(*) FROM {VIEW}",
-        _old_latest_load(VIEW),
-        f"""SELECT count(*) FROM information_schema.columns
-                                     WHERE table_schema = {old_lit(t.split(".")[0])}
-                                       AND table_name = {old_lit(t.split(".")[1])} AND column_name = 'ts'""",
-        f"SELECT max(ts)::text FROM {VIEW}",
-        _old_base_tables(VIEW),
-        _old_latest_load(BASE),
-    ]
-
-
-def test_the_scoped_input_digest_statements_are_the_old_text(two_tables):
-    db = _inputs_db()
-    fy = 2024
-    runs.collect_inputs("v6_5", db, fy)
-    assert db.seen[4:] == [
-        f"SELECT to_regclass({old_lit(VIEW)}) IS NOT NULL",
-        f"SELECT count(*), max(ts)::text, max(ingested_at)::text FROM {VIEW} WHERE fiscal_year = {fy}",
-    ]
-
-
 REG = {"reg_id": 7, "run_id": "stage2_pvaware_fy2024_tepco", "utility": "TEPCO", "code_commit": "abc", "code_in_repo": True, "code_dirty": False,
        "code_diff_sha256": None, "model_version": "v6_5", "model_sha256": "m", "params_sha256": "p", "parent_run_id": None, "parent_reg_id": None,
        "data_digest": "d", "input_change": None, "derived": {}}
@@ -198,64 +114,6 @@ def test_promote_is_the_old_text_with_an_apostrophe_in_the_reason(utility, decis
     assert "'the Lead''s GO on #345" in db.seen[-1]
 
 
-@pytest.mark.parametrize("utility", UTILITIES)
-def test_the_trail_statements_are_the_old_text(utility):
-    run_id = f"stage2_pvaware_fy2024_{utility.lower()}"
-    db = _registry_db(utility, champion=[{"run_id": run_id, "promoted_at": "2026-09-11", "reason": REASON}])
-    runs.trail_run(run_id, db)
-    assert f"""SELECT row_to_json(e) FROM (SELECT utility, git_commit, engine, created_at::text,
-                       is_published FROM {E}.estimation_run WHERE run_id = {old_lit(run_id)}) e""" in db.seen
-    assert f"""SELECT coalesce(json_agg(c), '[]') FROM {E}.champion c
-                            WHERE utility = {old_lit(utility)} AND retired_at IS NULL""" in db.seen
-
-
-INPUTS = [
-    {"kind": "file", "name": "conf/model/v6_5/params.yaml", "digest": "sha256-lf:" + "a" * 64},
-    {"kind": "manifest", "name": "data/MANIFEST.yaml", "digest": None, "rows": None},
-    {"kind": "table", "name": SMALL, "digest": "md5:abc", "rows": 3, "source_id": "census_2020", "loaded_at": "2026-10-01 00:00:00+00"},
-    {"kind": "table", "name": VIEW, "digest": "coarse:rows=10,latest=2025-03-31 23:00:00+09,loaded=2026-09-01", "rows": 94_000_000,
-     "latest": "2025-03-31 23:00:00+09"},
-]
-PARAMS = {"engine": "dt.engine.estimate.v6_5", "fiscal_year": 2024, "period": {"start": "2024-04-01", "hours": 8760}, "z1_gate": [0.5, 3],
-          "level": "capacity x LF_REAL x area adjustment"}
-DERIVED = {"LF_REAL": 0.61, "PLOAD_SCALE": 1.02, "code_dirty_known": True}
-
-
-@pytest.mark.parametrize("utility", UTILITIES)
-@pytest.mark.parametrize("accept", [None, "census reloaded after the 2026-09 revision, the Lead's call"])
-def test_register_is_the_old_text(utility, accept, monkeypatch):
-    from dt import config
-    from dt.registry import derived
-    run_id, parent = f"trial_0911_{utility.lower()}", f"stage2_pvaware_fy2024_{utility.lower()}"
-    code = {"commit": "0123456789abcdef0123456789abcdef01234567", "in_repo": True, "dirty": False, "diff_sha256": None}
-    monkeypatch.setattr(runs, "code_state", lambda: code)
-    monkeypatch.setattr(runs, "collect_inputs", lambda model_version, db, fiscal_year=None: INPUTS)
-    monkeypatch.setattr(config, "fingerprint", lambda version: {"model_sha256": "m" * 64})
-    monkeypatch.setattr(derived, "values", lambda version: DERIVED)
-    parent_reg = dict(REG, reg_id=5, run_id=parent, inputs=INPUTS[:2])          # a parent with other inputs: the change is recorded with its reason
-    monkeypatch.setattr(runs, "latest", lambda rid, db: parent_reg if rid == parent else None)
-    db = Recorder(lambda s: "t")
-    if accept is None:
-        with pytest.raises(SystemExit, match="its inputs differ"):
-            runs.register(run_id, utility, "v6_5", PARAMS, parent_run_id=parent, accept_input_change=accept, db=db)
-        return
-    assert runs.register(run_id, utility, "v6_5", PARAMS, parent_run_id=parent, accept_input_change=accept, db=db) == 42
-    reg_cols = dict(run_id=run_id, utility=utility, code_commit=code["commit"], code_in_repo=code["in_repo"], code_dirty=code["dirty"],
-                    code_diff_sha256=code["diff_sha256"], model_version="v6_5", model_sha256="m" * 64,
-                    params_sha256=runs.sha256_text(runs.canonical_json(PARAMS)), params=PARAMS, parent_run_id=parent, parent_reg_id=5,
-                    data_digest=runs.data_digest(INPUTS), input_change=accept, derived=DERIVED)
-    values = ", ".join("(" + ", ".join(old_lit(i.get(k)) for k in ("kind", "name", "digest", "rows", "latest", "source_id", "loaded_at")) + ")"
-                       for i in INPUTS)
-    assert db.seen[-1] == (
-        f"WITH r AS (INSERT INTO {E}.run_registration ({', '.join(reg_cols)}) "
-        f"VALUES ({', '.join(old_lit(v) for v in reg_cols.values())}) RETURNING reg_id), "
-        f"i AS (INSERT INTO {E}.run_input (reg_id, kind, name, digest, rows, latest, source_id, loaded_at) "
-        f"SELECT r.reg_id, v.kind, v.name, v.digest, v.rows::bigint, v.latest, v.source_id, v.loaded_at::timestamptz "
-        f"FROM r, (VALUES {values}) AS v(kind, name, digest, rows, latest, source_id, loaded_at) RETURNING 1) "
-        f"SELECT reg_id FROM r, (SELECT count(*) FROM i) n;"
-    )
-
-
 def test_a_value_with_a_backslash_is_bound_as_an_e_string_the_named_change():
     """The one way the bound text differs from runs.lit(): psycopg writes a backslash doubled in an E'' string. The server reads the same value
     (standard_conforming_strings is on, so the old '...' kept the backslash as it was). No production value of this slice is known to hold one."""
@@ -264,20 +122,7 @@ def test_a_value_with_a_backslash_is_bound_as_an_e_string_the_named_change():
     assert bind("SELECT %s, %s, %s, %s", [None, True, False, 3]) == "SELECT NULL, true, false, 3"
 
 
-# ---- dt/registry/fingerprint.py and run_record.py -----------------------------------------------------------------------------------------------------
-def test_the_fingerprint_statements_are_the_old_text(monkeypatch):
-    monkeypatch.setattr(fingerprint, "ENGINE_TABLES", (SMALL, VIEW))
-    db = Recorder(lambda s: "1" if "information_schema" in s else [["3", "2025-03-31 23:00:00+09"]])
-    fingerprint.tables(db)
-    expected = []
-    for t in (SMALL, VIEW):
-        expected += ["SELECT count(*) FROM information_schema.columns "
-                     f"WHERE table_schema=split_part('{t}','.',1) "
-                     f"AND table_name=split_part('{t}','.',2) AND column_name='ts'",
-                     f"SELECT count(*), max(ts)::text FROM {t}"]
-    assert db.seen == expected
-
-
+# ---- dt/registry/run_record.py -----------------------------------------------------------------------------------------------------
 def test_the_run_record_statements_are_the_old_text():
     assert run_record.LOAD_SQL == (
         f"SELECT coalesce(json_object_agg(run_id, persist_record), '{{}}'::json) FROM {E}.estimation_run "
@@ -342,22 +187,26 @@ def test_the_reason_allowlist_still_refuses_a_quote_before_anything_is_bound():
         seal_run.history_insert("r1", "rollback", "the Lead's GO, recorded on #345")
 
 
-# ---- pipelines/persist_stage2_fy2024.py: the callers of the deleted runs.lit() ------------------------------------------------------------------------
+# ---- pipelines/persist_stage2_fy2024.py: the callers of the deleted runs.lit(); the record names its MLflow run since #1241 (migrate_202612181400) ------------------------------------------------------------------------
 OLD_SLOT_SQL = """INSERT INTO {schema}.estimation_run
   (run_id, utility, method, period_start, period_end, params, git_commit, created_by, created_at,
-   is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record)
+   is_published, notes, metrics, season, fy, rep_week, engine, level_method, persist_record, mlflow_run_id)
   VALUES ({run_id}, {utility}, 'stage2_pvaware_unified', {start}, {end}, {params}, {commit},
           current_user, now(), false, {notes}, '{{}}'::jsonb, 'fullyear', {fy}, NULL,
-          {engine}, 'capacity_structuralLF_sectorcurve', {persist_record})
+          {engine}, 'capacity_structuralLF_sectorcurve', {persist_record}, {mlflow_run_id})
   ON CONFLICT (run_id) DO UPDATE SET
     params = EXCLUDED.params, git_commit = EXCLUDED.git_commit, created_by = EXCLUDED.created_by,
     created_at = EXCLUDED.created_at, notes = EXCLUDED.notes, engine = EXCLUDED.engine,
     level_method = EXCLUDED.level_method, persist_record = EXCLUDED.persist_record,
+    mlflow_run_id = EXCLUDED.mlflow_run_id,
     metrics = CASE WHEN {schema}.estimation_run.metrics = '{{}}'::jsonb THEN '{{}}'::jsonb
                    ELSE jsonb_build_object('superseded', {schema}.estimation_run.metrics,
                                            'superseded_at', now()::text,
                                            'reason', 'rows replaced by a re-run of persist; '
                                                      'awaiting the validator''s scorer') END"""
+
+
+RUN = "0123456789abcdef0123456789abcdef"  # an MLflow run id
 
 
 @pytest.fixture(scope="module")
@@ -369,9 +218,9 @@ def persist():
     return mod
 
 
-def _old_slot_sql(persist, row, reg_id, params, commit):
+def _old_slot_sql(persist, row, mlflow_run_id, params, commit):
     L = old_lit
-    slot = {**params, "registration": reg_id, "z1_stations": row["z1"], "sector_curve_source": row["f_src"]}
+    slot = {**params, "z1_stations": row["z1"], "sector_curve_source": row["f_src"]}
     persist_record = L(json.dumps(row["record"], sort_keys=True, ensure_ascii=True, separators=(",", ":"))) + "::jsonb"
     notes = ("FY2024 full year, hourly; net flow, total demand and PV; one engine for every area; "
              "no examiner statistic in the estimate. Scores are attached by the validator's scorer.")
@@ -379,7 +228,7 @@ def _old_slot_sql(persist, row, reg_id, params, commit):
     return OLD_SLOT_SQL.format(run_id=L(row["run_id"]), utility=L(row["utility"]),
                                start=L(str(persist.IDX[0].date())), end=L(str(persist.IDX[-1].date())), params=params_sql,
                                commit=L((commit or "")[:7]), notes=L(notes), fy=L(f"FY{persist.FY}"), engine=L(persist.ENGINE_ID),
-                               persist_record=persist_record, schema=E)
+                               persist_record=persist_record, mlflow_run_id=L(mlflow_run_id), schema=E)
 
 
 @pytest.mark.parametrize("utility", UTILITIES)
@@ -388,7 +237,7 @@ def test_the_run_record_is_the_old_text_for_ascii_station_ids(persist, utility):
                record=dict(fiscal_year=2024, stations=2, rows=2 * 8760, by_src={"z1": [[utility, "S0012"]], "z2": [[utility, "S0013"]]}))
     params = persist.build_params(utility, persist.PUBLISHED_TABLE)
     for commit in ("0123456789abcdef", None):
-        assert persist.slot_sql(row, 7, params, commit) == _old_slot_sql(persist, row, 7, params, commit)
+        assert persist.slot_sql(row, RUN, params, commit) == _old_slot_sql(persist, row, RUN, params, commit)
 
 
 def test_a_run_record_whose_json_holds_an_escape_is_the_same_value_in_other_text(persist):
@@ -396,7 +245,7 @@ def test_a_run_record_whose_json_holds_an_escape_is_the_same_value_in_other_text
     row = dict(run_id="stage2_pvaware_fy2024_kansai", utility="KANSAI", z1=1, f_src="x",
                record=dict(fiscal_year=2024, stations=1, rows=8760, by_src={"z1": [["KANSAI", chr(0x5317)]]}))
     params = persist.build_params("KANSAI", persist.PUBLISHED_TABLE)
-    new, old = persist.slot_sql(row, 7, params, "abc"), _old_slot_sql(persist, row, 7, params, "abc")
+    new, old = persist.slot_sql(row, RUN, params, "abc"), _old_slot_sql(persist, row, RUN, params, "abc")
     assert new != old and new.isascii()
     old_literal = old_lit(json.dumps(row["record"], sort_keys=True, ensure_ascii=True, separators=(",", ":")))
     assert new == old.replace(old_literal, " E" + old_literal.replace("\\", "\\\\"))
@@ -406,13 +255,11 @@ def test_a_run_record_whose_json_holds_an_escape_is_the_same_value_in_other_text
 def test_the_persist_reads_are_the_old_text(persist, utility):
     db = Recorder(lambda s: "")
     persist._columns(db, persist.TRIAL_TABLE)
-    persist.champion(utility, db)
     s, t = persist.TRIAL_TABLE.split(".")
     assert db.seen == [
         f"""SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
                        FROM information_schema.columns
                        WHERE table_schema = {old_lit(s)} AND table_name = {old_lit(t)}""",
-        f"SELECT run_id FROM {E}.champion WHERE utility = {old_lit(utility)} AND retired_at IS NULL",
     ]
 
 

@@ -1,6 +1,6 @@
-"""One file hash rule for golden, the run fingerprint and the registry (IWA-136).
+"""One file hash rule for golden, the build record and every run's inputs (IWA-136; dt/publish/build_record.py since #1241).
 
-The fault: golden.py and dt/registry/fingerprint.py hashed files as they sat on disk.
+The fault: golden.py and the run fingerprint hashed files as they sat on disk.
 With core.autocrlf=true a Windows checkout writes the tracked CSVs with CRLF and a Linux
 one with LF, so the same content had two digests and golden failed on a Linux clone.
 The rule now hashes the committed form. Records written before keep the old rule until
@@ -15,7 +15,8 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from dt.registry import fingerprint, reproduce  # noqa: E402
+from dt.publish import build_record as fingerprint  # noqa: E402
+from dt.registry import tracking  # noqa: E402
 
 LF = b"utility,station,level\nTEPCO,1,2.5\nTEPCO,2,3.5\n"
 CRLF = LF.replace(b"\n", b"\r\n")
@@ -31,7 +32,7 @@ def _golden():
 def test_a_crlf_and_an_lf_checkout_give_one_digest(tmp_path):
     (tmp_path / "w.csv").write_bytes(CRLF)
     (tmp_path / "l.csv").write_bytes(LF)
-    assert fingerprint.file_sha256(tmp_path / "w.csv") == fingerprint.file_sha256(tmp_path / "l.csv")
+    assert fingerprint.file_sha256(tmp_path / "w.csv", "lf") == fingerprint.file_sha256(tmp_path / "l.csv", "lf")
 
 
 def test_the_old_rule_is_the_file_as_it_sits(tmp_path):
@@ -55,17 +56,7 @@ def test_a_missing_file_has_no_digest(tmp_path):
     assert fingerprint.file_sha256(tmp_path / "absent.csv") is None
 
 
-def test_the_fingerprint_names_the_new_rule_and_not_the_old():
-    new = fingerprint.collect(with_tables=False, rule="lf")
-    old = fingerprint.collect(with_tables=False, rule="bytes")
-    assert new["file_hash_rule"] == "lf"
-    assert set(old) == {"model", "files", "data", "digest"}       # exactly what it was before
-    assert new["digest"] != old["digest"]
-
-
 def test_old_records_are_checked_with_their_own_rule():
-    assert reproduce.rule_of({"inputs": {"files": {}}}) == "bytes"
-    assert reproduce.rule_of({"inputs": {"file_hash_rule": "lf"}}) == "lf"
     g = _golden()
     assert g.rule_of({"_meta": {"git_commit": "x"}}) == "bytes"
     assert g.rule_of({"_meta": {"inputs_hash_rule": "lf"}}) == "lf"
@@ -127,15 +118,13 @@ def test_golden_check_end_to_end_a_line_ending_flip_passes_and_an_edit_fails(tmp
     assert len(d) == 1 and "levels.csv" in d[0]
 
 
-def test_the_run_fingerprint_end_to_end_a_line_ending_flip_keeps_its_digest(tmp_path, monkeypatch):
-    monkeypatch.setattr(fingerprint, "ROOT", tmp_path)
-    monkeypatch.setattr(fingerprint, "REQUIRED_FILES", ["artifacts/out/levels.csv"])
+def test_a_run_input_end_to_end_a_line_ending_flip_keeps_its_digest(tmp_path):
     _put(tmp_path, "artifacts/out/levels.csv", LF)
-    before = fingerprint.collect(with_tables=False)["digest"]
+    before = tracking.file_input(tmp_path / "artifacts/out/levels.csv").digest
     _put(tmp_path, "artifacts/out/levels.csv", CRLF)
-    assert fingerprint.collect(with_tables=False)["digest"] == before
+    assert tracking.file_input(tmp_path / "artifacts/out/levels.csv").digest == before
     _put(tmp_path, "artifacts/out/levels.csv", CRLF.replace(b"2.5", b"2.6"))
-    assert fingerprint.collect(with_tables=False)["digest"] != before
+    assert tracking.file_input(tmp_path / "artifacts/out/levels.csv").digest != before
 
 
 def test_a_rehash_without_an_approval_on_record_is_refused(monkeypatch, tmp_path):
@@ -145,21 +134,6 @@ def test_a_rehash_without_an_approval_on_record_is_refused(monkeypatch, tmp_path
     with pytest.raises(SystemExit) as e:
         g.main()
     assert e.value.code == 2
-    assert reproduce.main(["--rehash", str(tmp_path / "never_read.json")]) == 2
-
-
-def test_reproduce_rehash_changes_the_files_and_the_digest_only():
-    doc = {"run_id": "r", "code": {"git_commit": "abc"},
-           "inputs": {"model": {"model_sha256": "m"}, "files": {"a.csv": "b1"}, "data": {"sha256": "d"},
-                      "tables": {"t": {"rows": 3}}, "digest": "old"}}
-    new = reproduce.rehashed(doc, {"a.csv": "b1"}, {"a.csv": "l1"}, "2026-09-13")
-    ins = new["inputs"]
-    assert ins["files"] == {"a.csv": "l1"} and ins["file_hash_rule"] == "lf"
-    assert {k: ins[k] for k in ("model", "data", "tables")} == {k: doc["inputs"][k] for k in ("model", "data", "tables")}
-    assert ins["digest"] != "old" and new["_rehashed"]["old_digest"] == "old"
-    assert new["code"] == doc["code"]
-    with pytest.raises(ValueError, match="a.csv"):
-        reproduce.rehashed(doc, {"a.csv": "moved"}, {"a.csv": "l1"}, "d")
 
 
 def test_golden_sums_the_real_columns_as_numeric_inside_the_sum():

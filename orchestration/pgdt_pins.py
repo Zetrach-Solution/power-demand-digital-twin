@@ -57,8 +57,6 @@ REFUSED = _interop(REPO) or _interop(PYTHON)
 # value as unset (dt/db/client.py, the ALLOW_DB_WRITE != "1" gates). DT_DB_ROLE and PGDT_ENGINE_DSN_FILE are pinned empty for the
 # same reason: a role and its DSN file would move a task to another login (dt/db/client.py, DSN_FILE_ROLES). The one task that runs as
 # another role, pgdt_pipeline's estimate, sets both on its own command line, as it sets ALLOW_DB_WRITE=1.
-# DT_ACCEPT_INPUT_CHANGE is pinned empty as well: a reason in it would let dt/registry/runs.py register a run whose inputs moved
-# (persist_stage2_fy2024.py reads it). pgdt_pipeline's estimate alone sets it on persist's command line, from its run's param.
 #
 # WSLENV lists every pinned variable, in case anything a task starts is a Windows program. Such a
 # program takes a listed variable from Linux, and an empty one arrives unset; an unlisted
@@ -67,7 +65,7 @@ REFUSED = _interop(REPO) or _interop(PYTHON)
 #
 # BASH_ENV is pinned empty too: bash runs the file it names before every task command,
 # where it could export DT_DSN or ALLOW_DB_WRITE again.
-PINNED = ("DT_DB_CONTAINER", "DT_DSN", "ALLOW_DB_WRITE", "PYTHONUTF8", "DT_DB_ROLE", "PGDT_ENGINE_DSN_FILE", "DT_ACCEPT_INPUT_CHANGE")
+PINNED = ("DT_DB_CONTAINER", "DT_DSN", "ALLOW_DB_WRITE", "PYTHONUTF8", "DT_DB_ROLE", "PGDT_ENGINE_DSN_FILE")
 
 # The state directory the superuser opt-in log is written under (Zetrach-Solution/power-grid-dt-history#183): the project's state folder as this host sees it,
 # the host setting PGDT_DAG_STATE_DIR. Pinned, not taken from the caller's PGDT_STATE_DIR, so the log cannot be redirected;
@@ -77,7 +75,7 @@ if not STATE_DIR and not REFUSED:
     REFUSED = ("the host setting PGDT_DAG_STATE_DIR (the state folder as this host sees it) is not set, "
                "in the environment or in the host env file (conf/deploy/host.env.template)")
 ENV = {"DT_DB_CONTAINER": "pgdt-db", "DT_DSN": "", "ALLOW_DB_WRITE": "", "PYTHONUTF8": "1",
-       "DT_DB_ROLE": "", "PGDT_ENGINE_DSN_FILE": "", "DT_ACCEPT_INPUT_CHANGE": "", "DT_DB_SUPERUSER": "", "PGDT_STATE_DIR": STATE_DIR,
+       "DT_DB_ROLE": "", "PGDT_ENGINE_DSN_FILE": "", "DT_DB_SUPERUSER": "", "PGDT_STATE_DIR": STATE_DIR,
        "BASH_ENV": "", "WSLENV": ":".join(PINNED)}
 
 
