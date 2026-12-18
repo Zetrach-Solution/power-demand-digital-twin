@@ -1349,6 +1349,12 @@ names:
        note: "the read-only layer's NOLOGIN group role of decision 0065; member: pgdt_ci_ro"}
     - {name: changelog.d, kind: folder,
        note: "the changelog fragments of decision 0072, one folder per product (changelog.d/<product>/) with its towncrier.toml, and the release entry's template"}
+    - {name: templates/experiment/, kind: folder,
+       note: "the experiment template of decision 0082 point 6: a Copier template that `python -m dt experiment new` renders (docs/EXPERIMENTATION.md)"}
+    - {name: experiments/, kind: folder,
+       note: "experimentation workspaces, experiments/<issue>-<slug>/, one per experiment, on the experiment's branch only: the folder never merges to main (decision 0082 point 5)"}
+    - {name: sandbox_<issue>, kind: database schema,
+       note: "an experiment's one writable schema in the dev environment, named from its issue (decision 0082 point 5); the template renders the name as the dbt variable sandbox_schema, and the schema, its role and its retention are created by later slices"}
   forbidden:
     # Names that appear nowhere in the tree, in any case: not in a file, not in a path, not here (the project lead's ruling of 2026-12-03, before
     # the publication freeze). Each is held as its length in characters and the sha256 of its lowercase UTF-8 text; tests/unit/test_forbidden_text.py

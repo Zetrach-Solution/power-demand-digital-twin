@@ -48,6 +48,7 @@ paths:
   dt/db/:            {owner: platform}
   dt/core/:          {owner: platform}
   dt/registry/:      {owner: platform}
+  templates/:        {owner: platform}          # decision 0082 point 6: the experiment template (Copier), rendered by dt/registry/experiment.py
   dt/grid/:          {owner: platform}          # phase 1, decision 0019 §5.2: the grid registry and crosswalks
   dt/publish/:       {owner: platform, tier: full}          # writes published figures
   dt/disclosure/:    {owner: platform}
