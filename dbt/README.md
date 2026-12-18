@@ -9,11 +9,12 @@ use became a view over the model. That strangler phase is over: no hand-built ta
 
 | | |
 |---|---|
-| `models/substation_pv.sql` | the first model, the engine's PV input: `canonical.substation_pv` is a view over it (migrate_070); the retired builder had the same SQL |
+| `models/substation_pv.sql` | the first model, the engine's PV input: `canonical.substation_pv` is a view over it (migrate_070, built by dbt since #1245); the retired builder had the same SQL |
+| `models/reader_views/` | the fourteen views readers read over models in `dbt_prod`, under the names they read them by (`canonical.substation_pv`, `public_data.input_coverage`, the six `grid` names, ...): one model each, a view with an enforced contract, its descriptions persisted to the database and its readers as dbt grants, in its reader schema (config `schema` and `alias`). dbt builds and owns them since migrate_202612181610 (below, "Changing a model readers read") |
 | `models/engine_inputs/<engine>/` | an engine's inputs as views with an enforced contract, one per input file the engine reads, each naming its file in `meta.engine_input`; `substation_load/` holds the substation load engine's (docs/proposals/2026-12-15_engine_input_contracts.md). The folder's materialization and contract are set once in `dbt_project.yml` |
 | `models/sources.yml` | every table dbt may read, declared once |
 | `../artifacts/out/tepco_edges_raw.csv` | the seed `tepco_edges_raw`: TEPCO's line edge table, the tracked file the production engine reads, loaded by dbt from where it is (the second of `seed-paths`; `.dbtignore` keeps the folder's other files out), with its properties in `seeds/tepco_edges_raw.yml`; read by the engine input `substation_load_tokyo_line_endpoints` |
-| `seeds/source_catalog.csv` | the documents behind each src_* id of `canonical.haihen_roster`, one row per id; `canonical.source_catalog` is a view over `dbt_prod.source_catalog` (migrate_071). `full_refresh: false` (`seeds/source_catalog.yml`): a load truncates and inserts, never drops the table the view depends on |
+| `seeds/source_catalog.csv` | the documents behind each src_* id of `canonical.haihen_roster`, one row per id; `canonical.source_catalog` is a view over `dbt_prod.source_catalog` (migrate_071), built by dbt as `models/reader_views/reader_source_catalog.sql`. A load truncates and inserts; a change of the seed's columns ships with `dbt build --full-refresh -s source_catalog+`, which rebuilds the view too |
 | `models/exposures.yml`, `api_exposures.py` | the API's read-only routes as dbt exposures: which declared tables of the publication database each route reads, written by `catalogue_facts.py --write` from each route's own `x-reads` |
 | `models/page_exposures.yml` | the web pages as dbt exposures of type `dashboard`: which of those tables each page of `web/src/pages` ends up reading, from the routes its code calls (followed through its imports and the hooks of `web/src/data/hooks.ts` to the API client), written the same way |
 | `tests/` | coverage of the allocation, total-PV conservation, the self-test of the strangler comparison's tolerance, and the checks of the decision layer: `canonical.demand` against the estimate row by row, its single generation, the two products of the station features, the headroom coverage, the published flag and the two views of the estimate (formerly contracts C3, C5 to C7, C9 and C11; their sources ride migrate_065) |
@@ -92,8 +93,8 @@ Paste each printed block into the file its `==> file <==` header names: `models/
 `dbt_utils.unique_combination_of_columns` on the model, and `dbt_utils.at_least_one` on the first key column, since an empty build
 passes every not_null test); it prints no test file. Then `dbt deps && dbt parse` and
 `dbt build --select <name>+`. A model, a source or a column without a description, a key column that is not a column, and a name with a
-version or a state in it (decision 0026) are refused. A model production reads under another name becomes a materialized view by a
-migration (below), not by the scaffold.
+version or a state in it (decision 0026) are refused. A model production reads under another name gets a model in `models/reader_views/`
+(below, "Changing a model readers read"), not a migration.
 
 **To declare a source:**
 
@@ -107,43 +108,67 @@ on `loaded_at_field`, or else on the first column whose `data_type` is a timesta
 by default) are set to the table's load cadence. Last comes the line `grants.yml` needs, under the migration that grants it: `dbt_runner`
 reads only what is granted, and a unit test holds the grants equal to the declarations.
 
-## Where it writes: one schema per target, and nothing else
+## Where it writes: one schema per target, and the views readers read
 
 `dbt_dev` (migrate_030), `dbt_prod` (migrate_061) and the role below are created by Platform migrations,
 not by this project: neither login holds CREATE on the database, so dbt cannot make a schema itself. Both
 schemas are owned by `dbt_runner`; since migrate_081 the dev target's login, `dbt_dev_runner`, creates in `dbt_dev`
-and owns every model there, and holds nothing on `dbt_prod`. Both are closed to every other role. Promoting a model to replace a `canonical`
-table is a separate decision, and it moves that model's ownership to Platform.
+and owns every model there, and holds nothing on `dbt_prod`. Both are closed to every other role. Besides its target's
+schema, the prod target writes only the views of `models/reader_views/`, each in its reader schema: since
+migrate_202612181610 `dbt_runner` holds `USAGE` and `CREATE` on `canonical`, `grid`, `public_data` and `staging` (directly,
+not through `pgdt_transform`, which the dev login shares; `grants.yml`, `reader_schemas_by_migration`) and owns those
+fourteen views. `macros/guards.sql` admits those four schemas for that folder alone (var `reader_schemas`); the
+folder is off on the dev target, whose login may create nothing outside `dbt_dev`.
 
-**Production reads the prod target; Platform owns the name readers read** (decided by Platform for
-`input_coverage`, migrate_058, moved to the prod build by migrate_062, for `station_features`,
-migrate_063, for `substation_mesh`, migrate_064, for `mesh_city_map`, `fit_pv_city_solar` and `pv_mesh_1km`,
-migrate_066, for the PV roll-up on the 500 m grid, `pv_capacity_cell`, `substation_pv_area_weighted`, `pv_rollup_report`
-and `pv_rollup_movement`, migrate_067, for `crosswalk_utility_area` and `pv_cell_weight`, migrate_069, and for
-`substation_pv`, the engine's PV input, migrate_070). The rows stay where the DAG's prod run writes them, `dbt_prod`, owned by `dbt_runner`; the relation
-readers know, `public_data.input_coverage`, `canonical.station_features`, `canonical.substation_mesh`,
-`canonical.mesh_city_map`, `staging.fit_pv_city_solar`, `public_data.pv_mesh_1km`, one of the six `grid` names or
-`canonical.substation_pv`, is a plain
-view over the model in `dbt_prod`, owned by the superuser that owned the stored copy, with the readers'
-grants. dbt writes nothing outside its two schemas and holds no CREATE in `public_data`, `canonical`, `staging` or `grid`,
-and those schemas stay closed to every other role: the view reads `dbt_prod` with its owner's rights.
+**Production reads the prod target, through views dbt builds.** The rows stay where the DAG's prod run writes them,
+`dbt_prod`, owned by `dbt_runner`. The relation readers know (`public_data.input_coverage`, migrate_058 and 062;
+`canonical.station_features`, 063; `canonical.substation_mesh`, 064; `canonical.mesh_city_map`, `staging.fit_pv_city_solar`
+and `public_data.pv_mesh_1km`, 066; the six `grid` names, 067 and 069; `canonical.substation_pv`, the engine's PV input,
+070; `canonical.source_catalog`, from the seed, 071) is a plain view over the model in `dbt_prod`. The migrations named
+created them; since migrate_202612181610 (#1245) each is a model in `models/reader_views/`, and dbt owns the whole chain:
+the model in `dbt_prod`, then the view over it under the reader's name, with the reader's columns and types (an enforced
+contract), its descriptions as the view's and its columns' comments (`persist_docs`), and exactly the readers' `SELECT`
+(dbt `grants`). The view reads `dbt_prod` with its owner's rights, so `dbt_prod` stays closed to every other role.
+No migration creates a view over a `dbt_prod` relation any more (`tests/unit/test_migrate_202612181610.py`).
+
 The models that read the residential PV (`substation_pv`, `pv_capacity_cell`, `pv_rollup_movement`,
 `pv_rollup_report`) name `pv_mesh_1km` by `ref()`, not through the source `public_data.pv_mesh_1km`, so dbt
 builds them after it in the same run. The roll-up's models read the cells by `ref()` too, so as materialized views
 `substation_pv`, `pv_capacity_cell`, `substation_pv_area_weighted`, `pv_rollup_report`, `pv_rollup_movement` and `pv_cell_weight` depend on
-`pv_mesh_1km` or on each other: a migration that replaces one replaces its dependents with it.
-Nothing production reads depends on `dbt_dev`, so an agent's dev build may rebuild anything there. Two
-rules keep each view alive:
+`pv_mesh_1km` or on each other. Nothing production reads depends on `dbt_dev`, so an agent's dev build may rebuild anything there.
 
-- the model is `materialized: materialized_view` with `full_refresh: false` (`models/schema.yml`). A
-  build refreshes it in place. Every way dbt-postgres replaces a relation (a table build, a full
-  refresh, a change of materialization) ends in `DROP ... CASCADE`, which would drop the view too;
-- a change of the model's SQL is therefore not applied by a build (a materialized view is refreshed
-  with its stored definition). It takes a migration: drop the view, let dbt build the new
-  definition, create the view again. `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage`
-  to migrate_054's text and pins a digest of the SQL of `station_features`, of `substation_mesh`, and of
-  `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they use (`macros/fit_labels.sql`), of the
-  four models of the grid roll-up, of `crosswalk_utility_area` and `pv_cell_weight`, and of `substation_pv`, so such a change cannot go unseen.
+### Changing a model readers read
+
+The models under the reader views are `materialized: materialized_view` (`models/schema.yml`): a normal build refreshes
+each in place, with the definition stored in the database. So a change of a model's SQL (or of a seed's columns) is not
+applied by a build. Ship it with a full refresh of the model **and everything built on it**:
+
+```bash
+dbt run --full-refresh -s <model>+          # a seed: dbt build --full-refresh -s source_catalog+
+```
+
+The full refresh rebuilds the materialized view, which dbt-postgres does by building the new relation and dropping the
+old one with `CASCADE`: the views and materialized views over it go with it. The `+` selects every one of them, so the same
+run builds them again, in DAG order, the reader view last, with its contract, comments and grants. Never run it without
+the `+`. In production a `--full-refresh` runs only in a run of the Airflow DAG `pgdt_dbt` that Airflow starts itself
+(its schedule is its assets), never by hand or from an agent job: that is the project lead's condition on the approval of
+migrate_202612181610 (#1247). `macros/guards.sql` holds it: on the prod target it refuses `--full-refresh` unless the run id
+(`AIRFLOW_CTX_DAG_RUN_ID`) is of a kind in var `prod_full_refresh_run_kinds`, so a manual run of the DAG (`manual__`, which
+`pgdt_pipeline`'s trigger is too) is refused. No run Airflow starts passes `--full-refresh` today
+(`orchestration/dags/pgdt_dbt.py`), so a change of such a model's SQL waits until the project lead decides how a scheduled run
+carries it. Try it on the dev target: `dbt run --full-refresh -s <model>+` there rebuilds the model in `dbt_dev` (the reader
+views are off on dev). Readers see no view between the drop and the rebuild, and a run that fails between them leaves the
+reader view missing until the next build.
+
+`tests/unit/test_dbt_project.py` ties the SQL of `input_coverage` to migrate_054's text and pins a digest of the SQL of
+`station_features`, of `substation_mesh`, and of `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they
+use (`macros/fit_labels.sql`), of the four models of the grid roll-up, of `crosswalk_utility_area` and `pv_cell_weight`,
+and of `substation_pv`, so such a change cannot go unseen: the pull request that moves a digest says the full refresh
+that ships it.
+
+A model production reads under another name gets a model in `models/reader_views/`: `select` its columns `from {{ ref('<model>') }}`,
+with `schema` (one of var `reader_schemas`), `alias`, a `data_type` and description for each column and the readers in
+`grants` in `_reader_views__models.yml`.
 
 `refreshed_at` and `computed_at` are `now()` inside the definition: the time of the last build, as they
 were the time of the last refresh or insert before. The thirteen strangler proofs of these models are retired, with the

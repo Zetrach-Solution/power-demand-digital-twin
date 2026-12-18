@@ -3,7 +3,7 @@
 -- straddling, in three kinds; or not in the register allocation. The same SQL as step 4 of db/migrate_031_grid_pv_capacity.sql (there is no Python builder;
 -- the table was made by that migration). The one writer of these rows: grid.pv_rollup_movement is a view over this model as the prod target builds it
 -- (migrate_067). Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A materialized view (models/schema.yml): a build
--- refreshes it with its stored definition, so a change of this SQL takes a migration (tests/unit/test_dbt_project.py).
+-- refreshes it with its stored definition, so a change of this SQL ships with dbt run --full-refresh -s pv_rollup_movement+ (dbt/README.md).
 -- Public feed-in-tariff capacity, the grid, the service-area crosswalk and the register allocation only: no estimate, no measured flow, no examiner statistic.
 -- The crosswalk's station_key column is not read. Like the migration, it reads the 1 km capacity tables and the grid, not the cells or the roll-up.
 -- `kids`, `cov`, `cell_main`, `cell_nsub`, `parent_class` and `parent_share` are the migration's temp tables of the same names with a leading underscore.

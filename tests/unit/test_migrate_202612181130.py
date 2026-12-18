@@ -1,11 +1,15 @@
 """migrate_202612181130 (the residential PV models in dbt_prod and the eight views in front of them are dropped, so that a manual run of the DAG pgdt_dbt builds
-the models again with the pinned feed-in-tariff month; migrate_202612181140 creates the views again from the record this file writes): what needs no database.
+the models again with the pinned feed-in-tariff month; the next pgdt_dbt run rebuilds them (#1247)): what needs no database.
 
 The database side is not run here: the Lead's rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the refusal, the lock timeout and every precondition before the first DROP; keep the set of models exactly fit_pv_city_solar and every model that reads
 it by ref, in dbt's dependency order, each with the view migrate_066, 067, 069 or 070 put in front of it and that view's columns; keep the record (row
 count, fingerprint over the exact columns, both ACLs, the comment) written before the drop; and keep the drop in the reverse order, views as their owner,
 models as dbt_runner, never CASCADE.
+
+The file is applied history: Flyway's checksum covers every line, comments included, so its header is never reworded. Where it names a later migration that
+creates the eight views again from the record, #1247 replaced that plan: the next pgdt_dbt run rebuilds them (#1247), as models of dbt/models/reader_views/.
+These tests therefore hold no step of that plan.
 """
 
 import pathlib
@@ -76,12 +80,12 @@ def test_the_committed_file_is_lf_and_has_no_placeholder():
 
 def test_the_header_names_why_the_gap_the_host_sequence_and_the_reversal():
     header = SQL[: SQL.index("-- 0. the refusal")]
-    assert "#376" in header and "#1004" in header and "migrate_202612181140" in header and "dbt/README.md" in header
+    assert "#376" in header and "#1004" in header and "dbt/README.md" in header
     assert "-- Reversal: forward only." in header
     for step in ("deploy the release that carries this file; Flyway applies it as pgdt_migrator", "trigger the DAG pgdt_dbt by hand",
-                 "verify read only", "deploy the release that carries migrate_202612181140", "governance/verify.py"):
+                 "verify read only", "governance/verify.py"):
         assert step in header, step
-    assert header.index("1. deploy") < header.index("2. trigger") < header.index("3. verify") < header.index("4. deploy") < header.index("5. governance")
+    assert header.index("1. deploy") < header.index("2. trigger") < header.index("3. verify") < header.index("5. governance")
     assert "start no\n-- estimate in it" in header or "start no estimate" in re.sub(r"\n-- ", " ", header)
     assert "governance/migration_engine_reads.py does not apply" in header
     for stored, number in VIEW_MIGRATION.items():
@@ -106,8 +110,8 @@ def test_the_models_are_the_city_totals_and_every_model_that_reads_them_in_depen
             assert refs[name] & downstream <= set(order[:i]), name
         assert _array(block, "stored") == list(VIEW_MIGRATION)
     models = {m["name"]: m for m in yaml.safe_load((DBT / "models" / "schema.yml").read_text(encoding="utf-8"))["models"]}
-    for name in downstream:
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+    for name in downstream:                                                                    # full_refresh false ended with #1245
+        assert models[name]["config"] == {"materialized": "materialized_view"}, name
     assert "mesh_city_map" not in downstream                                                   # upstream of pv_mesh_1km: it stays
 
 
@@ -134,12 +138,12 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     for precondition in ("is not the session''s login", "cannot SET ROLE dbt_runner", "dbt_prod does not exist or is not owned by dbt_runner",
                          "already holds a line of migrate_202612181130", "is not a view (relkind", "not by the running role", "is not a materialized view (relkind",
                          "not by dbt_runner', model[i]", "is not populated", "does not read % alone", "has the columns (%), expected (%)', stored[i]",
-                         "has the columns (%), expected (%)', model[i]", "other than the view''s owner", "other than dbt_runner, which migrate_202612181140",
+                         "has the columns (%), expected (%)', model[i]", "other than the view''s owner", "a grant made by a role other than dbt_runner",
                          "depend on a relation this file drops", "holds no row"):
         assert code.index(precondition) < drop, precondition
 
 
-def test_the_record_is_written_before_the_drop_with_every_key_migrate_202612181140_reads():
+def test_the_record_is_written_before_the_drop_with_every_key():
     code = _code(SQL)
     drop = code.index("DROP VIEW")
     record = code.index("INSERT INTO canonical.correction_log")
@@ -153,7 +157,7 @@ def test_the_record_is_written_before_the_drop_with_every_key_migrate_2026121811
     # the fingerprint is governance/migration_engine_reads.py's, over the view as its readers read it
     assert "coalesce(sum((''x'' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) FROM (SELECT %s FROM %s) q', exact[i], stored[i]" in code
     assert "sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0)" in mer.fingerprint_sql(0, "x", "SELECT 1")
-    # and the assertions read it back the way migrate_202612181140 does
+    # and the assertions read each line back as JSON
     assert "substr(l.action, strpos(l.action, '; record ') + length('; record '))::jsonb" in code
     assert "rec ?& ARRAY[" + ", ".join(f"'{k}'" for k in RECORD_KEYS) + "]" in code
 

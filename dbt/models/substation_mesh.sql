@@ -1,7 +1,7 @@
 -- Each distribution substation's JIS regional mesh code: mesh_1km (8 digits) and mesh_500m (9 digits). A deterministic function of the station's
 -- latitude and longitude in the register, written in SQL (floor on floats). The one writer of these rows: canonical.substation_mesh is a view over this
 -- model as the prod target builds it (migrate_064). Lands in its target's schema only (dbt_dev, or dbt_prod in the Airflow DAG pgdt_dbt). A materialized
--- view (models/schema.yml): a build refreshes it with its stored definition, so a change of this SQL takes a migration (tests/unit/test_dbt_project.py).
+-- view (models/schema.yml): a build refreshes it with its stored definition, so a change of this SQL ships with dbt run --full-refresh -s substation_mesh+ (dbt/README.md).
 select utility, station_id, left(m9, 8) as mesh_1km, m9 as mesh_500m
 from (
     select utility, station_id,

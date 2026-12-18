@@ -2,12 +2,11 @@ version: 2
 
 seeds:
   - name: source_catalog
-    description: "The documents the register's values rest on, one row per source id: the id each src_* column of canonical.haihen_roster holds (T1, K1, ...), with its kind, title, publisher, document date, page address and the path of the copy held. canonical.source_catalog is a view over this relation as the prod target builds it, dbt_prod.source_catalog (migrate_071). The CSV beside this file is the one home of these rows; the roster build no longer writes them."
-    # Loaded by a manual run of the Airflow DAG pgdt_dbt (dbt build loads every seed). Never rebuilt by --full-refresh: canonical.source_catalog depends on this
-    # relation, and a full refresh of a seed drops the table with CASCADE, which would drop that view. Without it dbt truncates the table and inserts the rows
-    # again, so the view and its readers' grants stay. A change of columns therefore takes a migration; tests/unit/test_migrate_071.py holds both settings.
+    description: "The documents the register's values rest on, one row per source id: the id each src_* column of canonical.haihen_roster holds (T1, K1, ...), with its kind, title, publisher, document date, page address and the path of the copy held. canonical.source_catalog is a view over this relation as the prod target builds it, dbt_prod.source_catalog, which dbt builds too (models/reader_views/reader_source_catalog.sql). The CSV beside this file is the one home of these rows; the roster build no longer writes them."
+    # Loaded by a manual run of the Airflow DAG pgdt_dbt (dbt build loads every seed): dbt truncates the table and inserts the rows again, so the view over it
+    # stays. A change of columns ships with `dbt build --full-refresh -s source_catalog+`, which drops the table with CASCADE, loads it again and then builds
+    # the view canonical.source_catalog over it again (dbt/README.md, "Changing a model readers read").
     config:
-      full_refresh: false
       column_types: {source_id: text, kind: text, title: text, publisher: text, doc_date: date, url: text, local_path: text, note: text}
     columns:
       - name: source_id

@@ -203,7 +203,8 @@ def test_each_login_role_has_the_layer_role_of_decision_0065():
 def test_the_transform_logins_and_the_declared_direct_grant_are_the_ones_dbt_grants_yml_names():
     grants = yaml.safe_load((pathlib.Path(__file__).resolve().parents[2] / "dbt" / "grants.yml").read_text(encoding="utf-8"))
     assert {r for r, layer in LAYERS.items() if layer == grants["layer_role"]} == {grants["role"], grants["dev_role"]}
-    assert DECLARED_DIRECT == {grants["dev_role"]: tuple(f"schema {s}" for s in grants["dev_schema_by_migration"].values())}
+    assert DECLARED_DIRECT == {grants["dev_role"]: tuple(f"schema {s}" for s in grants["dev_schema_by_migration"].values()),
+                               grants["role"]: tuple(f"schema {s}" for schemas in grants["reader_schemas_by_migration"].values() for s in schemas)}
     assert set(DECLARED_DIRECT) <= set(LAYERS)
 
 

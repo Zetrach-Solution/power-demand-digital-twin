@@ -3,7 +3,7 @@ seed itself: what needs no database.
 
 The database side is not run here. These tests keep the refusal, the lock timeout and every precondition before the DROP, the guard (the seed and the
 builder's table equal on all eight columns both ways but for six named cells, each of which must differ, at the pinned count), pin the one view the swap creates to the builder's eight columns over dbt_prod,
-keep the seed loaded in place (never a full refresh, which would drop the view), keep the seed's ids the ones the register's src_* columns hold, and keep the
+keep the seed's types (a full refresh rebuilds the reader view dbt builds over it, models/reader_views/), keep the seed's ids the ones the register's src_* columns hold, and keep the
 builder from writing the table again.
 """
 
@@ -66,7 +66,7 @@ def test_the_seed_has_the_builders_columns_and_types_and_is_never_fully_refreshe
     assert header == COLUMNS
     config = _seed_config()["config"]
     assert ", ".join(f"{c} {config['column_types'][c]}" for c in COLUMNS) == TYPED
-    assert config["full_refresh"] is False                                         # a full refresh drops the table with CASCADE, and the view with it
+    assert "full_refresh" not in config                                            # a column change ships with dbt build --full-refresh -s source_catalog+, which rebuilds the reader view too
     blocks = _code(SQL).split("DO $$")
     for block in (blocks[2], blocks[3]):                                           # the preconditions and the closing assertions
         assert f"typed constant text := '{TYPED}';" in block

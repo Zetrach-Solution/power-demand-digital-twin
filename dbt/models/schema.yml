@@ -4,13 +4,12 @@ models:
   - name: substation_pv
     description: Certified PV capacity (kW) behind each distribution substation.
     # The engine's PV input: canonical.substation_pv is a view over this relation as the prod target builds it, dbt_prod.substation_pv (migrate_070).
-    # A materialized view, never a table, and never rebuilt by --full-refresh: canonical.substation_pv depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; canonical.substation_pv is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the allocation and the PV meshes, not the flow input): a manual run refreshes it, after a load of any of them.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -47,13 +46,12 @@ models:
         description: Number of commercial-PV 1 km meshes allocated to the station (count of the joined commercial mesh rows). No test beside it, because zero is a valid count.
   - name: station_features
     description: "A summary of each station's hourly estimate for the fiscal year, one row per station and product: mean, peak and lowest net flow, seasonal peaks, the hour and month of the peak, PV and the hours of net flow below zero. The rows readers get: canonical.station_features is a view over this relation as the prod target builds it, dbt_prod.station_features (migrate_063), read by the headroom calculation, the map, the station tier notes and the contracts on the station counts. Computed from the estimate, the register and the master rows of the register-key bridge: no measured value, no answer key, no held device."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: canonical.station_features depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; canonical.station_features is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after each persist of the estimate.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -121,13 +119,12 @@ models:
         description: "When dbt last built these rows: now() at the creation or refresh of the materialized view, the time of the build and not of the data."
   - name: pv_capacity_cell
     description: "Certified PV capacity on the 500 m grid, in kW: each 1 km mesh's capacity divided equally among its 500 m children in the registry. Residential from the public residential FIT mesh table, commercial from the commercial one. The rows readers get: grid.pv_capacity_cell is a view over this relation as the prod target builds it, dbt_prod.pv_capacity_cell (migrate_067)."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.pv_capacity_cell depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.pv_capacity_cell is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the residential and commercial PV meshes and the grid registry, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
       materialized: materialized_view
-      full_refresh: false
     columns:
       - name: mesh_code
         description: "The 500 m cell's JIS half-mesh code; the key."
@@ -144,13 +141,12 @@ models:
         data_tests: [not_null]
   - name: substation_pv_area_weighted
     description: "Certified PV capacity behind each substation, in kW, rolled up from the 500 m cells to the substation's estimated service area by overlap area and normalised by each cell's covered share, so a cell's value is conserved. The headroom calculation's PV input. The rows readers get: grid.substation_pv_area_weighted is a view over this relation as the prod target builds it, dbt_prod.substation_pv_area_weighted (migrate_067)."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.substation_pv_area_weighted depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.substation_pv_area_weighted is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the cells and the substation crosswalk, not the flow input): a manual run refreshes it, after a load of either.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -179,13 +175,12 @@ models:
         data_tests: [not_null]
   - name: substation_mesh
     description: "Each distribution substation's JIS regional mesh code, 1 km (8 digits) and 500 m (9 digits), computed from the station's latitude and longitude. Stations without coordinates have no row. The rows readers get: canonical.substation_mesh is a view over this relation as the prod target builds it, dbt_prod.substation_mesh (migrate_064). Computed from the register alone: no measured value, no answer key, no held device."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: canonical.substation_mesh depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; canonical.substation_mesh is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the register, not the flow input): a manual run refreshes it, after each write to the register.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -209,13 +204,12 @@ models:
         data_tests: [not_null]
   - name: mesh_city_map
     description: "The city each 1 km mesh cell of the national grid belongs to: the city whose boundary contains the cell's centre, or for a coastal cell the nearest city. The rows readers get: canonical.mesh_city_map is a view over this relation as the prod target builds it, dbt_prod.mesh_city_map (migrate_066). Public geography only: no measured value, no answer key, no held device."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: canonical.mesh_city_map depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; canonical.mesh_city_map is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the national grid or the administrative boundaries.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -241,13 +235,12 @@ models:
           - accepted_values: {arguments: {values: [contains, nearest]}}
   - name: fit_pv_city_solar
     description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. The rows readers get: staging.fit_pv_city_solar is a view over this relation as the prod target builds it, dbt_prod.fit_pv_city_solar (migrate_066). Public feed-in-tariff figures only."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: staging.fit_pv_city_solar depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; staging.fit_pv_city_solar is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the feed-in-tariff municipal sheet (public_data.fit_b_city).
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -274,13 +267,12 @@ models:
         data_tests: [not_null]
   - name: pv_mesh_1km
     description: "Residential PV capacity (certified under 10 kW) of each 1 km mesh cell: each city's total spread over its cells in proportion to the cell's detached houses, falling back to households in a city with no detached houses. A cell with no PV has no row. The rows readers get: public_data.pv_mesh_1km is a view over this relation as the prod target builds it, dbt_prod.pv_mesh_1km (migrate_066). Public feed-in-tariff figures and census counts only."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: public_data.pv_mesh_1km depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; public_data.pv_mesh_1km is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of a model it refs, the census counts or the feed-in-tariff municipal sheet.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -304,13 +296,12 @@ models:
         data_tests: [not_null]
   - name: pv_cell_weight
     description: "Each 500 m cell's share of the certified PV capacity of its utility area: the cell's certified capacity (residential plus commercial), split among the utility areas that overlap the cell in proportion to their overlap, over the area's total. Public feed-in-tariff data only. The rows readers get: grid.pv_cell_weight is a view over this relation as the prod target builds it, dbt_prod.pv_cell_weight (migrate_069). A comparison table: nothing reads it to estimate."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.pv_cell_weight depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.pv_cell_weight is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the cells and the substation crosswalk, not the flow input): a manual run refreshes it, after a load of either.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -346,13 +337,12 @@ models:
         data_tests: [not_null]
   - name: crosswalk_utility_area
     description: "Each 500 m cell's utility area: the utility whose stations' estimated service areas cover the largest share of the cell, a tie going to the lower name. Derived from the cell-to-substation crosswalk alone, which is valid because the service-area polygons do not overlap. The rows readers get: grid.crosswalk_utility_area is a view over this relation as the prod target builds it, dbt_prod.crosswalk_utility_area (migrate_069). A comparison table: nothing reads it to estimate."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.crosswalk_utility_area depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.crosswalk_utility_area is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the substation crosswalk, not the flow input): a manual run refreshes it, after a load of the crosswalk.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -370,13 +360,12 @@ models:
         data_tests: [not_null]
   - name: pv_rollup_report
     description: "The totals behind the area-weighted PV roll-up, one row per named total: the certified capacity put in, the part on 1 km meshes with no 500 m cell, the part placed on the cells, the part on cells no service area touches, the part rolled up to the substations, the raw-area variant (overlap over the cell's own area), and what that variant loses at border cells. Public feed-in-tariff data and the grid only. The rows readers get: grid.pv_rollup_report is a view over this relation as the prod target builds it, dbt_prod.pv_rollup_report (migrate_067). A comparison table: nothing reads it to estimate."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.pv_rollup_report depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.pv_rollup_report is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the PV meshes, the cells, the roll-up and the grid, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -401,13 +390,12 @@ models:
         data_tests: [not_null]
   - name: pv_rollup_movement
     description: "How much certified PV capacity the area-weighted roll-up puts on a different substation than the register allocation (one mesh, one substation) did, one row per class of 1 km mesh: straddling (its 500 m children have different main substations); not straddling, in three kinds (the substation the register allocation chose is not the children's main substation; a child cell is shared with another station; every child cell lies wholly in the substation the register allocation chose, which moves nothing); or not in the register allocation. The classes sum to the whole. Public feed-in-tariff data, the grid and the register allocation only. The rows readers get: grid.pv_rollup_movement is a view over this relation as the prod target builds it, dbt_prod.pv_rollup_movement (migrate_067). A comparison table: nothing reads it to estimate."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: grid.pv_rollup_movement depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; grid.pv_rollup_movement is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the PV meshes, the grid, the substation crosswalk and the register allocation, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -444,12 +432,11 @@ models:
         data_tests: [not_null]
   - name: input_coverage
     description: "What the estimation input holds, one row per utility and fiscal year: how many rows and distinct devices, the first and last hour, the load time of the newest row, and when the rows were computed. The rows readers get: public_data.input_coverage is a view over this relation as the prod target builds it, dbt_prod.input_coverage (migrate_058, migrate_062), read by the data freshness page and by the key `freshness` of docs/key_numbers.json (contract C15). Counts and times of the estimating side's input view only: no measured value, no answer key, no held device. Nothing reads it to estimate."
-    # A materialized view, never a table, and never rebuilt by --full-refresh: public_data.input_coverage depends on this relation, and every way dbt-postgres
-    # replaces a relation ends in DROP ... CASCADE, which would drop that view with it. A refresh keeps the relation, so the view and its readers' grants stay.
-    # Changing the SQL therefore takes a migration (drop the view, let dbt rebuild, create the view again); tests/unit/test_dbt_project.py holds both settings.
+    # A materialized view, which a build refreshes in place; public_data.input_coverage is the view over it, which dbt builds too (models/reader_views/).
+    # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
+    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     config:
       materialized: materialized_view
-      full_refresh: false
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

@@ -96,7 +96,7 @@ def test_the_pinned_columns_are_the_models_in_both_blocks_and_each_model_is_a_ma
     for _, _, name, columns, typed, _ in RELATIONS:
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert ", ".join(t.split(" ")[0] for t in typed.split(", ")) == ", ".join(columns)
-        assert models[name]["config"] == {"materialized": "materialized_view", "full_refresh": False}, name
+        assert models[name]["config"] == {"materialized": "materialized_view"}, name
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_every_precondition_comes_before_the_first_drop():
