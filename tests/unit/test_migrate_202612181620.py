@@ -21,6 +21,7 @@ import role_probes  # noqa: E402
 from test_migrate_080 import _REL  # noqa: E402
 
 from dt.db import client  # noqa: E402
+from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
 
 VERSION = "202612181620"
 FILE = REPO / "db" / f"migrate_{VERSION}_ops_read_role.sql"
@@ -125,7 +126,7 @@ def test_the_closing_assertions_are_there():
                     "pgdt_ops_ro can write", "can create objects in",                                            # (d)
                     "cannot read what the extracts read", "no SELECT policy lets pgdt_ops_ro see a row",
                     "holds a privilege on relations in proprietary",                                             # (e)
-                    "as pgdt_ops_ro lab_data.substation_master has", "as pgdt_ops_ro lab_data.estimation_run has",  # (f)
+                    f"as pgdt_ops_ro {S}.substation_master has", f"as pgdt_ops_ro {S}.estimation_run has",          # (f)
                     "pgdt_read gained more than SELECT on the extract relations it lacked",
                     "pgdt_ci_ro lost reads it held", "pgdt_ci_ro''s writes changed"):                           # (g)
         assert message in code, message
