@@ -1,6 +1,6 @@
 # Dependabot's patch and minor updates of the pip, uv, npm and docker ecosystems merge by themselves once the ruleset's required check is green:
 # GitHub's documented pattern ("Automating Dependabot with GitHub Actions"), dependabot/fetch-metadata, then an approval and auto-merge.
-# Scope approved by the project lead on <date> (#1250).
+# Scope approved by the project lead on 2026-12-18: https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1250#issuecomment-7830845400
 #
 # Scope. fetch-metadata's package-ecosystem output is Dependabot's own name for the ecosystem, the second part of its branch name
 # (dependabot/<ecosystem>/...): pip, uv, npm_and_yarn and docker are in scope, and nothing else is. The github-actions ecosystem

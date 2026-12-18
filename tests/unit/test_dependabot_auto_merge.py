@@ -1,6 +1,7 @@
 """Dependabot's patch and minor updates of pip, uv, npm and docker are approved and set to auto-merge (.github/workflows/dependabot_auto_merge.yml);
 every GitHub Actions update is left for a person (#1250). Read as YAML; nothing runs."""
 import ast
+import datetime
 import itertools
 import json
 import pathlib
@@ -108,5 +109,9 @@ def test_every_github_actions_update_is_left_for_a_person_whatever_its_type():
 
 def test_the_header_records_the_project_lead_s_approval_of_the_scope():
     header = (WF / "dependabot_auto_merge.yml").read_text(encoding="utf-8").split("\nname:")[0]
-    assert "# Scope approved by the project lead on <date> (#1250)." in header
+    approval = re.search(r"^# Scope approved by the project lead on (\d{4}-\d{2}-\d{2}): "
+                         r"https://github\.com/[\w.-]+/[\w.-]+/issues/1250#issuecomment-\d+$", header, re.MULTILINE)
+    assert approval, "the header names the date of the approval and links the issue comment that records it"
+    datetime.date.fromisoformat(approval.group(1))
+    assert "<date>" not in header
     assert "github-actions ecosystem" in header and "out entirely" in header
