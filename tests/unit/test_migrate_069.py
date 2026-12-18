@@ -22,6 +22,8 @@ import migration_engine_reads as mer  # noqa: E402
 FILE = REPO / "db" / "migrate_069_grid_crosswalk_weight_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "069_grid_crosswalk_weight_from_dbt_prod_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
+# the migrations that drop the view and its model for a rebuild by the DAG pgdt_dbt (dbt/README.md), and create the view again
+REBUILD = ("migrate_202612181130_fit_month_drop_pv_models.sql",)
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
 M027 = (REPO / "db" / "migrate_027_grid_crosswalks.sql").read_text(encoding="utf-8")
 M033 = (REPO / "db" / "migrate_033_pv_weights.sql").read_text(encoding="utf-8")
@@ -126,9 +128,9 @@ def test_no_code_queries_the_two_and_none_writes_them():
     naming = []
     for f in (REPO / "db").glob("migrate_*.sql"):
         text = _strings_out(_code(f.read_text(encoding="utf-8")))
-        if f.name != FILE.name and any(n in text for n in NAMES):
+        if f.name not in (FILE.name,) + REBUILD and any(n in text for n in NAMES):
             naming.append(f.name[:len("migrate_000")])
-        if f.name in (FILE.name, "migrate_027_grid_crosswalks.sql", "migrate_033_pv_weights.sql"):
+        if f.name in (FILE.name, "migrate_027_grid_crosswalks.sql", "migrate_033_pv_weights.sql") + REBUILD:
             continue
         assert not write.search(text), f.name                                                   # 034 grants them; nothing else writes them
         assert not re.search(r"references\s+" + names, text, re.I), f.name                     # no foreign key to them
