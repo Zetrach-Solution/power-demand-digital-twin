@@ -14,7 +14,7 @@ This tool replaces the first table's counts with the raw files' own and fills th
 `detached_hh` byte-identical**, which it proves with a checksum taken before and after inside the same transaction.
 
     python dt/grid/rebuild_mesh_1km.py --check                        read-only: what would change, and what refuses
-    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 DT_DB_SUPERUSER=1 python dt/grid/rebuild_mesh_1km.py --apply
+    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 python dt/grid/rebuild_mesh_1km.py --apply
 
 `--check` rebuilds both tables from the raw files (after the geometry hard stop of `dt/grid/features.py`) and compares
 them with what is stored. It **refuses** unless the change is exactly the two defects and nothing else: the key sets
@@ -26,7 +26,9 @@ already, is refused, not overwritten.
 rebuilt values into temporary tables; re-checks the same conditions in SQL; updates the land-use counts and fills
 `total_hh` (no other column of either table is written); checks the `detached_hh` checksum is unchanged and that no
 count exceeds 100; refreshes the two catalog rows (usage `reference`, the doubling sentence gone); and writes
-`canonical.correction_log`. Any failed check rolls everything back.
+`canonical.correction_log`. Any failed check rolls everything back. It writes as `pgdt_platform`, dt/db's default role: every
+write above is the ingest layer's (`pgdt_ingest`), so it refuses the superuser (`DT_DB_SUPERUSER`) and any other `DT_DB_ROLE`, through
+`dt/grid/features.py`'s `check_write_role` (#479 slice 3).
 
 The two ingest scripts that made the defects (`dt/ingest/ingest_landuse_mesh_national.py`,
 `ingest_dwelling_mesh.py`) carry a note that they are superseded; they are one-shots and are not re-run.
@@ -261,13 +263,10 @@ def main(argv=None, stored_loader=_stored_from_db, writer=_write_to_db, lock=Non
     env = os.environ if environ is None else environ
     if a.apply:
         if env.get("ALLOW_DB_WRITE") != "1":
-            print(
-                "refused: --apply writes the database; set ALLOW_DB_WRITE=1 (and DT_DB_SUPERUSER=1) for a released window."
-            )
+            print("refused: --apply writes the database; set ALLOW_DB_WRITE=1 for a released window.")
             return 3
-        why = feat.check_write_target(
-            env
-        )  # the warehouse (pgdt-db) or a pgdt_ throwaway; never a DSN
+        # as pgdt_platform, never the superuser or another role; the warehouse (pgdt-db) or a pgdt_ throwaway, never a DSN
+        why = feat.check_write_role(env) or feat.check_write_target(env)
         if why:
             print("refused: " + why + ".")
             return 3
