@@ -1,7 +1,7 @@
 # Who owns each tracked path, how much review a change to it needs, and which reserved
 # class it carries (reserved_approver says who approves that class). Charter §5 as data (decision 0015 §3), read by
-# governance/policy.py: contract C29, the CI Reviewer's route, and the
-# generated .github/CODEOWNERS.
+# governance/policy.py: contract C29 and the owner that dbt/api_exposures.py gives each API route.
+# .github/CODEOWNERS is not generated from this file: it is kept by hand and validated by GitHub (#876).
 #
 # A rule is a file, or a directory ending in `/`. The longest matching rule wins, so each
 # path has exactly one; there is no catch-all, and a path no rule reaches fails C29.
@@ -15,12 +15,11 @@
 #              (claims is in guarded_paths.yaml).
 #              Unconditional unless `conditional`
 #   conditional  true when only some changes are reserved (a widening, a moved estimate):
-#              the reviewer decides, and CODEOWNERS does not name the path
+#              the reviewer decides
 #   decide     an ownership the charter does not settle; provisional until ruled
 #
-# .github/CODEOWNERS names every unconditional path of a class the project lead approves, and every
-# path the project lead owns (governance/policy.py --codeowners). Since 2026-11-22 (decision 0047) the
-# reviewer approves every class and the project lead owns no path; it names the project lead only for the files in code_owner_review below (decision 0048).
+# Since 2026-11-22 (decision 0047) the reviewer approves every class and the project lead owns no path. The files
+# the project lead reviews before they merge are listed in .github/CODEOWNERS itself (decision 0048).
 
 owners: [platform, control_plane, estimation, validator, product, designer, data_engineer, writer, pm, lead, project_lead]
 tiers: [full, routine, light]
@@ -39,32 +38,6 @@ reserved_approver:
 # whoever changes it (docs/DATA_CONTRACT.md).
 # `lead` is the lead assistant (decision 0019 §4): it merges its own pull requests (SO-11)
 # after an independent review.
-project_lead_account: "@Zhihua-Zhong"
-# The gate files and the engine registry the project lead reviews before they merge (decision 0048; the ruling of 2026-11-24, A-narrow): each is named in
-# .github/CODEOWNERS (generated from this list by governance/policy.py --codeowners), and the repository ruleset's require_code_owner_review makes GitHub ask for
-# that review. Each entry is one tracked file, or a directory ending in / that holds one; C29 fails on one that is not. CLAUDE.md, docs/charter/** and
-# .github/workflows/ are not here: the AI review approves them by policy, and the ruleset's Rule insights and the audit log record every merge to main.
-# The engine entries are the guarded paths and the engine registry with its loaders (conf/model/engines/),
-# which name the engine that produces the published estimate; requirements_lock.txt is left out on purpose (the dependency audit covers it).
-code_owner_review:
-  - .github/CODEOWNERS
-  - governance/guarded_paths.py
-  - governance/policy.py
-  - orchestration/setup_pgdt_env.ps1
-  - dt/__init__.py
-  - dt/engine/__init__.py
-  - dt/engine/registry.py
-  - dt/engine/interface.py
-  - dt/engine/estimate/__init__.py
-  - dt/engine/estimate/national_estimate.py
-  - conf/model/engines/
-  - '**/.gitattributes'
-  - '*.pyc'
-  - '*.pyo'
-  - '*.pyd'
-  - '*.so'
-  - __pycache__/
-  - governance/policies/guarded_paths.yaml
 defaults: {tier: routine}
 # The guarded paths live in governance/policies/guarded_paths.yaml: the class claims, its approver, and which paths carry it.
 # policy.load() merges that file into this one, so a reader of the policy sees one dict. A rule named there needs a
@@ -105,7 +78,7 @@ paths:
   .github/actions/:  {owner: control_plane, tier: full}   # composite actions the workflows use (setup-pgdt)
   .github/workflows/: {owner: control_plane, tier: full}   # SO-10: the agents own and change workflow files; no reserved class
   .github/onloop/:   {owner: control_plane, tier: full, reserved: authority}   # the CI roles' tools, prompts and triggers (reviewer.yml): a change can widen what an agent may do
-  .github/CODEOWNERS: {owner: lead, tier: full, reserved: authority}   # generated from this file (policy.py --codeowners); the project lead is named for code_owner_review only (decision 0048)
+  .github/CODEOWNERS: {owner: lead, tier: full, reserved: authority}   # kept by hand and validated by GitHub; it names the project lead for the files of decision 0048
   pipelines/sync_canonical.py: {owner: platform, tier: full}  # writes the canonical projection
   orchestration/:    {owner: control_plane}                 # decision 0007 point 5; control plane from 2026-10-06
   dbt/:              {owner: control_plane, tier: full}     # IWA-123: dbt project; each model writes only its target's schema (dbt_dev, dbt_prod), and a reader's name becomes a view over a dbt_prod model only by a migration (migrate_070 for canonical.substation_pv)

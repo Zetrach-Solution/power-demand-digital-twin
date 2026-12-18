@@ -17,10 +17,6 @@ def test_the_self_test_bites():
     assert ok, lines
 
 
-def test_codeowners_is_generated_from_the_policy():
-    assert (REPO / ".github" / "CODEOWNERS").read_text(encoding="utf-8") == policy.codeowners()
-
-
 def test_known_paths_resolve_as_the_charter_says():
     pol, paths = policy.load(), policy.tracked_paths()
     want = {
@@ -43,20 +39,11 @@ def test_known_paths_resolve_as_the_charter_says():
         assert (r["owner"], r["tier"], r["reserved"]) == (owner, tier, reserved), (p, r)
 
 
-def test_the_reviewer_approves_every_class_and_codeowners_names_only_the_gate_files():
-    """Decision 0047: no path is the project lead's and the reviewer approves every class. Decision 0048 (A-narrow, ruling of 2026-11-24): CODEOWNERS names exactly
-    the gate files and the engine registry listed as code_owner_review, for the project lead's account."""
+def test_the_reviewer_approves_every_class_and_the_project_lead_owns_no_path():
+    """Decision 0047. The files the project lead reviews (decision 0048) are listed in .github/CODEOWNERS, kept by hand and validated by GitHub."""
     pol = policy.load()
     assert set(pol["reserved_approver"].values()) == {"reviewer"}
     assert not [r for r, e in pol["paths"].items() if (e or {}).get("owner") == "project_lead"]
-    named = [ln for ln in policy.codeowners(pol).splitlines() if ln and not ln.startswith("#")]
-    assert named == [f"{'' if policy.unanchored(p) else '/'}{p} {pol['project_lead_account']}" for p in sorted(pol["code_owner_review"])]
-    assert sorted(pol["code_owner_review"]) == sorted([
-        ".github/CODEOWNERS",
-        "governance/guarded_paths.py", "governance/policies/guarded_paths.yaml",
-        "governance/policy.py", "orchestration/setup_pgdt_env.ps1",
-        "dt/__init__.py", "dt/engine/__init__.py", "dt/engine/registry.py", "dt/engine/interface.py", "dt/engine/estimate/__init__.py", "dt/engine/estimate/national_estimate.py", "conf/model/engines/",
-        "**/.gitattributes", "*.pyc", "*.pyo", "*.pyd", "*.so", "__pycache__/"])
 
 
 def test_a_conditional_reservation_is_returned_so_the_gate_can_ask_the_reviewer():
