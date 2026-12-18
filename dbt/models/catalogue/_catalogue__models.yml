@@ -49,16 +49,11 @@ models:
         description: "Where the data comes from, as the catalogue fact source of the declaration's config meta."
         data_type: text
       - name: sensitivity
-        description: "Who may see the relation, one of the three values metadata.table_catalog's CHECK allows: the catalogue fact sensitivity of the declaration's config meta."
+        description: "Who may see the relation, one of the three values metadata.table_catalog's CHECK allows: the catalogue fact sensitivity of the declaration's config meta. The value comes from the declarations alone, and tests/unit/test_dbt_project.py holds every declaration's value to that CHECK's set before any build."
         data_type: text
         constraints:
           - type: not_null
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments:
-                values: [public, lab, proprietary]
-              description: "The values metadata.table_catalog's CHECK allows; any row returned holds another."
+        data_tests: [not_null]
       - name: update_freq
         description: "How often the relation is refreshed, as the catalogue fact update_freq of the declaration's config meta."
         data_type: text

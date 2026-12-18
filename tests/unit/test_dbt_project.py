@@ -554,9 +554,25 @@ def test_the_generated_table_catalogue_has_metadata_table_catalogs_columns_in_it
     final = sql[sql.rindex("\nselect"):]
     final = final[:final.index("\nfrom")]
     assert re.findall(r"\bas (\w+),?$", final, re.M) == [c for c, _t, _n in ddl]                    # the query returns them in the same order
-    sensitivity = next(c for c in model["columns"] if c["name"] == "sensitivity")
-    accepted = next(t["accepted_values"] for t in sensitivity["data_tests"] if isinstance(t, dict) and "accepted_values" in t)
-    assert set(accepted["arguments"]["values"]) == {"public", "lab", "proprietary"}                     # the set the facts test above reads from the CHECK
+
+
+def test_every_sensitivity_the_graph_can_give_the_generated_catalogue_is_one_its_check_allows():
+    """The model's sensitivity is a declaration's config meta, so its values are held here, before any build, rather than by a dbt accepted_values
+    test, whose list would spell a value the retired-names hook refuses (docs/architecture/model.yaml, names). Every properties file under models/
+    is read, as the graph reads them all (models/published/ too): a source's own meta, each of its tables' and each model's."""
+    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    allowed = set(re.findall(r"'([^']*)'", check[1]))
+    found = {}
+    for path in sorted((DBT / "models").rglob("*.yml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for s in doc.get("sources") or []:
+            for label, entry in [(s["name"], s), *((f"{s['name']}.{t['name']}", t) for t in s.get("tables") or [])]:
+                found[f"{path.name}: source {label}"] = ((entry.get("config") or {}).get("meta") or {}).get("sensitivity")
+        for m in doc.get("models") or []:
+            found[f"{path.name}: model {m['name']}"] = ((m.get("config") or {}).get("meta") or {}).get("sensitivity")
+    assert any(v is not None for v in found.values())
+    bad = {k: v for k, v in found.items() if v is not None and v not in allowed}
+    assert not bad, bad
 
 
 def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_and_carry_no_dbt_test():
