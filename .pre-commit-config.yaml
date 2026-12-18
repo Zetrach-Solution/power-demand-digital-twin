@@ -814,7 +814,6 @@ repos:
             orchestration/airflow_conf/pgdt_airflow_db\.py$|
             orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
-            orchestration/scoring_service\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/test_api_route_snapshot\.py$|
