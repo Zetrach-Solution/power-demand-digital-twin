@@ -27,7 +27,8 @@ PGDT_Retention (03:40, two-hour limit) may still run at 04:00, as it could at 04
 
 **How it runs.** In Ubuntu, in the Linux clone and its Linux project environment, from the checkout's root; never through WSL interop (decision 0009). The
 producer reaches the development database through `docker exec`; the target is pinned to `pgdt-db`, with DT_DSN, ALLOW_DB_WRITE, DT_DB_SUPERUSER and BASH_ENV
-empty, as pgdt_pins.ENV gives them.
+empty, as pgdt_pins.ENV gives them. It reads and writes no database, so its command line sets `DT_DB_ROLE=pgdt_ops_ro`: the read layer's docker exec
+login (db/migrate_202612181620), which joins pgdt_read, holds nothing of its own, and whose sessions are read-only by default.
 """
 
 import datetime
@@ -52,6 +53,8 @@ RESULTS_FLAG = "--results-jsonl"  # dt/publish/check_result.py RESULTS_FLAG: a p
 
 # The producer of dt/publish/check_result.py producers() this DAG runs: (task id, script, minutes). The restore check runs in pgdt-prd.
 PRODUCERS = (("freshness", "dt/publish/freshness_rows.py", 10),)
+# The login the producer reads as (db/migrate_202612181620): the read layer's, through docker exec; on its command line alone.
+READ_ROLE = "pgdt_ops_ro"
 
 SCHEDULE = "0 4 * * *"
 
@@ -99,7 +102,7 @@ def produce_and_land(task_id, script, minutes):
     body = (
         f"{{ {landing_names(task_id)}; }} || exit 1; "
         "trap 'rm -f \"$landing\"' EXIT; "
-        f'{{ "{PYTHON}" {script} {RESULTS_FLAG} "$landing"; rc=$?; }}; '
+        f'{{ DT_DB_ROLE={READ_ROLE} "{PYTHON}" {script} {RESULTS_FLAG} "$landing"; rc=$?; }}; '
         'if [ ! -s "$landing" ]; then echo "the producer wrote no rows (exit $rc)" >&2; exit 1; fi; '
         'mv "$landing" "$landed" || exit 1; '
         'echo "rows left in the landing folder: ${landed##*/}"; '
