@@ -7,6 +7,7 @@ hold the grants to the INSERT, UPDATE and DELETE targets of the two modules' own
 the closing assertions; and they tie the login to dt/db, the DAG, the decision record and the architecture model.
 """
 
+import functools
 import pathlib
 import re
 import sys
@@ -140,14 +141,16 @@ def test_the_ingest_layer_loses_the_declared_writes_and_keeps_the_audit_trail():
     assert "left on pgdt_ingest, granted by a role" in code                     # the closing NOTICE, as migrate_082's
 
 
+@functools.cache
+def _module_code():
+    """Every module under dt/ and pipelines/, by its repository path, docstrings and comments stripped."""
+    paths = sorted([*REPO.glob("dt/**/*.py"), *REPO.glob("pipelines/**/*.py")])
+    return {rel: _python_code(rel) for rel in (p.relative_to(REPO).as_posix() for p in paths)}
+
+
 def _writers(pattern):
-    """The modules under dt/ and pipelines/ whose code, docstrings and comments stripped, matches `pattern`."""
-    found = []
-    for path in sorted([*REPO.glob("dt/**/*.py"), *REPO.glob("pipelines/**/*.py")]):
-        rel = path.relative_to(REPO).as_posix()
-        if pattern.search(_python_code(rel)):
-            found.append(rel)
-    return found
+    """The modules under dt/ and pipelines/ whose code matches `pattern`."""
+    return [rel for rel, code in _module_code().items() if pattern.search(code)]
 
 
 def test_every_revoked_write_is_made_by_the_projection_alone():
