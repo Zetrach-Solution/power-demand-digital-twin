@@ -10,7 +10,8 @@
 # is refused. A run that made no commit (no bundle, or `no_commit` in result.json) publishes nothing: this job comments on the issue as the
 # agents App (fixed text with the run's link, nothing the model wrote), removes `agent:work` and fails (issue #756). A private key block and the value of
 # CLAUDE_CODE_OAUTH_TOKEN are refused here; any other secret is left to GitHub's push protection, which is on for this repository. A reusable
-# workflow called from those runs did not receive the environment's secret (#729); a top-level job does.
+# workflow called from those runs did not receive the environment's secret (#729); a top-level job does. A run of claude_db.yml starts this
+# workflow only because the agents App dispatched it (claude.yml's `database`): the completion of a run that a GITHUB_TOKEN started starts no workflow.
 
 name: claude publish
 
