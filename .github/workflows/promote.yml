@@ -16,9 +16,12 @@
 # the images by digest; the job holds no secrets file, and for grid the deploy is the Lead's step until the gated job of slice 4 (SO-10 B); a data-platform release is deployed by the job deploy-svc below (decision 0073). The summary prints the exact steps.
 # promote copies the digests from the commit's successful staging deployment record (environment `staging`, task `deploy:images`): what staging served, read
 # from GitHub with the job's token, never from a host folder. A grid commit whose record carries none is refused.
-# The environment `production` (its required reviewer, deployment from main only) and deploy-svc's runner group `pgdt-deploy` (this repository and this
-# workflow on main only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its own deployment of
-# the job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA
+# Two environments, GitHub's pattern for one approval per release: `production` (its required reviewer, deployment from main only) gates the record job, and
+# `production-deploy` (deployment from main only, no reviewer) holds deploy-svc, which needs the record job, so it runs only after that approval in the same run.
+# Both, and deploy-svc's runner group `pgdt-deploy` (this repository and this workflow on main only), are declared in infra/terraform/github and applied with
+# Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). A re-run of deploy-svc alone asks for no approval: GitHub re-runs a job without the jobs it
+# needs, reusing their outputs, so it redeploys that run's approved tag (RUNBOOK, "Deploying to an ESI account"). Actions also records its own deployment of
+# each job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback` in `production`. DevLake's DORA
 # metrics count runs of this workflow by the record job's name (orchestration/devlake/dora.yml): renaming that job changes what DevLake counts.
 name: promote
 
@@ -165,8 +168,10 @@ jobs:
     concurrency:
       group: deploy-pgdt-svc
       cancel-in-progress: false
-    # No environment here: the promotion's one approval is the record job's, which this job needs. A second job in the environment
-    # asked the project lead twice per release (0.6.11, 2026-12-15); the record gate also covers grid releases, which have no deploy job.
+    # Not `production`: the promotion's one approval is the record job's, which this job needs; a second job in that environment asked the
+    # project lead twice per release (0.6.11, 2026-12-15). `production-deploy` keeps the deploy behind an environment of its own: main only,
+    # no reviewer, and the place for any secret this job is ever given (it reads none today).
+    environment: production-deploy
     permissions:
       contents: read
       deployments: write          # promote.py finish
