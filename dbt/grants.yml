@@ -201,7 +201,7 @@ dev_schema_by_migration:
 # USAGE and CREATE itself, not through layer_role, which dev_role joins too: the migration also hands role the views there (#1245). dbt places a model
 # in one of them for that folder alone (macros/guards.sql); governance/role_probes.py DECLARED_DIRECT names these grants as role's own.
 reader_schemas_by_migration:
-  "202612181500": [canonical, grid, public_data, staging]
+  "202612181610": [canonical, grid, public_data, staging]
 
 # migration 048: the row policies that let the role read what a migration above granted. A relation with row-level security and no policy naming the role reads as empty, without an error.
 policies_by_migration:

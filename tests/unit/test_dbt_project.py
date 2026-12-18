@@ -594,7 +594,7 @@ def test_the_guard_lets_the_prod_target_through_only_inside_the_dag():
 
 
 def test_a_production_full_refresh_runs_only_in_a_run_airflow_starts_itself():
-    """The project lead's condition on migrate_202612181500's approval (#1247): a --full-refresh on prod, which drops the reader views with CASCADE, runs
+    """The project lead's condition on migrate_202612181610's approval (#1247): a --full-refresh on prod, which drops the reader views with CASCADE, runs
     only in a run of pgdt_dbt that Airflow starts itself, never by hand or from an agent job (a manual__ run, pgdt_pipeline's trigger among them)."""
     assert yaml.safe_load(_text("dbt_project.yml"))["vars"]["prod_full_refresh_run_kinds"] == ["scheduled", "asset_triggered"]
     for run_id in ("asset_triggered__2026-12-18T00:00:00+00:00", "scheduled__2026-12-18T00:00:00+00:00"):

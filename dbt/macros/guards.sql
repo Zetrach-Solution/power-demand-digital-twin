@@ -19,7 +19,7 @@
          (transaction_read_only on, which the task asks for in PGOPTIONS): it runs the contracts' tests on production and writes nothing.
          A --full-refresh on prod, which drops the reader views with CASCADE (dbt/README.md, "Changing a model readers read"), runs only in a run of
          pgdt_dbt that Airflow starts itself (var prod_full_refresh_run_kinds, read from AIRFLOW_CTX_DAG_RUN_ID): never a manual__ run, so never by
-         hand or from an agent job. That is the project lead's condition on migrate_202612181500's approval (#1247). The same fence, not a lock.
+         hand or from an agent job. That is the project lead's condition on migrate_202612181610's approval (#1247). The same fence, not a lock.
     The pins are in dbt_project.yml (not secrets). A deliberate change of server edits them in a pull
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 

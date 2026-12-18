@@ -1,4 +1,4 @@
--- migrate_202612181500: dbt owns the views readers read over its models; the fourteen views of migrate_062 to migrate_071 pass to dbt_runner, and
+-- migrate_202612181610: dbt owns the views readers read over its models; the fourteen views of migrate_062 to migrate_071 pass to dbt_runner, and
 -- dbt_runner may create in the four schemas they live in (#1245)
 --
 -- Why. Two tools owned one chain. dbt built each model into dbt_prod, and a migration created the view readers read under the old name over it
@@ -8,7 +8,7 @@
 -- enforced contract on its columns and types, its descriptions as the view's and its columns' comments (persist_docs), and its readers as grants. A
 -- change of a model ships with `dbt run --full-refresh -s <model>+`, which rebuilds the model and then the view over it, in one run of the Airflow DAG
 -- pgdt_dbt (dbt/README.md, "Changing a model readers read"). No migration creates a view over a dbt_prod relation any more;
--- tests/unit/test_migrate_202612181500.py holds that, and holds each of the fourteen to its model.
+-- tests/unit/test_migrate_202612181610.py holds that, and holds each of the fourteen to its model.
 --
 -- What it does, in one transaction, the mainstream way to hand a relation to another tool without a gap for its readers: ownership is transferred, the
 -- view is never dropped.
@@ -37,7 +37,7 @@
 --
 -- Who reads them. Nothing changes for a reader: the same name, columns, types, rows and grants. The engine reads canonical.substation_pv, so
 -- governance/migration_engine_reads.py rehearses this file before it is applied:
---     DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_202612181500_dbt_owns_reader_views.sql
+--     DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_202612181610_dbt_owns_reader_views.sql
 -- and the Lead expects SAME (exit 0): an owner change moves no row. Where migrate_202612181130 has been applied, canonical.substation_pv is absent
 -- before and after this file, until the next pgdt_dbt run rebuilds it (#1247): the rehearsal then reports that it could not rehearse, never SAME, and
 -- this file's own assertions are the proof.
@@ -61,8 +61,8 @@
 -- pgdt_transform or dbt_dev_runner.
 --
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
--- Reversal: db/rollback/202612181500_dbt_owns_reader_views_before.sql, as the superuser, AFTER the code of this pull request is reverted (the reverted
--- code no longer builds the views, so dbt leaves them as they are), and Flyway's history row for 202612181500.
+-- Reversal: db/rollback/202612181610_dbt_owns_reader_views_before.sql, as the superuser, AFTER the code of this pull request is reverted (the reverted
+-- code no longer builds the views, so dbt leaves them as they are), and Flyway's history row for 202612181610.
 
 -- 0. the refusal: only the warehouse of record
 DO $$
@@ -71,7 +71,7 @@ DECLARE
 BEGIN
   SELECT system_identifier::text INTO got FROM pg_control_system();
   IF got IS DISTINCT FROM '7715257019992313899' THEN
-    RAISE EXCEPTION 'migrate_202612181500 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
+    RAISE EXCEPTION 'migrate_202612181610 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
   END IF;
 END $$;
 
@@ -81,7 +81,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$
 DECLARE
   -- each view readers read, the dbt_prod relation it reads, and the roles that hold SELECT on it (comma-separated, in byte order): the schema, alias,
-  -- ref and grants of its model in dbt/models/reader_views/ (tests/unit/test_migrate_202612181500.py holds the two equal)
+  -- ref and grants of its model in dbt/models/reader_views/ (tests/unit/test_migrate_202612181610.py holds the two equal)
   views constant text[] := ARRAY['canonical.mesh_city_map', 'canonical.source_catalog', 'canonical.station_features', 'canonical.substation_mesh',
                                  'canonical.substation_pv', 'grid.crosswalk_utility_area', 'grid.pv_capacity_cell', 'grid.pv_cell_weight',
                                  'grid.pv_rollup_movement', 'grid.pv_rollup_report', 'grid.substation_pv_area_weighted', 'public_data.input_coverage',
@@ -117,14 +117,14 @@ DECLARE
   bad text;
 BEGIN
   IF to_regrole('dbt_runner') IS NULL THEN
-    RAISE EXCEPTION 'migrate_202612181500: the role dbt_runner does not exist (migrate_030)';
+    RAISE EXCEPTION 'migrate_202612181610: the role dbt_runner does not exist (migrate_030)';
   END IF;
   IF NOT pg_has_role(current_user, 'dbt_runner', 'SET') THEN
-    RAISE EXCEPTION 'migrate_202612181500: % may not SET ROLE dbt_runner, so it cannot make dbt_runner an owner (db/flyway/handover_warehouse.sql grants it)', current_user;
+    RAISE EXCEPTION 'migrate_202612181610: % may not SET ROLE dbt_runner, so it cannot make dbt_runner an owner (db/flyway/handover_warehouse.sql grants it)', current_user;
   END IF;
   SELECT string_agg(r, ', ') INTO bad FROM unnest(string_to_array(array_to_string(readers, ','), ',')) r WHERE to_regrole(r) IS NULL;
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612181500: these roles of the readers'' grants do not exist: %', bad;
+    RAISE EXCEPTION 'migrate_202612181610: these roles of the readers'' grants do not exist: %', bad;
   END IF;
 
   FOR i IN 1 .. array_length(views, 1) LOOP
@@ -133,14 +133,14 @@ BEGIN
       IF views[i] = ANY (rebuilt) AND EXISTS (SELECT 1 FROM canonical.correction_log l WHERE l.actor = 'migrate_202612181130' AND l.target = views[i]) THEN
         CONTINUE;
       END IF;
-      RAISE EXCEPTION 'migrate_202612181500: % does not exist, and it is not a view migrate_202612181130 dropped and recorded in canonical.correction_log', views[i];
+      RAISE EXCEPTION 'migrate_202612181610: % does not exist, and it is not a view migrate_202612181130 dropped and recorded in canonical.correction_log', views[i];
     END IF;
     SELECT c.relkind, c.relowner::regrole::text INTO kind, owner_ FROM pg_class c WHERE c.oid = to_regclass(views[i]);
     IF kind <> 'v' THEN
-      RAISE EXCEPTION 'migrate_202612181500: % is not a view (relkind %)', views[i], kind;
+      RAISE EXCEPTION 'migrate_202612181610: % is not a view (relkind %)', views[i], kind;
     END IF;
     IF owner_ NOT IN (current_user::text, 'dbt_runner') THEN
-      RAISE EXCEPTION 'migrate_202612181500: % is owned by %, neither % nor dbt_runner', views[i], owner_, current_user;
+      RAISE EXCEPTION 'migrate_202612181610: % is owned by %, neither % nor dbt_runner', views[i], owner_, current_user;
     END IF;
 
     -- it reads its dbt_prod relation and nothing else
@@ -148,7 +148,7 @@ BEGIN
       FROM pg_rewrite w JOIN pg_depend d ON d.objid = w.oid AND d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
      WHERE w.ev_class = to_regclass(views[i]) AND d.refobjid <> w.ev_class;
     IF got IS DISTINCT FROM reads[i] THEN
-      RAISE EXCEPTION 'migrate_202612181500: % reads % (expected % alone)', views[i], coalesce(got, 'nothing'), reads[i];
+      RAISE EXCEPTION 'migrate_202612181610: % reads % (expected % alone)', views[i], coalesce(got, 'nothing'), reads[i];
     END IF;
 
     -- nothing depends on it: dbt drops the old view with CASCADE when it builds the new one
@@ -156,7 +156,7 @@ BEGIN
       FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid AND d.classid = 'pg_rewrite'::regclass
      WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass(views[i]) AND w.ev_class <> d.refobjid;
     IF bad IS NOT NULL THEN
-      RAISE EXCEPTION 'migrate_202612181500: % depend(s) on %, and dbt''s next build of it would drop them with CASCADE', bad, views[i];
+      RAISE EXCEPTION 'migrate_202612181610: % depend(s) on %, and dbt''s next build of it would drop them with CASCADE', bad, views[i];
     END IF;
 
     -- nothing but SELECT, nothing for PUBLIC, and SELECT for exactly the readers dbt will grant again
@@ -164,14 +164,14 @@ BEGIN
       FROM pg_class c, aclexplode(c.relacl) a
      WHERE c.oid = to_regclass(views[i]) AND a.grantee <> c.relowner AND (a.grantee = 0 OR a.privilege_type <> 'SELECT');
     IF bad IS NOT NULL THEN
-      RAISE EXCEPTION 'migrate_202612181500: % grants more than SELECT, or anything to PUBLIC: %', views[i], bad;
+      RAISE EXCEPTION 'migrate_202612181610: % grants more than SELECT, or anything to PUBLIC: %', views[i], bad;
     END IF;
     SELECT string_agg(g, ',' ORDER BY g COLLATE "C") INTO got
       FROM (SELECT DISTINCT a.grantee::regrole::text AS g
               FROM pg_class c, aclexplode(c.relacl) a
              WHERE c.oid = to_regclass(views[i]) AND a.grantee <> c.relowner AND a.grantee <> 0 AND a.privilege_type = 'SELECT') x;
     IF got IS DISTINCT FROM readers[i] THEN
-      RAISE EXCEPTION 'migrate_202612181500: the roles holding SELECT on % are (%), the grants of its dbt model say (%): correct the model''s grants in dbt/models/reader_views/_reader_views__models.yml and the list of this file together, then apply',
+      RAISE EXCEPTION 'migrate_202612181610: the roles holding SELECT on % are (%), the grants of its dbt model say (%): correct the model''s grants in dbt/models/reader_views/_reader_views__models.yml and the list of this file together, then apply',
         views[i], coalesce(got, 'none'), readers[i];
     END IF;
   END LOOP;
@@ -209,33 +209,33 @@ BEGIN
     END IF;
     SELECT c.relowner::regrole::text INTO got FROM pg_class c WHERE c.oid = to_regclass(views[i]) AND c.relkind = 'v';
     IF got IS DISTINCT FROM 'dbt_runner' THEN
-      RAISE EXCEPTION 'migrate_202612181500: % is not a view owned by dbt_runner (owner %)', views[i], coalesce(got, 'none: not a view');
+      RAISE EXCEPTION 'migrate_202612181610: % is not a view owned by dbt_runner (owner %)', views[i], coalesce(got, 'none: not a view');
     END IF;
     SELECT string_agg(DISTINCT d.refobjid::regclass::text, ', ') INTO got
       FROM pg_rewrite w JOIN pg_depend d ON d.objid = w.oid AND d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
      WHERE w.ev_class = to_regclass(views[i]) AND d.refobjid <> w.ev_class;
     IF got IS DISTINCT FROM 'dbt_prod.' || split_part(views[i], '.', 2) THEN
-      RAISE EXCEPTION 'migrate_202612181500: % reads %, not its dbt_prod relation alone', views[i], coalesce(got, 'nothing');
+      RAISE EXCEPTION 'migrate_202612181610: % reads %, not its dbt_prod relation alone', views[i], coalesce(got, 'nothing');
     END IF;
     IF NOT has_table_privilege('dbt_runner', 'dbt_prod.' || split_part(views[i], '.', 2), 'SELECT') THEN
-      RAISE EXCEPTION 'migrate_202612181500: dbt_runner, the owner of %, cannot read the relation under it', views[i];
+      RAISE EXCEPTION 'migrate_202612181610: dbt_runner, the owner of %, cannot read the relation under it', views[i];
     END IF;
     SELECT string_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type, ' ') INTO bad
       FROM pg_class c, aclexplode(c.relacl) a
      WHERE c.oid = to_regclass(views[i]) AND a.grantee <> c.relowner AND (a.grantee = 0 OR a.privilege_type <> 'SELECT');
     IF bad IS NOT NULL THEN
-      RAISE EXCEPTION 'migrate_202612181500: % grants more than SELECT, or anything to PUBLIC: %', views[i], bad;
+      RAISE EXCEPTION 'migrate_202612181610: % grants more than SELECT, or anything to PUBLIC: %', views[i], bad;
     END IF;
   END LOOP;
 
   FOREACH s IN ARRAY reader_schemas LOOP
     IF NOT (has_schema_privilege('dbt_runner', s, 'USAGE') AND has_schema_privilege('dbt_runner', s, 'CREATE')) THEN
-      RAISE EXCEPTION 'migrate_202612181500: dbt_runner lacks USAGE or CREATE on %', s;
+      RAISE EXCEPTION 'migrate_202612181610: dbt_runner lacks USAGE or CREATE on %', s;
     END IF;
     SELECT string_agg(r, ', ') INTO bad FROM unnest(ARRAY['pgdt_transform', 'dbt_dev_runner']) r
      WHERE to_regrole(r) IS NOT NULL AND has_schema_privilege(r, s, 'CREATE');
     IF bad IS NOT NULL THEN
-      RAISE EXCEPTION 'migrate_202612181500: % may create in %: only the prod login dbt_runner may', bad, s;
+      RAISE EXCEPTION 'migrate_202612181610: % may create in %: only the prod login dbt_runner may', bad, s;
     END IF;
   END LOOP;
 END $$;

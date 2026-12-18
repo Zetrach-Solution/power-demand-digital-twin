@@ -6,11 +6,11 @@ version: 2
 #
 # dbt_project.yml sets this folder's models to views with an enforced contract, their descriptions written to the database (persist_docs: the view's
 # comment and each column's), and enabled on every target but dev: the prod target builds them, as dbt_runner, which owns them and holds CREATE in the
-# four reader schemas (db/migrate_202612181500_dbt_owns_reader_views.sql); the ci targets only parse them, so contract C43 sees each name declared; a dev
+# four reader schemas (db/migrate_202612181610_dbt_owns_reader_views.sql); the ci targets only parse them, so contract C43 sees each name declared; a dev
 # login may create nothing outside dbt_dev. macros/guards.sql admits the custom schema for this folder alone.
 #
 # grants: SELECT to exactly the roles that held it on the view when dbt took the view over; the migration refuses unless the database agrees, and
-# tests/unit/test_migrate_202612181500.py holds its list equal to the grants here. dbt grants them again each time it builds the view.
+# tests/unit/test_migrate_202612181610.py holds its list equal to the grants here. dbt grants them again each time it builds the view.
 models:
   - name: reader_substation_pv
     description: "Certified PV capacity (kW) behind each distribution substation, the engine's PV input, under the name its readers use: the rows of the model substation_pv (dbt_prod.substation_pv), rolled up from the 1 km mesh PV through the register allocation and rounded to 0.1 kW. One row per utility and station_id. Built by dbt (models/reader_views). Public data only."

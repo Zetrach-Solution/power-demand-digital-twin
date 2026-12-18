@@ -1,4 +1,4 @@
-"""migrate_202612181500 (dbt owns the views readers read over its models: the fourteen views of migrate_062 to migrate_071 pass to dbt_runner, #1245): what
+"""migrate_202612181610 (dbt owns the views readers read over its models: the fourteen views of migrate_062 to migrate_071 pass to dbt_runner, #1245): what
 needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
@@ -19,7 +19,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
 
-VERSION = "202612181500"
+VERSION = "202612181610"
 FILE = REPO / "db" / f"migrate_{VERSION}_dbt_owns_reader_views.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / f"{VERSION}_dbt_owns_reader_views_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -212,4 +212,4 @@ def test_the_rollback_returns_the_views_to_flyway_and_takes_back_the_schema_gran
     assert "ALTER VIEW %s OWNER TO pgdt_migrator" in code
     assert "REVOKE USAGE, CREATE ON SCHEMA %I FROM dbt_runner" in code
     assert _array("views", code) == _array("views", _code(SQL).split("DO $$")[2])
-    assert "Revert the pull request of migrate_202612181500 first" in ROLLBACK and "AFTER the code of this pull request is reverted" in SQL
+    assert "Revert the pull request of migrate_202612181610 first" in ROLLBACK and "AFTER the code of this pull request is reverted" in SQL
