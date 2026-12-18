@@ -37,8 +37,11 @@ Champion and challenger on one evaluation set (decision 0080 point 4, decision 0
 
 or `python -m dt challenger compare ...` (exit 0 passed, 1 failed, 2 refused). `score(alias, ...)` is step 2 for any alias: the version the
 alias points at predicts through `models:/<holder>@<alias>` (`model_registry.alias_uri`), and its evaluation run is tagged `model_name`
-and `model_version`. A FINISHED run of the same version on the same set name, version and digest, `kpi_set` and protocol is found by
-`search_runs` and reused (`rescore=True` scores again): a registered version is immutable and carries its git sha and image digest.
+and `model_version`, and with the data snapshot it read: `input_snapshot_sha256`, the sha256 over each input file's full-content hash
+(every file of the input and ground-truth folders, `input_hashes`, logged as `input_snapshot.json`), and `dbt_manifest_sha256`. A
+FINISHED run of the same version on the same set name, version and digest, `kpi_set`, protocol, input snapshot and dbt manifest is found
+by `search_runs` and reused (`rescore=True` scores again): a registered version is immutable and carries its git sha and image digest, and
+the version loads the caller's input folder, so the same version on other inputs is scored again.
 `compare` scores `@challenger` and `@champion` and gates the one against the other and the baseline; the gate run carries the comparison
 report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the tag `champion_source`, `registry`, or `baseline_run` while
 `@champion` is unset and the champion's run is the baseline run. The verdict is the promotion recommendation the release names; nothing
@@ -49,6 +52,8 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
+import json
 import pathlib
 import sys
 from collections.abc import Mapping
@@ -72,6 +77,9 @@ MODEL_URI = R.alias_uri(NAME, R.CHALLENGER)
 IN_SAMPLE_TAG = G.IN_SAMPLE_TAG
 MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
 CHAMPION_SOURCE_TAG = "champion_source"
+INPUT_SNAPSHOT_TAG = "input_snapshot_sha256"
+MANIFEST_TAG = "dbt_manifest_sha256"  # characterization's tag of the manifest's sha256
+INPUT_SNAPSHOT_FILE = "input_snapshot.json"
 REGISTRY, BASELINE_RUN = "registry", "baseline_run"
 FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
 
@@ -200,6 +208,29 @@ def resolved(alias: str, *, client=None) -> tuple[int, str | None] | None:
     return version, model_id
 
 
+def input_hashes(location: InputLocation) -> dict[str, str]:
+    """`inputs/<path>` and `truth/<path>` -> `sha256:<hex>` of the file's bytes, for every file under the location's input and
+    ground-truth folders: what a version reads when it predicts (the public inputs, `line_flows/<AREA>.parquet`, the export's
+    MANIFEST.json, and the ground truth the load factor is recomputed from). ValueError when the input folder holds no file."""
+    out: dict[str, str] = {}
+    for label, folder in (("inputs", location.inputs), ("truth", location.truth)):
+        if folder is None:
+            continue
+        root = pathlib.Path(folder)
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            with path.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            out[f"{label}/{path.relative_to(root).as_posix()}"] = f"sha256:{digest}"
+    if not any(k.startswith("inputs/") for k in out):
+        raise ValueError(f"no input file under {location.inputs}")
+    return out
+
+
+def snapshot_digest(hashes: Mapping[str, str]) -> str:
+    """The input snapshot's tag: the sha256 of the files' names and hashes, in name order."""
+    return hashlib.sha256(json.dumps(dict(sorted(hashes.items()))).encode("utf-8")).hexdigest()
+
+
 def reusable(client, filters: Mapping[str, str]) -> str | None:
     """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None."""
     experiment = client.get_experiment_by_name(EXPERIMENT)
@@ -235,9 +266,10 @@ def score(
 ) -> str:
     """The id of the evaluation run of the version `alias` points at, on the registered evaluation set: the version predicts through the
     alias, `evaluation_mlflow.evaluate` scores the net flow and `characterization.characterize` logs the invariants and golden samples; the
-    run is tagged `in_sample`, the set's tags, `model_name` and `model_version`. A FINISHED run of the same version on the same set name,
-    version and digest, `kpi_set` and protocol is returned instead of a new one, unless `rescore`. ValueError for truth that is not the
-    set's, or an alias that is not set."""
+    run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256` and `dbt_manifest_sha256`, and
+    logs each input's hash (`input_snapshot.json`). A FINISHED run of the same version on the same set name, version and digest,
+    `kpi_set`, protocol, input snapshot and dbt manifest is returned instead of a new one, unless `rescore`. ValueError for truth that is
+    not the set's, an alias that is not set, or an empty input folder."""
     import mlflow
 
     from substation_load.config import AREAS
@@ -249,6 +281,7 @@ def score(
         raise ValueError(f"{R.alias_uri(NAME, alias)} is not set")
     version, model_id = found
     capacity = substations["capacity_mw"].astype(float)
+    hashes = input_hashes(input_location)
     key = {
         MODEL_NAME_TAG: R.holder(NAME, alias),
         MODEL_VERSION_TAG: str(version),
@@ -256,6 +289,8 @@ def score(
         "evaluation_set_digest": M.evaluation_set_digest(truth, capacity),
         "kpi_set": M.kpi_set(),
         "evaluation_protocol": protocol,
+        INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
+        MANIFEST_TAG: hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest(),
     }
     if not rescore and (run_id := reusable(client, key)):
         return run_id
@@ -275,9 +310,12 @@ def score(
                 IN_SAMPLE_TAG: str(scored_in_sample).lower(),
                 MODEL_NAME_TAG: key[MODEL_NAME_TAG],
                 MODEL_VERSION_TAG: key[MODEL_VERSION_TAG],
+                INPUT_SNAPSHOT_TAG: key[INPUT_SNAPSHOT_TAG],
+                MANIFEST_TAG: key[MANIFEST_TAG],
                 **ES.tags(evaluation_set),
             }
         )
+        mlflow.log_dict(hashes, INPUT_SNAPSHOT_FILE)
         M.evaluate(
             frames["net"],
             truth,

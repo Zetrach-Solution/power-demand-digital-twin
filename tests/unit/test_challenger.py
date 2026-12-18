@@ -393,8 +393,7 @@ def compare(arena, loc=None, version="1", **kwargs):
         protocol=PROTOCOL,
         baseline_run_id=arena["baseline"],
         areas=("TEPCO", "KANSAI"),
-        **arena["paths"],
-        **kwargs,
+        **{**arena["paths"], **kwargs},
     )
 
 
@@ -502,6 +501,41 @@ def test_repeating_compare_reuses_the_evaluation_runs_and_rescore_does_not(arena
         fresh.challenger_run_id != first.challenger_run_id
         and fresh.champion_run_id != first.champion_run_id
     )
+
+
+def test_other_inputs_or_manifest_are_scored_again(arena, promoted, ring, tmp_path):
+    """The real engine predicts from the caller's input folder, so a run is reused only on the same input snapshot and dbt manifest."""
+    first = compare(arena, promoted["second"])
+    run = ring.get_run(first.challenger_run_id)
+    hashes = mlflow.artifacts.load_dict(f"{run.info.artifact_uri}/{CH.INPUT_SNAPSHOT_FILE}")
+    assert hashes == CH.input_hashes(promoted["second"]) and "inputs/rows.parquet" in hashes
+    assert run.data.tags[CH.INPUT_SNAPSHOT_TAG] == CH.snapshot_digest(hashes)
+    assert len(run.data.tags[CH.MANIFEST_TAG]) == 64
+    scored = len(evaluations(ring))
+
+    # The same rows, with one more file in the folder.
+    third = location(tmp_path / "third", *outputs(1.05))
+    (third.inputs / "extra.parquet").write_bytes(b"another input")
+    moved = compare(arena, third)
+    assert len(evaluations(ring)) == scored + 2
+    assert moved.challenger_run_id != first.challenger_run_id
+    assert moved.champion_run_id != first.champion_run_id
+    tags = ring.get_run(moved.challenger_run_id).data.tags
+    assert tags[CH.INPUT_SNAPSHOT_TAG] != run.data.tags[CH.INPUT_SNAPSHOT_TAG]
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(arena["paths"]["manifest_path"].read_bytes() + b"\n")
+    reparsed = compare(arena, promoted["second"], manifest_path=manifest)
+    assert len(evaluations(ring)) == scored + 4
+    assert reparsed.challenger_run_id != first.challenger_run_id
+    assert compare(arena, promoted["second"]).challenger_run_id == first.challenger_run_id
+
+
+def test_an_empty_input_folder_is_refused(tmp_path):
+    from substation_load.inputs import InputLocation
+
+    with pytest.raises(ValueError, match="no input file"):
+        CH.input_hashes(InputLocation(inputs=tmp_path))
 
 
 def test_another_set_version_is_refused_against_the_baseline(arena, promoted, ring):
