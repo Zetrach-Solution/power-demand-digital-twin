@@ -448,8 +448,6 @@ repos:
             dt/publish/grid_platform\.py$|
             dt/publish/hourly_export\.py$|
             dt/publish/register_sources\.py$|
-            dt/registry/__init__\.py$|
-            dt/registry/fingerprint\.py$|
             dt/registry/run_record\.py$|
             dt/registry/runs\.py$|
             dt/validate/apply_h0_registry\.py$|
@@ -505,7 +503,6 @@ repos:
             tests/unit/test_host_paths\.py$|
             tests/unit/test_host_tasks\.py$|
             tests/unit/test_image_digests\.py$|
-            tests/unit/test_input_digest_scope\.py$|
             tests/unit/test_migrate_028\.py$|
             tests/unit/test_migrate_030\.py$|
             tests/unit/test_migrate_031\.py$|
@@ -780,7 +777,6 @@ repos:
             dt/publish/register_page\.py$|
             dt/publish/register_sources_json\.py$|
             dt/publish/serve_map\.py$|
-            dt/registry/reproduce\.py$|
             dt/validate/accuracy_panel\.py$|
             dt/validate/apply_h0_registry\.py$|
             dt/validate/coverage_reconcile\.py$|
@@ -814,7 +810,6 @@ repos:
             orchestration/airflow_conf/pgdt_airflow_db\.py$|
             orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
-            orchestration/scoring_service\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/test_api_route_snapshot\.py$|
