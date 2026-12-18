@@ -517,7 +517,7 @@ class _Rows:
 
 
 def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None, execute=True, pins=None, name="dev", environ=None, user="dbt_runner",
-                  which="build", store_failures=False, session=None, read_only=None):
+                  which="build", store_failures=False, session=None, read_only=None, full_refresh=False):
     """Render macros/guards.sql's pgdt_assert_safe_target() with jinja2 and a stand-in dbt context. `which` and `store_failures` are dbt's flags (the command and
     --store-failures); `session` is what the ci target's query answers (current_user, transaction_read_only, the copy's mark), None for no answer;
     `read_only` is what the prod target's read-only check in pgdt_verify answers (transaction_read_only), None for no answer.
@@ -526,6 +526,7 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
 
     pinned = {"pinned_port": 15432, "pinned_system_identifier": RECORD_ID,
               "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt", "prod_test_dag_id": "pgdt_verify",
+              "prod_full_refresh_run_kinds": yaml.safe_load(_text("dbt_project.yml"))["vars"]["prod_full_refresh_run_kinds"],
               "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"],
               "ci_read_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_read_target"]}
     pinned.update(pins or {})
@@ -540,7 +541,7 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
         var=lambda key: pinned[key],
         env_var=lambda key, default=None: (environ or {}).get(key, default),
         execute=execute,
-        flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=store_failures),
+        flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=store_failures, FULL_REFRESH=full_refresh),
         run_query=lambda sql: (types.SimpleNamespace(rows=[] if session is None else [session]) if "current_user" in sql
                                else _Rows(read_only) if "transaction_read_only" in sql else _Rows(identity)),
         exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
@@ -590,6 +591,21 @@ def test_the_guard_lets_the_prod_target_through_only_inside_the_dag():
         with pytest.raises(_Refused, match="the prod target runs only in the Airflow DAG pgdt_dbt"):
             _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=environ)
     _render_guard(name="dev", schema="dbt_dev", identity=RECORD_ID)                  # dev needs no Airflow: the agents' manual runs
+
+
+def test_a_production_full_refresh_runs_only_in_a_run_airflow_starts_itself():
+    """The project lead's condition on migrate_202612181500's approval (#1247): a --full-refresh on prod, which drops the reader views with CASCADE, runs
+    only in a run of pgdt_dbt that Airflow starts itself, never by hand or from an agent job (a manual__ run, pgdt_pipeline's trigger among them)."""
+    assert yaml.safe_load(_text("dbt_project.yml"))["vars"]["prod_full_refresh_run_kinds"] == ["scheduled", "asset_triggered"]
+    for run_id in ("asset_triggered__2026-12-18T00:00:00+00:00", "scheduled__2026-12-18T00:00:00+00:00"):
+        _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ={**AIRFLOW, "AIRFLOW_CTX_DAG_RUN_ID": run_id}, full_refresh=True)
+    for run_id in (None, "", "manual__2026-12-18T00:00:00+00:00", "backfill__2026-12-18T00:00:00+00:00", "asset_triggered", "x_asset_triggered__1"):
+        environ = {**AIRFLOW} if run_id is None else {**AIRFLOW, "AIRFLOW_CTX_DAG_RUN_ID": run_id}
+        for execute in (False, True):                                                                   # a parse refuses it too, before it connects
+            with pytest.raises(_Refused, match="in production --full-refresh runs only in a run of the Airflow DAG pgdt_dbt that Airflow starts itself"):
+                _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=environ, full_refresh=True, execute=execute)
+    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ={**AIRFLOW, "AIRFLOW_CTX_DAG_RUN_ID": "manual__1"})   # a manual build: no full refresh
+    _render_guard(name="dev", schema="dbt_dev", identity=RECORD_ID, full_refresh=True)                   # dev: the way to try a change
 
 
 VERIFY = {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}

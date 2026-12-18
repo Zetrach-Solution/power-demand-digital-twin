@@ -150,12 +150,15 @@ dbt run --full-refresh -s <model>+          # a seed: dbt build --full-refresh -
 The full refresh rebuilds the materialized view, which dbt-postgres does by building the new relation and dropping the
 old one with `CASCADE`: the views and materialized views over it go with it. The `+` selects every one of them, so the same
 run builds them again, in DAG order, the reader view last, with its contract, comments and grants. Never run it without
-the `+`. It is a prod run, so it runs in the Airflow DAG `pgdt_dbt` (the guard refuses `--target prod` anywhere else):
-trigger the DAG with the selection, when no estimate is in progress, since readers see no view between the drop and the
-rebuild. Condition: in production a --full-refresh runs only from the scheduled Airflow DAG pgdt_dbt, never by hand or
-from an agent job. Try it on the dev target first: `dbt run --full-refresh -s <model>+` there rebuilds the model in
-`dbt_dev` (the reader views are off on dev). A run that fails between the drop and the rebuild leaves the reader view
-missing: run the same command again.
+the `+`. In production a `--full-refresh` runs only in a run of the Airflow DAG `pgdt_dbt` that Airflow starts itself
+(its schedule is its assets), never by hand or from an agent job: that is the project lead's condition on the approval of
+migrate_202612181500 (#1247). `macros/guards.sql` holds it: on the prod target it refuses `--full-refresh` unless the run id
+(`AIRFLOW_CTX_DAG_RUN_ID`) is of a kind in var `prod_full_refresh_run_kinds`, so a manual run of the DAG (`manual__`, which
+`pgdt_pipeline`'s trigger is too) is refused. No run Airflow starts passes `--full-refresh` today
+(`orchestration/dags/pgdt_dbt.py`), so a change of such a model's SQL waits until the project lead decides how a scheduled run
+carries it. Try it on the dev target: `dbt run --full-refresh -s <model>+` there rebuilds the model in `dbt_dev` (the reader
+views are off on dev). Readers see no view between the drop and the rebuild, and a run that fails between them leaves the
+reader view missing until the next build.
 
 `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage` to migrate_054's text and pins a digest of the SQL of
 `station_features`, of `substation_mesh`, and of `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they

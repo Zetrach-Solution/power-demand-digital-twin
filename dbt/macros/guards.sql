@@ -17,6 +17,9 @@
          the role and the schema ownership are the database's line (dbt/README.md). The one other caller is the nightly check, the DAG
          pgdt_verify (var prod_test_dag_id), and only for `dbt test`, never storing failures, on a session the server makes read only
          (transaction_read_only on, which the task asks for in PGOPTIONS): it runs the contracts' tests on production and writes nothing.
+         A --full-refresh on prod, which drops the reader views with CASCADE (dbt/README.md, "Changing a model readers read"), runs only in a run of
+         pgdt_dbt that Airflow starts itself (var prod_full_refresh_run_kinds, read from AIRFLOW_CTX_DAG_RUN_ID): never a manual__ run, so never by
+         hand or from an agent job. That is the project lead's condition on migrate_202612181500's approval (#1247). The same fence, not a lock.
     The pins are in dbt_project.yml (not secrets). A deliberate change of server edits them in a pull
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
@@ -43,6 +46,10 @@
   {% set test_only = target.name == 'prod' and dag_id == var('prod_test_dag_id') %}
   {% if target.name == 'prod' and dag_id != var('prod_dag_id') and not test_only %}
     {{ exceptions.raise_compiler_error("refusing to run: the prod target runs only in the Airflow DAG " ~ var('prod_dag_id') ~ "; a manual run uses the default target, dev") }}
+  {% endif %}
+  {% set run_id = env_var('AIRFLOW_CTX_DAG_RUN_ID', '') %}
+  {% if target.name == 'prod' and flags.FULL_REFRESH and not ('__' in run_id and run_id.split('__')[0] in var('prod_full_refresh_run_kinds')) %}
+    {{ exceptions.raise_compiler_error("refusing to run: in production --full-refresh runs only in a run of the Airflow DAG " ~ var('prod_dag_id') ~ " that Airflow starts itself (" ~ (var('prod_full_refresh_run_kinds') | join('__, ')) ~ "__), never by hand or from an agent job; this run is '" ~ run_id ~ "'") }}
   {% endif %}
   {% if test_only and (flags.WHICH != 'test' or flags.STORE_FAILURES) %}
     {{ exceptions.raise_compiler_error("refusing to run: in the Airflow DAG " ~ var('prod_test_dag_id') ~ " the prod target runs `dbt test` alone, never storing failures, not `dbt " ~ flags.WHICH ~ "`" ~ (" --store-failures" if flags.STORE_FAILURES else "")) }}
