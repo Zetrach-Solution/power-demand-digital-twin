@@ -155,7 +155,7 @@ def test_the_pinned_columns_are_the_migrations_and_the_models_in_both_blocks_and
         assert _created_by(mig, stored) == typed, stored
         assert [c["name"] for c in models[name]["columns"]] == columns, name
         assert ", ".join(t.split(" ")[0] for t in typed.split(", ")) == ", ".join(columns)
-        assert models[name]["config"] == {"materialized": "materialized_view"}, name
+        assert {k: v for k, v in models[name]["config"].items() if k != "meta"} == {"materialized": "materialized_view"}, name
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_every_precondition_comes_before_the_first_drop():

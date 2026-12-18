@@ -6,6 +6,13 @@ sources:
     description: Read only. dbt never writes this schema.
     tables:
       - name: mesh_substation_allocation
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_017"
         # catalogue-facts:begin canonical.mesh_substation_allocation
         meta:
           key: "Key: mesh_code. One row per 1 km mesh cell, with the substation its PV is allocated to."
@@ -41,6 +48,13 @@ sources:
           - name: dist_km
             description: "The distance in km from the mesh centroid to the allocated station."
       - name: substation_pv
+        config:
+          meta:
+            sensitivity: "public"
+            usage: null
+            owner: "pgdt"
+            update_freq: null
+            source: "migrate_070"
         # catalogue-facts:begin canonical.substation_pv
         meta:
           key: "Key: utility and station_id. One row per substation; station_id is the project's internal substation id, not the register code members see."
@@ -100,6 +114,11 @@ sources:
         # catalogue-facts:end
         config:
           meta:
+            sensitivity: "public"
+            usage: "estimation_input"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_028"
             # What each utility has published (decision 0049: a fact of the catalogue, held once, here). Per utility, the latest fiscal year whose power-flow
             # actuals its own page listed when the Control Plane read it, and the day it was read (`checked`; a utility may carry its own). It is a fact
             # about the publisher's site, not about what was loaded: a utility can publish a year the project has not loaded, so it cannot be derived
@@ -150,6 +169,13 @@ sources:
           - name: ingested_at
             description: "When the row was loaded."
       - name: pv_mesh_1km
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin public_data.pv_mesh_1km
         meta:
           key: "Key: mesh_1km. One row per 1 km mesh cell."
@@ -169,6 +195,13 @@ sources:
           - name: method
             description: "How the mesh value was made, as text."
       - name: pv_com_mesh_1km
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin public_data.pv_com_mesh_1km
         meta:
           key: "Key: mesh_1km. One row per 1 km mesh cell."
@@ -202,6 +235,13 @@ sources:
     meta: {grant_migration: "034"}
     tables:
       - name: cell_500m
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.cell_500m
         meta:
           key: "Key: mesh_code. One row per 500 m cell."
@@ -246,6 +286,13 @@ sources:
           - name: generated_at
             description: "When the row was generated."
       - name: crosswalk_substation
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.crosswalk_substation
         meta:
           key: "Key: mesh_code, utility and station_id. One row per 500 m cell and substation whose service area overlaps it; station_id is the project's internal substation id, not the register code members see, which is station_key, empty where a substation has no register counterpart."
@@ -284,6 +331,13 @@ sources:
           - name: overlap_area_m2
             description: "The area in square metres where the cell overlaps the station's estimated service area."
       - name: crosswalk_municipality
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.crosswalk_municipality
         meta:
           key: "Key: mesh_code and municipality_code. One row per 500 m cell and municipality that overlaps it."
@@ -318,6 +372,13 @@ sources:
           - name: overlap_area_m2
             description: "The area in square metres where the cell overlaps the municipality."
       - name: crosswalk_utility_area
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.crosswalk_utility_area
         meta:
           key: "Key: mesh_code. One row per 500 m cell, with its utility area."
@@ -350,6 +411,13 @@ sources:
           - name: utility_area
             description: "The utility whose stations' estimated service areas cover the largest share of the cell. A tie goes to the lower name."
       - name: pv_capacity_cell
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.pv_capacity_cell
         meta:
           key: "Key: mesh_code. One row per 500 m cell."
@@ -384,6 +452,13 @@ sources:
           - name: pv_com_kw
             description: "Certified commercial PV capacity assigned to the cell, in kW, divided in the same way."
       - name: substation_pv_area_weighted
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.substation_pv_area_weighted
         meta:
           key: "Key: utility and station_id. One row per substation; station_id is the project's internal substation id, not the register code members see, which is station_key, empty where a substation has no register counterpart."
@@ -424,6 +499,13 @@ sources:
           - name: pv_total_kw
             description: "The residential and commercial capacity together, in kW."
       - name: pv_rollup_report
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.pv_rollup_report
         meta:
           key: "Key: item. One row per named total behind the roll-up, with its residential and commercial capacity."
@@ -460,6 +542,13 @@ sources:
           - name: note
             description: "A short text on what the row is."
       - name: pv_rollup_movement
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
         # catalogue-facts:begin grid.pv_rollup_movement
         meta:
           key: "Key: class. One row per class of 1 km mesh, with the capacity the roll-up moved to a different substation."
@@ -500,6 +589,13 @@ sources:
           - name: pv_com_moved
             description: "The part of that commercial capacity the area-weighted roll-up puts on a different station than the allocation table does, in kW."
       - name: pv_cell_weight
+        config:
+          meta:
+            sensitivity: "public"
+            usage: "reference"
+            owner: "platform"
+            update_freq: null
+            source: "migrate_069"
         # catalogue-facts:begin grid.pv_cell_weight
         meta:
           key: "Key: utility_area and mesh_code. One row per 500 m cell in each utility area."

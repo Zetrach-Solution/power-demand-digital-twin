@@ -111,7 +111,7 @@ def test_the_models_are_the_city_totals_and_every_model_that_reads_them_in_depen
         assert _array(block, "stored") == list(VIEW_MIGRATION)
     models = {m["name"]: m for m in yaml.safe_load((DBT / "models" / "schema.yml").read_text(encoding="utf-8"))["models"]}
     for name in downstream:                                                                    # full_refresh false ended with #1245
-        assert models[name]["config"] == {"materialized": "materialized_view"}, name
+        assert {k: v for k, v in models[name]["config"].items() if k != "meta"} == {"materialized": "materialized_view"}, name
     assert "mesh_city_map" not in downstream                                                   # upstream of pv_mesh_1km: it stays
 
 

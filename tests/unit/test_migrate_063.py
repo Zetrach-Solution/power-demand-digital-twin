@@ -84,7 +84,7 @@ def test_the_pinned_columns_are_migrate_006_s_and_the_model_s_in_both_blocks():
     assert _typed(blocks[2]) == want and _typed(blocks[3]) == want                                  # the preconditions and the closing assertions
     model = next(m for m in yaml.safe_load((REPO / "dbt" / "models" / "schema.yml").read_text(encoding="utf-8"))["models"] if m["name"] == "station_features")
     assert [c["name"] for c in model["columns"]] == COLUMNS
-    assert model["config"] == {"materialized": "materialized_view"}          # the view's base is refreshed in place, never replaced
+    assert {k: v for k, v in model["config"].items() if k != "meta"} == {"materialized": "materialized_view"}        # the view's base is refreshed in place, never replaced
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_every_precondition_comes_before_the_drop():

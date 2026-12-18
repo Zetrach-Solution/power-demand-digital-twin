@@ -9,6 +9,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the allocation and the PV meshes, not the flow input): a manual run refreshes it, after a load of any of them.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -51,6 +57,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after each persist of the estimate.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -124,6 +136,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the residential and commercial PV meshes and the grid registry, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     columns:
       - name: mesh_code
@@ -146,6 +164,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the cells and the substation crosswalk, not the flow input): a manual run refreshes it, after a load of either.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -180,6 +204,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the register, not the flow input): a manual run refreshes it, after each write to the register.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -209,6 +239,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the national grid or the administrative boundaries.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -240,6 +276,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the feed-in-tariff municipal sheet (public_data.fit_b_city).
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -272,6 +314,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of a model it refs, the census counts or the feed-in-tariff municipal sheet.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -301,6 +349,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the cells and the substation crosswalk, not the flow input): a manual run refreshes it, after a load of either.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -342,6 +396,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the substation crosswalk, not the flow input): a manual run refreshes it, after a load of the crosswalk.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -365,6 +425,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the PV meshes, the cells, the roll-up and the grid, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -395,6 +461,12 @@ models:
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the PV meshes, the grid, the substation crosswalk and the register allocation, not the flow input): a manual run refreshes it, after a load of one of them.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -436,6 +508,12 @@ models:
     # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
       materialized: materialized_view
     data_tests:
       - dbt_utils.unique_combination_of_columns:

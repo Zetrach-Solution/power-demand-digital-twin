@@ -14,6 +14,11 @@ models:
     description: "The substation load engine's input substation_locations: one row per distribution substation of the register, with its operating capacity, location and the register's source tag. A substation without coordinates keeps its row with empty lat and lon."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: substation_locations.parquet
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -58,6 +63,11 @@ models:
     description: "The substation load engine's input grid_cells: each cell of the national 1 km grid (JIS third-order code) with the service area it lies in, from the mesh allocation. The engine computes each cell's centre from its code and assigns cells to substations itself."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: grid_cells.parquet
     columns:
       - name: mesh_code
@@ -77,6 +87,11 @@ models:
     description: "The substation load engine's input population_census_cells: the households of each 1 km grid cell in the 2020 Population Census (e-Stat statistical GIS, table T001140)."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: population_census_cells.parquet
     columns:
       - name: mesh_code
@@ -95,6 +110,11 @@ models:
     description: "The substation load engine's input pv_capacity_residential_cells: certified residential PV (below 10 kW) of each 1 km grid cell, each municipality's certified capacity spread over its cells by detached houses (the model pv_mesh_1km)."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: pv_capacity_residential_cells.parquet
     columns:
       - name: mesh_code
@@ -113,6 +133,11 @@ models:
     description: "The substation load engine's input pv_capacity_commercial_cells: certified commercial PV (10 kW and above) of each 1 km grid cell, placed by each facility's geocoded address."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: pv_capacity_commercial_cells.parquet
     columns:
       - name: mesh_code
@@ -131,6 +156,11 @@ models:
     description: "The substation load engine's input line_flows: the published hourly flows of lines in fiscal year 2024, every area, from the estimating side's view of the flow records (no device with an answer key, no held device, no transformer series). The engine's files hold one area each; here the area is a column."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: "line_flows/<AREA>.parquet"
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -183,6 +213,11 @@ models:
     description: "The substation load engine's input capacity_tables: one row per station of the ten utilities' published capacity lists, with its voltages and capacities as the lists give them. The engine selects the distribution substations from these columns itself."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: capacity_tables.parquet
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -223,6 +258,11 @@ models:
     description: "The substation load engine's input economic_census_cells: the employees, manufacturing employees and establishments of each 1 km grid cell in the Economic Census for Business Activity (e-Stat statistical GIS, table T000918). The survey year is to be confirmed on e-Stat's table page (docs/proposals/2026-12-15_engine_input_contracts.md)."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: economic_census_cells.parquet
     columns:
       - name: mesh_code
@@ -247,6 +287,11 @@ models:
     description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in fiscal year 2024, from weather and the certified capacity, before curtailment (dt/foundation/compute_pv_regional_fy2024.py, which reproduces the table it reads)."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: area_pv_potential.parquet
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -273,6 +318,11 @@ models:
     description: "The substation load engine's input area_pv_curtailment: the PV output each utility curtailed, from the utilities' area supply-demand files, at the warehouse's grain, the half-hour. The curtailment column only: the actual output, pv_actual_mw, is not in the view this model reads and never in its contract (decision 0006). Open question, not decided here: the engine works by the hour, and whether it takes the hour-start value (as the production engine's join does) or the half-hour mean (as pv1_national.py does) is the estimation owner's decision; the model does not aggregate."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: area_pv_curtailment.parquet
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -299,6 +349,11 @@ models:
     description: "The substation load engine's input tokyo_line_endpoints: for each line column of TEPCO Power Grid's published flow files, the station where the line is metered and the far-end station its name gives, from which the engine sums a station's lines over the whole Tokyo topology (lines metered at the station, less lines metered elsewhere whose far end it is). Read from the seed tepco_edges_raw, the tracked edge table artifacts/out/tepco_edges_raw.csv itself; line columns only."
     config:
       meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
         engine_input: tokyo_line_endpoints.parquet
     columns:
       - name: equipment_id
