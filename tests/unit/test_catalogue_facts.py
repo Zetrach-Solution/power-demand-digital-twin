@@ -167,7 +167,7 @@ def test_the_check_bites_a_dropped_fact_a_missing_block_and_an_unknown_table(reg
 FLOW_TABLE = "public_data.flow_estimation_input"
 # Validator, 2026-10-21: what the catalogue must never name or carry. The answer-key table, the held-back devices, the masking column, the truth views
 # and the whole validation schema but the name bridge (a name bridge with no measured values).
-NEVER_NAMED = ("flow_measured", "flow_input_hold", "is_lt_truth", "flow_truth", "flow_lt_truth", "tepco_bank", "truth_completeness",
+NEVER_NAMED = ("flow_measured", "flow_input_hold", "is_lt_truth", "flow_truth", "flow_lt_truth", "lt_truth_ts", "tepco_bank", "truth_completeness",
                "answer key")
 
 
