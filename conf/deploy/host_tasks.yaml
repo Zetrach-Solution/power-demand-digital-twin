@@ -800,7 +800,7 @@ svc_host_services:
         [Install]
         WantedBy=default.target
   deploy runner:
-    command: actions/runner's runsvc.sh from ~/actions-runner, the GitHub Actions runner registered under this account with the label pgdt-svc (decision 0073); it takes promote.yml's deploy-svc job alone; written, enabled by hand after registration
+    command: actions/runner's runsvc.sh from ~/actions-runner, the GitHub Actions runner registered under this account with the label pgdt-svc (decision 0073); it takes promote.yml's deploy job alone, for a data-platform promotion or rollback; written, enabled by hand after registration
     # The runner reaches GitHub outbound only (HTTPS long poll); nothing listens. That poll, with GitHub's 24-hour queue for a job no runner
     # has taken, is the polling half of the deploy: a job queued while the runner is down runs when it returns. It updates itself (GitHub's default). Its job-started hook,
     # ACTIONS_RUNNER_HOOK_JOB_STARTED in ~/actions-runner/.env, is orchestration/host/deploy_runner_hook.sh of the clone: it fails every job

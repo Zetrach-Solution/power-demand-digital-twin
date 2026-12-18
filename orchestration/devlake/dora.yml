@@ -28,12 +28,13 @@ dora:
     # A production deployment is a run of the workflow `promote` that records a promotion or a rollback: one per promotion (issue #877). In DevLake
     # v1.0.2 the GitHub plugin marks a workflow run or job as a deployment when its name matches deploymentPattern, and the DORA plugin makes one
     # deployment of each run that is one or has such a job; that deployment's result is the run's. So a run counts once, and it is SUCCESS only when
-    # the record job and, for data-platform, the job deploy-svc succeeded (deploy-svc is skipped for grid, which leaves the run green).
+    # the deploy job succeeded: for grid the record, for data-platform the record and the deploy on pgdt-svc (#981).
     source: github_actions_runs
     workflow: promote
-    record_job: record
-    # Scope config deploymentPattern, matched against every run's and job's name. The record job is named "${{ inputs.action }} (production record)":
-    # `promote` and `rollback` match; `finish` (a later status of the same promotion) and the read-only `status` job do not. The run's own name,
+    record_job: deploy
+    # Scope config deploymentPattern, matched against every run's and job's name. The deploy job is named "${{ inputs.action }} (production record)":
+    # `promote` and `rollback` match; `finish` (a later status of the same promotion), the plan job ("... (production plan)") and the read-only
+    # `status` job do not. The run's own name,
     # `promote`, must not match, or every run of the workflow would count, `status` and `finish` included.
     deployment_pattern: '^(promote|rollback) \(production record\)$'
     # Scope config productionPattern, matched against the run's name and head branch: the run of `promote` is in PRODUCTION. Left empty, it would
