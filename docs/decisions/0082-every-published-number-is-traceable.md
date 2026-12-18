@@ -2,7 +2,8 @@
 
 - Date: 2026-12-16
 - Decided by: the project lead: the approving review of this record's pull request (link added at merge); drafted by the Lead
-- Status: accepted when the pull request that carries it merges
+- Status: accepted when the pull request that carries it merges; amended by 0084 ("Mainstream equivalent", first bullet: model
+  governance is framed by NIST AI RMF, ISO/IEC 42001 and the METI AI Guidelines)
 - Amends:
   - 0049, its Decision table's rows "Dataset definition" and "Lineage": the principle is enforced. One authoritative column per
     attribute in silver, column descriptions carrying unit, grain and concept checked in CI by a standard dbt tool (point 7); lineage
