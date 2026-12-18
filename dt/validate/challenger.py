@@ -1,0 +1,277 @@
+"""The substation load engine as `@challenger`, scored against the characterization baseline in one gate run (decision 0080 phase 2;
+decision 0082 points 1 and 4; #1246).
+
+    from dt.validate import challenger as CH
+
+    result = CH.onboard(estimator, truth, substations, input_location=location, protocol="<protocol>",
+                        manifest_path="dbt/target/manifest.json", run_results_path="dbt/target/run_results.json",
+                        git_sha="<sha>", image_digest="sha256:<64 hex>", baseline_run_id="<baseline run>")
+    result.version, result.evaluation_run_id, result.gate.run_id
+
+or `python -m dt challenger ...` (RUNBOOK, "The substation load engine as @challenger"), an operator's step on ESI, never CI.
+
+It composes the platform's pieces and adds no scoring of its own:
+1. `substation_load.pyfunc.log_model` logs the fitted estimator in the experiment EXPERIMENT, in a run tagged with its commit, and
+   `model_registry.register` registers it as a version of `substation-load-candidates`, tagged `git_sha` and `image_digest`, with the
+   registered model tagged `engine_class` (`pyfunc.ENGINE_CLASS`), and points `@challenger` at it. Nothing here sets `@champion`.
+2. In one evaluation run, the version is loaded through `models:/substation-load-candidates@challenger` and predicts area by area; its
+   rows become the harness's wide frames (hours x substations, MW), `evaluation_mlflow.evaluate` scores the net flow, and
+   `characterization.characterize` logs the invariants and the golden samples. The run is tagged `in_sample`: `true` when the truth
+   scored holds a substation of the calibration area, whose metered flows the model version was fitted on (decision 0082 point 2).
+3. `promotion_gate.gate` holds the evaluation run to the champion's run (by default the baseline run, which carries the KPIs and their
+   intervals) and to the baseline: the gate run is the comparison report. Its verdict is recorded and never acted on: promotion is a
+   release the project lead approves (decision 0080 phase 3).
+
+The truth, the substations frame (indexed by substation, with `area`, `layer` and `capacity_mw`, the operating capacity) and the protocol
+are arguments, as `characterization.pin` takes them: no evaluation set is registered yet. They must be the ones the baseline was pinned
+with, or the gate refuses the comparison (`evaluation_set_digest`). A column of the wide frames is the row's `substation` key, or, with
+`key_map`, the key that map gives each (utility, substation) pair; rows it does not map are left out.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import pathlib
+import sys
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+import pandas as pd
+
+from dt.registry import model_registry as R
+from dt.validate import characterization as C
+from dt.validate import evaluation_mlflow as M
+from dt.validate import promotion_gate as G
+
+if TYPE_CHECKING:
+    from substation_load.estimator import SubstationLoadEstimator
+    from substation_load.inputs import InputLocation
+
+NAME = "substation-load"
+EXPERIMENT = "substation-load"
+MODEL_URI = f"models:/{R.candidates(NAME)}@{R.CHALLENGER}"
+IN_SAMPLE_TAG = "in_sample"
+FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
+
+
+@dataclasses.dataclass
+class Onboarded:
+    """What `onboard` did: the candidates model's version at `@challenger`, the evaluation run, whether it is in-sample, and the gate."""
+
+    version: str
+    evaluation_run_id: str
+    in_sample: bool
+    gate: G.GateResult
+
+
+def register(
+    estimator: SubstationLoadEstimator,
+    *,
+    input_location: InputLocation,
+    git_sha: str,
+    image_digest: str,
+    client=None,
+):
+    """Log the estimator as a pyfunc in EXPERIMENT and register it at `@challenger` of the candidates model; return the ModelVersion."""
+    import mlflow
+    from substation_load import pyfunc
+
+    mlflow.set_experiment(EXPERIMENT)
+    with mlflow.start_run(run_name=f"{NAME}-model"):
+        mlflow.set_tag(R.GIT_TAG, git_sha)  # register reads the commit from the source run
+        info = pyfunc.log_model(
+            estimator, input_location=input_location, git_sha=git_sha, image_digest=image_digest
+        )
+    return R.register(
+        info.model_uri,
+        NAME,
+        engine_class=pyfunc.ENGINE_CLASS,
+        image_digest=image_digest,
+        client=client,
+    )
+
+
+def predict(input_location: InputLocation, areas, *, run_id="", model_version=""):
+    """The `@challenger` version's hourly rows for `areas`, one request per area, through MODEL_URI."""
+    import mlflow
+    from substation_load.config import FISCAL_YEAR
+
+    model = mlflow.pyfunc.load_model(
+        MODEL_URI, model_config={"input_location": input_location.model_dump(mode="json")}
+    )
+    params = {"run_id": run_id, "model_version": str(model_version)}
+    frames = [
+        model.predict(pd.DataFrame({"area": [area], "fiscal_year": [FISCAL_YEAR]}), params=params)
+        for area in areas
+    ]
+    return pd.concat(frames, ignore_index=True)
+
+
+def keys(rows: pd.DataFrame, key_map: Mapping[tuple[str, str], str] | None = None) -> pd.Series:
+    """Each row's column key: its `substation`, or the `key_map` value of its (utility, substation), NaN where unmapped."""
+    if key_map is None:
+        return rows["substation"].astype(str)
+    pairs = zip(rows["utility"].astype(str), rows["substation"].astype(str), strict=True)
+    return pd.Series([key_map.get(p) for p in pairs], index=rows.index, dtype=object)
+
+
+def wide(rows: pd.DataFrame, key_map: Mapping[tuple[str, str], str] | None = None):
+    """{net, gross, pv}: the rows as the harness's wide frames, hours x substation keys in MW. ValueError when two substations of the
+    rows take one key (a key shared across utilities needs `key_map`)."""
+    frame = rows.assign(key=keys(rows, key_map)).dropna(subset=["key"])
+    owners = frame.groupby("key")[["utility", "substation"]].nunique()
+    shared = sorted(owners.index[(owners > 1).any(axis=1)])
+    if shared:
+        raise ValueError(f"{len(shared)} keys name more than one substation: give a key_map")
+    return {
+        name: frame.pivot(index="hour", columns="key", values=column).rename_axis(
+            index=None, columns=None
+        )
+        for name, column in FIELDS.items()
+    }
+
+
+def in_sample(rows: pd.DataFrame, truth: pd.DataFrame, key_map=None) -> bool:
+    """True when the truth holds a value for a substation of the calibration area, the area whose metered flows the model was fitted on."""
+    from substation_load.config import CALIBRATION_AREA
+
+    calibration = keys(rows[rows["utility"] == CALIBRATION_AREA], key_map).dropna().unique()
+    present = truth.reindex(columns=[k for k in calibration if k in truth.columns])
+    return bool(present.notna().any().any())
+
+
+def onboard(
+    estimator: SubstationLoadEstimator,
+    truth: pd.DataFrame,
+    substations: pd.DataFrame,
+    *,
+    input_location: InputLocation,
+    protocol: str,
+    manifest_path,
+    run_results_path,
+    git_sha: str,
+    image_digest: str,
+    baseline_run_id: str,
+    champion_run_id: str | None = None,
+    areas=None,
+    key_map: Mapping[tuple[str, str], str] | None = None,
+    dataset_name: str = "characterization-baseline",
+    client=None,
+) -> Onboarded:
+    """Register the estimator at `@challenger`, score it in one evaluation run and hold that run to the champion's and the baseline in
+    a gate run (see the module's docstring). The champion's run defaults to the baseline run. A failed gate does not raise."""
+    import mlflow
+    from substation_load.config import AREAS
+
+    version = register(
+        estimator,
+        input_location=input_location,
+        git_sha=git_sha,
+        image_digest=image_digest,
+        client=client,
+    )
+    _, _, model_id = R.resolve(NAME, R.CHALLENGER, client=client)
+    capacity = substations["capacity_mw"].astype(float)
+    mlflow.set_experiment(EXPERIMENT)
+    with mlflow.start_run(run_name=f"{NAME}-challenger-evaluation") as run:
+        rows = predict(
+            input_location,
+            tuple(areas or AREAS),
+            run_id=run.info.run_id,
+            model_version=version.version,
+        )
+        frames = wide(rows, key_map)
+        scored_in_sample = in_sample(rows, truth, key_map)
+        mlflow.set_tag(IN_SAMPLE_TAG, str(scored_in_sample).lower())
+        M.evaluate(
+            frames["net"],
+            truth,
+            capacity,
+            model_uri=MODEL_URI,
+            protocol=protocol,
+            dataset_name=dataset_name,
+            model_id=model_id,
+            strata=substations["layer"],
+        )
+        C.characterize(
+            frames["net"], frames["gross"], frames["pv"], substations, manifest_path, run_results_path
+        )
+        evaluation_run_id = run.info.run_id
+    gate = G.gate(
+        evaluation_run_id,
+        champion_run_id or baseline_run_id,
+        baseline_run_id=baseline_run_id,
+        client=client,
+    )
+    return Onboarded(str(version.version), evaluation_run_id, scored_in_sample, gate)
+
+
+def published(location: InputLocation) -> SubstationLoadEstimator:
+    """The manuscript's frozen model version over every area, its calibration-area load factor checked on the location's inputs."""
+    from substation_load import config, features, inputs
+    from substation_load.estimator import SubstationLoadEstimator
+
+    cfg = config.load()
+    X = features.build_features(inputs.load_inputs(location, config.AREAS), cfg, config.AREAS)
+    y = features.calibration_target(inputs.load_truth(location))
+    return SubstationLoadEstimator.from_published(X, y, cfg)
+
+
+# ---------------------------------------------------------------- the verb `python -m dt challenger`
+
+
+def main(argv=None):
+    """Register, score and gate the substation load engine; 0 when the gate run is written, whatever its verdict, 2 when refused."""
+    from substation_load.inputs import InputLocation
+
+    ap = argparse.ArgumentParser(
+        prog="python -m dt challenger",
+        description="The substation load engine at @challenger, scored against the characterization baseline (decision 0080 phase 2).",
+    )
+    ap.add_argument("--inputs", required=True, help="the engine's input folder (dt model-inputs export)")
+    ap.add_argument("--truth-folder", required=True, help="the engine's ground-truth folder")
+    ap.add_argument("--truth", required=True, help="a Parquet file: hours x substations, in MW, as the baseline was pinned with")
+    ap.add_argument(
+        "--substations",
+        required=True,
+        help="a Parquet file indexed by substation: area, layer, capacity_mw, as the baseline was pinned with",
+    )
+    ap.add_argument("--key-map", help="a Parquet file with the columns utility, substation, key")
+    ap.add_argument("--protocol", required=True)
+    ap.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
+    ap.add_argument("--run-results", required=True, help="dbt's run results (dbt/target/run_results.json)")
+    ap.add_argument("--git-sha", required=True)
+    ap.add_argument("--image-digest", required=True, help="the substation load image, sha256:<64 hex>")
+    ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
+    ap.add_argument("--champion", help="the champion's evaluation run id (default: the baseline run)")
+    a = ap.parse_args(argv)
+    location = InputLocation(inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder))
+    key_map = None
+    if a.key_map:
+        m = pd.read_parquet(a.key_map)
+        key_map = {(str(u), str(s)): str(k) for u, s, k in zip(m.utility, m.substation, m.key, strict=True)}
+    try:
+        result = onboard(
+            published(location),
+            pd.read_parquet(a.truth),
+            pd.read_parquet(a.substations),
+            input_location=location,
+            protocol=a.protocol,
+            manifest_path=a.manifest,
+            run_results_path=a.run_results,
+            git_sha=a.git_sha,
+            image_digest=a.image_digest,
+            baseline_run_id=a.baseline,
+            champion_run_id=a.champion,
+            key_map=key_map,
+        )
+    except ValueError as exc:
+        print(f"challenger refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"{R.candidates(NAME)} version {result.version} @{R.CHALLENGER}")
+    print(f"evaluation run {result.evaluation_run_id} ({IN_SAMPLE_TAG}={str(result.in_sample).lower()})")
+    print(f"gate run {result.gate.run_id}: {G.PASSED if result.gate.passed else G.FAILED} (reported, not acted on)")
+    for line in result.gate.regressions:
+        print(f"  regression against the baseline: {line}")
+    return 0
