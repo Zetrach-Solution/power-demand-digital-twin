@@ -811,6 +811,21 @@ def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
     assert not [p for cid in ("c01", "c33", "c34") for p in contracts.glob(f"{cid}_*.sql")]   # not in the folder the ci and prod targets select
 
 
+def test_each_retirement_check_is_a_label_test_described_and_mapped():
+    """retirement/ sits under label_contracts/, so it inherits the tag and the ci_read-only enablement; each check is described, in the README's
+    table, reads no ref() and names no contract it would replace (#1249)."""
+    folder = DBT / "tests" / "label_contracts" / "retirement"
+    checks = sorted(folder.glob("*.sql"))
+    described = {t["name"]: t["description"] for t in yaml.safe_load((folder / "_retirement.yml").read_text(encoding="utf-8"))["data_tests"]}
+    readme = (folder.parent / "README.md").read_text(encoding="utf-8")
+    assert checks and set(described) == {p.stem for p in checks}
+    for p in checks:
+        text = p.read_text(encoding="utf-8")
+        assert text.startswith("-- Retirement check for validation.") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
+        assert described[p.stem].startswith("Retirement check for ") and "Contract C" not in described[p.stem], p.name
+        assert f"`retirement/{p.name}`" in readme, p.name
+
+
 def test_the_ci_branch_leaves_the_other_targets_pins_as_they_were():
     """dev and prod still meet every pin; a dev or prod run in the job (any host but local) is refused as before."""
     _render_guard(identity=RECORD_ID, which="build")

@@ -29,6 +29,13 @@ dbt test --target ci_read --select tag:label_tests
 That no member reaches the estimation input, the last part of the runner's C33, is C1's first predicate: the input's devices are measured
 devices, so the runner counted the same rows twice.
 
+**Retirement checks** (`retirement/`, the same tag and target, by inheritance): before a migration drops a legacy relation of `validation`, a test
+here shows that its successor holds every row of it. They are not contracts and replace none (descriptions in `retirement/_retirement.yml`).
+
+| legacy relation | test file | fails (returns a row) when |
+|---|---|---|
+| `validation.lt_truth_ts` (#1249) | `retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql` | a device and hour of the legacy series has no TEPCO row of `public_data.flow_measured` with the same `equipment_id` and `ts`, or one whose flow differs by more than 0.001 MW (a null flow matches only a null); or the legacy series shows no row |
+
 Nothing automated runs these tests yet: the gates workflow's database job has no `ci_read` step, and the production host has no `pgdt_ci_ro`
 login for the nightly `pgdt_verify`. Until both exist, `governance/check_contracts.py` keeps C1, C33 and C34 and runs them as before (RUNBOOK,
 "The tests that read labelled data").
