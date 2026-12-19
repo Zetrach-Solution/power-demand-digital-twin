@@ -53,13 +53,13 @@ def test_no_kept_section_of_a_cut_reads_a_name_that_only_a_cut_section_defines()
         assert rc == 0, (skip, out)
     root_line = "\n_root = _pl.Path(__file__).resolve().parent.parent   # the repository root"
     assert SRC.count(root_line) == 1 and SRC.index(root_line) < SRC.index("\n# C1 ")        # the header defines it, outside any branch, so no cut can blank it
-    planted = SRC.replace(root_line, "\n#").replace("\n# C33 ", root_line + "\n# C33 ", 1)       # the fault of 2026-11-24, planted: C15's section defines it
-    rc, out = _undefined_names(cs.cut(planted, ["C15"], state_ids=["C15"], state_label="x"))      # the check can see the failure it is there for
+    planted = SRC.replace(root_line, "\n#").replace("\n# C33 ", root_line + "\n# C33 ", 1)       # the fault of 2026-11-24, planted: C14's section defines it
+    rc, out = _undefined_names(cs.cut(planted, ["C14"], state_ids=["C14"], state_label="x"))      # the check can see the failure it is there for
     assert rc != 0 and "_root" in out
 
 
 def test_c27_the_repositorys_own_contract_count_matches_the_runner():
-    # Contract C27 (2026-08-05): README and CLAUDE.md once said "25 contracts" when there were 29. key_numbers.json guards the published figures (C15), but nothing
+    # Contract C27 (2026-08-05): README and CLAUDE.md once said "25 contracts" when there were 29. key_numbers.json is guarded by the generator's `--check`, but nothing
     # guarded the numbers the repository states about itself. The count is the runner's sections, one contract each (contract_scope.sections), so no cut moves it.
     n = len(cs.sections(SRC))
     found = []

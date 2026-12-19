@@ -100,33 +100,7 @@ except _cl.Held as _e:
 # The container the contracts read: dt.db's one resolver (a frozen bundle names it or stops; a pgdt name is given as the name it
 # carries today).
 _DB_CONTAINER = _dbc.container()
-_sp = subprocess
 _root = _pl.Path(__file__).resolve().parent.parent   # the repository root, read by C42
-
-
-def _pyrun(argv, **kw):
-    """Run a child process and read its output as UTF-8, always.
-
-    ★2026-08-05: five call sites forced `PYTHONUTF8=1` on the child and then let
-    the parent decode with the locale codec. On a Japanese Windows locale that is
-    cp932, so a child writing Japanese in UTF-8 kills subprocess's reader thread —
-    and subprocess does not propagate that. The call returns `stdout=None` with
-    `returncode=0`.
-
-    Read that again: the checker's own subprocess layer hands back "success, no
-    output". One contract only crashed because it concatenated stdout and stderr; had it
-    been written defensively, it would have reported PASS while reading nothing.
-    That is the third time a check in this repository has quietly stopped looking.
-
-    The child is told to write UTF-8 and the parent is told to read UTF-8. Both
-    halves in one place, so there is no site left to get half of it right.
-    """
-    import os as _os
-    kw.setdefault("capture_output", True)
-    kw.setdefault("encoding", "utf-8")
-    kw.setdefault("errors", "replace")
-    kw["env"] = {**_os.environ, "PYTHONUTF8": "1", **(kw.get("env") or {})}
-    return _sp.run(argv, **kw)
 
 
 QUIET = "--quiet" in sys.argv
@@ -270,20 +244,6 @@ check("C14 station-count ladder: no station dropped for an empty name key", not 
       f"empty keys {len(_ek_found)} of {_ek_nreg} register + {_ek_nros} roster rows, ledger "
       f"{len(_ek_ledger)}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
                                                 if _ek_probs else ", all on the ledger"))
-
-# C15 ★One source for the published figures: key_numbers.json equals the database (catches a typed or stale figure; DATA_CONTRACT §3)
-import pathlib as _pl
-
-_sp = subprocess
-# ★2026-08-01 Phase 9: the generator moved to dt/publish/. Making the published figures is the publish layer's job, and it has no
-#   reason to sit beside the checker. This looked for it relative to its own folder, so it follows the move.
-_gen = _pl.Path(__file__).resolve().parents[1] / "dt" / "publish" / "gen_key_numbers.py"
-_p = _pyrun([sys.executable, str(_gen), "--check"])
-# The detail is the script's last line, its verdict. On a checkout without the private data root its PASS names the figures it did not
-# compare (dt/publish/panel_key_numbers.py, not_compared_suffix), so the skip shows here too.
-_tail = (_p.stdout + _p.stderr).strip().splitlines()
-check("C15 key_numbers.json = database (one source for the published figures)", _p.returncode == 0,
-      _tail[-1] if _tail else "no output")
 
 # C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
 #   estimation input

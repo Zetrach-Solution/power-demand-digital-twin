@@ -308,7 +308,7 @@ def main():
                     if "FAIL" in line: print(f"        {line.strip()}")
         else:
             # Never an empty tail: say how the child ended. A negative code, or one far above 255, is a process that was ended from outside; 0 with no result line
-            # is a child that stopped looking (see _pyrun in check_contracts.py).
+            # is a child that stopped looking: it ended as a success and printed no verdict.
             _tail = (r.stdout + r.stderr).strip()[-200:]
             report("the contracts run to the end", False, f"the contracts child ended with exit code {r.returncode} and no result line; "
                                                + (f"its last output: {_tail}" if _tail else "it printed nothing at all (killed before it wrote?)"))
