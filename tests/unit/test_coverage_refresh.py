@@ -1,4 +1,4 @@
-"""dt/ingest/coverage_refresh.py, migrate_054 and 055: the stored input_coverage can never be stale without C15 saying so (2026-11-23). Since migrate_058 the rows are
+"""dt/ingest/coverage_refresh.py, migrate_054 and 055: the stored input_coverage can never be stale without the generator's `--check` saying so (2026-11-23). Since migrate_058 the rows are
 the dbt model's and Airflow rebuilds them (orchestration/dags/pgdt_dbt.py); this module only reads, and no loader rebuilds anything."""
 import importlib.util
 import pathlib
@@ -74,7 +74,7 @@ def test_no_loader_rebuilds_the_coverage_airflow_does():
         text = (REPO / "dt" / "ingest" / f"{loader}.py").read_text(encoding="utf-8")
         assert "flow_reload.run_reload(" in text and "coverage_refresh" not in text
     dag = (REPO / "orchestration" / "dags" / "pgdt_dbt.py").read_text(encoding="utf-8")
-    assert 'COVERAGE_CHECK = "dt/ingest/coverage_refresh.py --check"' in dag                               # the DAG reads the same check C15 reads
+    assert 'COVERAGE_CHECK = "dt/ingest/coverage_refresh.py --check"' in dag                               # the DAG reads the same check the generator's `--check` reads
 
 
 def test_c15_checks_freshness_before_it_reads_and_a_stale_summary_stops_it():

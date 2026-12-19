@@ -1,5 +1,5 @@
-"""dt/registry/run_record.py, persist's record and C15's use of it (migrate_056, 2026-11-23): what a run's rows contain is recorded when they are written,
-C15 reads the record, and the full tier compares it with a fresh count of the rows."""
+"""dt/registry/run_record.py, persist's record and the generator's `--check`'s use of it (migrate_056, 2026-11-23): what a run's rows contain is recorded when they are written,
+The generator's `--check` reads the record, and the full tier compares it with a fresh count of the rows."""
 import importlib.util
 import json
 import pathlib
@@ -75,7 +75,7 @@ def test_the_queries_read_only_and_the_fresh_one_is_the_old_scans_grouping():
 def test_c15_reads_the_record_and_scans_the_rows_only_in_the_full_tier():
     src = (REPO / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert "FROM lab_data.estimated_demand_fy2024" not in code                                                       # no scan of the rows is left in C15's own queries
+    assert "FROM lab_data.estimated_demand_fy2024" not in code                                                       # no scan of the rows is left in the generator's `--check`'s own queries
     assert "_rr.load(_db)" in src and "_rr.summarise(_records)" in src and "persist_record" in src
     gate = src[src.index("if CHECK and _cov.live_compare_due"):src.index("from dt.publish import freshness_rows")]
     assert "_rr.compare(_db)" in gate and 'print(f"FAIL: {_rec_drift}")' in gate                                       # the full tier: the record must equal the rows
@@ -93,7 +93,7 @@ def test_persist_writes_the_record_in_the_rows_transaction():
 def test_migrate_056_adds_the_column_backfills_once_and_stops_on_a_run_without_a_row():
     assert "ADD COLUMN IF NOT EXISTS persist_record jsonb" in SQL and "e.persist_record IS NULL" in SQL                     # idempotent: only a missing record is filled
     assert "pg_control_system()" in SQL and "'7652183840304943142'" in SQL and SQL.index("pg_control_system()") < SQL.index("ALTER TABLE lab_data.estimation_run ADD")
-    assert "coalesce(max(src), '')" in SQL and "GROUP BY run_id, utility, station_id" in SQL                                  # the grouping the old C15 queries used
+    assert "coalesce(max(src), '')" in SQL and "GROUP BY run_id, utility, station_id" in SQL                                  # the grouping the generator's `--check`'s old queries used
     assert "'migrate_056 backfill'" in SQL and "RAISE EXCEPTION" in SQL and "Reversal:" in SQL
     assert "metrics" not in SQL.split("UPDATE lab_data.estimation_run")[1].split("FROM _persist_rec")[0]                                # an estimate's scores are not touched
 

@@ -126,7 +126,7 @@ KEYS = ("stations", "validation_entries", "validation_panel")
 
 def test_check_without_the_private_data_root_compares_the_rest_and_its_pass_line_names_the_skip(tmp_path):
     """The skip path, run: a checkout without the private data root (tmp_path holds neither file). Both figures come back as None, named;
-    the comparison skips them, with a note each, and still compares the rest; the PASS line, which C15 shows, names both."""
+    the comparison skips them, with a note each, and still compares the rest; the PASS line, which verify.py's stage 2 shows, names both."""
     n, panel, skipped = pk.private_figures(tmp_path, check=True)
     assert (n, panel) == (None, None)
     assert skipped == {"validation_entries": pk.MICRO_ACCURACY.as_posix(), "validation_panel": pk.PANEL.as_posix()}
@@ -159,17 +159,17 @@ def test_generating_without_the_private_data_root_still_stops(tmp_path):
         pk.private_figures(tmp_path, check=False)
 
 
-def test_gen_key_numbers_takes_its_skip_and_its_pass_line_from_these_functions_and_c15_shows_that_line():
+def test_gen_key_numbers_takes_its_skip_and_its_pass_line_from_these_functions_and_verify_shows_that_line():
     """gen_key_numbers runs its database queries when it is loaded, so its wiring is read from its text: the figures, the comparison and
-    the PASS line come from the functions above, and C15 reports the script's last line."""
+    the PASS line come from the functions above, and verify.py's stage 2 reports the script's last line."""
     text = (ROOT / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
     flat = " ".join(text.split())                                   # as ruff format lays it out, or on one line
     assert "n_validation, _validation_panel, NOT_COMPARED = _panel.private_figures(ROOT, CHECK)" in flat
     assert "drift, _notes = _panel.compare( cur, data, (" in flat and "), NOT_COMPARED, )" in flat
     check = " ".join(text[text.index("if CHECK:\n    if not OUT.exists()"):text.index("OUT.write_text(")].split())
     last = check[check.rindex('print( "PASS: '):]                  # the last print of --check, before its exit 0
-    assert last.endswith("+ _panel.not_compared_suffix(NOT_COMPARED) ) # C15 shows this last line sys.exit(0)")
+    assert last.endswith("+ _panel.not_compared_suffix(NOT_COMPARED) ) # verify.py's stage 2 and the gates step show this last line sys.exit(0)")
     assert text.count("NOT_COMPARED") == 4                          # named in the comment, set, compared, printed: nothing else skips
-    contracts = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    c15 = contracts[contracts.index("# C15 "):contracts.index("# C33 ")]
-    assert '_tail[-1] if _tail' in c15
+    verify = (ROOT / "governance" / "verify.py").read_text(encoding="utf-8")
+    stage2 = verify[verify.index('head("2. The published figures'):verify.index('head("3. The estimation engine')]
+    assert '"dt/publish/gen_key_numbers.py", "--check"' in stage2 and "r.stdout.strip().splitlines()[-1]" in stage2

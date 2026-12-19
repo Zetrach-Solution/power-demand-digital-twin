@@ -88,7 +88,7 @@ PRIVATE = {
     # station_scores.csv with another hash: that is the panel run's own copy of a later scoring, not this file.
     "artifacts/validation/h0/station_scores.csv":
         "40cd76170b96220ce67e436a217081ffc138716f917157914c69e863f980c474",
-    "artifacts/validation/accuracy_panel/accuracy_panel.json":   # the Validator's panel; gen_key_numbers' validation_panel (C15)
+    "artifacts/validation/accuracy_panel/accuracy_panel.json":   # the Validator's panel; gen_key_numbers' validation_panel (its --check)
         "035593e05e89acddd6cb393ae7cb83a878c1626895b8effc2e08e2e6d8dd8e09",
     "artifacts/out/station_levels_v7.csv": None,             # the P5 experiment's levels, rejected (docs/REJECTED.md)
     "output/tepco_goldstd/national_haihen_list.tsv": None,   # archive: no reader (legacy/, its one reader, left main)

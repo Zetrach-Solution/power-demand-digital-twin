@@ -147,7 +147,7 @@ def test_the_document_does_not_depend_on_the_order_stations_or_counters_were_bui
     assert one == two and '"generated": "2026-11-22 00:00"' in one
 
 
-# ── tier_counts: what contract C15 publishes as tiers.register, from the persist record's bridge instead of load()'s two scans of the estimate's rows ──
+# ── tier_counts: what the generator's `--check` publishes as tiers.register, from the persist record's bridge instead of load()'s two scans of the estimate's rows ──
 def _estimate_fixture():
     """The estimate's rows as (run_id, utility, engine id, src), the register bridge, the decision layer and the roster: every path build_records has
     (a direct tier, a tier through the engine id, no tier, a shared engine id with a Kansai roster, a no-covariate station) and a run outside the published
@@ -241,7 +241,7 @@ def test_the_record_bridge_gives_the_headline_and_tier_counts_of_the_row_scans_b
 
 
 def test_tier_counts_rests_on_the_record_so_a_record_that_differs_from_the_rows_moves_it(monkeypatch):
-    """The equality holds where the record equals the rows; where it does not, the full tier's C15 (run_record.compare) is red."""
+    """The equality holds where the record equals the rows; where it does not, the full tier of the generator's check (run_record.compare) is red."""
     from dt.registry import run_record as rr
     rows_, keymap, register, tiers, key_node, roster = fx = _estimate_fixture()
     monkeypatch.setattr(T, "rows", _fake_rows([], *fx))
