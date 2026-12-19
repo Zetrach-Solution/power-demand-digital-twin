@@ -41,7 +41,12 @@ def test_notice_names_the_project_the_licensor_the_contact_the_fallback_and_the_
     assert "In short; LICENSE governs" in text
     assert "PolyForm Shield License 1.0.0" in text and "Licensor Line of Business:" in text
     assert "ten consecutive years" in text and "Apache License, Version 2.0" in text
-    for vendored in ("MapLibre GL JS 3.6.2, BSD-3-Clause", "deck.gl 8.9.35, MIT"):
+    for vendored in (
+        "MapLibre GL JS 3.6.2, BSD-3-Clause",
+        "deck.gl 8.9.35, MIT",
+        "contracts/odcs/standard/odcs-json-schema.json",
+        "Open Data Contract Standard JSON Schema v3.0.2, Apache-2.0",
+    ):
         assert vendored in text
     # each vendored library's licence is reproduced whole, with its copyright line, as both licences require of a redistribution
     assert "LICENSE.txt of github.com/maplibre/maplibre-gl-js at tag v3.6.2, verbatim:" in text

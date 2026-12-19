@@ -26,7 +26,13 @@ own licence, whose full text is reproduced at the end of this file:
   output/vendor/deckgl.min.js
     deck.gl 8.9.35, MIT.
 
-Both builds bundle further open-source packages (MIT, ISC, BSD-2-Clause,
+  contracts/odcs/standard/odcs-json-schema.json
+    Open Data Contract Standard JSON Schema v3.0.2, Apache-2.0, Bitol (LF AI &
+    Data), schema/odcs-json-schema-v3.0.2.json of
+    github.com/bitol-io/open-data-contract-standard at tag v3.0.2.
+    The Apache License 2.0 text is reproduced once below, under [D13].
+
+The two builds above bundle further open-source packages (MIT, ISC, BSD-2-Clause,
 BSD-3-Clause, 0BSD and Apache-2.0). Each library's licence is followed by the
 list of the packages bundled inside its build, with their versions, licences
 and copyright lines, and their licence texts.

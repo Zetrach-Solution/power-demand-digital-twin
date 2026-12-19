@@ -1,13 +1,16 @@
 """The ODCS data contracts of the published datasets (contracts/odcs/): every published dataset has one, and none drifts from the dataset's dbt
-definition, which is what the API serves (dt/api/datasets.py reads it from dbt's manifest). Conformance to the ODCS standard itself is not checked
-here: that is the official bitol-io JSON Schema's job, or datacontract-cli's, and neither is in this repository yet."""
+definition, which is what the API serves (dt/api/datasets.py reads it from dbt's manifest). Each contract is also validated against the official
+ODCS JSON Schema of the apiVersion it declares, vendored in contracts/odcs/standard/ and pinned by its SHA-256."""
 
 import copy
 import dataclasses
+import hashlib
+import json
 import pathlib
 import re
 import sys
 
+import jsonschema
 import pytest
 import yaml
 
@@ -19,6 +22,7 @@ from test_api_datasets import real_sources  # noqa: E402
 from dt.api import datasets  # noqa: E402
 
 CONTRACTS = REPO / "contracts" / "odcs"
+STANDARD = CONTRACTS / "standard"
 SUFFIX = ".odcs.yaml"
 # dbt's data_type (dt/api/datasets.py TYPES) as an ODCS logicalType
 LOGICAL = {
@@ -139,6 +143,35 @@ def test_drift_is_found_both_ways():
     assert "column 'name' is in the definition and missing from the contract" in drift(
         good, changed
     )  # a column renamed in dbt
+
+
+# ---- each conforms to the official ODCS JSON Schema of its version ------------------------------------------------------------------------------------
+# The vendored schema's version and hash are recorded in its README, not in its name (decision 0026)
+VENDORED = STANDARD / "odcs-json-schema.json"
+
+
+def recorded(field):
+    found = re.search(rf"^{field}: (\S+)$", (STANDARD / "README.md").read_text(encoding="utf-8"), re.M)
+    assert found, f"contracts/odcs/standard/README.md records no {field}"
+    return found.group(1)
+
+
+@pytest.mark.parametrize("path", contract_paths(), ids=lambda p: p.name)
+def test_a_contract_conforms_to_the_official_odcs_schema_of_its_version(path):
+    contract = load(path)
+    assert contract["apiVersion"] == recorded("apiVersion"), "no vendored ODCS schema for this apiVersion"
+    schema = json.loads(VENDORED.read_text(encoding="utf-8"))
+    validator = jsonschema.validators.validator_for(schema)
+    assert validator is jsonschema.Draft201909Validator
+    validator.check_schema(schema)
+    errors = [f"{e.json_path}: {e.message}" for e in validator(schema).iter_errors(contract)]
+    assert errors == []
+
+
+def test_the_vendored_schema_is_the_one_its_readme_records():
+    # Git stores the file with LF endings; a Windows checkout may write CRLF, so the bytes are hashed with LF endings
+    digest = hashlib.sha256(VENDORED.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    assert digest == recorded("sha256")
 
 
 # ---- what a contract points at exists ---------------------------------------------------------------------------------------------------------------
