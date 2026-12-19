@@ -3,6 +3,7 @@
 python -m substation_load score     --inputs DIR --area AREA --out DIR [--fiscal-year 2024]
                                      --truth DIR [--model-uri URI] [--run-id ID]
                                      [--model-version V]
+    writes hourly_<AREA>.parquet and derived_<AREA>.json to --out; prints the hourly file's path last
 python -m substation_load run       --inputs DIR --truth DIR --out DIR
                                      [--calibration calibration.json]
 python -m substation_load fit       --inputs DIR --truth DIR [--out DIR]
