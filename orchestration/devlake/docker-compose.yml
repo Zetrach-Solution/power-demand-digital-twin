@@ -23,7 +23,7 @@ name: pgdt_devlake
 
 services:
   mysql:
-    image: mysql:8.0.40@sha256:d58ac93387f644e4e040c636b8f50494e78e5afc27ca0a87348b2f577da2b7ff
+    image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
     restart: unless-stopped
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--binlog-expire-logs-seconds=604800"]
     environment:
@@ -40,7 +40,7 @@ services:
       retries: 20
 
   devlake:
-    image: apache/devlake:v1.0.2@sha256:bae4e753959584b152fd2d66b2b13c4bc6c5ce02b9bd7c4a000e3e1296b09343
+    image: apache/devlake:v1.0.3@sha256:2b0ed91dd227df1a2dbffd0ecc757dc0fac98469e261a6d2a6ee177922c54f01
     restart: unless-stopped
     depends_on:
       mysql:
@@ -56,7 +56,7 @@ services:
       - "127.0.0.1:18080:8080"
 
   config-ui:
-    image: apache/devlake-config-ui:v1.0.2@sha256:3527bd205d0c0bd74f1c1687d124cb26ae73681376ebd1c6cc656b8d78a86584
+    image: apache/devlake-config-ui:v1.0.3@sha256:67c2d6f240cdc21285d0b93e6cfc139ce1578d665f7e29ea7a28a8dfcb444df6
     restart: unless-stopped
     depends_on:
       - devlake
@@ -67,7 +67,7 @@ services:
       - "127.0.0.1:14000:4000"
 
   grafana:
-    image: apache/devlake-dashboard:v1.0.2@sha256:dd4c7f416507970d3e17b1d0659958eecc08f339c59468dbdcda76f577752986
+    image: apache/devlake-dashboard:v1.0.3@sha256:92c0f4c225ec9ae62b97fe2ba1f0b7d9b215c9a9268d23c8c7f6356d758dc3eb
     restart: unless-stopped
     depends_on:
       - mysql
