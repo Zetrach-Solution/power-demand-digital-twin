@@ -1,8 +1,7 @@
-# The project reads ../artifacts/out and ../artifacts/fit (seed-paths, dbt_project.yml) for three tracked files the production engine reads
-# too: TEPCO's line edge table, the area aggregates and the PV size bands by area. Everything else in those folders is a host's generated output
+# The project reads ../artifacts/out and ../artifacts/fit (seed-paths, dbt_project.yml) for two tracked files the production engine reads
+# too: TEPCO's line edge table and the PV size bands by area. Everything else in those folders is a host's generated output
 # or another file, and never part of the project.
 ../artifacts/out/**
 !../artifacts/out/tepco_edges_raw.csv
-!../artifacts/out/national_verdict_v5.csv
 ../artifacts/fit/**
 !../artifacts/fit/fit_regional_capacity_202409.csv

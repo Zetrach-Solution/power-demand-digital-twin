@@ -1369,8 +1369,8 @@ def test_the_tokyo_line_endpoints_seed_is_the_tracked_edge_table_and_builds_the_
     assert not (DBT / "seeds" / "tepco_edges_raw.csv").exists()
     ignore = pathspec.PathSpec.from_lines("gitwildmatch", _text(".dbtignore").splitlines())
     tracked = subprocess.run(["git", "ls-files", "artifacts/out", "artifacts/fit"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
-    assert sorted(f for f in tracked if not ignore.match_file("../" + f)) == [                  # slice 2c's two seeds beside this one
-        "artifacts/fit/fit_regional_capacity_202409.csv", "artifacts/out/national_verdict_v5.csv", "artifacts/out/tepco_edges_raw.csv"]
+    assert sorted(f for f in tracked if not ignore.match_file("../" + f)) == [                  # slice 2c's PV size bands beside this one
+        "artifacts/fit/fit_regional_capacity_202409.csv", "artifacts/out/tepco_edges_raw.csv"]
     assert ignore.match_file("../artifacts/out/untracked.csv") and ignore.match_file("../artifacts/out/sub/x.yml")
     assert ignore.match_file("../artifacts/fit/untracked.csv")
     assert not any(ignore.match_file(f) for f in ("seeds/source_catalog.csv", "models/substation_pv.sql", "macros/guards.sql"))
@@ -1385,22 +1385,23 @@ def test_the_tokyo_line_endpoints_seed_is_the_tracked_edge_table_and_builds_the_
     assert "{{ ref('tepco_edges_raw') }}" in query and "where is_line::boolean" in query
 
 
-# #1101, slice 2c: each seed of an engine file, the tracked file it is, its model, and the renames the model makes (file column -> engine column).
+# #1101, slice 2c: each seed of an engine file, the file dbt loads it from, its model, and the renames the model makes (file column -> engine
+# column). The PV size bands are the tracked file itself, loaded in place; the area aggregates are a seed of their own (the next test says why).
 ENGINE_FILE_SEEDS = {
     "fit_regional_capacity_202409": ("artifacts/fit/fit_regional_capacity_202409.csv", "substation_load_pv_registry_size_bands",
                                      {"utility": "utility", "ac_lt10_mw": "below_10kw_mw", "ac_10_50_mw": "from_10_to_50kw_mw",
                                       "ac_50_2000_mw": "from_50kw_to_2mw_mw", "ac_ge2000_mw": "from_2mw_mw"}),
-    "national_verdict_v5": ("artifacts/out/national_verdict_v5.csv", "substation_load_area_aggregates",
-                            {"u": "utility", "manu_share": "manufacturing_share", "hh_per_cap": "households_per_mw"}),
+    "area_aggregates": ("dbt/seeds/area_aggregates.csv", "substation_load_area_aggregates",
+                        {"u": "utility", "manu_share": "manufacturing_share", "hh_per_cap": "households_per_mw"}),
 }
 
 
 @pytest.mark.parametrize("seed", sorted(ENGINE_FILE_SEEDS))
-def test_each_engine_file_seed_is_the_tracked_file_read_as_text_and_its_model_only_renames(seed):
-    """#1101, slice 2c: the seed is the tracked file the production engine reads, loaded in place (no copy under seeds/); its columns are the
-    file's header, every one text; its model returns exactly the renamed columns, each cast, over ref() of the seed and no filter."""
+def test_each_engine_file_seed_is_read_as_text_and_its_model_only_renames(seed):
+    """#1101, slice 2c: the seed's columns are its file's header, every one text; its model returns exactly the renamed columns, each cast, over
+    ref() of the seed and no filter. A seed loaded in place from artifacts/ has no copy under seeds/."""
     path, model, renames = ENGINE_FILE_SEEDS[seed]
-    assert not (DBT / "seeds" / f"{seed}.csv").exists()
+    assert path == f"dbt/seeds/{seed}.csv" or not (DBT / "seeds" / f"{seed}.csv").exists()
     header = (REPO / path).read_text(encoding="utf-8-sig").splitlines()[0].split(",")
     (entry,) = [s for s in yaml.safe_load(_text("seeds/engine_input_files.yml"))["seeds"] if s["name"] == seed]
     assert [c["name"] for c in entry["columns"]] == header and all(c["description"].strip() for c in entry["columns"])
@@ -1408,6 +1409,29 @@ def test_each_engine_file_seed_is_the_tracked_file_read_as_text_and_its_model_on
     query = re.sub(r"--[^\n]*", "", _text(f"models/engine_inputs/substation_load/{model}.sql"))
     assert re.findall(r"^\s*(\w+)::[\w ]+?\s+as (\w+),?\s*$", query, re.M) == list(renames.items())
     assert "{{ ref('" + seed + "') }}" in query and "where" not in query
+
+
+def test_the_area_aggregates_seed_holds_the_engine_files_values_and_no_version_in_a_name():
+    """#1101, slice 2c: dbt names a seed after its file, and the engine's file is named with a version, which decision 0026 keeps out of every new
+    name (table and column alike); C16b admits no renamed tracked data file. So the seed is a file of its own: the engine file's engine columns,
+    row for row and value for value, as text. The engine file is frozen, its sha256 pinned in the golden reference, so the two cannot drift
+    unnoticed: a change to either fails here."""
+    import csv
+    import hashlib
+    import json
+
+    engine_file = "artifacts/out/national_verdict_v5.csv"
+    pinned = json.loads((REPO / "artifacts" / "golden" / "fy2024.json").read_text(encoding="utf-8"))["inputs_sha256"][engine_file]
+    assert hashlib.sha256((REPO / engine_file).read_bytes().replace(b"\r\n", b"\n")).hexdigest() == pinned   # the pin's "lf" rule
+    with (REPO / engine_file).open(encoding="utf-8-sig", newline="") as f:
+        engine_rows = list(csv.DictReader(f))
+    with (DBT / "seeds" / "area_aggregates.csv").open(encoding="utf-8", newline="") as f:
+        seed = csv.DictReader(f)
+        seed_rows = list(seed)
+        columns = list(seed.fieldnames or [])
+    assert columns == ["u", "manu_share", "hh_per_cap"]
+    assert seed_rows == [{c: r[c] for c in columns} for r in engine_rows]
+    assert not any(re.search(r"(^|_)v\d", c) for c in columns + ["area_aggregates"])
 
 
 def test_the_duplicate_line_series_reads_only_the_two_line_models_and_only_tepco():

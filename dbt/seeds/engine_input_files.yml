@@ -1,9 +1,10 @@
 version: 2
 
-# Two reference files the production engine reads, loaded by dbt from where they are kept (the second and third of seed-paths in dbt_project.yml,
-# with .dbtignore keeping their folders' other files out), so the model job and the production code read the same bytes and there is no copy to
-# keep in step. Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by
-# `dbt seed --select fit_regional_capacity_202409 national_verdict_v5`. Every column is read as text, as the file writes it; the models of
+# Two reference inputs the production engine reads. The PV size bands are loaded by dbt from where the file is kept (the third of seed-paths in
+# dbt_project.yml, with .dbtignore keeping the folder's other files out), so the model job and the production code read the same bytes. The area
+# aggregates are this folder's area_aggregates.csv, the engine file's three engine columns held equal to it by a unit test (its description says
+# why). Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by
+# `dbt seed --select fit_regional_capacity_202409 area_aggregates`. Every column is read as text, as the file writes it; the models of
 # models/engine_inputs/substation_load/ cast and rename. Each file's own header names the columns.
 seeds:
   - name: fit_regional_capacity_202409
@@ -27,10 +28,10 @@ seeds:
       - name: ac_total_mw
         description: "The sum of the four size bands, in MW. Not an engine column."
 
-  - name: national_verdict_v5
-    description: "The area aggregates of the production engine's load-factor adjustment, one row per utility area: the manufacturing share of employees, households per MW of listed capacity, the adjustment lf_adj and two recorded ratios. The run that wrote it was interactive and never saved (dt/training/lf_adj_v5.py, whose docstring gives the file's provenance); the file is frozen and its sha256 pinned (artifacts/golden/fy2024.json). The seed is the tracked file artifacts/out/national_verdict_v5.csv itself, which the production engine reads (dt/engine/estimate/v6_5/engine.py) and dbt loads in place. The seed keeps the file's name because dbt names a seed after its file and the file is the engine's input, which is not renamed. Readers use the model substation_load_area_aggregates, not this seed."
+  - name: area_aggregates
+    description: "The area aggregates the production engine reads, one row per utility area: the manufacturing share of employees and households per MW of listed capacity. The engine reads them from the frozen file artifacts/out/national_verdict_v5.csv (dt/engine/estimate/v6_5/engine.py), whose sha256 is pinned (artifacts/golden/fy2024.json); the run that wrote it was interactive and never saved (dt/training/lf_adj_v5.py, whose docstring gives the file's provenance). This seed holds that file's columns u, manu_share and hh_per_cap, value for value; the file's other columns are not engine inputs. It is kept here, not loaded from the file in place as the PV size bands are, because dbt names a seed after its file and a version may not be in a name (decision 0026); C16b admits no renamed tracked data file. tests/unit/test_dbt_project.py holds every value equal to the file's. Readers use the model substation_load_area_aggregates, not this seed."
     config:
-      column_types: {u: text, manu_share: text, hh_per_cap: text, lf_adj: text, ratio_v4: text, ratio_v5: text}
+      column_types: {u: text, manu_share: text, hh_per_cap: text}
       meta:
         inputs:
           - {source: "The interactive run of the load-factor adjustment, never saved; its formula survives in the message of archive commit 4b32fcb (2026-07-17), and manu_share and hh_per_cap have no surviving generator (dt/training/lf_adj_v5.py)", publisher: "PGDT (derived)", page: "dt/training/lf_adj_v5.py", year: "2026-07-17", terms: "derived from open data", terms_read: "not applicable", consent: "Not needed: derived from open data"}
@@ -41,9 +42,3 @@ seeds:
         description: "Manufacturing employees over all employees in the area."
       - name: hh_per_cap
         description: "Households in the area per MW of listed capacity."
-      - name: lf_adj
-        description: "The area's load-factor adjustment. Not an engine column of the area aggregates."
-      - name: ratio_v4
-        description: "A recorded diagnostic ratio against sales statistics. Not an engine column."
-      - name: ratio_v5
-        description: "A recorded diagnostic ratio against sales statistics. Not an engine column."

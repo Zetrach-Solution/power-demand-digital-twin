@@ -46,7 +46,7 @@ is classed against the warehouse:
 | 23 | `tokyo_circuit_grades.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:222` |
 | 24 | `tokyo_circuit_connections.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:225` |
 | 25 | `tokyo_duplicate_line_series.parquet` | c | none | derived from the published hourly series (repeats of another series at the same station); a dbt model over row 11's model could compute it once its rule is written down, otherwise a seed of the list | **slice 2c**: `substation_load_tokyo_duplicate_line_series`, over `substation_load_line_flows` and `substation_load_tokyo_line_endpoints` (the rule below) | `engine:tools/extract_inputs.py:231`; `engine:INPUTS.md:151` |
-| 26 | `area_aggregates.parquet` | b | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, `canonical.haihen_roster` | per area: manufacturing employees over employees, households over listed capacity. Not reproducible to the engine's file: its values were formed with another capacity list and differ by up to 6 % in households per MW (`engine:INPUTS.md:244`); today the source is the tracked `artifacts/out/national_verdict_v5.csv` | **slice 2c**: `substation_load_area_aggregates`, over the seed `national_verdict_v5` (the tracked file, loaded as published) | `engine:tools/extract_inputs.py:236`; `governance/data_files.py:68` |
+| 26 | `area_aggregates.parquet` | b | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, `canonical.haihen_roster` | per area: manufacturing employees over employees, households over listed capacity. Not reproducible to the engine's file: its values were formed with another capacity list and differ by up to 6 % in households per MW (`engine:INPUTS.md:244`); today the source is the tracked `artifacts/out/national_verdict_v5.csv` | **slice 2c**: `substation_load_area_aggregates`, over the seed `area_aggregates` (the tracked file's engine columns, loaded as published) | `engine:tools/extract_inputs.py:236`; `governance/data_files.py:68` |
 | 27 | `tokyo_transformer_flows.parquet` (truth) | b | `validation.flow_lt_truth` (TEPCO, FY2024, transformers) | station names normalized as the snapshot's `station_norm`, whose rule has to be named first (`dt/core/naming.py` holds `norm2`); calibration-area truth, read only by calibrate and evaluate | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:244`; `docs/DATA_CONTRACT.md:82`; `dbt/grants.yml:175` |
 | 28 | `tokyo_truth_name_map.parquet` (truth) | b | `validation.station_key_map` where `kind = 'truth'` and `utility = 'TEPCO'` | `src_name, key` to `station_name, substation`, distinct | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:250`; `dbt/grants.yml:99` (the master rows' view, the pattern to copy) |
 
@@ -105,10 +105,13 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
 
 ## What slice 2c adds (#1304)
 
-- Two seeds, by slice 3's pattern, with one properties file `dbt/seeds/engine_input_files.yml`: `fit_regional_capacity_202409`, the tracked
-  `artifacts/fit/fit_regional_capacity_202409.csv` (a third entry of `seed-paths`, `../artifacts/fit`), and `national_verdict_v5`, the
-  tracked `artifacts/out/national_verdict_v5.csv`. `dbt/.dbtignore` lets in exactly these files and `tepco_edges_raw.csv`. Every column is
-  loaded as text. A seed is named after its file, which the production engine reads and this change does not rename; readers use the models.
+- Two seeds, with one properties file `dbt/seeds/engine_input_files.yml`. Every column is loaded as text; readers use the models.
+  - `fit_regional_capacity_202409`, by slice 3's pattern: the tracked `artifacts/fit/fit_regional_capacity_202409.csv` itself, loaded in place
+    (a third entry of `seed-paths`, `../artifacts/fit`). `dbt/.dbtignore` lets in exactly this file and `tepco_edges_raw.csv`.
+  - `area_aggregates`, the file `dbt/seeds/area_aggregates.csv`: the engine columns (`u`, `manu_share`, `hh_per_cap`) of the tracked
+    `artifacts/out/national_verdict_v5.csv`, value for value. dbt names a seed after its file, and decision 0026 keeps a version out of every
+    new name, table or column. The engine's file cannot be renamed either, since contract C16b admits no new tracked data file. A unit test
+    holds every value equal to the engine's file, whose sha256 the golden reference pins.
 - `substation_load_pv_registry_size_bands` (row 8, key `utility`) and `substation_load_area_aggregates` (row 26, key `utility`): casts and
   renames of the seeds, loaded as published, so no engine input value changes. Recomputing either from the warehouse is a change of the
   engine's input and stays open (step 6).
@@ -181,7 +184,7 @@ Host and decision steps, in order:
    `canonical.haihen_roster` (a change of the engine's input, for the estimation owner). Slice 2c loads rows 8 and 26 as published until then.
 
 7. **Slices 3 and 2c on a host**: `dbt seed --select tepco_edges_raw`, then `dbt build --select tepco_edges_raw+`; and
-   `dbt seed --select fit_regional_capacity_202409 national_verdict_v5`, then `dbt build --select path:models/engine_inputs`, with the dev
+   `dbt seed --select fit_regional_capacity_202409 area_aggregates`, then `dbt build --select path:models/engine_inputs`, with the dev
    login first (step 1). On the prod target the same steps are a manual run of the Airflow DAG `pgdt_dbt`, the prod target's only caller,
    whose `dbt build` loads every seed before the models that read it.
 
