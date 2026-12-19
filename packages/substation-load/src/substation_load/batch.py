@@ -5,7 +5,8 @@ about 52 million rows, so a caller runs the areas one at a time), through the ML
 model URI is given, or in process with the manuscript's frozen model version otherwise; either way
 the ground truth is read, because the calibration-area load factor is recomputed from the inputs on
 every run and checked against the version's; it writes
-hourly_<AREA>.parquet with the run id and model version on every row. `run` reproduces the
+hourly_<AREA>.parquet with the run id and model version on every row, and beside it derived_<AREA>.json,
+the run's derived quantities, for the orchestrating step to record. `run` reproduces the
 clean-room repository's output folder (every area, substations.csv and the other records) for the
 evaluation and the parity check. `fit` estimates the calibration-area coefficients and writes them.
 """
@@ -98,9 +99,19 @@ def score(
     run_id: str = "",
     model_version: str = "",
 ) -> pathlib.Path:
-    """Estimate one area and write it; return the file written."""
-    frame, _ = estimate(location, area, fiscal_year, model_uri, run_id, model_version)
-    return write_area(out, area, frame)
+    """Estimate one area and write it and its derived quantities; return the hourly file written."""
+    frame, quantities = estimate(location, area, fiscal_year, model_uri, run_id, model_version)
+    written = write_area(out, area, frame)
+    write_derived(out, area, quantities)
+    return written
+
+
+def write_derived(out: pathlib.Path, area: str, quantities: dict[str, float]) -> pathlib.Path:
+    """derived_<AREA>.json, the run's derived quantities with sorted keys, always written (`{}` when there are none); return it."""
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"derived_{area}.json"
+    path.write_text(json.dumps(quantities, indent=1, sort_keys=True), encoding="utf-8")
+    return path
 
 
 def write_area(out: pathlib.Path, area: str, frame: pd.DataFrame) -> pathlib.Path:

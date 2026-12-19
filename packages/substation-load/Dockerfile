@@ -11,7 +11,8 @@
 # The runtime stage copies the environment into a clean Python and runs as a non-root user.
 #
 # The entry point is a batch command, not a server: it estimates one area and fiscal year from the input files mounted at /data/inputs
-# and writes hourly_<AREA>.parquet to the folder given, with the run id and the model version on every row. The national estimate is about
+# and writes hourly_<AREA>.parquet to the folder given, with the run id and the model version on every row, and beside it
+# derived_<AREA>.json, the run's derived quantities, which the orchestrating step records (decision 0082 point 2). The national estimate is about
 # 52 million rows, so a caller runs it one area at a time. With --model-uri it loads that MLflow model (MLFLOW_TRACKING_URI from the
 # environment), named by its alias and never by a version number (decision 0080 point 1), in this image's own environment: the image
 # is the runtime, and MLflow is never asked to rebuild one. Without it, the manuscript's frozen model version packaged with the code is

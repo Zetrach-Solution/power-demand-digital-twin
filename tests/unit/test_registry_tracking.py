@@ -261,7 +261,8 @@ def test_the_substation_load_caller_records_the_run_before_the_package_writes(st
 
 
 def test_the_package_estimates_and_writes_in_two_steps_and_score_is_both(monkeypatch, tmp_path):
-    """substation_load.batch: `score` is `estimate` then `write_area`, as before the split; `derived` reads the fit report."""
+    """substation_load.batch: `score` is `estimate` then `write_area` and `write_derived`; `derived` reads the fit report; an area
+    with no derived quantities still leaves `{}`, so a missing file means the area did not finish."""
     pytest.importorskip("substation_load")
     from substation_load import batch
 
@@ -271,3 +272,22 @@ def test_the_package_estimates_and_writes_in_two_steps_and_score_is_both(monkeyp
     monkeypatch.setattr(batch, "estimate", lambda *a: ("frame", {}))
     monkeypatch.setattr(batch, "write_area", lambda out, area, frame: (out, area, frame))
     assert batch.score(None, "TEPCO", tmp_path) == (tmp_path, "TEPCO", "frame")
+    assert json.loads((tmp_path / "derived_TEPCO.json").read_text(encoding="utf-8")) == {}
+
+
+def test_score_writes_the_derived_quantities_beside_the_hourly_file(monkeypatch, tmp_path):
+    """The image's `score` leaves hourly_<AREA>.parquet and derived_<AREA>.json, which equals `derived` of the run's fit report."""
+    pytest.importorskip("substation_load")
+    import pandas as pd
+
+    from substation_load import batch
+
+    report = {"calibration_area_load_factor": {"used": 0.4, "recomputed": 0.41, "difference": 0.01}}
+    frame = pd.DataFrame({"utility": ["TEPCO"], "substation": ["s"], "hour": pd.to_datetime(["2024-04-01"]), "net_load_mw": [1.0],
+                          "gross_demand_mw": [1.5], "pv_mw": [0.5], "class": [1], "run_id": ["r"], "model_version": ["1"]})
+    monkeypatch.setattr(batch, "estimate", lambda *a: (frame, batch.derived(report)))
+    out = tmp_path / "out"
+    assert batch.score(None, "TEPCO", out) == out / "hourly_TEPCO.parquet"
+    assert (out / "hourly_TEPCO.parquet").is_file()
+    text = (out / "derived_TEPCO.json").read_text(encoding="utf-8")
+    assert json.loads(text) == batch.derived(report) and list(json.loads(text)) == sorted(batch.derived(report))
