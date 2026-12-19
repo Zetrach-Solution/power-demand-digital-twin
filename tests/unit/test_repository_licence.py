@@ -44,7 +44,7 @@ def test_notice_names_the_project_the_licensor_the_contact_the_fallback_and_the_
     for vendored in (
         "MapLibre GL JS 3.6.2, BSD-3-Clause",
         "deck.gl 8.9.35, MIT",
-        "contracts/odcs/standard/odcs-json-schema-v3.0.2.json",
+        "contracts/odcs/standard/odcs-json-schema.json",
         "Open Data Contract Standard JSON Schema v3.0.2, Apache-2.0",
     ):
         assert vendored in text

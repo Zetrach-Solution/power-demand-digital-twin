@@ -146,12 +146,21 @@ def test_drift_is_found_both_ways():
 
 
 # ---- each conforms to the official ODCS JSON Schema of its version ------------------------------------------------------------------------------------
+# The vendored schema's version and hash are recorded in its README, not in its name (decision 0026)
+VENDORED = STANDARD / "odcs-json-schema.json"
+
+
+def recorded(field):
+    found = re.search(rf"^{field}: (\S+)$", (STANDARD / "README.md").read_text(encoding="utf-8"), re.M)
+    assert found, f"contracts/odcs/standard/README.md records no {field}"
+    return found.group(1)
+
+
 @pytest.mark.parametrize("path", contract_paths(), ids=lambda p: p.name)
 def test_a_contract_conforms_to_the_official_odcs_schema_of_its_version(path):
     contract = load(path)
-    vendored = STANDARD / f"odcs-json-schema-{contract['apiVersion']}.json"
-    assert vendored.is_file(), f"no vendored ODCS schema for apiVersion {contract['apiVersion']!r}"
-    schema = json.loads(vendored.read_text(encoding="utf-8"))
+    assert contract["apiVersion"] == recorded("apiVersion"), "no vendored ODCS schema for this apiVersion"
+    schema = json.loads(VENDORED.read_text(encoding="utf-8"))
     validator = jsonschema.validators.validator_for(schema)
     assert validator is jsonschema.Draft201909Validator
     validator.check_schema(schema)
@@ -161,11 +170,8 @@ def test_a_contract_conforms_to_the_official_odcs_schema_of_its_version(path):
 
 def test_the_vendored_schema_is_the_one_its_readme_records():
     # Git stores the file with LF endings; a Windows checkout may write CRLF, so the bytes are hashed with LF endings
-    vendored = STANDARD / "odcs-json-schema-v3.0.2.json"
-    digest = hashlib.sha256(vendored.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    readme = (STANDARD / "README.md").read_text(encoding="utf-8")
-    recorded = re.search(r"^sha256: ([0-9a-f]{64})$", readme, re.M)
-    assert recorded and digest == recorded.group(1)
+    digest = hashlib.sha256(VENDORED.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    assert digest == recorded("sha256")
 
 
 # ---- what a contract points at exists ---------------------------------------------------------------------------------------------------------------
