@@ -69,6 +69,7 @@ around the metrics.
 | 簡略化 | simplified | Geometry with fewer vertices, for embedding in a page. A simplified outline is processed data and is attributed as such |
 | 連絡用変圧器 | inter-tie transformer | Carries flow between systems rather than serving load; this is why Hokkaido is validated on an aggregate basis |
 | 潮流 | power flow | The measured quantity on a transformer or line |
+| (no single Japanese source term) | duplicate line series | A TEPCO line whose FY2024 hourly series is identical, hour for hour (a missing value equal only to a missing value), to that of another line metered at the same station; of each such group all but the first `equipment_id` in byte order are duplicates, so the engine counts the series once (`substation_load_tokyo_duplicate_line_series`) |
 | ネット潮流 | net flow | What the meter sees: demand minus behind-the-meter PV |
 | 逆潮流 | reverse flow | Power flowing from the distribution side back up through a substation, when local PV exceeds local demand. Not "backflow" |
 | 順潮流 | forward flow | Power flowing down through a substation to its customers: net flow above zero. The opposite of reverse flow |

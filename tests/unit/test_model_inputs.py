@@ -91,20 +91,21 @@ def test_a_model_added_to_the_properties_file_is_exported_without_a_code_change(
     spec = yaml.safe_load(M.MODELS_FILE.read_text(encoding="utf-8"))
     spec["models"].append(
         {
-            "name": "substation_load_pv_registry_size_bands",
-            "config": {"meta": {"engine_input": "pv_registry_size_bands.parquet"}},
+            "name": "substation_load_tokyo_circuit_grades",
+            "config": {"meta": {"engine_input": "tokyo_circuit_grades.parquet"}},
+            "data_tests": [{"dbt_utils.unique_combination_of_columns": {"arguments": {"combination_of_columns": ["busbar", "circuit"]}}}],
             "columns": [
-                {"name": "utility", "data_type": "text", "data_tests": ["not_null", "unique"]},
-                *({"name": c, "data_type": "double precision"} for c in ("below_10kw_mw", "from_10_to_50kw_mw", "from_50kw_to_2mw_mw", "from_2mw_mw")),
+                {"name": "busbar", "data_type": "text", "data_tests": ["not_null"]},
+                *({"name": c, "data_type": "text"} for c in ("circuit", "kind", "grade")),
             ],
         }
     )
     models_file = tmp_path / "models.yml"
     models_file.write_text(yaml.safe_dump(spec), encoding="utf-8")
     manifest, _ = _export(tmp_path, models_file)
-    row = _by_file(manifest, "exported")["pv_registry_size_bands.parquet"]
-    assert row["model"] == "substation_load_pv_registry_size_bands" and row["key"] == ["utility"]
-    assert (tmp_path / "out" / "pv_registry_size_bands.parquet").exists()
+    row = _by_file(manifest, "exported")["tokyo_circuit_grades.parquet"]
+    assert row["model"] == "substation_load_tokyo_circuit_grades" and row["key"] == ["busbar", "circuit"]
+    assert (tmp_path / "out" / "tokyo_circuit_grades.parquet").exists()
 
 
 def test_each_query_orders_by_the_key_and_the_file_keeps_that_order(tmp_path):
@@ -188,7 +189,8 @@ def test_the_manifest_accounts_for_every_engine_input(tmp_path):
         assert e["reason"]
         assert not (tmp_path / "out" / e["file"]).exists()
     not_built = {e["file"] for e in manifest["not_exported"] if e["model"] is None}
-    assert {"pv_registry_size_bands.parquet", "area_aggregates.parquet", "tokyo_circuit_members.parquet"} <= not_built
+    assert "tokyo_circuit_members.parquet" in not_built
+    assert not {"pv_registry_size_bands.parquet", "area_aggregates.parquet", "tokyo_duplicate_line_series.parquet"} & not_built
     assert all(e["reason"].startswith("not built yet") for e in manifest["not_exported"] if e["model"] is None)
     on_disk = json.loads((tmp_path / "out" / M.MANIFEST).read_text(encoding="utf-8"))
     assert on_disk == manifest and on_disk["commit"] == {"commit": "test"} and on_disk["schema"] == SCHEMA

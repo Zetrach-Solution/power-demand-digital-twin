@@ -1,0 +1,44 @@
+version: 2
+
+# Two reference inputs the production engine reads. The PV size bands are loaded by dbt from where the file is kept (the third of seed-paths in
+# dbt_project.yml, with .dbtignore keeping the folder's other files out), so the model job and the production code read the same bytes. The area
+# aggregates are this folder's area_aggregates.csv, the engine file's three engine columns held equal to it by a unit test (its description says
+# why). Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by
+# `dbt seed --select fit_regional_capacity_202409 area_aggregates`. Every column is read as text, as the file writes it; the models of
+# models/engine_inputs/substation_load/ cast and rename. Each file's own header names the columns.
+seeds:
+  - name: fit_regional_capacity_202409
+    description: "PV capacity in operation by utility area and FIT size band, AC, in MW: ANRE's FIT/FIP Table B for the quarter ending 2024-09-30 (installed new plus transferred), summed from municipalities to the ten utility areas as dt/foundation/build_fit_regional.py describes. The seed is the tracked file artifacts/fit/fit_regional_capacity_202409.csv itself, which the production engine reads (dt/engine/estimate/v6_5/engine.py) and dbt loads in place. Read by the model substation_load_pv_registry_size_bands."
+    config:
+      column_types: {utility: text, ac_lt10_mw: text, ac_10_50_mw: text, ac_50_2000_mw: text, ac_ge2000_mw: text, ac_total_mw: text}
+      meta:
+        inputs:
+          - {source: "FIT/FIP Table B (certified and installed capacity by municipality), quarter ending 2024-09-30", publisher: "Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site", page: "https://www.fit-portal.go.jp/PublicInfoSummary", year: "quarter ending 2024-09-30", terms: "https://www.fit-portal.go.jp/Terms", terms_read: "2026-10-16", consent: "Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0)"}
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+      - name: ac_lt10_mw
+        description: "PV capacity in operation below 10 kW, AC, in MW."
+      - name: ac_10_50_mw
+        description: "PV capacity in operation from 10 kW to below 50 kW, AC, in MW."
+      - name: ac_50_2000_mw
+        description: "PV capacity in operation from 50 kW to below 2,000 kW, AC, in MW."
+      - name: ac_ge2000_mw
+        description: "PV capacity in operation of 2,000 kW and above, AC, in MW."
+      - name: ac_total_mw
+        description: "The sum of the four size bands, in MW. Not an engine column."
+
+  - name: area_aggregates
+    description: "The area aggregates the production engine reads, one row per utility area: the manufacturing share of employees and households per MW of listed capacity. The engine reads them from the frozen file artifacts/out/national_verdict_v5.csv (dt/engine/estimate/v6_5/engine.py), whose sha256 is pinned (artifacts/golden/fy2024.json); the run that wrote it was interactive and never saved (dt/training/lf_adj_v5.py, whose docstring gives the file's provenance). This seed holds that file's columns u, manu_share and hh_per_cap, value for value; the file's other columns are not engine inputs. It is kept here, not loaded from the file in place as the PV size bands are, because dbt names a seed after its file and a version may not be in a name (decision 0026); C16b admits no renamed tracked data file. tests/unit/test_dbt_project.py holds every value equal to the file's. Readers use the model substation_load_area_aggregates, not this seed."
+    config:
+      column_types: {u: text, manu_share: text, hh_per_cap: text}
+      meta:
+        inputs:
+          - {source: "The interactive run of the load-factor adjustment, never saved; its formula survives in the message of archive commit 4b32fcb (2026-07-17), and manu_share and hh_per_cap have no surviving generator (dt/training/lf_adj_v5.py)", publisher: "PGDT (derived)", page: "dt/training/lf_adj_v5.py", year: "2026-07-17", terms: "derived from open data", terms_read: "not applicable", consent: "Not needed: derived from open data"}
+    columns:
+      - name: u
+        description: "The utility area, as an upper-case code."
+      - name: manu_share
+        description: "Manufacturing employees over all employees in the area."
+      - name: hh_per_cap
+        description: "Households in the area per MW of listed capacity."

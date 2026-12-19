@@ -382,3 +382,81 @@ models:
       - name: far_station_matched
         description: "True where the far end matched a station name of the capacity lists, the register or the metering stations; the engine credits a far end only where it is true."
         data_type: boolean
+
+  - name: substation_load_pv_registry_size_bands
+    description: "The substation load engine's input pv_registry_size_bands: PV capacity in operation by utility area and FIT size band, AC, from ANRE's Table B for the quarter ending 2024-09-30. Loaded as published, from the seed fit_regional_capacity_202409, the tracked file artifacts/fit/fit_regional_capacity_202409.csv the production engine reads; whether it is recomputed from public_data.fit_area_pv is an open decision (docs/proposals/2026-12-15_engine_input_contracts.md)."
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: pv_registry_size_bands.parquet
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code. The key."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: below_10kw_mw
+        description: "PV capacity in operation below 10 kW, AC, in MW."
+        data_type: double precision
+      - name: from_10_to_50kw_mw
+        description: "PV capacity in operation from 10 kW to below 50 kW, AC, in MW."
+        data_type: double precision
+      - name: from_50kw_to_2mw_mw
+        description: "PV capacity in operation from 50 kW to below 2 MW, AC, in MW."
+        data_type: double precision
+      - name: from_2mw_mw
+        description: "PV capacity in operation of 2 MW and above, AC, in MW."
+        data_type: double precision
+
+  - name: substation_load_area_aggregates
+    description: "The substation load engine's input area_aggregates: per utility area, the manufacturing share of employees and households per MW of listed capacity. Loaded as published, from the seed area_aggregates, which holds the engine columns of the tracked file artifacts/out/national_verdict_v5.csv the production engine reads; whether it is recomputed from the census tables and the capacity lists, which moves households per MW, is an open decision of the estimation owner (docs/proposals/2026-12-15_engine_input_contracts.md)."
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: area_aggregates.parquet
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code. The key."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: manufacturing_share
+        description: "Manufacturing employees over all employees in the area."
+        data_type: double precision
+      - name: households_per_mw
+        description: "Households in the area per MW of listed capacity."
+        data_type: double precision
+
+  - name: substation_load_tokyo_duplicate_line_series
+    description: "The substation load engine's input tokyo_duplicate_line_series: the duplicate line series of TEPCO. A line of utility TEPCO is listed when its fiscal-year-2024 hourly series is identical, hour for hour (the same hours, the same flow_mw, a missing value equal only to a missing value), to the series of another line metered at the same station (metering_station of substation_load_tokyo_line_endpoints, not empty); in each group of identical series every line but the first equipment_id in byte order is listed, so the group keeps one series. A series with no value at all is in no group. Read from substation_load_line_flows and substation_load_tokyo_line_endpoints."
+    config:
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: tokyo_duplicate_line_series.parquet
+    columns:
+      - name: equipment_id
+        description: "The series identifier of a line whose series repeats another's at the same station, in the form of equipment_id of substation_load_line_flows. The key."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
