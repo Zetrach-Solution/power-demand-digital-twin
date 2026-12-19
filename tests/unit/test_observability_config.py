@@ -37,8 +37,15 @@ UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.servic
 PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8"))
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
 AGENT = yaml.safe_load((OBS / "otelcol-agent.yaml").read_text(encoding="utf-8"))
+RUNNER = yaml.safe_load((OBS / "otelcol-runner.yaml").read_text(encoding="utf-8"))
 RULES = yaml.safe_load((OBS / "rules.yaml").read_text(encoding="utf-8"))
 SIX = {"service.name", "deployment.environment.name", "pgdt.audience", "http.route", "http.request.method", "http.response.status_code"}
+# Agent runs (#582): the allowlist of the collector on the runner and of the gateway's pipeline metrics/agent-runs, and the three metrics they keep.
+AGENT_RUN_RESOURCE = {"service.name", "pgdt.issue", "pgdt.run_id", "pgdt.role"}
+AGENT_RUN_POINT = {"type", "model", "event.name"}
+AGENT_RUN_METRICS = {"claude_code.token.usage": "claude_code_token_usage_tokens_total",      # Claude Code's own, unit tokens
+                     "claude_code.cost.usage": "claude_code_cost_usage_USD_total",            # Claude Code's own, unit USD
+                     "pgdt.agent.events": "pgdt_agent_events_total"}                          # its events, counted by the collector on the runner
 LOOPBACK = re.compile(r"^127\.0\.0\.1:\d+$")
 
 
@@ -62,10 +69,10 @@ FILES = sorted((p for p in OBS.rglob("*") if p.is_file()), key=lambda p: p.relat
 
 def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and_no_secret():
     assert [p.relative_to(OBS).as_posix() for p in FILES] == [
-        "alertmanager.yml", "blackbox.targets.template.yml", "blackbox.yml", "dashboards/esi-host.json", "dashboards/members-api.json",
-        "github-issue-title.tmpl", "grafana.ini",
-        "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-agent.yaml",
-        "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
+        "alertmanager.yml", "blackbox.targets.template.yml", "blackbox.yml", "dashboards/agent-runs.json", "dashboards/esi-host.json",
+        "dashboards/members-api.json", "github-issue-title.tmpl", "grafana.ini", "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml",
+        "healthchecks.scrape.template.yml", "otelcol-agent.yaml", "otelcol-gateway.yaml", "otelcol-runner.yaml", "prometheus.yml", "rules.test.yaml",
+        "rules.yaml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -84,7 +91,9 @@ def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
     assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "blackbox-members": []}
     own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "prometheus")
     assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}           # the store asks its own login
-    assert set(PROMETHEUS["otlp"]["promote_resource_attributes"]) < SIX                             # the environment and the audience
+    promoted = set(PROMETHEUS["otlp"]["promote_resource_attributes"])
+    assert promoted - AGENT_RUN_RESOURCE < SIX                                                       # the environment and the audience
+    assert AGENT_RUN_RESOURCE - {"service.name"} < promoted                                         # an agent run's issue, run id and role (#582)
     assert PROMETHEUS["scrape_config_files"] == ["healthchecks.scrape.yml"]                          # on the host, never in the repository
     assert PROMETHEUS["alerting"] == {"alertmanagers": [{"basic_auth": {"username": "pgdt", "password_file": "client.password"},
                                                          "static_configs": [{"targets": ["127.0.0.1:19093"]}]}]}
@@ -151,10 +160,10 @@ def test_grafanas_one_data_source_is_the_store_through_its_login_and_the_dashboa
     assert provider["options"] == {"path": "${HOME}/pgdt/repo/conf/observability/dashboards"}       # the clone's folder, never a copy
 
 
-def test_the_two_dashboards_read_only_the_store_and_the_api_panels_leave_out_the_two_routes():
-    assert set(DASHBOARDS) == {"esi-host.json", "members-api.json"}
+def test_the_dashboards_read_only_the_store_and_the_api_panels_leave_out_the_two_routes():
+    assert set(DASHBOARDS) == {"agent-runs.json", "esi-host.json", "members-api.json"}
     uids = {d["uid"] for d in DASHBOARDS.values()}
-    assert uids == {"pgdt-esi-host", "pgdt-members-api"}
+    assert uids == {"pgdt-agent-runs", "pgdt-esi-host", "pgdt-members-api"}
     recorded = {r["record"] for g in RULES["groups"] for r in g["rules"] if "record" in r}
     raw = re.compile(r"\bhttp_server_request_duration_seconds_(?:count|bucket)\{")
     for name, d in DASHBOARDS.items():
@@ -309,7 +318,7 @@ def test_the_store_unit_listens_on_the_loopback_with_its_otlp_receiver_retention
 
 
 def test_the_gateway_listens_only_on_a_unix_socket_and_its_own_telemetry_on_the_loopback():
-    assert set(GATEWAY["receivers"]) == {"otlp", "hostmetrics"}
+    assert set(GATEWAY["receivers"]) == {"otlp", "hostmetrics", "otlpjsonfile/agent-runs"}             # the last reads files: no listener
     protocols = GATEWAY["receivers"]["otlp"]["protocols"]
     assert protocols == {"grpc": {"transport": "unix", "endpoint": "${env:XDG_RUNTIME_DIR}/pgdt-otel/otlp.sock"}}
     host = GATEWAY["receivers"]["hostmetrics"]
@@ -330,7 +339,8 @@ def test_the_gateway_listens_only_on_a_unix_socket_and_its_own_telemetry_on_the_
 def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_receives_otlp(config):
     """Decision 0058 point 4: the allowlist is applied in each account, the agent's before anything leaves pgdt-prd or pgdt-stg, the gateway's again."""
     processors = config["processors"]
-    assert {"memory_limiter", "batch", "transform/allowlist"} == set(processors)
+    agent_runs = {"filter/agent-runs", "transform/agent-allowlist"} if config is GATEWAY else set()    # #582: a pipeline of their own
+    assert {"memory_limiter", "batch", "transform/allowlist"} | agent_runs == set(processors)
     kept = set()
     for block in processors["transform/allowlist"]["metric_statements"]:
         for statement in block["statements"]:
@@ -346,6 +356,7 @@ def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_rec
     pipelines = GATEWAY["service"]["pipelines"]
     otlp = [p for p in pipelines.values() if "otlp" in p["receivers"]]
     assert len(otlp) == 1 and otlp[0]["processors"] == ["memory_limiter", "transform/allowlist", "batch"]
+    assert [n for n, p in pipelines.items() if "transform/allowlist" not in p["processors"]] == ["metrics/host", "metrics/agent-runs"]
     for p in pipelines.values():
         assert p["processors"][0] == "memory_limiter" and p["processors"][-1] == "batch" and p["exporters"] == ["otlphttp/prometheus"]
 
@@ -520,7 +531,8 @@ def test_each_environments_agent_unit_joins_only_its_network_and_its_api_sends_t
 
 def test_both_environments_share_one_agent_configuration_and_only_their_apis_send():
     """Staging differs from production by its unit's network and name and its API's environment attribute, never by a second agent file."""
-    assert sorted(p.name for p in OBS.glob("otelcol-*.yaml")) == ["otelcol-agent.yaml", "otelcol-gateway.yaml"]
+    # otelcol-runner.yaml is the collector on the GitHub-hosted runner of an agent run (#582), no account's agent
+    assert sorted(p.name for p in OBS.glob("otelcol-*.yaml")) == ["otelcol-agent.yaml", "otelcol-gateway.yaml", "otelcol-runner.yaml"]
     agents = sorted(unit for unit, text in ALL_UNITS.items() if "otelcol-agent.yaml" in text)
     assert agents == ["pgdt-prd-otelcol.service", "pgdt-stg-otelcol.service"]
     prd, stg = (_exec_start(unit) for unit in agents)
@@ -529,13 +541,134 @@ def test_both_environments_share_one_agent_configuration_and_only_their_apis_sen
     assert senders == ["pgdt-prd-api.service", "pgdt-stg-api.service"]
 
 
+# ---- Agent runs (issue #582): Claude Code's own telemetry, from a collector on the GitHub-hosted runner to the store
+
+
+WORKFLOWS = REPO / ".github" / "workflows"
+ACTION = yaml.safe_load((REPO / ".github" / "actions" / "agent-telemetry" / "action.yml").read_text(encoding="utf-8"))
+INGEST = yaml.safe_load((WORKFLOWS / "agent_telemetry.yml").read_text(encoding="utf-8"))
+
+
+def _kept(processor):
+    """A transform processor's keep_keys lists, by context."""
+    kept = {}
+    for block in processor["metric_statements"]:
+        [statement] = block["statements"]
+        m = re.fullmatch(r"keep_keys\(attributes, \[(.*)\]\)", statement)
+        assert m, statement
+        kept[block["context"]] = set(re.findall(r'"([^"]+)"', m.group(1)))
+    return kept
+
+
+def _passed(processor):
+    """The metric names a filter processor lets through: its one condition drops every name but these."""
+    [condition] = processor["metrics"]["metric"]
+    m = re.fullmatch(r'not IsMatch\(name, "\^\((.*)\)\$"\)', condition)
+    assert m, condition
+    return {name.replace("[.]", ".") for name in m.group(1).split("|")}
+
+
+def test_the_run_collector_listens_on_the_runners_loopback_alone_and_writes_one_file():
+    """On the GitHub-hosted runner: OTLP over gRPC on 127.0.0.1 from Claude Code; out, one OTLP JSON file and nothing else (no exporter that
+    sends, no extension, no own telemetry). Claude Code's events become one count by event.name, and no other attribute of an event."""
+    assert RUNNER["receivers"] == {"otlp": {"protocols": {"grpc": {"endpoint": "127.0.0.1:4317"}}}}
+    assert RUNNER["exporters"] == {"file/run": {"path": "${env:PGDT_AGENT_TELEMETRY_DIR}/metrics.json", "format": "json"}}
+    assert "extensions" not in RUNNER and "extensions" not in RUNNER["service"]
+    assert RUNNER["service"]["telemetry"] == {"metrics": {"level": "none"}}
+    assert RUNNER["service"]["pipelines"] == {
+        "logs/events": {"receivers": ["otlp"], "exporters": ["count"]},
+        "metrics": {"receivers": ["otlp", "count"], "processors": ["filter/agent-runs", "transform/agent-allowlist", "deltatocumulative", "batch"],
+                    "exporters": ["file/run"]}}
+    [(name, counted)] = RUNNER["connectors"]["count"]["logs"].items()
+    assert name == "pgdt.agent.events" and [a["key"] for a in counted["attributes"]] == ["event.name"]
+
+
+def test_the_run_collector_and_the_gateway_keep_one_allowlist_and_the_three_metrics():
+    """The artifact of a public repository is readable by anyone signed in, and it comes from a job where a model ran: the collector on the runner
+    applies the allowlist before the file is written, and the gateway applies the same text again before the store."""
+    for name in ("filter/agent-runs", "transform/agent-allowlist"):
+        assert RUNNER["processors"][name] == GATEWAY["processors"][name], name
+    assert _kept(RUNNER["processors"]["transform/agent-allowlist"]) == {"resource": AGENT_RUN_RESOURCE, "datapoint": AGENT_RUN_POINT}
+    assert _passed(RUNNER["processors"]["filter/agent-runs"]) == set(AGENT_RUN_METRICS)
+    assert GATEWAY["service"]["pipelines"]["metrics/agent-runs"] == {
+        "receivers": ["otlpjsonfile/agent-runs"], "processors": ["memory_limiter", "filter/agent-runs", "transform/agent-allowlist", "batch"],
+        "exporters": ["otlphttp/prometheus"]}
+
+
+def test_claude_code_sends_to_the_run_collector_with_the_three_attributes_of_a_run():
+    """The action turns on Claude Code's own export by its documented variables: metrics and events over OTLP gRPC to the collector's
+    port, cumulative sums for the store, no session or account id, no prompt or tool content, and pgdt.issue, pgdt.run_id and pgdt.role."""
+    start = ACTION["runs"]["steps"][0]
+    env = dict(re.findall(r'echo "(CLAUDE_CODE_\w+|OTEL_\w+)=([^"]*)"', start["run"]))
+    port = RUNNER["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"]
+    assert env == {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_METRICS_EXPORTER": "otlp", "OTEL_LOGS_EXPORTER": "otlp",
+                   "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc", "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://{port}",
+                   "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative", "OTEL_METRIC_EXPORT_INTERVAL": "10000",
+                   "OTEL_METRICS_INCLUDE_SESSION_ID": "false", "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false",
+                   "OTEL_RESOURCE_ATTRIBUTES": "pgdt.issue=${ISSUE},pgdt.run_id=${GITHUB_RUN_ID},pgdt.role=${ROLE}"}
+    assert {pair.split("=", 1)[0] for pair in env["OTEL_RESOURCE_ATTRIBUTES"].split(",")} == AGENT_RUN_RESOURCE - {"service.name"}
+    assert "OTELCOL_VERSION" in start["run"] and "OTELCOL_SHA256" in start["run"] and "sha256sum -c" in start["run"]   # install_user_env.sh's pin
+    assert "--config=\"$GITHUB_WORKSPACE/conf/observability/otelcol-runner.yaml\"" in start["run"]
+
+
+@pytest.mark.parametrize("workflow, job, model, role", [("claude.yml", "agent", "claude", "agent"), ("reviewer.yml", "review", "model", "reviewer")])
+def test_the_agent_and_the_reviewer_run_the_collector_around_claude_code_and_hand_the_file_on(workflow, job, model, role):
+    doc = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
+    steps = doc["jobs"][job]["steps"]
+    at = [i for i, s in enumerate(steps) if s.get("uses") == "./.github/actions/agent-telemetry"]
+    assert [steps[i]["with"]["step"] for i in at] == ["start", "stop"] and steps[at[0]]["with"]["role"] == role
+    claude = next(i for i, s in enumerate(steps) if s.get("id") == model)
+    assert at[0] < claude < at[1] and steps[at[1]]["if"].startswith("${{ !cancelled()")
+    telemetry = doc["jobs"]["telemetry"]
+    assert telemetry["runs-on"] == "ubuntu-latest" and telemetry["permissions"] == {"actions": "write"}
+    assert job in ([telemetry["needs"]] if isinstance(telemetry["needs"], str) else telemetry["needs"])
+    [step] = telemetry["steps"]
+    # the whole command: --repo names this repository by the runner's own GITHUB_REPOSITORY (a variable that neither the runner nor the
+    # step's env sets expands to nothing), --ref the default branch from the step's env, so that main's agent_telemetry.yml runs
+    assert step["run"].strip() == 'gh workflow run agent_telemetry.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE" -f "run_id=${GITHUB_RUN_ID}"'
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "BASE": "${{ github.event.repository.default_branch }}"}
+
+
+def test_the_publish_job_checks_a_runs_file_on_a_github_hosted_runner_and_writes_into_no_esi_account():
+    """agent_telemetry.yml (main's copy) on a GitHub-hosted runner, never a deploy runner (decision 0073: the group pgdt-deploy admits promote.yml
+    alone): the run's own artifact with the job's read-only token, only its telemetry files kept, published again as agent-runs-<run id>, which
+    pgdt-svc pulls into the folder the gateway reads. No step writes into an account's home."""
+    assert set(INGEST[True]) == {"workflow_dispatch"}                                               # `on`: only a dispatch starts it
+    [(name, job)] = INGEST["jobs"].items()
+    assert name == "publish" and job["runs-on"] == "ubuntu-latest" and job["permissions"] == {"actions": "read"}
+    assert job["if"] == "${{ github.ref == 'refs/heads/main' }}"
+    runs = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "$HOME" not in runs and "pgdt/telemetry" not in runs and "-name metrics.json" in runs and "-size +20M" in runs
+    download = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact@"))
+    assert download["with"]["pattern"] == "agent-telemetry-${{ inputs.run_id }}-*" and download["with"]["github-token"] == "${{ github.token }}"
+    published = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert published["with"]["name"] == "agent-runs-${{ inputs.run_id }}" and published["with"]["path"] == download["with"]["path"]
+    assert published["with"]["retention-days"] == 1
+    upload = next(s for s in ACTION["runs"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["with"]["name"] == "agent-telemetry-${{ github.run_id }}-${{ github.run_attempt }}"
+    assert GATEWAY["receivers"]["otlpjsonfile/agent-runs"]["include"] == ["${env:HOME}/pgdt/telemetry/agent-runs/**/metrics.json"]
+
+
+def test_the_agent_runs_dashboard_reads_each_run_by_the_names_the_store_gives_the_three_metrics():
+    d = DASHBOARDS["agent-runs.json"]
+    exprs = [t["expr"] for p in d["panels"] for t in p["targets"]]
+    assert {m for e in exprs for m in re.findall(r"\b(?:claude_code|pgdt_agent)_\w+", e)} == set(AGENT_RUN_METRICS.values())
+    assert all("by (pgdt_issue, pgdt_run_id, pgdt_role)" in e for e in exprs), exprs                # one row or one line per run
+    assert set(re.findall(r'event_name="(\w+)"', " ".join(exprs))) == {"api_request", "tool_result"}   # a turn, a tool call
+    [table] = [p for p in d["panels"] if p["type"] == "table"]
+    [organize] = [t for t in table["transformations"] if t["id"] == "organize"]
+    assert set(organize["options"]["renameByName"].values()) == {"issue", "role", "run", "turns", "tool calls", "tokens", "cost (USD)",
+                                                                 "since the last event"}
+
+
 OTELCOL = shutil.which("otelcol-contrib")
 
 
 @pytest.mark.skipif(OTELCOL is None, reason="otelcol-contrib is not on PATH")
-@pytest.mark.parametrize("name", ["otelcol-gateway.yaml", "otelcol-agent.yaml"])
-def test_otelcol_validates_both_collector_configurations(name, tmp_path):
-    env = dict(os.environ, XDG_RUNTIME_DIR=tmp_path.as_posix(), PGDT_PROMETHEUS_PASSWORD="not-a-password")
+@pytest.mark.parametrize("name", ["otelcol-gateway.yaml", "otelcol-agent.yaml", "otelcol-runner.yaml"])
+def test_otelcol_validates_the_collector_configurations(name, tmp_path):
+    env = dict(os.environ, XDG_RUNTIME_DIR=tmp_path.as_posix(), PGDT_PROMETHEUS_PASSWORD="not-a-password", HOME=tmp_path.as_posix(),
+               PGDT_AGENT_TELEMETRY_DIR=tmp_path.as_posix())
     r = subprocess.run([OTELCOL, "validate", f"--config={OBS / name}"], capture_output=True, text=True, env=env, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
 

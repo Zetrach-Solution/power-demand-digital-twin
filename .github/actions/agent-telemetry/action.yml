@@ -1,0 +1,83 @@
+name: agent-telemetry
+description: >-
+  Claude Code's own OpenTelemetry export for one agent or reviewer run on a GitHub-hosted runner (issue #582, "See the agents work"). `start`
+  unpacks OpenTelemetry Collector Contrib at the version and sha256 orchestration/host/install_user_env.sh pins (OTELCOL_*), runs it on
+  127.0.0.1:4317 with conf/observability/otelcol-runner.yaml, and turns Claude Code's telemetry on for the later steps of the job (GITHUB_ENV):
+  metrics and events over OTLP gRPC to that collector, cumulative sums, with the resource attributes pgdt.issue, pgdt.run_id and pgdt.role.
+  `stop` stops the collector, so it writes the last export, and uploads its one file as the artifact agent-telemetry-<run id>-<attempt>, which
+  agent_telemetry.yml takes to the metrics store on ESI. Telemetry never fails the job: a step that cannot do its part says so in a warning.
+  Run after actions/checkout.
+
+inputs:
+  step:
+    description: start or stop
+    required: true
+  role:
+    description: "start: agent or reviewer, the attribute pgdt.role"
+    default: ""
+  issue:
+    description: "start: the issue or pull request number, the attribute pgdt.issue"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: the collector on the runner, and Claude Code's telemetry on
+      if: ${{ inputs.step == 'start' }}
+      shell: bash
+      env:
+        ROLE: ${{ inputs.role }}
+        ISSUE: ${{ inputs.issue }}
+      run: |
+        set -uo pipefail
+        off() { echo "::warning::agent telemetry is off for this run: $1"; exit 0; }
+        [[ "$ROLE" =~ ^(agent|reviewer)$ && "$ISSUE" =~ ^[0-9]+$ ]] || off "role '${ROLE}' or issue '${ISSUE}' is not valid"
+        pins="$GITHUB_WORKSPACE/orchestration/host/install_user_env.sh"
+        version="$(sed -n 's/^OTELCOL_VERSION=\([0-9][0-9.]*\).*$/\1/p' "$pins")"
+        sha="$(sed -n 's/^OTELCOL_SHA256=\([0-9a-f]\{64\}\).*$/\1/p' "$pins")"
+        [ -n "$version" ] && [ -n "$sha" ] || off "install_user_env.sh pins no OTELCOL_VERSION and OTELCOL_SHA256"
+        dir="$RUNNER_TEMP/agent-telemetry"; mkdir -p "$dir/out"
+        url="https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${version}/otelcol-contrib_${version}_linux_amd64.tar.gz"
+        curl -fsSL --retry 3 -o "$dir/otelcol.tar.gz" "$url" || off "the download of otelcol-contrib ${version} failed"
+        echo "${sha}  $dir/otelcol.tar.gz" | sha256sum -c --quiet - || off "otelcol-contrib ${version} does not match its pinned sha256"
+        tar -xzf "$dir/otelcol.tar.gz" -C "$dir" otelcol-contrib && rm -f "$dir/otelcol.tar.gz" || off "the archive could not be unpacked"
+        PGDT_AGENT_TELEMETRY_DIR="$dir/out" nohup "$dir/otelcol-contrib" --config="$GITHUB_WORKSPACE/conf/observability/otelcol-runner.yaml" \
+          > "$dir/otelcol.log" 2>&1 &
+        echo $! > "$dir/otelcol.pid"
+        for _ in $(seq 1 30); do (exec 3<> /dev/tcp/127.0.0.1/4317) 2> /dev/null && break; sleep 1; done
+        (exec 3<> /dev/tcp/127.0.0.1/4317) 2> /dev/null || { tail -n 20 "$dir/otelcol.log"; off "the collector did not listen within 30 seconds"; }
+        {
+          echo "CLAUDE_CODE_ENABLE_TELEMETRY=1"
+          echo "OTEL_METRICS_EXPORTER=otlp"
+          echo "OTEL_LOGS_EXPORTER=otlp"
+          echo "OTEL_EXPORTER_OTLP_PROTOCOL=grpc"
+          echo "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317"
+          echo "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative"
+          echo "OTEL_METRIC_EXPORT_INTERVAL=10000"
+          echo "OTEL_METRICS_INCLUDE_SESSION_ID=false"
+          echo "OTEL_METRICS_INCLUDE_ACCOUNT_UUID=false"
+          echo "OTEL_RESOURCE_ATTRIBUTES=pgdt.issue=${ISSUE},pgdt.run_id=${GITHUB_RUN_ID},pgdt.role=${ROLE}"
+        } >> "$GITHUB_ENV"
+        echo "otelcol-contrib ${version} on 127.0.0.1:4317 for ${ROLE} run ${GITHUB_RUN_ID} of #${ISSUE}"
+
+    - name: stop the collector on the runner, and keep its one file (at most 20 MB)
+      if: ${{ inputs.step == 'stop' }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        dir="$RUNNER_TEMP/agent-telemetry"; f="$dir/out/metrics.json"
+        pid="$(cat "$dir/otelcol.pid" 2> /dev/null)" || { echo "no collector was started"; exit 0; }
+        kill -TERM "$pid" 2> /dev/null
+        for _ in $(seq 1 15); do kill -0 "$pid" 2> /dev/null || break; sleep 1; done
+        find "$dir/out" -mindepth 1 ! -path "$f" -delete
+        if [ -f "$f" ] && [ "$(stat -c %s "$f")" -gt 20971520 ]; then rm -f "$f"; echo "::warning::the telemetry file was over 20 MB: not kept"; fi
+        if [ -s "$f" ]; then echo "telemetry: $(wc -l < "$f") exports"; else echo "::warning::no telemetry was exported in this run"; tail -n 20 "$dir/otelcol.log"; fi
+
+    - name: the telemetry file as this run's artifact
+      if: ${{ inputs.step == 'stop' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+      with:
+        name: agent-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/agent-telemetry/out/metrics.json
+        if-no-files-found: ignore
+        retention-days: 1
