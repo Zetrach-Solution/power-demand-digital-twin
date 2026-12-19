@@ -126,7 +126,7 @@ def dependencies(src, secs):
 # answer-key members). A code pull request does not write the database, so it cannot change their answer; they re-check an unchanged database (several minutes
 # together on the development host, two full scans of the measured flows: RUNBOOK, "Contracts that check database state").
 # They are not run for a pull request in CI. They run in full where the database can have changed: verify.py after a write and the slots' runs, post-merge verify,
-# and the daily 05:00 run of the pgdt_verify job (gates.yml runs on pull requests and by hand only).
+# and the daily 05:00 run of the pgdt_verify job (gates.yml's database job runs by hand only, #656).
 STATE_CONTRACTS = frozenset({"C1", "C33", "C34"})
 
 
