@@ -24,8 +24,8 @@
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
 # https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
 # the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds the three build contexts to that.
-# pgdt-substation-load is public by the project lead's approval of #1290 on 2026-12-19 (https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1290#pullrequestreview-6421905378). Its src/ is code plus
-# published_calibration.json, the submitted manuscript's own parameter table (Appendix A), already public in this repository: no data asset.
+# pgdt-substation-load is public by the project lead's GO of 2026-12-19, recorded on #1101 (https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1101#issuecomment-7862309475):
+# its src/ is code plus published_calibration.json, the submitted manuscript's parameter table (Appendix A), public on main since #1108.
 #
 # Staging deploys itself (decision 0051, slice 3; rule A of 2026-11-22): the `deploy` job then starts the committed `staging` identity (compose.lan.yaml, the members'
 # site's own stack definition) at the digests just recorded, probes https://localhost:18443 and records a GitHub Deployment in the environment `staging` with both
