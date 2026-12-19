@@ -1,0 +1,49 @@
+version: 2
+
+# Two reference files the production engine reads, loaded by dbt from where they are kept (the second and third of seed-paths in dbt_project.yml,
+# with .dbtignore keeping their folders' other files out), so the model job and the production code read the same bytes and there is no copy to
+# keep in step. Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run), or by
+# `dbt seed --select fit_regional_capacity_202409 national_verdict_v5`. Every column is read as text, as the file writes it; the models of
+# models/engine_inputs/substation_load/ cast and rename. Each file's own header names the columns.
+seeds:
+  - name: fit_regional_capacity_202409
+    description: "PV capacity in operation by utility area and FIT size band, AC, in MW: ANRE's FIT/FIP Table B for the quarter ending 2024-09-30 (installed new plus transferred), summed from municipalities to the ten utility areas as dt/foundation/build_fit_regional.py describes. The seed is the tracked file artifacts/fit/fit_regional_capacity_202409.csv itself, which the production engine reads (dt/engine/estimate/v6_5/engine.py) and dbt loads in place. Read by the model substation_load_pv_registry_size_bands."
+    config:
+      column_types: {utility: text, ac_lt10_mw: text, ac_10_50_mw: text, ac_50_2000_mw: text, ac_ge2000_mw: text, ac_total_mw: text}
+      meta:
+        inputs:
+          - {source: "FIT/FIP Table B (certified and installed capacity by municipality), quarter ending 2024-09-30", publisher: "Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site", page: "https://www.fit-portal.go.jp/PublicInfoSummary", year: "quarter ending 2024-09-30", terms: "https://www.fit-portal.go.jp/Terms", terms_read: "2026-10-16", consent: "Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0)"}
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+      - name: ac_lt10_mw
+        description: "PV capacity in operation below 10 kW, AC, in MW."
+      - name: ac_10_50_mw
+        description: "PV capacity in operation from 10 kW to below 50 kW, AC, in MW."
+      - name: ac_50_2000_mw
+        description: "PV capacity in operation from 50 kW to below 2,000 kW, AC, in MW."
+      - name: ac_ge2000_mw
+        description: "PV capacity in operation of 2,000 kW and above, AC, in MW."
+      - name: ac_total_mw
+        description: "The sum of the four size bands, in MW. Not an engine column."
+
+  - name: national_verdict_v5
+    description: "The area aggregates of the production engine's load-factor adjustment, one row per utility area: the manufacturing share of employees, households per MW of listed capacity, the adjustment lf_adj and two recorded ratios. The run that wrote it was interactive and never saved (dt/training/lf_adj_v5.py, whose docstring gives the file's provenance); the file is frozen and its sha256 pinned (artifacts/golden/fy2024.json). The seed is the tracked file artifacts/out/national_verdict_v5.csv itself, which the production engine reads (dt/engine/estimate/v6_5/engine.py) and dbt loads in place. The seed keeps the file's name because dbt names a seed after its file and the file is the engine's input, which is not renamed. Readers use the model substation_load_area_aggregates, not this seed."
+    config:
+      column_types: {u: text, manu_share: text, hh_per_cap: text, lf_adj: text, ratio_v4: text, ratio_v5: text}
+      meta:
+        inputs:
+          - {source: "The interactive run of the load-factor adjustment, never saved; its formula survives in the message of archive commit 4b32fcb (2026-07-17), and manu_share and hh_per_cap have no surviving generator (dt/training/lf_adj_v5.py)", publisher: "PGDT (derived)", page: "dt/training/lf_adj_v5.py", year: "2026-07-17", terms: "derived from open data", terms_read: "not applicable", consent: "Not needed: derived from open data"}
+    columns:
+      - name: u
+        description: "The utility area, as an upper-case code."
+      - name: manu_share
+        description: "Manufacturing employees over all employees in the area."
+      - name: hh_per_cap
+        description: "Households in the area per MW of listed capacity."
+      - name: lf_adj
+        description: "The area's load-factor adjustment. Not an engine column of the area aggregates."
+      - name: ratio_v4
+        description: "A recorded diagnostic ratio against sales statistics. Not an engine column."
+      - name: ratio_v5
+        description: "A recorded diagnostic ratio against sales statistics. Not an engine column."
