@@ -175,7 +175,7 @@ def test_the_rows_built_are_the_ones_worked_out_here(export, monkeypatch, capsys
 
 
 def test_the_own_series_decision_is_one_function_the_whole_loader_goes_through(export, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(loader, "series_is_own", lambda row: row["key"] != "TEPCO/t2")                      # a rule that calls t2's series not its own
+    monkeypatch.setattr(headroom, "series_is_own", lambda row: row["key"] != "TEPCO/t2")                      # a rule that calls t2's series not its own
     db = Db()
     monkeypatch.setattr(apply_pub, "psql", db)
     path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"

@@ -42,20 +42,22 @@ import load_station_roster as roster_loader  # noqa: E402
 from dt import db  # noqa: E402
 from dt.publish import headroom, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
+from dt.publish.headroom import (  # noqa: E402,F401  (the plan of the rows is the rule module's; these names stay reachable here for the loader's tests)
+    FLAG_COLUMNS,
+    LOAD_COLUMNS,
+    MEMBER_REASONS,
+    PUB_COLUMNS,
+    HeadroomStop,
+    plan_rows,
+    series_is_own,
+    station_facts,
+    value_columns,
+)
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 DEFINITIONS = ("long_feeder_radius_km", "long_feeder_flagged", "headroom_claim_id", "headroom_claim")
-PUB_COLUMNS = ("station_key", "kind", "capacity_mw", "capacity_source", "reached90", "exceeds_capacity", "long_feeder_likely", "median", "hours_above", "lowest_hour", "lowest_value",
-               "duration_curve", "member_reason", "as_of", "claim_id")
-LOAD_COLUMNS = tuple(c for c in PUB_COLUMNS if c not in ("kind", "member_reason"))
-FLAG_COLUMNS = ("station_key", "kind", "basis", "reason")
 TABLES, MAP_NAMES = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"), [headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME]
 TYPES = {"capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
-MEMBER_REASONS = {headroom.SERIES_SHARED: "noOwnSeries", headroom.NO_COVARIATES: "noOwnSeries", headroom.NEGATIVE_DEMAND: "negativeDemand"}      # no-covariates: the series is not one the station can stand behind
-
-
-class HeadroomStop(SystemExit):
-    """A rule failed; raised before anything is sent to a database."""
 
 
 def hex_field(data):
@@ -102,61 +104,6 @@ def parse_definitions(text):
     if not got["headroom_claim_id"].strip() or not got["headroom_claim"].strip() or threshold <= 0:
         raise HeadroomStop("stop: headroom_claim_id and headroom_claim must be text and long_feeder_radius_km positive")
     return {"threshold": threshold, "flagged": flagged, "claim_id": got["headroom_claim_id"].strip()}
-
-
-def series_is_own(row):
-    """Whether the station's series is its own. The one place this is decided: today the tier file's state ('own', carried by the roster as series_basis); a rule that also excludes a
-    series byte-identical to another station's would be added here and nowhere else (pending the Validator's ruling on the byte-identical series of 2026-10-23)."""
-    return row["series_basis"] == "own"
-
-
-def station_facts(row):
-    """The headroom inputs of a roster row: the series is the station's own as `series_is_own` says; the fallback is the roster's reason no-covariates; the negative-demand flag is what
-    the member filter dropped from an own series, the fallback aside."""
-    own = series_is_own(row)
-    fallback = own and row["ineligible_reason"] == "no-covariates"
-    # the roster keeps one reason per station, so a fallback station that also has a negative hour shows only as a fallback (4 of the 50 on the recorded data): the reason order
-    # of the ruling puts no-covariates first, so what is stored is the same either way; only the loader's own flagged count differs from the build's
-    return {"series_own": own, "series_fallback": fallback, "neg_gross": own and not fallback and not row["member"]}
-
-
-def plan_rows(roster, nets, long_feeder, as_of, claim_id):
-    """{key: {'pub': row, 'load': row or None, 'flags': [two rows]}} for every roster station, and the counts. `nets`: key -> float16 run of bytes."""
-    out, none_without_reason = {}, []
-    inputs = []
-    for r in sorted(roster, key=lambda r: r["key"].encode("utf-8")):
-        if r["layer"] not in headroom.LAYERS:
-            raise HeadroomStop(f"stop: {r['key']} has layer {r['layer']!r}, not one of {headroom.LAYERS}")
-        facts = station_facts(r)
-        inputs.append({"capacity": r["capacity_mw"], "layer": r["layer"], **facts})
-        e = headroom.eligibility(r["capacity_mw"], r["layer"], facts["series_own"], facts["neg_gross"], facts["series_fallback"])
-        if e["reverse"] != r["reverse_eligible"] or e["load"] != r["load_eligible"]:
-            raise HeadroomStop(f"stop: headroom.eligibility() says reverse {e['reverse']}, load {e['load']} for {r['key']} and the roster holds reverse {r['reverse_eligible']}, load {r['load_eligible']}")
-        base = {"station_key": r["key"], "capacity_mw": r["capacity_mw"], "capacity_source": r["capacity_source"], "long_feeder_likely": long_feeder[r["key"]], "as_of": as_of,
-                "claim_id": claim_id}
-        rows = {}
-        for kind in headroom.KINDS:
-            net = np.frombuffer(nets[r["key"]], dtype="<f2").astype(np.float32) if r["key"] in nets and e[kind] else None
-            record, reason = headroom.build(r["capacity_mw"], r["layer"], facts["series_own"], facts["neg_gross"], net, kind, facts["series_fallback"])
-            rows[kind] = (record, reason)
-        record, reason = rows["reverse"]
-        member_reason = None if record is not None else (MEMBER_REASONS.get(reason))
-        if record is None and member_reason is None:
-            none_without_reason.append(r["key"])
-        pub = {**base, "kind": "reverse", "member_reason": member_reason, **value_columns(record)}
-        load_record = rows["load"][0]
-        load = {**base, **value_columns(load_record)} if load_record is not None else None
-        flags = [{"station_key": r["key"], "kind": kind, "basis": headroom.BASIS[r["layer"]], "reason": rows[kind][1]} for kind in headroom.KINDS]
-        out[r["key"]] = {"pub": pub, "load": load, "flags": flags}
-    counts = headroom.counts(inputs)
-    return out, counts, none_without_reason
-
-
-def value_columns(record):
-    if record is None:
-        return {"reached90": None, "exceeds_capacity": None, "median": None, "hours_above": None, "lowest_hour": None, "lowest_value": None, "duration_curve": None}
-    return {"reached90": record["reached90"], "exceeds_capacity": record["exceeds_capacity"], "median": record["median"], "hours_above": record["hours_above"],
-            "lowest_hour": record["lowest_hour"], "lowest_value": record["lowest_value"], "duration_curve": np.asarray(record["duration"], dtype="<f2").tobytes()}
 
 
 def copy_rows(rows, columns):

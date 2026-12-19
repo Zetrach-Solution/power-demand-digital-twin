@@ -1,12 +1,15 @@
 """Scenario results as Apache Iceberg tables (decision 0081 points 1 and 2), written and read through PyIceberg.
 
-Three tables in the namespace `scenario`:
+Four tables in the namespace `scenario`:
 
 - `scenario_version`: one row per scenario version, keyed by the spec hash (`pddt_scenarios.spec.spec_hash`), with a parent pointer to the
   version it was derived from. Append-only: registering a spec already there returns its hash and writes nothing.
 - `scenario_result_hourly`: the delta of each station, hour by hour, keyed by (scenario version, run, station, hour). Partitioned by
   version and run (identity), sorted by station and hour.
 - `scenario_result_kpi`: each station's KPIs, keyed by (scenario version, run, station, KPI name), partitioned like the hourly table.
+- `base_case_headroom`: the base case's indicative headroom (decision 0081 point 7), keyed by (published build, station, kind), one
+  reverse and one load row per station. Partitioned by build (identity), sorted by station and kind. The rows are the plan of
+  `dt.publish.headroom.plan_rows`, taken as plain data: this module imports nothing of `dt`.
 
 The functions take any PyIceberg `Catalog`: a `SqlCatalog` on SQLite in the tests, the REST catalog (Polaris) on ESI. They read and
 write nothing else. Retention and snapshot expiry are not set here: the write path's change sets them (decision 0081 point 6).
@@ -20,8 +23,9 @@ the hourly snapshot's summary (`KPI_SNAPSHOT_PROPERTY`): a read at an hourly sna
 from __future__ import annotations
 
 import getpass
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 import numpy as np
 import pyarrow as pa
@@ -32,7 +36,16 @@ from pyiceberg.schema import Schema
 from pyiceberg.table import Table
 from pyiceberg.table.sorting import SortField, SortOrder
 from pyiceberg.transforms import IdentityTransform
-from pyiceberg.types import DoubleType, IntegerType, NestedField, StringType, TimestamptzType
+from pyiceberg.types import (
+    BinaryType,
+    BooleanType,
+    DoubleType,
+    IcebergType,
+    IntegerType,
+    NestedField,
+    StringType,
+    TimestamptzType,
+)
 
 from pddt_scenarios.base_case import HOURS, Delta
 from pddt_scenarios.spec import ScenarioSpec, canonical_json, spec_hash
@@ -41,6 +54,7 @@ NAMESPACE = "scenario"
 VERSION_TABLE = (NAMESPACE, "scenario_version")
 HOURLY_TABLE = (NAMESPACE, "scenario_result_hourly")
 KPI_TABLE = (NAMESPACE, "scenario_result_kpi")
+HEADROOM_TABLE = (NAMESPACE, "base_case_headroom")
 
 KPI_SNAPSHOT_PROPERTY = "pddt.kpi-snapshot-id"
 """The hourly snapshot's summary property that names the KPI table's snapshot written with it."""
@@ -95,6 +109,51 @@ KPI_SCHEMA = Schema(
     identifier_field_ids=[1, 2, 3, 4],
 )
 
+# The value columns of pub.station_headroom (dt.publish.headroom.PUB_COLUMNS but station_key and kind), in its order; duration_curve is
+# the float16 little-endian bytes the loader stores.
+_HEADROOM_VALUES: tuple[tuple[str, IcebergType], ...] = (
+    ("capacity_mw", DoubleType()),
+    ("capacity_source", StringType()),
+    ("reached90", DoubleType()),
+    ("exceeds_capacity", BooleanType()),
+    ("long_feeder_likely", BooleanType()),
+    ("median", DoubleType()),
+    ("hours_above", IntegerType()),
+    ("lowest_hour", IntegerType()),
+    ("lowest_value", DoubleType()),
+    ("duration_curve", BinaryType()),
+    ("member_reason", StringType()),
+    ("as_of", StringType()),
+    ("claim_id", StringType()),
+)
+_HEADROOM_KINDS = ("load", "reverse")  # the planner's order of a station's two flag rows
+
+HEADROOM_SCHEMA = Schema(
+    NestedField(
+        1,
+        "base_run",
+        StringType(),
+        required=True,
+        doc="The published build's metadata.build_info.run_id",
+    ),
+    NestedField(
+        2,
+        "model_version",
+        StringType(),
+        required=True,
+        doc="<model_name>.<version>: the build's estimate_version",
+    ),
+    NestedField(3, "station_key", StringType(), required=True),
+    NestedField(4, "kind", StringType(), required=True, doc="reverse or load"),
+    *(
+        NestedField(5 + i, name, kind, required=False)
+        for i, (name, kind) in enumerate(_HEADROOM_VALUES)
+    ),
+    NestedField(18, "basis", StringType(), required=False, doc="pub.headroom_flags.basis"),
+    NestedField(19, "reason", StringType(), required=False, doc="pub.headroom_flags.reason"),
+    identifier_field_ids=[1, 3, 4],
+)
+
 _BY_VERSION_AND_RUN = PartitionSpec(
     PartitionField(
         source_id=1, field_id=1000, transform=IdentityTransform(), name="scenario_version"
@@ -127,11 +186,24 @@ _TABLES = {
         ),
         "Scenario results: each station's KPIs by scenario version and run",
     ),
+    HEADROOM_TABLE: (
+        HEADROOM_SCHEMA,
+        PartitionSpec(
+            PartitionField(
+                source_id=1, field_id=1000, transform=IdentityTransform(), name="base_run"
+            )
+        ),
+        SortOrder(
+            SortField(source_id=3, transform=IdentityTransform()),
+            SortField(source_id=4, transform=IdentityTransform()),
+        ),
+        "The base case's indicative headroom: each station's reverse and load rows by published build (decision 0081 point 7)",
+    ),
 }
 
 
 def ensure_tables(catalog: Catalog) -> None:
-    """Create the namespace `scenario` and its three tables where they do not exist yet. Existing tables are left as they are."""
+    """Create the namespace `scenario` and its four tables where they do not exist yet. Existing tables are left as they are."""
     catalog.create_namespace_if_not_exists(NAMESPACE)
     for identifier, (schema, partition_spec, sort_order, note) in _TABLES.items():
         catalog.create_table_if_not_exists(
@@ -323,3 +395,76 @@ def read_result(
             )
         )
     return deltas
+
+
+def _utf8(key: str) -> bytes:
+    return key.encode("utf-8")
+
+
+def write_headroom(
+    catalog: Catalog,
+    base_run: str,
+    model_version: str,
+    plan: Mapping[str, Mapping[str, Any]],
+) -> int:
+    """Append the base case's headroom of one published build and return the number of rows written (two per station).
+
+    `plan` is `dt.publish.headroom.plan_rows`'s: {station_key: {"pub": row, "load": row or None, "flags": [two rows]}}. The reverse
+    row carries the pub row and its flag, the load row the load row (empty values when the station has none) and its flag. A
+    `base_run` the table already holds is refused, and nothing is written.
+    """
+    if not base_run or not model_version:
+        raise ValueError("base_run and model_version: must not be empty")
+    if not plan:
+        raise ValueError("plan: nothing to write")
+    table = catalog.load_table(HEADROOM_TABLE)
+    if _exists(table, _eq("base_run", base_run)):
+        raise ValueError(f"base run {base_run!r} is already written")
+    rows: list[dict[str, object]] = []
+    for key in sorted(plan, key=_utf8):
+        entry = plan[key]
+        flags = {f["kind"]: f for f in entry["flags"]}
+        if set(flags) != set(_HEADROOM_KINDS):
+            raise ValueError(f"station {key!r}: the plan's flags are not one per kind")
+        for kind, values in (("reverse", entry["pub"]), ("load", entry["load"] or {})):
+            rows.append(
+                {
+                    "base_run": base_run,
+                    "model_version": model_version,
+                    "station_key": key,
+                    "kind": kind,
+                    **{name: values.get(name) for name, _ in _HEADROOM_VALUES},
+                    "basis": flags[kind]["basis"],
+                    "reason": flags[kind]["reason"],
+                }
+            )
+    columns: dict[str, pa.Array | list[object]] = {
+        f.name: [r.get(f.name) for r in rows] for f in HEADROOM_SCHEMA.fields
+    }
+    table.append(_arrow(table, columns, len(rows)))
+    return len(rows)
+
+
+def read_headroom(catalog: Catalog, base_run: str) -> dict[str, dict[str, Any]]:
+    """The base case's headroom of one published build in the planner's shape, {station_key: {"pub", "load", "flags"}}, by station
+    in UTF-8 byte order as the planner gives it. A build with no rows gives an empty dict."""
+    scan = catalog.load_table(HEADROOM_TABLE).scan(row_filter=_eq("base_run", base_run))
+    rows = sorted(
+        scan.to_arrow().to_pylist(),
+        key=lambda r: (_utf8(r["station_key"]), _HEADROOM_KINDS.index(r["kind"])),
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        key = r["station_key"]
+        entry = out.setdefault(key, {"pub": None, "load": None, "flags": []})
+        values = {"station_key": key, **{name: r[name] for name, _ in _HEADROOM_VALUES}}
+        if r["kind"] == "reverse":
+            entry["pub"] = {**values, "kind": "reverse"}
+        elif (
+            r["reached90"] is not None
+        ):  # a load row with values; a station with none has an empty one
+            entry["load"] = {k: v for k, v in values.items() if k != "member_reason"}
+        entry["flags"].append(
+            {"station_key": key, "kind": r["kind"], "basis": r["basis"], "reason": r["reason"]}
+        )
+    return out

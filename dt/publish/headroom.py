@@ -13,6 +13,10 @@ The written rule is the authority; the Product Engineer's emitter (web/src/data/
 
 All arithmetic is explicit about its precision: the headroom series is rounded to float32 once (the series the build serves are float16 and read as float32), and every statistic comes
 from that float32 series.
+
+The plan of a base case's rows is here too (`plan_rows`): from the roster, the stations' float16 net series and the long-feeder flags, the rows of pub.station_headroom,
+pub.headroom_load and pub.headroom_flags for every station. The loader (db/pub/load_headroom.py) and the scenario job's Iceberg table (`pddt_scenarios.lake`, decision 0081 point 7)
+both take their rows from it.
 """
 
 import math
@@ -163,6 +167,144 @@ def build(capacity, layer, series_own, neg_gross, net, kind, series_fallback=Fal
     if not e[kind]:
         return None, e["reasons"][kind]
     return headroom_of(capacity, layer, net, kind), None
+
+
+# ---- the plan of a base case's rows: the three tables' columns and one row set per station -------------------------------------------------------
+PUB_COLUMNS = (
+    "station_key",
+    "kind",
+    "capacity_mw",
+    "capacity_source",
+    "reached90",
+    "exceeds_capacity",
+    "long_feeder_likely",
+    "median",
+    "hours_above",
+    "lowest_hour",
+    "lowest_value",
+    "duration_curve",
+    "member_reason",
+    "as_of",
+    "claim_id",
+)
+LOAD_COLUMNS = tuple(c for c in PUB_COLUMNS if c not in ("kind", "member_reason"))
+FLAG_COLUMNS = ("station_key", "kind", "basis", "reason")
+MEMBER_REASONS = {
+    SERIES_SHARED: "noOwnSeries",
+    NO_COVARIATES: "noOwnSeries",
+    NEGATIVE_DEMAND: "negativeDemand",
+}  # no-covariates: the series is not one the station can stand behind
+
+
+class HeadroomStop(SystemExit):
+    """A rule failed; raised before anything is sent to a database."""
+
+
+def series_is_own(row):
+    """Whether the station's series is its own. The one place this is decided: today the tier file's state ('own', carried by the roster as series_basis); a rule that also excludes a
+    series byte-identical to another station's would be added here and nowhere else (pending the Validator's ruling on the byte-identical series of 2026-10-23)."""
+    return row["series_basis"] == "own"
+
+
+def station_facts(row):
+    """The headroom inputs of a roster row: the series is the station's own as `series_is_own` says; the fallback is the roster's reason no-covariates; the negative-demand flag is what
+    the member filter dropped from an own series, the fallback aside."""
+    own = series_is_own(row)
+    fallback = own and row["ineligible_reason"] == "no-covariates"
+    # the roster keeps one reason per station, so a fallback station that also has a negative hour shows only as a fallback (4 of the 50 on the recorded data): the reason order
+    # of the ruling puts no-covariates first, so what is stored is the same either way; only the loader's own flagged count differs from the build's
+    return {
+        "series_own": own,
+        "series_fallback": fallback,
+        "neg_gross": own and not fallback and not row["member"],
+    }
+
+
+def plan_rows(roster, nets, long_feeder, as_of, claim_id):
+    """{key: {'pub': row, 'load': row or None, 'flags': [two rows]}} for every roster station, and the counts. `nets`: key -> float16 run of bytes."""
+    out, none_without_reason = {}, []
+    inputs = []
+    for r in sorted(roster, key=lambda r: r["key"].encode("utf-8")):
+        if r["layer"] not in LAYERS:
+            raise HeadroomStop(f"stop: {r['key']} has layer {r['layer']!r}, not one of {LAYERS}")
+        facts = station_facts(r)
+        inputs.append({"capacity": r["capacity_mw"], "layer": r["layer"], **facts})
+        e = eligibility(
+            r["capacity_mw"],
+            r["layer"],
+            facts["series_own"],
+            facts["neg_gross"],
+            facts["series_fallback"],
+        )
+        if e["reverse"] != r["reverse_eligible"] or e["load"] != r["load_eligible"]:
+            raise HeadroomStop(
+                f"stop: headroom.eligibility() says reverse {e['reverse']}, load {e['load']} for {r['key']} and the roster holds reverse {r['reverse_eligible']}, load {r['load_eligible']}"
+            )
+        base = {
+            "station_key": r["key"],
+            "capacity_mw": r["capacity_mw"],
+            "capacity_source": r["capacity_source"],
+            "long_feeder_likely": long_feeder[r["key"]],
+            "as_of": as_of,
+            "claim_id": claim_id,
+        }
+        rows = {}
+        for kind in KINDS:
+            net = (
+                np.frombuffer(nets[r["key"]], dtype="<f2").astype(np.float32)
+                if r["key"] in nets and e[kind]
+                else None
+            )
+            record, reason = build(
+                r["capacity_mw"],
+                r["layer"],
+                facts["series_own"],
+                facts["neg_gross"],
+                net,
+                kind,
+                facts["series_fallback"],
+            )
+            rows[kind] = (record, reason)
+        record, reason = rows["reverse"]
+        member_reason = None if record is not None else (MEMBER_REASONS.get(reason))
+        if record is None and member_reason is None:
+            none_without_reason.append(r["key"])
+        pub = {**base, "kind": "reverse", "member_reason": member_reason, **value_columns(record)}
+        load_record = rows["load"][0]
+        load = {**base, **value_columns(load_record)} if load_record is not None else None
+        flags = [
+            {
+                "station_key": r["key"],
+                "kind": kind,
+                "basis": BASIS[r["layer"]],
+                "reason": rows[kind][1],
+            }
+            for kind in KINDS
+        ]
+        out[r["key"]] = {"pub": pub, "load": load, "flags": flags}
+    return out, counts(inputs), none_without_reason
+
+
+def value_columns(record):
+    if record is None:
+        return {
+            "reached90": None,
+            "exceeds_capacity": None,
+            "median": None,
+            "hours_above": None,
+            "lowest_hour": None,
+            "lowest_value": None,
+            "duration_curve": None,
+        }
+    return {
+        "reached90": record["reached90"],
+        "exceeds_capacity": record["exceeds_capacity"],
+        "median": record["median"],
+        "hours_above": record["hours_above"],
+        "lowest_hour": record["lowest_hour"],
+        "lowest_value": record["lowest_value"],
+        "duration_curve": np.asarray(record["duration"], dtype="<f2").tobytes(),
+    }
 
 
 # ---- the map's colour scale -------------------------------------------------------------------------------------------------------------------
