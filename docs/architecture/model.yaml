@@ -415,7 +415,7 @@ infrastructure:
   ci_runners: {name: Self-hosted CI runners, technology: Actions runner,
                description: "deploy-staging: build, staging, record"}
   # The deploy runner of decision 0073: the user unit pgdt-svc-runner of conf/deploy/host_tasks.yaml svc_host_services.
-  deploy_runner: {name: Deploy runner, technology: Actions runner, description: "promote.yml deploy-svc only"}
+  deploy_runner: {name: Deploy runner, technology: Actions runner, description: "promote.yml deploy, data-platform only"}
 
 # The environments and promotion view (decision 0051). slice: the slice that builds or built the element.
 environments:

@@ -9,17 +9,21 @@
 #             pgdt-api and pgdt-web digests it deployed (decision 0051, slice 5): the rollback copies them and prints the pins and the release_up.sh lan command.
 #             by_tag: the explicit fallback for a target recorded before digests (grid-0.6.0), redeployed by its tag from its release bundle; refused otherwise.
 #   finish    deployment_id + outcome: records success (only when the members' site answers the RUNBOOK probe) or failure. An ended deployment takes a
-#             new status only from a later attempt of the run that ended it: re-running a failed deploy-svc is the retry, and its status is appended.
+#             new status only from a later attempt of the run that ended it: re-running a failed deploy job is the retry, and its status is appended.
 #   status    lists the recorded deployments (read-only).
 #
 # This job does not change the members' site (8443). That stack is started on this host by conf/gateway/release_up.sh with the operator's secrets file, which pins
-# the images by digest; the job holds no secrets file, and for grid the deploy is the Lead's step until the gated job of slice 4 (SO-10 B); a data-platform release is deployed by the job deploy-svc below (decision 0073). The summary prints the exact steps.
+# the images by digest; the job holds no secrets file, and for grid the deploy is the Lead's step until the gated job of slice 4 (SO-10 B); a data-platform release is deployed by the job deploy below, on pgdt-svc (decision 0073). The summary prints the exact steps.
 # promote copies the digests from the commit's successful staging deployment record (environment `staging`, task `deploy:images`): what staging served, read
 # from GitHub with the job's token, never from a host folder. A grid commit whose record carries none is refused.
-# The environment `production` (its required reviewer, deployment from main only) and deploy-svc's runner group `pgdt-deploy` (this repository and this
-# workflow on main only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its own deployment of
-# the job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA
-# metrics count runs of this workflow by the record job's name (orchestration/devlake/dora.yml): renaming that job changes what DevLake counts.
+# One approval per release, GitHub's pattern: one protected environment, `production` (its required reviewer, deployment from main only), referenced by one
+# job, deploy, the job that changes production. GitHub asks for one approval per job that references a protected environment, and asks again when that job
+# is re-run. The plan job before it only checks (promote.py --check, read scopes): no tag, no record, no status. Every write (the tag, the record, its status,
+# `finish`) is the deploy job's, after the approval. The environment and the deploy runner's group `pgdt-deploy` (this repository and this workflow on main
+# only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its own
+# deployment of the job's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA metrics
+# count runs of this workflow by the deploy job's name, "<action> (production record)" (orchestration/devlake/dora.yml): renaming that job changes what
+# DevLake counts.
 name: promote
 
 on:
@@ -61,12 +65,6 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    # The record job runs on the Windows host, which has Windows PowerShell 5.1, and its execution policy refuses the runner's generated scripts. The status job
-    # runs on a GitHub-hosted runner and declares bash for itself.
-    shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-
 jobs:
   status:
     name: recorded production deployments (read-only)
@@ -97,35 +95,33 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: .venv/bin/python conf/deploy/promote.py status
 
-  record:
-    name: ${{ inputs.action }} (production record)
-    # Only a dispatch from main runs: a dispatch from another branch would run that branch's promote.py with contents: write.
-    if: ${{ (github.ref == 'refs/heads/main' && inputs.action != 'status') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    # On this host: `finish` probes the members' site on the LAN address, which no GitHub-hosted runner reaches. Only a dispatch from main reaches it, never a pull
-    # request (Zetrach-Solution/power-grid-dt-history#1809).
-    runs-on: [self-hosted, deploy-staging]
-    timeout-minutes: 15
-    concurrency:
-      # One record at a time and none cancelled: two promotions read the same records and must not both pass the same check.
-      group: production-promotion
-      cancel-in-progress: false
-    environment: production
-    outputs:
-      # promote.py record writes them to GITHUB_OUTPUT: the deploy job's target (decision 0073).
-      deployment_id: ${{ steps.record.outputs.deployment_id }}
-      product: ${{ steps.record.outputs.product }}
-      tag: ${{ steps.record.outputs.tag }}
+  plan:
+    name: ${{ inputs.action }} (production plan)
+    # Before the approval, nothing is written: the dispatched command's checks (promote.py --check), with read scopes, on a GitHub-hosted runner, since they
+    # read GitHub's records only. A refusal ends the run here, and no approval is asked for. Its outputs choose the deploy job's runner.
+    if: ${{ github.ref == 'refs/heads/main' && inputs.action != 'status' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     permissions:
-      contents: write          # the annotated release tag
-      deployments: write       # the deployment and its statuses; also reads the staging deployment record of the sha
+      contents: read
+      deployments: read
+    outputs:
+      product: ${{ steps.check.outputs.product }}
+      tag: ${{ steps.check.outputs.tag }}
+      # The deploy runner pgdt-svc for a data-platform promotion or rollback, which deploys there (decision 0073); the members' site's host otherwise: a grid
+      # record, whose deploy is the Lead's step, and every finish, since a grid success is probed on the site's LAN address.
+      runner: ${{ (steps.check.outputs.product == 'data-platform' && inputs.action != 'finish') && '["self-hosted", "linux", "pgdt-svc"]' || '["self-hosted", "deploy-staging"]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
-      - name: record
-        id: record
+      - name: check
+        id: check
         # The inputs reach the script through the environment, not through the script text: a value with a quote or a dollar sign is only a value.
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -137,6 +133,70 @@ jobs:
           PROMOTE_OUTCOME: ${{ inputs.outcome }}
           PROMOTE_BY_TAG: ${{ inputs.by_tag }}
           PYTHONIOENCODING: utf-8
+        run: |
+          a=("$PROMOTE_ACTION")
+          if [ "$PROMOTE_ACTION" = promote ]; then
+            if [ -z "$PROMOTE_TAG" ] || [ -z "$PROMOTE_SHA" ]; then echo "::error::promote needs both tag and sha"; exit 1; fi
+            a+=(--tag "$PROMOTE_TAG" --sha "$PROMOTE_SHA")
+          fi
+          if [ "$PROMOTE_ACTION" = finish ]; then
+            if [ -z "$PROMOTE_DEPLOYMENT" ]; then echo "::error::finish needs deployment_id"; exit 1; fi
+            a+=(--deployment-id "$PROMOTE_DEPLOYMENT" --outcome "$PROMOTE_OUTCOME")
+          fi
+          if [ "$PROMOTE_ACTION" = rollback ] && [ "$PROMOTE_BY_TAG" = true ]; then a+=(--by-tag); fi
+          .venv/bin/python conf/deploy/promote.py "${a[@]}" --check
+
+  deploy:
+    name: ${{ inputs.action }} (production record)
+    needs: plan
+    # The one job in the environment `production`: the approval is asked for here, once per run, and again on a re-run of this job. It checks again, then
+    # writes: the tag and the record (promote, rollback) or the status (finish). For a data-platform promotion or rollback it then deploys on pgdt-svc and
+    # records the outcome (decision 0073; RUNBOOK, "Deploying to an ESI account"); for grid the deploy is the Lead's step, printed in the summary.
+    # Product: GitHub Actions environments and self-hosted runners, Flyway (host_tasks.py migrate), systemd; searched: Komodo, Portainer CE, Doco-CD (#795).
+    if: ${{ (github.ref == 'refs/heads/main' && inputs.action != 'status') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # The plan job's choice of two runners, [self-hosted, linux, pgdt-svc] or [self-hosted, deploy-staging] (tests/unit/test_promote.py holds both). Only a
+    # dispatch from main reaches either, never a pull request (Zetrach-Solution/power-grid-dt-history#1809).
+    runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
+    timeout-minutes: 420          # pgdt-svc waits up to 6 h for the window (outside 01:45-07:00 Tokyo, no DAG run running or queued)
+    concurrency:
+      # One promotion at a time and none cancelled: two promotions read the same records and must not both pass the same check. A data-platform deploy
+      # holds the group while it waits for its window.
+      group: production-promotion
+      cancel-in-progress: false
+    environment: production
+    permissions:
+      contents: write          # the annotated release tag
+      deployments: write       # the deployment and its statuses; also reads the staging deployment record of the sha
+    defaults:
+      run:
+        shell: bash
+        working-directory: /home/pgdt-svc/pgdt/repo
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      # On the members' site's host, in Windows PowerShell 5.1 (its execution policy refuses the runner's generated scripts): grid's record and every finish.
+      - name: the Python environment from the lock file, the repository installed
+        if: ${{ runner.os == 'Windows' }}
+        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+      - name: record
+        id: record
+        if: ${{ runner.os == 'Windows' }}
+        timeout-minutes: 15
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+        working-directory: ${{ github.workspace }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PROMOTE_ACTION: ${{ inputs.action }}
+          PROMOTE_TAG: ${{ inputs.tag }}
+          PROMOTE_SHA: ${{ inputs.sha }}
+          PROMOTE_DEPLOYMENT: ${{ inputs.deployment_id }}
+          PROMOTE_OUTCOME: ${{ inputs.outcome }}
+          PROMOTE_BY_TAG: ${{ inputs.by_tag }}
         run: |
           $a = @("conf/deploy/promote.py", $env:PROMOTE_ACTION)
           if ($env:PROMOTE_ACTION -eq "promote") {
@@ -153,36 +213,32 @@ jobs:
           .venv/Scripts/python.exe @a
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  deploy-svc:
-    name: deploy ${{ needs.record.outputs.tag }} on pgdt-svc
-    needs: record
-    # Decision 0073 (RUNBOOK, "Deploying to an ESI account"): the account that runs the data platform deploys it on its own runner, after the gate. The steps are
-    # the existing commands; the fallback is the runner's own outbound long poll and GitHub's 24-hour queue. No timer deploys.
-    # Product: GitHub Actions self-hosted runner and environments, Flyway (host_tasks.py migrate), systemd; searched: Komodo, Portainer CE, Doco-CD (#795).
-    if: ${{ (github.ref == 'refs/heads/main' && (inputs.action == 'promote' || inputs.action == 'rollback') && needs.record.outputs.product == 'data-platform') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, linux, pgdt-svc]
-    timeout-minutes: 420          # the first step waits up to 6 h for the window (outside 01:45-07:00 Tokyo, no DAG run running or queued)
-    concurrency:
-      group: deploy-pgdt-svc
-      cancel-in-progress: false
-    environment: production
-    permissions:
-      contents: read
-      deployments: write          # promote.py finish
-    defaults:
-      run:
-        shell: bash
-        working-directory: /home/pgdt-svc/pgdt/repo
-    env:
-      TAG: ${{ needs.record.outputs.tag }}
-      PYTHONIOENCODING: utf-8
-    steps:
-      # No checkout: the account's clone is the code that deploys, and the move below moves it.
+      # On the deploy runner pgdt-svc (decision 0073): a data-platform promotion or rollback, recorded, then deployed in the account's own clone.
       - name: the account's tools first on PATH
+        if: ${{ runner.os == 'Linux' }}
         # uv, flyway and psql live in ~/.local/bin (install_user_env.sh). The runner's own PATH is the one it was registered with,
         # which lacked it on 2026-12-12: install_linux_env.sh then found the system python3 3.10 and no uv, and the move failed closed.
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: record on pgdt-svc
+        id: record-svc
+        if: ${{ runner.os == 'Linux' }}
+        # This run's promote.py, from the checkout above, with the account's Python (it imports the standard library only): the clone is still at the
+        # previous tag. Its outputs are the deploy's target; on a re-run it takes over the record the earlier attempt wrote.
+        working-directory: ${{ github.workspace }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PROMOTE_ACTION: ${{ inputs.action }}
+          PROMOTE_TAG: ${{ inputs.tag }}
+          PROMOTE_SHA: ${{ inputs.sha }}
+          PROMOTE_BY_TAG: ${{ inputs.by_tag }}
+        run: |
+          a=("$PROMOTE_ACTION")
+          if [ "$PROMOTE_ACTION" = promote ]; then a+=(--tag "$PROMOTE_TAG" --sha "$PROMOTE_SHA"); fi
+          if [ "$PROMOTE_ACTION" = rollback ] && [ "$PROMOTE_BY_TAG" = true ]; then a+=(--by-tag); fi
+          /home/pgdt-svc/pgdt/repo/.venv/bin/python -I conf/deploy/promote.py "${a[@]}"
       - name: wait for the window and for no DAG run
+        if: ${{ runner.os == 'Linux' }}
         # Fails closed: a CLI call that fails, or prints no JSON, counts as busy, never as "no run".
         run: |
           count() {   # stdin: Airflow CLI output whose last line is a JSON list; prints its length, or exits 1
@@ -211,16 +267,23 @@ jobs:
           done
           echo "::error::no window within 6 hours"; exit 1
       - name: fetch the tag
+        if: ${{ runner.os == 'Linux' }}
         run: git fetch --prune --tags origin
       - name: move the clone to the tag, with its environments and the private data root
+        if: ${{ runner.os == 'Linux' }}
         # The move restores the private data root from PGDT_PRIVATE_STORE (data_manifest.py --restore-private) and fails, with the previous
         # commit put back, unless the restore passes: nothing below (Flyway, the restart) runs on a clone that misses a runtime input.
+        env:
+          TAG: ${{ steps.record-svc.outputs.tag }}
         run: .venv/bin/python -I governance/host_tasks.py checkout --target clone --role svc --to "$TAG"
       - name: install the account's environment and units, from the moved clone
+        if: ${{ runner.os == 'Linux' }}
         run: bash orchestration/host/install_user_env.sh --role svc
       - name: Flyway migrate
+        if: ${{ runner.os == 'Linux' }}
         run: .venv/bin/python -I governance/host_tasks.py migrate
       - name: restart Airflow and wait for its health
+        if: ${{ runner.os == 'Linux' }}
         run: |
           systemctl --user restart pgdt-airflow.service
           for _ in $(seq 1 60); do
@@ -229,12 +292,13 @@ jobs:
           done
           echo "::error::Airflow is not healthy after 5 minutes"; exit 1
       - name: finish
-        # RUN_URL names the run and Actions sets GITHUB_RUN_ATTEMPT: after a re-run of failed jobs, the later attempt appends its status to the deployment the
-        # earlier attempt ended (promote.py plan_finish); a finish dispatched as another run cannot.
-        if: ${{ !cancelled() }}
+        # RUN_URL names the run and Actions sets GITHUB_RUN_ATTEMPT: after a re-run of this job (a new approval), the later attempt appends its status to the
+        # deployment the earlier attempt ended (promote.py plan_finish); a finish dispatched as another run cannot. Only once this job holds the record: a
+        # refused record has nothing to finish.
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.record-svc.outputs.deployment_id != '' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DEPLOYMENT_ID: ${{ needs.record.outputs.deployment_id }}
+          DEPLOYMENT_ID: ${{ steps.record-svc.outputs.deployment_id }}
           OUTCOME: ${{ job.status == 'success' && 'success' || 'failure' }}
         run: .venv/bin/python -I conf/deploy/promote.py finish --deployment-id "$DEPLOYMENT_ID" --outcome "$OUTCOME"
