@@ -503,11 +503,26 @@ def base_text(path):
 TRACKED = [p for p in _git("ls-files", "-z").stdout.split("\0") if p]
 
 
+def renamed_from():
+    """Each path of HEAD that git sees as a rename since the merge base, mapped to its path there: a moved file keeps the base's verdict."""
+    mb = _git("merge-base", "HEAD", "origin/main").stdout.strip()
+    out = _git("diff", "--name-status", "-M", "-z", mb, "HEAD").stdout.split("\0")
+    pairs, i = {}, 0
+    while i < len(out) - 1:
+        if out[i].startswith("R"):
+            pairs[out[i + 2]] = out[i + 1]
+            i += 3
+        else:
+            i += 2
+    return pairs
+
+
 def test_no_hook_stops_reading_a_file_its_base_read():
     base = base_text(".pre-commit-config.yaml")
     assert base is not None, ".pre-commit-config.yaml is not at the merge base"
     base_hooks = {h["id"]: h for r in yaml.safe_load(base)["repos"] for h in r["hooks"]}
-    joined = {hid: sorted(p for p in TRACKED if reads(base_hooks[hid], p) and not reads(HOOKS[hid], p))
+    was = renamed_from()
+    joined = {hid: sorted(p for p in TRACKED if reads(base_hooks[hid], was.get(p, p)) and not reads(HOOKS[hid], p))
               for hid in set(HOOKS) & set(base_hooks)}
     assert not any(joined.values()), {hid: paths[:20] for hid, paths in joined.items() if paths}
 

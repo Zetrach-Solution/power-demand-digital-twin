@@ -18,8 +18,8 @@ it still reproduces the object of record. The proof is the same each time:
 Some objects of record are database tables, not committed files. For those,
 `compare_rows` compares the rebuilt rows with the stored ones, key by key, as text.
 
-`dt/calib/p0_phantom_lf.py --check` is the first user (IWA-110, Zetrach-Solution/power-grid-dt-history#58; hardened in IWA-132).
-`dt/calib/lf_adj_v5.py` uses its HEAD reader (IWA-119 row 2).
+`dt/training/p0_phantom_lf.py --check` is the first user (IWA-110, Zetrach-Solution/power-grid-dt-history#58; hardened in IWA-132).
+`dt/training/lf_adj_v5.py` uses its HEAD reader (IWA-119 row 2).
 `dt/foundation/pv1_national.py --check` uses `compare_rows` (IWA-119 row 7).
 """
 

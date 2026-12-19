@@ -186,9 +186,9 @@ repos:
             docs/product/copy/workbench-controls\.md$|
             docs/product/copy/workbench\.md$|
             docs/product/proposals/grid-0\.2\.0\.md$|
-            dt/calib/p0_phantom_lf\.py$|
-            dt/calib/p5_station_lf\.py$|
-            dt/calib/p7_hourshape_tepco\.py$|
+            dt/training/p0_phantom_lf\.py$|
+            dt/training/p5_station_lf\.py$|
+            dt/training/p7_hourshape_tepco\.py$|
             dt/core/naming\.py$|
             dt/core/purify\.py$|
             dt/engine/estimate/v6_5/engine\.py$|
@@ -312,7 +312,7 @@ repos:
             docs/decisions/0014-two-new-key-numbers\.md$|
             docs/method_v65/haihen_demand_method_v65\.md$|
             docs/method_v65/haihen_demand_pipeline_v65\.md$|
-            dt/calib/lf_adj_v5\.py$|
+            dt/training/lf_adj_v5\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
             dt/foundation/tepco_far_resolve_v2\.py$|
@@ -413,10 +413,10 @@ repos:
             dt/api/openapi\.yaml$|
             dt/api/register_sources\.json$|
             dt/api/routes/exports\.py$|
-            dt/calib/dd_monthly_factor\.py$|
-            dt/calib/p0_phantom_lf\.py$|
-            dt/calib/p3_meti_spatial\.py$|
-            dt/calib/p7_hourshape_tepco\.py$|
+            dt/training/dd_monthly_factor\.py$|
+            dt/training/p0_phantom_lf\.py$|
+            dt/training/p3_meti_spatial\.py$|
+            dt/training/p7_hourshape_tepco\.py$|
             dt/core/naming\.py$|
             dt/db/client\.py$|
             dt/db/retired_names\.py$|
@@ -613,7 +613,7 @@ repos:
             db/rehearsal/lib\.sh$|
             db/tuning\.py$|
             docker-compose\.yml$|
-            dt/calib/p3_meti_spatial\.py$|
+            dt/training/p3_meti_spatial\.py$|
             dt/db/__init__\.py$|
             dt/db/client\.py$|
             dt/foundation/build_admin_simplified\.py$|
@@ -730,7 +730,7 @@ repos:
             docs/architecture/diagrams/make_diagrams\.py$|
             dt/__main__\.py$|
             dt/api/main\.py$|
-            dt/calib/lf_adj_v5\.py$|
+            dt/training/lf_adj_v5\.py$|
             dt/db/lock\.py$|
             dt/foundation/build_canonical_roster\.py$|
             dt/foundation/build_capacity_crosswalk\.py$|

@@ -320,8 +320,8 @@ components:
   # engine. The evaluation harness runs today (#1100); parked (built on main, not running): the promotion gate (dt/validate/promotion_gate.py),
   # the model package packages/substation-load (features.py, estimator.py, pyfunc.py), the DAG scenario_run and the scenario engine
   # packages/scenario-engine (spec.py, contract.py and the entry points, tracking.py, engine.py). The engine registry and the headroom loader retire.
-  calibration_pipeline:
-    name: Calibration pipeline
+  training_pipeline:
+    name: Training pipeline
     technology: Airflow DAG per model family
     status: planned
     description: "features, checks, fit, scoring, gate, registration"
@@ -359,7 +359,7 @@ components:
     name: Estimator
     technology: scikit-learn estimator API
     status: parked
-    description: "fit: calibration; predict: the hourly estimate"
+    description: "fit: learns the parameters; predict: the hourly estimate"
     to_be: {status: running, change: new, decisions: ["0080"]}
   model_pyfunc:
     name: Pyfunc wrapper
@@ -506,9 +506,9 @@ relations:
   api_airflow: {from: api, to: airflow, verb: "Tier 3: starts scenario_run, reads its state", protocol: Airflow REST API v2,
                 status: planned}
   # the model and scenario platform, at component level
-  calibration_fit: {from: calibration_pipeline, to: model_estimator, verb: Calls fit, protocol: "@task.docker", status: planned}
-  calibration_scores: {from: calibration_pipeline, to: evaluation_harness, verb: Scores the candidate, protocol: task, status: planned}
-  calibration_gates: {from: calibration_pipeline, to: promotion_gate, verb: Gates the candidate, protocol: task, status: planned}
+  training_fit: {from: training_pipeline, to: model_estimator, verb: Calls fit, protocol: "@task.docker", status: planned}
+  training_scores: {from: training_pipeline, to: evaluation_harness, verb: Scores the candidate, protocol: task, status: planned}
+  training_gates: {from: training_pipeline, to: promotion_gate, verb: Gates the candidate, protocol: task, status: planned}
   harness_logs: {from: evaluation_harness, to: mlflow, verb: Logs the eight KPIs, protocol: mlflow.log_metrics, status: planned}
   gate_registers: {from: promotion_gate, to: mlflow, verb: "Registers a passing version", protocol: MLflow client, status: planned}
   release_promotes: {from: approval, to: mlflow, verb: Moves @champion, protocol: "promote.yml, promotion account", status: planned}
@@ -1500,6 +1500,8 @@ names:
     - {name: '"Signed-in members and the lab"', kind: member-facing copy, target: open, stage: 1,
        decide: "a glossary term first, then its own copy pull request (served text; the pinned copy counts move)"}
     - {name: "the lab, the lab database, lab schemas, lab stack (prose)", kind: prose, target: "the warehouse database, the warehouse schemas, the database stack", stage: 1}
+    - {name: dt/calib, kind: package, target: dt/training, stage: 1, ratchet: false,
+       note: "the project lead's ruling of 2026-12-18: the model interface says fit and predict, and this package is the fit step (#1255); the Airflow task id station_levels keeps its name, because it names its output and Airflow keys task history by task_id"}
   unchanged:
     names:
       - {name: "the host's Windows account domain", kind: host, why: "not PGDT's (the ruling)"}
@@ -1521,7 +1523,7 @@ names:
     - {name: pgdt_migrator, kind: database role,
        note: "the migration role of decision 0064: it applies merged migrations from a GitHub Actions job and owns the application schemas; not a superuser, with CREATEROLE"}
     - {name: pgdt_engine, kind: database role,
-       note: "the published estimate's own login role (decision 0065, as 0075 amends it; db/migrate_080): reads the relations its code reads, and those its calibration step dt/calib/p0_phantom_lf.py is to read as it, TEPCO's truth through validation.v_tepco_truth_key (db/migrate_202612181410), writes lab_data.estimated_demand, lab_data.estimation_run and the two run-registry logs, creates nothing; all-rows policies where row security needs one; joins no layer role; connects over the DSN in PGDT_ENGINE_DSN_FILE"}
+       note: "the published estimate's own login role (decision 0065, as 0075 amends it; db/migrate_080): reads the relations its code reads, and those its calibration step dt/training/p0_phantom_lf.py is to read as it, TEPCO's truth through validation.v_tepco_truth_key (db/migrate_202612181410), writes lab_data.estimated_demand, lab_data.estimation_run and the two run-registry logs, creates nothing; all-rows policies where row security needs one; joins no layer role; connects over the DSN in PGDT_ENGINE_DSN_FILE"}
     - {name: pgdt_ingest, kind: database role,
        note: "the ingest layer's NOLOGIN group role of decision 0065; member: pgdt_platform"}
     - {name: pgdt_transform, kind: database role,

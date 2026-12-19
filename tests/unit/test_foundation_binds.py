@@ -1,4 +1,4 @@
-"""dt/calib and nine dt/foundation scripts bind their values (#345, slice 6a of docs/proposals/2026-12-15_db_client_psycopg.md): level 1 of the
+"""dt/training and nine dt/foundation scripts bind their values (#345, slice 6a of docs/proposals/2026-12-15_db_client_psycopg.md): level 1 of the
 plan's proof.
 
 For every statement converted, the text sent (dt.db.bind, what `frame` and psql receive) is compared with the text the old code built by
@@ -123,8 +123,8 @@ def test_a_name_with_an_apostrophe_or_a_backslash_binds_as_the_old_quoting_or_an
     assert bind("x = ANY(%s)", [[APOSTROPHE, "a b"]]) == """x = ANY('{O''Hara,"a b"}')"""
 
 
-# ── dt/calib/dd_monthly_factor.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-DD = "dt/calib/dd_monthly_factor.py"
+# ── dt/training/dd_monthly_factor.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+DD = "dt/training/dd_monthly_factor.py"
 
 
 def old_dd_z2(u):
@@ -178,8 +178,8 @@ def test_dd_monthly_factor_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_
     assert "validation.flow_lt_truth" not in "".join(db.sent[:3])  # the truth read is where it was, one per judged area
 
 
-# ── dt/calib/p0_phantom_lf.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-P0 = "dt/calib/p0_phantom_lf.py"
+# ── dt/training/p0_phantom_lf.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+P0 = "dt/training/p0_phantom_lf.py"
 
 
 def old_p0_roster(U):
@@ -422,7 +422,7 @@ def _quoted(text):
 
 
 def test_pv1_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_path):
-    from dt.calib import regen_check
+    from dt.training import regen_check
 
     monkeypatch.setattr(regen_check, "output_paths", lambda check, prefix, paths: {p: tmp_path / p.name for p in paths})
     seen = []

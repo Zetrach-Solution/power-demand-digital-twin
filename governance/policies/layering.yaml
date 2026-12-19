@@ -65,7 +65,7 @@ schemas:
   lab_data:
     role: core
     means: the single source of truth for estimates, and the run registry
-    writers: [pipelines.persist_stage2_fy2024, pipelines.sync_canonical, dt.foundation, dt.calib, dt.ingest]
+    writers: [pipelines.persist_stage2_fy2024, pipelines.sync_canonical, dt.foundation, dt.training, dt.ingest]
     exceptions:
       - who: dt.validate.publish_capture
         writes: lab_data.estimation_run
@@ -139,7 +139,7 @@ schemas:
       The database role pgdt_estimation may write here and nowhere else.
     # pipelines.persist_stage2_fy2024: trial runs (DT_RUN_PREFIX=trial_...) write their
     # rows to exp_estimation.estimated_demand and never to lab_data (IWA-79, PR Zetrach-Solution/power-grid-dt-history#27).
-    writers: [dt.engine, dt.calib, dt.foundation, pipelines.persist_stage2_fy2024]
+    writers: [dt.engine, dt.training, dt.foundation, pipelines.persist_stage2_fy2024]
 
   staging:
     role: scratch

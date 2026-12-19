@@ -135,7 +135,6 @@ type = "forbidden"
 source_modules = [
     "dt.__main__",
     "dt.api",
-    "dt.calib",
     "dt.config",
     "dt.core",
     "dt.disclosure",
@@ -146,6 +145,7 @@ source_modules = [
     "dt.paths",
     "dt.publish",
     "dt.registry",
+    "dt.training",
     "dt.validate",
 ]
 forbidden_modules = ["psycopg", "psycopg2", "sqlalchemy"]
@@ -164,7 +164,6 @@ source_modules = ["dt.db"]
 forbidden_modules = [
     "dt.__main__",
     "dt.api",
-    "dt.calib",
     "dt.config",
     "dt.core",
     "dt.disclosure",
@@ -175,6 +174,7 @@ forbidden_modules = [
     "dt.paths",
     "dt.publish",
     "dt.registry",
+    "dt.training",
     "dt.validate",
 ]
 
@@ -220,7 +220,8 @@ disable_error_code = ["var-annotated"]
 # the three modules of the next block, attr-defined) stay on. This list only shrinks: a module leaves it when it passes the default check.
 [[tool.mypy.overrides]]
 module = [
-    "dt.calib.dd_monthly_factor", "dt.calib.p0_phantom_lf", "dt.calib.p3_meti_spatial", "dt.calib.p5_station_lf", "dt.calib.p7_hourshape_tepco",
+    "dt.training.dd_monthly_factor", "dt.training.p0_phantom_lf", "dt.training.p3_meti_spatial", "dt.training.p5_station_lf",
+    "dt.training.p7_hourshape_tepco",
     "dt.engine.estimate.v6_5.engine", "dt.foundation.apply_okinawa_official_load", "dt.foundation.area_allocation",
     "dt.foundation.build_canonical_roster", "dt.foundation.build_capacity_crosswalk", "dt.foundation.build_fit_regional",
     "dt.foundation.build_isj_chomoku", "dt.foundation.build_mesh_allocation_v2", "dt.foundation.build_pv_com_mesh", "dt.foundation.build_v5r_reconciled",

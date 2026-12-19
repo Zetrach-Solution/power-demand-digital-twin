@@ -75,7 +75,7 @@ REQUIRED = (
 GOLDEN = "the golden reference"
 GOLDEN_FILE = ROOT / "artifacts" / "golden" / "fy2024.json"
 PRIVATE = {
-    "artifacts/out/station_levels_v6.csv": GOLDEN,           # the engine's level per station; dt/calib/p0_phantom_lf.py writes it
+    "artifacts/out/station_levels_v6.csv": GOLDEN,           # the engine's level per station; dt/training/p0_phantom_lf.py writes it
     "artifacts/validation/h0/micro_accuracy.csv":            # gen_key_numbers' validation_entries (IWA-87); dt/validate/h0_rescore.py
         "42ca82a01f9fbe7ad0951fba075a4f7a905b7bcb64f81ed34eebbe663c55133c",
     "artifacts/out/micro_accuracy_v62.csv":                  # no generator; kept for dt/validate/h0_compare.py

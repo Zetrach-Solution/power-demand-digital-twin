@@ -6,7 +6,7 @@ import importlib.util
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "dt" / "calib" / "lf_adj_v5.py"
+SRC = ROOT / "dt" / "training" / "lf_adj_v5.py"
 FILE = ROOT / "artifacts" / "out" / "national_verdict_v5.csv"
 
 

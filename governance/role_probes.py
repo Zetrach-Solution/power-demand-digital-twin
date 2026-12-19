@@ -238,7 +238,7 @@ PROBES = {
         ("inserts into the estimate", "ok", _on_estimates("INSERT INTO {s}.estimated_demand SELECT * FROM {s}.estimated_demand WHERE false;")),
         ("appends a run registration", "ok", _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
         ("writes a run record", "ok", _on_estimates("UPDATE {s}.estimation_run SET notes = notes WHERE false;")),
-        # the calibration step, dt/calib/p0_phantom_lf.py (migrate_202612181410): TEPCO's truth through one view, and no other truth
+        # the calibration step, dt/training/p0_phantom_lf.py (migrate_202612181410): TEPCO's truth through one view, and no other truth
         ("reads TEPCO's truth banks", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.tepco_bank_fy2024_full LIMIT 1) s;"),
         ("reads the TEPCO truth keys", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.v_tepco_truth_key LIMIT 1) s;"),
         ("cannot read the whole naming bridge", "denied", "SELECT 1 FROM validation.station_key_map LIMIT 1;"),

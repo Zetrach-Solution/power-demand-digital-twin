@@ -13,7 +13,7 @@ and a clean rejection is finished work.
 
 ## 2. Owns
 
-- **Code**: `dt/engine` `dt/calib` `dt/foundation`
+- **Code**: `dt/engine` `dt/training` `dt/foundation`
   `pipelines/persist_stage2_fy2024.py`.
 - **Schema**: its own experiment schema. It writes nowhere else in the database; the
   run registry is written through the persist pipeline.

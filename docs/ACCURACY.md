@@ -232,7 +232,7 @@ examiner statistic on 2026-08-01, and the 5,968 register-coverage decision of
 2026-07-24 accepted four areas in band as its consequence.
 
 A second area-level reading is `artifacts/out/national_verdict_v6.csv`, written by
-`dt/calib/p0_phantom_lf.py:211`. Its `ratio_mid` is the ratio to EGC, the published
+`dt/training/p0_phantom_lf.py:211`. Its `ratio_mid` is the ratio to EGC, the published
 sales statistics by voltage (`public_data.area_demand_by_voltage`, an examiner
 statistic). It counts only
 stations present in `station_levels_v6.csv`, 406 fewer than the runs (see S1). It
@@ -310,7 +310,7 @@ stations (engine-id basis) and 2,193 MW of annual-mean level.
 
 These stations get no load probability and no `PLOAD_SCALE`. The main path builds
 `level = cap × lf_u × P`, with `lf_u = LF_REAL × lf_adj_area / lf_adj_TEPCO ×
-PLOAD_SCALE` (`dt/calib/p0_phantom_lf.py:162,194`). The fallback is
+PLOAD_SCALE` (`dt/training/p0_phantom_lf.py:162,194`). The fallback is
 `cap × lf_adj_area`. Divide the second by the first and `lf_adj_area` cancels. For
 any station in any area, on the recorded constants, the fallback runs at
 `lf_adj_TEPCO / (LF_REAL × PLOAD_SCALE × P)` = 0.343 / (0.4213 × P) = 0.814 / P of

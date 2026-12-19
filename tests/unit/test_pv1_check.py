@@ -11,7 +11,7 @@ import pathlib
 import re
 import sys
 
-from dt.calib import regen_check as rc
+from dt.training import regen_check as rc
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PV1 = ROOT / "dt" / "foundation" / "pv1_national.py"

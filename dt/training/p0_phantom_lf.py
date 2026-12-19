@@ -18,10 +18,10 @@ This script:
      is fed in).
 
 Usage:
-  python dt/calib/p0_phantom_lf.py           rebuild; writes station_levels_v6.csv,
+  python dt/training/p0_phantom_lf.py           rebuild; writes station_levels_v6.csv,
                                              national_verdict_v6.csv and the derived-constant
                                              record (dt.registry.derived)
-  python dt/calib/p0_phantom_lf.py --check   rebuild into a scratch directory, compare
+  python dt/training/p0_phantom_lf.py --check   rebuild into a scratch directory, compare
                                              national_verdict_v6.csv and the constants with HEAD
                                              and station_levels_v6.csv (untracked) with its pin in
                                              artifacts/golden/fy2024.json; write nothing; exit 1 on
@@ -42,11 +42,11 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 from dt import db  # values are bound by dt.db (params=); the engine's qdf takes none
-from dt.calib import regen_check as _check
 from dt.engine.estimate.v6_5 import REGIONS, ROOT, norm2, qdf
 from dt.registry import derived as _derived
+from dt.training import regen_check as _check
 
-# Check mode (IWA-110; hardened in IWA-132). See Usage above and dt/calib/regen_check.py.
+# Check mode (IWA-110; hardened in IWA-132). See Usage above and dt/training/regen_check.py.
 CHECK = "--check" in sys.argv[1:]
 STATION_LEVELS = pathlib.Path(ROOT) / "artifacts" / "out" / "station_levels_v6.csv"
 NATIONAL_VERDICT = pathlib.Path(ROOT) / "artifacts" / "out" / "national_verdict_v6.csv"

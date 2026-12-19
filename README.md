@@ -71,7 +71,7 @@ dt/            the computation kernel — the only package meant to be imported
   db/          the only place that reaches the database
   ingest/      fetching public data and loading it
   foundation/  roster, mesh allocation, topology, PV siting  <- the twin asset
-  calib/       deriving coefficients in the calibration area
+  training/    the fit step: learning the engine's parameters from the calibration area
   engine/estimate/v6_5/   the published engine
   validate/    checking against evidence the engine never saw
   registry/    provenance: what went in, what was derived, what came out

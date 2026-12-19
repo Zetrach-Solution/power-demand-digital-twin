@@ -20,12 +20,12 @@ the file.
 
 | file | what it is | written by | read by |
 |---|---|---|---|
-| `station_levels_v6.csv` | per-station level (the engine's input); in the private data root, not tracked (`docs/DATA_CONTRACT.md` §5.4) | `dt/calib/p0_phantom_lf.py` | `dt/engine/estimate/v6_5/engine.py`, `dt/calib/p5_station_lf.py` |
-| `hourshape_factor_tepco.json` | ⑧ time-of-day correction coefficients (TEPCO z2 only) | `dt/calib/p7_hourshape_tepco.py` | `dt/engine/estimate/v6_5/engine.py` |
+| `station_levels_v6.csv` | per-station level (the engine's input); in the private data root, not tracked (`docs/DATA_CONTRACT.md` §5.4) | `dt/training/p0_phantom_lf.py` | `dt/engine/estimate/v6_5/engine.py`, `dt/training/p5_station_lf.py` |
+| `hourshape_factor_tepco.json` | ⑧ time-of-day correction coefficients (TEPCO z2 only) | `dt/training/p7_hourshape_tepco.py` | `dt/engine/estimate/v6_5/engine.py` |
 | `tepco_edges_raw.csv` | TEPCO edge table (measured station to far-end station); input to the residual method's full-topology KCL (A matrix v1) | `dt/foundation/tepco_amatrix_build.py` | `dt/engine/estimate/v6_5/engine.py`, `dt/foundation/keitozu_far_solve.py`, `dt/foundation/keitozu_integrate.py`, `dt/foundation/tepco_amatrix_kcl.py`, `dt/foundation/tepco_far_resolve_v2.py` |
 | `stage2_monthly_blind.csv` | monthly validation summary, the validator's record. Persist copied it into the run registry until IWA-79 and no longer reads it | `dt/validate/stage2_monthly_blend.py` | `dt/validate/h0_compare.py`, `governance/golden.py` |
 | `stage2_blend_validation.csv` | monthly validation detail (validation side) | `dt/validate/stage2_monthly_blend.py` | — (a record) |
-| `national_verdict_v6.csv` | capture by area, the latest check; the ratio to EGC lives here | `dt/calib/p0_phantom_lf.py` | — (a report) |
+| `national_verdict_v6.csv` | capture by area, the latest check; the ratio to EGC lives here | `dt/training/p0_phantom_lf.py` | — (a report) |
 | `examiner_harmonized_fy2024.csv` | the monthly comparison after meter-reading harmonization; `alpha` feeds the v5R reconciliation | `dt/validate/examiner_harmonize.py` | `dt/foundation/build_v5r_reconciled.py`, `dt/validate/h0_compare.py` |
 | `persist_stage2_summary.csv` | the record of each persist run | `pipelines/persist_stage2_fy2024.py` | — (a record) |
 | `keitozu_labels.csv` | labels read from the system diagrams (register evidence); in the private data root, not tracked (`docs/DATA_CONTRACT.md` §5.4) | `dt/foundation/keitozu_ocr.py` | `dt/foundation/keitozu_far_solve.py` |
@@ -43,8 +43,8 @@ stays visible (IWA-83).
 
 | file | what it is | read by | status |
 |---|---|---|---|
-| `national_verdict_v5.csv` | `lf_adj` per area, used for the level transfer and the S1 fallback | `dt/engine/estimate/v6_5/engine.py`, `dt/calib/p0_phantom_lf.py`, `dt/validate/stage2_monthly_blend.py` | no generator here or in the archive. It was listed as historical until 2026-09-11, while the engine read it every run |
-| `monthly_factor_tepco.json` | ⑧ monthly P2 coefficients (TEPCO z2 only, calibrated on TEPCO truth) | `dt/engine/estimate/v6_5/engine.py`, `dt/calib/dd_monthly_factor.py` | no generator here or in the archive |
+| `national_verdict_v5.csv` | `lf_adj` per area, used for the level transfer and the S1 fallback | `dt/engine/estimate/v6_5/engine.py`, `dt/training/p0_phantom_lf.py`, `dt/validate/stage2_monthly_blend.py` | no generator here or in the archive. It was listed as historical until 2026-09-11, while the engine read it every run |
+| `monthly_factor_tepco.json` | ⑧ monthly P2 coefficients (TEPCO z2 only, calibrated on TEPCO truth) | `dt/engine/estimate/v6_5/engine.py`, `dt/training/dd_monthly_factor.py` | no generator here or in the archive |
 | `micro_accuracy_v62.csv` | per-station accuracy, v6.2 (1,678 rows); in the private data root, not tracked | `dt/validate/h0_compare.py`, `dt/validate/h0_rescore.py` | kept for comparison only. The published number of validated stations now comes from the generated `artifacts/validation/h0/micro_accuracy.csv` (`dt/validate/h0_rescore.py`) |
 
 ## The migration audit of 2026-07-28

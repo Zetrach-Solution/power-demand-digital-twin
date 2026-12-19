@@ -36,7 +36,7 @@ def test_a_sample_lock_gives_one_pin_per_distribution():
 def test_the_apis_imports_reach_the_repository_files_it_needs_and_nothing_of_the_engine():
     files, third = ac.import_closure(REPO, ac.ENTRY)
     assert {"dt/api/main.py", "dt/api/app.py", "dt/api/store.py", "dt/core/seal.py", "dt/disclosure/__init__.py"} <= set(files)
-    assert not [f for f in files if f.startswith(("dt/engine/", "dt/foundation/", "dt/validate/", "dt/calib/", "governance/", "pipelines/"))]
+    assert not [f for f in files if f.startswith(("dt/engine/", "dt/foundation/", "dt/validate/", "dt/training/", "governance/", "pipelines/"))]
     assert {"fastapi", "psycopg", "jwt", "yaml"} <= set(third)
 
 

@@ -343,7 +343,7 @@ bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger 
 the estimate skipped (the param's default), and the Operator triggers it by hand for a run that replaces the estimate, instead of
 typing the commands. It runs one run at a time. Ten tasks, in order; a red task skips the ones after it:
 
-1. `station_levels`: `python -m dt.calib.p0_phantom_lf`, the estimate's level file, built on this host; skipped with the estimate;
+1. `station_levels`: `python -m dt.training.p0_phantom_lf`, the estimate's level file, built on this host; skipped with the estimate;
 2. `estimate`: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py`, which replaces the published estimate. It runs only when
    the run's param `estimate` is true. The default is false: the task shows as skipped and the run re-projects the stored estimate;
 3. `sync_canonical`: `pipelines/sync_canonical.py`; it runs after a skipped `estimate` too, never after a red one;

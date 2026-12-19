@@ -1604,7 +1604,7 @@ def c4_l3_model_and_scenario_platform():
     _zone_title(d, "z_af_t", 48, 283, "airflow")
     E(d, "estimate_run", 60, 330, 180, 100)
     E(d, "evaluation_harness", 300, 330, 190, 100)
-    E(d, "calibration_pipeline", 550, 330, 160, 100)
+    E(d, "training_pipeline", 550, 330, 160, 100)
     E(d, "promotion_gate", 770, 330, 200, 100)
     E(d, "scenario_run", 1030, 330, 150, 100)
     # a model package
@@ -1634,10 +1634,10 @@ def c4_l3_model_and_scenario_platform():
     Rl(d, "harness_logs", [(470, 330), (470, 260)], at=(470, 295), maxw=120)
     Rl(d, "gate_registers", [(880, 330), (880, 260)], at=(880, 295), maxw=120)
     Rl(d, "base_case_mlflow", [(1000, 510), (1000, 260)], at=(1000, 295), maxw=96)
-    # training: the calibration pipeline scores, gates and fits
-    Rl(d, "calibration_scores", [(550, 380), (490, 380)], at=(520, 380), maxw=56)
-    Rl(d, "calibration_gates", [(710, 380), (770, 380)], at=(740, 380), maxw=56)
-    Rl(d, "calibration_fit", [(590, 430), (590, 455), (430, 455), (430, 510)], at=(510, 455), maxw=120)
+    # training: the training pipeline scores, gates and fits
+    Rl(d, "training_scores", [(550, 380), (490, 380)], at=(520, 380), maxw=56)
+    Rl(d, "training_gates", [(710, 380), (770, 380)], at=(740, 380), maxw=56)
+    Rl(d, "training_fit", [(590, 430), (590, 455), (430, 455), (430, 510)], at=(510, 455), maxw=120)
     # batch inference: estimate_run runs the champion's predict
     Rl(d, "estimate_predicts", [(200, 430), (200, 510)], at=(200, 470), maxw=96)
     Rl(d, "estimate_writes", [(75, 430), (75, 690)], at=(75, 640), maxw=120)

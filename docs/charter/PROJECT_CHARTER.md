@@ -212,7 +212,7 @@ modelled, which is lowest in TEPCO and Chubu.
 |---|---|---|
 | Platform engineer | `dt/db` `dt/core` `dt/registry` `dt/publish` `dt/disclosure` `db/` `governance/` (except the merge path's code) `.github/` `pipelines/sync_canonical.py`, and the `lab_database` repository | `ROADMAP` `BACKLOG` `RUNBOOK` `PORTABILITY` `docs/ARCHITECTURE.md` `docs/DATA_CONTRACT.md` `docs/runbook/` |
 | Control-plane engineer | `governance/as_app.py` `governance/policy.py` `orchestration/` | `docs/runbook/airflow_wsl.md` |
-| Estimation scientist | `dt/engine` `dt/calib` `dt/foundation` `pipelines/persist_stage2_fy2024.py` | `docs/ACCURACY.md` `docs/REJECTED.md` `docs/MODEL_CARD.md` `artifacts/out/MANIFEST.md` |
+| Estimation scientist | `dt/engine` `dt/training` `dt/foundation` `pipelines/persist_stage2_fy2024.py` | `docs/ACCURACY.md` `docs/REJECTED.md` `docs/MODEL_CARD.md` `artifacts/out/MANIFEST.md` |
 | Validator | `dt/validate` `artifacts/golden/` | the scoring protocol `docs/key_numbers.json` (decision 0047) |
 | Product engineer | `web/` from 2026-10-22. `pipelines/build_explorer.py` `output/`, and later the API, are held by the platform engineer until Stage 3 | — |
 | Product designer | `docs/design/` | — |
