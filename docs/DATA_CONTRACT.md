@@ -151,7 +151,7 @@ C43 is not in `governance/check_contracts.py` (#492). It has two halves:
 
 What C43 does not see: a migration that creates a table fails C43 only once it is applied, since a pull request does not write the database; and the live `pgdt_pub` catalogue, until a read-only route to it exists for the contracts.
 
-**The published datasets as ODCS contracts.** Each dataset the members' API serves has a machine-readable contract in the Open Data Contract Standard (ODCS) v3, `contracts/odcs/<dataset>.odcs.yaml`, for a buyer's tools. It restates the dataset's dbt definition and adds its owner, its service level and the tests that hold its quality; it defines nothing. `tests/unit/test_odcs_contracts.py` fails when one drifts from the dbt definition or a published dataset has none. It does not check conformance to the standard itself: neither the official ODCS JSON Schema nor `datacontract lint` is in this repository yet.
+**The published datasets as ODCS contracts.** Each dataset the members' API serves has a machine-readable contract in the Open Data Contract Standard (ODCS) v3, `contracts/odcs/<dataset>.odcs.yaml`, for a buyer's tools. It restates the dataset's dbt definition and adds its owner, its service level and the tests that hold its quality; it defines nothing. `tests/unit/test_odcs_contracts.py` fails when one drifts from the dbt definition or a published dataset has none. It also validates each contract against the official ODCS JSON Schema of the version the contract declares, vendored in `contracts/odcs/standard/`.
 
 ### 5.4 Tracked data files only shrink, and none is new per station (C16b)
 
