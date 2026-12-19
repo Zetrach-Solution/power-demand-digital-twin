@@ -62,6 +62,7 @@ tables (decision 0081 points 1 and 2) in the namespace `scenario`:
 - `scenario_result_hourly`: version, run, station, hour (from 0) and the three delta series of `Delta` in kW. Partitioned by version and
   run (identity), sorted by station and hour.
 - `scenario_result_kpi`: version, run, station, KPI name and value, partitioned like the hourly table.
+- `base_case_headroom`: the base case's indicative headroom by published build (decision 0081 point 7), a reverse and a load row per station holding the rows of `dt.publish.headroom.plan_rows`; `write_headroom` writes a build once, `read_headroom` gives the plan back.
 
 Each table carries fixed Iceberg field ids and a `comment` property naming decision 0081. The functions take any PyIceberg `Catalog`:
 

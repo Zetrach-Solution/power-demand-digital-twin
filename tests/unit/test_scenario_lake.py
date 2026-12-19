@@ -60,11 +60,13 @@ def test_the_tables_carry_their_field_ids_partitioning_and_note(catalog: SqlCata
         "scenario_version",
         "scenario_result_hourly",
         "scenario_result_kpi",
+        "base_case_headroom",
     }
     for identifier, expected in (
         (lake.VERSION_TABLE, lake.VERSION_SCHEMA),
         (lake.HOURLY_TABLE, lake.HOURLY_SCHEMA),
         (lake.KPI_TABLE, lake.KPI_SCHEMA),
+        (lake.HEADROOM_TABLE, lake.HEADROOM_SCHEMA),
     ):
         table = catalog.load_table(identifier)
         assert [(f.field_id, f.name) for f in table.schema().fields] == [
@@ -77,6 +79,9 @@ def test_the_tables_carry_their_field_ids_partitioning_and_note(catalog: SqlCata
         (2, "identity"),
     ]
     assert [f.source_id for f in hourly.sort_order().fields] == [3, 4]
+    headroom = catalog.load_table(lake.HEADROOM_TABLE)
+    assert [(f.source_id, f.name) for f in headroom.spec().fields] == [(1, "base_run")]
+    assert [f.source_id for f in headroom.sort_order().fields] == [3, 4]
 
 
 def test_registering_a_spec_twice_writes_one_version(catalog: SqlCatalog):

@@ -43,7 +43,16 @@ from dt import db  # noqa: E402
 from dt.publish import headroom, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 from dt.publish.headroom import (  # noqa: E402,F401  (the plan of the rows is the rule module's; these names stay reachable here for the loader's tests)
-    FLAG_COLUMNS, LOAD_COLUMNS, MEMBER_REASONS, PUB_COLUMNS, HeadroomStop, plan_rows, series_is_own, station_facts, value_columns)
+    FLAG_COLUMNS,
+    LOAD_COLUMNS,
+    MEMBER_REASONS,
+    PUB_COLUMNS,
+    HeadroomStop,
+    plan_rows,
+    series_is_own,
+    station_facts,
+    value_columns,
+)
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 DEFINITIONS = ("long_feeder_radius_km", "long_feeder_flagged", "headroom_claim_id", "headroom_claim")
