@@ -253,10 +253,10 @@ def _tiers_and_key_node(db):
 def tier_counts(pairs, db=None):
     """tier_counts_by_area(load()[0]) for the register pairs `pairs` (utility, engine id, register id, name, capacity), as load() bridges them:
     what dt/publish/gen_key_numbers.py publishes as tiers.register, without the two scans of the estimate's ~54 million rows that load() makes
-    (most of contract C15's time).
+    (most of the generator's `--check`'s time).
 
     The caller hands the pairs, bridged from the persist record (dt/registry/run_record.py: published_pairs), which holds the same stations as
-    the rows wherever run_record.compare holds; the full tier's C15 fails where it does not, and the 5,968 headline rests on the same record.
+    the rows wherever run_record.compare holds; the full tier of the generator's check fails where it does not, and the 5,968 headline rests on the same record.
     The Kansai roster and the no-covariate set are not read: in build_records they decide only the series state and the flag words, never which
     stations there are or a station's tier_code, which come from the pairs, canonical.demand and canonical.station_features alone.
     tests/unit/test_tier_notes.py holds the two equal on a fixture."""
