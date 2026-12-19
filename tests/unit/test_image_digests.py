@@ -476,27 +476,31 @@ def test_publish_runs_hosted_on_a_push_to_main_and_only_it_may_write_packages():
     assert "secrets." not in text and "docker push" not in text
 
 
-def test_publish_pushes_both_images_by_the_commit_attests_each_digest_and_uploads_the_record():
+def test_publish_pushes_the_three_images_by_the_commit_attests_each_digest_and_uploads_the_record():
     _, job = _publish()
     steps = job["steps"]
     uses = [s.get("uses", "") for s in steps]
     assert uses.index("./.github/actions/setup-pgdt") < next(i for i, s in enumerate(steps) if "image_digests.py prepare" in s.get("run", ""))
     builds = {s["id"]: s for s in steps if s.get("uses", "").startswith("docker/build-push-action@")}
-    assert set(builds) == {"api", "web"}
-    for sid, name in (("api", "pgdt-api"), ("web", "pgdt-web")):
+    assert set(builds) == {"api", "web", "engine"}
+    for sid, name, context in (("api", "pgdt-api", "."), ("web", "pgdt-web", "."), ("engine", "pgdt-substation-load", "packages/substation-load")):
         w = builds[sid]["with"]
-        assert w["context"] == "." and w["push"] is True and w["tags"] == "${{ env.REGISTRY }}/" + name + ":${{ github.sha }}"
+        assert w["context"] == context and w["push"] is True and w["tags"] == "${{ env.REGISTRY }}/" + name + ":${{ github.sha }}"
+        assert w["provenance"] is False                                                                      # the provenance is the attestation below
         assert "org.opencontainers.image.revision=${{ github.sha }}" in w["labels"]
         att = next(s for s in steps if s.get("uses", "").startswith("actions/attest@") and "sbom-path" not in s["with"] and s["with"]["subject-name"].endswith(name))
         assert att["with"] == {"subject-name": "${{ env.REGISTRY }}/" + name, "subject-digest": "${{ steps." + sid + ".outputs.digest }}", "push-to-registry": True}
     assert builds["web"]["with"]["build-contexts"] == "glyphs=${{ steps.inputs.outputs.glyphs }}"
+    assert builds["engine"]["with"]["file"] == "packages/substation-load/Dockerfile" and "build-contexts" not in builds["engine"]["with"]
+    assert job["outputs"]["engine-digest"] == "${{ steps.engine.outputs.digest }}"                           # the digest model_registry.register takes
     record = next(s for s in steps if "image_digests.py published" in s.get("run", ""))
     assert record["env"]["API_DIGEST"] == "${{ steps.api.outputs.digest }}" and record["env"]["WEB_DIGEST"] == "${{ steps.web.outputs.digest }}"
+    assert record["env"]["ENGINE_DIGEST"] == "${{ steps.engine.outputs.digest }}" and '--engine "$ENGINE_DIGEST"' in record["run"]
     assert "${{" not in record["run"] and '--out "$RUNNER_TEMP/image-digests/' + idg.PUBLISHED_FILE + '"' in record["run"]
     keep = next(s for s in steps if s.get("with", {}).get("name") == idg.PUBLISHED_ARTIFACT)
     assert keep["uses"].startswith("actions/upload-artifact@") and "continue-on-error" not in keep and "if" not in keep
     assert keep["with"]["path"] == "${{ runner.temp }}/image-digests/" + idg.PUBLISHED_FILE and keep["with"]["if-no-files-found"] == "error"
-    assert steps.index(record) > max(steps.index(s) for s in steps if "attest" in s.get("uses", ""))         # recorded only once both are attested
+    assert steps.index(record) > max(steps.index(s) for s in steps if "attest" in s.get("uses", ""))         # recorded only once all three are attested
 
 
 def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushes_only_what_the_go_covers():
@@ -504,7 +508,7 @@ def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushe
     steps = job["steps"]
     record = next(s for s in steps if "image_digests.py published" in s.get("run", ""))
     keep = next(s for s in steps if s.get("with", {}).get("name") == idg.PUBLISHED_ARTIFACT)
-    for sid, name in (("api", "pgdt-api"), ("web", "pgdt-web")):
+    for sid, name in (("api", "pgdt-api"), ("web", "pgdt-web"), ("engine", "pgdt-substation-load")):
         sbom_file = "${{ runner.temp }}/sbom-" + name + ".spdx.json"
         sbom = next(s for s in steps if s.get("uses", "").startswith("anchore/sbom-action@") and name + "@" in s["with"]["image"])
         assert sbom["with"] == {"image": "${{ env.REGISTRY }}/" + name + "@${{ steps." + sid + ".outputs.digest }}", "format": "spdx-json",
@@ -517,7 +521,8 @@ def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushe
         assert scan["with"]["output-file"] == "${{ runner.temp }}/grype-" + name + ".json"
         assert steps.index(sbom) < steps.index(att) < steps.index(record) < steps.index(keep) < steps.index(scan)   # a scan never holds the record
     pushed = [s["name"] for s in steps if s.get("with", {}).get("push-to-registry") is True]
-    assert pushed == ["attest the build provenance of pgdt-api", "attest the build provenance of pgdt-web"]   # what the GO of 2026-12-11 covers
+    assert pushed == ["attest the build provenance of pgdt-api", "attest the build provenance of pgdt-web",
+                      "attest the build provenance of pgdt-substation-load"]                                  # build provenance only; SBOMs wait for their GO
     chain = steps[-1]
     assert chain["uses"].startswith("actions/upload-artifact@") and chain["with"]["name"] == "image-supply-chain"
     assert chain["if"] == "${{ !cancelled() }}" and chain["continue-on-error"] is True                          # kept when a scan failed; never holds the job
@@ -525,15 +530,18 @@ def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushe
 
 
 def test_the_ghcr_record_names_each_image_by_digest_and_is_refused_when_it_does_not_hold(tmp_path):
-    api, web = digest_of("api"), digest_of("web")
-    rec = idg.published_record(A, {"pgdt-api": api, "pgdt-web": web}, "https://run")
+    api, web, engine = digest_of("api"), digest_of("web"), digest_of("engine")
+    three = {"pgdt-api": api, "pgdt-web": web, "pgdt-substation-load": engine}
+    rec = idg.published_record(A, three, "https://run")
     assert rec["images"]["pgdt-api"] == {"image": "ghcr.io/zetrach-solution/pgdt-api", "digest": api, "ref": f"ghcr.io/zetrach-solution/pgdt-api@{api}"}
+    assert rec["images"]["pgdt-substation-load"]["ref"] == f"ghcr.io/zetrach-solution/pgdt-substation-load@{engine}"
     assert rec["commit"] == A and idg.published_problems(rec) == []
-    for bad in ({"pgdt-api": api}, {"pgdt-api": api, "pgdt-web": "sha256:short"}, {"pgdt-api": api, "pgdt-web": "latest"}):
+    for bad in ({"pgdt-api": api}, {"pgdt-api": api, "pgdt-web": web}, {**three, "pgdt-web": "sha256:short"}, {**three, "pgdt-web": "latest"},
+                {**three, "pgdt-substation-load": "latest"}):
         with pytest.raises(idg.RecordError):
             idg.published_record(A, bad)
     with pytest.raises(idg.RecordError):
-        idg.published_record("main", {"pgdt-api": api, "pgdt-web": web})
+        idg.published_record("main", three)
     p = tmp_path / idg.PUBLISHED_FILE
     p.write_text(json.dumps(rec), encoding="utf-8")
     assert idg.read_published(p, A) == rec
@@ -547,10 +555,11 @@ def test_the_ghcr_record_names_each_image_by_digest_and_is_refused_when_it_does_
 def test_published_from_the_command_line_writes_the_record_and_the_summary_with_no_record_folder(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv(idg.ENV_NAME, raising=False)
     out, summary = tmp_path / "x" / idg.PUBLISHED_FILE, tmp_path / "summary.md"
-    api, web = digest_of("api"), digest_of("web")
-    args = ["published", "--sha", A, "--api", api, "--web", web, "--out", str(out), "--summary", str(summary)]
+    api, web, engine = digest_of("api"), digest_of("web"), digest_of("engine")
+    args = ["published", "--sha", A, "--api", api, "--web", web, "--engine", engine, "--out", str(out), "--summary", str(summary)]
     assert idg.main(args) == 0
     assert idg.read_published(out, A)["images"]["pgdt-web"]["digest"] == web
+    assert idg.read_published(out, A)["images"]["pgdt-substation-load"]["digest"] == engine
     assert f"ghcr.io/zetrach-solution/pgdt-api@{api}" in summary.read_text(encoding="utf-8")
     assert idg.main(args[:4] + ["sha256:nothex"] + args[5:]) == 1 and "STOP" in capsys.readouterr().err
 
@@ -561,12 +570,14 @@ WEB_COPIES = {"requirements_lock.txt", "dt/", "db/pub/", "conf/deploy/host.env.t
 
 
 def test_a_public_image_carries_code_and_metadata_never_a_data_asset():
-    """The GHCR packages are public (decision 0051's log, 2026-12-11), so neither build context may let a data location in."""
-    rules = [ln.strip() for ln in (ROOT / "conf/deploy/api.Dockerfile.dockerignore").read_text(encoding="utf-8").splitlines()]
-    rules = [r for r in rules if r and not r.startswith("#")]
-    kept = [r[1:].rstrip("/") for r in rules if r.startswith("!")]
-    assert rules[0] == "*" and kept                                                                             # an allowlist
-    assert [p for p in kept if DATA_LOCATION.search(p)] == []
+    """The GHCR packages are public (decision 0051's log, 2026-12-11), so no build context may let a data location in."""
+    for ignore in ("conf/deploy/api.Dockerfile.dockerignore", "packages/substation-load/Dockerfile.dockerignore"):
+        rules = [ln.strip() for ln in (ROOT / ignore).read_text(encoding="utf-8").splitlines()]
+        rules = [r for r in rules if r and not r.startswith("#")]
+        kept = [r[1:].rstrip("/") for r in rules if r.startswith("!")]
+        assert rules[0] == "*" and kept, ignore                                                                 # an allowlist
+        assert [p for p in kept if DATA_LOCATION.search(p)] == [], ignore
+    assert sorted(r[1:].rstrip("/") for r in rules if r.startswith("!")) == ["pyproject.toml", "src", "uv.lock"]   # the engine: its code and lock only
     web_ignore = {ln.strip() for ln in (ROOT / "conf/gateway/Dockerfile.web.dockerignore").read_text(encoding="utf-8").splitlines()}
     assert {"data", "output", "artifacts"} <= web_ignore
     copies = set()
