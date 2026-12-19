@@ -163,7 +163,8 @@ def test_the_vendored_schema_is_the_one_its_readme_records():
     # Git stores the file with LF endings; a Windows checkout may write CRLF, so the bytes are hashed with LF endings
     vendored = STANDARD / "odcs-json-schema-v3.0.2.json"
     digest = hashlib.sha256(vendored.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    recorded = re.search(r"^sha256: ([0-9a-f]{64})$", (STANDARD / "README.md").read_text(encoding="utf-8"), re.M)
+    readme = (STANDARD / "README.md").read_text(encoding="utf-8")
+    recorded = re.search(r"^sha256: ([0-9a-f]{64})$", readme, re.M)
     assert recorded and digest == recorded.group(1)
 
 
