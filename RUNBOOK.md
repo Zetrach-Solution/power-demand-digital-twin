@@ -3543,7 +3543,11 @@ writes the units):
 
 **Registering a model version.** `dt/registry/model_registry.py` registers a logged pyfunc (its `models:/m-...` URI, or `runs:/...`)
 as a version of the engine's candidates model, `<engine>-candidates`, tagged `git_sha` (the source run's `mlflow.source.git.commit`)
-and `image_digest`, and points `@challenger` at it; a consumer resolves an alias with its `resolve`, never a version number. It runs as
+and `image_digest`, and points `@challenger` at it; a consumer resolves an alias with its `resolve`, never a version number. The digest
+comes from the build's record, never typed: `gh run download <the publish run of the version's commit> -n image-digests`, then `gh
+attestation verify oci://ghcr.io/zetrach-solution/pgdt-substation-load@<its digest> --repo Zetrach-Solution/power-demand-digital-twin`,
+then `python -m dt model-registry register <uri> --name <engine> --engine-class <class> --image-record image-digests.json`, which refuses
+a record of another commit than the source run's (`--image-digest` is for a test store only). It runs as
 the MLflow service account `airflow`, the training pipeline's (decision 0080 point 2), from `pgdt-svc`'s `~/.mlflow/credentials`.
 In MLflow 3.18.1's basic auth, `CreateModelVersion` and `SetRegisteredModelAlias` both need `can_update` on the registered model
 (`validate_can_create_model_version` and `validate_can_set_model_or_prompt_version_alias` in `mlflow/server/auth/__init__.py`), and
@@ -3650,10 +3654,13 @@ gate run and clears only on promotion. `--byte-identical` compares the golden sa
 
 **The substation load engine as @challenger** (decision 0080 phase 2, `dt/validate/challenger.py`): an operator's step on ESI, never
 CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder (`python -m dt model-inputs export`), its ground-truth
-folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin:
+folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin, take the image's record
+from the publish run of the deployed commit and check the image's build provenance (the digest is read from the record, never typed):
+`gh run download <the publish run of the deployed commit> -n image-digests`, then `gh attestation verify
+oci://ghcr.io/zetrach-solution/pgdt-substation-load@<its digest in image-digests.json> --repo Zetrach-Solution/power-demand-digital-twin`, then
 `MLFLOW_TRACKING_URI=<the server> .venv/bin/python -m dt challenger --inputs <input folder> --truth-folder <truth folder> --truth T
 --substations S --evaluation-set evaluation_set@1 --protocol <protocol> --manifest dbt/target/manifest.json --run-results dbt/target/run_results.json --git-sha "$(git
-rev-parse HEAD)" --image-digest <the substation load image's sha256 digest> --baseline <baseline run>` (`--champion <run>` when the
+rev-parse HEAD)" --image-record image-digests.json --baseline <baseline run>` (a record of another commit is refused; `--champion <run>` when the
 champion's evaluation run is not the baseline run; `--key-map M`, a Parquet file of `utility`, `substation` and `key`, when the
 engine's substation keys are not the truth's columns). It refuses, before registering anything, truth that is not the evaluation set's,
 as the pin does. It logs the engine as a pyfunc in the experiment `substation-load`, registers it

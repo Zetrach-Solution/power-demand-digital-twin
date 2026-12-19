@@ -587,14 +587,21 @@ def main(argv=None):
     )
     _arguments(ap)
     ap.add_argument("--git-sha", required=True)
-    ap.add_argument(
-        "--image-digest", required=True, help="the substation load image, sha256:<64 hex>"
+    image = ap.add_mutually_exclusive_group(required=True)
+    image.add_argument(
+        "--image-record",
+        help="the publish run's image-digests.json (gh run download -n image-digests), of --git-sha",
+    )
+    image.add_argument(
+        "--image-digest", help="the substation load image, sha256:<64 hex>, for a test store only"
     )
     ap.add_argument(
         "--champion", help="the champion's evaluation run id (default: the baseline run)"
     )
     a = ap.parse_args(argv)
     try:
+        if a.image_record:
+            a.image_digest = R.published_digest(a.image_record, a.git_sha)
         kwargs = _common(a)
         result = onboard(
             published(kwargs["input_location"]),

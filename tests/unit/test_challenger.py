@@ -288,6 +288,43 @@ def test_the_verb_is_dispatched():
     assert exit_.value.code == 0
 
 
+def test_the_verb_registers_with_the_records_digest_of_its_git_sha(tmp_path, monkeypatch, capsys):
+    """`--image-record`: the digest is the record's for --git-sha; a record of another commit is refused before anything is registered."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("image_digests", R.IMAGE_DIGESTS)
+    idg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(idg)
+    engine, other = "sha256:" + "e" * 64, "f" * 40
+
+    def record(sha):
+        path = tmp_path / f"{sha[:4]}.json"
+        digests = {n: engine for n in idg.PUBLISHED}  # the publish job's record of `sha`
+        path.write_text(json.dumps(idg.published_record(sha, digests)), encoding="utf-8")
+        return path
+
+    got = {}
+
+    def onboard(*args, **kwargs):
+        got.update(kwargs)
+        raise ValueError("stop after the digest")
+
+    monkeypatch.setattr(CH, "onboard", onboard)
+    monkeypatch.setattr(CH, "_common", lambda a: {"input_location": None})
+    monkeypatch.setattr(CH, "published", lambda location: None)
+    monkeypatch.setattr(CH.pd, "read_parquet", lambda path: None)
+    args = ["--inputs", "i", "--truth-folder", "t", "--truth", "T", "--substations", "S", "--evaluation-set", "e@1"]
+    args += ["--protocol", "p", "--manifest", "m", "--run-results", "r", "--baseline", "b", "--git-sha", SHA, "--image-record"]
+    assert CH.main([*args, str(record(other))]) == 2
+    assert "challenger refused: " in capsys.readouterr().err and got == {}
+    assert CH.main([*args, str(record(SHA))]) == 2
+    assert got["image_digest"] == engine and got["git_sha"] == SHA
+    for both in ([], ["--image-digest", DIGEST, "--image-record", "r.json"]):
+        with pytest.raises(SystemExit) as exit_:
+            CH.main(args[:-1] + both)
+        assert exit_.value.code == 2
+
+
 # ---------------------------------------------------------------- champion and challenger on one evaluation set (#1101)
 #
 # A store of its own, so the tests above keep theirs: no `@champion` at first, a stub 8 % over the truth at `@challenger`, the set

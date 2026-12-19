@@ -444,3 +444,52 @@ def test_main_registers_and_resolves(store, capsys):
         )
         == 2
     )
+
+
+def record(tmp_path, sha, images=None):
+    """A GHCR record of `sha` as the publish job writes it (`image_digests.published_record`), the engine's digest ENGINE."""
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location("image_digests", R.IMAGE_DIGESTS)
+    idg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(idg)
+    digests = {n: "sha256:" + str(i) * 64 for i, n in enumerate(idg.PUBLISHED)} | {
+        "pgdt-substation-load": ENGINE
+    }
+    rec = idg.published_record(sha, digests)
+    if images is not None:
+        rec["images"] = {n: e for n, e in rec["images"].items() if n in images}
+    path = tmp_path / f"image-digests-{sha[:4]}.json"
+    path.write_text(json.dumps(rec), encoding="utf-8")
+    return path
+
+
+ENGINE = "sha256:" + "e" * 64
+OTHER = "f" * 40
+
+
+def test_the_published_digest_is_the_records_for_its_commit_only(tmp_path):
+    assert R.published_digest(record(tmp_path, SHA), SHA) == ENGINE
+    with pytest.raises(ValueError, match=f"{OTHER[:10]}, not {SHA[:10]}"):
+        R.published_digest(record(tmp_path, OTHER), SHA)
+    with pytest.raises(ValueError, match="images does not name"):
+        R.published_digest(record(tmp_path, SHA, images={"pgdt-api", "pgdt-web"}), SHA)
+
+
+def test_main_registers_with_the_records_digest_of_the_source_commit(store, capsys):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp)
+    argv = ["register", info.model_uri, "--name", "n", "--engine-class", "R", "--image-record"]
+    assert R.main([*argv, str(record(tmp_path, OTHER))]) == 2
+    assert capsys.readouterr().out.strip().startswith("refused: ")
+    assert client.search_registered_models() == []
+    assert R.main([*argv, str(record(tmp_path, SHA))]) == 0
+    assert client.get_model_version("n-candidates", "1").tags["image_digest"] == ENGINE
+
+
+@pytest.mark.parametrize("image", [[], ["--image-digest", DIGEST, "--image-record", "r.json"]])
+def test_register_takes_one_of_record_or_digest(image):
+    with pytest.raises(SystemExit) as exit_:
+        R.main(["register", "runs:/x/model", "--name", "n", "--engine-class", "R", *image])
+    assert exit_.value.code == 2

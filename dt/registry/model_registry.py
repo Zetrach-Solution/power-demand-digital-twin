@@ -19,7 +19,8 @@ and moves `@champion` there, so the server, not only this code, refuses `@champi
 
 `register` creates the candidates model if it is missing, tagged `engine_class` (decision 0036), and a version from the model URI
 (`models:/m-...` from `log_model`, or `runs:/...`), tagged `git_sha` (the source run's `mlflow.source.git.commit`, read, never passed in)
-and `image_digest`. It is idempotent: a version already registered from the same source is returned. `register` and `set_alias` refuse
+and `image_digest`; the verbs take the digest from the build's GHCR record (`--image-record`, `published_digest`), checked to be the
+registering commit's, never typed. It is idempotent: a version already registered from the same source is returned. `register` and `set_alias` refuse
 `@champion`: only `promote` and `rollback` move it, run as the promotion service account in a release the project lead approves (decision
 0080 point 4); nothing in validation, the pipelines or orchestration calls them.
 
@@ -38,7 +39,9 @@ model version", names the account and its permission. As a task, `pgdt_pins.task
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -62,6 +65,8 @@ BASELINE_TAG, CHALLENGER_RUN_TAG, CHAMPION_RUN_TAG = (
 )
 CHAMPION_SOURCE_TAG, REGISTRY, BASELINE_RUN = "champion_source", "registry", "baseline_run"
 MODEL_NAME_TAG, MODEL_VERSION_TAG = "model_name", "model_version"
+# The GHCR record's reader; conf/deploy/ is not a package, so it is loaded by path.
+IMAGE_DIGESTS = Path(__file__).resolve().parents[2] / "conf" / "deploy" / "image_digests.py"
 
 
 def candidates(name: str) -> str:
@@ -111,6 +116,34 @@ def _source(client: MlflowClient, model_uri: str) -> tuple[str, str | None]:
     return logged.source_run_id, logged.model_id
 
 
+def _commit(client: MlflowClient, run_id: str) -> str:
+    git_sha = client.get_run(run_id).data.tags.get(GIT_TAG)
+    if not git_sha:
+        raise ValueError(
+            f"run {run_id} has no {GIT_TAG} tag: a version is registered only from a run that records its commit"
+        )
+    return str(git_sha)
+
+
+def published_digest(
+    record_path: str | Path, git_sha: str, image: str = "pgdt-substation-load"
+) -> str:
+    """The digest of `image` in the GHCR record of `.github/workflows/build_images.yml`'s `publish` job (its artifact `image-digests`),
+    read by `conf/deploy/image_digests.py` `read_published`, which checks the record and that it is `git_sha`'s. ValueError when not."""
+    spec = importlib.util.spec_from_file_location("image_digests", IMAGE_DIGESTS)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"{IMAGE_DIGESTS} cannot be loaded")
+    idg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(idg)
+    try:
+        images = idg.read_published(record_path, git_sha)["images"]
+    except idg.RecordError as e:
+        raise ValueError(str(e)) from None
+    if image not in images:
+        raise ValueError(f"{Path(record_path).name} records no image {image}")
+    return str(images[image]["digest"])
+
+
 def set_alias(
     name: str, alias: str, version: str | int, *, client: MlflowClient | None = None
 ) -> None:
@@ -140,11 +173,7 @@ def register(
 
     client = _client(client)
     run_id, model_id = _source(client, model_uri)
-    git_sha = client.get_run(run_id).data.tags.get(GIT_TAG)
-    if not git_sha:
-        raise ValueError(
-            f"run {run_id} has no {GIT_TAG} tag: a version is registered only from a run that records its commit"
-        )
+    git_sha = _commit(client, run_id)
     held = candidates(name)
     try:
         model = client.get_registered_model(held)
@@ -326,7 +355,12 @@ def main(argv: list[str] | None = None) -> int:
     reg.add_argument("model_uri")
     reg.add_argument("--name", required=True)
     reg.add_argument("--engine-class", required=True)
-    reg.add_argument("--image-digest", required=True)
+    image = reg.add_mutually_exclusive_group(required=True)
+    image.add_argument(
+        "--image-record",
+        help="the publish run's image-digests.json (gh run download -n image-digests)",
+    )
+    image.add_argument("--image-digest", help="sha256:<64 hex>, for a test store only")
     res = sub.add_parser("resolve", help="the version, run and logged model an alias points at")
     res.add_argument("name")
     res.add_argument("--alias", default=CHAMPION)
@@ -353,11 +387,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"{args.name} @{CHAMPION}: version {old.version if old else None} -> {args.version}"
             )
         elif args.command == "register":
+            digest = args.image_digest
+            if args.image_record:
+                client = _client(None)
+                digest = published_digest(
+                    args.image_record, _commit(client, _source(client, args.model_uri)[0])
+                )
             v = register(
                 args.model_uri,
                 args.name,
                 engine_class=args.engine_class,
-                image_digest=args.image_digest,
+                image_digest=digest,
             )
             print(f"{candidates(args.name)} version {v.version} @{CHALLENGER}")
         else:
