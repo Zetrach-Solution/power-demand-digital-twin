@@ -220,13 +220,21 @@ def test_the_input_folder_manifest_gives_each_exported_files_hash(tmp_path):
         T.manifest_inputs(tmp_path / "nowhere")
 
 
+def test_a_resumed_run_starts_with_what_it_already_holds(store):
+    _, evaluation = store
+    (run_id,) = run_once(production(), kpi_run_id=evaluation)
+    with T.resume(run_id) as run:
+        assert run.ready() == run_id
+
+
 def test_no_other_estimate_code_starts_an_mlflow_run():
     """Every estimate entry point opens its run through dt/registry/tracking.py (the acceptance of #1241)."""
-    estimate_code = [*REPO.glob("pipelines/*.py"), *REPO.glob("dt/engine/**/*.py"), *REPO.glob("packages/substation-load/src/**/*.py")]
+    estimate_code = [*REPO.glob("pipelines/*.py"), *REPO.glob("dt/engine/**/*.py"), *REPO.glob("packages/substation-load/src/**/*.py"),
+                     REPO / "dt/registry/estimate_job.py"]
     assert estimate_code
     offenders = [p.relative_to(REPO).as_posix() for p in estimate_code if "start_run(" in p.read_text(encoding="utf-8")]
     assert offenders == []
-    for caller in ("pipelines/persist_stage2_fy2024.py", "dt/engine/substation_load_score.py"):
+    for caller in ("pipelines/persist_stage2_fy2024.py", "dt/engine/substation_load_score.py", "dt/registry/estimate_job.py"):
         assert "estimate_run" in (REPO / caller).read_text(encoding="utf-8"), caller
 
 

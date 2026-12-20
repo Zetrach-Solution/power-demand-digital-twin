@@ -28,6 +28,10 @@ the environment's ids) are checked before MLflow is called: a missing one raises
 quantities and the KPIs may be logged after the run opens; `ready()`, which the caller calls before its first write, raises
 MissingField when either is still missing, and the run ends FAILED.
 
+A run across tasks. When the compute runs in a model's image, which holds no `dt`, one task opens the run with `estimate_run` and a later
+task logs into it again with `resume(run_id)` (`dt/registry/estimate_job.py`); between them the run is FINISHED and tagged to say its
+outputs are still pending.
+
 The environment (the Lead's ruling of 2026-12-18 on #1241). `PGDT_RUN_ENVIRONMENT` is `production`, `staging`, `dev` (the default) or
 `experiment`. A production or staging run stops when its image digest, its DAG run id, its OpenLineage run id or its dbt manifest is
 missing, or when its tree is dirty. A dev or experiment run is not blocked by them: each missing one is recorded as `none` and the run
@@ -363,4 +367,21 @@ def estimate_run(
         run = EstimateRun(active.info.run_id, mlflow.MlflowClient())
         if derived:
             run.log_derived(derived)
+        yield run
+
+
+@contextmanager
+def resume(run_id: str) -> Iterator[EstimateRun]:
+    """Log into an estimate run again from a later task (MLflow's `start_run(run_id=...)`, as `pddt_scenarios.tracking.resume`). The run
+    yielded starts with the derived quantities and KPIs already logged, so `ready()` judges the run as a whole; it ends with the block,
+    FAILED if the block raises."""
+    import mlflow
+
+    client = mlflow.MlflowClient()
+    metrics = client.get_run(run_id).data.metrics
+    names = set(_kpi_names())
+    with mlflow.start_run(run_id=run_id):
+        run = EstimateRun(run_id, client)
+        run._kpis.update({k: v for k, v in metrics.items() if k in names})
+        run._derived.update({k: v for k, v in metrics.items() if k not in names})
         yield run

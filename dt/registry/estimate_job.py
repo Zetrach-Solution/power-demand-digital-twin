@@ -1,0 +1,295 @@
+"""The checkout's three steps of the batch inference DAG `estimate_run` (decision 0081 point 3): one estimate run of a registered model
+version as one MLflow run, opened before the model's image runs and completed after it (decision 0082 point 2).
+
+    python -m dt estimate-run plan --model NAME --alias challenger --areas TEPCO,KANSAI [--kpi-run RUN]
+    python -m dt estimate-run record --run RUN
+    python -m dt estimate-run fail --run RUN
+
+As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`, and `record_main`, `fail_main` likewise.
+
+1. plan resolves the alias once (decision 0081 point 4) and refuses a version without its image digest or git sha; empties the scratch
+   folder, exports the inputs into its `inputs/` (`python -m dt model-inputs export`) and refuses an incomplete export, since the engine
+   reads every input file; then opens the run through `tracking.estimate_run`, with the inputs and the truth files as inputs, the code as
+   the version's image and commit, and the eight KPIs of the version's evaluation run; it is tagged `estimate_outputs=pending`. Its last
+   line of output is a JSON object: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`.
+2. The image writes `out/hourly_<AREA>.parquet` and `out/derived_<AREA>.json` (not here: p2d_4).
+3. record checks every area's two files and that the rows carry the run's id and version, logs the derived quantities, `ready()`, and
+   only then logs the files as artifacts with `outputs.json` (each file's sha256 and row count); tagged `complete`.
+   fail (the trigger rule one_failed) tags the run `failed` and ends it FAILED. Both empty the scratch folder.
+
+The scratch folder is `<PGDT_STATE_DIR>/estimate_run/current/`, which only this DAG writes (`max_active_runs=1`). The truth folder is the
+host setting PGDT_ENGINE_TRUTH_DIR, read to recompute the derived load factor only. The output of a shadow run stays in MLflow; a reader
+trusts only `estimate_outputs=complete`. Every run is opened through dt/registry/tracking.py; nothing here starts one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+from typing import Any
+
+from dt.registry import model_inputs, model_registry, tracking
+
+TRUTH_FILES = ("tokyo_transformer_flows.parquet", "tokyo_truth_name_map.parquet")
+TRUTH_SETTING = "PGDT_ENGINE_TRUTH_DIR"
+OUTPUTS_TAG, PENDING, COMPLETE, FAILED = "estimate_outputs", "pending", "complete", "failed"
+
+
+class Refused(RuntimeError):
+    """A step cannot go on; nothing further is written."""
+
+
+def current() -> pathlib.Path:
+    state = os.environ.get("PGDT_STATE_DIR")
+    if not state:
+        raise Refused("PGDT_STATE_DIR is not set: the scratch folder is under the state folder")
+    return pathlib.Path(state) / "estimate_run" / "current"
+
+
+def _empty(folder: pathlib.Path) -> None:
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+
+
+def _sha256(path: pathlib.Path) -> str:
+    with path.open("rb") as f:
+        return f"sha256:{hashlib.file_digest(f, 'sha256').hexdigest()}"
+
+
+def _client() -> Any:
+    from mlflow import MlflowClient
+
+    return MlflowClient()
+
+
+def _version(client: Any, name: str, alias: str) -> tuple[str, str, dict[str, str]]:
+    """(holder, version, its tags) of `name@alias`, resolved once; a version without its digest or git sha is refused."""
+    from mlflow.exceptions import MlflowException
+
+    try:
+        version = str(model_registry.resolve(name, alias, client=client)[0])
+    except MlflowException as e:
+        raise Refused(
+            f"{model_registry.alias_uri(name, alias)} cannot be resolved: {e.error_code}"
+        ) from None
+    held = model_registry.holder(name, alias)
+    tags = dict(client.get_model_version(held, version).tags or {})
+    if not model_registry.DIGEST.fullmatch(tags.get("image_digest", "")) or not tags.get("git_sha"):
+        raise Refused(
+            f"{held} version {version} has no image_digest (sha256:<64 hex>) or no git_sha tag: it cannot run in its image"
+        )
+    return held, version, tags
+
+
+def _kpi_run(client: Any, name: str, held: str, version: str) -> str:
+    """The newest FINISHED evaluation run of the version in the experiment `name`; an estimate run, which carries the same tags, is not one."""
+    experiment = client.get_experiment_by_name(name)
+    found = (
+        []
+        if experiment is None
+        else client.search_runs(
+            [experiment.experiment_id],
+            f"tags.{model_registry.MODEL_NAME_TAG} = '{held}' and tags.{model_registry.MODEL_VERSION_TAG} = '{version}' "
+            "and attributes.status = 'FINISHED'",
+            order_by=["attributes.start_time DESC"],
+            max_results=100,
+        )
+    )
+    runs = [r.info.run_id for r in found if OUTPUTS_TAG not in r.data.tags]
+    if not runs:
+        raise Refused(
+            f"no FINISHED evaluation run of {held} version {version} in the experiment {name}: its KPIs cannot be recorded"
+        )
+    return str(runs[0])
+
+
+def _export(inputs: pathlib.Path) -> None:
+    try:
+        code = model_inputs.main(["export", "--out", str(inputs)])
+    except SystemExit as e:
+        raise Refused(f"the input export stopped: {e}") from None
+    manifest = json.loads((inputs / model_inputs.MANIFEST).read_text(encoding="utf-8"))
+    missing = [e["file"] for e in manifest.get("not_exported", [])]
+    if code != 0 or missing:
+        raise Refused(
+            f"the input export is incomplete (exit {code}), not exported: {', '.join(missing) or 'none listed'}"
+        )
+
+
+def plan(name: str, alias: str, areas: list[str], kpi_run: str | None = None) -> dict[str, Any]:
+    """Resolve, export and open the run; return what the image's task needs."""
+    from dt import paths
+    from dt.validate import challenger
+    from substation_load.config import FISCAL_YEAR
+    from substation_load.inputs import InputLocation
+
+    client = _client()
+    held, version, tags = _version(client, name, alias)
+    kpi_run = kpi_run or _kpi_run(client, name, held, version)
+    truth = pathlib.Path(paths.setting(TRUTH_SETTING))
+    absent = [f for f in TRUTH_FILES if not (truth / f).is_file()]
+    if absent:
+        raise Refused(f"the truth folder ({TRUTH_SETTING}) lacks {', '.join(absent)}")
+    folder = current()
+    _empty(folder)
+    _export(folder / "inputs")
+    (folder / "out").mkdir()
+    hashes = challenger.input_hashes(InputLocation(inputs=folder / "inputs", truth=truth))
+    inputs = [
+        *tracking.manifest_inputs(folder / "inputs"),
+        *(
+            tracking.Input(f"truth/{f}", hashes[f"truth/{f}"], f"{TRUTH_SETTING}/{f}")
+            for f in TRUTH_FILES
+        ),
+    ]
+    context = dataclasses.replace(
+        tracking.Context.from_environment(),
+        image_digest=tags["image_digest"],
+        git_sha=tags["git_sha"],
+    )
+    params = {
+        "model": name,
+        "alias": alias,
+        "model_version": version,
+        "areas": ",".join(areas),
+        "fiscal_year": FISCAL_YEAR,
+    }
+    import mlflow
+
+    with tracking.estimate_run(
+        engine=name,
+        run_name=f"{name}-{alias}-fy{FISCAL_YEAR}",
+        params=params,
+        inputs=inputs,
+        context=context,
+    ) as run:
+        run.log_kpis_from(kpi_run)
+        mlflow.set_tags(
+            {
+                model_registry.MODEL_NAME_TAG: held,
+                model_registry.MODEL_VERSION_TAG: version,
+                "model_alias": alias,
+                challenger.INPUT_SNAPSHOT_TAG: challenger.snapshot_digest(hashes),
+                OUTPUTS_TAG: PENDING,
+            }
+        )
+    return {
+        "run_id": run.run_id,
+        "model_uri": f"models:/{held}/{version}",
+        "model_version": version,
+        "image_digest": tags["image_digest"],
+        "areas": areas,
+    }
+
+
+def _outputs(
+    run_id: str, version: str, areas: list[str], out: pathlib.Path
+) -> tuple[dict[str, float], dict[str, Any]]:
+    """The derived quantities all areas agree on and the files' sha256 and rows; Refused when a file is missing, a row is another
+    run's or another version's, or two areas' derived quantities differ."""
+    import pyarrow.parquet as pq
+
+    derived: dict[str, float] | None = None
+    files: dict[str, Any] = {}
+    for area in areas:
+        hourly, side = out / f"hourly_{area}.parquet", out / f"derived_{area}.json"
+        if not hourly.is_file() or not side.is_file():
+            raise Refused(f"{area}: {hourly.name} or {side.name} is missing")
+        table = pq.read_table(hourly, columns=["run_id", "model_version"])
+        for column, want in (("run_id", run_id), ("model_version", version)):
+            if {str(v) for v in table.column(column).unique().to_pylist()} != {want}:
+                raise Refused(f"{hourly.name}: a row's {column} is not {want}")
+        values = json.loads(side.read_text(encoding="utf-8"))
+        if derived is not None and values != derived:
+            raise Refused(
+                f"{side.name}: the derived quantities differ from another area's (the calibration-area load factor is national)"
+            )
+        derived = values
+        files[hourly.name] = {"sha256": _sha256(hourly), "rows": table.num_rows}
+        files[side.name] = {"sha256": _sha256(side), "rows": None}
+    return derived or {}, files
+
+
+def record(run_id: str) -> None:
+    import mlflow
+
+    params, tags = (lambda d: (d.params, d.tags))(_client().get_run(run_id).data)
+    if tags.get(OUTPUTS_TAG) != PENDING:
+        raise Refused(f"run {run_id} is {OUTPUTS_TAG}={tags.get(OUTPUTS_TAG)!r}, not {PENDING}")
+    folder = current()
+    derived, files = _outputs(
+        run_id, params["model_version"], params["areas"].split(","), folder / "out"
+    )
+    with tracking.resume(run_id) as run:
+        run.log_derived(derived)
+        run.ready()
+        mlflow.log_artifacts(str(folder / "out"), "hourly")
+        mlflow.log_dict(files, "outputs.json")
+        mlflow.set_tag(OUTPUTS_TAG, COMPLETE)
+    _empty(folder)
+
+
+def fail(run_id: str) -> None:
+    import mlflow
+
+    folder = current()
+    with tracking.resume(run_id):
+        mlflow.set_tag(OUTPUTS_TAG, FAILED)
+        mlflow.end_run("FAILED")
+    _empty(folder)
+
+
+def _run(step: Any, *args: Any) -> int:
+    try:
+        result = step(*args)
+    except (Refused, tracking.MissingField, LookupError, ValueError) as e:
+        print(f"refused: {e}")
+        return 2
+    if result is not None:
+        print(json.dumps(result))
+    return 0
+
+
+def plan_main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="dt estimate-run plan")
+    ap.add_argument("--model", required=True, help="the registered model, e.g. substation-load")
+    ap.add_argument(
+        "--alias", required=True, choices=(model_registry.CHALLENGER, model_registry.CHAMPION)
+    )
+    ap.add_argument("--areas", required=True, help="comma-separated, e.g. TEPCO,KANSAI")
+    ap.add_argument(
+        "--kpi-run",
+        default=None,
+        help="the evaluation run whose KPIs the run records (default: the version's newest)",
+    )
+    a = ap.parse_args(argv)
+    return _run(
+        plan, a.model, a.alias, [x.strip() for x in a.areas.split(",") if x.strip()], a.kpi_run
+    )
+
+
+def _run_id(prog: str, argv: list[str] | None) -> str:
+    ap = argparse.ArgumentParser(prog=prog)
+    ap.add_argument("--run", required=True, help="the MLflow run plan opened")
+    return str(ap.parse_args(argv).run)
+
+
+def record_main(argv: list[str] | None = None) -> int:
+    return _run(record, _run_id("dt estimate-run record", argv))
+
+
+def fail_main(argv: list[str] | None = None) -> int:
+    return _run(fail, _run_id("dt estimate-run fail", argv))
+
+
+def main(argv: list[str] | None = None) -> int:
+    steps = {"plan": plan_main, "record": record_main, "fail": fail_main}
+    if not argv or argv[0] not in steps:
+        print(f"usage: python -m dt estimate-run {'|'.join(steps)} ...")
+        return 2
+    return steps[argv[0]](argv[1:])
