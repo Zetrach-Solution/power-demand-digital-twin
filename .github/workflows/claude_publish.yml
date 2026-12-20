@@ -8,7 +8,9 @@
 # or false), comes only from the artifact admit-<run id>, which the job `admit` (claude_admit.yml) uploads from the event before the model runs
 # (checked to be one artifact created before the model's job started, and downloaded by its id), each validated as data; the model's result.json gives the pull request's title and body only, and a number in it that differs from admit's
 # is refused. A run that made no commit (no bundle, or `no_commit` in result.json) publishes nothing: this job comments on the issue as the
-# agents App (fixed text with the run's link, nothing the model wrote), removes `agent:work` and fails (issue #756). A private key block and the value of
+# agents App (fixed text with the run's link, nothing the model wrote), removes `agent:work` and fails (issue #756). Commits that no longer
+# apply to main as it is now send the issue back to the queue once (#1333), so the dispatcher runs it again on the current main; a second such
+# refusal adds `needs-human`. A private key block and the value of
 # CLAUDE_CODE_OAUTH_TOKEN are refused here; any other secret is left to GitHub's push protection, which is on for this repository. A reusable
 # workflow called from those runs did not receive the environment's secret (#729); a top-level job does. A run of claude_db.yml starts this
 # workflow only because the agents App dispatched it (claude.yml's `database`): the completion of a run that a GITHUB_TOKEN started starts no workflow.
@@ -179,7 +181,7 @@ jobs:
             # git replay rewrites the commits in the object store only: the bundle's tree is still never checked out.
             git update-ref refs/heads/agent-replay "$head"
             out="$(git -c user.name='pgdt-agents[bot]' -c user.email="$bot" replay --onto "$base" "${fork}..agent-replay")" \
-              || fail "the commits do not apply to ${base} as it is now: ask again with a comment that begins @claude"
+              || { echo "stale=true" >> "$GITHUB_OUTPUT"; fail "the commits do not apply to ${base} as it is now: the issue is queued again once, then needs-human"; }
             # Older git prints the ref updates and newer git (2.52+) makes them itself; either way the ref ends at the replayed commits.
             [ -z "$out" ] || git update-ref --stdin <<< "$out"
             head="$(git rev-parse refs/heads/agent-replay)"; fork="$(git rev-parse "$base")"
@@ -235,10 +237,11 @@ jobs:
       # No commit (issue #756): a fixed comment with the run's link on the issue (no text of the model's reaches it), `agent:work` removed, and
       # the job fails, so the stall is loud where it happened.
       # Approval: the project lead, 2026-12-11, recorded on #756 (issuecomment-7605345714): issues: write is used only for a fixed-text comment
-      # and the agent:work label removal on a no-commit run; no model output is posted.
-      - name: a token for the agents App to write to the issue, only on a run that made no commit
+      # and the agent:work label removal on a no-commit run; no model output is posted. #1333 adds the same fixed-text use on a stale base (below),
+      # with agent:ready or needs-human added once agent:work is removed.
+      - name: a token for the agents App to write to the issue, only on a run that made no commit or whose commits no longer apply to main
         id: app_issue
-        if: steps.artifact.outputs.found == 'true' && steps.result.outputs.no_commit == 'true'
+        if: steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || (failure() && steps.check.outputs.stale == 'true'))
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
         with:
           app-id: "4929812"
@@ -260,3 +263,32 @@ jobs:
           gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"
           echo "::error::#${N}: the agent run ${url} made no commit; the issue has a comment saying so and agent:work is removed"
           exit 1
+      # Stale base (#1333): main moved during the run and the commits no longer apply to it; the work may be sound. The first time, the issue
+      # goes back to the queue (`agent:work` off, then `agent:ready` on, by the agents App, whom the dispatcher trusts), so the job runs again on
+      # main as it is then; any later time it gets `needs-human`. The count is GitHub's own record: the agents App's comments on the issue that
+      # carry the marker, as the revision loop counts its rounds (governance/review_decision.py). Fixed text and the run's link only.
+      - name: the commits no longer apply to main; queue the issue again once, then ask a person
+        id: stale
+        if: steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app_issue.outputs.token }}
+          N: ${{ steps.result.outputs.number }}
+          BOT: pgdt-agents[bot]
+        run: |
+          set -euo pipefail
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
+          marker='<!-- pgdt-stale-base-requeue -->'
+          seen="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" \
+            --jq ".[] | select(.user.login == \"${BOT}\" and (.body | contains(\"${marker}\"))) | .id" | wc -l)"
+          # shellcheck disable=SC2016 # the backticks are Markdown code spans in the comment
+          if [ "$seen" -eq 0 ]; then
+            label='agent:ready'
+            printf 'The commits of this agent run no longer apply to main, which moved during the run: %s\n\nNothing was published. The issue is queued again (`agent:ready`), so the job runs once more on main as it is now; a second such refusal adds `needs-human`.\n\n%s\n' "$url" "$marker" > "$RUNNER_TEMP/stale.md"
+          else
+            label='needs-human'
+            printf 'The commits of this agent run no longer apply to main, a second time: %s\n\nNothing was published and the issue is not queued again; it carries `needs-human`. A person resolves it, or labels the issue `agent:ready` again once main is quieter.\n' "$url" > "$RUNNER_TEMP/stale.md"
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" -F "body=@${RUNNER_TEMP}/stale.md" > /dev/null
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/labels" -f "labels[]=${label}" > /dev/null
+          echo "::error::#${N}: the commits of ${url} no longer apply to main; the issue now carries ${label}"

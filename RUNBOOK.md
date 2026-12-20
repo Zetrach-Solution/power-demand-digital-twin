@@ -2173,7 +2173,10 @@ answers `issues: labeled` for `agent:work` only, and a label on a pull request i
 an older `main` merges as it is and its checks run on the merge commit. A conflict with `main` shows on the pull request. The loop does not
 resolve it: no check runs on a conflicting pull request, and a revision cannot merge `main` in (`publish` takes linear commits only), so
 a person resolves it, or closes the pull request and labels the issue again. A revision goes onto its branch as a fast-forward
-only; one whose branch moved during the run is refused, and a comment that begins `@claude` asks again.
+only; one whose branch moved during the run is refused, and a comment that begins `@claude` asks again. A new pull request's commits
+that no longer apply to `main` as it is now are refused too, and the issue is queued again once (#1333): `publish` posts a fixed comment
+with the run's link and a marker, removes `agent:work` and adds `agent:ready`, so the dispatcher runs the job on the current `main`. When
+the agents App's comments on the issue already hold that marker, it adds `needs-human` instead.
 
 **When the run made no commit** (issue #756). The model's job writes `no_commit: true` into `result.json`. `publish` then pushes nothing:
 with an agents App token limited to issues, it posts a fixed comment with the run's link (no text the model wrote reaches the issue),

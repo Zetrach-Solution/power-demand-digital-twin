@@ -1,7 +1,10 @@
 """The agent job's workflows (decision 0066; RUNBOOK.md, "Agent jobs"): who may start one, and what publish refuses. Read as YAML; nothing runs."""
+import os
 import pathlib
 import re
+import subprocess
 
+import pytest
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -144,11 +147,11 @@ def test_publish_reads_its_number_and_revision_from_the_admit_artifact_never_fro
     assert "'.number' \"$A/result.json\"" not in run and "'.revision' \"$A/result.json\"" not in run
     assert "names another issue than admit's" in run                         # a number of the model's that differs is refused
     readers = [s for s in steps if "N" in (s.get("env") or {})]
-    assert [s.get("id") for s in readers] == ["check", None, "no_commit"]     # the check step, the push step, and the no-commit branch
+    assert [s.get("id") for s in readers] == ["check", None, "no_commit", "stale"]   # the check, the push, the no-commit and stale-base branches
     for s in readers:
         assert s["env"]["N"] == "${{ steps.result.outputs.number }}"
         assert s["env"].get("REVISION", "${{ steps.result.outputs.revision }}") == "${{ steps.result.outputs.revision }}"
-    push = readers[-1]["run"]
+    push = readers[1]["run"]
     assert ".number" not in push and ".revision" not in push                  # the push step takes only the title and body from result.json
     assert "inputs." not in str(_load("claude_publish.yml"))
 
@@ -234,7 +237,9 @@ def test_a_run_that_made_no_commit_fails_on_its_issue_and_loses_agent_work():
     # The no-commit branch: an issues and pull-requests token of the agents App (a revision run targets a pull request, #862),
     # by the same pin and App id as the push's token.
     app, token = steps[at["app"]], steps[at["app_issue"]]
-    assert at["result"] < at["app_issue"] < at["no_commit"] and token["if"] == nc_if
+    assert at["result"] < at["app_issue"] < at["no_commit"]
+    assert token["if"] == ("steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || "
+                           "(failure() && steps.check.outputs.stale == 'true'))")      # the stale-base branch (#1333) uses the same token
     assert token["uses"] == app["uses"] and token["with"]["app-id"] == app["with"]["app-id"]
     assert {k: v for k, v in token["with"].items() if k.startswith("permission-")} == {"permission-issues": "write", "permission-pull-requests": "write"}
     step = steps[at["no_commit"]]
@@ -259,3 +264,57 @@ def test_a_pull_request_links_its_issue_by_a_closing_keyword_from_the_template_o
     assert [line for line in lines if line.startswith("## ")] == ["## Why", "## What changes", "## Acceptance", "## Cost"]
     run = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if "gh pr create" in s.get("run", ""))["run"]
     assert "kw=Closes;" in run and "printf '\\n\\n%s #%s\\n' \"$kw\" \"$N\"" in run
+
+
+def _stale_base_run(tmp_path, seen):
+    """Run the stale-base step's script under bash, `gh` replaced by a function that logs its arguments and lists `seen` earlier re-queues."""
+    from bash_support import usable_bash
+    bash = usable_bash()
+    if not bash:
+        pytest.skip("no usable bash")
+    step = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "stale")
+    log = tmp_path / "gh.log"
+    fake = ('gh() { printf \'%s\\n\' "$*" >> "' + log.as_posix() + '"; case "$*" in *--paginate*) '
+            'for ((i = 0; i < ' + str(seen) + '; i++)); do echo "$((i + 1))"; done ;; esac; }\n')
+    env = {**os.environ, "N": "1303", "RUN": "42", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
+           "RUNNER_TEMP": tmp_path.as_posix(), "BOT": step["env"]["BOT"], "GH_TOKEN": "x"}
+    r = subprocess.run([bash, "-c", fake + step["run"]], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return log.read_text(encoding="utf-8").splitlines(), (tmp_path / "stale.md").read_text(encoding="utf-8")
+
+
+def test_commits_that_no_longer_apply_to_main_requeue_the_issue_once_then_ask_a_person(tmp_path):
+    """Issue #1333: #1303's commits did not apply to a main that six merges had moved, and nothing asked again for 41 hours. The replay's
+    refusal marks the check step `stale`; the step `stale` then moves `agent:work` back to `agent:ready` once, and adds `needs-human` the
+    next time. The count is the agents App's comments that carry the marker, GitHub's own record (no label to declare)."""
+    steps = _load("claude_publish.yml")["jobs"]["publish"]["steps"]
+    at = {s.get("id"): i for i, s in enumerate(steps)}
+    check = steps[at["check"]]["run"]
+    assert ('|| { echo "stale=true" >> "$GITHUB_OUTPUT"; fail "the commits do not apply to ${base} as it is now: '
+            'the issue is queued again once, then needs-human"; }') in check
+    assert check.count("stale=true") == 1                                     # only the replay's refusal; every other refusal stays final
+    stale = steps[at["stale"]]
+    assert at["check"] < at["app_issue"] < at["no_commit"] < at["stale"] == len(steps) - 1
+    assert stale["if"] == "steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true'"
+    assert stale["env"] == {"GH_TOKEN": "${{ steps.app_issue.outputs.token }}", "N": "${{ steps.result.outputs.number }}", "BOT": "pgdt-agents[bot]"}
+    gate = yaml.safe_load((ROOT / "governance" / "policies" / "merge_gate.yaml").read_text(encoding="utf-8"))
+    assert stale["env"]["BOT"] == gate["bot_login"]                           # the account the dispatcher trusts to have added agent:ready
+    run = stale["run"]
+    assert run.startswith("set -euo pipefail\n") and "${{" not in run
+    assert 'select(.user.login == \\"${BOT}\\" and (.body | contains(\\"${marker}\\")))' in run    # only the App's own marked comments count
+    for model_output in ("$A", "result.json", "work.bundle"):
+        assert model_output not in run, model_output
+
+    (tmp_path / "first").mkdir()
+    calls, body = _stale_base_run(tmp_path / "first", 0)
+    assert calls[0].startswith("api --paginate repos/o/r/issues/1303/comments")
+    assert calls[1:] == ["api repos/o/r/issues/1303/comments -F body=@" + (tmp_path / "first").as_posix() + "/stale.md",
+                         "api -X DELETE repos/o/r/issues/1303/labels/agent%3Awork",           # off first: the dispatcher skips an issue still at work
+                         "api repos/o/r/issues/1303/labels -f labels[]=agent:ready"]
+    assert "https://github.com/o/r/actions/runs/42" in body and "<!-- pgdt-stale-base-requeue -->" in body
+
+    (tmp_path / "second").mkdir()
+    calls, body = _stale_base_run(tmp_path / "second", 1)
+    assert calls[-2:] == ["api -X DELETE repos/o/r/issues/1303/labels/agent%3Awork", "api repos/o/r/issues/1303/labels -f labels[]=needs-human"]
+    assert not any("agent:ready" in c for c in calls)
+    assert "<!-- pgdt-stale-base-requeue -->" not in body and "needs-human" in body   # the count stays at one: later refusals ask a person
