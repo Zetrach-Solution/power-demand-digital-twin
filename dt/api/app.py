@@ -1,7 +1,7 @@
-"""The API application: GET and HEAD only, one disclosure middleware in front of every route, one declared grain on every route.
+"""The API application: GET and HEAD only but the one write route, one disclosure middleware in front of every route, one declared grain on every route.
 
 The middleware runs on every request, before and after the handler, so nothing depends on a route remembering to ask:
-  1. any method but GET or HEAD is 405;
+  1. any method but GET or HEAD is 405, but the one method and path of WRITE_ROUTES;
   2. the audience comes from the verified token (`resolve`, injected; the default refuses everything), never from a header on its own;
   3. a request on a headroom path is answered with one fixed 404 before any handler or lookup runs unless its `kind` is exactly one of the two values
      `reverse` or `load` (an allow-list: any other spelling, a repeat or a missing kind is the same 404; decision 0038 lets a signed-in member ask for both);
@@ -48,6 +48,8 @@ HEADROOM_PATHS = (
     "/headroom/export",
 )  # a path ending in one of these takes a `kind`, and only reverse or load
 ALLOWED_METHODS = ("GET", "HEAD")
+# The one exception to read-only: a member submits a scenario run (decision 0081 point 5.3). Every other method and path stays 405.
+WRITE_ROUTES = frozenset({("POST", "/v1/scenarios/runs")})
 # Set in the scope of a HEAD request, which the handler sees as GET: a byte route may then answer with its headers alone, its Content-Length the length the
 # GET would send, without reading, hashing or recording a delivery (the dataset files).
 HEAD_KEY = "pgdt.head"
@@ -219,7 +221,7 @@ class DisclosureMiddleware:
                 )
 
         unsupported = (
-            method not in ALLOWED_METHODS
+            method not in ALLOWED_METHODS and (method, path) not in WRITE_ROUTES
         )  # answered 405 before anything else, and logged like every other request (probing is what the log is for)
         opened = path in self.open_paths and not unsupported
         public = path in PUBLIC_PATHS and not unsupported
@@ -413,6 +415,7 @@ REPOSITORY_FILE = re.compile(
 ORGANISATION_TABLE = re.compile(r"scenario\.[a-z_][a-z0-9_]*")
 ORGANISATION_SCHEMA = "scenario."
 READS_ORGANISATION_KEY = "x-reads-organisation"
+WRITES_ORGANISATION_KEY = "x-writes-organisation"  # what a write route writes, scoped to the caller's organisation: schema scenario only, as reads
 
 
 def route(
@@ -421,21 +424,26 @@ def route(
     internal_reads: Iterable[str] = (),
     files: Iterable[str] = (),
     organisation_reads: Iterable[str] = (),
+    organisation_writes: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The keyword arguments of a new read-only route: `@router.get("/v1/x", **api.route("area_hourly", ["pub.x"]))`. The route declares its grain and the
     tables it reads, as tests/unit/test_api_contract.py holds every route to. `reads` names what the member view reads (pub or metadata); `internal_reads`
     names what the internal view reads beyond it (pub_internal only); `files` names the generated files of the repository the route reads;
-    `organisation_reads` names what it reads scoped to the caller's organisation (schema scenario only). A grain the disclosure rules do not know, no
-    table and no file, or a name outside its own list's schemas is refused, and schema scenario is refused in every list but the organisation-scoped one."""
-    tables, internal, paths, scoped = (
+    `organisation_reads` names what it reads scoped to the caller's organisation (schema scenario only), and `organisation_writes` what a write route
+    writes so (schema scenario only). A grain the disclosure rules do not know, no table and no file, or a name outside its own list's schemas is
+    refused, and schema scenario is refused in every list but the two organisation-scoped ones."""
+    tables, internal, paths, scoped, writes = (
         list(reads),
         list(internal_reads),
         list(files),
         list(organisation_reads),
+        list(organisation_writes),
     )
     if grain not in rules.GRAINS:
         raise ValueError(f"grain {grain!r} is not one of {rules.GRAINS}")
-    if not (tables or paths or scoped) or any(
+    if any(not ORGANISATION_TABLE.fullmatch(str(t)) for t in writes):
+        raise ValueError(f"organisation_writes must name schema.table in scenario: {writes}")
+    if not (tables or paths or scoped or writes) or any(
         not PUBLICATION_TABLE.fullmatch(str(t)) for t in tables
     ):
         raise ValueError(f"reads must name schema.table in pub or metadata: {tables}")
@@ -455,6 +463,8 @@ def route(
         extra[READS_FILES_KEY] = paths
     if scoped:
         extra[READS_ORGANISATION_KEY] = scoped
+    if writes:
+        extra[WRITES_ORGANISATION_KEY] = writes
     return {"response_model": None, "openapi_extra": extra}
 
 
@@ -474,7 +484,9 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
             not INTERNAL_TABLE.fullmatch(str(r)) for r in extra.get(READS_INTERNAL_KEY) or []
         ):  # schema pub_internal is named in x-reads-internal and nowhere else
             misdeclared.append(path)
-        scoped = extra.get(READS_ORGANISATION_KEY) or []
+        scoped = (extra.get(READS_ORGANISATION_KEY) or []) + (
+            extra.get(WRITES_ORGANISATION_KEY) or []
+        )
         if (
             any(not ORGANISATION_TABLE.fullmatch(str(r)) for r in scoped)
             or any(
@@ -504,7 +516,7 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
         )
     if misdeclared:
         raise RuntimeError(
-            f"{READS_KEY} may name only schema pub or metadata, {READS_INTERNAL_KEY} only schema pub_internal, and schema scenario is named only in {READS_ORGANISATION_KEY}: {misdeclared}"
+            f"{READS_KEY} may name only schema pub or metadata, {READS_INTERNAL_KEY} only schema pub_internal, and schema scenario is named only in {READS_ORGANISATION_KEY} or {WRITES_ORGANISATION_KEY}: {misdeclared}"
         )
     if missing:
         raise RuntimeError(
@@ -584,10 +596,12 @@ def create_app(
     resolve: Resolver = deny_all,
     log: AccessLog | None = None,
     scenario_runs: Callable[[], Any] | None = None,
+    dag_runs: Any = None,
 ) -> FastAPI:
     """The application. `store` reads the publication database (see dt/api/store.py when it lands); `resolve` maps a request to its audience.
     `scenario_runs` makes the scenario runs' store (dt/api/store.py, `ScenarioRuns`), called on the scenario route's first request, so no other route
-    depends on it; None, the scenario route answers 503."""
+    depends on it; None, the scenario routes answer 503. `dag_runs` triggers a submitted run in Airflow (dt/api/dag_runs.py, `DagRuns`); None, or
+    one that is not configured, the write route answers 503 and writes nothing."""
     app = FastAPI(
         title="PGDT publication API",
         version="0.1.0",
@@ -644,7 +658,7 @@ def create_app(
     lens.add_routes(app.router, store)  # /v1/lens/{lens}, its geometry and its frame
     areas.add_routes(app.router, store)  # /v1/areas/frame, /v1/aggregate
     checks.add_routes(app.router, store)  # /v1/checks
-    scenarios.add_routes(app.router, scenario_runs)  # /v1/scenarios/runs/{run_id}
+    scenarios.add_routes(app.router, scenario_runs, dag_runs)  # /v1/scenarios/runs, /v1/scenarios/runs/{run_id}
 
     return finish_app(app, resolve, log)
 

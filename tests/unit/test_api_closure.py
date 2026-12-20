@@ -40,6 +40,28 @@ def test_the_apis_imports_reach_the_repository_files_it_needs_and_nothing_of_the
     assert {"fastapi", "psycopg", "jwt", "yaml"} <= set(third)
 
 
+def test_the_closure_carries_the_scenario_spec_and_its_modification_types_and_no_model_code():
+    """The write route validates its body with pddt_scenarios.spec.ScenarioSpec; the modification types are entries through the root pyproject's entry-point
+    group. The engine, the lake, the job, the tracking and the published base case never enter the API image (decision 0081 point 5.2)."""
+    files, third = ac.import_closure(REPO, ac.ENTRY)
+    src = "packages/scenario-engine/src/pddt_scenarios/"
+    wanted = ("spec", "limits", "contract", "base_case", "d1_added_pv", "d2_added_load", "d3_added_storage")
+    assert {f"{src}{m}.py" for m in wanted} <= set(files)
+    assert not [f for f in files if f.startswith(src) and f.removeprefix(src) in ("engine.py", "lake.py", "job.py", "tracking.py", "pub_source.py")]
+    assert {"pydantic", "numpy", "rfc8785"} <= set(third) and not {"mlflow", "pyiceberg"} & set(third)
+    assert all(LOCK[n]["lines"] for n in ("pydantic", "numpy", "rfc8785"))
+    assert ac.image_path(src + "spec.py") == "pddt_scenarios/spec.py" and ac.image_path("dt/api/app.py") == "dt/api/app.py"
+
+
+def test_the_builder_registers_the_entry_points_from_the_repositorys_own_wheel():
+    code = "\n".join(line for line in DOCKERFILE.splitlines() if not line.lstrip().startswith("#"))
+    builder = code.split("AS runtime", 1)[0]
+    assert "-r /out/build-requirements.txt" in builder and "--require-hashes" in builder and ac.BUILD_DISTS == ["setuptools"] and LOCK["setuptools"]["lines"]
+    assert "pip wheel --no-deps --no-build-isolation --no-index" in builder and ".dist-info /out/site/" in builder
+    assert "import pddt_scenarios.spec" in builder.split("pip wheel", 1)[1]
+    assert not re.search(r"(?m)^(RUN|COPY)[^\n]*(METADATA|entry_points\.txt)", code), "no hand-written .dist-info"
+
+
 def test_every_third_party_import_of_the_api_has_a_line_in_the_lock():
     """The drift guard: a new import in dt/api without a lock entry fails here with the name, as it would fail the image build."""
     _, third = ac.import_closure(REPO, ac.ENTRY)

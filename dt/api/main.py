@@ -10,6 +10,9 @@ Environment (the Control Plane's names; `build_app()` reads them and a missing o
                             request whose row cannot be written is refused, so an API started without it would answer nothing. Different from the two above
     PGDT_PUB_DSN_SCENARIO   the scenario runs, connects as pub_scenario_w (dt/api/store.py, `ScenarioRuns`); optional: read on the scenario route's first
                             request, and without it, or with a DSN of another role, that route answers 503 and every other route is unaffected
+    PGDT_AIRFLOW_API_URL    optional; the Airflow API server the scenario write route triggers `scenario_run` through (dt/api/dag_runs.py)
+    PGDT_AIRFLOW_API_CREDENTIALS_FILE optional; a file with the Airflow service user's name and password, one per line. Without either
+                            setting, POST /v1/scenarios/runs answers 503 and writes nothing
     PGDT_ISSUER             the token issuer, <GATEWAY_ORIGIN>/auth/realms/pgdt exactly; a token whose `iss` differs is refused
     PGDT_JWKS_URL           optional; default <PGDT_ISSUER>/protocol/openid-connect/certs (reachable through the origin)
     PGDT_JWKS_CA            optional; a CA file the key fetch trusts (the dry-run stack's Caddy uses its own CA)
@@ -35,7 +38,7 @@ import yaml
 from fastapi import FastAPI
 
 from dt.api import app as api_app
-from dt.api import logjson, store, telemetry, tokens
+from dt.api import dag_runs, logjson, store, telemetry, tokens
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -78,6 +81,7 @@ def build_app(
         resolve=tokens.resolver(verifier),
         log=store.pg_access_log(env, connect=connect),
         scenario_runs=lambda: store.ScenarioRuns(env, connect=connect),
+        dag_runs=dag_runs.DagRuns(env),
     )
     # Request metrics over OTLP; nothing at all unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
     telemetry.instrument(app, env)

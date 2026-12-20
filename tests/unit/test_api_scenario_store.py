@@ -40,6 +40,9 @@ class FakeConn:
             out = [{"n": self.open_runs}]
         elif sql == store.SCENARIO_INSERT:
             out = [{"run_id": uuid.UUID(int=1), "status": "queued", "spec_hash": params[0], "created_at": "t", "updated_at": None}]
+        elif sql == store.SCENARIO_SAME_SPEC:
+            out = [r for r in self.rows if r["spec_hash"] == params[0] and r["organisation"] == self._organisation()
+                   and r["status"] in ("queued", "running", "succeeded")][:1]
         elif sql == store.SCENARIO_READ:
             out = [r for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation()]
         else:
@@ -70,21 +73,39 @@ def test_a_missing_dsn_stops_the_write_naming_the_variable():
         store.ScenarioRuns({}, connect=lambda dsn: FakeConn()).submit(ORG, "sub", HASH, "{}", 1, 1)
 
 
-def test_a_submit_is_one_transaction_organisation_then_lock_then_count_then_insert_all_bound():
+def test_a_submit_is_one_transaction_organisation_then_lock_then_same_spec_then_count_then_insert_all_bound():
     conn = FakeConn()
-    row = runs(conn).submit(ORG, "sub-1", HASH, '{"a":1}', 2, 3)
-    assert row["status"] == "queued" and row["spec_hash"] == HASH and conn.transactions == 1
+    row, inserted = runs(conn).submit(ORG, "sub-1", HASH, '{"a":1}', 2, 3)
+    assert inserted and row["status"] == "queued" and row["spec_hash"] == HASH and conn.transactions == 1
     work = [(s, p) for s, p, in_tx in conn.seen if in_tx]
     assert work == [
         (store.SCENARIO_SET_ORGANISATION, (ORG,)),
         (store.SCENARIO_LOCK, (ORG,)),
+        (store.SCENARIO_SAME_SPEC, (HASH,)),
         (store.SCENARIO_OPEN_RUNS, (ORG,)),
         (store.SCENARIO_INSERT, (HASH, '{"a":1}', ORG, "sub-1", 2, 3)),
     ]
     assert "set_config('pddt.organisation', %s, true)" in store.SCENARIO_SET_ORGANISATION                     # transaction-local
     assert "pg_advisory_xact_lock(hashtextextended(%s, 0))" in store.SCENARIO_LOCK
-    for sql in (store.SCENARIO_INSERT, store.SCENARIO_READ, store.SCENARIO_OPEN_RUNS):
-        assert ORG not in sql and "{" not in sql                                                             # no value in the text
+    for sql in (store.SCENARIO_INSERT, store.SCENARIO_READ, store.SCENARIO_OPEN_RUNS, store.SCENARIO_SAME_SPEC):
+        assert ORG not in sql and HASH not in sql and "{" not in sql                                         # no value in the text
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "succeeded"])
+def test_a_submit_of_a_spec_with_an_open_or_succeeded_run_returns_it_before_the_quota_and_inserts_nothing(status):
+    old = {"run_id": uuid.UUID(int=7), "organisation": ORG, "status": status, "spec_hash": HASH}
+    conn = FakeConn(open_runs=store.SCENARIO_OPEN_RUNS_MAX, rows=[old])                                    # the quota is spent: a reuse is not counted
+    row, inserted = runs(conn).submit(ORG, "sub", HASH, "{}", 1, 1)
+    assert not inserted and row["run_id"] == uuid.UUID(int=7)
+    assert not {store.SCENARIO_OPEN_RUNS, store.SCENARIO_INSERT} & {s for s, _, _ in conn.seen}
+    assert "('queued', 'running', 'succeeded')" in store.SCENARIO_SAME_SPEC and "ORDER BY created_at DESC LIMIT 1" in store.SCENARIO_SAME_SPEC
+
+
+def test_a_failed_run_or_another_organisations_run_of_the_same_spec_is_not_reused():
+    rows = [{"run_id": uuid.UUID(int=8), "organisation": ORG, "status": "failed", "spec_hash": HASH},
+            {"run_id": uuid.UUID(int=9), "organisation": "org-b", "status": "queued", "spec_hash": HASH}]
+    row, inserted = runs(FakeConn(rows=rows)).submit(ORG, "sub", HASH, "{}", 1, 1)
+    assert inserted and row["run_id"] == uuid.UUID(int=1)
 
 
 def test_a_submit_over_the_quota_is_refused_without_an_insert_and_the_connection_is_kept():
@@ -94,7 +115,7 @@ def test_a_submit_over_the_quota_is_refused_without_an_insert_and_the_connection
         r.submit(ORG, "sub", HASH, "{}", 1, 1)
     assert store.SCENARIO_INSERT not in [s for s, _, _ in conn.seen] and not conn.closed
     conn.open_runs = store.SCENARIO_OPEN_RUNS_MAX - 1
-    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)["status"] == "queued"
+    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)[0]["status"] == "queued"
     assert [s for s, _, _ in conn.seen].count("SELECT current_user AS who") == 1                           # the same connection
     assert store.SCENARIO_OPEN_RUNS_MAX >= 1 and "('queued', 'running')" in store.SCENARIO_OPEN_RUNS
 
@@ -110,7 +131,7 @@ def test_a_failed_call_drops_the_connection_and_the_next_call_opens_a_new_one():
     r = store.ScenarioRuns({store.SCENARIO_ENV: "x"}, connect=lambda dsn: conns.pop(0))
     with pytest.raises(OSError):
         r.submit(ORG, "sub", HASH, "{}", 1, 1)
-    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)["status"] == "queued" and not conns
+    assert r.submit(ORG, "sub", HASH, "{}", 1, 1)[0]["status"] == "queued" and not conns
 
 
 def test_the_status_of_a_run_reads_as_its_organisation_and_another_organisations_run_is_none():
