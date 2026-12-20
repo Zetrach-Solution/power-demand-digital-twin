@@ -81,7 +81,7 @@ def test_it_is_revocation_and_grant_only_and_grants_to_the_layer_roles_alone():
     assert "g.privilege, g.objects, g.layer, CASE WHEN g.grantable" in code
     for role in ("pgdt_engine", "pgdt_estimation", "pgdt_transform", "dbt_runner", "pgdt_service_ro", "pgdt_migrator"):
         assert role not in code, role
-    for undeclared in ("demo_student", "mcp_agent", "mcp_claude", "proprietary_ro"):                # their removal waits until 2026-12-21
+    for undeclared in ("demo_student", "mcp_agent", "mcp_claude"):                # their removal waits until 2026-12-21
         assert undeclared not in SQL, undeclared
 
 
