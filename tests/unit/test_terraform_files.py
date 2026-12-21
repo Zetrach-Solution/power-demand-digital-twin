@@ -264,10 +264,15 @@ def test_the_state_connection_string_is_not_in_the_repository():
         assert "conn_str" not in text and "postgres://" not in text, f"{path.name}: connection string in a file (use PG_CONN_STR)"
 
 
-def test_there_is_no_merge_queue_and_the_database_runners_fit_the_read_only_role():
-    """No merge queue (2026-12-09): a pull request merges on its own checks. The database runners, which also cap the database agent jobs
-    (claude_db.yml, decision 0066), stay within the read-only role's connections."""
-    assert "merge_queue" not in _block(_main_tf(), 'resource "github_repository_ruleset"')
+def test_main_merges_through_the_merge_queue_and_the_database_runners_fit_the_read_only_role():
+    """main merges through GitHub's merge queue (epic #1392): merge commits (the ruleset's only method), all-green groups of one to five, a 15-minute
+    check timeout. The database runners, which also cap the database agent jobs (claude_db.yml, decision 0066), stay within the read-only role's connections."""
+    queue = _block(_block(_main_tf(), 'resource "github_repository_ruleset"'), "merge_queue")
+    assert {k: _attr(queue, k) for k in ("merge_method", "grouping_strategy", "min_entries_to_merge", "max_entries_to_merge", "max_entries_to_build",
+                                         "check_response_timeout_minutes")} == {
+        "merge_method": "MERGE", "grouping_strategy": "ALLGREEN", "min_entries_to_merge": "1", "max_entries_to_merge": "5", "max_entries_to_build": "5",
+        "check_response_timeout_minutes": "15"}
+    assert SNAP["ruleset"]["allowed_merge_methods"] == ["merge"]                    # the queue's method is the one the pull request rule allows
     hosts = (ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8")
     flags = re.findall(r"--max-database-runners[ =](\d+)", hosts)
     assert len(flags) == 1, "the scaler unit states --max-database-runners once"
