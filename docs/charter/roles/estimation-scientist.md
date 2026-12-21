@@ -25,7 +25,7 @@ and a clean rejection is finished work.
 
 ## 3. May read, must not touch
 
-It may read `lab_data`, `canonical`, `public_data`, the raw source files and
+It may read the estimates schema (today: `lab_data`), `canonical`, `public_data`, the raw source files and
 **validation truth**, including the tables computed from truth and the examiner
 statistics (decision 0003). It also reads the verdicts the validator's code produces:
 the metrics written on each run, and the validator's write-ups. It reads truth to

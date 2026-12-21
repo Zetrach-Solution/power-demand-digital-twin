@@ -139,7 +139,7 @@ and a nightly path do.
 
 ### 5.3 Every table is declared in dbt (C43, decision 0049 rule 3)
 
-dbt is the single source of what a dataset is (decision 0049). A table that dbt builds is a model; a table a script builds, or one the project only reads, is a dbt source. **C43**, the declared-table contract, makes the declaration compulsory: every table and view in the lab schemas and the publish schema is declared in dbt, as a source or a model. A table that is not declared, and is not on the baseline list, fails.
+dbt is the single source of what a dataset is (decision 0049). A table that dbt builds is a model; a table a script builds, or one the project only reads, is a dbt source. **C43**, the declared-table contract, makes the declaration compulsory: every table and view in the warehouse schemas and the publish schema is declared in dbt, as a source or a model. A table that is not declared, and is not on the baseline list, fails.
 
 C43 is not in `governance/check_contracts.py` (#492). It has two halves:
 
