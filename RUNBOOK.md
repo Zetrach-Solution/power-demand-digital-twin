@@ -1116,25 +1116,55 @@ What was checked before choosing loopback (all read-only, or on a throwaway cont
 
 **Recreating a container is a separate, announced step.** The bind changes only when the container is recreated, which stops it. For `pgdt-db` that is a stop of a database with a 15-minute stop grace period (`stop_grace_period` in the compose file): `docker compose up -d db` recreates it on the same external volume; never `docker compose down -v`. For the three applications, the recreate needs their original `docker run` flags, which are not in the repository; take them from `docker inspect` first and keep the same named volumes.
 
-## The lineage view (Marquez)
+## Lineage on ESI (Marquez)
+
+Marquez, the OpenLineage backend of decisions 0049 and 0082, runs on the data platform account `pgdt-svc` (#1319) as three user units of
+`conf/deploy/host_tasks.yaml` (`svc_host_services`, lineage), each a container on the Docker network `pgdt-lineage`, its images pinned by
+tag and digest in the unit and never pulled by a start:
+
+| unit | what | reached at |
+|---|---|---|
+| `pgdt-marquez-db.service` | `pgdt_marquez_db`, PostgreSQL 16 (MLflow's backend store image), the role and database `marquez`, the volume `pgdt_marquez_data` | the network only, as `marquez-db` |
+| `pgdt-marquez.service` | `pgdt-marquez`, the Marquez API with `orchestration/lineage/marquez.yml` | `127.0.0.1:15000` (events and the API), `127.0.0.1:15001` (`/healthcheck`) |
+| `pgdt-marquez-web.service` | `pgdt-marquez-web`, the Marquez UI | `127.0.0.1:13000` |
+
+Marquez has no sign-in, so every port is on the loopback (`tests/unit/test_install_user_env.py` checks it); on a shared server a loopback
+port is open to every account of the server. Airflow on the same account sends its events to `127.0.0.1:15000` with `PGDT_LINEAGE` on
+(`conf/deploy/host.env.template`). The one secret is `db.password` (one line, the role `marquez`) in the folder the host setting
+`PGDT_LINEAGE_SECRETS_DIR` names (mode 0700, the file 0600, outside every repository): the database's password file, and read into the
+API's environment, never onto a command line. Owner: Control Plane.
+
+**Retention.** Marquez's own retention job (`dbRetention` in `marquez.yml`) deletes every job, run, dataset version and lineage event older
+than 730 days, once a day: the lineage of the current and the previous fiscal year's runs stays whole. The durable record of a published run
+is its MLflow run and the sealed run in `pgdt_pub`, not Marquez. Changing the number is a one-line change by the platform role.
+
+**The Lead's host steps, once, in order**, as `pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"),
+after a deploy of a release with this change (its `install_user_env.sh --role svc` writes the units):
 
 ```bash
-state="${PGDT_STATE_DIR:-$(dirname "$PWD")/PGDT_state}/control_plane/lineage"
-install -d -m 700 "$state"
-[ -f "$state/.env" ] || (umask 077; printf 'MARQUEZ_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$state/.env")
-docker compose -f orchestration/lineage/docker-compose.yml --env-file "$state/.env" up -d --wait
-curl -fsS --retry 60 --retry-delay 3 --retry-connrefused http://127.0.0.1:15001/healthcheck
-# stop (the recorded lineage stays): the same docker compose line with `stop`
+docker pull marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
+docker pull marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
+docker volume create pgdt_marquez_data                    # the postgres:16 digest is already present for MLflow
+install -d -m 700 ~/.config/pgdt/lineage
+(umask 077; openssl rand -hex 24 > ~/.config/pgdt/lineage/db.password)
+# ~/.config/pgdt/host.env: PGDT_LINEAGE_SECRETS_DIR=<that folder, an absolute path>, and PGDT_LINEAGE=on (or the line removed)
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc
+systemctl --user enable --now pgdt-marquez-db.service pgdt-marquez.service pgdt-marquez-web.service
+curl -fsS http://127.0.0.1:15001/healthcheck
+systemctl --user restart pgdt-airflow.service              # Airflow reads the host settings at its start
 ```
 
-Run it from the repository root.
+Then, on the Windows host, `docker compose -p pgdt_lineage stop`: its volume stays (never `down -v`; removing it is a one-way door for the
+project lead, after ESI has held 30 days of events).
 
-The graph is at `http://127.0.0.1:13000` and the API at `http://127.0.0.1:15000`, on this host only: Marquez has no login, so
-every published port is bound to 127.0.0.1 (`tests/unit/test_lineage_compose.py`). It is the Docker compose project
-`pgdt_lineage`, with a database and volume of its own, apart from `pgdt-db`, `pgdt_pub` and the gateway. Airflow in Ubuntu
-reaches it at the same `127.0.0.1:15000`. The database password is made once by the block above and kept outside the repository, in
-`PGDT_state/control_plane/lineage/.env` (the state folder is `$PGDT_STATE_DIR`, or `PGDT_state` beside the checkout). Owner: Control Plane. Removing the recorded lineage is
-`docker compose -p pgdt_lineage down -v`, by hand and on purpose.
+**Opening the UI.** From a machine with SSH to the server: `ssh -L 13000:127.0.0.1:13000 pgdt-svc@<server>`, then `http://127.0.0.1:13000`.
+
+**Tracing a table or a model.**
+
+- A table: `curl -fsS "http://127.0.0.1:15000/api/v1/lineage?nodeId=dataset:<namespace>:<name>&depth=2"` returns the job that wrote it,
+  that job's runs and the datasets it read; raise `depth` to go further up.
+- A model version: its MLflow run's tags `mlflow.source.git.commit` (the code version) and `openlineage_run_id`, then
+  `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<openlineage_run_id>` for the Airflow task run that made it, and its inputs.
 
 ## Patching the platform's components (2026-11-06)
 
@@ -1146,7 +1176,7 @@ What runs, and who watches it. The pins are the means: a container image is pinn
 | PostgreSQL and PostGIS (`pgdt-db`, `pgdt_pub`) | the image tag in `docker-compose.yml`, built from `db/Dockerfile` | Platform |
 | Python packages (engine, API, tools) | `requirements_lock.txt` | Platform |
 | npm packages (front end) | `web/package-lock.json` | Product engineer |
-| Airflow, Marquez | `orchestration/wsl/`, `orchestration/lineage/` | Control Plane |
+| Airflow, Marquez | `orchestration/wsl/`, `orchestration/lineage/`, `conf/deploy/host_tasks.yaml` | Control Plane |
 
 **Cadence.** A fix for a vulnerability that is being exploited, or that reaches the gateway or the API from outside, is read within two working days of its publication and applied within seven. Everything else is gathered into one review each month, on the first working day: read the advisories of the table's components, and raise the pins that carry a security fix. A pin that is raised is tested like any change and merges on the required checks. If a fix cannot be applied in time, the reason and the date to look again are written in the pull request or ticket for that component.
 
@@ -3459,7 +3489,7 @@ bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh                        # A
 systemctl --user enable --now pgdt-airflow.service                           # every DAG starts paused on a new Airflow
 ```
 
-This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_LINEAGE=off`, `PGDT_DBT_PASSWORD_FILE`,
+This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_DBT_PASSWORD_FILE`,
 the full path of the file `dbt_runner` in `~/.config/pgdt/db` (the password `record restore` set), and the off-site copy's settings
 with `PGDT_OFFSITE_KINDS=warehouse,airflow` ("Off-site copy (OneDrive)", the one-time setup on ESI). `PGDT_DBT_PORT` stays empty:
 the DAG `pgdt_dbt` then connects to 15432, the port the warehouse of record publishes and dbt's `pinned_port`.

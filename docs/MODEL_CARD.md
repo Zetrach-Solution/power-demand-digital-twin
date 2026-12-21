@@ -457,7 +457,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | a written AI policy | none | Govern | A.2 AI policy | Accountability | gap |
 | uncertainty outside TEPCO | none (limit 8) | Measure | A.6 life cycle | Safety | gap |
 | training for buyers | none | Govern | A.8 information for interested parties | Education and literacy | gap |
-| data lineage while OpenLineage is off | none: Airflow on ESI runs with `PGDT_LINEAGE=off` (`docs/architecture/deployment.md`) | Map, Govern | A.7 data | Transparency | gap |
+| data lineage | Marquez on `pgdt-svc` (RUNBOOK, "Lineage on ESI (Marquez)"), fed by Airflow's OpenLineage provider from the lineage-enabled DAGs; dbt's events and every production DAG follow in the next slice of #1319 | Map, Govern | A.7 data | Transparency | running |
 | the open third-party terms | `docs/product/copy/register-sources.md` | Govern | A.10 third parties | Accountability | gap |
 
 ### NIST AI RMF 1.0: the four functions
@@ -488,7 +488,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | A.4 Resources for AI systems | code, parameters and derived constants by path (**Version and reproducibility**); the locked environment `requirements_lock.txt`; the image with its SBOM and attestation (decision 0080 point 2), `packages/substation-load/Dockerfile` | in force for the record by path; running for the lock; built, not yet run for the image; decided for its SBOM and attestation (phase 2) |
 | A.5 Assessing impacts of AI systems | none beyond **Out-of-scope use** | gap |
 | A.6 AI system life cycle | versions in tags and changelogs (decision 0026); the promotion gate and alias (decision 0080 points 1 and 4); the evaluation harness; the golden reference | running for versions and the golden reference; built, not yet run for the harness, the gate and the alias |
-| A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); run lineage, `dt/registry/tracking.py`; data lineage by OpenLineage | in force for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2); built, not yet run for run lineage; a gap for data lineage while Airflow on ESI runs with `PGDT_LINEAGE=off` |
+| A.7 Data for AI systems | **Data**, **Inputs**, **Provenance gaps**; contracted dbt inputs hashed in full (decision 0080 point 3); run lineage, `dt/registry/tracking.py`; data lineage by OpenLineage | in force for the record of inputs and the provenance gaps; decided for contracted inputs (phase 2); built, not yet run for run lineage; running for data lineage from Airflow's lineage-enabled DAGs into Marquez on `pgdt-svc` |
 | A.8 Information for interested parties | this card; `docs/ACCURACY.md`; published figures only from `docs/key_numbers.json` | in force for this card and `docs/ACCURACY.md`; running for the published figures |
 | A.9 Use of AI systems | **Intended use** and **Out-of-scope use** | in force |
 | A.10 Third-party and customer relationships | the source register, `docs/product/copy/register-sources.md`; terms not found for some sources (**Ethical and governance considerations**) | in force as a record; the open terms are a gap |

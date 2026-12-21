@@ -1228,9 +1228,10 @@ def c4_deployment():
     Inst(d, "mlflow_svc", 830, 320, 140, 90, "PY")
     Inst(d, "observability_svc", 830, 420, 140, 150)
     Inst(d, "lake_svc", 670, 580, 300, 50)
+    Inst(d, "lineage_svc", 670, 670, 150, 90, "OL")
     E(d, "deploy_runner", 830, 670, 140, 90, pad=4)
     jobs_esi = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler") in ("Airflow", "systemd")]
-    d.text("esi_jobs", 330, 660, 490, 110,
+    d.text("esi_jobs", 330, 660, 320, 110,
            [P("Airflow DAGs of pgdt-svc; systemd timers of pgdt-svc and pgdt-prd", 10, True, NAVY)]
            + [P("• " + t, 10, False, NAVY) for t in jobs_esi],
            align="left", valign="top", solid=False)
@@ -1247,8 +1248,7 @@ def c4_deployment():
     Inst(d, "pub_db", 1160, 410, 190, 70, "PG")
     Inst(d, "warehouse_db", 1160, 490, 190, 90, "PG")
     Inst(d, "admin_tools", 1370, 320, 180, 90)
-    Inst(d, "lineage", 1370, 420, 180, 60, "OL")
-    Inst(d, "otel", 1370, 490, 180, 90)
+    Inst(d, "otel", 1370, 420, 180, 90)
     Inst(d, "api_lan", 1370, 590, 180, 50, "PY", pad=2)
     jobs = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler", "Task Scheduler") == "Task Scheduler"]
     ts = M["infrastructure"]["task_scheduler"]
