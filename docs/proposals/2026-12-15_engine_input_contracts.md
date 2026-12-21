@@ -39,9 +39,9 @@ is classed against the warehouse:
 | 7 | `pv_capacity_commercial_cells.parquet` | a | `public_data.pv_com_mesh_1km` | `mesh_1km, pv_com_kw` to `mesh_code, pv_kw` | **yes**: `substation_load_pv_capacity_commercial_cells` | `engine:tools/extract_inputs.py:152`; `dbt/models/sources.yml:171`; `dbt/grants.yml:30` |
 | 8 | `pv_registry_size_bands.parquet` | b | `public_data.fit_area_pv` (Table B, quarter ending 2024-09-30) | installed new plus transferred capacity, AC, by municipality and band, summed to the four bands and to the utility area by a municipality-to-area map that is not a warehouse table (it is code in `dt/foundation/build_fit_regional.py`). Today the engine's file is the tracked CSV `artifacts/fit/fit_regional_capacity_202409.csv`, which has no generator | **slice 2c**: `substation_load_pv_registry_size_bands`, over the seed `fit_regional_capacity_202409` (the tracked file, loaded as published) | `engine:tools/extract_inputs.py:160`; `dt/foundation/build_fit_regional.py:1`; `db/migrate_043_fit_area_pv.sql:35`; `docs/MODEL_CARD.md:71`; `governance/undeclared_tables_baseline.txt:66` |
 | 9 | `area_pv_potential.parquet` | b | `<estimates>.pv_regional_gen` | FY2024 rows; `ts` to the naive Japan-time hour | **slice 2**: `substation_load_area_pv_potential`, through the view `canonical.v_pv_regional_gen` (`<estimates>` stays closed to dbt) | `engine:tools/extract_inputs.py:169`; `dt/foundation/compute_pv_regional_fy2024.py:2`; `db/migrate_080_engine_role.sql:117`; `governance/undeclared_tables_baseline.txt:50` |
-| 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (decision 0006) | `ts` to the naive time, at the warehouse's half-hourly grain; the grain decision is open (below, "Period and vintage") | **slice 2**: `substation_load_area_pv_curtailment`, through the view `canonical.v_pv_curtailment`, which has no `pv_actual_mw` | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
+| 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (decision 0006) | `ts` to the naive time as the engine's `hour`, at the warehouse's half-hourly grain; the engine keeps the hour-start rows (below, "Period and vintage") | **slice 2**: `substation_load_area_pv_curtailment`, through the view `canonical.v_pv_curtailment`, which has no `pv_actual_mw` | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
 | 11 to 20 | `line_flows/<AREA>.parquet`, ten files | b | `public_data.flow_estimation_input` | `equipment_type = 'line'`, `fiscal_year = 2024`; `ts` to the naive Japan-time hour; `flow_mw` numeric to float8. One model for the ten files: the area is the column `utility` | **yes**: `substation_load_line_flows` | `engine:tools/extract_inputs.py:183`; `db/migrate_041_flow_truth_year.sql:185`; `db/migrate_002_flow_measured.sql:10`; `dbt/models/sources.yml:85`; `dbt/grants.yml:53` |
-| 21 | `tokyo_line_endpoints.parquet` | c | none | a loader of the tracked `artifacts/out/tepco_edges_raw.csv` (the decoded column labels of TEPCO Power Grid's system-record workbooks, https://www.tepco.co.jp/pg/consignment/system/): a dbt seed, as `dbt/seeds/source_catalog.csv` is, with `equipment_id` built as the extractor builds it | **slice 3**: `substation_load_tokyo_line_endpoints`, over the seed `tepco_edges_raw` | `engine:tools/extract_inputs.py:203`; `dt/engine/estimate/v6_5/engine.py:321`; `docs/MODEL_CARD.md:68`; `governance/data_files.py:64` |
+| 21 | `tokyo_line_endpoints.parquet` | c | none | a loader of the tracked `artifacts/out/tepco_edges_raw.csv` (the decoded column labels of TEPCO Power Grid's system-record workbooks, https://www.tepco.co.jp/pg/consignment/system/): a dbt seed, as `dbt/seeds/source_catalog.csv` is, with `equipment_id` built as the extractor builds it, and the engine file's columns (`header, metering_station, is_line, far_end, far_end_resolved`) | **slice 3**: `substation_load_tokyo_line_endpoints`, over the seed `tepco_edges_raw` | `engine:tools/extract_inputs.py:203`; `dt/engine/estimate/v6_5/engine.py:321`; `docs/MODEL_CARD.md:68`; `governance/data_files.py:64` |
 | 22 | `tokyo_circuit_members.parquet` | c | none | a loader of the reading of TEPCO Power Grid's system diagrams (same page, 13 regional sheets); the reading is outside this repository | no | `engine:tools/extract_inputs.py:215`; `engine:INPUTS.md:134` |
 | 23 | `tokyo_circuit_grades.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:222` |
 | 24 | `tokyo_circuit_connections.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:225` |
@@ -77,8 +77,8 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
 
 - Four models in the same folder, by the same rules: `substation_load_capacity_tables` (key `(utility, official_code)`),
   `substation_load_economic_census_cells` (key `mesh_code`), `substation_load_area_pv_potential` (key `(utility, hour)`, fiscal year 2024 only)
-  and `substation_load_area_pv_curtailment` (key `(utility, ts)`, every row at the warehouse's half-hourly grain, not aggregated; its
-  description states the open grain question).
+  and `substation_load_area_pv_curtailment` (key `(utility, hour)`, every row at the warehouse's half-hourly grain, not aggregated; its
+  description states how the engine takes the hour, below "The engine's input schema").
 - `db/migrate_202612151030_dbt_engine_inputs.sql` (a timestamp version, RUNBOOK "Migrations through Flyway"), written from the
   `"202612151030"` blocks of `dbt/grants.yml`: SELECT for the layer role `pgdt_transform` on `canonical.haihen_roster` and
   `public_data.econ_census_mesh_1km`, and two security-barrier views it alone reads. `canonical.v_pv_regional_gen` is every row of the
@@ -99,8 +99,8 @@ The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco
   The engine and dbt read the same file, so there is no copy to keep in step.
 - `substation_load_tokyo_line_endpoints`, by the folder's rules: line rows only, `equipment_id` built as the production engine builds it
   (`dt/engine/estimate/v6_5/engine.py:321`, folder, file and column position), key `equipment_id`. Its columns are the ones the production
-  engine reads from the file (the label, the metering station, the far end and whether it matched); `engine:INPUTS.md` is not in this
-  repository, so the first build's comparison with `engine:data/MANIFEST.json` (step 2 below) settles the column list too.
+  engine reads from the file (the label, the metering station, the far end and whether it matched), under the engine file's names since
+  #1330 (below, "The engine's input schema").
 - No grant and no migration: a seed is a relation dbt writes in its own target's schema.
 
 ## What slice 2c adds (#1304)
@@ -135,9 +135,23 @@ SHA-256 of its rows in a canonical CSV form (the module's docstring), streamed a
 the same hash. `MANIFEST.json` in the folder lists each file's model, key, row count and hash, the git commit, and every engine input not
 exported with its reason. The engine's package does not change.
 
-Two built models fail the engine's schema today, and are reported as such: `area_pv_curtailment` (half-hourly `ts`, where the engine reads
-`hour`: the grain decision of row 10) and `tokyo_line_endpoints` (its columns are the production engine's, not `engine:INPUTS.md`'s; slice 3
-left the column list to step 2 below). The rows not built (22 to 24) are listed as not built.
+Every built model passes the engine's schema (`tests/unit/test_model_inputs.py` holds it); the rows not built (22 to 24) are listed as not
+built.
+
+## The engine's input schema (#1330)
+
+Rows 10 and 21 failed the engine's schema (`substation_load.schemas`) by their column names only; no value was wrong, and the models were
+fixed, not the schema.
+
+| row | the model returned | the engine's schema checks | fix |
+|---|---|---|---|
+| 10 | `utility, ts, pv_curtail_mw` | `utility, hour, pv_curtail_mw` | `ts` is returned as `hour`; the key is `(utility, hour)`. Every half-hour stays |
+| 21 | `equipment_id, label, metering_station, metering_station_kind, line_name, far_station, far_station_matched` | `equipment_id, header, metering_station, is_line, far_end, far_end_resolved` | `label` as `header`, `far_station` as `far_end`, `far_station_matched` as `far_end_resolved`, the seed's `is_line` added (true on every row); the two columns the engine never reads are dropped |
+
+The curtailment's grain needed no new rule: the engine puts the series on its FY2024 hour grid (`substation_load.pv.area_profile` through
+`inputs.hourly`), which keeps the row at the start of each hour and leaves out the half past, as the production engine's join on the hour
+start does (`dt/engine/estimate/v6_5/engine.py:259`). Taking the half-hour mean instead would change the engine's input and stays the
+estimation owner's decision (step 6).
 
 The DAG slice (phase 2d) calls the export in the calibration and batch-inference DAGs and logs `MANIFEST.json` to the MLflow run, so each
 run records the hash of each of its inputs; a release run logs the folder itself.
@@ -153,7 +167,7 @@ run records the hash of each of its inputs; a release run logs the folder itself
 | economic census | 2021 Economic Census for Business Activity | e-Stat T000918; the loader records no survey year (`dt/ingest/ingest_econ_mesh_national.py:2`) | year to confirm on e-Stat's table page before the model is built |
 | capacity tables | editions of 30 April to 3 July 2026 | the catalogue records list editions in the same range (`dbt/models/sources.yml:13`) | matches; Tokyo's `sec_kv` provenance caution (`engine:INPUTS.md:53`) holds for both |
 | area PV potential | FY2024 | `pv_regional_gen` FY2024, reproduced byte for byte by its generator (`dt/foundation/compute_pv_regional_fy2024.py:21`) | matches |
-| area PV curtailment | two fiscal years (`engine:INPUTS.md:167`) | `pv1_national.py` reads half-hourly values from the same table and averages them to the hour (`dt/foundation/pv1_national.py:143`), and the production engine joins on the hour start only (`dt/engine/estimate/v6_5/engine.py:259`) | **Grain undecided.** The engine's file may hold two rows per hour, of which the engine keeps the first (`engine:substation_load/inputs.py:78`). The contract needs one rule: the hour-start value (as the production engine) or the half-hour mean (as pv1). A view of `utility, ts, pv_curtail_mw` would also enforce decision 0006 by the database: the engine could no longer read `pv_actual_mw` (`docs/MODEL_CARD.md:73`) |
+| area PV curtailment | two fiscal years (`engine:INPUTS.md:167`) | `pv1_national.py` reads half-hourly values from the same table and averages them to the hour (`dt/foundation/pv1_national.py:143`), and the production engine joins on the hour start only (`dt/engine/estimate/v6_5/engine.py:259`) | **The hour-start value, by the engine.** The model holds every half-hour; the engine's hour grid keeps the hour-start row (`packages/substation-load/src/substation_load/pv.py:32`), as the production engine does. The half-hour mean (as pv1) would be a change of the engine's input (step 6). A view of `utility, ts, pv_curtail_mw` would also enforce decision 0006 by the database: the engine could no longer read `pv_actual_mw` (`docs/MODEL_CARD.md:73`) |
 | areas | ten | ten in every input above; FY2024 flows are published by all ten (`dbt/models/sources.yml:109`) | matches |
 
 ## For the Lead
@@ -179,8 +193,8 @@ Host and decision steps, in order:
    `public_data.fit_area_pv` (row 8); two views of `validation` for the calibration truth, TEPCO only (rows 27 and 28, the pattern of
    `canonical.v_station_key_master` in `dbt/grants.yml`).
 6. **Decisions that are not the platform's:** whether row 8 is recomputed from `public_data.fit_area_pv`, and with it the
-   municipality-to-area map as a seed or a table; the station-name rule of row 27; the curtailment grain of row 10 (the slice-2 model keeps
-   the warehouse's half-hours until it is decided); and whether `area_aggregates` (row 26) is recomputed from the census tables and
+   municipality-to-area map as a seed or a table; the station-name rule of row 27; whether row 10 moves from the hour-start value the engine
+   keeps today to the half-hour mean; and whether `area_aggregates` (row 26) is recomputed from the census tables and
    `canonical.haihen_roster` (a change of the engine's input, for the estimation owner). Slice 2c loads rows 8 and 26 as published until then.
 
 7. **Slices 3 and 2c on a host**: `dbt seed --select tepco_edges_raw`, then `dbt build --select tepco_edges_raw+`; and
