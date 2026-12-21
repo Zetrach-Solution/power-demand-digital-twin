@@ -81,6 +81,12 @@ SCENARIO_SAME_SPEC = (
     "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
 )
 SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
+# A succeeded run's KPIs, one page after the keyset (station_id, kpi); row-level security shows a member its organisation's succeeded runs' rows alone
+# (migrate_pub_202612211600). The first page's keyset is ('', ''): every station id and KPI name is at least one character.
+SCENARIO_KPIS = (
+    "SELECT station_id, kpi, value FROM scenario.scenario_result_kpi WHERE run_id = %s AND (station_id, kpi) > (%s, %s) "
+    "ORDER BY station_id, kpi LIMIT %s"
+)
 
 # A row is one database row, column name to value (psycopg's dict_row); the values are whatever the columns hold.
 Row = dict[str, Any]
@@ -182,7 +188,7 @@ class QuotaSpent(Exception):
 
 
 class ScenarioRuns:
-    """The scenario write path's store: submits a run and reads a run's status, as the role pub_scenario_w (DSN from PGDT_PUB_DSN_SCENARIO).
+    """The scenario write path's store: submits a run and reads a run's status and its served KPIs, as the role pub_scenario_w (DSN from PGDT_PUB_DSN_SCENARIO).
 
     The connection is asked `current_user` when it is opened and refused unless it is pub_scenario_w, so a swapped DSN cannot write as a role that reads
     the read models. Each call is one transaction: `set_config('pddt.organisation', <organisation>, true)` first, so row-level security shows and
@@ -290,6 +296,27 @@ class ScenarioRuns:
             organisation, lambda conn: list(conn.execute(SCENARIO_READ, (key,)).fetchall())
         )
         return cast(Row, rows[0]) if rows else None
+
+    def kpis(
+        self, organisation: str, run_id: str, limit: int, after: tuple[str, str] = ("", "")
+    ) -> tuple[Row, list[Row]] | None:
+        """The run's status row and up to `limit` of its KPI rows after the keyset `after` (station_id, kpi), in that order, read in one
+        transaction; None as `status` gives it. A run that has not succeeded has no rows read: (its row, [])."""
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+
+        def work(conn: Any) -> tuple[Row, list[Row]] | None:
+            found = conn.execute(SCENARIO_READ, (key,)).fetchall()
+            if not found:
+                return None
+            if found[0]["status"] != "succeeded":
+                return cast(Row, found[0]), []
+            page = conn.execute(SCENARIO_KPIS, (key, after[0], after[1], limit)).fetchall()
+            return cast(Row, found[0]), list(page)
+
+        return cast(tuple[Row, list[Row]] | None, self._as_organisation(organisation, work))
 
 
 def pg_query(

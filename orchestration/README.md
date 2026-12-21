@@ -21,7 +21,8 @@ dags/                  the DAGs Airflow loads, its DAG bundle (a LocalDagBundle,
   estimate_run.py        one shadow run of a registered model version (decision 0081 point 3), triggered with its Params: plan, score_area
                          mapped over the areas (the version's image by digest, DockerOperator), record or fail; its output only MLflow holds
   scenario_run.py        one submitted scenario run (decision 0081 point 3), triggered with its run id: plan, run_area mapped over the areas,
-                         succeed or fail (pddt_scenarios.job); writes the results to Iceberg, its two result tables the asset outlets
+                         kpi_snapshot, serve (dbt build --target lake: the KPIs into pgdt_pub), succeed or fail (pddt_scenarios.job);
+                         writes the results to Iceberg, its two result tables the asset outlets
 airflow_conf/
   pgdt_airflow_db.py     the connection to Airflow's metadata database (PostgreSQL, the container pgdt_airflow_db of
                          docker-compose.yml), from the host settings; Airflow runs it for its URL (airflow_env.sh)

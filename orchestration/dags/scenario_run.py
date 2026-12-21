@@ -63,9 +63,19 @@ from pgdt_pins import task as pinned_task  # noqa: E402
 DAG_ID = "scenario_run"
 JOB = "pddt_scenarios.job"
 SKIPPED = 99  # pddt_scenarios.job.SKIPPED: an area with no station of the spec
-MINUTES = {"plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}
+MINUTES = {
+    "plan": 15,
+    "areas": 2,
+    "run_area": 60,
+    "kpi_snapshot": 5,
+    "serve": 15,
+    "succeed": 5,
+    "fail": 5,
+}
 SERVE = "build --select tag:scenario_lake"  # dbt/dbt_project.yml var lake_target: the one command and tag dbt/macros/guards.sql admits on the lake target
-KPI_SNAPSHOT_VAR = "PGDT_SCENARIO_KPI_SNAPSHOT"  # dbt/dbt_project.yml var lake_target.kpi_snapshot_var
+KPI_SNAPSHOT_VAR = (
+    "PGDT_SCENARIO_KPI_SNAPSHOT"  # dbt/dbt_project.yml var lake_target.kpi_snapshot_var
+)
 RUN_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 # The run id, the area and the DSN file's path, each a variable of the task's environment: pinned (the area empty but in run_area), and

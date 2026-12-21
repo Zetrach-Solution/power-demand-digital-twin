@@ -242,6 +242,10 @@ def answers():
             out.append(("/v1/scenarios/runs/{run_id}", audience, got["status"], json.loads(got["body"])))
         got = call(app, f"/v1/scenarios/runs/{scenarios.MINE}", headers=scenarios.bearer([], audience=audience))     # 403: no organisation
         out.append(("/v1/scenarios/runs/{run_id}", audience, got["status"], json.loads(got["body"])))
+        for run_id, organisation, query in ((scenarios.DONE, [scenarios.ORG], "limit=2"), (scenarios.MINE, [scenarios.ORG], ""),   # 200, 409
+                                            (scenarios.THEIRS, [scenarios.ORG], ""), (scenarios.DONE, [], ""), (scenarios.DONE, [scenarios.ORG], "limit=0")):  # 404, 403, 400
+            got = call(app, f"/v1/scenarios/runs/{run_id}/kpis", headers=scenarios.bearer(organisation, audience=audience), query=query)
+            out.append(("/v1/scenarios/runs/{run_id}/kpis", audience, got["status"], json.loads(got["body"])))
     with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", {disclosure.AUDIT_ENV: str(pathlib.Path(d) / "audit.jsonl")}):
         for audience in AUDIENCES:
             app = scenarios.write_app(pathlib.Path(d))

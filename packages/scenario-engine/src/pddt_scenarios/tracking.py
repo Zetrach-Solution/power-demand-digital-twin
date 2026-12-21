@@ -269,7 +269,8 @@ def log_snapshots(snapshots: Mapping[str, int]) -> None:
 
 def logged_snapshots(run: Run, table: str) -> list[int]:
     """The snapshot ids of `table` that `run` logged as inputs (`log_snapshots`), in no particular order."""
-    return [int(d.dataset.digest) for d in run.inputs.dataset_inputs if d.dataset.name == table]
+    inputs = run.inputs.dataset_inputs if run.inputs is not None else []
+    return [int(d.dataset.digest) for d in inputs if d.dataset.name == table]
 
 
 def summary(deltas: Sequence[Delta]) -> dict[str, float]:
