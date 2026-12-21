@@ -110,11 +110,8 @@ vars:
         table_doc: platform
       public_data:
         chubu_syscapa: data_engineer
-        chugoku_syscapa: data_engineer
-        fit_setsubi_pv: data_engineer
         future_pop_mesh_1km: data_engineer
         grid_capacity_norm: data_engineer
-        haihen_capacity: data_engineer
         hokkaido_syscapa: data_engineer
         hokuriku_syscapa: data_engineer
         isj_chomoku: estimation
@@ -123,16 +120,12 @@ vars:
         kyushu_syscapa: data_engineer
         msm_site: platform
         msm_surface_repday: data_engineer
-        msm_weather: data_engineer
-        official_haihen_roster: data_engineer
         okinawa_syscapa: data_engineer
         pv_config_estimate: data_engineer
         shikoku_syscapa: data_engineer
         tepco_pdf_edge_candidate: data_engineer
         tepco_tier1_assembly: data_engineer
         tepco_topo_edge: estimation
-        tepco_yosochoryu_line: data_engineer
-        tepco_yosochoryu_ss: data_engineer
         tohoku_syscapa: data_engineer
       raw_data:
         estat_econ_census: data_engineer
