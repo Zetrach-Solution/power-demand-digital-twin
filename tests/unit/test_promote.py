@@ -1,5 +1,6 @@
 """conf/deploy/promote.py and .github/workflows/promote.yml (#343): the checks before a release tag, the rollback target, the finish record. No network: GitHub and the probe are injected."""
 import base64
+import hashlib
 import importlib.util
 import io
 import json
@@ -820,6 +821,28 @@ def test_check_runs_the_checks_writes_nothing_and_hands_the_plan_its_product(tmp
     assert gh.calls == []
     assert out.read_text(encoding="utf-8") == ("product=data-platform\ntag=data-platform-0.2.2\n" "product=grid\ntag=grid-0.6.0\n"
                                                "product=grid\ntag=grid-0.6.0\n")
+
+
+def test_a_grid_check_hands_the_plan_the_ghcr_references_of_the_published_record_and_refuses_without_one(tmp_path, monkeypatch):
+    out, summ, record = tmp_path / "out", tmp_path / "summary.md", tmp_path / "image-digests.json"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summ))
+    idg = pr.load(pr.HERE / "image_digests.py")
+    names = ("pgdt-api", "pgdt-web", "pgdt-substation-load")
+    rec = idg.published_record(A, {n: "sha256:" + hashlib.sha256(n.encode()).hexdigest() for n in names})
+    record.write_text(json.dumps(rec), encoding="utf-8")
+    gh = FakeGitHub()
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, RUN_URL, check=True, published=str(record)) == 0 and gh.calls == []
+    refs = {flag: rec["images"][n]["ref"] for n, flag in zip(names, ("api", "web", "engine"), strict=True)}
+    assert out.read_text(encoding="utf-8") == f"product=grid\ntag=grid-0.6.0\napi_ref={refs['api']}\nweb_ref={refs['web']}\nengine_ref={refs['engine']}\n"
+    line = f"staging_deploy.py images --environment production --api {refs['api']} --web {refs['web']}"
+    assert line in summ.read_text(encoding="utf-8") and "release_up.sh lan up" in summ.read_text(encoding="utf-8")
+    with pytest.raises(pr.Refused, match="no published GHCR record.*cannot be read"):
+        pr.cmd_promote(FakeGitHub(), "grid-0.6.0", A, RUN_URL, check=True, published=str(tmp_path / "absent.json"))   # no publish run: no promotion
+    with pytest.raises(pr.Refused, match="no published GHCR record.*not bbbbbbbbbb"):
+        pr.ghcr_refs(record, B)                                                                                  # never another commit's images
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=str(record)) == 0                   # the record job prints the same line
+    assert line in summ.read_text(encoding="utf-8").rsplit("deployment_id 42", 1)[0].rsplit("Recorded deployment", 1)[1]
 
 
 def test_a_refused_check_writes_nothing_and_exits_2(monkeypatch, capsys):

@@ -9,7 +9,7 @@ the members' site's own compose file, then probed and recorded.
     python conf/deploy/staging_deploy.py rebuild                          # ... the served release's database volume made again from its bundle; the old one is kept in quarantine
     python conf/deploy/staging_deploy.py expire [--apply]                 # ... the quarantine volumes 14 days old or more removed (a dry run without --apply)
     python conf/deploy/staging_deploy.py images --api REF@sha256:D --web REF@sha256:D   # ... the API and web images from GHCR by digest, provenance verified first
-    python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same three for production on ESI (PROFILES)
+    python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same for production on ESI (PROFILES), `images` too
 
 Run by the `deploy` job of .github/workflows/build_images.yml after its `build` job, on every push to main, with `--record`. Run by hand from a clean checkout of an
 earlier recorded commit to put that commit's images back on staging (the rollback: a redeploy of a recorded digest, never a build).
@@ -53,9 +53,9 @@ digest, on rootless Docker, with only the proxy published, on 127.0.0.1:18443, w
             0055): a dry run unless --apply. Never the served entry's volumes, the rollback target's, a volume any container mounts, or a name whose stamp does not
             parse. More than QUARANTINE_EXPIRE_MAX (2) selected: none is removed, they are named, exit 1. Each removal is `docker volume rm` and one `expire` line
             of the deploy log (no tag: served_entry, rollback_target and show skip it). The timer pgdt-prd-quarantine-expiry of host_tasks.yaml runs it.
-  images    (#497, slice 3; used once the publishing job pushes images to GHCR) takes two ghcr.io references pinned by @sha256: (a tag is refused),
-            verifies each digest's build provenance (verify_command: `gh attestation verify oci://<ref> --repo` this repository) and refuses on a
-            failure before anything is pulled, pulls both by digest (each must then carry that digest in its RepoDigests, as in_store checks; the image
+  images    (#497, slice 3) takes two ghcr.io references pinned by @sha256: (a tag is refused), verifies each digest's build provenance
+            (verify_command: `gh attestation verify`, signed by build_images.yml of this repository on main; #1414) and refuses on a failure before
+            anything is pulled, pulls both by digest (each must then carry that digest in its RepoDigests, as in_store checks; the image
             Id is the config digest), then serves them in place of the served release's API and web pins: the database pin and both volumes stay as
             served. The probe asks /healthz for 200 with a body and the public copy for 200; a failed one serves the previous
             pins again (switch). The log line is action `images`, its tag `img-<hash of the two digests>`, `replaced` the tag it was served over.
@@ -67,7 +67,7 @@ the age key ~/.config/sops/age/keys.txt), and `docker run --env NAME` passes eac
 secrets file that another account may read. Every `docker run` of a pinned image has `--pull never`: an image that is not in the local store is an error, never a
 download.
 
-Production on ESI (RUNBOOK, "Production on ESI") is the same mechanism under another profile: `--environment production` on `bundle`, `rollback` and `show`
+Production on ESI (RUNBOOK, "Production on ESI") is the same mechanism under another profile: `--environment production` on `bundle`, `rollback`, `show` and `images`
 (PROFILES; staging is the default, so every staging command is unchanged). Run as the production account pgdt-prd, it reads and writes ~/pgdt/production,
 restarts the units pgdt-prd-pubdb, pgdt-prd-api and pgdt-prd-web of host_tasks.yaml prd_host_services (never pgdt-prd-kcdb or pgdt-prd-keycloak: a deploy does
 not touch the accounts), decrypts ~/.config/pgdt/production.sops.env, which must also hold the Keycloak names, and names its volumes pgdt-prd-pub-<tag> and
@@ -979,9 +979,9 @@ def user_rollback(stage, host, prober=None, now=_now, profile=STAGING, values=No
 
 
 def verify_command(ref) -> list[str]:
-    """The provenance verifier of `images`: GitHub's build attestation of the digest, from this repository's workflows. The one place to change for
-    `cosign verify-attestation`."""
-    return ["gh", "attestation", "verify", f"oci://{ref}", "--repo", ATTESTATION_REPO]
+    """The provenance verifier of `images`: GitHub's build attestation of the digest, signed by this repository's build_images.yml on main and by no
+    other workflow or ref (#1414). The one place to change for `cosign verify-attestation`."""
+    return ["gh", "attestation", "verify", f"oci://{ref}", "--repo", ATTESTATION_REPO, "--signer-workflow", f"{ATTESTATION_REPO}/.github/workflows/build_images.yml", "--source-ref", "refs/heads/main"]
 
 
 def healthz_check(origin=ORIGIN, fetch=None) -> tuple[bool, str]:
@@ -1173,25 +1173,16 @@ def main(argv=None) -> int:
     rb = sub.add_parser("rebuild", help="an environment on a user-space host: restore the served release's database volume from its bundle, keeping the old volume as a quarantine copy")
     ex = sub.add_parser("expire", help=f"an environment on a user-space host: remove the quarantine volumes at least {QUARANTINE_KEEP_DAYS} days old (a dry run unless --apply)")
     ex.add_argument("--apply", action="store_true", help=f"remove them (at most {QUARANTINE_EXPIRE_MAX}), each with a line in the deploy log; without it nothing is changed")
-    im = sub.add_parser("images", help="staging on a user-space host: serve the API and web images by registry digest, each verified for its build provenance first")
+    im = sub.add_parser("images", help="an environment on a user-space host: serve the API and web images by registry digest, each verified for its build provenance first")
     im.add_argument("--api", required=True, help="ghcr.io/<owner>/<name>@sha256:<digest> of the API image")
     im.add_argument("--web", required=True, help="ghcr.io/<owner>/<name>@sha256:<digest> of the web image")
-    im.add_argument("--stage-dir", default=None, help=f"the served file and the deploy log (default {STAGE_DIR})")
-    im.add_argument("--docker", default=DOCKER, help=f"rootless Docker's client (default {DOCKER}, else docker on PATH)")
-    for p in (b, r, s, rb, ex):
+    for p in (b, r, s, rb, ex, im):
         p.add_argument("--environment", choices=sorted(PROFILES), default=ENVIRONMENT,
                        help=f"the environment of this account (PROFILES; default {ENVIRONMENT}): its folder, units, secrets file, volumes and probe")
         p.add_argument("--stage-dir", default=None, help=f"the served file and the deploy log (default: the environment's, {STAGE_DIR} for staging)")
         p.add_argument("--docker", default=DOCKER, help=f"rootless Docker's client (default {DOCKER}, else docker on PATH)")
     a = ap.parse_args(argv)
-    if a.cmd == "images":
-        try:
-            user_images(expand(a.stage_dir or STAGE_DIR), UserHost(docker=a.docker), a.api, a.web)
-        except (Stop, digests.RecordError) as e:
-            print(f"[{ENVIRONMENT}] STOP: {e}", file=sys.stderr, flush=True)
-            return 1
-        return 0
-    if a.cmd in ("bundle", "rollback", "show", "rebuild", "expire"):
+    if a.cmd in ("bundle", "rollback", "show", "rebuild", "expire", "images"):
         profile = PROFILES[a.environment]
         stage = expand(a.stage_dir or profile.stage_dir)
         try:
@@ -1202,6 +1193,8 @@ def main(argv=None) -> int:
                 user_rollback(stage, host, profile=profile)
             elif a.cmd == "rebuild":
                 user_rebuild(stage, host, profile=profile)
+            elif a.cmd == "images":
+                user_images(stage, host, a.api, a.web, profile=profile)
             elif a.cmd == "expire":
                 if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
                     return 1

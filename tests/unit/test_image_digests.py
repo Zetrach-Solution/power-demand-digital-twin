@@ -424,7 +424,7 @@ def test_the_workflow_fetches_the_scanners_at_an_exact_version_checked_by_sha256
     for tool in ("SYFT", "GRYPE"):
         assert re.fullmatch(r"\d+\.\d+\.\d+", env[f"{tool}_VERSION"]), tool                           # an exact release, never `latest` or a range
         assert re.fullmatch(r"[0-9a-f]{64}", env[f"{tool}_SHA256"]), tool
-    assert env["SCAN_FAIL_ON"] in idg.FAIL_ON
+    assert env["SCAN_FAIL_ON"] == "none"                                                                          # main reports only; the gate is the promotion's (#1414)
     steps = job["steps"]
     names = [s.get("name", s.get("uses", "")) for s in steps]
     fetch = next(s for s in steps if "Get-FileHash" in s.get("run", ""))
@@ -639,7 +639,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert prov["base_images"]["pgdt-pubdb"] == ["postgis/postgis:18-3.7@sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269"]
     assert prov["lock_files"]["requirements_lock.txt"] == digest_of(f"requirements_lock.txt at {A}")              # the committed bytes, not the checkout's
     sc = rec["supply_chain"]
-    assert sc["tools"]["syft"]["version"] == "1.57.1" and sc["fail_on"] == "none" and sc["sbom_format"] == "spdx-json"
+    assert sc["tools"]["syft"]["version"] == "1.57.1" and "fail_on" not in sc and sc["sbom_format"] == "spdx-json"
     assert sc["tools"]["grype_config"] == {"file": ".grype.yaml", "sha256": digest_of("config")}                 # the acceptances it was judged under
     assert scanner.saved == [f"{n}:{A}" for n in idg.NAMES]                                                        # saved by the tag that names the digest
     for name in idg.NAMES:
@@ -650,7 +650,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert sorted(p.name for p in (tmp_path / A).iterdir()) == sorted(f"{n}.{k}.json" for n in idg.NAMES for k in ("spdx", "grype"))   # no temporary file left
     assert idg.kept_digests(tmp_path) == {e["digest"] for e in rec["images"].values()}                             # the subfolder is never read as a record
     text = idg.summary(rec)
-    assert "SBOM and vulnerability scan" in text and "report only" in text and "would not stop" in text
+    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is the promotion's scan" in text
 
 
 def test_a_base_image_named_by_tag_stops_the_build_before_anything_is_built(tmp_path, checkout):
@@ -663,41 +663,52 @@ def test_a_base_image_named_by_tag_stops_the_build_before_anything_is_built(tmp_
 
 
 @pytest.mark.parametrize("part", ["sbom", "scan"])
-def test_an_sbom_or_scan_that_cannot_be_made_is_recorded_and_stops_only_under_a_threshold(tmp_path, checkout, part):
+def test_an_sbom_or_scan_that_cannot_be_made_is_recorded_and_reported(tmp_path, checkout, part):
     docker = FakeDocker()
     rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(fail=part))
     assert idg.problems(rec) == [] and idg.read(tmp_path, A) == rec                                               # the digests are kept whatever the scanner did
     e = rec["supply_chain"]["images"]["pgdt-api"]
     assert "error" in e[part] and ("error" in e["scan"])                                                         # no SBOM: nothing to scan
-    assert idg.gate(rec, "none") == []
-    stops = idg.gate(rec, "critical")
-    assert len(stops) >= 3 and all("cannot be judged" in s for s in stops)
     assert "scan error" in idg.summary(rec) or "error:" in idg.summary(rec)
+    assert "before the SBOM and the scan existed" in idg.summary(record(B))                                       # a record written before the scan
 
 
-def test_the_threshold_counts_only_findings_with_a_fix_available_at_or_above_its_severity(tmp_path, checkout):
-    docker = FakeDocker()
-    report = grype_report(("CVE-1", "openssl", "Critical", "not-fixed"), ("CVE-2", "zlib", "High", "fixed"))
-    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(report), fail_on="critical")
-    assert rec["supply_chain"]["fail_on"] == "critical"
-    assert idg.gate(rec, "none") == [] and idg.gate(rec, "critical") == []                                       # the critical one has no fix: not counted
-    high = idg.gate(rec, "high")
-    assert len(high) == 3 and all("1 high with a fix available" in s for s in high)
-    assert "Not reached" in idg.summary(rec, fail_on="critical") and "**Stopped**" in idg.summary(rec, fail_on="high")
-    with pytest.raises(idg.RecordError, match="not one of"):
-        idg.gate(rec, "medium")
-    old = record(B)                                                                                                 # written before the scan existed
-    assert idg.problems(old) == [] and idg.gate(old, "none") == []
-    assert "cannot be judged" in idg.gate(old, "critical")[0] and "before the SBOM and the scan existed" in idg.summary(old)
-
-
-def test_a_finding_an_accepted_risk_covers_does_not_reach_the_threshold(tmp_path, checkout):
+def test_a_finding_an_accepted_risk_covers_is_not_counted(tmp_path, checkout):
     report = grype_report(("CVE-2", "zlib", "High", "fixed"))
     report["ignoredMatches"] = grype_report(("CVE-1", "openssl", "Critical", "fixed"))["matches"]                # grype moves a match a .grype.yaml rule covers here
     docker = FakeDocker()
-    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(report), fail_on="critical")
-    assert idg.gate(rec, "critical") == [] and rec["supply_chain"]["images"]["pgdt-api"]["scan"]["counts"]["critical"] == 0
-    assert "would not stop" in idg.summary(rec)
+    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(report))
+    scan = rec["supply_chain"]["images"]["pgdt-api"]["scan"]
+    assert scan["counts"]["critical"] == 0 and scan["fixable"]["high"] == 1
+
+
+def _grype_yaml(tmp_path, *reasons):
+    rules = [{"vulnerability": f"CVE-{i}", "package": {"name": "openssl", "version": "3.0.1"}, "reason": r} for i, r in enumerate(reasons)]
+    path = tmp_path / ".grype.yaml"
+    path.write_text(yaml.safe_dump({"only-fixed": True, "ignore": rules}), encoding="utf-8")
+    return path
+
+
+def test_grype_config_drops_an_expired_acceptance_and_refuses_a_rule_without_a_date(tmp_path):
+    import datetime
+    today = datetime.date(2026, 12, 21)
+    path = _grype_yaml(tmp_path, "accepted until 2026-12-21 (#1414): the last day still holds", "accepted until 2026-12-20 (#1414): expired yesterday")
+    config, dropped = idg.grype_config(path, today)
+    assert config["only-fixed"] is True and [r["vulnerability"] for r in config["ignore"]] == ["CVE-0"]
+    assert len(dropped) == 1 and dropped[0].startswith("CVE-1 openssl (accepted until 2026-12-20")
+    for reason in ("accepted: no date", "until 2027-01-01: the issue's short form names no tracking issue", ""):
+        with pytest.raises(idg.RecordError, match="accepted until YYYY-MM-DD"):
+            idg.grype_config(_grype_yaml(tmp_path, reason), today)
+    assert idg.grype_config()[0]["only-fixed"] is True                                                           # the committed file holds
+
+
+def test_grype_config_from_the_command_line_writes_the_file_and_names_what_it_dropped(tmp_path, monkeypatch):
+    monkeypatch.delenv(idg.ENV_NAME, raising=False)                                                              # no record folder needed
+    out, summ = tmp_path / "grype.effective.yaml", tmp_path / "summary.md"
+    monkeypatch.setattr(idg, "grype_config", lambda: ({"only-fixed": True, "ignore": []}, ["CVE-9 zlib (accepted until 2026-01-01 (#1): old)"]))
+    assert idg.main(["grype-config", "--out", str(out), "--summary", str(summ)]) == 0
+    assert yaml.safe_load(out.read_text(encoding="utf-8")) == {"only-fixed": True, "ignore": []}
+    assert "0 accepted risks kept; expired, so no longer ignored: CVE-9 zlib" in summ.read_text(encoding="utf-8")
 
 
 def test_a_supply_chain_section_that_does_not_hold_is_refused(tmp_path, checkout):
@@ -761,7 +772,7 @@ def test_the_scanner_saves_the_image_and_runs_syft_and_grype_offline_on_the_arch
         fail.sbom("pgdt-api", digest_of("x"), "t", tmp_path / "o.json")
 
 
-def test_build_from_the_command_line_reports_exports_and_stops_only_at_the_threshold(tmp_path, checkout, monkeypatch, capsys):
+def test_build_from_the_command_line_reports_and_exports_and_never_stops_on_a_finding(tmp_path, checkout, monkeypatch, capsys):
     records, out, summ = tmp_path / "records", tmp_path / "artifact", tmp_path / "summary.md"
     monkeypatch.setenv(idg.ENV_NAME, str(records))
     docker = FakeDocker()
@@ -771,9 +782,8 @@ def test_build_from_the_command_line_reports_exports_and_stops_only_at_the_thres
     argv = ["build", "--sha", A, "--source", "u", "--syft", "s.exe", "--grype", "g.exe", "--summary", str(summ), "--artifacts", str(out)]
     assert idg.main(argv) == 0                                                                                       # report only: recorded, not stopped
     assert (out / f"{A}.json").is_file() and sorted(p.name for p in (out / A).iterdir()) == sorted(p.name for p in (records / A).iterdir())
-    assert "Under `critical` this run would stop" in summ.read_text(encoding="utf-8")
-    capsys.readouterr()
-    assert idg.main(argv + ["--fail-on", "critical"]) == 1                                                          # a rerun: nothing built, the record judged
-    err = capsys.readouterr().err
-    assert "threshold `critical` is reached (the record is kept)" in err and "1 critical with a fix available" in err
-    assert idg.read(records, A)["supply_chain"]["fail_on"] == "none"                                                 # written once
+    assert "Report only" in summ.read_text(encoding="utf-8")
+    assert idg.main(argv + ["--fail-on", "none"]) == 0                                                              # what build_images.yml passes until part B of #1414
+    with pytest.raises(SystemExit):
+        idg.main(argv + ["--fail-on", "critical"])                                                                  # no threshold on main's build any more
+    assert idg.read(records, A)["supply_chain"]["images"]["pgdt-api"]["scan"]["fixable"]["critical"] == 1            # recorded, and the run stayed green

@@ -1088,7 +1088,9 @@ def test_images_swaps_the_api_and_web_pins_by_digest_and_keeps_the_served_databa
     assert entry["action"] == "images" and entry["outcome"] == "served" and entry["previous"] == first["id"] and entry["replaced"] == TAG1
     steps = [c[0] for c in host.calls if c[0] in ("verify", "pull", "restart")]
     assert steps[-5:] == ["verify", "verify", "pull", "pull", "restart"]
-    assert sd.verify_command(GHCR_API) == ["gh", "attestation", "verify", "oci://" + GHCR_API, "--repo", "Zetrach-Solution/power-demand-digital-twin"]
+    assert sd.verify_command(GHCR_API) == ["gh", "attestation", "verify", "oci://" + GHCR_API, "--repo", "Zetrach-Solution/power-demand-digital-twin",
+                                           "--signer-workflow", "Zetrach-Solution/power-demand-digital-twin/.github/workflows/build_images.yml",
+                                           "--source-ref", "refs/heads/main"]                 # another workflow's or branch's attestation is refused (#1414)
     back = sd.user_rollback(stage, host, prober=lambda: (True, "ok"))                     # a rollback goes back to the bundle's own pins
     assert back["tag"] == TAG1 and served(stage) == sd.served_values(first)
 
@@ -1111,6 +1113,34 @@ def test_images_refuses_a_failed_verification_before_any_pull(tmp_path):
         sd.user_images(stage, host, GHCR_API, GHCR_WEB, prober=lambda: (True, "ok"))
     assert not [c for c in host.calls if c[0] == "pull"] and host.restarts == restarts and served(stage) == sd.served_values(first)
     assert [e["action"] for e in sd.read_log(stage / sd.DEPLOY_LOG)] == ["deploy"]
+
+
+def test_images_in_production_runs_the_verifier_and_refuses_a_digest_it_rejects_before_any_pull(tmp_path, monkeypatch):
+    monkeypatch.setattr(sd, "host_served", lambda profile: PRD_VALUES)
+    stage, host = tmp_path / "prd", FakeRegistryHost(tmp_path)
+    encrypted_secrets(pathlib.Path(host.secrets), names=sd.PRODUCTION.secret_names)
+    pathlib.Path(host.secrets).chmod(0o600)
+    first = sd.user_deploy(make_bundle(tmp_path / "releases", TAG1), stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)
+    seen = []
+
+    def gh(argv, env=None):                                           # as gh answers for a digest another workflow or ref signed
+        seen.append(argv)
+        return Done(1, "", "verifying with the signer workflow: no matching attestation")
+    real = sd.UserHost(docker=tmp_path / "no docker", run=gh)
+    host.verify = real.verify
+    with pytest.raises(sd.Stop, match="does not verify.*nothing was pulled; verifying with the signer workflow"):
+        sd.user_images(stage, host, GHCR_API, GHCR_WEB, prober=lambda: (True, "ok"), profile=sd.PRODUCTION)
+    assert seen == [sd.verify_command(GHCR_API)] and not [c for c in host.calls if c[0] == "pull"]
+    assert served(stage) == sd.served_values(first, sd.PRODUCTION, PRD_VALUES)
+
+
+def test_the_images_command_takes_the_environment(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sd, "UserHost", lambda **kw: seen.update(host=kw))
+    monkeypatch.setattr(sd, "user_images", lambda stage, host, api, web, profile: seen.update(stage=stage, profile=profile))
+    assert sd.main(["images", "--api", GHCR_API, "--web", GHCR_WEB, "--environment", "production"]) == 0
+    assert seen["profile"] is sd.PRODUCTION and seen["host"]["secrets"] == sd.PRODUCTION.secrets and seen["stage"] == sd.expand(sd.PRODUCTION.stage_dir)
+    assert sd.main(["images", "--api", GHCR_API, "--web", GHCR_WEB]) == 0 and seen["profile"] is sd.STAGING
 
 
 def test_images_with_a_failed_probe_serves_the_previous_pins_again(tmp_path):
