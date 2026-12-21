@@ -39,7 +39,7 @@ sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)     # a run that i
 # cannot affect, counting each as passed-by-skip so the contract count (C27) does not move. Anything it cannot read, and any change outside the safe places, runs every
 # contract. The cut source is run in place of this file, so the lock below is taken once, by that run. No flag, no cut: the nightly run and a release check pass none.
 # Contracts that check the database's state (contract_scope.STATE_CONTRACTS) are not run for a pull request in CI: a code change does not change the database. They run in full
-# whenever the database is written (verify.py, the slots), in the merge gate (its trial and post-merge runs) and in the daily 05:00 run of pgdt_verify. `--skip-state` asks for the
+# whenever the database is written (verify.py, the slots) and in the daily 05:00 run of pgdt_verify. `--skip-state` asks for the
 # same by hand, and a push run in Actions that gives the flag has the cut applied to what its merge brought (contract_scope.change_base). The gate and verify.py set
 # PGDT_CONTRACTS_FULL=1, which wins over an inherited GITHUB_EVENT_NAME (contract_scope.state_off).
 _ev = __import__("os").environ
@@ -60,33 +60,6 @@ if ("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals(
                        if _ev.get("GITHUB_EVENT_NAME") == "push" else "database state, not run on a pull request: it runs when the database is written and daily on main")
         exec(compile(_cs.cut(_src, _skip, state_ids=_tier_ids, state_label=_tier_label), __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "_FAST_TIER": _skip})
         sys.exit(0)
-# State-contract cache (governance/state_cache.py). The gate sets PGDT_CONTRACTS_STATE_CACHE and PGDT_CONTRACTS_STATE_REUSE=1: a full run first asks whether the last pass of the
-# state contracts still holds (same database fingerprint, same input files) and, if so, cuts them as the pull-request cut does, saying why. verify.py sets only the path: it never
-# reads the cache and refreshes it. On a miss the run is the normal one, watched by an audit hook, and a clean pass is recorded at the end.
-if not _ev.get("PGDT_CONTRACTS_STATE_CACHE") and not _STATE_OFF and "--changed-from" not in sys.argv and "_FAST_TIER" not in globals():
-    # A full run that does not use the cache (the nightly pgdt_verify task, a hand run, the contracts stage of verify.py) removes it first, so a nightly run that dies early still
-    # invalidates every cached pass, and a run that passes proves nothing to the cache: only the merge gate's own full pass writes the record.
-    import state_cache as _sc0
-    _sc0.invalidate(_sc0.cache_path())
-if _ev.get("PGDT_CONTRACTS_STATE_CACHE") and _ev.get("PGDT_CONTRACTS_FULL") == "1" and not _STATE_OFF and "_FAST_TIER" not in globals():
-    import state_cache as _sc
-    _root = _pl.Path(__file__).resolve().parent.parent
-    _container = _sc.db_container(_ev)
-    _fp = _sc.fingerprint(_sc.docker_query(_container, _dbc.user()))
-    _src = _pl.Path(__file__).read_text(encoding="utf-8")
-    _label = None
-    if _ev.get(_sc.ENV_REUSE) == "1":
-        _hit, _why = _sc.decide(_sc.load(_ev["PGDT_CONTRACTS_STATE_CACHE"]), _fp, _container, _root)
-        print(f"state contracts: {_why if _hit else 'run in full: ' + _why}", flush=True)
-        if _hit:
-            exec(compile(_cs0.cut(_src, _cs0.STATE_CONTRACTS, state_ids=_cs0.STATE_CONTRACTS, state_label="database state, reused: nothing it depends on has changed since its last pass"),
-                         __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "_FAST_TIER": sorted(_cs0.STATE_CONTRACTS)})
-            sys.exit(0)
-    _rec = _sc.Recorder(_cs0.STATE_CONTRACTS, _root)
-    sys.addaudithook(_rec.hook)
-    exec(compile(_cs0.instrument(_src), __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "_FAST_TIER": [], "_SC_REC": _rec,
-                                                         "_SC_CACHE": (_ev["PGDT_CONTRACTS_STATE_CACHE"], _fp, _container)})
-    sys.exit(0)
 # Contracts lock, two slots (governance/contracts_lock.py): at most two runs at once on this machine. A run that finds both taken waits, says who holds them, and a crashed
 # holder frees its slot by itself. Held for the life of this process.
 sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
@@ -432,11 +405,6 @@ _tp = __import__("os").environ.get("PGDT_CONTRACT_TIMINGS")
 if _tp:
     import json as _json
     _pl.Path(_tp).write_text(_json.dumps({"total_s": round(_total, 1), "contracts": [{"name": n, "seconds": s} for n, s in TIMES]}, ensure_ascii=False, indent=1), encoding="utf-8")
-if "_SC_REC" in globals():                       # a full run watched by the state-contract cache (see the launcher above)
-    import state_cache as _sc
-    _w, _why = _SC_REC.finish(_SC_CACHE[0], _SC_CACHE[1], _SC_CACHE[2], _sc.failed_state_ids(FAILS, _cs0.STATE_CONTRACTS),   # noqa: F821  (injected by the launcher's exec)
-                              fp_after=_sc.fingerprint(_sc.docker_query(_SC_CACHE[2], _dbc.user())))  # noqa: F821
-    print(f"state contracts: {'pass recorded for reuse' if _w else 'pass not recorded: ' + str(_why)}", flush=True)
 _skipped = sum(1 for n in PASSES if "skipped by the fast tier" in str(n))
 print(f"\npassed {len(PASSES)} / failed {len(FAILS)}" + (f"   (of the passes, {_skipped} skipped by the fast tier: not run)" if _skipped else ""))
 if FAILS:

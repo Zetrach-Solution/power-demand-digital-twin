@@ -1,31 +1,25 @@
-"""Reuse the last pass of the database-state contracts when nothing they depend on has changed.
+"""Reuse the golden reference's last pass when nothing it depends on has changed.
 
 Mainstream equivalent: the remote cache of Bazel or Nx, keyed on the hash of a task's inputs. Not used directly because those tools need a declared build graph; here the
-inputs of a contract are found by watching the one run that produced the result.
+inputs are found by watching the one run that produced the result.
 
-The state contracts (contract_scope.STATE_CONTRACTS: C1, C33, C34) are most of a full contracts run's database time and answer one question: does the database still match what the
-repository says. Their answer can change only if the database changed or a file they read changed. So a pass is recorded with
+The golden reference (governance/golden.py --check) reads the stored tables and a few files and runs nothing else, so its answer can change only if the database changed or a
+file it read changed. A pass is recorded with
   - the database fingerprint taken AFTER the run (see below): pg_current_wal_lsn() (every write to a logged table advances it), the postmaster start time (a restart is a new epoch), and
     the count of unlogged tables (their writes are not in the WAL: any means no caching at all);
   - the container name;
-  - the files the state sections opened (an audit hook watches the one run), the directories they listed, and the runner's own inputs, hashed after the run.
-A later run reuses the pass only when the fingerprint and every hash are equal. Anything else, and any doubt, runs the contracts for real.
+  - the files the check opened (an audit hook watches the one run), the directories it listed, and GOLDEN_INPUTS (its own code, the reference, what it imports, the lock and the
+    engine code) with the engine's input files golden.py hashes, present or not, hashed after the run.
+A later run reuses the pass only when the fingerprint and every hash are equal. Anything else, and any doubt, runs the check for real.
 
-Reasons not to cache a run (it writes nothing, the old record is removed): a state contract failed; a state section started a process other than `docker exec ... psql`,
-opened a file for writing, touched the network, or used a call this module does not watch. The fingerprint is taken after the run because the run itself advances the WAL (page pruning on read: 1.1 MB across one full run, 2026-11-05), so one taken before it
-never matches again. What guards the run is a second reading: the database's own count of rows inserted, updated and deleted (pg_stat_user_tables; the database-wide counter also counts catalog rows and moved in every run; reads do not move it) is taken
-before and after, and a pass is recorded only when the two are equal ("the database was written during the run" otherwise). The gate also holds the database lock for the whole
-run, so no writer that respects it can be active.
+Reasons not to record a run (it writes nothing, the old record is removed): the check failed; it started a process other than `docker exec ... psql`, opened a file for writing,
+touched the network, or used a call this module does not watch. The fingerprint is taken after the run because the run itself advances the WAL (page pruning on read: 1.1 MB across
+one full run, 2026-11-05), so one taken before it never matches again. What guards the run is a second reading: the database's own count of rows inserted, updated and deleted
+(pg_stat_user_tables; the database-wide counter also counts catalog rows; reads do not move it) is taken before and after, and a pass is recorded only when the two are equal
+("the database was written during the run" otherwise). A record older than MAX_AGE_S is not reused either.
 
-Only the merge gate reads and writes the record (it sets PGDT_CONTRACTS_STATE_CACHE, the path, and PGDT_CONTRACTS_STATE_REUSE=1). verify.py, the daily full run, never reads
-or writes it: it REMOVES it when it starts (invalidate), whether or not it later passes, so a nightly run that fails early invalidates every cached pass and a green one proves
-nothing to the cache. A record older than MAX_AGE_S is not reused either, so the gate runs the state contracts in full at least once a day.
-
-The golden reference (governance/golden.py --check) uses the same mechanism, as a record of its own kind ("golden"): it reads the stored tables and a few files and runs
-nothing else, so the same two things decide whether its answer can have changed. The gates workflow's database job sets PGDT_GOLDEN_CACHE to the record's path and keeps the
-record between jobs in GitHub's cache (each job's container is new): restored before the check, saved after a pass that wrote a new one. A pull request's run reads its own
-saves and main's, never another pull request's. The watched inputs are what the check opens while it runs, GOLDEN_INPUTS (its own code, the reference, what it imports,
-the lock and the engine code), and the engine's input files golden.py hashes, present or not. A record of one kind is never reused for the other.
+The gates workflow's database job sets PGDT_GOLDEN_CACHE to the record's path and keeps the record between jobs in GitHub's cache (each job's container is new): restored before the
+check, saved after a pass that wrote a new one. A pull request's run reads its own saves and main's, never another pull request's. A record of one kind is never reused for another.
 """
 import hashlib
 import json
@@ -37,14 +31,11 @@ import time
 
 VERSION = 1
 MAX_AGE_S = 24 * 3600
-ENV_PATH = "PGDT_CONTRACTS_STATE_CACHE"
-ENV_REUSE = "PGDT_CONTRACTS_STATE_REUSE"
 FINGERPRINT_SQL = ("select pg_current_wal_lsn()::text, pg_postmaster_start_time()::text, "
                    "(select count(*) from pg_class where relpersistence = 'u' and relkind in ('r', 'm')), "
                    "(select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint from pg_stat_user_tables)")
 # Calls that make a run's result depend on something this module does not hash.
 UNWATCHED = ("os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "socket.connect", "socket.bind", "ctypes.dlopen", "ctypes.call_function")
-EXTRA_INPUTS = ("governance/check_contracts.py", "governance/contract_scope.py", "governance/state_cache.py", "requirements_lock.txt", "dt/db/")
 # The golden reference's: its code and its reference, the modules it imported before the run was watched (dt/db, dt/publish for the hash rule, data_files), the lock, and the engine code,
 # which the check does not run (IWA-102: it reads the stored tables) but whose change is the change it exists to watch, so an engine change reads the tables again.
 GOLDEN_ENV_PATH = "PGDT_GOLDEN_CACHE"
@@ -78,14 +69,9 @@ def route(env=None):
     dsn = _client.dsn()
     if dsn:
         return "dsn " + hashlib.sha256(dsn.encode("utf-8")).hexdigest()[:16], docker_query("", "")
-    container = db_container(env)
-    return container, docker_query(container, _client.user())
-
-
-def db_container(env=None):
-    """The container the contracts read, by the name it carries today (dt/db/retired_names.py maps a pgdt name to it)."""
     from dt.db import retired_names
-    return retired_names.live((env or os.environ).get("DT_DB_CONTAINER") or "pgdt-db")
+    container = retired_names.live((env or os.environ).get("DT_DB_CONTAINER") or "pgdt-db")     # by the name it carries today
+    return container, docker_query(container, _client.user())
 
 
 def fingerprint(query):
@@ -146,7 +132,7 @@ def hash_inputs(root, files, dirs):
 
 
 def decide(record, fp, container, root, now_hash=None, now=None, kind=None):
-    """(reuse?, why). Pure given the disk. `record` is what was written after a passing run, or None; `kind` is the record's kind (None: the state contracts')."""
+    """(reuse?, why). Pure given the disk. `record` is what was written after a passing run, or None; `kind` is the record's kind (None: the default kind)."""
     if not isinstance(record, dict) or record.get("v") != VERSION:
         return False, "no usable record of a passing run"
     if record.get("kind") != kind:
@@ -168,15 +154,6 @@ def decide(record, fp, container, root, now_hash=None, now=None, kind=None):
     return True, f"reused the pass of {record.get('at')} (database and inputs unchanged)"
 
 
-def invalidate(path):
-    """Remove the record (verify.py, at its start). True when one was removed."""
-    try:
-        pathlib.Path(path).unlink()
-        return True
-    except (OSError, TypeError):
-        return False
-
-
 def load(path):
     try:
         return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
@@ -185,8 +162,8 @@ def load(path):
 
 
 class Recorder:
-    """Watches one full run: which repository files and directories the state sections touch, and whether anything made the result uncacheable. Install with
-    `sys.addaudithook(rec.hook)` and call `rec.enter(cid)` as each section starts (contract_scope.instrument puts the call at each heading)."""
+    """Watches one run: which repository files and directories the watched sections touch, and whether anything made the result uncacheable. Install with
+    `sys.addaudithook(rec.hook)` and call `rec.enter(cid)` as each section starts."""
 
     def __init__(self, state_ids, root):
         self.state_ids, self.root = set(state_ids), pathlib.Path(root).resolve()
@@ -208,9 +185,9 @@ class Recorder:
             return p.as_posix()
 
     def hook(self, event, args):
-        # Limit: this sees files opened while a state section runs. A module already imported before the hook was installed is not opened
-        # again, so it is not recorded; a state section must import its helpers inside itself (or the file goes in EXTRA_INPUTS), or a change
-        # to the helper is invisible here until the 24 h limit or the next verify.py. tests/unit/test_state_cache.py pins this.
+        # Limit: this sees files opened while a watched section runs. A module already imported before the hook was installed is not opened
+        # again, so it is not recorded; it must be listed in the `inputs` given to finish(), or a change to it is invisible here until the 24 h limit.
+        # tests/unit/test_state_cache.py pins this.
         if self.cur not in self.state_ids:
             return
         try:
@@ -241,9 +218,9 @@ class Recorder:
         except Exception as e:                         # a hook that cannot tell must say so, never let a run be cached on its guess
             self.uncacheable.append(f"{self.cur}: the audit hook failed on {event}: {type(e).__name__}")
 
-    def finish(self, path, fp, container, failed_ids, fp_after=None, extra_files=None, now=None, inputs=EXTRA_INPUTS, kind=None):
+    def finish(self, path, fp, container, failed_ids, fp_after=None, extra_files=None, now=None, *, inputs, kind=None):
         """Write the record when every watched section that ran passed and nothing made the run uncacheable; remove it otherwise. Returns (written?, why). `inputs` are
-        the repository paths hashed beside what the run opened; `kind` is written into the record (None: the state contracts')."""
+        the repository paths hashed beside what the run opened; `kind` is written into the record (None: the default kind)."""
         p = pathlib.Path(path)
         why = None
         if failed_ids:
@@ -277,23 +254,3 @@ class Recorder:
             pass
         return False, why
 
-
-def failed_state_ids(fails, state_ids):
-    """Which state contracts a run's FAILS list names (names start with the contract id, e.g. "C33 ...", "C2a ..."). Pure."""
-    out = set()
-    for name, _detail in fails:
-        m = re.match(r"(C\d+)[a-z]?\b", str(name))
-        if m and m.group(1) in state_ids:
-            out.add(m.group(1))
-    return out
-
-
-def cache_path():
-    """Where the record lives: the state directory's contracts_state_cache.json, or None when there is no state directory (CI: nothing is cached)."""
-    d = os.environ.get("PGDT_STATE_DIR")
-    if not d:
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-        import contracts_lock
-        st = contracts_lock.state_dir()
-        d = str(st) if st else None
-    return pathlib.Path(d) / "contracts_state_cache.json" if d and pathlib.Path(d).is_dir() else None

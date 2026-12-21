@@ -30,7 +30,7 @@ DB_JOB_GATE_FILES = frozenset({".github/workflows/gates.yml", "governance/check_
 HEADING = re.compile(r"^# (C\d+[a-z]?)(?=[  ])", re.M)
 # The line that closes the last section. What follows it in the runner (timings, summary, the exit status) is in no section, so no cut can blank it. HEADING does not match it.
 END_MARKER = re.compile(r"^# end of contracts\b", re.M)
-END = "end"         # the name dependencies() and instrument() give the closing code after END_MARKER
+END = "end"         # the name dependencies() gives the closing code after END_MARKER
 
 
 def db_contracts_needed(paths):
@@ -442,18 +442,6 @@ def cut(src, skip, label="fast tier", state_ids=(), state_label="database state,
                 lines[a - 1] = f'check("{cid} (database contract, skipped by the {label}: nothing this change touches can alter it)", True, "skipped")'
             for i in range(a, b):
                 lines[i] = ""
-    return "\n".join(lines)
-
-
-def instrument(src, hook="_SC_REC.enter"):
-    """The source with a call to `hook(cid)` at each contract heading and `hook(END)` at END_MARKER (each line stays as a trailing comment), so a recorder knows which
-    section is running and that the closing code is in none. Line numbers do not move."""
-    lines = src.split("\n")
-    for cid, a, _b in sections(src):
-        lines[a - 1] = f'{hook}("{cid}")  # ' + lines[a - 1][2:]
-    end = end_line(src)
-    if end is not None:
-        lines[end - 1] = f'{hook}("{END}")  # ' + lines[end - 1][2:]
     return "\n".join(lines)
 
 
