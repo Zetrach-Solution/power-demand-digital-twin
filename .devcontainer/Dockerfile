@@ -122,6 +122,32 @@ RUN curl -fsSL --retry 3 -o /tmp/bun.zip "https://github.com/oven-sh/bun/release
  && python3 -I -S -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" /tmp/bun.zip /tmp/bun \
  && install -m 0755 /tmp/bun/bun-linux-x64/bun /usr/local/bin/bun \
  && rm -rf /tmp/bun /tmp/bun.zip
+# terraform.yml (decision 0088) plans and applies infra/terraform/github on this pool, behind the egress allowlist, which holds no HashiCorp
+# host and gains none. So the image carries the Terraform CLI, within versions.tf's range, and a filesystem mirror of the one provider that
+# configuration pins, integrations/github 6.6.0, in Terraform's packed layout; /etc/terraformrc installs providers from the mirror alone, and
+# `init -lockfile=readonly` checks each against infra/terraform/github/.terraform.lock.hcl. Each archive's sha256 is checked before it is
+# unpacked or placed: TERRAFORM_SHA256 is the linux_amd64 line of releases.hashicorp.com's terraform_1.17.3_SHA256SUMS, TF_GITHUB_SHA256 the
+# linux_amd64 line of the provider release's SHA256SUMS (also the registry's `shasum`), both read on 2026-12-21. Raise a version and its
+# hash together; a new provider version is a change to versions.tf, its lock file and this stage in one pull request.
+ARG TERRAFORM_VERSION=1.17.3
+ARG TERRAFORM_SHA256=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+ARG TF_GITHUB_VERSION=6.6.0
+ARG TF_GITHUB_SHA256=772edb5890d72b32868f9fdc0a9a1d4f4701d8e7f8acb37a7ac530d053c776e3
+ARG TF_MIRROR=/usr/local/share/terraform/providers
+RUN curl -fsSL --retry 3 -o /tmp/terraform.zip \
+      "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+ && echo "${TERRAFORM_SHA256}  /tmp/terraform.zip" | sha256sum -c - \
+ && python3 -I -S -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" /tmp/terraform.zip /tmp/terraform \
+ && install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform \
+ && rm -rf /tmp/terraform /tmp/terraform.zip \
+ && mkdir -p "${TF_MIRROR}/registry.terraform.io/integrations/github" \
+ && curl -fsSL --retry 3 -o "${TF_MIRROR}/registry.terraform.io/integrations/github/terraform-provider-github_${TF_GITHUB_VERSION}_linux_amd64.zip" \
+      "https://github.com/integrations/terraform-provider-github/releases/download/v${TF_GITHUB_VERSION}/terraform-provider-github_${TF_GITHUB_VERSION}_linux_amd64.zip" \
+ && echo "${TF_GITHUB_SHA256}  ${TF_MIRROR}/registry.terraform.io/integrations/github/terraform-provider-github_${TF_GITHUB_VERSION}_linux_amd64.zip" | sha256sum -c - \
+ && printf 'provider_installation {\n  filesystem_mirror {\n    path    = "%s"\n    include = ["registry.terraform.io/integrations/github"]\n  }\n}\n' "${TF_MIRROR}" > /etc/terraformrc \
+ && chmod -R a+rX "${TF_MIRROR}" /etc/terraformrc
+ENV TF_CLI_CONFIG_FILE=/etc/terraformrc \
+    CHECKPOINT_DISABLE=1
 USER dev
 RUN git init -q /tmp/cca \
  && git -C /tmp/cca fetch -q --depth 1 https://github.com/anthropics/claude-code-action "${CLAUDE_CODE_ACTION_SHA}" \

@@ -15,8 +15,8 @@
 --     migrate_081's p_sub_pgdt_transform_read in place of migrate_048's p_sub_dbt_runner_read) reaches the record through Flyway, after
 --     this check has run, so the list is the restored warehouse's;
 --   * pg_hba.conf as record_hba.sh wrote it, read back through pg_hba_file_rules: no line in error; over TCP only dbt_runner, then
---     pgdt_migrator, then pgdt_engine, then dbt_dev_runner, each by scram-sha-256, then a line rejecting every other role from every
---     address. The CTE hba is
+--     pgdt_migrator, then pgdt_engine, then dbt_dev_runner, each by scram-sha-256, then terraform_rw and terraform_ro to the database
+--     terraform_state alone (decision 0088), then a line rejecting every other role from every address. The CTE hba is
 --     that rule whole: db/dev_database.py (hba_rule_sql) runs the same text after `record admit-tcp-roles` and in the handover rehearsal,
 --     so keep it self-contained.
 \getenv db PGDT_DEV_DB_NAME
@@ -65,18 +65,24 @@ WITH expected(tablename, policyname) AS (
                CASE WHEN runner IS NULL OR runner > reject THEN 'pg_hba.conf has no scram-sha-256 line for dbt_runner before the reject' END,
                CASE WHEN migrator IS NULL OR migrator > reject THEN 'pg_hba.conf has no scram-sha-256 line for pgdt_migrator before the reject' END,
                CASE WHEN engine IS NULL OR engine > reject THEN 'pg_hba.conf has no scram-sha-256 line for pgdt_engine before the reject' END,
-               CASE WHEN dev_runner IS NULL OR dev_runner > reject THEN 'pg_hba.conf has no scram-sha-256 line for dbt_dev_runner before the reject' END
+               CASE WHEN dev_runner IS NULL OR dev_runner > reject THEN 'pg_hba.conf has no scram-sha-256 line for dbt_dev_runner before the reject' END,
+               CASE WHEN tf_rw IS NULL OR tf_rw > reject THEN 'pg_hba.conf has no scram-sha-256 line for terraform_rw before the reject' END,
+               CASE WHEN tf_ro IS NULL OR tf_ro > reject THEN 'pg_hba.conf has no scram-sha-256 line for terraform_ro before the reject' END
            ) AS problems
     FROM (
         SELECT count(*) FILTER (WHERE error IS NOT NULL) AS errors,
                count(*) FILTER (WHERE type <> 'local'
                                   AND NOT (user_name IN (ARRAY['dbt_runner'], ARRAY['pgdt_migrator'], ARRAY['pgdt_engine'], ARRAY['dbt_dev_runner'])
                                            AND auth_method = 'scram-sha-256')
+                                  AND NOT (user_name IN (ARRAY['terraform_rw'], ARRAY['terraform_ro']) AND database = ARRAY['terraform_state']
+                                           AND auth_method = 'scram-sha-256')
                                   AND NOT (user_name = ARRAY['all'] AND auth_method = 'reject')) AS other,
                max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['dbt_runner']) AS runner,
                max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['pgdt_migrator']) AS migrator,
                max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['pgdt_engine']) AS engine,
                max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['dbt_dev_runner']) AS dev_runner,
+               max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['terraform_rw']) AS tf_rw,
+               max(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['terraform_ro']) AS tf_ro,
                min(line_number) FILTER (WHERE type <> 'local' AND user_name = ARRAY['all'] AND auth_method = 'reject'
                                           AND database = ARRAY['all'] AND address = 'all') AS reject
         FROM pg_hba_file_rules
@@ -98,7 +104,7 @@ FROM missing, extra, secured, runner, hba
 SELECT :'problems' = '' AS passed
 \gset
 \if :passed
-\echo pgdt-db record check passed: :policies row-security policies on substation_master and estimation_run; TCP admits dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner alone, by scram-sha-256
+\echo pgdt-db record check passed: :policies row-security policies on substation_master and estimation_run; TCP admits dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner, terraform_rw and terraform_ro alone, by scram-sha-256
 \else
 \echo pgdt-db record check failed: :problems
 DO $$ BEGIN RAISE EXCEPTION 'pgdt-db record check failed'; END $$;

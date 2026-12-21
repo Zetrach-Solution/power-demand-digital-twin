@@ -1,0 +1,114 @@
+# GitHub settings converge from git (decision 0088): GitOps apply, the shape of HashiCorp's "Automate Terraform with GitHub Actions", of HCP
+# Terraform's VCS-driven runs and of Atlantis, for infra/terraform/github alone (RUNBOOK.md, "Applying (pipeline)" and "Drift detection
+# (Terraform)"). The steps are .github/scripts/terraform_github.sh.
+#
+#   apply  a push to main that changes infra/terraform/github, or a dispatch with `run: apply` (the first apply, a re-apply after a drift
+#          ruling, or a destroy that `allow_destroy` names). Environment terraform-apply, main only and no reviewer: the merged pull request,
+#          with its code owner's review, is the approval. init with the committed lock, plan -out, the destroy guard, apply of that plan.
+#   drift  daily, or a dispatch with `run: drift`. Environment terraform-drift. A read-only plan; drift opens or updates the infra/drift issue.
+#
+# No pull-request trigger: the pull-request path gains no job, and no pull request reaches the state database's credentials on a self-hosted
+# runner of a public repository (#1809). Both jobs run on the runner pool on ESI (label esi-db): the state is on pgdt-db, and the pool's image
+# carries the Terraform CLI and a filesystem mirror of the pinned provider (.devcontainer/Dockerfile, runner stage), so no job reaches a
+# HashiCorp host. The agents App's key reaches actions/create-github-app-token as an input from the job's environment and is never written to
+# disk; each job's token holds the permissions listed and nothing else. infra/terraform/healthchecks keeps its hand apply (decision 0088).
+
+name: terraform (GitHub settings)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/terraform/github/**"
+  schedule:
+    - cron: "17 0 * * *"   # daily, 09:17 Tokyo time
+  workflow_dispatch:
+    inputs:
+      run:
+        description: which job
+        required: true
+        type: choice
+        options: [apply, drift]
+      allow_destroy:
+        description: "apply only: the resource addresses the plan may delete or replace, space-separated (empty: none)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TF_DIR: infra/terraform/github
+  TF_IN_AUTOMATION: "1"
+
+jobs:
+  apply:
+    name: terraform apply (infra/terraform/github)
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run == 'apply')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, linux, x64, esi-db]
+    timeout-minutes: 30
+    environment: terraform-apply   # PGDT_AGENTS_KEY_PEM, PG_CONN_STR (terraform_rw), PRODUCTION_REVIEWER_IDS; main only
+    concurrency:
+      group: terraform-github-apply   # two applies never overlap; the pg backend's own lock is the second guard
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: a token for the agents App, the settings infra/terraform/github declares and nothing else
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: "4929812"
+          private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
+          permission-actions: read                            # the environments and their branch policies are read through it
+          permission-administration: write                    # the repository, the ruleset, the environments
+          permission-issues: write                            # the labels
+          permission-organization-self-hosted-runners: write  # the runner group pgdt-deploy
+      - name: init, plan, the destroy guard, apply
+        env:
+          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          TF_VAR_production_reviewer_ids: ${{ secrets.PRODUCTION_REVIEWER_IDS }}
+          ALLOW_DESTROY: ${{ inputs.allow_destroy }}
+        run: bash .github/scripts/terraform_github.sh apply
+
+  drift:
+    name: terraform drift plan (infra/terraform/github)
+    if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run == 'drift')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, linux, x64, esi-db]
+    timeout-minutes: 20
+    environment: terraform-drift   # PGDT_AGENTS_KEY_PEM, PG_CONN_STR (terraform_ro), PRODUCTION_REVIEWER_IDS; main only
+    concurrency:
+      group: terraform-github-drift   # -lock=false: the plan never holds the lock an apply waits for
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write   # the one infra/drift issue, by the job's own token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: a read-only token for the agents App
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        with:
+          app-id: "4929812"
+          private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
+          permission-actions: read
+          permission-administration: read
+          permission-issues: read
+          permission-organization-self-hosted-runners: read
+      - name: the read-only plan, and the infra/drift issue
+        env:
+          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          TF_VAR_production_reviewer_ids: ${{ secrets.PRODUCTION_REVIEWER_IDS }}
+          ISSUE_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/terraform_github.sh drift

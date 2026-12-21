@@ -42,3 +42,7 @@ rest_list() {   # rest_list <path with per_page=100> <jq path to the page's arra
 rest_post() {   # rest_post <path under the repository> <JSON file>: one POST, never retried (a retry could post twice)
   curl -fsS -X POST -H @"$REST_HDR" --data-binary @"$2" "$REST_API/$1" > /dev/null
 }
+
+rest_patch() {  # rest_patch <path under the repository> <JSON file>: one PATCH (an issue's state, say)
+  curl -fsS -X PATCH -H @"$REST_HDR" --data-binary @"$2" "$REST_API/$1" > /dev/null
+}

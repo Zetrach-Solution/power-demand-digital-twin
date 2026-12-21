@@ -1,6 +1,7 @@
 # Kept by hand; GitHub's own CODEOWNERS check validates it (gh api repos/{owner}/{repo}/codeowners/errors).
 # The files the project lead reviews before they merge (decision 0048): the repository ruleset's
-# require_code_owner_review asks for that review. A change to this file needs it too.
+# require_code_owner_review asks for that review. A change to this file needs it too. A merge that changes
+# infra/terraform/github is applied by terraform.yml (decision 0088), so the code owner's review is that apply's approval.
 
 **/.gitattributes @Zhihua-Zhong
 *.pyc @Zhihua-Zhong
@@ -8,6 +9,7 @@
 *.pyo @Zhihua-Zhong
 *.so @Zhihua-Zhong
 /.github/CODEOWNERS @Zhihua-Zhong
+/.github/workflows/terraform.yml @Zhihua-Zhong
 __pycache__/ @Zhihua-Zhong
 /conf/model/engines/ @Zhihua-Zhong
 /dt/__init__.py @Zhihua-Zhong
@@ -19,4 +21,5 @@ __pycache__/ @Zhihua-Zhong
 /governance/guarded_paths.py @Zhihua-Zhong
 /governance/policies/guarded_paths.yaml @Zhihua-Zhong
 /governance/policy.py @Zhihua-Zhong
+/infra/terraform/ @Zhihua-Zhong
 /orchestration/setup_pgdt_env.ps1 @Zhihua-Zhong

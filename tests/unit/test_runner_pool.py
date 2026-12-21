@@ -1033,6 +1033,17 @@ def test_a_database_runner_is_also_started_for_the_database_agent_job_s_work_job
     assert not sc.database_job({"path": ".github/workflows/gates.yml"}, {"name": sc.AGENT_WORK_JOB_PREFIX + "1"})
 
 
+def test_terraform_yml_s_two_jobs_are_named_as_the_scaler_expects_and_no_pull_request_starts_them():
+    wf = yaml.safe_load((ROOT / sc.TERRAFORM_WORKFLOW).read_text(encoding="utf-8"))
+    assert sorted(j["name"] for j in wf["jobs"].values()) == sorted(sc.TERRAFORM_JOBS)
+    assert all(j["runs-on"][-1] == sc.DATABASE_LABEL for j in wf["jobs"].values())
+    on = wf.get("on", wf.get(True))
+    assert not {"pull_request", "pull_request_target", "merge_group"} & set(on)
+    assert all(sc.database_job({"path": sc.TERRAFORM_WORKFLOW + "@refs/heads/main"}, {"name": n}) for n in sc.TERRAFORM_JOBS)
+    assert not sc.database_job({"path": sc.TERRAFORM_WORKFLOW}, {"name": sc.DATABASE_JOB})
+    assert not sc.database_job({"path": sc.DATABASE_WORKFLOW}, {"name": sc.TERRAFORM_JOBS[0]})
+
+
 def test_the_database_agent_job_s_work_job_is_named_as_the_scaler_expects():
     wf = yaml.safe_load((ROOT / sc.AGENT_WORKFLOW).read_text(encoding="utf-8"))
     assert wf["jobs"]["work"]["name"].startswith(sc.AGENT_WORK_JOB_PREFIX)
