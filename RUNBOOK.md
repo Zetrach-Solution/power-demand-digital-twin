@@ -159,7 +159,9 @@ value. So run step 2 every time step 1 has run, and trigger `pgdt_dbt` after it.
 source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). `orchestration/freshness.py` checks no age: it draws the
 freshness page and the years file. elementary (`dbt/packages.yml`) is installed but off: its models (in `dbt_dev_elementary` and
 `dbt_prod_elementary`) and its five tests (`schema_changes` and `volume_anomalies`, severity warn) share one switch, `models.elementary.+enabled`
-in `dbt/dbt_project.yml`. It is turned on after a Platform migration creates those two schemas, since neither dbt login may create a schema.
+in `dbt/dbt_project.yml`. Neither dbt login may create a schema, and neither may Flyway's `pgdt_migrator`: the superuser creates the two once by
+running `db/migrate_202612211200_elementary_schemas.sql` (its header has the command line; Flyway's own run of it changes nothing and says so
+in a notice). The switch is turned on after that run.
 
 Full national run: roughly 25–40 minutes, ~55 million rows.
 
