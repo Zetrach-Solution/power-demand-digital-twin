@@ -121,7 +121,8 @@ with the Windows exit (#744). Removing its volumes is a one-way door and its own
 
 The transition backups retire at the same point, their retire condition met (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free
 plan's limit, step 2): the Lead disables the two WSL timers of `wsl_timers`, deletes `pgdt-pub-backup-wsl`
-and `pgdt-offsite-backup-wsl`, runs `terraform apply` with `TF_VAR_deferred_checks` unset, copies `offsite-backup-prd.url` into
+and `pgdt-offsite-backup-wsl`, deletes the variable `TF_VAR_deferred_checks` of the environment `terraform-apply` and dispatches the apply of `healthchecks`
+(`terraform_drift.yml`, job `apply`), copies `offsite-backup-prd.url` into
 `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, and merges the pull request that deletes `wsl_timers` and `WSL_UNTIL_EXIT` in
 `orchestration/liveness_ping.py`. `pgdt-offsite-backup-prd` then pings once, and every `-prd` check exists.
 
