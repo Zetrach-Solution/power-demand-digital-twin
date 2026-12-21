@@ -1174,9 +1174,10 @@ def test_the_lineage_units_pin_their_images_publish_on_the_loopback_alone_and_ho
     assert re.search(r"^PGDT_LINEAGE_SECRETS_DIR=\s+#", template, re.M)
 
 
-def test_marquez_keeps_lineage_730_days_by_its_own_retention_job_and_no_password_is_in_its_configuration():
+def test_marquez_deletes_no_lineage_and_no_password_is_in_its_configuration():
+    """dbRetention deletes lineage for good, so it stays out until the project lead records approval of a retention period."""
     cfg = yaml.safe_load((REPO / "orchestration" / "lineage" / "marquez.yml").read_text(encoding="utf-8"))
-    assert cfg["dbRetention"] == {"frequencyMins": 1440, "numberOfRowsPerBatch": 1000, "retentionDays": 730}
+    assert "dbRetention" not in cfg
     assert cfg["db"]["password"] == "${MARQUEZ_DB_PASSWORD}" and cfg["db"]["url"] == "jdbc:postgresql://${POSTGRES_HOST:-db}:5432/marquez"
     assert cfg["search"]["enabled"] is False
 

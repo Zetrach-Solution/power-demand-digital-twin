@@ -18,14 +18,8 @@ db:
 
 migrateOnStartup: true
 
-# Retention: Marquez's own retention job deletes every job, run, dataset version and lineage event older than 730 days, once a day. 730 days
-# keeps the lineage of the current and the previous fiscal year's runs whole. The durable record of a published run is not Marquez but its
-# MLflow run (git sha, image digest, input hashes, OpenLineage run id) and the sealed run in pgdt_pub. Changing the number is a reversible
-# one-line change by the platform role.
-dbRetention:
-  frequencyMins: 1440
-  numberOfRowsPerBatch: 1000
-  retentionDays: 730
+# Retention: none. Without dbRetention, Marquez's retention job does not run and nothing is deleted. Turning it on deletes lineage for good,
+# a one-way door: it waits for the project lead's recorded approval of a retention period.
 
 graphql:
   enabled: true

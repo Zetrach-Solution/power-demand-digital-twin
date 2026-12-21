@@ -1135,9 +1135,9 @@ sends its events to `127.0.0.1:15000` (`conf/deploy/host.env.template`). The one
 `PGDT_LINEAGE_SECRETS_DIR` names (mode 0700, the file 0600, outside every repository): the database's password file, and read into the
 API's environment, never onto a command line. Owner: Control Plane.
 
-**Retention.** Marquez's own retention job (`dbRetention` in `marquez.yml`) deletes every job, run, dataset version and lineage event older
-than 730 days, once a day: the lineage of the current and the previous fiscal year's runs stays whole. The durable record of a published run
-is its MLflow run and the sealed run in `pgdt_pub`, not Marquez. Changing the number is a one-line change by the platform role.
+**Retention.** None: Marquez keeps every job, run, dataset version and lineage event. Its own retention job (`dbRetention` in
+`marquez.yml`) is left out, because what it deletes cannot be restored; it is turned on only with the project lead's recorded approval of a
+retention period.
 
 **The Lead's host steps, once, in order**, as `pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"),
 after a deploy of a release with this change (its `install_user_env.sh --role svc` writes the units):

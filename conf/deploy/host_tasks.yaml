@@ -641,7 +641,7 @@ svc_host_services:
     # an error); the database's is MLflow's backend store image. Marquez has no sign-in, so every published port is on the loopback (a person
     # reaches the UI through an SSH tunnel) and the database publishes none. The one secret is db.password of the folder the host setting
     # PGDT_LINEAGE_SECRETS_DIR names: the database's password file, and read into the API's environment, never onto a command line or into a
-    # unit's text. orchestration/lineage/marquez.yml is the API's configuration, its retention job included. A start of the API ends when its
+    # unit's text. orchestration/lineage/marquez.yml is the API's configuration. A start of the API ends when its
     # health answers.
     units:
       pgdt-marquez-db.service: |
