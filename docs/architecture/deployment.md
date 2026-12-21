@@ -83,7 +83,7 @@ What still runs there serves the members until the cut-over, or is its way back.
 | admin tools, the OTel collector `pgdt-otel-otelcol-1` | outside this repository | pgAdmin, Metabase and Grafana, and a collector that decision 0058 retires once the collectors on ESI run (slice 3; concern `telemetry` in the model) |
 | `api_lan` | the scheduled task `PGDT_Svc_ApiLan`, 127.0.0.1:8001 | an API process from the host `.venv`, kept because a rollback of the members' site forwards `/api` to it |
 | scheduled tasks | `conf/deploy/host_tasks.yaml` `tasks` | retention at 03:40 (`PGDT_Retention`), the database watchdog every 10 minutes (`PGDT_DatabaseWatchdog`), the `PGDT_Svc_ApiLan` keep-alive and the starters at logon |
-| the transition backups | `conf/deploy/host_tasks.yaml` `wsl_timers`, systemd units of the WSL service account `pgdt` | `pgdt_pub` at 02:50 and the `lan` Keycloak at 01:45 into the backup folders on `D:`, copied off-site at 04:00, each pinging its own Healthchecks check; they retire after the #468 cut-over plus its rollback window |
+| the transition backups | `conf/deploy/host_tasks.yaml` `wsl_timers`, systemd units of the WSL service account `pgdt` | `pgdt_pub` at 02:50 into the backup folder on `D:`, copied off-site at 04:00 (the `lan` Keycloak's timer retired on 2026-12-21), each pinging its own Healthchecks check; they retire after the #468 cut-over plus its rollback window |
 
 Release bundles go to `D:\pgdt_release\TAG`. The folders of the frozen warehouse's archives on `D:` are kept and have no writer.
 
