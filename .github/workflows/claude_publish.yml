@@ -238,7 +238,8 @@ jobs:
       # the job fails, so the stall is loud where it happened.
       # Approval: the project lead, 2026-12-11, recorded on #756 (issuecomment-7605345714): issues: write is used only for a fixed-text comment
       # and the agent:work label removal on a no-commit run; no model output is posted. #1333 adds the same fixed-text use on a stale base (below),
-      # with agent:ready or needs-human added once agent:work is removed.
+      # with agent:ready or needs-human added once agent:work is removed. That wider use (the App re-queues an issue once) was approved by
+      # the project lead on 2026-12-21, recorded on #1336 (issuecomment-7897604768).
       - name: a token for the agents App to write to the issue, only on a run that made no commit or whose commits no longer apply to main
         id: app_issue
         if: steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || (failure() && steps.check.outputs.stale == 'true'))
