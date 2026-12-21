@@ -315,7 +315,7 @@ models:
         data_type: double precision
 
   - name: substation_load_area_pv_curtailment
-    description: "The substation load engine's input area_pv_curtailment: the PV output each utility curtailed, from the utilities' area supply-demand files, at the warehouse's grain, the half-hour. The curtailment column only: the actual output, pv_actual_mw, is not in the view this model reads and never in its contract (decision 0006). Open question, not decided here: the engine works by the hour, and whether it takes the hour-start value (as the production engine's join does) or the half-hour mean (as pv1_national.py does) is the estimation owner's decision; the model does not aggregate."
+    description: "The substation load engine's input area_pv_curtailment: the PV output each utility curtailed, from the utilities' area supply-demand files, at the warehouse's grain, the half-hour, with the interval's start in the engine's column hour. The curtailment column only: the actual output, pv_actual_mw, is not in the view this model reads and never in its contract (decision 0006). The model does not aggregate: the engine puts the series on its hour grid itself and so keeps the value at the start of each hour, as the production engine's join does; taking the half-hour mean instead (as pv1_national.py does) would change the engine's input, and is the estimation owner's decision."
     config:
       meta:
         sensitivity: null
@@ -327,8 +327,8 @@ models:
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
-            combination_of_columns: [utility, ts]
-          description: "(utility, ts) is the key, one value per area and half-hour. Any row returned is a key held by more than one row."
+            combination_of_columns: [utility, hour]
+          description: "(utility, hour) is the key, one value per area and half-hour. Any row returned is a key held by more than one row."
     columns:
       - name: utility
         description: "The utility area, as an upper-case code."
@@ -337,8 +337,8 @@ models:
           - not_null
           - dbt_utils.at_least_one:
               description: "Fails when the model built no rows: an empty build passes every not_null test."
-      - name: ts
-        description: "The start of the interval, Japan time, without a time zone; half-hourly, as the warehouse holds it."
+      - name: hour
+        description: "The start of the interval, Japan time, without a time zone; half-hourly, as the warehouse holds it. The engine's column name: the engine keeps the rows that start an hour."
         data_type: timestamp
         data_tests: [not_null]
       - name: pv_curtail_mw
@@ -364,22 +364,19 @@ models:
           - unique
           - dbt_utils.at_least_one:
               description: "Fails when the model built no rows: an empty build passes every not_null test."
-      - name: label
-        description: "The column's label as published: the metering station, its kind in brackets, and the line's name."
+      - name: header
+        description: "The column's label as published: the metering station, its kind in brackets, and the line's name. The engine leaves out a line whose label names a generator or a tie."
         data_type: text
       - name: metering_station
         description: "The station at which the line is metered, read from the label. Empty where the label names none."
         data_type: text
-      - name: metering_station_kind
-        description: "The kind of the metering station as the label abbreviates it, one character (substation, switching station, power station or office). Empty where the label gives none."
-        data_type: text
-      - name: line_name
-        description: "The line's name, read from the label."
-        data_type: text
-      - name: far_station
+      - name: is_line
+        description: "True on every row: the model keeps the line columns only, and the engine reads only the rows where it is true."
+        data_type: boolean
+      - name: far_end
         description: "The far-end station the line's name gives (the name without its line number, circuit count and branch), in the normalised form of the station keys."
         data_type: text
-      - name: far_station_matched
+      - name: far_end_resolved
         description: "True where the far end matched a station name of the capacity lists, the register or the metering stations; the engine credits a far end only where it is true."
         data_type: boolean
 

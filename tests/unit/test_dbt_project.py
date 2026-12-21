@@ -1168,7 +1168,7 @@ PACKAGE_KEYS = {
     "substation_pv_area_weighted": ["utility", "station_id"], "substation_pv": ["utility", "station_id"],
     "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
     "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
-    "substation_load_area_pv_curtailment": ["utility", "ts"], "dim_substation": ["utility", "register_station_id"],
+    "substation_load_area_pv_curtailment": ["utility", "hour"], "dim_substation": ["utility", "register_station_id"],
     "table_catalog": ["schema_name", "table_name"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
@@ -1337,11 +1337,11 @@ def test_each_copy_names_an_existing_authoritative_column_and_a_deprecated_colum
 def test_the_curtailment_input_never_carries_the_actual_output():
     """Decision 0006: the engine reads the curtailment column of the utilities' area supply-demand files and never pv_actual_mw. The model's contract
     has no such column, its query names none, it reads the view of dbt/grants.yml that leaves the column out, and the table itself is granted to no one
-    of dbt; the curtailment stays at the warehouse's grain (no aggregate) until its grain is decided."""
+    of dbt; the curtailment stays at the warehouse's grain (no aggregate): the engine keeps the hour-start rows itself (#1330)."""
     root = DBT / "models" / "engine_inputs"
     entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
     model = entries["substation_load_area_pv_curtailment"]
-    assert [c["name"] for c in model["columns"]] == ["utility", "ts", "pv_curtail_mw"]
+    assert [c["name"] for c in model["columns"]] == ["utility", "hour", "pv_curtail_mw"]
     assert not any("actual" in c["name"] for m in entries.values() for c in m["columns"])
     query = re.sub(r"--[^\n]*", "", (root / "substation_load" / "substation_load_area_pv_curtailment.sql").read_text(encoding="utf-8"))
     assert "pv_actual_mw" not in query and "*" not in query

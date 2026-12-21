@@ -156,20 +156,49 @@ def test_the_hash_moves_with_a_value():
     assert digest(["TEPCO", None]) != digest(["TEPCO", ""])
 
 
-def test_a_column_mismatch_writes_no_file_is_reported_and_fails_the_command(tmp_path, capsys):
-    manifest, reader = _export(tmp_path)
+def _renamed(tmp_path, model, old, new):
+    """A copy of the properties file in which `model`'s column `old` is named `new`."""
+    spec = yaml.safe_load(M.MODELS_FILE.read_text(encoding="utf-8"))
+    for m in spec["models"]:
+        if m["name"] == model:
+            for c in m["columns"]:
+                if c["name"] == old:
+                    c["name"] = new
+    models_file = tmp_path / "models.yml"
+    models_file.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    return models_file
+
+
+def test_every_built_model_passes_the_engines_schema(tmp_path):
+    """#1330: each contracted model's columns and types are the engine's file's, so every one is exported and none fails."""
+    manifest, _ = _export(tmp_path)
+    assert manifest["failed"] == 0
+    exported = _by_file(manifest, "exported")
+    for m in M.models():
+        for file, _area in M._files(m):
+            assert exported[file]["model"] == m.name
+    for _name, file, schema in inputs.INPUT_FILES:
+        if file in exported:
+            schema.validate(pd.read_parquet(tmp_path / "out" / file))  # the engine's own check, on the file it would read
+
+
+def test_a_column_mismatch_writes_no_file_is_reported_and_fails_the_command(tmp_path, capsys, monkeypatch):
+    models_file = _renamed(tmp_path, "substation_load_area_pv_curtailment", "hour", "ts")
+    manifest, reader = _export(tmp_path, models_file)
     failed = _by_file(manifest, "not_exported")["area_pv_curtailment.parquet"]
     assert failed["model"] == "substation_load_area_pv_curtailment"
     assert "schema mismatch" in failed["reason"] and "hour" in failed["reason"]
     assert not (tmp_path / "out" / "area_pv_curtailment.parquet").exists()
     assert not any("substation_load_area_pv_curtailment" in t for t, _ in reader.calls)  # refused before any query
-    assert manifest["failed"] >= 1
+    assert manifest["failed"] == 1
     assert not list((tmp_path / "out").rglob("*.part"))
 
-    code = M.main(["export", "--out", str(tmp_path / "cli")], read=Reader(_warehouse(M.models())), reader=lambda schema: True)
+    monkeypatch.setattr(M, "MODELS_FILE", models_file)
+    monkeypatch.setattr(M.export, "__kwdefaults__", {**M.export.__kwdefaults__, "models_file": models_file})
+    code = M.main(["export", "--out", str(tmp_path / "cli")], read=Reader(_warehouse(M.models(models_file))), reader=lambda schema: True)
     assert code == 1
     assert "not exported area_pv_curtailment.parquet: schema mismatch" in capsys.readouterr().out
-    assert json.loads((tmp_path / "cli" / M.MANIFEST).read_text(encoding="utf-8"))["failed"] >= 1
+    assert json.loads((tmp_path / "cli" / M.MANIFEST).read_text(encoding="utf-8"))["failed"] == 1
 
 
 def test_a_value_the_engine_refuses_leaves_no_file(tmp_path):
