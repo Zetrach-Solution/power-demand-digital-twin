@@ -2306,7 +2306,9 @@ recommended shape of the body, never a rule; it adds no label.
 **Revise one: the automatic loop.** An agent pull request (author `pgdt-agents[bot]`, branch `claude/...` of this repository) is
 revised without anyone in between. The job `revise` of `.github/workflows/reviewer.yml` runs when the reviewer's advisory comment review lists blocking findings at a head,
 and when a run of `gates.yml` on the pull request fails (`workflow_run`, main's copy). It posts, as the reviewer App, a comment that begins
-`@claude`: the review's body, or each failed job's name and the last 80 lines of its log. `claude.yml` takes that comment as a revision
+`@claude`: the review's body, or each failed job's name and the last 80 lines of its log, after its pytest `FAILED` and `E ` lines (read
+through the job-log endpoint; a job whose log cannot be read asks for nothing, and the pull request gets `needs-human` and a note with the
+run's link instead). `claude.yml` takes that comment as a revision
 run (`claude_admit.yml` admits the reviewer App on an agent pull request only); the model commits on the pull request's branch,
 `publish` adds the commits as a fast-forward, and the new head is reviewed and checked again. `governance/review_decision.py`
 (`revision`) decides, and `tests/unit/test_review_decision.py` pins it:

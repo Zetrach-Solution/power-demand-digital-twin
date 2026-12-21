@@ -214,6 +214,79 @@ def test_the_request_begins_with_the_trigger_and_carries_the_instruction_and_the
     assert len(rd.revision_comment(d, HEAD, "review", "x" * 100000)) < 31000                         # well under GitHub's comment limit
 
 
+def _log(*lines):
+    """A job's log as the job-log endpoint returns it: a byte-order mark, a timestamp on every line, pytest's colours, the runner's clean-up."""
+    return "\ufeff" + "".join(f"2026-12-21T07:21:43.7279306Z {line}\n" for line in lines + ("Post job cleanup.", "after the clean-up"))
+
+
+def test_the_log_excerpt_is_the_tail_after_pytest_s_failure_lines_without_stamps_escapes_or_clean_up():
+    early = ("============================= test session starts ==============================",
+             "\x1b[31m\x1b[1m________ test_one ________\x1b[0m", "    def test_one():", "\x1b[1m\x1b[31mE       assert 1 == 2\x1b[0m",
+             "E         + where 1 = f()", "Evaluating something else")
+    text = _log(*early, *(f"line {i}" for i in range(rd.TAIL)))
+    got = rd.log_excerpt(text).splitlines()
+    assert got[0] == "[the first 6 lines of the log are cut; 3 pytest failure lines of them follow]"
+    assert got[1:4] == ["________ test_one ________", "E       assert 1 == 2", "E         + where 1 = f()"]
+    assert got[4] == "[the last lines of the log]" and got[5:] == [f"line {i}" for i in range(rd.TAIL)]
+    assert "\x1b" not in "\n".join(got) and "2026-12-21T" not in "\n".join(got) and "clean-up" not in "\n".join(got)
+    short = rd.log_excerpt(_log("\x1b[31mFAILED\x1b[0m tests/unit/test_x.py::test_one - assert 1 == 2", "1 failed"))
+    assert short == "FAILED tests/unit/test_x.py::test_one - assert 1 == 2\n1 failed"      # a short log is whole, without a cut note
+    assert rd.log_excerpt("") == rd.log_excerpt(None) == rd.log_excerpt(_log("", "  ")) == ""
+
+
+def test_the_log_excerpt_keeps_to_its_budget_and_always_keeps_the_last_line():
+    text = _log(*(f"E   {i:04d} " + "x" * 200 for i in range(300)), *(f"tail {i} " + "y" * 200 for i in range(rd.TAIL - 1)), "1 failed")
+    got = rd.log_excerpt(text, budget=5000)
+    assert len(got) < 5000 and got.endswith("1 failed") and "E   0000" not in got
+    assert len(rd.log_excerpt("x" * 9000, budget=100)) == rd.WIDTH                                # one line is never cut away, only shortened
+
+
+def test_the_instruction_of_a_red_run_names_each_failed_job_and_lists_the_jobs_whose_log_was_not_read(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "11.log").write_text(_log("E       assert 1 == 2", "```", "1 failed"), encoding="utf-8")
+    (logs / "12.log").write_text("", encoding="utf-8")
+    (logs / "x.log").write_text(_log("FAILED x"), encoding="utf-8")
+    ins, unread = rd.check_instruction(["11\tunit tests (no database)", "12\tweb", "13\tlint", "x\tbad id", ""], logs)
+    assert ins.startswith("### unit tests (no database)\n\n````text\nE       assert 1 == 2\n```\n1 failed\n````\n")  # a fence the log cannot close
+    assert unread == ["web", "lint", "bad id"]                                                   # empty, missing, and an id that is not a number
+    assert rd.check_instruction([], logs) == ("", ["the run's failed jobs (the jobs API listed none)"])
+
+
+def test_a_log_that_was_not_read_asks_for_no_revision_and_labels_the_pull_request():
+    d = rd.revision(_pr(), [_asked(OTHER, 1)], HEAD, "check", "", ["unit tests (no database)"])
+    assert d == {"action": "unreadable", "why": "the log of unit tests (no database) could not be read", "round": 1,
+                 "unread": ["unit tests (no database)"]}
+    assert rd.revision(_pr(), [], HEAD, "check", "### web\n\n```text\nE x\n```", ["unit tests (no database)"])["action"] == "unreadable"
+    body = rd.revision_comment(d, HEAD, "check", "", "https://github.com/o/r/actions/runs/9")
+    assert not body.startswith("@claude") and rd.ROUND not in body                               # no request, no round, no run of the agent
+    assert "`unit tests (no database)`" in body and "`needs-human`" in body and body.rstrip().endswith("https://github.com/o/r/actions/runs/9.")
+    assert rd.rounds([_comment(body)]) == []
+    for over in ({"labels": [{"name": "needs-human"}]}, {"state": "closed"}):                 # labelled once: the next red run skips
+        assert rd.revision(_pr(**over), [], HEAD, "check", "", ["x"])["action"] == "skip"
+    assert rd.revision(_pr(), [_asked(HEAD, 1)], HEAD, "check", "", ["x"])["action"] == "skip"
+
+
+def test_revision_cli_builds_a_red_run_s_request_from_the_saved_logs(tmp_path, capsys):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "11.log").write_text(_log("\x1b[31mE       assert 1 == 2\x1b[0m", "1 failed"), encoding="utf-8")
+
+    def run(failed):
+        out = tmp_path / "comment.md"
+        out.unlink(missing_ok=True)
+        argv = ["--pr", _write(tmp_path, "pr.json", _pr()), "--comments", _write(tmp_path, "c.json", []), "--head", HEAD, "--reason", "check",
+                "--failed", _write(tmp_path, "failed.tsv", failed), "--logs", str(logs), "--run-url", "https://github.com/o/r/actions/runs/9",
+                "--out", str(out)]
+        assert rd.revision_main(argv) == 0
+        return capsys.readouterr().out.strip(), out.read_text(encoding="utf-8")
+    action, body = run("11\tunit tests (no database)\n")
+    assert action == "action=request" and body.startswith("@claude a check of gates.yml failed")
+    assert "### unit tests (no database)" in body and "E       assert 1 == 2" in body and "\x1b" not in body
+    action, body = run("11\tunit tests (no database)\n12\tweb\n")
+    assert action == "action=unreadable" and "`web`" in body and "https://github.com/o/r/actions/runs/9" in body and "assert" not in body
+
+
 def test_revision_cli_prints_the_action_and_writes_the_comment(tmp_path, capsys):
     def run(pr, comments, instruction="- blocking: x"):
         out = tmp_path / "comment.md"
@@ -247,13 +320,19 @@ def test_the_revise_job_asks_as_the_reviewer_app_on_a_review_or_a_red_gates_run_
     steps = {s.get("id"): s for s in job["steps"]}
     read = steps["read"]["run"]
     assert "sys.exit(review_decision.revision_main())" in read and '--reason "$reason"' in read and "${{" not in read
-    assert '.state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings"))' in read and "tail -n 80" in read and "/logs" in read
+    assert '.state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings"))' in read
+    # Each failed job's log is saved whole through the job-log endpoint, escapes allowed (#1437); review_decision builds the request from it.
+    assert 'gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${id}/logs" > "$t/logs/${id}.log"' in read
+    assert 'what=(--failed "$t/failed.tsv" --logs "$t/logs" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")' in read
+    assert "could not be read)" not in read and "tail -n" not in read                       # no fallback text: an unread log asks for nothing
     # The App posts, so the comment starts claude.yml; the job's own token would start nothing.
     app = steps["app"]
     assert app["with"]["private-key"] == "${{ secrets.PGDT_REVIEWER_KEY_PEM }}" and app["with"]["permission-pull-requests"] == "write"
     post = job["steps"][-1]
+    for step in (app, post):
+        assert all(f"steps.read.outputs.action == '{a}'" in step["if"] for a in ("request", "cap", "unreadable")), step["name"]
     assert post["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
-    assert 'if [ "$ACTION" = "cap" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human"' in post["run"]
+    assert 'if [ "$ACTION" != "request" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human"' in post["run"]
     assert 'if [ "$now" != "$AT" ]' in post["run"]                                              # a head that moved on is left to the next run
     # claude.yml takes a comment of the reviewer App that begins @claude on a pull request as a revision run.
     claude = yaml.safe_load((ROOT / ".github" / "workflows" / "claude.yml").read_text(encoding="utf-8"))
