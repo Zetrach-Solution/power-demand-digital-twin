@@ -66,6 +66,7 @@ def _load(monkeypatch, path, repo=None):
         "airflow": {}, "airflow.providers": {}, "airflow.providers.standard": {}, "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Op},
         "airflow.sdk": {"DAG": _Dag, "Asset": _Asset, "AssetOrTimeSchedule": lambda **kw: types.SimpleNamespace(**kw),
+                        "Param": lambda default=None, **kw: types.SimpleNamespace(default=default, **kw),
                         "CronTriggerTimetable": lambda cron, **kw: types.SimpleNamespace(cron=cron, **kw)},
         "pendulum": {"datetime": lambda *a, **k: ("start", a, k)},
     }
@@ -118,7 +119,19 @@ def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_fil
     kw, tasks, edges, loaders = _load(monkeypatch, DAGS / dag_file)
     family = loaders.FAMILIES[kw["dag_id"].removeprefix("pgdt_load_")]
     order = ["due"] + [loader.task_id for loader in family.loaders]       # no task moves the clone: the deploy does (#1057)
-    assert list(tasks) == order and edges == list(zip(order, order[1:], strict=False))
+    # a loader after one that can skip (a year loader, #1418) also waits on due, and runs unless something upstream failed
+    after_skip = [b.task_id for a, b in zip(family.loaders, family.loaders[1:], strict=False) if a.fiscal_year]
+    assert list(tasks) == order and sorted(edges) == sorted(list(zip(order, order[1:], strict=False)) + [("due", t) for t in after_skip])
+    for task_id in order[1:]:
+        assert tasks[task_id].kw.get("trigger_rule") == ("none_failed_min_one_success" if task_id in after_skip else None)
+    if family.yearly:                                                     # #1418: the year a person names on a manual run; none by default
+        params = kw["params"]
+        assert params["fiscal_year"].default is None and params["fiscal_year"].type == ["null", "integer"]
+        assert ("utilities" in params) is bool(family.utilities)
+        if family.utilities:
+            assert params["utilities"].default is None and params["utilities"].items["enum"] == list(family.utilities)
+    else:
+        assert "params" not in kw
     schedule = kw["schedule"]
     if family.on_release:                                                # CLOCK, or a release of its own source (#1408), whichever comes first
         assert (schedule.timetable.cron, schedule.timetable.timezone) == (loaders.CLOCK, "Asia/Tokyo")
@@ -142,7 +155,7 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]                                  # the dbt profile's database: one dataset with dbt's source
         assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in loader.writes]
         assert [(a.name, a.uri) for a in t.kw["inlets"]] == [(f"source.{family.key}", f"pgdt-source://{family.key}")]
-        assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] is None
+        assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] == (99 if loader.fiscal_year else None)
         cmd = t.kw["bash_command"]
         # a module run with -m, or a callable 'pkg.mod:name' (pgdt_pins.call), as the loader names it
         how = f"-m {loader.run}" if ":" not in loader.run else "from {} import {}".format(*loader.run.split(":"))
@@ -150,7 +163,8 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         assert lock < cmd.index("refusing to write") < run                                          # the lock is FREE before the loader starts
         assert ("ALLOW_DB_WRITE=1 " in cmd) is loader.gated and cmd.count("ALLOW_DB_WRITE=1") <= 1
         assert t.kw["env"]["ALLOW_DB_WRITE"] == "" and t.kw["execution_timeout"].total_seconds() == loader.minutes * 60
-        assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loader.args))
+        assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loaders.loader_args(loader)))
+        assert ('--fiscal-year "$FY"' in cmd) is loader.fiscal_year and ("$MINE" in cmd) is bool(loader.utilities)
 
 
 def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m_or_a_callable_of_one(loaders):
@@ -239,14 +253,18 @@ def test_the_flow_family_never_runs_the_kansai_apply_or_the_project_leads_syscap
 
 # ---- the commands, run in bash against a stand-in Python ---------------------------------------------------------------------------------------
 
-def _fake_repo(tmp_path, lock):
-    """A checkout whose .venv/bin/python records its arguments, exits `lock` for `-m dt.db.lock --status`, and runs the real cadence module."""
+def _fake_repo(tmp_path, lock, stub_loaders=False):
+    """A checkout whose .venv/bin/python records its arguments, exits `lock` for `-m dt.db.lock --status`, and runs the real cadence module.
+    With `stub_loaders`, a year loader (flow, METI, MSM) is recorded and exits 0 instead of running."""
     py = tmp_path / ".venv" / "bin" / "python"
     py.parent.mkdir(parents=True)
     py.write_text(
         "#!/bin/bash\n"
         'echo "$*" >> "$SEEN"\n'
         f'case "$*" in *dt.db.lock*) exit {lock} ;; esac\n'
+        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
+           if stub_loaders else "")
+        +
         f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
     py.chmod(0o755)
     return py
@@ -286,3 +304,86 @@ def test_a_run_a_release_started_is_due_and_its_loaders_get_the_year(monkeypatch
     assert loaders.RELEASE_YEAR_ENV not in tasks["due"].kw["env"]
     _, holidays, _, _ = _load(monkeypatch, DAGS / "pgdt_load_holidays.py", repo=tmp_path)
     assert loaders.RELEASE_YEAR_ENV not in holidays["national_holidays"].kw["env"]                   # a family not on_release gets no year
+
+
+# ---- one fiscal year per run (#1418) -------------------------------------------------------------------------------------------------------------
+
+# What Airflow renders into a year loader's environment: the release event's extra, and the DAG's Params.
+NO_EVENT = {"PGDT_RELEASE_FISCAL_YEAR": "", "PGDT_RELEASE_UTILITY": "", "PGDT_FISCAL_YEAR": "", "PGDT_UTILITIES": ""}
+
+
+def _seen(tmp_path):
+    seen = tmp_path / "seen"
+    return seen.read_text() if seen.exists() else ""
+
+
+def _year_tasks(monkeypatch, tmp_path, family):
+    _fake_repo(tmp_path, lock=0, stub_loaders=True)
+    return _load(monkeypatch, DAGS / f"pgdt_load_{family}.py", repo=tmp_path)[1]
+
+
+def test_a_release_of_one_utility_loads_that_year_in_its_loader_and_skips_the_others(monkeypatch, tmp_path):
+    tasks = _year_tasks(monkeypatch, tmp_path, "flow")
+    event = {**NO_EVENT, "PGDT_RELEASE_FISCAL_YEAR": "2025", "PGDT_RELEASE_UTILITY": "CHUBU"}
+    r = _run(tasks["flow"], tmp_path, event)
+    assert r.returncode == 0, r.stderr
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2025 CHUBU\n" in _seen(tmp_path)
+    for task_id, module in (("flow_rest", "ingest_flow_measured_rest"), ("flow_tepco", "ingest_flow_measured_tepco")):
+        r = _run(tasks[task_id], tmp_path, event)
+        assert r.returncode == 99 and "loads none of CHUBU" in r.stderr, task_id
+        assert module not in _seen(tmp_path)                                                       # never started
+
+
+def test_a_year_a_person_names_is_passed_to_every_year_loader(monkeypatch, tmp_path):
+    flow = _year_tasks(monkeypatch, tmp_path, "flow")
+    param = {**NO_EVENT, "PGDT_FISCAL_YEAR": "2024"}
+    assert _run(flow["flow"], tmp_path, param).returncode == 0
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2024 CHUGOKU SHIKOKU KYUSHU CHUBU\n" in _seen(tmp_path)    # its own set
+    assert _run(flow["flow_tepco"], tmp_path, {**param, "PGDT_UTILITIES": "tepco KANSAI"}).returncode == 0
+    assert "-m dt.ingest.ingest_flow_measured_tepco --fiscal-year 2024 TEPCO\n" in _seen(tmp_path)  # KANSAI is flow_rest's
+    for family, task_id, module in (("meti", "meti_demand", "ingest_meti_fy2024"), ("msm", "msm_weather", "etl_msm_gpv")):
+        tasks = _load(monkeypatch, DAGS / f"pgdt_load_{family}.py", repo=tmp_path)[1]
+        assert "PGDT_RELEASE_UTILITY" not in tasks[task_id].kw["env"]
+        assert _run(tasks[task_id], tmp_path, param).returncode == 0
+        assert f"-m dt.ingest.{module} --fiscal-year 2024\n" in _seen(tmp_path)
+
+
+def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monkeypatch, tmp_path):
+    for family in ("flow", "meti", "msm"):
+        tasks = _year_tasks(monkeypatch, tmp_path / family, family)
+        for task_id, task in tasks.items():
+            if task_id == "due":
+                continue
+            r = _run(task, tmp_path / family, NO_EVENT)
+            assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
+            assert _seen(tmp_path / family) == ""                                                  # neither the lock check nor the loader ran
+
+
+def test_a_year_or_a_utility_that_is_not_one_is_red(monkeypatch, tmp_path):
+    tasks = _year_tasks(monkeypatch, tmp_path, "flow")
+    r = _run(tasks["flow"], tmp_path, {**NO_EVENT, "PGDT_RELEASE_FISCAL_YEAR": "2025; rm -rf /"})
+    assert r.returncode == 1 and "is not a year" in r.stderr
+    r = _run(tasks["flow"], tmp_path, {**NO_EVENT, "PGDT_FISCAL_YEAR": "2025", "PGDT_UTILITIES": "CHUBU NARNIA"})
+    assert r.returncode == 1 and "NARNIA is not a utility this family loads" in r.stderr
+    assert _seen(tmp_path) == ""
+
+
+def test_the_templates_read_the_event_extra_and_the_params(loaders):
+    family = loaders.FAMILIES["flow"]
+    env = loaders.loader_task(family.loaders[0], family.on_release, family.utilities)["env"]
+    assert env["PGDT_RELEASE_FISCAL_YEAR"] == loaders.RELEASE_YEAR and "extra.get('fiscal_year'" in loaders.RELEASE_YEAR
+    assert env["PGDT_RELEASE_UTILITY"] == loaders.RELEASE_UTILITY and "extra.get('utility'" in loaders.RELEASE_UTILITY
+    assert "params.fiscal_year" in env["PGDT_FISCAL_YEAR"] and "params.utilities" in env["PGDT_UTILITIES"]
+    meti = loaders.loader_task(loaders.FAMILIES["meti"].loaders[0])["env"]
+    assert meti["PGDT_RELEASE_FISCAL_YEAR"] == "" and "params.fiscal_year" in meti["PGDT_FISCAL_YEAR"]    # not on_release: a Param only
+
+
+def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
+    # the modules by name: this file tests the DAGs, and the ownership reader (test_policy.py) keeps it with them
+    flow, rest = (importlib.import_module(f"dt.ingest.{m}") for m in ("ingest_flow_measured_fy2024", "ingest_flow_measured_rest"))
+    by_task = {loader.task_id: loader.utilities for loader in loaders.FAMILIES["flow"].loaders}
+    assert set(by_task["flow"]) == set(flow.REGIONS)
+    assert set(by_task["flow_rest"]) == set(rest.REGIONS)
+    assert by_task["flow_tepco"] == ("TEPCO",)
+    assert 'util = "TEPCO"' in (REPO / "dt" / "ingest" / "ingest_flow_measured_tepco.py").read_text(encoding="utf-8")
+    assert all(loader.fiscal_year for loader in loaders.FAMILIES["flow"].loaders) and loaders.FAMILIES["flow"].on_release

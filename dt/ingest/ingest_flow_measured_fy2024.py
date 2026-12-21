@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Load the FY2024 power-flow actuals into public_data.flow_measured as published (no estimation, no interpolation).
-(1) apply the migrate_002 DDL (a partitioned table); (2) turn each utility's raw FY2024 files from wide to long, values
+"""Load one fiscal year of CHUGOKU's, SHIKOKU's, KYUSHU's and CHUBU's power-flow actuals into public_data.flow_measured as
+published (no estimation, no interpolation): `--fiscal-year N` names the year, with no default (#1418), and the utility names
+follow it. FY2024 is read from the directories in REGIONS; any other year from its declaration in data/flow_sources.yaml.
+(1) apply the migrate_002 DDL (a partitioned table); (2) turn each utility's raw files of the year from wide to long, values
 unchanged; (3) record a batch in metadata.raw_ingestion per (utility, fiscal year); (4) create the utility x fiscal-year
 leaf partitions; (5) register table_doc and column_catalog; (6) check: sha256 against the manifest, rows = devices x
 hours, the share of missing (NULL) values.

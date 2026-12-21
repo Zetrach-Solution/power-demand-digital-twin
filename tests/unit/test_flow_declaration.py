@@ -1,6 +1,7 @@
 """dt/ingest/flow_declaration.py and the two blocks of data/flow_sources.yaml it reads: which utilities a
 program may collect from, and which files a year other than FY2024 is loaded from. No network, no database."""
 import csv
+import inspect
 import pathlib
 import re
 import sys
@@ -94,9 +95,12 @@ def test_every_unprovenanced_file_is_in_the_disk_manifest_with_the_same_hash_and
 
 # ---- the fiscal-year argument and the declared files ---------------------------------------------
 def test_the_fiscal_year_argument_and_its_removal():
-    assert fd.fiscal_year_arg([]) == 2024
     assert fd.fiscal_year_arg(["TOHOKU", "--fiscal-year=2025"]) == 2025
     assert fd.fiscal_year_arg(["--fiscal-year", "2023", "TOHOKU"]) == 2023
+    # #1418: no loader defaults a year; a run loads only the year an event or a person names
+    assert list(inspect.signature(fd.fiscal_year_arg).parameters) == ["argv"]
+    with pytest.raises(SystemExit, match="is required"):
+        fd.fiscal_year_arg(["TOHOKU"])
     for bad in (["--fiscal-year"], ["--fiscal-year=next"]):
         with pytest.raises(SystemExit):
             fd.fiscal_year_arg(bad)
@@ -160,8 +164,9 @@ def test_a_year_held_from_load_is_refused_even_with_its_files_on_disk_and_logged
                                  "retrieved_at": "2026-10-29T12:26:26+09:00"}])
     assert fd.files_for("TOHOKU", 2025, [], declared=declared, root=tmp_path, ledger=ledger)[0]
     declared["sources"][0]["hold"] = "not loaded until every consumer filters on the year"
-    with pytest.raises(SystemExit, match="held from load: not loaded until"):
+    with pytest.raises(SystemExit, match="held from load: not loaded until") as e:
         fd.files_for("TOHOKU", 2025, [], declared=declared, root=tmp_path, ledger=ledger)
+    assert e.value.code == fd.SKIPPED == 99                         # a recorded ruling skips the task (#1418), it is not a fault
 
 
 # each lifted year, and the package hash its load_authority must name
@@ -272,7 +277,7 @@ def test_a_utility_without_recorded_terms_writes_no_licence():
         fd.licence({"collection": {"TOHOKU": {**entry, "clause": "one string"}}}, "TOHOKU")
 
 
-LOADERS = ("ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py")
+LOADERS = ("ingest_flow_measured_fy2024.py","ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py")
 # Labels the loaders once wrote as a licence, until 2026-10-29: "government standard terms" and
 # "each company's grid information disclosure". Written as escapes.
 OLD_LABELS = ("\u653f\u5e9c\u6a19\u6e96", "\u7cfb\u7d71\u60c5\u5831\u516c\u958b")

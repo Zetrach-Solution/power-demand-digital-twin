@@ -16,7 +16,7 @@ Validated: 20240101 00UTC, cite=1 (36.95, 139.875), inter=1 -> DSWRF=475.5847 / 
 match with the professor's values.
 
 Usage:
-  python etl_msm_gpv.py --start 2024-04 --end 2025-03            # the whole period, ETL into the database
+  python -m dt.ingest.etl_msm_gpv --fiscal-year 2024             # one fiscal year, April to March, ETL into the database
   python etl_msm_gpv.py --validate 202401                        # value-by-value check against the professor's CSV
 Output: public_data.msm_weather(cite, datetime, TMP, DSWRF, ...); a validation run prints a comparison report.
 """
@@ -244,30 +244,36 @@ def load_db(df):
     print(f"[DB] {len(vals):,} rows inserted")
 
 
-def main():
+def fiscal_months(fy):
+    """The (year, month) pairs of fiscal year `fy`, April to March."""
+    return [(fy + (m < 4), m) for m in (*range(4, 13), *range(1, 4))]
+
+
+def parse_args(argv=None):
+    """The arguments: `--fiscal-year N` for a load, with no default (#1418), or `--validate YYYYMM`."""
     p = argparse.ArgumentParser()
-    p.add_argument("--start", default="2024-04")
-    p.add_argument("--end", default="2025-03")
+    p.add_argument("--fiscal-year", type=int, help="the fiscal year to load, April to March")
     p.add_argument("--sites", default=str(SITES_DEFAULT))
     p.add_argument("--validate", default=None, help="YYYYMM: only compare with the professor's CSV")
     p.add_argument("--keep", action="store_true")
-    args = p.parse_args()
+    args = p.parse_args(argv)
+    if args.fiscal_year is None and not args.validate:
+        p.error("--fiscal-year N is required: no loader defaults a year")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
     sites = pd.read_csv(args.sites, encoding="cp932")
     sites.columns = sites.columns.str.strip()
     print(f"[sites] {len(sites)} substation points read")
     if args.validate:
         validate(args.validate, sites)
         return
-    sy, sm = map(int, args.start.split("-"))
-    ey, em = map(int, args.end.split("-"))
-    y, m = sy, sm
-    while (y, m) <= (ey, em):
+    for y, m in fiscal_months(args.fiscal_year):
         print(f"[month] {y}{m:02d} ...")
         df = run_month(y, m, sites, keep=args.keep)
         load_db(df)
-        m += 1
-        if m > 12:
-            m, y = 1, y + 1
     print("DONE.")
 
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Load METI's FY2024 municipal tables: demand (table 6-1) and reverse flow (table 6-2). The raw xlsx files are already
-downloaded to data/meti_demand/.
+"""Load one fiscal year of METI's municipal tables: demand (table 6-1) and reverse flow (table 6-2), from the held
+workbooks data/meti_demand/6-1-N.xlsx and 6-2-N.xlsx. `--fiscal-year N` names the year and is required (#1418).
 
 The caliber of the existing FY2023 rows was worked out from them and is followed exactly: 6-1 demand = the total
 (column 5); 6-2 demand = the total reverse flow (column 12) and pv_reverse = solar (column 8).
 municipality_name is '<prefecture> <municipality>', utility is 'JAPAN', municipality_code is ''.
-Idempotent: only the FY2024 range (2024-04 to 2025-03) is deleted and inserted, so FY2023 is unchanged; a guard
-against one fiscal year contaminating another."""
+Idempotent, one partition per run: only the year's range (N-04 to N+1-03) is deleted and copied, the two in one
+transaction, so another year is unchanged and a failed copy leaves the year as it was."""
 
+import argparse
 import csv
 import io
 import re
@@ -92,20 +93,46 @@ def ym_of(sheet):
     return f"{m.group(1)}-{int(m.group(2)):02d}-01" if m else None
 
 
-rows = []
+COPY_SQL = "COPY public_data.meti_demand_stats(utility,year_month,municipality_code,municipality_name,demand_mwh,pv_reverse_mwh,table_source) FROM STDIN WITH (FORMAT csv)"
 
 
-def main():
+def workbooks(fy):
+    """(table_source, file name, demand column, PV column) of the fiscal year's two held workbooks."""
+    fy = int(fy)
+    return [("6-1", f"6-1-{fy}.xlsx", 5, None), ("6-2", f"6-2-{fy}.xlsx", 12, 8)]
+
+
+def month_range(fy):
+    """The first and the last year_month of fiscal year `fy`: April to March."""
+    fy = int(fy)
+    return f"{fy}-04-01", f"{fy + 1}-03-01"
+
+
+def delete_sql(fy):
+    lo, hi = month_range(fy)  # built from int(fy) alone: no text reaches the statement
+    return f"DELETE FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') AND year_month>='{lo}' AND year_month<='{hi}';"  # noqa: S608
+
+
+def load_script(fy, csv_text):
+    """The year's replacement as one psql script: the DELETE and the COPY in one transaction."""
+    return f"BEGIN;\n{delete_sql(fy)}\n{COPY_SQL};\n{csv_text}\\.\nCOMMIT;\n"
+
+
+def main(argv=None):
     """The load: everything this script did at import. Importing it now does none of it (Zetrach-Solution/power-grid-dt-history#979)."""
-    for src, fp, dem_col, pv_col in [
-        ("6-1", "6-1-2024.xlsx", 5, None),
-        ("6-2", "6-2-2024.xlsx", 12, 8),
-    ]:
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument(
+        "--fiscal-year", type=int, required=True, help="the fiscal year to load, April to March"
+    )
+    fy = p.parse_args(argv).fiscal_year
+    lo, hi = month_range(fy)
+    rows = []
+    for src, fp, dem_col, pv_col in workbooks(fy):
         wb = openpyxl.load_workbook(f"{ROOT}/data/meti_demand/{fp}", read_only=True)
         for sh in wb.sheetnames:
             ym = ym_of(sh)
-            if not ym or not (ym >= "2024-04-01" and ym <= "2025-03-01"):
-                continue  # FY2024 only
+            if not ym or not (ym >= lo and ym <= hi):
+                continue  # the year named only
             for r in wb[sh].iter_rows(values_only=True):
                 if not r or len(r) <= dem_col:
                     continue
@@ -122,31 +149,25 @@ def main():
                 )
         wb.close()
         print(f"[{src}] {fp}: {sum(1 for x in rows if x[6] == src):,} rows")
-    # idempotent: DELETE (the FY2024 range only), then INSERT
-    q(
-        "DELETE FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') AND year_month>='2024-04-01' AND year_month<='2025-03-01';"
-    )
+    # idempotent: the year's range only, DELETE then COPY in one transaction
     buf = io.StringIO()
     w = csv.writer(buf)
     for r in rows:
         w.writerow(r)
     p = _db.psql(
-        [
-            "-c",
-            "COPY public_data.meti_demand_stats(utility,year_month,municipality_code,municipality_name,demand_mwh,pv_reverse_mwh,table_source) FROM STDIN WITH (FORMAT csv)",
-        ],
-        input=buf.getvalue().encode(),
+        ["-v", "ON_ERROR_STOP=1"],
+        input=load_script(fy, buf.getvalue()).encode(),
         capture_output=True,
     )
     if p.returncode:
-        print("COPY err:", p.stderr.decode("utf-8", "replace")[:400])
+        print("load err:", p.stderr.decode("utf-8", "replace")[:400])
         sys.exit(1)
-    # check: totals by fiscal year (FY2023 against FY2024; the guard is an unchanged FY2023 row count)
+    # check: totals by fiscal year (the guard is an unchanged row count of every other year)
     print("\n===== check =====")
     print("by table_source and fiscal year: rows / total demand GWh / total PV reverse flow GWh:")
     print(
         q("""SELECT table_source,
-  CASE WHEN year_month<'2024-04-01' THEN 'FY2023' ELSE 'FY2024' END fy,
+  'FY' || extract(year FROM year_month - interval '3 months') fy,
   count(*), round(sum(demand_mwh)/1000)::text, coalesce(round(sum(pv_reverse_mwh)/1000)::text,'-')
   FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') GROUP BY 1,2 ORDER BY 1,2""")
     )
