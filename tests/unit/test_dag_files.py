@@ -187,6 +187,27 @@ class _Asset:
         self.name, self.uri = name, uri
 
 
+class _AssetAlias:
+    """The stand-in for airflow.sdk.AssetAlias."""
+
+    def __init__(self, name):
+        self.name = name
+
+
+class _Cron:
+    """The stand-in for airflow.sdk.CronTriggerTimetable."""
+
+    def __init__(self, cron, *, timezone):
+        self.cron, self.timezone = cron, timezone
+
+
+class _AssetOrTime:
+    """The stand-in for airflow.sdk.AssetOrTimeSchedule."""
+
+    def __init__(self, *, timetable, assets):
+        self.timetable, self.assets = timetable, assets
+
+
 class _Trigger(_Op):
     """The stand-in for TriggerDagRunOperator: it runs no command and has no environment of its own."""
 
@@ -211,7 +232,8 @@ def _load_dag_files(monkeypatch, files=DAGS):
         "airflow.providers.docker": {}, "airflow.providers.docker.operators": {},
         "airflow.providers.docker.operators.docker": {"DockerOperator": _Docker},
         "docker": {}, "docker.types": {"Mount": _Mount},
-        "airflow.sdk": {"DAG": _Dag, "Param": _Param, "Asset": _Asset, "AssetAny": lambda *a: a, "task": _taskflow},
+        "airflow.sdk": {"DAG": _Dag, "Param": _Param, "Asset": _Asset, "AssetAny": lambda *a: a, "task": _taskflow, "AssetAlias": _AssetAlias,
+                        "AssetOrTimeSchedule": _AssetOrTime, "CronTriggerTimetable": _Cron},
         "pendulum": {"datetime": lambda *a, **k: None},
     }
     for name, attrs in stubs.items():
@@ -329,7 +351,7 @@ def test_every_warehouse_asset_a_task_declares_is_a_table_dbt_declares(monkeypat
     seen = {}
     for name, t in tasks.items():
         for a in list(t.kw.get("inlets") or ()) + list(t.kw.get("outlets") or ()):
-            if a.uri.startswith("postgres://"):
+            if getattr(a, "uri", "").startswith("postgres://"):               # an AssetAlias has no URI
                 assert a.uri == pgdt_loaders.asset_uri(a.name), (name, a.name)     # named by asset_name and asset_uri alone
                 seen.setdefault(a.name, name)
     assert {n: task for n, task in seen.items() if n not in declared} == {}
@@ -348,6 +370,45 @@ def test_an_asset_that_names_a_table_dbt_does_not_declare_fails_the_check(monkey
     declared = _dbt_declared()
     assert "public_data.jepx_spot" in declared and "dbt_prod.station_features" in declared and "canonical.station_features" in declared
     assert "public_data.no_such_table" not in declared and pgdt_loaders.asset_name("estimates.champion") not in declared
+
+
+# ---- the release watcher (#1408): pgdt_release_check announces a release as an event of a source asset; a family on_release is scheduled on it ----
+
+def test_the_release_check_dag_reads_the_pages_then_announces_through_the_alias(monkeypatch):
+    tasks, pins = _load_dag_files(monkeypatch, files=(ORCH / "dags" / "pgdt_release_check.py",))
+    import pgdt_loaders
+    (dag,) = _Dag.made
+    assert dag.kw["schedule"] == "0 6 * * *" and dag.kw["catchup"] is False and dag.kw["default_args"] == {"owner": pins.OWNER}
+    check, announce, refused = (tasks[f"pgdt_release_check.{t}"] for t in ("check", "announce", "refused"))
+    assert isinstance(check, _Bash) and "pool" not in check.kw and check.kw["skip_on_exit_code"] is None    # it writes nothing: no lock, no pool
+    assert "dt.ingest.release_check" in check.kw["bash_command"] and "import main" in check.kw["bash_command"] and "dt.db.lock" not in check.kw["bash_command"]
+    assert [a.name for a in announce.kw["outlets"]] == ["source-release"] and isinstance(announce.kw["outlets"][0], _AssetAlias)
+    sources = sorted((f"source.{k}", f"pgdt-source://{k}") for k in pgdt_loaders.FAMILIES)
+    assert sorted((a.name, a.uri) for a in announce.kw["inlets"]) == sources                  # every source.<family>: it reads what it announced
+    assert announce.upstream == ["check"] and refused.upstream == ["check"]
+
+
+def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monkeypatch):
+    _load_dag_files(monkeypatch, files=())
+    import pgdt_loaders
+    on = [f for f in pgdt_loaders.FAMILIES.values() if f.on_release]
+    assert [f.key for f in on] == ["jepx"]
+    for family in pgdt_loaders.FAMILIES.values():
+        _Dag.made = []
+        tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / f"{family.dag_id}.py",))
+        (dag,) = _Dag.made
+        schedule = dag.kw["schedule"]
+        if not family.on_release:
+            assert schedule == pgdt_loaders.CLOCK, family.key
+            continue
+        assert isinstance(schedule, _AssetOrTime) and isinstance(schedule.timetable, _Cron)
+        assert (schedule.timetable.cron, schedule.timetable.timezone) == (pgdt_loaders.CLOCK, "Asia/Tokyo")    # keeps CLOCK
+        assert (schedule.assets.name, schedule.assets.uri) == pgdt_loaders.source_asset(family)             # its own source asset
+        for loader in family.loaders:
+            env = tasks[f"{family.dag_id}.{loader.task_id}"].kw["env"]
+            assert "triggering_asset_events" in env["PGDT_RELEASE_FISCAL_YEAR"] and "fiscal_year" in env["PGDT_RELEASE_FISCAL_YEAR"]
+    with pytest.raises(ValueError):
+        pgdt_loaders.dag_kwargs(on[0], "doc")                                                   # a DAG file that forgets airflow.sdk is refused
 
 
 def test_every_dag_with_a_script_task_turns_lineage_on():

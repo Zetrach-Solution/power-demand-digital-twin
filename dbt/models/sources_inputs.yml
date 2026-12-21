@@ -170,7 +170,8 @@ sources:
             update_freq: null
             source: null
             inventory: "fit_city"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary",
+                                release: {none: "published by quarter-end, not by fiscal year"}}
             ingested_by: "not recorded"
             held: "data month September 2025"
             no_freshness: "no load-time column"
@@ -199,7 +200,8 @@ sources:
             update_freq: "once"
             source: "migrate_076"
             inventory: "mesh"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/",
+                                release: {none: "a portal home page, not a page that lists this source's fiscal years"}}
             ingested_by: "pgdt_load_mesh: dt.ingest.ingest_census_mesh_national, dt.ingest.ingest_econ_mesh_national, dt.ingest.ingest_climate_mesh_national"
             held: "2020 (the census); the economic census and the climate normals not recorded"
             no_freshness: "once: one edition, never stale"
@@ -220,7 +222,8 @@ sources:
             update_freq: null
             source: "rebuild_mesh_1km"
             inventory: "census_2020"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/",
+                                release: {none: "a portal home page, not a page that lists this source's fiscal years"}}
             ingested_by: "by hand: dt/grid/rebuild_mesh_1km.py"
             held: "2020"
             no_freshness: "no load-time column"
@@ -406,7 +409,8 @@ sources:
             update_freq: "annual"
             source: "MLIT National Land Numerical Information N03"
             inventory: "n03"
-            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2024.html"}
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2024.html",
+                                release: {none: "the page of one edition, its year in the address; a newer edition is a new page"}}
             ingested_by: "not recorded"
             held: "not recorded"
             no_freshness: "no load-time column"
@@ -861,7 +865,8 @@ sources:
             update_freq: "irregular"
             source: "migrate_202612161200"
             inventory: "railway"
-            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"}
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+                                release: {none: "the page of one edition, its year in the address; a newer edition is a new page"}}
             ingested_by: "pgdt_load_railway: dt.ingest.ksj_railway"
             held: "N02-25 (2025); S12-24 (2024 edition, years 2011 to 2023)"
         loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
@@ -1060,7 +1065,8 @@ sources:
             update_freq: "once"
             source: "migrate_202612161600"
             inventory: "econ_census"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1",
+                                release: {none: "an address template, one page per table id, not one page to read"}}
             ingested_by: "pgdt_load_econ_census: dt.ingest.estat_econ_census_2021"
             held: "2021"
             no_freshness: "once: one edition, never stale"
@@ -1152,7 +1158,8 @@ sources:
             update_freq: "irregular"
             source: "migrate_202612161800"
             inventory: "zoning"
-            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A55-2024.html"}
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A55-2024.html",
+                                release: {none: "the page of one edition, its year in the address; a newer edition is a new page"}}
             ingested_by: "pgdt_load_zoning: dt.ingest.ksj_zoning"
             held: "A55-24 (2024)"
         loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
@@ -1259,7 +1266,8 @@ sources:
             update_freq: "once"
             source: "migrate_202612162000"
             inventory: "municipal_stats"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>",
+                                release: {none: "an address template, one file per workbook id, not one page to read"}}
             ingested_by: "pgdt_load_municipal_stats: dt.ingest.estat_municipal_stats"
             held: "2023 (housing); 2020 and 2025 (manufacturing)"
             no_freshness: "once: one edition, never stale"
@@ -1442,7 +1450,8 @@ sources:
             update_freq: "irregular"
             source: "migrate_202612162100"
             inventory: "plateau"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.mlit.go.jp/plateau/open-data/"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.mlit.go.jp/plateau/open-data/",
+                                release: {none: "a portal home page, not a page that lists this source's fiscal years"}}
             ingested_by: "pgdt_load_plateau: dt.ingest.plateau_buildings"
             held: "not recorded"
         loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
@@ -1591,7 +1600,8 @@ sources:
             update_freq: "once"
             source: "migrate_202612162200"
             inventory: "pop_census"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1",
+                                release: {none: "an address template, one page per table id, not one page to read"}}
             ingested_by: "pgdt_load_pop_census: dt.ingest.estat_pop_census_2020"
             held: "2020"
             no_freshness: "once: one edition, never stale"
@@ -1878,20 +1888,23 @@ sources:
       - name: chugoku_syscapa
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "registers",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.energia.co.jp/nw/service/retailer/keitou/access/"},
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.energia.co.jp/nw/service/retailer/keitou/access/",
+                                     release: {none: "the lists are revised in place with an update date, not by fiscal year"}},
                  ingested_by: "pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster",
                  held: "CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026", no_freshness: "catalogue_only: needs a grant"}
         description: "Chugoku's published available-capacity list, every winding"
       - name: fit_area_pv
         config:
           meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary"},
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary",
+                                     release: {none: "published by quarter-end, not by fiscal year"}},
                  ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
       - name: fit_setsubi_pv
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo"},
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo",
+                                     release: {none: "the current certifications, revised in place, not by fiscal year"}},
                  ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
                  held: "file saved 9 June 2026, downloaded 10 July 2026", no_freshness: "catalogue_only: needs a grant"}
         description: "FIT business-plan certifications, one row per facility"
@@ -1911,7 +1924,8 @@ sources:
       - name: jepx_spot
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076", inventory: "jepx",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/"},
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/",
+                                     release: {pattern: 'spot_summary_(\d{4})\.csv', era: "western"}},
                  ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
       - name: landuse_mesh_1km
@@ -1929,19 +1943,22 @@ sources:
       - name: meti_demand_stats
         config:
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
-                 notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded"},
+                 notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded",
+                                                                        release: {none: "the page is not recorded"}},
                  ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant"}
         description: "Demand and PV reverse flow by municipality."
       - name: msm_weather
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "msm",
-                 published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original"},
+                 published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original",
+                                     release: {none: "an archive folder grown by the day, not released by fiscal year"}},
                  ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "JMA MSM-GPV weather at the held sites"
       - name: national_holiday
         config:
           meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "yearly in March", source: "migrate_042", inventory: "holidays",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html"},
+                 published_through: {fiscal_year: null, checked: null, page: "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
+                                     release: {none: "the list grows by calendar year (a year added each February), not by fiscal year"}},
                  ingested_by: "pgdt_load_holidays: dt.ingest.national_holidays", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "Japanese national holidays (Cabinet Office syukujitsu.csv, PDL 1.0 / CC BY 4.0, attribution required), replaced whole on each load. A calendar fact; no engine reads it."
       - name: occto_supply_demand

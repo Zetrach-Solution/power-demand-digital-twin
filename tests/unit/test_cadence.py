@@ -51,12 +51,18 @@ def test_a_word_outside_the_vocabulary_is_refused(word):
     ("scheduled__2026-12-11T06:00:00+00:00", "scheduled", D(2026, 12, 11)),     # 15:00 in Tokyo
     ("scheduled__2026-11-30T15:00:00+00:00", "scheduled", D(2026, 12, 1)),      # midnight in Tokyo is the next day
     ("backfill__2026-12-31T06:00:00+00:00", "scheduled", D(2026, 12, 31)),
+    ("asset_triggered__2026-12-11T06:00:00+00:00", "asset", None),              # a release started it (#1408): due, like a manual run
+    ("asset_triggered__2026-12-11T06:00:00.5+00:00_Xy7Qa9Lp", "asset", None),   # Airflow 3's form, with its random suffix
 ])
 def test_the_runs_day_is_read_from_its_id_in_tokyo_time(run_id, kind, day):
     assert cadence.run_kind(run_id) == (kind, day)
 
 
-@pytest.mark.parametrize("run_id", ["", "asset_triggered__2026-12-11T06:00:00+00:00", "scheduled__tomorrow", "manual"])
+def test_a_run_a_release_started_is_due_without_reading_the_catalogue():
+    assert cadence.main(["--run-id", "asset_triggered__2026-12-11T06:00:00+00:00", "public_data.jepx_spot"], db=object()) == cadence.DUE
+
+
+@pytest.mark.parametrize("run_id", ["", "scheduled__tomorrow", "manual", "asset_triggered", "dataset_triggered__2026-12-11T06:00:00+00:00"])
 def test_a_run_id_that_names_no_day_cannot_be_judged(run_id):
     with pytest.raises(ValueError):
         cadence.run_kind(run_id)

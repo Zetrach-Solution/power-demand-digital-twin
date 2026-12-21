@@ -65,7 +65,8 @@ def _load(monkeypatch, path, repo=None):
     stubs = {
         "airflow": {}, "airflow.providers": {}, "airflow.providers.standard": {}, "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Op},
-        "airflow.sdk": {"DAG": _Dag, "Asset": _Asset},
+        "airflow.sdk": {"DAG": _Dag, "Asset": _Asset, "AssetOrTimeSchedule": lambda **kw: types.SimpleNamespace(**kw),
+                        "CronTriggerTimetable": lambda cron, **kw: types.SimpleNamespace(cron=cron, **kw)},
         "pendulum": {"datetime": lambda *a, **k: ("start", a, k)},
     }
     for name, attrs in stubs.items():
@@ -118,7 +119,13 @@ def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_fil
     family = loaders.FAMILIES[kw["dag_id"].removeprefix("pgdt_load_")]
     order = ["due"] + [loader.task_id for loader in family.loaders]       # no task moves the clone: the deploy does (#1057)
     assert list(tasks) == order and edges == list(zip(order, order[1:], strict=False))
-    assert kw["schedule"] == loaders.CLOCK == "0 15 * * *" and kw["catchup"] is True and kw["max_active_runs"] == 1
+    schedule = kw["schedule"]
+    if family.on_release:                                                # CLOCK, or a release of its own source (#1408), whichever comes first
+        assert (schedule.timetable.cron, schedule.timetable.timezone) == (loaders.CLOCK, "Asia/Tokyo")
+        assert (schedule.assets.name, schedule.assets.uri) == loaders.source_asset(family)
+    else:
+        assert schedule == loaders.CLOCK
+    assert loaders.CLOCK == "0 15 * * *" and kw["catchup"] is True and kw["max_active_runs"] == 1
     assert kw["start_date"][2] == {"tz": "Asia/Tokyo"} and kw["default_args"] == {"owner": "platform"}
     assert "loader" in kw["tags"] and kw["doc_md"]
     assert tasks["due"].kw["skip_on_exit_code"] == 99 and "pool" not in tasks["due"].kw              # due only reads; its 99 skips the loaders
@@ -267,3 +274,15 @@ def test_a_manual_run_is_due_and_a_run_that_names_no_day_is_red(monkeypatch, tmp
     assert r.returncode == 0 and "a manual run loads" in r.stdout
     r = _run(tasks["due"], tmp_path, {"AIRFLOW_CTX_DAG_RUN_ID": ""})
     assert r.returncode == 1 and "cannot be judged" in r.stderr
+
+
+def test_a_run_a_release_started_is_due_and_its_loaders_get_the_year(monkeypatch, tmp_path):
+    """#1408: an asset-triggered run (Airflow 3 names it by when it was queued, with a random suffix) is due like a manual one."""
+    _fake_repo(tmp_path, lock=0)
+    _, tasks, _, loaders = _load(monkeypatch, DAGS / "pgdt_load_jepx.py", repo=tmp_path)
+    r = _run(tasks["due"], tmp_path, {"AIRFLOW_CTX_DAG_RUN_ID": "asset_triggered__2026-12-22T06:00:12.345+00:00_Xy7Qa9Lp"})
+    assert r.returncode == 0 and "a release started" in r.stdout
+    assert tasks["jepx_spot"].kw["env"][loaders.RELEASE_YEAR_ENV] == loaders.RELEASE_YEAR           # rendered by Airflow from the event's extra
+    assert loaders.RELEASE_YEAR_ENV not in tasks["due"].kw["env"]
+    _, holidays, _, _ = _load(monkeypatch, DAGS / "pgdt_load_holidays.py", repo=tmp_path)
+    assert loaders.RELEASE_YEAR_ENV not in holidays["national_holidays"].kw["env"]                   # a family not on_release gets no year

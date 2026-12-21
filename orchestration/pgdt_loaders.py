@@ -17,6 +17,10 @@ YAML does not declare.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
 
+**A release.** pgdt_release_check reads each publisher's page every morning (dt/ingest/release_check.py) and records a newer fiscal year as an
+event of the family's source asset, with the year in its `extra`. A family `on_release` is scheduled on CLOCK or that event, whichever comes first;
+`due` treats an asset-triggered run as due, and the loaders get the year as PGDT_RELEASE_FISCAL_YEAR.
+
 **The database lock and the pool.** Every loader command first asks `dt.db.lock --status` for FREE, as pgdt_pipeline's writers do: a gate, a
 migration or another writer that holds it makes the task red. The loaders that take the lock themselves still do; the older loaders that do not
 (ingest's census, climate, economic-census, METI, MSM and register loaders) are covered by the check alone, so they run only while nothing else
@@ -86,11 +90,14 @@ class Loader:
 
 @dataclass(frozen=True)
 class Family:
-    """One source family: its DAG's id is `pgdt_load_<key>`; `source` names the published files its loaders read."""
+    """One source family: its DAG's id is `pgdt_load_<key>`; `source` names the published files its loaders read. `on_release`: its DAG also
+    runs on a release the watcher announces (an event of its source asset, pgdt_release_check), for a family whose loaders read the publisher's
+    latest edition with no year in their code."""
 
     key: str
     source: str
     loaders: tuple[Loader, ...]
+    on_release: bool = False
 
     @property
     def dag_id(self):
@@ -127,6 +134,7 @@ FAMILIES = {
                     gated=True,
                 ),
             ),
+            on_release=True,  # dt/ingest/jepx_spot.py pinned_files(): every spot_summary_<FY>.csv held, no year in the code
         ),
         Family(
             "holidays",
@@ -587,25 +595,66 @@ def due_task(family):
     )
 
 
-def loader_task(loader):
+def loader_task(loader, on_release=False):
     """The keyword arguments of one loader's task: the lock must be FREE, then the loader as it runs by hand; ALLOW_DB_WRITE=1 on its command
-    alone when its write is gated by it."""
+    alone when its write is gated by it. In a family `on_release`, PGDT_RELEASE_FISCAL_YEAR is the fiscal year of the release event that started
+    the run (its `extra`), empty in a run the clock or a person started."""
     unlock = "ALLOW_DB_WRITE=1 " if loader.gated else ""
-    return _bash(
+    kw = _bash(
         loader.task_id,
         f"{CHECK_LOCK}; {unlock}{call(loader.run, loader.args)}",
         loader.minutes,
         pool=POOL,
     )
+    if on_release:
+        kw["env"] = {**kw["env"], RELEASE_YEAR_ENV: RELEASE_YEAR}
+    return kw
 
 
-def dag_kwargs(family, doc):
+# The source asset's event that started an asset-triggered run, read by Airflow's template from the run's context (`triggering_asset_events`).
+RELEASE_YEAR_ENV = "PGDT_RELEASE_FISCAL_YEAR"
+RELEASE_YEAR = (
+    "{% for events in triggering_asset_events.values() %}{% if loop.first and events %}"
+    "{{ events[-1].extra.get('fiscal_year', '') }}{% endif %}{% endfor %}"
+)
+TOKYO = "Asia/Tokyo"
+# The release watcher's alias: pgdt_release_check's `announce` adds each release as an event of a family's source asset through it.
+RELEASE_ALIAS = "source-release"
+
+
+RELEASE_CHECK = "dt.ingest.release_check:main"
+RELEASE_CHECK_MINUTES = 15
+
+
+def release_check_task():
+    """The keyword arguments of pgdt_release_check's `check`: it reads the publishers' pages and writes nothing, so no lock and no pool. Its last
+    line of output, the JSON list of rows, is the task's XCom."""
+    return _bash("check", call(RELEASE_CHECK), RELEASE_CHECK_MINUTES)
+
+
+def schedule(family, sdk=None):
+    """CLOCK; for a family `on_release`, CLOCK or an event of its source asset, whichever comes first (AssetOrTimeSchedule), built from
+    `sdk`, the airflow.sdk module the DAG file passes in (this module imports no Airflow)."""
+    if not family.on_release:
+        return CLOCK
+    if sdk is None:
+        raise ValueError(
+            f"{family.dag_id} runs on a release: its DAG file passes airflow.sdk to dag_kwargs"
+        )
+    name, uri = source_asset(family)
+    return sdk.AssetOrTimeSchedule(
+        timetable=sdk.CronTriggerTimetable(CLOCK, timezone=TOKYO),
+        assets=sdk.Asset(name=name, uri=uri),
+    )
+
+
+def dag_kwargs(family, doc, sdk=None):
     """The DAG's own arguments; `doc` is the DAG file's docstring. start_date and the clock are Tokyo time; catchup runs a day Airflow missed, so
-    a due day is never lost, and max_active_runs 1 keeps those runs one after another."""
+    a due day is never lost, and max_active_runs 1 keeps those runs one after another. `sdk` is airflow.sdk, for a family `on_release`."""
     return {
         "dag_id": family.dag_id,
         "description": f"Load {family.source} into {', '.join(family.tables)}, on the cadence the catalogue records (metadata.table_catalog)",
-        "schedule": CLOCK,
+        "schedule": schedule(family, sdk),
         "catchup": True,
         "max_active_runs": 1,
         "default_args": {"owner": OWNER},
@@ -623,7 +672,11 @@ def build(family, operator, asset):
     tasks = [operator(**due_task(family))]
     for loader in family.loaders:
         tasks.append(
-            operator(**loader_task(loader), inlets=[source], outlets=assets(asset, *loader.writes))
+            operator(
+                **loader_task(loader, family.on_release),
+                inlets=[source],
+                outlets=assets(asset, *loader.writes),
+            )
         )
     for upstream, downstream in zip(tasks, tasks[1:], strict=False):
         upstream >> downstream

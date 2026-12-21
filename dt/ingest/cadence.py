@@ -6,7 +6,7 @@ Layer: source/ingest. Single source: the catalogue, `metadata.table_catalog.upda
 
 Each loader DAG (orchestration/pgdt_loaders.py) looks every day, and its first task asks this module whether the run loads. The cadence is
 written once, in the catalogue; neither a DAG file nor this module holds a source's cadence. Exit codes:
-  0   due: the loaders run (a manual run is always due)
+  0   due: the loaders run (a manual run, and a run a release started, `asset_triggered__...`, are always due)
   99  not due today: the DAG skips its loaders
   1   cannot be judged: a table has no catalogue row, a cadence outside the words below, the tables disagree, the catalogue cannot be read,
       or the run id names no day. A red task, never a load on a guess.
@@ -43,6 +43,8 @@ YEARLY = re.compile(r"yearly in ([A-Z][a-z]+)")
 RUN_ID = re.compile(
     r"(manual|scheduled|backfill)__(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:[+-]\d{2}:\d{2}|Z)?)"
 )
+# A run an event of the family's source asset started (a release the watcher announced, orchestration/pgdt_loaders.py): due, like a manual run.
+ASSET_TRIGGERED = "asset_triggered__"
 
 
 def is_due(cadence: str, day: dt.date) -> bool:
@@ -62,7 +64,11 @@ def is_due(cadence: str, day: dt.date) -> bool:
 
 
 def run_kind(run_id: str) -> tuple[str, dt.date | None]:
-    """("manual", None), or ("scheduled", the run's day in Tokyo time) for a scheduled or backfill run. ValueError for any other run id."""
+    """("manual", None), ("asset", None) for a run a source's release started, or ("scheduled", the run's day in Tokyo time) for a scheduled or
+    backfill run. ValueError for any other run id."""
+    # Airflow 3 names an asset-triggered run by when it was queued, with a random suffix: there is no day to judge, and none is needed.
+    if run_id.strip().startswith(ASSET_TRIGGERED):
+        return "asset", None
     m = RUN_ID.fullmatch(run_id.strip())
     if not m:
         raise ValueError(
@@ -167,6 +173,9 @@ def main(argv: list[str] | None = None, db: Any = None) -> int:
         return CANNOT_JUDGE
     if kind == "manual":
         print("due: a manual run loads whatever the cadence")
+        return DUE
+    if kind == "asset":
+        print("due: a run a release started loads whatever the cadence")
         return DUE
     try:
         cadences = read(tables, db)

@@ -14,7 +14,8 @@ sources:
             update_freq: null
             source: "migrate_017"
             inventory: "osm"
-            published_through: {fiscal_year: null, checked: null, page: "https://www.openstreetmap.org/copyright"}
+            published_through: {fiscal_year: null, checked: null, page: "https://www.openstreetmap.org/copyright",
+                                release: {none: "a copyright page; the map is edited continuously and has no fiscal-year release"}}
             ingested_by: "not recorded"
             held: "not recorded"
             no_freshness: "no load-time column"
@@ -143,6 +144,22 @@ sources:
                 SHIKOKU: {fiscal_year: 2025}
                 KYUSHU: {fiscal_year: 2024, checked: "2026-12-21"}
                 OKINAWA: {fiscal_year: 2025}
+            # How the release watcher (dt/ingest/release_check.py) reads each utility's page for its latest fiscal year: a pattern with one group,
+            # the year, and its era, or `none` and why the page is not read by a machine. Beside `published_through`, not in it: that block's shape
+            # is the freshness check's (dt/publish/freshness_rows.py published_through()), which refuses any other key. A pattern writes the Japanese
+            # words as Python regex escapes (the language rule): \U00005e74\U00005ea6 is "fiscal year", written after the year.
+            release:
+              utilities:
+                HOKKAIDO: &western_fy {pattern: '(20\d{2})\s*\U00005e74\U00005ea6', era: "western"}
+                TOHOKU: *western_fy
+                TEPCO: {none: "its page refuses automated reads (HTTP 403 on 2026-12-21); read by hand"}
+                CHUBU: *western_fy
+                HOKURIKU: *western_fy
+                KANSAI: *western_fy
+                CHUGOKU: *western_fy
+                SHIKOKU: *western_fy
+                KYUSHU: {none: "its terms require prior approval for mechanical collection (orchestration/freshness_published.yaml); read by hand"}
+                OKINAWA: *western_fy
             # The source inventory (#1401): one row per public source, on the table its loader writes; dbt/catalogue_facts.py writes the doc block
             # source_inventory from these rows. The loaders' module names are not written in this served file (tests/unit/test_catalogue_facts.py).
             inventory: "flow"
@@ -214,7 +231,8 @@ sources:
             update_freq: null
             source: null
             inventory: "isj"
-            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/"}
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/",
+                                release: {none: "a portal home page, not a page that lists this source's fiscal years"}}
             ingested_by: "by hand: dt/foundation/build_isj_chomoku.py"
             held: "not recorded"
             no_freshness: "no load-time column"
