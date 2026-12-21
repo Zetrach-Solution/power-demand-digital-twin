@@ -3,8 +3,8 @@
 - Date: 2026-12-11
 - Decided by: the project lead's rulings of 2026-12-11 (follow the latest enterprise mainstream practice; red checks land in the incident
   queue), applied by issue #860; recorded by the agent job of that issue
-- Status: Proposed; accepted when this pull request merges; amended by 0077 (points 3 and 4: every alert is routed by its severity, and
-  the issue label is `incident/alert`)
+- Status: accepted, amended by 0077 (points 3 and 4: every alert is routed by its severity, and
+  the issue label is `incident/alert`). Accepted by the project lead on 2026-12-21 (Lead session).
 - Amends: decision 0058, point 1 ("There is no Alertmanager") and point 3 ("Healthchecks.io stays the only alert channel"). Everything
   else in 0058 stands.
 

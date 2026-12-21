@@ -2,7 +2,7 @@
 
 - Date: 2026-12-14
 - Proposed by: the Lead, 2026-12-14, after the project lead rejected dispatch by the Lead session (their reply to the question; their rule of 2026-12-09 that no pipeline step waits on the Lead). Decided by: the project lead, by merging the pull request that carries this record
-- Status: proposed; accepted only when the project lead merges the pull request that carries it (#895). Until then #889 and #890 stay unmerged
+- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session).
 - Amends: decision 0066, the row of the dependency gate ("D, with a tripwire": a person relabels when the blocker closes) and the sentence "Nothing revises an agent pull request on its own". The rest of 0066 stands.
 - Amended: 2026-12-21 by the project lead: in point 2 the reviewer App no longer asks for changes. On blocking findings it posts an advisory comment review whose body lists them (`blocking:`), and that review starts the revision; the AI reviewer advises and never blocks, and the merge is gated by the required checks and the code owners. The rest of point 2 stands.
 

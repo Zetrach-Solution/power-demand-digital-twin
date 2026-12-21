@@ -2,7 +2,7 @@
 
 - Date: 2026-12-18
 - Decided by: the project lead: the approving review of this record's pull request (link added at merge); drafted by an agent job (issue #1264, slice 2 of #479)
-- Status: proposed
+- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session).
 - Amends: 0065 point 3, its table, by one row (below). Points 3 and 4 stand: one group role per layer, and a writer outside the layers holds its own grants.
 
 ## Context

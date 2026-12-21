@@ -2,8 +2,8 @@
 
 - Date: 2026-12-11
 - Decided by: project lead (four rulings of 2026-12-11, issue #795; the shape of the job, review of the pull request for #795)
-- Status: proposed (accepted when the pull request that carries it merges; the job itself is applied to `promote.yml` by the Lead's
-  companion pull request, since agents cannot write `.github/workflows/`)
+- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session). The job itself is applied to `promote.yml` by the Lead's
+  companion pull request, since agents cannot write `.github/workflows/`
 - Amends: 0051, slice 4 (where the gated deploy job runs), "Rules out" (a standing registry credential on the host), and its open S6
   (moving to new tags automatically)
 
