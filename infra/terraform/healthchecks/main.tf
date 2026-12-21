@@ -11,8 +11,16 @@
 # The account is on the free plan, 20 checks, and this list uses 15 (t0 and seal-backups retired with the Windows exit, #744; the four
 # availability checks with the blackbox exporter, #1117). Until the #468 cut-over plus its rollback window the account also holds, by
 # hand, the two checks of the WSL timers of the transition backups (liveness_ping.WSL_UNTIL_EXIT): 17 of 20 (RUNBOOK, The free plan's
-# limit). Where an alert goes (mail, Slack) is set on Healthchecks by hand, so `channels` is left to it. A destroyed check would come back with a new ping URL and its job
-# would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
+# limit). Where an alert goes is declared here with the check, monitors as code: every check routes to the project's e-mail channel, which
+# data.healthchecksio_channel.email looks up by kind, so a check adopted or created by Terraform can never be left with no channel (the
+# incident of 2026-12-21, docs/incidents.md: 13 of 14 checks alerted nobody). A destroyed check would come back with a new ping URL and its
+# job would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
+
+# The project's one e-mail integration, looked up by kind (the provider's data source, kind required, name optional): its id is not a
+# secret, but it is the account's, so it is read rather than written here. A second integration of the kind would need `name` as well.
+data "healthchecksio_channel" "email" {
+  kind = "email"
+}
 
 locals {
   checks = {
@@ -119,8 +127,9 @@ resource "healthchecksio_check" "this" {
   timeout = each.value.timeout
   grace   = each.value.grace
 
+  channels = [data.healthchecksio_channel.email.id]
+
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [channels]
   }
 }

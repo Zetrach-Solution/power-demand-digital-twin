@@ -80,6 +80,22 @@ script that takes flags should refuse an unknown one with exit 2 and print its u
 a fix for `check_contracts.py` is open as [Zetrach-Solution/power-grid-dt-history#1799](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1799), and the other scripts are checked as
 each is touched.
 
+## A dead-man switch that alerted nobody (2026-12-21)
+
+On 2026-12-21, 13 of the 14 Healthchecks checks the account held had no notification
+channel attached, so a late or failed check alerted no one. `pgdt-verify` and
+`pgdt-check-results` had been silent for 17 days, and nobody noticed. The cause:
+`infra/terraform/healthchecks/main.tf` left `channels` to a hand step on Healthchecks
+and told Terraform to ignore them (`ignore_changes = [channels]`); the checks were
+adopted or created by Terraform, and the hand step was never done. The immediate fix
+attached the project's one channel (e-mail) to all 14 checks through the API. The repair
+declares the routing with the check: every check sets `channels` from the data source
+`healthchecksio_channel` (kind `email`), and `ignore_changes` no longer lists them. The
+guard is `tests/unit/test_healthchecks_terraform.py`, which fails when a check has no
+`channels` or a lifecycle block ignores them (RUNBOOK, "The outside dead-man switch",
+Alert routing). A step left to a person beside an automated apply is a step that will
+be skipped; declare it with the resource.
+
 ## What the contracts have stopped
 
 `governance/check_contracts.py` has stopped three real incidents before they

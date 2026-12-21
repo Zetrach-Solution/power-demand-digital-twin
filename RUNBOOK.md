@@ -904,8 +904,8 @@ sends each one a success ping, or a `/fail` ping whose body is the reason in the
 watchdog's own words (`pgdt-db (port 5432) is not accepting connections (pg_isready.exe exit 2)`).
 A program's output and error messages stay in the local log. Healthchecks alerts
 on a `/fail`, on the recovery, and on silence: no ping within 10 minutes plus 20
-minutes of grace means the watchdog itself is down. Where the alert goes (mail,
-Slack) is set on Healthchecks, not in code. Every run appends a line to
+minutes of grace means the watchdog itself is down. Where the alert goes is
+declared with the check in code ("The outside dead-man switch", Alert routing). Every run appends a line to
 `D:\backup\watchdog\watchdog.log`, with each ping's result. It never restarts
 anything.
 
@@ -939,6 +939,16 @@ and the DAG files declare it and `GET /v1/checks` reads it;
 `tests/unit/test_healthchecks_terraform.py` fails when a check's `timeout` differs, so a moved
 trigger and its timeout change in one pull request. The grace is two periods and at
 most an hour, unless the job may run longer (the table's second column).
+
+**Alert routing is declared with the check.** Every check of `local.checks` sets
+`channels` to the project's e-mail integration, which the data source
+`healthchecksio_channel` (kind `email`) looks up, so an apply that adopts or
+creates a check attaches its channel too, and a channel detached on the account is
+put back by the next apply. `tests/unit/test_healthchecks_terraform.py` fails when a
+check has no `channels` or a `lifecycle` block ignores them. A check held on the account
+by hand, outside `local.checks`, gets its channel by hand when it is created. Why: on
+2026-12-21, 13 of the 14 checks had no channel, and `pgdt-verify` and
+`pgdt-check-results` had been silent for 17 days with nobody told (`docs/incidents.md`).
 
 | Check | Pinged by | Period, grace | A ping means |
 |---|---|---|---|
