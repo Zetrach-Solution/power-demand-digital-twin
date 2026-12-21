@@ -3,7 +3,7 @@
 - Date: 2026-12-14
 - Decided by: the project lead's rulings of 2026-12-11 (follow the latest enterprise mainstream practice) and the enterprise alignment
   audit of 2026-12-14 (gap 6, "route every alert"); recorded by the agent job of the branch `platform/route-every-alert`
-- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session).
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: decision 0076, point 3 ("only those alerts reach the receiver") and point 4 (the issue label `incident/data-check`); decision
   0058, point 3 (`orchestration/availability_ping.py` as the bridge from `ALERTS` to Healthchecks). Everything else in both stands.
 

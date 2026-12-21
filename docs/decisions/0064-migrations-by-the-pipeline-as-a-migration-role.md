@@ -2,7 +2,7 @@
 
 - Date: 2026-12-06
 - Decided by: the project lead, in the Lead session (the decision of 2026-12-06); recorded by an agent job (issue #548, slice 1 of #478)
-- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session).
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: the rule in the docstring of `db/apply_migrations.py` (modernisation review P2-6) that this script is the only way a migration is applied
 
 ## Context

@@ -3,7 +3,7 @@
 - Date: 2026-12-18
 - Decided by: the Lead, under epic #1122 (its item "Model governance vocabulary: NIST AI RMF, ISO/IEC 42001 and METI AI Guidelines, not
   SR 26-2", red team of 2026-12-15); drafted by an agent job (issue #1284)
-- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session).
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends:
   - 0080 point 8, its framing: the model's governance is stated in the three AI frameworks below, not in US bank supervision. The three
     work items, the model card as the record and the uncertainty plan stand;

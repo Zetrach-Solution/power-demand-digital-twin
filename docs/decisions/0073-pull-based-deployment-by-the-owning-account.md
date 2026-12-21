@@ -2,7 +2,7 @@
 
 - Date: 2026-12-11
 - Decided by: project lead (four rulings of 2026-12-11, issue #795; the shape of the job, review of the pull request for #795)
-- Status: accepted. Accepted by the project lead on 2026-12-21 (Lead session). The job itself is applied to `promote.yml` by the Lead's
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session). The job itself is applied to `promote.yml` by the Lead's
   companion pull request, since agents cannot write `.github/workflows/`
 - Amends: 0051, slice 4 (where the gated deploy job runs), "Rules out" (a standing registry credential on the host), and its open S6
   (moving to new tags automatically)
