@@ -32,7 +32,7 @@ Keycloak's database (--keycloak STACK, a stack whose store is PostgreSQL; the id
      realms, clients, users and credentials must hold rows, and the realm's users and clients must be the counts the archive's own export recorded. A difference
      from the running database is information only (accounts invited or removed since the archive). Nothing but table names and counts is read or printed.
      No Keycloak server is started against the copy.
-The warehouse of record (--pgbackrest STANZA --container NAME, decision 0062; the unit pgdt-restore-drill of the ESI account pgdt-svc, monthly):
+The warehouse of record (--pgbackrest STANZA --container NAME [--devdb-dump], decision 0062; the unit pgdt-restore-drill of the ESI account pgdt-svc, weekly):
   1. refuse unless the free space on Docker's data root is at least 1.2 times the newest backup's database size, read from `pgbackrest info` in the live container;
   2. start pgdt_wh_drill from the live container's own image: labelled pgdt.throwaway=true, --network none, no published port, an anonymous data volume, the live
      repository volume mounted read-only, the cipher key by environment name;
@@ -43,7 +43,9 @@ The warehouse of record (--pgbackrest STANZA --container NAME, decision 0062; th
   4. verify: the last replayed transaction is not later than the copy's promotion (one archived during the drill is a note); the row-security policies of substation_master and
      estimation_run, by name, the running warehouse's (migrations add policies, so the drill counts none of its own); the register's row count equal on both sides; the row count of every table on both sides, the running side in read-only sessions: a missing
      table or more rows in the copy fails, fewer rows is information (writes not yet archived, or made during the drill);
-  5. print the measured RTO (restore, recovery, checks, total) and the RPO (the drill's start minus the copy's last replayed transaction, never below 0).
+  5. print the measured RTO (restore, recovery, checks, total) and the RPO (the drill's start minus the copy's last replayed transaction, never below 0);
+  6. with --devdb-dump (refused with --rehearse-handover and --upgrade-to, and with the host setting PGDT_DEVDB_HANDOFF_DIR unset), and only when the copy came
+     back whole: the development database's dump of the copy into that folder, db/dev_database.py's handoff (its docstring), its seconds apart from the RTO.
 With --rehearse-handover (decision 0064, #552's rehearsal; by hand, never by the timer), and only when the copy came back whole, the Flyway handover is then
 rehearsed on the copy, which keeps the warehouse of record's system_identifier, so handover_warehouse.sql and the migrations' pins accept it. On a copy
 that already holds metadata.flyway_schema_history (the record was handed over before its backup was taken, as it was on 2026-12-10), the release's
@@ -460,13 +462,13 @@ def newest_backup(info, stanza):
     return backups[-1]
 
 
-def space_problem(free, size, full=0):
+def space_problem(free, size, full=0, dump=0):
     """None when `free` bytes on Docker's data root are at least WH_SPACE times the newest backup's database size `size`, plus `full`, the repository size of
-    the newest full backup (--upgrade-to takes one into its throwaway repository), else why the drill must not start."""
+    the newest full backup (--upgrade-to takes one into its throwaway repository), plus `dump` (--devdb-dump's), else why the drill must not start."""
     if free is None:
         return "the free space on Docker's data root cannot be measured by this account: refusing to start a restore that may fill the disk"
-    if free < WH_SPACE * size + full:
-        plus = f" plus a full backup's repository size ({full / 2**30:,.1f} GiB)" if full else ""
+    if free < WH_SPACE * size + full + dump:
+        plus = f" plus a full backup's repository size ({full / 2**30:,.1f} GiB)" if full else f" plus the dump's room ({dump / 2**30:,.1f} GiB)" if dump else ""
         return (f"the free space on Docker's data root, {free / 2**30:,.1f} GiB, is under {WH_SPACE} times the newest backup's database size "
                 f"({size / 2**30:,.1f} GiB){plus}: refusing to start a restore that may fill the disk")
     return None
@@ -528,6 +530,7 @@ def judge_warehouse(copy, live, start, promoted, restored, live_tables):
 
 def warehouse_drill(a, step):
     stanza, live_name = a.pgbackrest, a.container
+    handoff = dd.handoff_dir() if a.devdb_dump else None    # PGDT_DEVDB_HANDOFF_DIR unset: the drill fails here, before anything is restored
     if live_name == WH_DRILL:
         sys.exit(f"--container names the drill container {WH_DRILL}: the drill compares its copy with the running warehouse")
     if a.rehearse_handover and not flyway_pinned():
@@ -552,7 +555,7 @@ def warehouse_drill(a, step):
         free = shutil.disk_usage(root).free
     except OSError:
         free = None
-    problem = space_problem(free, size, full)
+    problem = space_problem(free, size, full, dd.dump_room(handoff, size) if handoff else 0)
     if problem:
         sys.exit(problem)
     image = wh_run(["docker", "inspect", "--format", "{{.Config.Image}}", live_name], WH_TIMEOUT["docker"], f"docker inspect of {live_name}").strip()
@@ -622,6 +625,10 @@ def warehouse_drill(a, step):
                 for f in failures:
                     print("   FAIL: " + f)
         print(f"{what} of {stanza} {'FAILED' if failures else 'clean'}: {sum(restored.values()):,} rows in {len(restored)} tables")
+        if handoff and failures:
+            print("devdb dump: not run, the restore did not come back whole")
+        elif handoff:                                     # the copy only, never the live record; its last line is the dump's
+            dd.handoff(handoff, WH_DRILL, functools.partial(wh_sql, WH_DRILL), newest, copy.get("replay", ""), dd.w.Log())
         result = 1 if failures else 0
     finally:
         leftover = cleanup(volumes)                       # only our own containers and volumes, by name and label
@@ -1114,6 +1121,7 @@ def main(argv=None):
                                                                      "the Flyway handover (handover_warehouse.sql or handover_pub.sql, baseline, the "
                                                                      "release's validate, migrate and info) on a drill copy that predates it; on a "
                                                                      "copy already handed over, the release's Flyway step alone (the pending files)")
+    p.add_argument("--devdb-dump", action="store_true", help="--pgbackrest: when the copy came back whole, dump it for the development database (step 6)")
     p.add_argument("--upgrade-to", type=int, choices=(18,), default=None, help="--pgbackrest: after the restore, rehearse pg_upgrade --link of the copy to this major")
     p.add_argument("--upgrade-image", default=None, help="--upgrade-to: the image with both majors' binaries (db/Dockerfile's upgrade target)")
     p.add_argument("--new-image", default=None, help="--upgrade-to: the new major's server image with pgBackRest (db/pgbackrest/Dockerfile on the new major's "
@@ -1126,6 +1134,8 @@ def main(argv=None):
                 "only, as --build does")
     if a.upgrade_to and a.rehearse_handover:
         p.error("--upgrade-to and --rehearse-handover are rehearsed in separate runs")
+    if a.devdb_dump and (not a.pgbackrest or a.rehearse_handover or a.upgrade_to):
+        p.error("--devdb-dump dumps a --pgbackrest copy as it came back: --rehearse-handover and --upgrade-to change the copy before a dump could read it")
     if a.rehearse_handover and a.keycloak:
         p.error("--rehearse-handover rehearses a Flyway handover: on the warehouse's pgBackRest restore (--pgbackrest) or the publication database's drill")
     if a.pgbackrest and not a.container:

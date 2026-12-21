@@ -1,5 +1,6 @@
--- The guard of the development database's dump (db/dev_database.py; RUNBOOK.md, "Development database on ESI"). It runs on the Windows
--- host before pg_dump, read through dt/db on the warehouse's server, and is never copied into the development database. pg_dump takes only
+-- The guard of the development database's dump (db/dev_database.py; RUNBOOK.md, "Development database on ESI"). It runs in the restore
+-- drill's copy pgdt_wh_drill (db/pub/restore_drill.py --devdb-dump), before pg_dump, through the drill's psql, never on the live record,
+-- and is never copied into the development database. pg_dump takes only
 -- the schemas and extensions of db/dev_database.py's allowlists; this finds what those lists alone would not stop. Each row is one reason
 -- to refuse the dump, as `<kind>|<what>`: no row, and the dump goes ahead; a query that fails refuses it too. Only objects outside
 -- the withheld schemas are named, never one of their own. db/dev_database.py binds {allowed}, {withheld} and {extensions}, each a comma-separated
