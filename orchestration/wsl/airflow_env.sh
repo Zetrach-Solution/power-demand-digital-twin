@@ -56,6 +56,8 @@ unset _pgdt_dbt_port
 _pgdt_mlflow="$(pgdt_setting MLFLOW_TRACKING_URI)"
 if [ -n "$_pgdt_mlflow" ]; then export MLFLOW_TRACKING_URI="$_pgdt_mlflow"; fi
 unset _pgdt_mlflow
+# The Docker daemon estimate_run's DockerOperator runs the model images on: the account's rootless socket (RUNBOOK, "A user-space host").
+export DOCKER_HOST="${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}"
 # The scheduler's health-check server stays off. Were it switched on, it would listen on
 # loopback, not on its default of every address.
 export AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK=False

@@ -133,7 +133,8 @@ def test_the_emitter_sends_to_loopback_only_and_leaves_source_code_and_task_info
 
 def test_the_pin_file_has_exact_versions_only_and_the_installer_uses_it_with_the_airflow_constraints():
     lines = [ln.strip() for ln in (ORCH / "wsl" / "airflow_lineage_requirements.txt").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
-    assert len(lines) == 4 and all(re.fullmatch(r"[A-Za-z0-9_.-]+==\d+(\.\d+)*", ln) for ln in lines), lines
-    assert any(ln.startswith("apache-airflow-providers-openlineage==") for ln in lines)
+    assert len(lines) == 6 and all(re.fullmatch(r"[A-Za-z0-9_.-]+==\d+(\.\d+)*", ln) for ln in lines), lines
+    for name in ("apache-airflow-providers-openlineage", "apache-airflow-providers-docker", "docker"):
+        assert any(ln.startswith(f"{name}==") for ln in lines), name
     install = (ORCH / "wsl" / "install_airflow.sh").read_text(encoding="utf-8")
     assert '-r "$here/airflow_lineage_requirements.txt" --constraint "$constraints"' in install

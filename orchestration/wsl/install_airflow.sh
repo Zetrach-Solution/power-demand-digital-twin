@@ -66,7 +66,8 @@ constraints="https://raw.githubusercontent.com/apache/airflow/constraints-${AIRF
   echo "the PostgreSQL drivers (psycopg2, asyncpg) are not importable; the metadata database cannot be reached" >&2
   exit 1
 }
-# The lineage emitter (OpenLineage provider), pinned exactly in airflow_lineage_requirements.txt and held to the same constraints.
+# The providers (the OpenLineage emitter, Docker for the model images), pinned exactly in airflow_lineage_requirements.txt and held to the
+# same constraints.
 "$pip" install -r "$here/airflow_lineage_requirements.txt" --constraint "$constraints"
 
 "$AIRFLOW_HOME/venv/bin/airflow" version

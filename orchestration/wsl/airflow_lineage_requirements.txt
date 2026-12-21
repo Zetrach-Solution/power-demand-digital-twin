@@ -1,8 +1,13 @@
-# Airflow's lineage emitter: the exact versions that go into Airflow's own venv ($AIRFLOW_HOME/venv, built by install_airflow.sh).
+# Airflow's providers: the exact versions that go into Airflow's own venv ($AIRFLOW_HOME/venv, built by install_airflow.sh).
 # They are the versions the official constraints file for Airflow 3.3.1 / Python 3.12 names, so installing them with that constraint
-# changes nothing else (checked with `pip install --dry-run` on 2026-11-06: exactly these four are added, no package moves).
-# Airflow's venv is deliberately apart from requirements_lock.txt (see install_airflow.sh); this file is the only source of its lineage pins.
+# changes nothing else (the lineage four checked with `pip install --dry-run` on 2026-11-06; the Docker two resolved by `uv pip compile`
+# against the same constraints file on 2026-12-21).
+# Airflow's venv is deliberately apart from requirements_lock.txt (see install_airflow.sh); this file is the only source of its provider pins.
+# The lineage emitter (the OpenLineage provider).
 apache-airflow-providers-openlineage==2.20.0
 openlineage-python==1.52.0
 openlineage-integration-common==1.52.0
 openlineage_sql==1.52.0
+# The model images' runner (DockerOperator, the DAG estimate_run).
+apache-airflow-providers-docker==4.5.9
+docker==7.2.0
