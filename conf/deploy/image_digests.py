@@ -35,7 +35,7 @@ digest: `build` refuses a FROM that is not) and the sha256 of each lock file as 
 `supply_chain` holds, for each image of the record, an SPDX JSON
 SBOM made by syft from `docker save` of the image and grype's findings for that SBOM, both in the folder `<commit>/` beside `<commit>.json` (a subfolder, so `read_all`
 never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
-fetches at an exact version and checks against a pinned sha256.
+fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
 The threshold, `--fail-on`: `none` reports only; `critical` stops the job when an image has a critical finding with a fix available; `high` also on a high one. Under a
 threshold, an SBOM or a scan that could not be made stops the job too (a threshold that cannot be judged is not met); under `none` the failure is recorded and reported.
@@ -459,7 +459,7 @@ class Scanner:
     grype downloads its vulnerability database (checked by grype against the database listing's checksum) into GRYPE_DB_CACHE_DIR when it is older than allowed."""
 
     def __init__(self, syft, grype, run=None):
-        self.syft, self.grype = str(syft), str(grype)
+        self.syft, self.grype, self.config = str(syft), str(grype), ROOT / ".grype.yaml"   # the config from the checkout, whatever the working directory
         self.run = run or _run
 
     def _version(self, exe) -> str:
@@ -471,10 +471,11 @@ class Scanner:
 
     def tools(self) -> dict:
         """The version each binary reports and its sha256. A binary that is not there stops the run before anything is built."""
-        for exe in (self.syft, self.grype):
+        for exe in (self.syft, self.grype, self.config):
             if not pathlib.Path(exe).is_file():
-                raise RecordError(f"{exe} is not there: the workflow's fetch step puts syft and grype in the runner's tool cache")
-        return {name: {"version": self._version(exe), "sha256": sha256_file(exe)} for name, exe in (("syft", self.syft), ("grype", self.grype))}
+                raise RecordError(f"{exe} is not there: the workflow's fetch step puts syft and grype in the runner's tool cache; .grype.yaml is the checkout's")
+        return {**{name: {"version": self._version(exe), "sha256": sha256_file(exe)} for name, exe in (("syft", self.syft), ("grype", self.grype))},
+                "grype_config": {"file": self.config.name, "sha256": sha256_file(self.config)}}
 
     def sbom(self, name, digest, tag, out):
         """An SPDX JSON SBOM of the image, from `docker save` of its tag (checked to name the digest first) read by syft as an archive: syft needs no daemon access."""
@@ -488,7 +489,7 @@ class Scanner:
                 raise RecordError(f"syft: {(r.stderr or r.stdout).strip()[:300]}")
 
     def scan(self, sbom, out):
-        r = self.run([self.grype, f"sbom:{sbom}", "-q", "-o", "json", "--file", out])
+        r = self.run([self.grype, f"sbom:{sbom}", "-c", self.config, "-q", "-o", "json", "--file", out])
         if r.returncode != 0:
             raise RecordError(f"grype: {(r.stderr or r.stdout).strip()[:300]}")
 
@@ -546,8 +547,7 @@ def provenance(sha, run_url, dockerfiles, environ=None) -> dict:
 
 
 def findings(doc) -> dict:
-    """Counts by severity of grype's JSON report: every finding, and those with a fix available. A vulnerability is counted once per package, however many matchers
-    found it."""
+    """Counts by severity of grype's JSON `matches`, all and with a fix available, once per package and vulnerability; an accepted risk is in `ignoredMatches`."""
     counts, fixable, seen = dict.fromkeys(SEVERITIES, 0), dict.fromkeys(SEVERITIES, 0), set()
     for m in doc.get("matches") or []:
         v, a = m.get("vulnerability") or {}, m.get("artifact") or {}
