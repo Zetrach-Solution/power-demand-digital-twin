@@ -17,9 +17,8 @@ its kind, when the newest is older than MAX_AGE (26 hours, the nightly run plus 
 writing does not fail), when it is under MIN_RATIO of the previous one of the same kind (what a run killed partway through leaves), or
 when it is a plain .dump (encryption was skipped). Read-only: it lists files and reads them.
 
-header_encrypted(path) proves from a 7z file's own header, without the key, that it is encrypted the way the backups encrypt (AES, file
-names included: -mhe=on). This check judges archives by their names; db/archive_offsite.py, which sends archives off the host, refuses any
-that fails the proof.
+header_encrypted(path) proves from a 7z file's own header, without the key, that it is encrypted the way the backups encrypt (AES, file names included:
+-mhe=on). This check judges archives by their names; db/archive_offsite.py, which sends archives off the host, refuses any that fails the proof.
 
 The warehouse of record on ESI (decision 0062) is judged on Linux by its pgBackRest repository: `--pgbackrest <container>`, or the host
 setting PGDT_PITR_CONTAINER, reads `pgbackrest --stanza=pgdt-warehouse --output=json info` through `docker exec` in that container and
@@ -50,6 +49,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from dt import paths  # noqa: E402  (standard library only)
+from dt.db import retired_names  # noqa: E402  (the names the warehouse database answers to on this host, #1373)
 
 BACKUP_SETTING = "DT_BACKUP_DIR"                       # the host setting that names the warehouse backup's folder
 MAX_AGE = dt.timedelta(hours=26)
@@ -58,7 +58,7 @@ SEALED_MAX_AGE = dt.timedelta(hours=52)  # kept for Control Plane's 0029 probe, 
 PITR_SETTING = "PGDT_PITR_CONTAINER"                # the host setting that names the container whose pgBackRest repository is judged (Linux)
 PGBACKREST_STANZA = "pgdt-warehouse"               # the warehouse's stanza (decision 0062; db/dev_database.py PITR_STANZA)
 FULL_MAX_AGE = dt.timedelta(days=8)                # the newest full: weekly on Saturday, plus a day of slack
-NAME = re.compile(r"^lab_database_\d{8}_\d{6}\.(7z|dump)$")
+NAME = re.compile(rf"^(?:{'|'.join(map(re.escape, sorted(retired_names.names_of('pgdt_db'))))})_\d{{8}}_\d{{6}}\.(7z|dump)$")   # pgdt_db, PGDT_DB_NAME's
 PUB_SETTING = "DT_PUB_BACKUP_DIR"                    # the host setting of the publication database's backup (db/pub/archive_pub.py), encrypted archives only
 PUB_NAME = re.compile(r"^pgdt_pub_\d{8}_\d{6}\.7z$")
 KEYCLOAK_SETTING = "DT_KEYCLOAK_BACKUP_DIR"         # the host setting of the gateway Keycloak's backups (db/archive_keycloak.py)

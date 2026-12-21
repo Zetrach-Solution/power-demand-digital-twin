@@ -274,6 +274,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | `PGDT_RUNNER_DIR` | only when `governance/elevated_tasks.ps1` part 4 is run | |
 | `PGDT_DB_CONTAINER_NAME` | the warehouse container's name on this host | the same name |
 | `PGDT_DB_VOLUME_NAME` | the warehouse volume's name on this host | |
+| `PGDT_DB_NAME` | the warehouse database's name on this host, `lab_database` until #1320's rename (unset means `pgdt_db`) | the same name |
 | `PGDT_LEGACY_TASK_PREFIX` | the prefix of the database stack's own start task | |
 | `PGDT_SESSION_RUNNER_2` | the name of the runner of the logged-on session (deploy-staging) | |
 | `PGDT_MEMBERS_SITE_ADDRESS` | the members' site address: the host's one address on the IIS network | the same address, when this account runs `release_up.sh lan` |
@@ -282,13 +283,15 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 **Names the repository does not write.** The warehouse container, its volume, the database
 stack's start task and the runner of the logged-on session still carry, on this host, names that hold a person's
 name. The tree names them by role (`pgdt-db`, `pgdt-db-data`) and never spells the names they carry; each
-host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`;
+host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`, and the warehouse database `pgdt_db` to
+`PGDT_DB_NAME` until its rename;
 `tests/unit/test_forbidden_text.py` refuses the name in any tracked file). Set them in the host env file of every account that
 runs PGDT code against the warehouse, the WSL account that runs Airflow included:
 
 ```
 PGDT_DB_CONTAINER_NAME=<the warehouse container's name, as docker ps shows it>
 PGDT_DB_VOLUME_NAME=<the warehouse volume's name, as docker volume ls shows it>
+PGDT_DB_NAME=lab_database   # until #1320's rename; unset means pgdt_db
 PGDT_LEGACY_TASK_PREFIX=<the prefix of the database stack's own start task>
 PGDT_SESSION_RUNNER_2=<the session runner's name (deploy-staging), as GitHub lists it>
 ```
@@ -488,7 +491,8 @@ Docker (`DOCKER_HOST` in the unit), with `--log ~/pgdt/logs/archive_warehouse.lo
 yields to the shared server's other work. The folder (`DT_BACKUP_DIR`) and the key's `.env` (`PGDT_BACKUP_ENV_FILE`) come from the
 account's host env file; 7-Zip is `7zz` of `~/.local/bin` (`install_user_env.sh --role svc`). That folder is shared with the Airflow
 database backup (`pgdt-airflow-db-backup`, 03:15): the retention and the clearing of a killed run's partial archive go by each
-database's own name (`lab_database_`, `airflow_`), so neither run touches the other's archives, and each has its own log. The
+database's own name (the warehouse's, `lab_database_` today and `pgdt_db_` after #1320's rename, read under both while
+`PGDT_DB_NAME` is set; `airflow_`), so neither run touches the other's archives, and each has its own log. The
 retention is the newest 7 and the newest of each of 12 months, so the folder holds at most 18 warehouse archives after a year. The
 plain dump is staged in the system's temp folder (`TMPDIR`, else `/tmp`), never in the backup folder. Its time limit of 30 minutes
 ends it before the Airflow database backup's 03:15.
@@ -553,7 +557,7 @@ Record per run: the archive (name, size, written time), the time of each step (o
 
 ## The publication database backup
 
-`pgdt_pub` is not in the lab_database backup (that script names `pgdt-db`). Its own is
+`pgdt_pub` is not in the warehouse database's backup (that script names `pgdt-db`). Its own is
 `db/pub/archive_pub.py`, run nightly at 02:50 on ESI by the timer `pgdt-prd-pub-backup` of the production account `pgdt-prd`
 (`conf/deploy/systemd/prd`), which pings `pgdt-pub-backup-prd` from its unit. Until #468 the members' site
 serves the Windows host's `pgdt_pub`, so that store is backed up on the Windows host, at 02:50, by `pgdt-pub-backup-wsl`, a WSL timer of the
@@ -566,13 +570,13 @@ the newest 14 kept. Inside, with file names encrypted (`-mhe=on`): `pgdt_pub_<st
 `db/pub/restore_check.py` uses), `roles.sql` (a `CREATE ROLE` for each role named in
 `db/pub/grants.yml`, no passwords) and `manifest.json` (stamp, container, image, the dump's
 size and sha256, the schemas, the roles, and the migrations applied with their hashes).
-It does not hold `lab_database`.
+It does not hold the warehouse database (today: `lab_database`).
 
 **The key** is `BACKUP_ENCRYPT_PASSWORD` in the `.env` of the lab_database checkout, the same
-as the lab_database archives (the file the host setting `PGDT_BACKUP_ENV_FILE` names). It is never printed
+as the warehouse archives (the file the host setting `PGDT_BACKUP_ENV_FILE` names). It is never printed
 or written; there is no unencrypted fallback, so a missing key or a missing 7-Zip is a failed
 run with no file left behind. The dump, `roles.sql` and `manifest.json` are written only into the private working copy of
-`archive_warehouse.private_staging` (the lab_database backup's rule, above), never into the backup folder under Linux. The archive is written under a temporary name, opened with the
+`archive_warehouse.private_staging` (the warehouse backup's rule, above), never into the backup folder under Linux. The archive is written under a temporary name, opened with the
 key (`7z t`), and only then renamed, so the freshness check never sees a partial file. The
 encryption is the warehouse backup's (`archive_warehouse.encrypt`): the key reaches 7-Zip on its standard input, never on its
 command line, which every account of a shared server can read in the process list. It must be printable ASCII, since 7-Zip

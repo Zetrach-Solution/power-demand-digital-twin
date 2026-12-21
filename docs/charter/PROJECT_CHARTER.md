@@ -343,7 +343,7 @@ in `docs/charter/roles/estimation-scientist.md`, section 6.
      sweep to the control plane and lets it quarantine, never delete, leftovers
      it did not make, under that record's conditions.
   4. No cleanup touches the database containers or their volumes;
-     anything in `lab_data`, `validation` or `release`; a schema another role owns (`staging` excepted, for a role's
+     anything in the estimates schema (today: `lab_data`), `validation` or `release`; a schema another role owns (`staging` excepted, for a role's
      own ticket-named tables); git-ignored files (the virtual environment, raw
      data, exports), except inside a role's own worktree as it is removed; the
      watchdog, the backup job or any scheduled task; or anything outside this

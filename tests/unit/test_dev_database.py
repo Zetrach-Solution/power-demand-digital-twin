@@ -974,6 +974,22 @@ def test_a_record_restores_into_the_empty_slot_publishes_loopback_alone_and_is_n
     assert list(setup.iterdir()) == [], "this run's dump files are removed after a success"
 
 
+@pytest.mark.parametrize("db, host_name, refused", [("wh_host_db", "wh_host_db", False), ("pgdt_db", "wh_host_db", False),
+                                                    ("wh_host_db", None, True), ("pgdt_dbx", "wh_host_db", True)])
+def test_a_record_takes_a_dump_of_either_name_of_the_warehouse_database_and_no_other(record_esi, monkeypatch, capsys, db, host_name, refused):
+    """#1373: until the rename, a dump of the warehouse database is named after pgdt_db or after the name PGDT_DB_NAME gives on this host."""
+    setup = record_esi[0]
+    for f in list(setup.iterdir()):
+        f.rename(setup / f.name.replace(f"{DB}_record_", f"{db}_record_", 1))
+    monkeypatch.setattr(d, "DEFAULT_DB", "pgdt_db")
+    if host_name:
+        monkeypatch.setenv("PGDT_DB_NAME", host_name)
+    else:
+        monkeypatch.delenv("PGDT_DB_NAME", raising=False)
+    restore_record(setup, FakeDocker(log=BOTH), monkeypatch)
+    assert (f"is a dump of {db}; the warehouse of record is the database" in capsys.readouterr().err) is refused
+
+
 @pytest.mark.parametrize("taken", [{"containers": {"pgdt-db": "pgdt-db-data"}}, {"volumes": {"pgdt-db-data"}},
                                    {"containers": {"pgdt-db": "some-other-volume"}}])
 def test_a_record_refuses_a_slot_that_is_not_empty_before_anything_is_made(record_esi, monkeypatch, capsys, taken):

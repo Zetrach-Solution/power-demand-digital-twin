@@ -438,8 +438,10 @@ sources:
   - name: lab_data
     schema: lab_data
     description: >
-      Three relations of the laboratory's working schema: the estimate the station features are taken from, its reconciled version, and the register.
-      Read only; dbt never writes this schema. Nothing else in lab_data is granted (dbt/grants.yml, migration 047).
+      Three relations of the warehouse's estimates schema: the estimate the station features are taken from, its reconciled version, and the register.
+      Kept under this name for the two models whose SQL is pinned (station_features, substation_mesh) and the two tests that hold them back
+      (estimate_names_are_views, demand_equals_the_estimate); the source estimates below declares the same relations by the schema's target name (#1373).
+      Read only; dbt never writes this schema. Nothing else in the schema is granted (dbt/grants.yml, migration 047).
     meta: {grant_migration: "047"}
     tables:
       - name: estimated_demand_fy2024
@@ -468,12 +470,12 @@ sources:
             owner: "PI"
             update_freq: "as needed"
             source: "utilities' KML / system diagrams / residual method"
-        description: "The laboratory's register of distribution substations."
+        description: "The register of distribution substations."
   - name: estimates
     schema: lab_data
     description: >
       The estimate and the register as the contract tests of tests/contracts read them (C10, C14): two relations of the warehouse's estimates schema,
-      declared under the name of their role. The source above declares the same two for the models and the older tests, whose SQL is pinned.
+      declared under the name of their role, the schema's target name (#1373). The source above declares the same two for the pinned models and their tests.
       Read only; dbt never writes this schema (dbt/grants.yml, migration 047).
     meta: {grant_migration: "047"}
     tables:

@@ -113,7 +113,7 @@ PGDT against the six pillars of the AWS Well-Architected Framework, with the ord
 | `dt/` | the computation kernel: `core`, `db`, `ingest`, `foundation`, `training`, `engine`, `validate`, `publish`, `disclosure`, `registry`, `grid`, `api` | The only package meant to be imported (`dt/README.md` has the import rules) |
 | `pipelines/` | two entry-point scripts (`sync_canonical.py`, `persist_stage2_fy2024.py`) | Call into `dt/`; nothing in `dt/` calls back |
 | `governance/` | the contracts (`check_contracts.py`), `verify.py`, `golden.py`, `engine_equivalence.py` and the policies | What stops the project from breaking its own rules |
-| `db/` | migrations for `lab_database` (`migrate_<version>_*.sql`, a UTC `YYYYMMDDHHMM` timestamp for a new one, applied by Flyway through `db/flyway/migrate.py`), `init/`, `tuning.py`, and `db/pub/` (the publication database's migrations, grants and loaders) | Schema as code |
+| `db/` | migrations for the warehouse database (today: `lab_database`; `migrate_<version>_*.sql`, a UTC `YYYYMMDDHHMM` timestamp for a new one, applied by Flyway through `db/flyway/migrate.py`), `init/`, `tuning.py`, and `db/pub/` (the publication database's migrations, grants and loaders) | Schema as code |
 | `conf/` | run parameters (`run/fy2024.yaml`), model settings (`model/`), deployment (`deploy/`: the host units, the deploy and backup tools), `gateway/` (Caddyfile, the Keycloak realm file, compose, invitation and preflight scripts), `observability/` and `lake/` (the lake services of decision 0060) | Configuration only; no derived number is ever configured |
 | `infra/terraform/` | the GitHub settings (the ruleset of `main`, labels, environments) and the Healthchecks checks, as Terraform | Settings as code |
 | `web/` | the product front end, with its own tests (vitest, Playwright) | Reads data through one interface; talks to the API |
@@ -131,7 +131,7 @@ Everything reaches a database through **`dt/db`**. It connects with a driver whe
 
 No file under `dt/` or `pipelines/` (outside `dt/db`) names the container `pgdt-db` without reading `DT_DB_CONTAINER`; `tests/unit/test_no_hardcoded_db_target.py` fails on one. How many scripts still build a `docker exec` command by hand has not been counted; `dt/db` is the route new code uses. Writing needs `ALLOW_DB_WRITE=1` and the database lock (`dt/db/lock.py`).
 
-The two databases are reached with different roles. `lab_database` is reached through one group role per layer (decision 0065): a login joins `pgdt_ingest`, `pgdt_read`, `pgdt_transform` or `pgdt_service_ro` and holds nothing of its own (dt/db's default login, `pgdt_platform`, joins `pgdt_ingest`; the read-only jobs run as `pgdt_ops_ro`, which joins `pgdt_read`). Five logins hold their own grants by decision: `pgdt_engine`, `pgdt_estimation`, `pgdt_projection`, `pgdt_migrator` and `postgres`. RUNBOOK's table "Layer roles" has the members and what each holds. The superuser is break-glass only, logged (decision 0064). `pgdt_pub`'s roles and their privileges are generated from `db/pub/grants.yml` (seven roles there):
+The two databases are reached with different roles. The warehouse database (today: `lab_database`) is reached through one group role per layer (decision 0065): a login joins `pgdt_ingest`, `pgdt_read`, `pgdt_transform` or `pgdt_service_ro` and holds nothing of its own (dt/db's default login, `pgdt_platform`, joins `pgdt_ingest`; the read-only jobs run as `pgdt_ops_ro`, which joins `pgdt_read`). Five logins hold their own grants by decision: `pgdt_engine`, `pgdt_estimation`, `pgdt_projection`, `pgdt_migrator` and `postgres`. RUNBOOK's table "Layer roles" has the members and what each holds. The superuser is break-glass only, logged (decision 0064). `pgdt_pub`'s roles and their privileges are generated from `db/pub/grants.yml` (seven roles there):
 
 | Role | Reads / writes |
 |---|---|
@@ -143,14 +143,14 @@ The two databases are reached with different roles. `lab_database` is reached th
 | `pub_scenario_runner` | the DAG `scenario_run`: reads every organisation's runs and updates their progress columns; reads a published build's base case |
 | `pub_owner` | owns the objects; used by migrations |
 
-## 4. The data layers in `lab_database`
+## 4. The data layers in the warehouse database (today: `lab_database`)
 
 The schemas, each projecting the one below it upward. Every number an artefact draws has its basis in these layers. The list is read from the migrations (`db/init/02_schemas.sql`, `db/migrate_*.sql`), not from a database; `validation`, `canonical`, `raw_data`, `staging` and `release` predate them, so the migrations grant on them and do not create them.
 
 | Schema | Role |
 |---|---|
 | `public_data` | public raw data as ingested (power flow, mesh statistics, FIT, weather, sales statistics) and derived reference tables |
-| `lab_data` | the estimates: `estimated_demand` (partitioned by fiscal year and utility), `substation_master`, `estimation_run` (its `mlflow_run_id` names the estimate's MLflow run), the area champions (`champion`; the run registration it references retired with decision 0082) |
+| the estimates schema (today: `lab_data`) | the estimates: `estimated_demand` (partitioned by fiscal year and utility), `substation_master`, `estimation_run` (its `mlflow_run_id` names the estimate's MLflow run), the area champions (`champion`; the run registration it references retired with decision 0082) |
 | `validation` | ground truth and comparison. **Must never enter the estimating formula** |
 | `canonical` | the canonical layer: `node`, `demand`, `haihen_roster`, the mesh allocation |
 | `grid` | the grid registry and its crosswalks (`migrate_026`) |

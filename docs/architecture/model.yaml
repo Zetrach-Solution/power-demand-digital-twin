@@ -1446,23 +1446,23 @@ names:
     # (docs/architecture/diagrams/README.md). The physical schema rename is stage 3.
     bronze: [public_data]
     silver: [canonical]
-    gold: ["lab_data (the estimates)", "pgdt_pub (the sealed release)"]
+    gold: ["estimates (the estimates)", "pgdt_pub (the sealed release)"]
     open: >-
       Whether the register (lab_data.substation_master) and the run registry belong in silver rather than gold, and the layer of every other
       warehouse schema (decide: project lead, before stage 3).
   retired:
     # the warehouse database and its schemas
-    - {name: lab_database, kind: database, target: pgdt_db, stage: 3,
-       note: "stage 2: code and conf/deploy name pgdt_db, mapped to lab_database by dt/db/retired_names.py"}
-    - {name: lab_data, kind: schema, target: open, decide: "project lead: its medallion layer (see layers)", stage: 3,
-       note: "ALTER SCHEMA ... RENAME keeps OIDs, grants and policies; a compatibility schema of pass-through views serves readers for one release; until then code that must name the schema takes dt/db's ESTIMATES_SCHEMA (db/dev_database.py's allowlist)"}
+    - {name: lab_database, kind: database, target: pgdt_db, stage: 3, host_setting: PGDT_DB_NAME,
+       note: "stage 2: the host setting names the database on each host until the Lead's rename; unset means pgdt_db (dt/db/retired_names.py HOST_NAMED, #1373)"}
+    - {name: lab_data, kind: schema, target: estimates, stage: 3,
+       note: "#1373 (the Lead's pick on the project lead's delegation, 2026-12-21): warehouse schemas are named by subject, never by layer, and estimates is already the logical name in code (ESTIMATES_SCHEMA), in dbt (source estimates) and in the glossary; gold or marts is a layer name, estimate is singular, estimation collides with pgdt_estimation and exp_estimation, and no other schema carries a pgdt_ prefix. ALTER SCHEMA ... RENAME keeps OIDs, grants and policies (slice 2 of #1320); until then code that must name the schema takes dt/db's ESTIMATES_SCHEMA (db/dev_database.py's allowlist)"}
     - {name: "'lab' (metadata.table_catalog.sensitivity)", kind: stored value, target: internal, stage: 3,
        note: "a new migration on each side (warehouse and pgdt_pub), the CHECK accepting both for the release; the pgdt_pub side is publication"}
     - {name: "student_ro, researcher_rw, pi_admin", kind: database role, target: open, ratchet: false, stage: 3,
        decide: "project lead: retire if no login role is a member, else pgdt_public_ro, pgdt_internal_rw, pgdt_admin"}
     - {name: pgdt_service_ro, kind: database role, target: pgdt_serve, stage: 3, ratchet: false,
        note: "decision 0065: the serve layer's NOLOGIN group role keeps its name until stage 3; there is no second serve role"}
-    - {name: "metadata.table_catalog rows naming lab_data", kind: stored value, target: "the schema's new name", stage: 3}
+    - {name: "metadata.table_catalog rows naming lab_data", kind: stored value, target: estimates, stage: 3}
     # Docker objects
     - {name: "the warehouse container's name on the host", kind: container, target: pgdt-db, stage: 3, host_setting: PGDT_DB_CONTAINER_NAME, ratchet: false,
        note: "stage 2: dt/db's default and conf/deploy name pgdt-db, which dt/db/retired_names.py maps to the host setting's value (DT_DB_CONTAINER takes either); docker-compose.yml reads it from .env; the writer screen of dt/grid/features.py, db/pub/apply_pub.py and the database lock (named after it) know both names; the destructive-command hook of pgdt-ops keys on the physical name"}
@@ -1497,7 +1497,7 @@ names:
        note: "the private product repository until the cut-over to one root commit (the project lead's rulings of 2026-12-03): the new repository Zetrach-Solution/power-demand-digital-twin takes main's tree as its root, and the old one is renamed power-grid-dt-history and archived (unchanged, below); governance/as_app.py names the new one, and the history before the root stays in the archive"}
     - {name: "the Workspace lab_database repository (local, no remote)", kind: repository, target: open, stage: 2,
        decide: "project lead: a pgdt-db-stack folder, or the jobs checkout; the compose file of this repository is the source of truth"}
-    - {name: db/init/06_tables_lab_data.sql, kind: file, target: "follows the schema", stage: 3, note: "init runs only on an empty volume"}
+    - {name: db/init/06_tables_lab_data.sql, kind: file, target: db/init/06_tables_estimates.sql, stage: 3, note: "init runs only on an empty volume"}
     # code, text and outbound identity
     - {name: "lab (a local variable meaning label)", kind: identifier, target: label, stage: 1}
     - {name: "the User-Agent strings naming the laboratory (dt/ingest)", kind: outbound identity, ratchet: false,

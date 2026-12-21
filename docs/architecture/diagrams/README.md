@@ -38,7 +38,7 @@ the committed `.drawio` and `.svg` files, which must equal a fresh render of the
   red fill, the name struck through. A dashed line is a new relationship, a red line one that retires. Each changed element carries a
   chip per decision record that decides the change: navy when the record is accepted, purple with its status when it is not, such
   as "0081 (proposed)". The statuses come from the model, which the unit test holds to the records.
-- **Data flow view**: Bronze is `public_data`, Silver is `canonical`, Gold is the `lab_data` estimates plus the
+- **Data flow view**: Bronze is `public_data`, Silver is `canonical`, Gold is the estimates schema (today: `lab_data`) plus the
   sealed release in `pgdt_pub`. The fill shows the data class: Public, Internal, Restricted.
   The published model's inputs (its model card) are drawn as a boundary, and the egress points E1 to E3 are numbered.
   Measured flows are drawn as member content, as decision 0039 rules; only the answer key is Restricted.

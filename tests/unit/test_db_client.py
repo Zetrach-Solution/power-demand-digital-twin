@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from dt.db import client  # noqa: E402
 
-PREFIX = ["docker", "exec", "-i", "pgdt-db", "psql", "-U", "pgdt_platform", "-d", "lab_database"]
+PREFIX = ["docker", "exec", "-i", "pgdt-db", "psql", "-U", "pgdt_platform", "-d", client.DEFAULT_DB]   # the host's PGDT_DB_NAME, or pgdt_db
 
 
 @pytest.fixture(autouse=True)
@@ -107,7 +107,7 @@ def test_options_become_pgoptions(recorded, monkeypatch):
     opt = "-c max_parallel_workers_per_gather=0"
     client.psql(["-tA", "-F", "|", "-c", "SELECT 1"], options=opt, capture_output=True)
     assert recorded[0][0] == (["docker", "exec", "-e", f"PGOPTIONS={opt}", "-i", "pgdt-db",
-                               "psql", "-U", "pgdt_platform", "-d", "lab_database",
+                               "psql", "-U", "pgdt_platform", "-d", client.DEFAULT_DB,
                                "-tA", "-F", "|", "-c", "SELECT 1"])
 
 
@@ -713,6 +713,23 @@ def test_a_permission_error_names_the_opt_in(monkeypatch, recorded):
     with pytest.raises(SystemExit) as e:
         client.text("DELETE FROM lab_data.estimated_demand")
     assert "DT_DB_SUPERUSER=1" in str(e.value) and "pgdt_platform" in str(e.value)
+
+
+def test_the_warehouse_database_takes_the_name_its_host_setting_gives(monkeypatch, tmp_path):
+    """DEFAULT_DB is pgdt_db where PGDT_DB_NAME is unset, and the name the host gives where it is set (#1373), read at import."""
+    import importlib.util
+    (tmp_path / "host.env").write_text("", encoding="utf-8")
+    monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "host.env"))
+
+    def default_db():
+        spec = importlib.util.spec_from_file_location("pgdt_client_fresh", pathlib.Path(client.__file__))
+        fresh = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fresh)
+        return fresh.DEFAULT_DB
+    monkeypatch.delenv("PGDT_DB_NAME", raising=False)
+    assert default_db() == "pgdt_db"
+    monkeypatch.setenv("PGDT_DB_NAME", "lab_database")
+    assert default_db() == "lab_database"
 
 
 def test_the_warehouse_container_takes_the_name_its_host_setting_gives_and_answers_to_both(recorded, monkeypatch, tmp_path):
