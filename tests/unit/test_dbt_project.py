@@ -67,7 +67,8 @@ def _build_config(model):
 def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target():
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
-    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci"}
+    assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci",
+                                                                              "lake": "scenario"}     # lake: pgdt_pub's schema scenario, through DuckDB (below)
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     assert pins["target_schemas"] == {"dev": "dbt_dev", "prod": "dbt_prod"}       # the guard's pins say the same: the two targets that build
     assert pins["ci_target"]["schema"] == "dbt_ci"                                 # the ci target builds nothing (below)
@@ -125,7 +126,7 @@ def test_the_ci_targets_pins_are_the_read_only_role_and_the_copys_mark_of_their_
 
 def test_the_profile_password_has_dbts_secret_prefix_so_dbt_scrubs_it_from_its_logs():
     for name, out in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items():
-        if name not in ("ci", "ci_read"):                               # the read-only targets have none: libpq reads PGPASSFILE (above)
+        if name not in ("ci", "ci_read", "lake"):                       # the read-only targets have none: libpq reads PGPASSFILE (above); lake: below
             assert "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]  # dbt hides DBT_ENV_SECRET_* values in its own output
 
 
@@ -1019,6 +1020,85 @@ def test_the_identity_is_not_read_when_dbt_only_parses():
 def test_the_rendered_pins_are_the_ones_in_dbt_project_yml():
     v = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     _render_guard(pins=v, identity=str(v["pinned_system_identifier"]))
+
+
+# --- the lake target: dbt-duckdb serving one scenario run's KPIs into pgdt_pub (#1400) ----------------------------------------------------------------
+
+LAKE_RUN = "0b7c3a52-4d1e-4f7a-9c2b-1e5f6a7b8c9d"
+LAKE_ENV = {"AIRFLOW_CTX_DAG_ID": "scenario_run", "PGDT_SCENARIO_RUN_ID": LAKE_RUN}
+LAKE_MODEL = "model.pgdt.scenario_result_kpi"
+
+
+def _render_lake(which="build", full_refresh=False, environ=LAKE_ENV, database="pgdt_pub", schema="scenario", selected=(LAKE_MODEL,),
+                 session="pub_scenario_runner", execute=True):
+    """Render pgdt_assert_safe_target() for the lake target with jinja2 and a stand-in dbt context: `selected` is dbt's selected_resources, `session`
+    what the attached publication database answers for current_user (None for no answer)."""
+    import jinja2
+
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
+    asked = []
+
+    def raise_compiler_error(msg):
+        raise _Refused(msg)
+
+    def run_query(sql):
+        asked.append(sql)
+        return _Rows(session)
+
+    jinja2.Environment().from_string(_text("macros/guards.sql") + "{{ pgdt_assert_safe_target() }}").render(
+        target=types.SimpleNamespace(name="lake", database=database, schema=schema, host=None, port=None, user=None),
+        var=lambda key: pins[key], env_var=lambda key, default=None: environ.get(key, default), execute=execute, modules=types.SimpleNamespace(re=re),
+        flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=False, FULL_REFRESH=full_refresh), run_query=run_query, selected_resources=list(selected),
+        graph={"nodes": {LAKE_MODEL: {"tags": ["scenario_lake"]}, "model.pgdt.substation_pv": {"tags": []}}},
+        exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error))
+    return asked
+
+
+def test_the_lake_target_is_duckdb_attaching_the_catalog_read_only_and_pgdt_pub_as_its_target():
+    lake = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]["lake"]
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["lake_target"]
+    assert lake["type"] == "duckdb" and lake["path"] == ":memory:" and (lake["database"], lake["schema"]) == (pins["database"], pins["schema"])
+    attach = {a["alias"]: a for a in lake["attach"]}
+    assert attach["lakehouse"]["type"] == "iceberg" and attach["lakehouse"]["read_only"] is True and "PYICEBERG_CATALOG__DEFAULT__URI" in attach["lakehouse"]["options"]["endpoint"]
+    assert attach[pins["database"]]["type"] == "postgres" and "DBT_ENV_SECRET_PUB_DSN_RUNNER" in attach[pins["database"]]["path"]     # dbt scrubs it
+    assert "read_only" not in attach[pins["database"]] and set(lake["extensions"]) == {"iceberg", "postgres"}
+    assert "PYICEBERG_CATALOG__DEFAULT__CREDENTIAL" in lake["secrets"][0]["client_id"] and "password" not in lake
+    # the DAG's own run id pattern and variable
+    source = (REPO / "orchestration" / "dags" / "scenario_run.py").read_text(encoding="utf-8")
+    assert f'RUN_ID_PATTERN = "{pins["run_id_pattern"]}"' in source and f'"{pins["run_id_var"]}"' in source and f'DAG_ID = "{pins["dag_id"]}"' in source
+
+
+def test_the_lake_target_builds_its_tag_inside_the_dag_as_the_runner_and_asks_who_it_is():
+    asked = _render_lake()
+    assert asked == ["select * from postgres_query('pgdt_pub', 'select current_user::text')"]
+    assert _render_lake(execute=False, session=None) == []                                                 # a parse asks nothing
+
+
+@pytest.mark.parametrize("kw, refusal", [
+    ({"which": "run"}, "the lake target runs `dbt build` alone"), ({"which": "test"}, "the lake target runs `dbt build` alone"),
+    ({"full_refresh": True}, "never --full-refresh"),
+    ({"environ": {"PGDT_SCENARIO_RUN_ID": LAKE_RUN}}, "runs only in the Airflow DAG scenario_run"),
+    ({"environ": {**LAKE_ENV, "AIRFLOW_CTX_DAG_ID": "pgdt_dbt"}}, "runs only in the Airflow DAG scenario_run"),
+    ({"environ": {**LAKE_ENV, "PGDT_SCENARIO_RUN_ID": "x'; drop table scenario.scenario_run; --"}}, "is not a scenario run id"),
+    ({"environ": {"AIRFLOW_CTX_DAG_ID": "scenario_run"}}, "is not a scenario run id"),
+    ({"schema": "pub"}, "writes only pgdt_pub.scenario"), ({"database": "lakehouse"}, "writes only pgdt_pub.scenario"),
+    ({"selected": (LAKE_MODEL, "model.pgdt.substation_pv")}, "builds only tag:scenario_lake, not model.pgdt.substation_pv"),
+    ({"selected": ("seed.pgdt.area_aggregates",)}, "builds only tag:scenario_lake"),
+    ({"session": "pub_owner"}, "session is pub_owner, not pub_scenario_runner"), ({"session": None}, "not pub_scenario_runner"),
+])
+def test_the_lake_target_refuses_anything_but_its_one_build(kw, refusal):
+    with pytest.raises(_Refused, match=re.escape(refusal)):
+        _render_lake(**kw)
+
+
+def test_the_lake_target_names_its_own_schema_and_its_models_are_off_on_every_other_target():
+    assert _schema_for("lake") == "scenario" and _schema_for("lake", custom="dbt_test__audit", resource_type="test") == "scenario"
+    folder = yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["scenario"]
+    assert folder == {"+tags": ["scenario_lake"], "+enabled": "{{ (target.name == 'lake') | as_bool }}"}
+    source = yaml.safe_load(_text("models/scenario/scenario.yml"))["sources"][0]
+    assert source["config"]["enabled"] == folder["+enabled"] and source["database"] == "lakehouse"
+    sql = _text("models/scenario/scenario_result_kpi.sql")
+    assert "materialized='incremental', incremental_strategy='append', full_refresh=false" in sql          # appends; dbt never replaces it
 
 
 # --- the strangler comparison's renderer (the tolerance self-test) ----------------------------------------------

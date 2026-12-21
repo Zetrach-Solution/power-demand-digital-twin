@@ -162,3 +162,67 @@ def test_a_nullable_kpi_column_can_be_added(catalog: SqlCatalog):
     assert [d.station_id for d in lake.read_result(catalog, version, "run-1")] == ["s1", "s2"]
     old = lake.read_result(catalog, version, "run-1", snapshot_id=before)
     assert [(d.station_id, dict(d.kpis)) for d in old] == [("s1", {"k": 1.0})]
+
+
+# --- the served KPIs: dbt/models/scenario/scenario_result_kpi.sql (#1400) ------------------------------------------------------------------------------
+# The model rendered with jinja2 and a stand-in dbt context, as dbt-duckdb would compile it for the lake target, and run in DuckDB. The Iceberg table is
+# read by PyIceberg from the SqlCatalog fixture into DuckDB under the name the source renders to (DuckDB's own iceberg extension reads the REST catalog in
+# production and is fetched from DuckDB's extension host, which a unit test does not reach); the served table is a DuckDB table of the migration's columns.
+
+REPO = Path(__file__).resolve().parents[2]
+MODEL = REPO / "dbt" / "models" / "scenario" / "scenario_result_kpi.sql"
+RUN_A, RUN_B = "0b7c3a52-4d1e-4f7a-9c2b-1e5f6a7b8c9d", "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
+
+
+def _compiled(run_id: str, incremental: bool, snapshot: str = "") -> str:
+    import re
+    import types
+
+    import jinja2
+    import yaml
+
+    pins = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
+    environ = {"PGDT_SCENARIO_RUN_ID": run_id, "PGDT_SCENARIO_KPI_SNAPSHOT": snapshot}
+
+    def refuse(msg):
+        raise ValueError(msg)
+
+    return jinja2.Environment().from_string(MODEL.read_text(encoding="utf-8")).render(
+        config=lambda **kw: "", var=lambda key: pins[key], env_var=lambda key, default=None: environ.get(key, default), execute=True,
+        modules=types.SimpleNamespace(re=re), source=lambda s, t: "lake_kpi_source", is_incremental=lambda: incremental, this="served",
+        exceptions=types.SimpleNamespace(raise_compiler_error=refuse))
+
+
+def _serve(con, run_id: str) -> None:
+    """One dbt build of the lake target: the migration made the table, so every build is incremental, and dbt-duckdb's append strategy appends the
+    model's rows."""
+    con.execute(f"INSERT INTO served {_compiled(run_id, incremental=True)}")
+
+
+def test_the_model_serves_that_runs_rows_and_no_other_runs_and_a_second_build_adds_nothing(catalog: SqlCatalog):
+    duckdb = pytest.importorskip("duckdb")
+    version = lake.register(catalog, _spec(), "utility-a", registered_by="tester")
+    lake.write_result(catalog, version, RUN_A, [_delta("s2", 2, {"reverse_flow_hours": 12.0}), _delta("s1", 1, {"curtailed_kwh": 3.5, "x": 1.0})])
+    lake.write_result(catalog, version, RUN_B, [_delta("s1", 3, {"curtailed_kwh": 9.0})])
+    con = duckdb.connect()
+    kpis = catalog.load_table(lake.KPI_TABLE).scan().to_arrow()
+    con.register("lake_kpi_source", kpis)
+    con.execute("CREATE TABLE served (run_id uuid NOT NULL, scenario_version text NOT NULL, station_id text NOT NULL, kpi text NOT NULL, "
+                "value double NOT NULL, PRIMARY KEY (run_id, station_id, kpi))")
+    _serve(con, RUN_A)
+    rows = con.execute("SELECT run_id::text, scenario_version, station_id, kpi, value FROM served ORDER BY station_id, kpi").fetchall()
+    assert rows == [(RUN_A, version, "s1", "curtailed_kwh", 3.5), (RUN_A, version, "s1", "x", 1.0), (RUN_A, version, "s2", "reverse_flow_hours", 12.0)]
+    _serve(con, RUN_A)                                                                                        # the same run again: nothing added
+    assert con.execute("SELECT count(*) FROM served").fetchone() == (3,)
+    _serve(con, RUN_B)
+    assert con.execute("SELECT run_id::text, count(*) FROM served GROUP BY 1 ORDER BY 1").fetchall() == [(RUN_A, 3), (RUN_B, 1)]
+
+
+def test_the_model_reads_at_the_logged_kpi_snapshot_and_refuses_what_is_not_a_run_id_or_a_snapshot_id():
+    assert " at (version => 123)" in _compiled(RUN_A, incremental=True, snapshot="123") and " at (version" not in _compiled(RUN_A, incremental=False)
+    assert "from served" not in _compiled(RUN_A, incremental=False) and f"where k.run_id = '{RUN_A}'" in _compiled(RUN_A, incremental=False)
+    for bad in ("", "run-1", f"{RUN_A}'; select 1; --"):
+        with pytest.raises(ValueError, match="is not a scenario run id"):
+            _compiled(bad, incremental=True)
+    with pytest.raises(ValueError, match="is not an Iceberg snapshot id"):
+        _compiled(RUN_A, incremental=True, snapshot="1 or 1=1")
