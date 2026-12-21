@@ -335,6 +335,21 @@ To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Tr
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
 ```
 
+## The release watcher, `pgdt_release_check`
+
+Daily at 06:00 Tokyo time, no catch-up (#1408). `check` runs `dt/ingest/release_check.py`, which reads each publisher page whose
+inventory row in the dbt sources has a `release` pattern and prints one JSON row per page; it writes nothing, so it takes no lock
+and no pool, and it is green whenever it ran. `announce` adds an event of the family's source asset (`source.<family>`, through the
+alias `source-release`) for each page whose fiscal year is above both the year held and the year last announced for that page, with
+the row as the event's `extra`; each year is announced once. `refused` is red when a page answered other than 200, was unreachable or
+matched nothing: look at its log, then at the page, and fix the row's `release` in the dbt sources (`dbt/catalogue_facts.py --check`).
+
+**Assets → source.<family>** lists the releases found. A family with `on_release` in `orchestration/pgdt_loaders.py` (today `jepx`)
+is scheduled on 15:00 or an event of its source asset, whichever comes first; a run an event started is due whatever the cadence, and
+its loaders get the year as `PGDT_RELEASE_FISCAL_YEAR`. The loaders still read the files pinned under `data/`: fetch and pin the new
+file first, as the loader's docstring says. A page a machine must not read (its rule is `none`, with the reason) is read by hand, as
+before. The first scheduled run on the host is the check of the patterns against the real pages.
+
 ## Run `pgdt_pipeline`
 
 `pgdt_pipeline` is the production pipeline of RUNBOOK.md, "The pipeline", in one run. It runs every day at 07:00 Tokyo time with
