@@ -49,7 +49,7 @@ from airflow.sdk import DAG, Asset, Param, task
 # orchestration/pgdt_pins.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
-from pgdt_pins import OWNER, paths  # noqa: E402
+from pgdt_pins import OWNER, enable, paths  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
 from pgdt_pins import task as pinned_task  # noqa: E402
 
@@ -107,7 +107,7 @@ with DAG(
     default_args={"owner": OWNER},
     tags=["pgdt", "scenario"],
     doc_md=__doc__,
-):
+) as dag:
     plan = BashOperator(**step("plan"))
 
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
@@ -126,3 +126,5 @@ with DAG(
 
     run_area >> succeed
     [plan, run_area, succeed] >> fail
+    # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
+    enable(dag)

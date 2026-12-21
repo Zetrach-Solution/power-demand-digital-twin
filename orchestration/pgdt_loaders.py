@@ -3,6 +3,11 @@
 Not a DAG file (orchestration/, not dags/) and it imports no Airflow, like pgdt_pins.py: each family's DAG file, orchestration/dags/pgdt_load_<family>.py,
 builds its tasks from FAMILIES, and pgdt_dbt builds its asset schedule from DBT_FEEDS, so a table, a loader or a feed of dbt is written in one place.
 
+**Lineage.** A warehouse table is an Airflow asset named by asset_name and asset_uri, here and nowhere else: the loaders' outlets, pgdt_dbt's schedule,
+and the inlets and outlets of every other DAG's script tasks (SCRIPTS, through lineage(); estimate_run's plan reads engine_inputs()). The OpenLineage
+provider sends them to Marquez as datasets (RUNBOOK, "Lineage on ESI (Marquez)"), and tests/unit/test_dag_files.py fails on an asset whose table dbt's
+YAML does not declare.
+
 **A family's DAG**, every day at CLOCK (15:00 Tokyo time) and by hand, from the clone at the release tag the deploy put it at (no task moves it):
 1. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family writes
    (`metadata.table_catalog.update_freq`, read by dt/ingest/cadence.py; migrate_076 wrote the words). A manual run always loads; a scheduled run
@@ -34,11 +39,12 @@ loaders whose write is gated by it (`gated`), and of no other.
 """
 
 import datetime
+import functools
+import pathlib
 import re
 from dataclasses import dataclass
 
-from lineage_datasets import FORBIDDEN
-from pgdt_pins import ENV, OWNER, POOL, PYTHON, call, in_repo
+from pgdt_pins import DBT_ENV, ENV, OWNER, POOL, PYTHON, call, in_repo
 
 # POOL, from the pins: the one Airflow pool every writer of the warehouse here runs in (the docstring's "The database lock and the pool"), and every dbt task.
 POOL_SLOTS = 1
@@ -47,7 +53,10 @@ POOL_SLOTS = 1
 CLOCK = "0 15 * * *"
 SKIPPED = 99
 DUE_MINUTES = 5
-WAREHOUSE = "postgres://pgdt-db:5432/pgdt_db"  # the warehouse container and database by their pgdt names (names, not an address; docs/architecture/model.yaml `names`)
+# The warehouse as an asset URI's authority and database: the container by its pgdt name (a name, not an address; docs/architecture/model.yaml `names`) and
+# the database dbt's profile connects to (DBT_DBNAME), so a loader's outlet and the dbt source that reads it are one OpenLineage dataset; the namespace
+# resolver of orchestration/lineage/openlineage.yml makes pgdt-db:5432 and dbt's 127.0.0.1:15432 one namespace.
+WAREHOUSE = f"postgres://pgdt-db:5432/{DBT_ENV['DBT_DBNAME']}"
 SOURCE_SCHEME = (
     "pgdt-source"  # a family's published files, as the loaders read them from the private data root
 )
@@ -367,17 +376,180 @@ DBT_FEEDS = {
 }
 
 
+@dataclass(frozen=True)
+class Tables:
+    """The warehouse tables a script of a DAG task reads and writes: its asset inlets and outlets, each schema.table by its pgdt name (asset_name). Only
+    what dbt's YAML declares (a source or a model) can be named; a table it does not declare is left out until it does."""
+
+    reads: tuple[str, ...] = ()
+    writes: tuple[str, ...] = ()
+
+
+_ESTIMATE_INPUTS = (
+    "canonical.haihen_roster",
+    "canonical.mesh_substation_allocation",
+    "canonical.substation_pv",
+    "estimates.substation_master",
+    "public_data.census_mesh_1km",
+    "public_data.econ_census_mesh_1km",
+    "public_data.flow_estimation_input",
+    "public_data.pv_curtailment_fy2024",
+)
+# What the scripts the DAGs run read and write in the warehouse, by the script (or module) as the task runs it; each DAG declares them through lineage().
+SCRIPTS = {
+    "dt.training.p0_phantom_lf": Tables(
+        reads=(
+            "canonical.haihen_roster",
+            "canonical.mesh_substation_allocation",
+            "estimates.substation_master",
+            "public_data.area_demand_by_voltage",
+            "public_data.census_mesh_1km",
+            "public_data.econ_census_mesh_1km",
+            "validation.station_key_map",
+            "validation.tepco_bank_fy2024_full",
+        )
+    ),
+    "pipelines/persist_stage2_fy2024.py": Tables(
+        reads=_ESTIMATE_INPUTS, writes=("estimates.estimated_demand", "estimates.estimation_run")
+    ),
+    "pipelines/sync_canonical.py": Tables(
+        reads=(
+            "canonical.node",
+            "estimates.estimated_demand_fy2024",
+            "estimates.substation_master",
+            "validation.station_key_map",
+        ),
+        writes=(
+            "canonical.correction_log",
+            "canonical.demand",
+            "canonical.node",
+            "validation.station_key_map",
+        ),
+    ),
+    "dt/validate/publish_capture.py": Tables(
+        reads=(
+            "estimates.estimated_demand",
+            "public_data.area_demand_by_voltage",
+            "public_data.meti_demand_stats",
+            "public_data.occto_supply_demand",
+            "public_data.pv_curtailment_fy2024",
+        ),
+        writes=("canonical.correction_log", "estimates.estimation_run"),
+    ),
+    "dt/validate/stage2_monthly_blend.py": Tables(
+        reads=(
+            *_ESTIMATE_INPUTS,
+            "public_data.area_demand_by_voltage",
+            "validation.flow_lt_truth",
+            "validation.tepco_bank_fy2024_full",
+        )
+    ),
+    "dt/publish/gen_key_numbers.py": Tables(
+        reads=(
+            "canonical.demand",
+            "canonical.station_features",
+            "estimates.estimated_demand",
+            "estimates.estimation_run",
+            "estimates.substation_master",
+            "public_data.input_coverage",
+            "validation.station_key_map",
+        )
+    ),
+    "governance/check_contracts.py": Tables(
+        reads=(
+            "canonical.correction_log",
+            "canonical.mesh_grid",
+            "canonical.mesh_substation_allocation",
+            "estimates.pv1_totalgen_regional",
+            "estimates.substation_master",
+            "public_data.census_mesh_1km",
+            "public_data.econ_census_mesh_1km",
+            "public_data.flow_estimation_input",
+            "public_data.flow_input_hold",
+            "public_data.flow_measured",
+            "validation.flow_truth_membership",
+            "validation.flow_truth_rule",
+            "validation.flow_truth_year",
+        )
+    ),
+    "governance/golden.py": Tables(
+        reads=(
+            "canonical.demand",
+            "estimates.estimated_demand",
+            "public_data.area_demand_by_voltage",
+        )
+    ),
+    "governance/verify.py": Tables(
+        reads=("canonical.demand", "canonical.flow", "canonical.node", "canonical.station_features")
+    ),
+    "dt/publish/freshness_rows.py": Tables(reads=("public_data.input_coverage",)),
+}
+
+DBT_DIR = pathlib.Path(__file__).resolve().parents[1] / "dbt"
+ENGINE_INPUTS_FILE = (
+    DBT_DIR / "models" / "engine_inputs" / "substation_load" / "_substation_load__models.yml"
+)
+
+
+def engine_inputs():
+    """The contracted engine input models, <prod schema>.<model>, as dt/registry/model_inputs.py exports them: every model of their properties file
+    with `meta.engine_input`, in the prod target's schema (dbt_project.yml vars.target_schemas.prod). Read from dbt's YAML, never listed here."""
+    import yaml  # Airflow's own dependency, and the engine's
+
+    schema = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text(encoding="utf-8"))["vars"][
+        "target_schemas"
+    ]["prod"]
+    found = []
+    for m in (yaml.safe_load(ENGINE_INPUTS_FILE.read_text(encoding="utf-8")) or {}).get(
+        "models"
+    ) or []:
+        meta = {**(m.get("meta") or {}), **((m.get("config") or {}).get("meta") or {})}
+        if meta.get("engine_input"):
+            found.append(f"{schema}.{m['name']}")
+    return tuple(found)
+
+
+def lineage(asset, script):
+    """`inlets` and `outlets` of the task that runs `script` (a key of SCRIPTS), for its operator: the tables it reads and writes, as assets."""
+    tables = SCRIPTS[script]
+    return {"inlets": assets(asset, *tables.reads), "outlets": assets(asset, *tables.writes)}
+
+
+# The schema written here by its pgdt name, and the dbt source that names the schema it is on the warehouse today (the naming registry, docs/architecture/
+# model.yaml `names`; dt.db.client.ESTIMATES_SCHEMA): an asset names the table as the warehouse does, which is what dbt-ol names it too.
+ESTIMATES = "estimates"
+
+
+@functools.cache
+def _estimates_schema():
+    import yaml
+
+    for p in sorted((DBT_DIR / "models").glob("sources*.yml")):
+        for s in (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("sources") or []:
+            if s["name"] == ESTIMATES:
+                return s.get("schema", ESTIMATES)
+    raise LookupError(f"dbt's YAML declares no source {ESTIMATES!r}")
+
+
 def asset_name(table):
-    """The asset's name: the warehouse table, schema.table. Refuses a name of the answer key (lineage_datasets.FORBIDDEN)."""
-    if not TABLE.fullmatch(table) or FORBIDDEN.search(table):
-        raise ValueError(f"{table!r} is not a warehouse table a loader asset may name")
-    return table
+    """The asset's name: the warehouse table, schema.table, the estimates schema written by its pgdt name (ESTIMATES) and named as the warehouse names it.
+    Which tables exist is dbt's YAML (tests/unit/test_dag_files.py holds every asset to it)."""
+    if not TABLE.fullmatch(table):
+        raise ValueError(f"{table!r} is not a warehouse table, schema.table")
+    schema, _, name = table.partition(".")
+    return f"{_estimates_schema()}.{name}" if schema == ESTIMATES else table
 
 
 def asset_uri(table):
-    """The asset's URI: the table in the warehouse, postgres://<host>:<port>/<database>/<schema>/<table>, the form Airflow's postgres provider takes."""
+    """The asset's URI: the table in the warehouse, postgres://<host>:<port>/<database>/<schema>/<table>, the form Airflow's postgres provider takes and
+    converts into the OpenLineage dataset <database>.<schema>.<table> in the namespace postgres://<host>:<port>."""
     schema, _, name = asset_name(table).partition(".")
     return f"{WAREHOUSE}/{schema}/{name}"
+
+
+def assets(asset, *tables):
+    """The warehouse tables as Airflow assets, built with the Asset class the DAG file passes in: a task's `inlets=` or `outlets=`."""
+    return [asset(name=asset_name(t), uri=asset_uri(t)) for t in tables]
 
 
 def source_asset(family):
@@ -450,8 +622,9 @@ def build(family, operator, asset):
     source = asset(name=name, uri=uri)
     tasks = [operator(**due_task(family))]
     for loader in family.loaders:
-        outlets = [asset(name=asset_name(t), uri=asset_uri(t)) for t in loader.writes]
-        tasks.append(operator(**loader_task(loader), inlets=[source], outlets=outlets))
+        tasks.append(
+            operator(**loader_task(loader), inlets=[source], outlets=assets(asset, *loader.writes))
+        )
     for upstream, downstream in zip(tasks, tasks[1:], strict=False):
         upstream >> downstream
     return tasks

@@ -457,7 +457,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | a written AI policy | none | Govern | A.2 AI policy | Accountability | gap |
 | uncertainty outside TEPCO | none (limit 8) | Measure | A.6 life cycle | Safety | gap |
 | training for buyers | none | Govern | A.8 information for interested parties | Education and literacy | gap |
-| data lineage | the Marquez units of `pgdt-svc` (`conf/deploy/host_tasks.yaml`; RUNBOOK, "Lineage on ESI (Marquez)"), to be fed by Airflow's OpenLineage provider from the lineage-enabled DAGs once the Lead's host steps are done; Airflow on ESI runs with `PGDT_LINEAGE=off` until then, and dbt's events and every production DAG follow in the next slice of #1319 | Map, Govern | A.7 data | Transparency | built, not yet run |
+| data lineage | the Marquez units of `pgdt-svc` (`conf/deploy/host_tasks.yaml`; RUNBOOK, "Lineage on ESI (Marquez)"), to be fed by Airflow's OpenLineage provider from every production DAG, each script task's warehouse tables as assets and each task run's commit, once the Lead's host steps are done; Airflow on ESI runs with `PGDT_LINEAGE=off` until then, and dbt's own events follow when `pgdt_dbt` runs dbt through dbt-ol | Map, Govern | A.7 data | Transparency | built, not yet run |
 | the open third-party terms | `docs/product/copy/register-sources.md` | Govern | A.10 third parties | Accountability | gap |
 
 ### NIST AI RMF 1.0: the four functions

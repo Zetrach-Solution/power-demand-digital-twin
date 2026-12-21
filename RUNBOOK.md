@@ -1176,10 +1176,22 @@ project lead, after ESI has held 30 days of events).
 
 **Tracing a table or a model.**
 
-- A table: `curl -fsS "http://127.0.0.1:15000/api/v1/lineage?nodeId=dataset:<namespace>:<name>&depth=2"` returns the job that wrote it,
-  that job's runs and the datasets it read; raise `depth` to go further up.
+What reaches Marquez: every task run of a DAG that calls `pgdt_pins.enable(dag)` (the loaders, `pgdt_dbt`, `pgdt_pipeline`,
+`estimate_run`, `scenario_run`, `pgdt_check_results`, `pgdt_verify`), with the warehouse tables its script reads and writes as inputs and
+outputs (Airflow assets, `orchestration/pgdt_loaders.py`: `asset_name`, `asset_uri`, `SCRIPTS`) and the run facet `pgdt_code_version`, the
+clone's commit and the repository (`orchestration/pgdt_pins.py`). A warehouse table is the dataset `<database>.<schema>.<table>` in the
+namespace `postgres://pgdt-db`, whoever names it: `orchestration/lineage/openlineage.yml` resolves the loaders' `pgdt-db:5432` and dbt's
+`127.0.0.1:15432` to that one namespace, and `<database>` is dbt's `DBT_DBNAME`.
+
+- A table or a model, back to the loader and its source: `curl -fsS "http://127.0.0.1:15000/api/v1/lineage?nodeId=dataset:postgres://pgdt-db:<database>.<schema>.<table>&depth=6"`
+  returns the job that wrote it (a script task; a dbt model's own job once `pgdt_dbt` runs dbt through dbt-ol, which reads the same
+  client configuration as `OPENLINEAGE_CONFIG`), that job's runs and the datasets it read, and their
+  writers in turn, up to the loader task (`pgdt_load_<family>.<loader>`) and its source; raise `depth` to go further up. A run's code
+  version is its `pgdt_code_version` facet: `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<run id>/facets?type=run`.
 - A model version: its MLflow run's tags `mlflow.source.git.commit` (the code version) and `openlineage_run_id`, then
-  `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<openlineage_run_id>` for the Airflow task run that made it, and its inputs.
+  `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<openlineage_run_id>` for the Airflow task run that made it (`estimate_run.plan`, or
+  `pgdt_pipeline.estimate`) and its inputs, the model's contracted inputs (`dbt_prod.substation_load_*`); its `pgdt_code_version` facet's
+  commit equals the MLflow tag. Each input's own lineage is the first query above.
 
 ## Patching the platform's components (2026-11-06)
 

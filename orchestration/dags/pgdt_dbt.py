@@ -81,7 +81,7 @@ from pgdt_pins import DBT_READ_PASSWORD as READ_PASSWORD  # noqa: E402,F401
 from pgdt_pins import DBT_REFUSED as REFUSED  # noqa: E402
 from pgdt_pins import DBT_TARGET as TARGET  # noqa: E402,F401
 from pgdt_pins import DBT_UNSET as UNSET  # noqa: E402
-from pgdt_pins import OWNER, PYTHON, REPO, STATE_DIR, dbt_task, read_secret_file  # noqa: E402,F401
+from pgdt_pins import OWNER, PYTHON, REPO, STATE_DIR, dbt_task, enable, read_secret_file  # noqa: E402,F401
 
 # The schedule: an update of any table a dbt source reads, recorded by a loader task's outlet (the docstring's "Scheduled on the loaders' assets").
 FEEDS = [
@@ -130,7 +130,7 @@ with DAG(
     default_args={"owner": OWNER},
     tags=["pgdt", "data-platform", "dbt"],
     doc_md=__doc__,
-):
+) as dag:
     build = BashOperator(
         **dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}")
     )
@@ -138,3 +138,5 @@ with DAG(
     freshness = BashOperator(**dbt_task("source_freshness", "source freshness", 10))
     build >> confirm
     build >> freshness
+    # the provider sends this DAG's task runs, each with its code version, to Marquez: the parent of a dbt run's own events
+    enable(dag)

@@ -14,6 +14,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import subprocess
 
 
 def _load(name, relative):
@@ -133,6 +134,54 @@ LINEAGE_RUN_ID = (
     "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
 )
 ENGINE_RUN_ENV = {"PGDT_DAG_RUN_ID": "{{ run_id }}", "PGDT_LINEAGE_RUN_ID": LINEAGE_RUN_ID}
+
+
+# ---- lineage: the OpenLineage provider (orchestration/lineage/openlineage.yml; RUNBOOK, "Lineage on ESI (Marquez)") ---------------------------------------
+# The product repository on GitHub (owner/name as governance/as_app.py names it): the code version facet's repository.
+REPOSITORY = "https://github.com/Zetrach-Solution/power-demand-digital-twin"
+CODE_VERSION_FACET = "pgdt_code_version"
+
+
+def enable(dag):
+    """Turn lineage on for this DAG. The provider is set to selective_enable (airflow_env.sh), so a DAG that does not call this emits nothing.
+    Returns the DAG; a no-op where the provider is not installed."""
+    try:
+        from airflow.providers.openlineage.utils.selective_enable import enable_lineage
+    except Exception:
+        return dag
+    enable_lineage(dag)
+    return dag
+
+
+def commit(repo=None):
+    """The clone's commit, `git -C <repo> rev-parse HEAD` (40 hex), or None when git cannot say."""
+    try:
+        out = subprocess.run(["git", "-C", repo or REPO, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sha = out.stdout.strip()
+    return sha if out.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def code_version_facet(task_instance=None, ti_state=None):
+    """The provider's custom run facet (AIRFLOW__OPENLINEAGE__CUSTOM_RUN_FACETS, airflow_env.sh): {CODE_VERSION_FACET: the clone's commit and the
+    repository} on every task run's events, so a run in Marquez names the code that ran; a dbt run started by the task inherits it through its parent.
+    None where the OpenLineage client is not installed or git cannot name the commit: the event goes without it."""
+    sha = commit()
+    if sha is None:
+        return None
+    try:
+        import attr
+        from openlineage.client.facet_v2 import RunFacet
+    except Exception:
+        return None
+
+    @attr.define
+    class CodeVersionRunFacet(RunFacet):
+        commit: str
+        repository: str
+
+    return {CODE_VERSION_FACET: CodeVersionRunFacet(commit=sha, repository=REPOSITORY)}
 
 
 def in_repo(body):

@@ -8,7 +8,9 @@ score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run 
 
 1. **plan**: `dt.registry.estimate_job:plan_main`, the checkout's code (pgdt_pins.task): resolves `<model>@<alias>` once, exports the inputs
    to the scratch folder `<state>/estimate_run/current/inputs`, opens the MLflow run tagged `estimate_outputs=pending` and prints a JSON
-   object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`.
+   object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`. Its asset inlets are
+   the contracted engine input models it exports (pgdt_loaders.engine_inputs, from dbt's YAML), so the MLflow run's `openlineage_run_id`
+   leads in Marquez to those inputs and to the clone's commit.
 2. **areas**: a TaskFlow task that only parses that JSON into one set of DockerOperator arguments per area: the image, the model's
    repository (MODELS, never read from MLflow) at the digest plan read, refused unless it is `sha256:<64 hex>`; and the arguments of the
    image's entry point (`substation-load score --inputs /data/inputs`, packages/substation-load/Dockerfile). It imports nothing of the
@@ -42,11 +44,12 @@ import sys
 import pendulum
 from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.providers.standard.operators.bash import BashOperator
-from airflow.sdk import DAG, Param, task
+from airflow.sdk import DAG, Asset, Param, task
 from docker.types import Mount  # noqa: TID251 (DockerOperator's mount type; no database is reached)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from pgdt_pins import ENGINE_RUN_ENV, OWNER, STATE_DIR, call, in_repo, paths  # noqa: E402
+import pgdt_loaders  # noqa: E402
+from pgdt_pins import ENGINE_RUN_ENV, OWNER, STATE_DIR, call, enable, in_repo, paths  # noqa: E402
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
 from pgdt_pins import task as pinned_task  # noqa: E402
@@ -132,51 +135,55 @@ def step(name, on_no_run):
     }
 
 
-with DAG(
-    dag_id=DAG_ID,
-    description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
-    schedule=None,  # triggered, until its inputs are complete from the warehouse (decision 0080 point 2: then on Assets)
-    start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
-    catchup=False,
-    max_active_runs=1,  # the scratch folder is the DAG's alone
-    params={
-        "model": Param(
-            "substation-load",
-            type="string",
-            enum=list(MODELS),
-            title="model",
-            description="The registered model whose version runs.",
-        ),
-        "alias": Param(
-            "challenger",
-            type="string",
-            enum=["challenger", "champion"],
-            title="alias",
-            description="The alias whose version runs, resolved once by plan.",
-        ),
-        "areas": Param(
-            list(AREAS),
-            type="array",
-            items={"type": "string", "enum": list(AREAS)},
-            minItems=1,
-            uniqueItems=True,
-            title="areas",
-            description="The areas to score, one at a time.",
-        ),
-        "kpi_run": Param(
-            "",
-            type="string",
-            pattern="^[0-9a-f]*$",
-            title="KPI run",
-            description="The evaluation run whose KPIs the run records; empty: the version's newest.",
-        ),
-    },
-    default_args={"owner": OWNER},
-    tags=["pgdt", "model"],
-    doc_md=__doc__,
+with (
+    DAG(
+        dag_id=DAG_ID,
+        description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
+        schedule=None,  # triggered, until its inputs are complete from the warehouse (decision 0080 point 2: then on Assets)
+        start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
+        catchup=False,
+        max_active_runs=1,  # the scratch folder is the DAG's alone
+        params={
+            "model": Param(
+                "substation-load",
+                type="string",
+                enum=list(MODELS),
+                title="model",
+                description="The registered model whose version runs.",
+            ),
+            "alias": Param(
+                "challenger",
+                type="string",
+                enum=["challenger", "champion"],
+                title="alias",
+                description="The alias whose version runs, resolved once by plan.",
+            ),
+            "areas": Param(
+                list(AREAS),
+                type="array",
+                items={"type": "string", "enum": list(AREAS)},
+                minItems=1,
+                uniqueItems=True,
+                title="areas",
+                description="The areas to score, one at a time.",
+            ),
+            "kpi_run": Param(
+                "",
+                type="string",
+                pattern="^[0-9a-f]*$",
+                title="KPI run",
+                description="The evaluation run whose KPIs the run records; empty: the version's newest.",
+            ),
+        },
+        default_args={"owner": OWNER},
+        tags=["pgdt", "model"],
+        doc_md=__doc__,
+    ) as dag
 ):
     plan = BashOperator(
-        **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV)
+        **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV),
+        # the contracted inputs it exports
+        inlets=pgdt_loaders.assets(Asset, *pgdt_loaders.engine_inputs()),
     )
 
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
@@ -234,3 +241,5 @@ with DAG(
 
     score_area >> record
     [plan, score_area, record] >> fail
+    # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
+    enable(dag)

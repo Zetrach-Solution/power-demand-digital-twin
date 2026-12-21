@@ -76,16 +76,17 @@ export AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=True
 export AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD="${AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD:-'$AIRFLOW_HOME/venv/bin/python' -I '$PGDT_REPO/orchestration/airflow_conf/pgdt_airflow_db.py'}"
 
 # Lineage (the OpenLineage provider, installed from airflow_lineage_requirements.txt): every task's run and job events go to Marquez on this host, loopback only
-# (orchestration/lineage/docker-compose.yml). No source code (a Bash task's command line) and no full task info (its parameters and environment) is sent:
-# what leaves a task is its name, its state, its times and the datasets the DAG declares by name (orchestration/lineage_datasets.py).
-# The JSON sits in a single-quoted variable: `${VAR:-{...}}` ends at the first `}`, so when VAR was already set (a shell that sourced this file before) it
-# appended a stray `}` to a good value and the lineage stopped without an error.
-_pgdt_ol_transport='{"type":"http","url":"http://127.0.0.1:15000","endpoint":"api/v1/lineage","timeout":5}'
-export AIRFLOW__OPENLINEAGE__TRANSPORT="${AIRFLOW__OPENLINEAGE__TRANSPORT:-$_pgdt_ol_transport}"
-unset _pgdt_ol_transport
+# (RUNBOOK, "Lineage on ESI (Marquez)"). No source code (a Bash task's command line) and no full task info (its parameters and environment) is sent:
+# what leaves a task is its name, its state, its times, its code version and the warehouse tables it declares as Airflow assets (inlets and outlets).
+# The client's configuration, its transport and the warehouse's one dataset namespace, is orchestration/lineage/openlineage.yml, for the provider and,
+# as OPENLINEAGE_CONFIG in every task's environment, for dbt-ol.
+export AIRFLOW__OPENLINEAGE__CONFIG_PATH="${AIRFLOW__OPENLINEAGE__CONFIG_PATH:-$PGDT_REPO/orchestration/lineage/openlineage.yml}"
+export OPENLINEAGE_CONFIG="${OPENLINEAGE_CONFIG:-$AIRFLOW__OPENLINEAGE__CONFIG_PATH}"
 export AIRFLOW__OPENLINEAGE__NAMESPACE="${AIRFLOW__OPENLINEAGE__NAMESPACE:-pgdt}"
-# Selective: only a DAG that calls lineage_datasets.enable(dag) emits, so a DAG's docstring and description (which do leave, as its documentation facet) are
-# reviewed one DAG at a time. Today that is pgdt_verify.
+# The code version on every task run: the clone's commit and the repository (orchestration/pgdt_pins.py code_version_facet).
+export AIRFLOW__OPENLINEAGE__CUSTOM_RUN_FACETS="pgdt_pins.code_version_facet"
+# Selective: only a DAG that calls pgdt_pins.enable(dag) emits, so a DAG's docstring and description (which do leave, as its documentation facet) are
+# reviewed one DAG at a time: the loaders, pgdt_dbt, pgdt_pipeline, estimate_run, scenario_run, pgdt_check_results and pgdt_verify.
 export AIRFLOW__OPENLINEAGE__SELECTIVE_ENABLE=True
 export AIRFLOW__OPENLINEAGE__DISABLE_SOURCE_CODE=True
 export AIRFLOW__OPENLINEAGE__INCLUDE_FULL_TASK_INFO=False
