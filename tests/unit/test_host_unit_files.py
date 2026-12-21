@@ -23,6 +23,8 @@ MOVED = {"common": ("user_host_timers", {"pgdt-docker-hygiene.timer", "pgdt-disk
                                      "pgdt-prd-check-results.timer"})}
 # the units changed after the move: the restore drill weekly, with the development database's dump (#1355; tests/unit/test_host_tasks.py)
 CHANGED = {"pgdt-restore-drill.service", "pgdt-restore-drill.timer"}
+# the units added to a moved folder after the move, which their own tests hold: Marquez's restic backup (#1368)
+ADDED = {"svc": {"pgdt-lineage-restic.service", "pgdt-lineage-restic.timer"}}
 NEW = {"user"}                                         # the folders no section of host_tasks.yaml declared: the development account's (#1355)
 sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
@@ -55,7 +57,7 @@ def base(tmp_path_factory):
 def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_but_a_disabled_timers_install(base, capsys, role):
     mod, declared = base
     section = mod.load(declared)[MOVED[role][0]]
-    files = _files(role)
+    files = {u: data for u, data in _files(role).items() if u not in ADDED.get(role, set())}
     assert {u for u in files if u.endswith(".timer")} == {u for e in section.values() for u in e["units"] if u.endswith(".timer")}
     moved = 0
     for name, entry in section.items():
@@ -74,7 +76,7 @@ def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_
 def test_the_timers_a_folder_enables_are_the_ones_the_base_enabled(base, role):
     mod, declared = base
     section = mod.load(declared)[MOVED[role][0]]
-    enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data}
+    enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data} - ADDED.get(role, set())
     assert enabled == {u for e in section.values() if e["enabled"] for u in e["units"] if u.endswith(".timer")} == MOVED[role][1]
 
 
