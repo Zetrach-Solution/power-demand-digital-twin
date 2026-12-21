@@ -21,11 +21,12 @@ import numpy as np
 
 from pddt_scenarios import job
 from pddt_scenarios.base_case import BaseCase, Series
+
+# the composition and the weather year live in the spec module, the one the API may import (decision 0081 point 5.2)
+from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, build_version
 from pddt_scenarios.tracking import ResolvedBaseCase
 
-PUBLISHED_WEATHER_YEAR = 2024
-"""The weather year of every published build: FY2024, April 2024 to March 2025, as `base_case.HOURS`. Another year is a later modification
-type."""
+__all__ = ["KW_PER_MW", "PUBLISHED_WEATHER_YEAR", "PubBaseCaseSource"]
 
 KW_PER_MW = 1000.0
 
@@ -74,7 +75,7 @@ class PubBaseCaseSource:
         """The run id of the newest published build of the resolved version, looked up once per version."""
         key = (resolved.model_name, resolved.version)
         if key not in self._builds:
-            rows = self._rows(self.BUILD, (f"{resolved.model_name}.{resolved.version}",))
+            rows = self._rows(self.BUILD, (build_version(resolved.model_name, resolved.version),))
             if not rows:
                 raise LookupError(f"no published build of {resolved.model_uri}")
             self._builds[key] = rows[0]["run_id"]

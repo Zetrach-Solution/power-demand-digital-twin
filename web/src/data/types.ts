@@ -232,8 +232,12 @@ export type ScenarioRun = components["schemas"]["ScenarioRun"];
 /** One page of a succeeded run's KPIs, ordered by station then KPI; `next` is the cursor of the next page, null on the last. */
 export type ScenarioKpiPage = components["schemas"]["ScenarioRunKpis"];
 export type ScenarioKpiRow = ScenarioKpiPage["rows"][number];
+/** The base case a member's spec names, as the API serves it: the page never types a model name, an alias or a weather year. */
+export type ScenarioBaseCase = components["schemas"]["ScenarioBaseCase"];
 
 export interface GridData {
+  /** The base case of a member's scenario spec (GET /v1/scenarios/base-case). A refusal (403, 503) throws an `ApiError`. */
+  getScenarioBaseCase(): Promise<ScenarioBaseCase>;
   /** Submit a scenario spec as a run of the caller's organisation (POST /v1/scenarios/runs, 202). A refusal (403, 422, 429, 503) throws an `ApiError`. */
   submitScenario(spec: ScenarioSpec): Promise<ScenarioRunAccepted>;
   /** One scenario run's status. A refusal throws an `ApiError`. */

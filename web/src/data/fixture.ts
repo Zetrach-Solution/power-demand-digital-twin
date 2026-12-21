@@ -448,6 +448,12 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     return r;
   };
   return {
+    // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
+    getScenarioBaseCase: async () => ({
+      model_name: "fixture-estimate",
+      alias: "champion",
+      weather_year: new Date(opening.asOf).getUTCFullYear(),
+    }),
     submitScenario: async (spec) => {
       const spec_hash = hashOf(JSON.stringify(spec));
       const old = [...runs.values()].find((r) => r.run.spec_hash === spec_hash && r.run.status !== "failed");

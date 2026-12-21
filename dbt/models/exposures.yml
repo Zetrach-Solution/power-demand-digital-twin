@@ -377,4 +377,13 @@ exposures:
     meta: {route: "/v1/checks", reads: [metadata.check_result]}
     depends_on:
       - "source('pgdt_pub', 'check_result')"
+  - name: api_v1_scenarios_base_case
+    label: "GET /v1/scenarios/base-case"
+    type: application
+    description: "The read-only API route GET /v1/scenarios/base-case, declared in dt/api/routes/scenarios.py. Generated from its x-reads."
+    owner: {name: platform}
+    meta: {route: "/v1/scenarios/base-case", reads: [metadata.build_info, metadata.build_definition]}
+    depends_on:
+      - "source('pgdt_pub', 'build_info')"
+      - "source('pgdt_pub', 'build_definition')"
 # catalogue-facts:end

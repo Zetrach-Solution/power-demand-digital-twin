@@ -1736,6 +1736,28 @@
      ]
     }
    },
+   "/v1/scenarios/base-case": {
+    "get": {
+     "description": "The base case of a member's scenario spec: {model_name, alias, weather_year}, the registered model of the newest sealed build under its\nchampion alias, and the published weather year; never the build's version. 403 when the token names no single organisation, 503 when no\nsealed build names a registry version or the store cannot be read.",
+     "operationId": "scenario_base_case_v1_scenarios_base_case_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Scenario Base Case",
+     "x-grain": "area_hourly",
+     "x-reads": [
+      "metadata.build_info",
+      "metadata.build_definition"
+     ]
+    }
+   },
    "/v1/scenarios/runs": {
     "post": {
      "description": "Submit a scenario spec as a run of the caller's organisation: 202 with `Location`, the run's status route, and {run_id, status, spec_hash}.\nThe same spec again answers its open or succeeded run. 403 when the token names no single organisation, 422 for a body that is not a valid\nspec, 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable.",
@@ -2813,6 +2835,13 @@
     "GET"
    ],
    "checks"
+  ],
+  [
+   "/v1/scenarios/base-case",
+   [
+    "GET"
+   ],
+   "scenario_base_case"
   ],
   [
    "/v1/scenarios/runs",
