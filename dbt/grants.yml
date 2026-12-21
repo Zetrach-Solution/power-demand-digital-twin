@@ -202,6 +202,12 @@ dev_schema_by_migration:
 # in one of them for that folder alone (macros/guards.sql); governance/role_probes.py DECLARED_DIRECT names these grants as role's own.
 reader_schemas_by_migration:
   "202612181610": [canonical, grid, public_data, staging]
+# elementary's schema beside each target's (dbt_project.yml, models.elementary; macros/guards.sql), each owned by that target's login and holding
+# nothing for any other role. The superuser creates them by running the migration (pgdt_migrator holds no CREATE on the database); its header says how.
+elementary_schemas_by_migration:
+  "202612211200":
+    dbt_dev_elementary: dbt_dev_runner    # dev_role
+    dbt_prod_elementary: dbt_runner       # role
 
 # migration 048: the row policies that let the role read what a migration above granted. A relation with row-level security and no policy naming the role reads as empty, without an error.
 policies_by_migration:

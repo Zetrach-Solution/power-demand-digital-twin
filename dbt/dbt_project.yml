@@ -179,8 +179,8 @@ models:
         columns: true
       +enabled: "{{ (target.name != 'dev') | as_bool }}"
   # elementary (#1115, packages.yml): its models in a schema of their own, <target schema>_elementary (dbt_dev_elementary, dbt_prod_elementary),
-  # the one custom schema macros/guards.sql admits. Off until a Platform migration creates those two schemas, since neither dbt login may create
-  # a schema (dbt/README.md, "Where it writes"). The elementary tests in models/ carry the same switch; tests/unit/test_dbt_project.py holds the
+  # the one custom schema macros/guards.sql admits. Off until those two schemas exist, since neither dbt login may create a schema (dbt/README.md,
+  # "Where it writes"): db/migrate_202612211200_elementary_schemas.sql creates them, run once by the superuser. The elementary tests in models/ carry the same switch; tests/unit/test_dbt_project.py holds the
   # two equal, so one pull request turns both on. That pull request also sets the flag
   # require_explicit_package_overrides_for_builtin_materializations: false (elementary's install step: its tests record their results through
   # its override of dbt's test materialization); until then every test runs on dbt's own materialization, as before.
