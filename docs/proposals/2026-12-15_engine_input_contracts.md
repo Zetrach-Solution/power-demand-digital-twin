@@ -57,6 +57,11 @@ published, and whether they are recomputed from the warehouse waits on a decisio
 
 The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco_tier1_assembly`, `tepco_pdf_edge_candidate`;
 `governance/undeclared_tables_baseline.txt:90`); none of them is declared, and none is shown to hold rows 21 to 25, so those stay (c).
+For rows 22 to 24 the catalogue settles it (#1434, read as `pgdt_ci_ro`): no relation in the warehouse has a column `busbar`, `circuit`,
+`direct_customers`, `generators` or `grade`, the keys and values of the engine's three schemas (`substation_load.schemas`), and the five
+TEPCO topology relations (the three above, `public_data.tepco_yosochoryu_line` and `public_data.tepco_yosochoryu_ss`) are edges, line
+assemblies and planned-flow rows, not busbar circuits. The three tables are not in the warehouse; a loader comes first (below, "Missing
+inputs").
 
 ## What this slice adds
 
