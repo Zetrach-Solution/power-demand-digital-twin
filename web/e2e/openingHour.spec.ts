@@ -1,6 +1,6 @@
 import { SERVED_COPY } from "../src/data/strings.served";
 import { expect, test } from "./base";
-import { cursorHour, monthBarBox, open, setSlider, timeOnPhone } from "./helpers";
+import { brushYear, cursorHour, open, setSlider, timeOnPhone } from "./helpers";
 
 // The opening hour on the time card (acceptance 7(i) of docs/design/spec-one-fact-one-place.md): one button after the hour label; marked current at the opening hour with the short tooltip;
 // away from it a press returns the cursor, keeps the window, and the tooltip is the "after the cursor moves" row; tap opens, Escape closes with the focus back on the button.
@@ -24,12 +24,7 @@ for (const lang of ["en", "ja"] as const)
     await expect(button).toBeFocused();
 
     // A window is set, then the cursor moves inside it.
-    const box = await monthBarBox(page);
-    const y = box.y + box.height / 2;
-    await page.mouse.move(box.x + box.width * 0.2, y);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.6, y, { steps: 8 });
-    await page.mouse.up();
+    await brushYear(page, 0.2, 0.6);
     const win = await page.getByTestId("time-region").getAttribute("data-window");
     expect(win).toBeTruthy();
     await setSlider(page, 2000);

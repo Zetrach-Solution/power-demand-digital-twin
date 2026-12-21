@@ -114,6 +114,46 @@ export const monthBarBox = async (page: Page) => {
   return (await page.getByTestId("window-track-bed").boundingBox())!;
 };
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/** The window's two handles, in order. Below 1100 px each is a 44 px target over the bar, and a press on one moves that end of the window: it starts no brush and no double-click. */
+const handleBoxes = async (page: Page): Promise<Box[]> =>
+  Promise.all(["window-start", "window-end"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+
+/**
+ * Drags across the month bar from one fraction of the year to another and sets the window to that span. A brush covers the span between its ends whichever way it is dragged, so the drag
+ * starts at the end that is clear of the handles' targets (on a phone's bar they cover the outer 22 px at each end at the whole year). `hold` leaves the button down, for a test of what
+ * is drawn during the drag. It fails where both ends lie on a handle, as they did on the phone's bar once a window narrowed it (#1409).
+ */
+export const brushYear = async (page: Page, a: number, b: number, { hold = false } = {}) => {
+  const box = await monthBarBox(page);
+  const y = box.y + box.height / 2;
+  const handles = await handleBoxes(page);
+  const clear = (x: number) => handles.every((h) => x < h.x || x > h.x + h.width);
+  const [from, to] = [box.x + box.width * a, box.x + box.width * b];
+  const ends = clear(from) ? [from, to] : clear(to) ? [to, from] : null;
+  if (!ends) throw new Error(`both ends of a brush from ${a} to ${b} lie on a handle of the ${box.width} px bar`);
+  await page.mouse.move(ends[0]!, y);
+  await page.mouse.down();
+  await page.mouse.move(ends[1]!, y, { steps: 8 });
+  if (!hold) await page.mouse.up();
+};
+
+/** A double-click on the month bar, at the middle of its widest stretch clear of the handles' targets: it returns the window to the whole year. */
+export const resetByDoubleClick = async (page: Page) => {
+  const bed = await monthBarBox(page);
+  const [start, end] = await handleBoxes(page);
+  const right = bed.x + bed.width;
+  const gaps = [
+    [bed.x, start!.x],
+    [start!.x + start!.width, end!.x],
+    [end!.x + end!.width, right],
+  ].map(([l, r]) => [Math.max(l!, bed.x), Math.min(r!, right)] as const);
+  const [l, r] = gaps.reduce((best, g) => (g[1] - g[0] > best[1] - best[0] ? g : best));
+  if (r - l < 4) throw new Error(`the handles' targets cover the ${bed.width} px bar: no point to double-click`);
+  await page.mouse.dblclick((l + r) / 2, bed.y + bed.height / 2);
+};
+
 export const setSlider = async (page: Page, value: number) => {
   await timeOnPhone(page);
   await page.getByTestId("cursor-slider").evaluate((el, v) => {

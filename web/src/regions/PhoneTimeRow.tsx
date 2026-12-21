@@ -90,8 +90,11 @@ export function PhoneTimeRow({
       )}
       {steps && dayButton(1)}
       {/* The way back to the whole year, only while a window is set (Designer, Zetrach-Solution/power-grid-dt-history#1538, ruling 3): a 44 px target with the reset row as its name and no text. In the
-          compact peek the drawn circle stays the row's size and the target reaches past it, so the peek keeps its height. */}
-      {!whole && (
+          compact peek the drawn circle stays the row's size and the target reaches past it, so the peek keeps its height. Its slot is kept empty at the whole year, so the month bar keeps
+          its width when a window is set: a bar that narrowed by the button's width under a drag threw the handle to the year's end, and left the handles' 44 px targets covering it (#1409). */}
+      {whole ? (
+        <span aria-hidden="true" className="w-11 shrink-0" data-testid="phone-window-reset-slot" />
+      ) : (
         <button
           type="button"
           className={cn("inline-flex h-11 w-11 shrink-0 items-center justify-center", compact && "-my-1.5")}
