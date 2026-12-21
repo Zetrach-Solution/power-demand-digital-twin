@@ -193,30 +193,16 @@ const CASCADES = {
   "frame light": { ...page, ...block("control.css", '[data-look="control"][data-theme="light"]') },
   "frame dark": { ...page, ...block("control.css", '[data-look="control"][data-theme="dark"]') },
 };
-/** Pairs measured short today and open on defect #304 (docs/product/defects.md). Each is asserted to be still short, so a fix fails here until its entry is removed. */
-const OPEN = new Set([
-  "page dark: --map-label-water on --bg (place names)",
-  "frame light: --map-label-water on --map-water",
-  "frame light: --map-label-water on --map-label-halo",
-  "frame light: --map-label-water on --bg (place names)",
-  "frame dark: --map-label on --map-land",
-  "frame dark: --map-label-water on --map-label-halo",
-  "frame dark: --map-label at 0.75 on --map-land",
-  "frame dark: --map-label at 0.75 on --map-water",
-]);
-
 describe("the contrast of the map's labels, in both themes and both cascades", () => {
   const table = Object.entries(CASCADES).flatMap(([name, t]) =>
     labelPairs(t).map(([pair, ratio]) => [`${name}: ${pair}`, ratio] as const),
   );
-  it("every pair reaches 4.5:1, but for those open on #304", () => {
-    console.info(table.map(([p, r]) => `${r.toFixed(2)}  ${p}${OPEN.has(p) ? "  (open, #304)" : ""}`).join("\n"));
+  it("every pair reaches 4.5:1", () => {
+    console.info(table.map(([p, r]) => `${r.toFixed(2)}  ${p}`).join("\n"));
     for (const [p, r] of table) {
       expect(Number.isFinite(r), p).toBe(true);
-      if (OPEN.has(p)) expect(r, `${p} now passes: remove it from OPEN`).toBeLessThan(TEXT_CONTRAST_MIN);
-      else expect(r, p).toBeGreaterThanOrEqual(TEXT_CONTRAST_MIN);
+      expect(r, p).toBeGreaterThanOrEqual(TEXT_CONTRAST_MIN);
     }
-    expect([...OPEN].filter((p) => !table.some(([q]) => q === p))).toEqual([]);
   });
 });
 
