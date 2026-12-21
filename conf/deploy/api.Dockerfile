@@ -11,7 +11,7 @@
 # Both stages are python:3.12-slim (Debian 13, Python 3.12.16); a raise stays on that tag line. The digest is Docker Hub's; it is read through
 # mirror.gcr.io, Google's public read-through mirror of Docker Hub, because anonymous pulls from Docker Hub are rate-limited (429 on 2026-11-26).
 # A digest names the same bytes on either registry.
-FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS builder
+FROM mirror.gcr.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS builder
 WORKDIR /src
 COPY requirements_lock.txt ./
 COPY conf/deploy/api_closure.py conf/deploy/api_closure.py
@@ -37,7 +37,7 @@ RUN python -m pip install --require-hashes --no-deps --disable-pip-version-check
  && cp -r /tmp/unpacked/pgdt-*.dist-info /out/site/ \
  && python -I -c "import sys; sys.path[:0] = ['/out/app', '/out/site']; import pddt_scenarios.spec"
 
-FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
+FROM mirror.gcr.io/library/python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin pgdt
 COPY --from=builder /out/site /opt/site
 COPY --from=builder /out/app /app
