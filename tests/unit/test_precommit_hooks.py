@@ -587,14 +587,20 @@ def test_zizmor_runs_offline_and_no_audit_is_disabled_as_a_whole():
 
 
 def test_actionlint_knows_every_self_hosted_label_the_workflows_ask_for():
-    """actionlint refuses a runner label it does not know; .github/actionlint.yaml lists the custom ones, which .github/runners.yaml declares."""
+    """actionlint refuses a runner label it does not know; .github/actionlint.yaml lists the custom ones, which .github/runners.yaml declares. A
+    `runs-on` of `fromJSON(needs.<job>.outputs.<name>)` (promote.yml's gate) asks for each label list that output's expression can give."""
     known = set(yaml.safe_load((ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8"))["self-hosted-runner"]["labels"])
     asked = set()
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
-        for job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).values():
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}
+        for job in jobs.values():
             labels = job.get("runs-on", [])
-            if isinstance(labels, list) and "self-hosted" in labels:
-                asked |= set(labels) - {"self-hosted", "linux", "x64", "windows"}
+            m = re.fullmatch(r"\$\{\{ fromJSON\(needs\.([\w-]+)\.outputs\.([\w-]+)\) \}\}", labels) if isinstance(labels, str) else None
+            choices = [yaml.safe_load(c) for c in re.findall(r"'(\[[^']*\])'", jobs[m.group(1)]["outputs"][m.group(2)])] if m else [labels]
+            assert choices, path.name
+            for labels in choices:
+                if isinstance(labels, list) and "self-hosted" in labels:
+                    asked |= set(labels) - {"self-hosted", "linux", "x64", "windows"}
     assert asked and asked == known, (asked, known)
 
 

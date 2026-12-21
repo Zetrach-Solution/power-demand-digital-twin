@@ -56,10 +56,11 @@ A merge reaches the members in two moves, and only the second needs a person.
    (decision 0051, slices 2 and 3). Its `publish` job builds the same commit on a GitHub-hosted runner and pushes the images to GHCR with
    their attestations (slice 7). Staging on ESI serves a release bundle deployed by the Lead with `conf/deploy/staging_deploy.py bundle`.
 2. **Promotion is a dispatch and an approval.** The Lead dispatches `.github/workflows/promote.yml` (`promote` with a tag and the commit
-   staging served, or `rollback`). Its `record` job runs in the GitHub environment `production`, which requires the approval of its one
-   reviewer and deploys from `main` only (`infra/terraform/github`, applied with Terraform; RUNBOOK, "GitHub settings as code (Terraform)").
-   For a `data-platform` release the job `deploy-svc` follows on the **deploy runner** `pgdt-svc`, in the same environment: it waits for
-   the window (outside 01:45-07:00 Tokyo time and no DAG run), moves the clone to the tag, runs `install_user_env.sh --role svc` and
+   staging served, or `rollback`). One approval per release (#981): its `plan` job only checks and writes nothing, and its `gate` job,
+   the one job in the GitHub environment `production`, waits for the approval of its one reviewer (deployments from `main` only;
+   `infra/terraform/github`, applied with Terraform; RUNBOOK, "GitHub settings as code (Terraform)"). Then `record`, on a GitHub-hosted
+   runner and the only job whose token writes contents, cuts the tag and writes the record; no self-hosted job holds `contents: write`.
+   For a `data-platform` release the job `deploy` then runs on the **deploy runner** `pgdt-svc` and waits for the window (outside 01:45-07:00 Tokyo time and no DAG run), moves the clone to the tag, runs `install_user_env.sh --role svc` and
    `host_tasks.py migrate` (Flyway), restarts Airflow, checks its health and records the outcome (decision 0073; RUNBOOK, "Deploying to an
    ESI account"). The runner polls GitHub outbound; its runner group admits `promote.yml` on `main` alone, and its job-started hook
    (`orchestration/host/deploy_runner_hook.sh`) refuses any other job. For a `grid` release the deploy is the Lead's step until slice 4 of
@@ -91,9 +92,9 @@ Release bundles go to `D:\pgdt_release\TAG`. The folders of the frozen warehouse
 
 | Runner | Label | Account | Jobs |
 |---|---|---|---|
-| `pgdt-svc` (the deploy runner: the user unit `pgdt-svc-runner`, `runsvc.sh` of `~/actions-runner`) | pgdt-svc (with linux, x64) | `pgdt-svc`, outbound HTTPS only; a runner group of its own restricted to this repository and to `promote.yml` on main | `promote.yml`'s `deploy-svc`. A job queued while the runner is down waits up to 24 hours in GitHub's queue |
+| `pgdt-svc` (the deploy runner: the user unit `pgdt-svc-runner`, `runsvc.sh` of `~/actions-runner`) | pgdt-svc (with linux, x64) | `pgdt-svc`, outbound HTTPS only; a runner group of its own restricted to this repository and to `promote.yml` on main | `promote.yml`'s `gate` and `deploy` for a `data-platform` promotion or rollback. A job queued while the runner is down waits up to 24 hours in GitHub's queue |
 | `pgdt-esi-db-<stamp>` (the runner pool on ESI, `pgdt-runner-scaler`: one container per job, at most six; RUNBOOK, "Runner pool on ESI") | esi-db (with linux, x64) | `dev` in a container of the account's rootless Docker, on the network `pgdt-dev`; no Docker socket; the development database as `pgdt_ci_ro` only; the egress allowlist | the jobs that need the database: the gates workflow's database job (on request) and the database agent job's `work` (`claude_db.yml`) |
-| the session runner of the Windows host (`${PGDT_SESSION_RUNNER_2}` in `.github/runners.yaml`, task `GitHubActionsRunner_PGDT_unit2`), being retired | deploy-staging | the logged-on account | `build_images.yml`'s build and staging deploy, and `promote.yml`'s `record`, which probes the Windows members' site; they move off it with #803 and #799 |
+| the session runner of the Windows host (`${PGDT_SESSION_RUNNER_2}` in `.github/runners.yaml`, task `GitHubActionsRunner_PGDT_unit2`), being retired | deploy-staging | the logged-on account | `build_images.yml`'s build and staging deploy, and `promote.yml`'s `gate` for a `grid` promotion or rollback or a `finish`, which probes the Windows members' site; they move off it with #803 and #799 |
 | `pgdt-deploy` (Windows service) | deploy | NETWORK SERVICE | none yet |
 | `pgdt-ai-1` (Windows service) | pgdt-ai | `.\pgdt-ai` | none: no workflow selects `pgdt-ai` |
 
