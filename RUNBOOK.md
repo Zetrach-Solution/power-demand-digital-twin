@@ -972,12 +972,12 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 Adding a check to `local.checks` does not add the ping line to the job; until the job
 has it, its check stays silent and alerts.
 
-**Applying the checks** (the project lead; CI never applies). The state lives in its
+**Applying the checks** (the project lead, by hand: decision 0088 keeps this configuration out of CI). The state lives in its
 own schema, `terraform_healthchecks`, of the state database `terraform_state` on `pgdt-db` (decision 0085), and
 holds the ping URLs. In a shell on `pgdt-db`'s own host, from the main checkout, with `terraform_rw`'s connection
 string and the Healthchecks project's read-write API key from the Lead's secret store (neither is ever written to a
-file). The shell reaches the state through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`,
-which `pg_hba.conf` admits `terraform_rw` on ("The state database"); no other machine reaches it as `terraform_rw`:
+file). The shell reaches the state through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`
+("The state database"):
 
 ```bash
 export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
@@ -1518,55 +1518,72 @@ docker exec -it pgdt-db psql -U postgres -c '\password terraform_rw'
 docker exec -it pgdt-db psql -U postgres -c '\password terraform_ro'
 ```
 
-Then `pgdt-db`'s `pg_hba.conf` admits `terraform_ro` alone to the database `terraform_state` alone (`scram-sha-256`), from the network of
-the drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port; `terraform_ro`'s connection
-string is the secret `PG_CONN_STR` of the environment `terraform-drift`. It admits `terraform_rw` alone, to `terraform_state` alone
-(`scram-sha-256`), only from the Docker network that `pgdt-db`'s published port `127.0.0.1:5432` delivers the host's own connections from
-(a connection through the published port arrives from the Docker network, not loopback), for the Lead's shell on that host that applies
-("Applying", next; "Applying the checks"). `terraform_rw`'s connection string stays in the Lead's secret store; no CI identity holds it.
+Then `pgdt-db`'s `pg_hba.conf` admits `terraform_rw` and `terraform_ro` over TCP to the database `terraform_state` alone, by
+`scram-sha-256`. The two lines are code: `db/dev_database_init/record_hba.sh` writes them (`TCP_ROLE_LINES` in `db/dev_database.py`), and
+`record_check.sql`'s rule reads them back. A record made before them gets them from `archive_warehouse.py record admit-tcp-roles`, which
+`promote.yml`'s deploy runs before Flyway, so they reach `pgdt-db` with the next promotion and nobody edits the file on the host.
+`terraform_rw`'s connection string is the secret `PG_CONN_STR` of the environment `terraform-apply`, and `terraform_ro`'s that of
+`terraform-drift` (decision 0088); the Lead's secret store keeps the only other copy.
 
-**Applying** (the project lead, from the main checkout, in a shell on `pgdt-db`'s own host; CI never applies). The token must
-administer the repository and the organisation's self-hosted runners (a classic token with `repo` and `admin:org`, or a fine-grained one
-with the repository's Administration and Environments and the organisation's Self-hosted runners, all write). The reviewer's id is the
-`id` field of the REST API's `users/<login>`; it is typed in the shell, never into a file:
+**The pool's path to `pgdt-db`.** `terraform.yml`'s jobs run on the runner pool (label `esi-db`), whose containers join the network
+`pgdt-dev` of the development account's rootless Docker, and whose egress allowlist admits `pgdt-dev-db:5432` alone ("The database job's
+runners"). `pgdt-db` is `pgdt-svc`'s container, published on that account's loopback. Until the pool has a path to `pgdt-db`'s Postgres
+port, both jobs fail by name at `init` (issue #1415).
 
-```bash
-export PG_CONN_STR=...                          # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
-export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
-export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
-terraform -chdir=infra/terraform/github init
-terraform -chdir=infra/terraform/github plan    # read it: imports and no change to the live settings, never a destroy
-terraform -chdir=infra/terraform/github apply
-```
+**Applying (pipeline)** (decision 0088). `infra/terraform/github` is applied by `terraform.yml` after merge; nobody applies it by hand.
+
+- **Trigger.** A push to main that changes `infra/terraform/github/**`, or `workflow_dispatch` with `run: apply` (the first apply, or a
+  re-apply after a drift ruling): `python governance/as_app.py -- gh workflow run terraform.yml -f run=apply`.
+- **Environment.** `terraform-apply`: main only, no required reviewer. The merged pull request, with the code owner's review that
+  `.github/CODEOWNERS` asks for on `infra/terraform/`, is the approval. The job's GitHub token is minted from the agents App for the run,
+  with Actions read, Administration write, Issues write and the organisation's Self-hosted runners write, and nothing else.
+- **Steps** (`.github/scripts/terraform_github.sh apply`). `init -lockfile=readonly` with the committed `.terraform.lock.hcl` and the runner
+  image's provider mirror, then `plan -out`, then the destroy guard, then `apply` of that saved plan. The log and the job summary carry
+  resource addresses and action counts only: the logs are public.
+- **The destroy guard.** A plan that deletes or replaces anything fails the run before the apply, unless the dispatch input `allow_destroy`
+  names each such address exactly (space-separated). A wanted destroy is a merged change, then a dispatch that names it.
+- **A red run.** Its log holds Terraform's `Error:` lines; the plan itself is never printed. A missing secret, a missing `terraform` (an
+  image older than this change: rebuild it, "Runner pool on ESI") or an unreachable state database fails by name. Fix the cause, then re-run
+  the job or dispatch `run: apply`.
+
+**One-time setup, by the project lead, before the first dispatch** (GitHub, Settings > Environments > New environment; each value from the
+Lead's secret store, never into a file):
+
+1. Create `terraform-apply`, with "Deployment branches and tags" set to "Protected branches only" (the first apply makes it `main`
+   only). Add its environment secrets `PGDT_AGENTS_KEY_PEM` (the agents App's private key), `PG_CONN_STR` (`terraform_rw`'s connection
+   string to `terraform_state`) and `PRODUCTION_REVIEWER_IDS` (`production`'s reviewer ids as a JSON list, `[<id>]`, the `id` field of the
+   REST API's `users/<login>`).
+2. Create `terraform-drift` the same way, with `PGDT_AGENTS_KEY_PEM`, `PG_CONN_STR` (`terraform_ro`'s connection string) and
+   `PRODUCTION_REVIEWER_IDS`.
+3. The Lead then dispatches `run: apply`. Its plan imports what exists and must show no delete; a second dispatch reports "No changes".
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
-pull request, before applying ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
+pull request ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
 approval for all external contributors", Settings, Actions, General). The GitHub provider has no resource for it (6.6.0, nor any
 release up to 6.13.0; integrations/terraform-provider-github#2108), so it stays a repository setting, checked by hand after any change
 to the repository's Actions settings.
 
 ### Drift detection (Terraform)
 
-**The read-only path.** `infra/terraform/github` declares the main-only environment `terraform-drift` and the label `infra/drift`
-(neither is live before the first apply), and `infra/terraform/readonly.tfbackend` sets the pg backend's three `skip_*_creation` flags, so
-`terraform_ro`, which may only SELECT, can initialise the backend. The job `drift` of the workflow `terraform_drift.yml` runs, daily and on
-dispatch, on the runner pool (label `esi-db`), in the environment `terraform-drift`, a plan of `infra/terraform/github` that never applies
-and, with `-lock=false`, never holds the lock an apply waits for:
+**The read-only path.** `infra/terraform/github` declares the main-only environment `terraform-drift` and the label `infra/drift`, and
+`infra/terraform/readonly.tfbackend` sets the pg backend's three `skip_*_creation` flags, so `terraform_ro`, which may only SELECT, can
+initialise the backend. The job `drift` of `terraform.yml` runs, daily and on dispatch (`run: drift`), on the runner pool (label `esi-db`),
+in the environment `terraform-drift`, a plan of `infra/terraform/github` that never applies and, with `-lock=false`, never holds the lock
+an apply waits for (`.github/scripts/terraform_github.sh drift`):
 
 ```bash
-terraform -chdir=infra/terraform/github init -input=false -backend-config=../readonly.tfbackend
-terraform -chdir=infra/terraform/github plan -lock=false -input=false -no-color -detailed-exitcode -out=drift.tfplan
+terraform -chdir=infra/terraform/github init -input=false -lockfile=readonly -backend-config=../readonly.tfbackend
+terraform -chdir=infra/terraform/github plan -input=false -lock=false -detailed-exitcode -out=<the job's temporary folder>/tfplan
 ```
 
-`-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made; the job
-turns 2 into an issue labelled `infra/drift`. Its identities read only: `PG_CONN_STR` is `terraform_ro`'s, and `GITHUB_TOKEN` an
-installation token, minted for the run, of a GitHub App whose permissions are all read.
+`-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made. On 2 the job
+opens one issue labelled `infra/drift`, or comments on the open one, with the resource addresses and their actions; on 0 it closes the open
+one; on 1 the run is red. Its identities read only: `PG_CONN_STR` is `terraform_ro`'s, and `GITHUB_TOKEN` an installation token of the
+agents App, minted for the run, whose permissions are all read; the issue is written with the job's own token (`issues: write`).
 
 **A drift plan.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
-apply it ("Applying", above). No agent picks drift up on its own: which side is right is a decision.
-
-**Until `terraform_drift.yml` is on main** (the Lead's pull request; an agent may not change `.github/`), drift shows only in the plan of
-the Lead's next apply.
+dispatch `terraform.yml` with `run: apply` ("Applying (pipeline)", above). No agent picks drift up on its own: which side is right is a
+decision.
 
 **Not covered: `infra/terraform/healthchecks`.** Its provider reads each check by its UUID, which a Healthchecks read-only key cannot do,
 so there is no read-only path; and its state holds the ping URLs.
@@ -1750,7 +1767,7 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-demand-digital-twin --token <token>
    --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
    and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
-   `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
+   `infra/terraform/github` and applied by `terraform.yml` after merge ("Applying (pipeline)"). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.
@@ -1940,8 +1957,9 @@ GitHub-hosted runners (`ubuntu-latest`; the repository is public, so they cost n
 `unit`, the whole suite on main (`full_suite.yml`, which also measures coverage), the end-to-end specs (`e2e.yml`, on request: eight
 shards of `e2e`, `e2e_all`), the dependency review (`supply_chain.yml`), the reviewer, the `status` job of
 `promote.yml`, the agent jobs of `claude.yml`, the `admit` job of `claude_db.yml` and `claude_publish.yml` ("Agent jobs"). Only the jobs that
-need the database run here, on runners labelled `esi-db`: the database job of `gates.yml` (on request) and the database agent job's
-`work` (`claude_db.yml`; "The database job's runners", below; `DATABASE_JOBS` in
+need the database run here, on runners labelled `esi-db`: the database job of `gates.yml` (on request), the database agent job's
+`work` (`claude_db.yml`) and the `apply` and `drift` jobs of `terraform.yml`, whose state is on `pgdt-db` (decision 0088; "The database
+job's runners", below; `DATABASE_JOBS` in
 `tests/unit/test_runner_labels.py`). The jobs that stay on the Windows host's runners, and why, are listed in the same test
 (`WINDOWS_HOST_JOBS`): the image build and the staging deploy. `promote.yml`'s `gate` takes the Windows host or `pgdt-svc`, as its
 `plan` job chooses (`tests/unit/test_promote.py` holds both); its `deploy` is an ESI deploy job on `pgdt-svc`. The required check `unit tests (no database)` no

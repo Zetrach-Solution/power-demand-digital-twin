@@ -306,6 +306,10 @@ jobs:
         run: .venv/bin/python -I governance/host_tasks.py checkout --target clone --role svc --to "$TAG"
       - name: install the account's environment and units, from the moved clone
         run: bash orchestration/host/install_user_env.sh --role svc
+      - name: pg_hba.conf admits the TCP roles record_hba.sh declares (idempotent; read back through pg_hba_file_rules)
+        # db/dev_database.py's TCP_ROLE_LINES, inserted before the reject when pgdt-db's file lacks one (decision 0088's Terraform state roles
+        # among them); a second run changes nothing, and a read-back that fails puts the old file back and fails the deploy.
+        run: .venv/bin/python db/archive_warehouse.py record admit-tcp-roles
       - name: Flyway migrate
         run: .venv/bin/python -I governance/host_tasks.py migrate
       - name: restart Airflow and wait for its health

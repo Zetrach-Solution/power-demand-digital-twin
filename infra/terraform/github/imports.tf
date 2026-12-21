@@ -10,15 +10,17 @@ import {
   id = "${var.repository}:28723514"
 }
 
-# The label `infra/drift` and the environment `terraform-drift` (#1318) were made by the code, so they are never imported.
+# The label `infra/drift` (#1318) is made by the code, so it is never imported.
 import {
   for_each = { for k, v in local.labels : k => v if k != "infra/drift" }
   to       = github_issue_label.this[each.key]
   id       = each.key
 }
 
+# Every environment is imported. The project lead creates `terraform-apply` and `terraform-drift` before the first apply, since their secrets
+# are what the apply runs with (RUNBOOK.md, "Applying (pipeline)"); the apply then restricts both to main.
 import {
-  for_each = setsubtract(toset(local.environments), ["terraform-drift"])
+  for_each = toset(local.environments)
   to       = github_repository_environment.this[each.key]
   id       = "${var.repository}:${each.key}"
 }

@@ -469,6 +469,7 @@ around the metrics.
 | スーパーユーザ | superuser | A PostgreSQL role with the SUPERUSER attribute. It skips every permission check, grants and row-level security alike. Here that is `postgres`, which today runs everything (`docs/ARCHITECTURE.md` §7). Not a person |
 | ドリフト | drift | A difference between two copies of a value that should be equal. Zero drift means they agree row by row |
 | 構成ドリフト | configuration drift | Live infrastructure that differs from its code: a setting changed by hand, or merged code never applied. A read-only Terraform plan finds it (RUNBOOK.md, "Drift detection (Terraform)"). Not the *drift* of two copies of a value |
+| (no single Japanese source term) | GitOps apply (pipeline apply) | Infrastructure code applied by the delivery pipeline after merge, never from a person's shell: the merged pull request is the approval, and the plan made after the merge is the one applied. The shape of HashiCorp's "Automate Terraform with GitHub Actions", HCP Terraform's VCS-driven runs and Atlantis. Here `terraform.yml` applies `infra/terraform/github` (decision 0088; RUNBOOK.md, "Applying (pipeline)") |
 | 手打ち | typed by hand | A number written into a document or page by a person or an agent instead of being generated from `docs/key_numbers.json`. Forbidden for published figures |
 | 来歴 | provenance | Which code and which data produced a published figure |
 | 台帳(負債) | ledger | Here "ledger" *is* right: `provenance_debt.txt` and friends record debts, and a debt list is a ledger |
