@@ -3,7 +3,7 @@
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it, and the
 file's closing block asserts what pgdt_ops_ro can do. These tests keep the file in the form both run, keep the refusal and the lock timeout first,
-hold the login to one membership and no grant of its own, hold what it may add to pgdt_read to the relations the five extracts read, and keep the
+hold the login to one membership and no grant of its own, hold what it may add to pgdt_read to the relations the extracts read, and keep the
 closing assertions; and they tie the login to dt/db, the role probes and the architecture model.
 """
 
@@ -36,7 +36,7 @@ def _code(sql):
 
 
 def _extract_reads():
-    """{relation: [extract names]} over the five extracts' SQL, comments stripped, by test_migrate_080's schema-qualified pattern."""
+    """{relation: [extract names]} over the four extracts' SQL, comments stripped, by test_migrate_080's schema-qualified pattern."""
     reads = {}
     for path in EXTRACTS:
         for rel in sorted(set(_REL.findall(_code(path.read_text(encoding="utf-8"))))):
