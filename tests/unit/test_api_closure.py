@@ -17,6 +17,7 @@ import api_closure as ac  # noqa: E402
 LOCK = ac.parse_lock((REPO / "requirements_lock.txt").read_text(encoding="utf-8"))
 DOCKERFILE = (REPO / "conf" / "deploy" / "api.Dockerfile").read_text(encoding="utf-8")
 DOCKERIGNORE = (REPO / "conf" / "deploy" / "api.Dockerfile.dockerignore").read_text(encoding="utf-8")
+AC_SOURCE = (REPO / "conf" / "deploy" / "api_closure.py").read_text(encoding="utf-8")
 
 
 def test_the_lock_is_read_with_its_own_lines_and_hashes():
@@ -49,14 +50,19 @@ def test_the_closure_carries_the_scenario_spec_and_its_modification_types_and_no
     assert {f"{src}{m}.py" for m in wanted} <= set(files)
     assert not [f for f in files if f.startswith(src) and f.removeprefix(src) in ("engine.py", "lake.py", "job.py", "tracking.py", "pub_source.py")]
     assert {"pydantic", "numpy", "rfc8785"} <= set(third) and not {"mlflow", "pyiceberg"} & set(third)
-    assert all(LOCK[n]["lines"] for n in ("pydantic", "numpy", "rfc8785"))
-    assert ac.image_path(src + "spec.py") == "pddt_scenarios/spec.py" and ac.image_path("dt/api/app.py") == "dt/api/app.py"
+    assert all(LOCK[n]["lines"] for n in ("pydantic", "numpy", "rfc8785", "setuptools"))
+
+
+def test_the_scenario_modules_are_written_at_their_import_path(tmp_path):
+    ac.copy_files(REPO, tmp_path, ["packages/scenario-engine/src/pddt_scenarios/spec.py", "dt/api/app.py"])
+    assert (tmp_path / "pddt_scenarios" / "spec.py").is_file() and (tmp_path / "dt" / "api" / "app.py").is_file()
+    assert not (tmp_path / "packages").exists()
 
 
 def test_the_builder_registers_the_entry_points_from_the_repositorys_own_wheel():
     code = "\n".join(line for line in DOCKERFILE.splitlines() if not line.lstrip().startswith("#"))
     builder = code.split("AS runtime", 1)[0]
-    assert "-r /out/build-requirements.txt" in builder and "--require-hashes" in builder and ac.BUILD_DISTS == ["setuptools"] and LOCK["setuptools"]["lines"]
+    assert "-r /out/build-requirements.txt" in builder and "--require-hashes" in builder and '"build-requirements.txt", ["setuptools"]' in AC_SOURCE
     assert "pip wheel --no-deps --no-build-isolation --no-index" in builder and ".dist-info /out/site/" in builder
     assert "import pddt_scenarios.spec" in builder.split("pip wheel", 1)[1]
     assert not re.search(r"(?m)^(RUN|COPY)[^\n]*(METADATA|entry_points\.txt)", code), "no hand-written .dist-info"
