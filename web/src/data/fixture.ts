@@ -17,6 +17,10 @@ import type {
   MemberReason,
   Opening,
   RegisterSource,
+  ScenarioKpiRow,
+  ScenarioRun,
+  ScenarioRunAccepted,
+  ScenarioSpec,
   ServiceAreas,
   StationStatistic,
   Unit,
@@ -305,6 +309,47 @@ export function headroomOf(unit: Unit, net: Float32Array, kind: HeadroomKind): H
   };
 }
 
+/** A stand-in for the write route's spec hash: the same spec text gives the same hash. */
+const hashOf = (text: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+};
+
+type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
+const countBelow = (a: ArrayLike<number>, v: number) => Array.from(a).filter((x) => x < v).length;
+
+/** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
+function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
+  const row = (kpi: string, value: number) => ({ station_id: m.station_id, kpi, value });
+  if (m.type === "add_pv") {
+    const peak = Math.max(...y.pv) || 1;
+    const scenario = Float32Array.from(y.net, (v, h) => v - ((y.pv[h] ?? 0) / peak) * (m.size_kw / 1000));
+    return [
+      row("added_energy_kwh", (y.pv.reduce((s, v) => s + v, 0) / peak) * m.size_kw),
+      row("curtailed_energy_kwh", 0),
+      row("reverse_flow_hours", countBelow(scenario, 0)),
+      row("reverse_flow_hours_base", countBelow(y.net, 0)),
+    ];
+  }
+  if (m.type === "add_load") {
+    const peak = Math.max(...y.net);
+    const excess = Array.from(y.net, (v) => Math.max(0, v + m.size_kw / 1000 - peak));
+    return [
+      row("added_energy_kwh", m.size_kw * HOURS),
+      row("overload_energy_kwh", excess.reduce((s, v) => s + v, 0) * 1000),
+      row("overload_energy_kwh_base", 0),
+      row("overload_hours", excess.filter((v) => v > 0).length),
+      row("overload_hours_base", 0),
+    ];
+  }
+  return [
+    row("curtailed_energy_kwh", 0),
+    row("reverse_flow_hours", countBelow(y.net, -m.power_kw / 1000)),
+    row("reverse_flow_hours_base", countBelow(y.net, 0)),
+  ];
+}
+
 /** `openingAgreed` plays a build whose opening rule is agreed (a development-build switch, `?opening=agreed`); the default is the placeholder case. */
 /** The most stations one fixture file holds: small enough that the over-the-limit state can be reached with the fixture's few stations. */
 export const FIXTURE_EXPORT_LIMIT = 40;
@@ -395,7 +440,55 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     if (i === undefined) throw new Error(`unknown unit ${key}`);
     return i;
   };
+  // The organisation's scenario runs, as the write route keeps them: one per spec, so a second submit of the same spec answers the first run.
+  const runs = new Map<string, { run: ScenarioRun; spec: ScenarioSpec; polls: number }>();
+  const runOf = (id: string) => {
+    const r = runs.get(id);
+    if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
+    return r;
+  };
   return {
+    submitScenario: async (spec) => {
+      const spec_hash = hashOf(JSON.stringify(spec));
+      const old = [...runs.values()].find((r) => r.run.spec_hash === spec_hash && r.run.status !== "failed");
+      if (old) return { run_id: old.run.run_id, status: old.run.status as ScenarioRunAccepted["status"], spec_hash };
+      const run_id = `00000000-0000-4000-8000-${String(runs.size + 1).padStart(12, "0")}`;
+      const at = "2026-12-21T00:00:00Z";
+      runs.set(run_id, {
+        run: { run_id, status: "queued", spec_hash, created_at: at, updated_at: at },
+        spec,
+        polls: 0,
+      });
+      return { run_id, status: "queued", spec_hash };
+    },
+    // Each read of the status moves a run one step on, queued to running to succeeded, so a page sees every state.
+    getScenarioRun: async (id) => {
+      const r = runOf(id);
+      const next = r.run.status === "queued" ? "running" : "succeeded";
+      if (r.polls++ > 0 && r.run.status !== "succeeded") r.run = { ...r.run, status: next };
+      return r.run;
+    },
+    // Two rows a page, so a page follows `next`. The values are synthetic, from the fixture's own series: never a real figure.
+    getScenarioKpis: async (id, cursor) => {
+      const r = runOf(id);
+      if (r.run.status !== "succeeded")
+        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+      // Ordered by station, then KPI, as the route orders them.
+      const sortKey = (k: ScenarioKpiRow) => `${k.station_id}\u0000${k.kpi}`;
+      const rows = (r.spec.modifications ?? [])
+        .flatMap((m) => scenarioKpisOf(m, years[at(m.station_id)]!))
+        .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
+      const from = Number(cursor ?? 0);
+      const more = from + 2 < rows.length;
+      return {
+        run_id: id,
+        spec_hash: r.run.spec_hash,
+        rows: rows.slice(from, from + 2),
+        limit: 2,
+        truncated: more,
+        next: more ? String(from + 2) : null,
+      };
+    },
     // The copy is exactly the approved rows; the fixture holds no copy text of its own, so nothing that is not a copy row can reach a page.
     getCopy: async () => SERVED_COPY,
     getKeyNumbers: async () => KEY_NUMBERS,

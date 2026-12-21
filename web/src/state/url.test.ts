@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import { initialState } from "./store";
-import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, toParams } from "./url";
+import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, scenarioRunOf, toParams } from "./url";
+
+test("a reload resumes the scenario run the address names, and a state write keeps it", () => {
+  const run = "00000000-0000-4000-8000-000000000001";
+  const p = toParams(initialState, new URLSearchParams(`run=${run}`));
+  expect(scenarioRunOf(p)).toBe(run);
+  expect(scenarioRunOf(new URLSearchParams("run=not-a-uuid"))).toBeNull();
+  expect(scenarioRunOf(new URLSearchParams(""))).toBeNull();
+});
 
 test("a state round-trips through the URL, and lang is left alone", () => {
   const state = {

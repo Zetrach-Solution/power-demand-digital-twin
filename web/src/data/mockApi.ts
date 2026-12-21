@@ -1,7 +1,8 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
+import { ApiError } from "./api";
 import { createFixtureData, FIXTURE_RUN_ID } from "./fixture";
 import type { components } from "./schema";
-import type { Audience, Frame } from "./types";
+import type { Audience, Frame, ScenarioSpec } from "./types";
 
 // A mock of the publication API's contract (dt/api/openapi.yaml), built from the synthetic fixtures. Every response body is typed by the generated
 // schema, so a shape the draft does not allow fails to compile. It stands in for the real endpoints until they exist; the real ones then
@@ -29,7 +30,34 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
   const run = { ...id, asOf: RUN.asOf };
   const frame = (f: Frame): S["Frame"] => ({ values: nullable(f.values), cap: f.cap });
 
+  // A refusal the fixture throws is answered with its status and body, as the route answers it.
+  const refusal = (e: unknown) => {
+    if (e instanceof ApiError) return HttpResponse.json(e.body as S["Error"], { status: e.status });
+    throw e;
+  };
+
   return [
+    // The Async Request-Reply routes: 202 with the status route in Location, the status, and the KPIs a page at a time (409 not_ready until the run succeeds).
+    http.post(url("/v1/scenarios/runs"), async ({ request }) => {
+      const spec = (await request.json().catch(() => null)) as ScenarioSpec | null;
+      if (!spec?.base_case)
+        return HttpResponse.json({ code: "invalid_spec", message: "not a valid spec" } satisfies S["Error"], {
+          status: 422,
+        });
+      const a = await data.submitScenario(spec);
+      return HttpResponse.json(a satisfies S["ScenarioRunAccepted"], {
+        status: 202,
+        headers: { Location: `/api/v1/scenarios/runs/${a.run_id}` },
+      });
+    }),
+    http.get(url("/v1/scenarios/runs/:runId"), async ({ params }) =>
+      data.getScenarioRun(String(params.runId)).then((r) => HttpResponse.json(r satisfies S["ScenarioRun"]), refusal),
+    ),
+    http.get(url("/v1/scenarios/runs/:runId/kpis"), async ({ params, request }) =>
+      data
+        .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
+        .then((p) => HttpResponse.json(p satisfies S["ScenarioRunKpis"]), refusal),
+    ),
     http.get(url("/healthz"), () => HttpResponse.json({ status: "ok" as const })),
     http.get(url("/v1/version"), () =>
       HttpResponse.json({

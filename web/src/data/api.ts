@@ -83,6 +83,17 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
   const frame = (f: Schemas["Frame"]): Frame => ({ values: Float32Array.from(f.values, nan), cap: f.cap });
 
   return {
+    // The generated body type requires the schema's `$defs`, a generator artifact (see ScenarioSpec); the spec is sent as it is.
+    submitScenario: async (spec) =>
+      await need(client.POST("/v1/scenarios/runs", { body: spec as Schemas["ScenarioSpec"] })),
+    getScenarioRun: async (run_id) =>
+      await need(client.GET("/v1/scenarios/runs/{run_id}", { params: { path: { run_id } } })),
+    getScenarioKpis: async (run_id, cursor) =>
+      await need(
+        client.GET("/v1/scenarios/runs/{run_id}/kpis", {
+          params: { path: { run_id }, query: cursor === undefined ? {} : { cursor } },
+        }),
+      ),
     getCopy: async () => (await need(client.GET("/v1/copy", {}))) as Copy,
     getKeyNumbers: async () => (await need(client.GET("/v1/key-numbers", {}))).values,
     getRegisterSources: async () => {
