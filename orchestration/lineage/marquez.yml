@@ -1,5 +1,6 @@
-# Marquez 0.51.1 configuration for the lineage view (orchestration/lineage/docker-compose.yml). It replaces the image's marquez.dev.yml,
-# which has a fixed database password and expects an OpenSearch service we do not run.
+# Marquez 0.51.1 configuration of the lineage store on the data platform account pgdt-svc: the units pgdt-marquez-db, pgdt-marquez and
+# pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services (RUNBOOK, "Lineage on ESI (Marquez)"). It replaces the image's
+# marquez.dev.yml, which has a fixed database password and expects an OpenSearch service we do not run.
 server:
   applicationConnectors:
   - type: http
@@ -16,6 +17,15 @@ db:
   password: ${MARQUEZ_DB_PASSWORD}
 
 migrateOnStartup: true
+
+# Retention: Marquez's own retention job deletes every job, run, dataset version and lineage event older than 730 days, once a day. 730 days
+# keeps the lineage of the current and the previous fiscal year's runs whole. The durable record of a published run is not Marquez but its
+# MLflow run (git sha, image digest, input hashes, OpenLineage run id) and the sealed run in pgdt_pub. Changing the number is a reversible
+# one-line change by the platform role.
+dbRetention:
+  frequencyMins: 1440
+  numberOfRowsPerBatch: 1000
+  retentionDays: 730
 
 graphql:
   enabled: true
