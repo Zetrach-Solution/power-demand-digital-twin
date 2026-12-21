@@ -1945,7 +1945,7 @@ sources:
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
                  notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded",
                                                                         release: {none: "the page is not recorded"}},
-                 ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant"}
+                 ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_demand", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant"}
         description: "Demand and PV reverse flow by municipality."
       - name: msm_weather
         config:
