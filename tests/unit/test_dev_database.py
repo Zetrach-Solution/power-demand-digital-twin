@@ -974,8 +974,8 @@ def test_a_record_restores_into_the_empty_slot_publishes_loopback_alone_and_is_n
     assert list(setup.iterdir()) == [], "this run's dump files are removed after a success"
 
 
-@pytest.mark.parametrize("db, host_name, refused", [("lab_database", "lab_database", False), ("pgdt_db", "lab_database", False),
-                                                    ("lab_database", None, True), ("pgdt_dbx", "lab_database", True)])
+@pytest.mark.parametrize("db, host_name, refused", [("wh_host_db", "wh_host_db", False), ("pgdt_db", "wh_host_db", False),
+                                                    ("wh_host_db", None, True), ("pgdt_dbx", "wh_host_db", True)])
 def test_a_record_takes_a_dump_of_either_name_of_the_warehouse_database_and_no_other(record_esi, monkeypatch, capsys, db, host_name, refused):
     """#1373: until the rename, a dump of the warehouse database is named after pgdt_db or after the name PGDT_DB_NAME gives on this host."""
     setup = record_esi[0]
