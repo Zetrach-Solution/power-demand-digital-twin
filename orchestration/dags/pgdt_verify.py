@@ -38,6 +38,9 @@ prints the branch and commit it checks, the release tag's commit.
 **How a task is judged.** By its script's exit code alone: 0 passes, anything else
 fails. Nothing reads the output text, and exit code 99 is not treated as "skipped".
 
+**Lineage.** check_contracts, golden_check and verify declare the warehouse tables their scripts read as Airflow asset inlets
+(orchestration/pgdt_loaders.py, SCRIPTS), and the OpenLineage provider sends them to Marquez with each task run's code version.
+
 **Which database role.** These scripts reach the database through `docker exec`. check_contracts and golden_check only read, and
 read as the read layer's login `pgdt_ops_ro` (`READ_ROLE` of orchestration/pgdt_pins.py, `DT_DB_ROLE` on their command lines alone;
 decision 0065 point 3). verify and ping_alive use dt/db's default, `pgdt_platform`. The one superuser opt-in is
@@ -61,12 +64,12 @@ import sys
 
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
-from airflow.sdk import DAG
+from airflow.sdk import DAG, Asset
 
 # The pins (checkout, Linux environment, target database, state directory, no WSL interop) are shared with the
 # other DAGs and live in orchestration/pgdt_pins.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import lineage_datasets as lineage  # noqa: E402
+import pgdt_loaders  # noqa: E402
 from pgdt_pins import (  # noqa: E402,F401
     ENV,
     OWNER,
@@ -78,18 +81,16 @@ from pgdt_pins import (  # noqa: E402,F401
     STATE_DIR,
     _interop,
     dbt_task,
+    enable,
 )
-
-# What the lineage view shows each task reading, by name (orchestration/lineage_datasets.py; every list is empty where the OpenLineage client is not installed).
-_READS = lineage.clone() + lineage.tables(
-    "canonical.demand", "canonical.flow", "canonical.node", "canonical.station_features"
-)
-LINEAGE_INLETS = {"check_contracts": _READS, "golden_check": _READS, "verify": _READS}
 
 
 def step(task_id, script, minutes, role=None):
     """One script from the checkout's root, judged by its exit code. `role`, when given, is the docker exec login it runs as: DT_DB_ROLE
-    on its command line alone, as pgdt_pipeline's script() sets it; ENV keeps DT_DB_ROLE pinned empty."""
+    on its command line alone, as pgdt_pipeline's script() sets it; ENV keeps DT_DB_ROLE pinned empty. The tables the script reads are its
+    inlets (pgdt_loaders.SCRIPTS)."""
+    path = script.split()[0]
+    lineage = pgdt_loaders.lineage(Asset, path) if path in pgdt_loaders.SCRIPTS else {}
     run = f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
     if REFUSED:
         return BashOperator(
@@ -117,7 +118,7 @@ def step(task_id, script, minutes, role=None):
         append_env=True,  # keep PATH and HOME; ENV's values win over the caller's
         skip_on_exit_code=None,  # every non-zero exit fails; 99 must not read as "skipped"
         execution_timeout=datetime.timedelta(minutes=minutes),
-        inlets=list(LINEAGE_INLETS.get(task_id, ())),
+        **lineage,
     )
 
 
@@ -150,4 +151,4 @@ with DAG(
     )
     contracts >> golden >> verify >> alive
     dbt_contracts >> alive
-    lineage.enable(dag)
+    enable(dag)

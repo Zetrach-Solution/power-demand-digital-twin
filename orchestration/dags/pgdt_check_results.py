@@ -37,9 +37,10 @@ import sys
 
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
-from airflow.sdk import DAG
+from airflow.sdk import DAG, Asset
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import pgdt_loaders  # noqa: E402
 from pgdt_pins import (  # noqa: E402
     ENV,
     OWNER,
@@ -47,6 +48,7 @@ from pgdt_pins import (  # noqa: E402
     READ_ROLE,  # the login the producer reads as, on its command line alone
     REFUSED,
     REPO,
+    enable,
     landing_names,
 )
 
@@ -72,7 +74,7 @@ def _refuse(task_id, minutes):
     )
 
 
-def _task(task_id, command, minutes):
+def _task(task_id, command, minutes, lineage=None):
     if REFUSED:
         return _refuse(task_id, minutes)
     return BashOperator(
@@ -82,6 +84,7 @@ def _task(task_id, command, minutes):
         append_env=True,  # keep PATH and HOME; ENV's values win over the caller's
         skip_on_exit_code=None,  # every non-zero exit fails; 99 must not read as "skipped"
         execution_timeout=datetime.timedelta(minutes=minutes),
+        **(lineage or {}),
     )
 
 
@@ -107,7 +110,9 @@ def produce_and_land(task_id, script, minutes):
         'echo "rows left in the landing folder: ${landed##*/}"; '
         'exit "$rc"'
     )
-    return _task(task_id, _in_repo(body), minutes)
+    return _task(
+        task_id, _in_repo(body), minutes, pgdt_loaders.lineage(Asset, script)
+    )  # the tables it reads, as asset inlets
 
 
 with DAG(
@@ -126,3 +131,4 @@ with DAG(
     )
     for task_id, script, minutes in PRODUCERS:
         produce_and_land(task_id, script, minutes) >> alive
+    enable(dag)  # the provider sends the producer's run, its inlets and its code version to Marquez

@@ -102,7 +102,7 @@ def _load(monkeypatch, path=DAG_FILE):
         "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": BashOperator},
         "airflow.providers.standard.operators.trigger_dagrun": {"TriggerDagRunOperator": TriggerDagRunOperator},
-        "airflow.sdk": {"DAG": _Dag, "Param": _Param},
+        "airflow.sdk": {"DAG": _Dag, "Param": _Param, "Asset": lambda name, uri: types.SimpleNamespace(name=name, uri=uri)},
         "pendulum": {"datetime": lambda *a, **k: (a, k)},
     }
     for name, attrs in stubs.items():

@@ -1,0 +1,18 @@
+# The OpenLineage client's configuration, one file for both emitters: Airflow's OpenLineage provider reads it through
+# AIRFLOW__OPENLINEAGE__CONFIG_PATH, and dbt-ol through OPENLINEAGE_CONFIG (both exported by orchestration/wsl/airflow_env.sh).
+# Events go to Marquez on this account's loopback (RUNBOOK, "Lineage on ESI (Marquez)").
+transport:
+  type: http
+  url: http://127.0.0.1:15000
+  endpoint: api/v1/lineage
+  timeout: 5
+
+# One namespace for the warehouse. A loader's outlet names it as Airflow's asset URI does, pgdt-db:5432 (orchestration/pgdt_loaders.py), and dbt
+# names it as its profile connects, 127.0.0.1:15432 (dbt/profiles.yml): both resolve to postgres://pgdt-db, so a loader's table and the dbt source
+# that reads it are one Marquez node.
+dataset:
+  namespace_resolvers:
+    pgdt-db:
+      type: hostList
+      hosts: ["127.0.0.1:15432", "pgdt-db:5432"]
+      schema: postgres

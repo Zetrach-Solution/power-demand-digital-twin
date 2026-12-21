@@ -109,8 +109,7 @@ def test_every_code_reader_is_named_in_the_header_and_none_writes_the_name():
                 if query.search(text):
                     readers.append(f.relative_to(REPO).as_posix())
     assert sorted(readers) == READERS
-    for path in READERS + ["orchestration/lineage_datasets.py",
-                           "db/rehearsal/window2_checksums.sql", "dbt/models/sources.yml", "dbt/catalogue_facts.yml"]:
+    for path in READERS + ["db/rehearsal/window2_checksums.sql", "dbt/models/sources.yml", "dbt/catalogue_facts.yml"]:
         assert path in HEADER or path.split("/")[-1] in HEADER, path
     assert NAME in (REPO / "pipelines" / "persist_stage2_fy2024.py").read_text(encoding="utf-8")   # ENGINE_TABLES: the run's input, which the view keeps
     for f in (REPO / "db").glob("migrate_*.sql"):

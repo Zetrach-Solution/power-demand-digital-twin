@@ -20,11 +20,13 @@ from airflow.sdk import DAG, Asset
 # The declarations live in orchestration/pgdt_loaders.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
+from pgdt_pins import enable  # noqa: E402
 
 FAMILY = pgdt_loaders.FAMILIES["econ_census"]
 
 with DAG(
     **pgdt_loaders.dag_kwargs(FAMILY, __doc__),
     start_date=pendulum.datetime(2026, 12, 16, tz="Asia/Tokyo"),
-):
+) as dag:
     pgdt_loaders.build(FAMILY, BashOperator, Asset)
+    enable(dag)  # the provider sends this DAG's runs, its source and its tables to Marquez

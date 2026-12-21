@@ -85,6 +85,10 @@ run with them; no other task here is given them, and elsewhere only estimate_run
 the host setting `MLFLOW_TRACKING_URI`, which orchestration/wsl/airflow_env.sh exports to Airflow and its tasks; without it the estimate
 stops before it writes.
 
+**Lineage.** Each task that runs a script declares the warehouse tables the script reads and writes as Airflow asset inlets and outlets
+(orchestration/pgdt_loaders.py, SCRIPTS), and the OpenLineage provider sends them to Marquez with the task run's code version; the estimate's
+OpenLineage run id above is that run's.
+
 **The publication database's DSN** is read by the key_numbers task itself, at run time, from a file by path: the host setting
 `PGDT_PUB_DSN_RO_FILE` of dt/paths.py, from the environment or the host env file, a file outside the repository with mode 600 whose first
 line is `pub_api_ro`'s DSN. The reader is orchestration/pgdt_pins.py's `read_secret_file`, the one pgdt_dbt reads its password with: the
@@ -122,18 +126,20 @@ import sys
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
-from airflow.sdk import DAG, Param
+from airflow.sdk import DAG, Asset, Param
 
 # The pins (checkout, Linux environment, target database, state directory, no WSL interop) are shared with the
-# other DAGs and live in orchestration/pgdt_pins.py, which is not a DAG file.
+# other DAGs and live in orchestration/pgdt_pins.py, which is not a DAG file; the tables each script reads and writes, in orchestration/pgdt_loaders.py.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from pgdt_pins import (
+import pgdt_loaders  # noqa: E402
+from pgdt_pins import (  # noqa: E402
     ENGINE_RUN_ENV,
     OWNER,
     PYTHON,
     READ_ROLE,  # monthly_blend and check_contracts read as it, and write no database
     REFUSED,
     call,
+    enable,
     in_repo,
     landing_names,
     paths,
@@ -177,9 +183,10 @@ CHECK_LOCK = (
 )
 
 
-def step(task_id, body, minutes, skip=None, trigger_rule="all_success", env=None):
+def step(task_id, body, minutes, skip=None, trigger_rule="all_success", env=None, tables=None):
     """One command from the checkout's root, judged by its exit code; `skip` is the exit code Airflow reads as skipped. `env` adds variables to
-    ENV for this task alone (Airflow renders their templates; the pins cannot be overridden)."""
+    ENV for this task alone (Airflow renders their templates; the pins cannot be overridden). `tables` is the script it runs, a key of
+    pgdt_loaders.SCRIPTS: the warehouse tables it reads and writes become its asset inlets and outlets."""
     if env and set(env) & set(ENV):
         raise ValueError(f"{task_id}: {sorted(set(env) & set(ENV))} are pinned")
     return BashOperator(
@@ -190,6 +197,7 @@ def step(task_id, body, minutes, skip=None, trigger_rule="all_success", env=None
         skip_on_exit_code=skip,  # None: every non-zero exit fails
         execution_timeout=datetime.timedelta(minutes=minutes),
         trigger_rule=trigger_rule,
+        **(pgdt_loaders.lineage(Asset, tables) if tables else {}),
     )
 
 
@@ -310,34 +318,52 @@ with DAG(
     },
     tags=["pgdt", "data-platform", "pipeline"],
     doc_md=__doc__,
-):
+) as dag:
     levels = step(
-        "station_levels", LEVELS_BODY, 30, skip=SKIPPED
+        "station_levels", LEVELS_BODY, 30, skip=SKIPPED, tables=LEVELS_MODULE
     )  # reads the database and fits one classifier; skipped with the estimate
     estimate = step(
-        "estimate", ESTIMATE_BODY, 90, skip=SKIPPED, env=ENGINE_RUN_ENV
+        "estimate",
+        ESTIMATE_BODY,
+        90,
+        skip=SKIPPED,
+        env=ENGINE_RUN_ENV,
+        tables="pipelines/persist_stage2_fy2024.py",
     )  # a full national run took 25 to 40 minutes
     canonical = step(
         "sync_canonical",
         script("pipelines/sync_canonical.py", write=True, role=PROJECTION_ROLE),
         60,
         trigger_rule="none_failed",
+        tables="pipelines/sync_canonical.py",
     )  # after a skipped estimate too
     capture = step(
         "publish_capture",
         script("dt/validate/publish_capture.py", write=True, role=PROJECTION_ROLE),
         15,
+        tables="dt/validate/publish_capture.py",
     )
     dbt = dbt_run(90)  # pgdt_dbt's four task limits add up to 35 minutes
-    blend = step("monthly_blend", script("dt/validate/stage2_monthly_blend.py", role=READ_ROLE), 45)
+    blend = step(
+        "monthly_blend",
+        script("dt/validate/stage2_monthly_blend.py", role=READ_ROLE),
+        45,
+        tables="dt/validate/stage2_monthly_blend.py",
+    )
     figures = step(
-        "key_numbers", f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py')}", 20
+        "key_numbers",
+        f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py')}",
+        20,
+        tables="dt/publish/gen_key_numbers.py",
     )  # the one task given the DSN
     claims = step(
         "claims_accounts", script("dt/publish/claims_check.py --render"), 5
     )  # no database: views of key_numbers.json
     contracts = step(
-        "check_contracts", script("governance/check_contracts.py", role=READ_ROLE), 45
+        "check_contracts",
+        script("governance/check_contracts.py", role=READ_ROLE),
+        45,
+        tables="governance/check_contracts.py",
     )  # pgdt_verify's limit for the same command
     hand_back = step(
         "hand_back", HAND_BACK, 5
@@ -354,3 +380,4 @@ with DAG(
         >> contracts
         >> hand_back
     )
+    enable(dag)  # the provider sends each task run, its tables and its code version to Marquez

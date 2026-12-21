@@ -44,9 +44,13 @@ def test_no_dag_file_imports_another_dag_file():
 def test_the_shared_pins_module_is_not_a_dag_file_and_does_not_import_airflow():
     pins = ORCH / "pgdt_pins.py"
     assert pins.exists() and pins.parent.name == "orchestration"
-    for n in ast.walk(_tree(pins)):
+    tree = _tree(pins)
+    for n in ast.walk(tree):
         mods = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if isinstance(n, ast.ImportFrom) else []
-        assert not any(m.split(".")[0] in ("airflow", "pendulum") for m in mods)
+        if any(m.split(".")[0] in ("airflow", "pendulum") for m in mods):
+            # the one exception: enable() imports the OpenLineage provider when called, inside Airflow, and is a no-op where it is missing
+            enable = next(f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == "enable")
+            assert n in ast.walk(enable) and mods == ["airflow.providers.openlineage.utils.selective_enable"], mods
     assert not _dag_calls(_tree(pins))
 
 
@@ -296,6 +300,56 @@ def test_the_task_helper_refuses_a_script_path_and_a_task_without_a_time_limit(m
             pins.task("example", run, 5)
     with pytest.raises(ValueError):
         pins.task("example", "dt.db.lock", 0)
+
+
+# ---- lineage: every warehouse table a task declares is one dbt's YAML declares (decision 0049 slice 7; orchestration/pgdt_loaders.py, "Lineage") ----------
+
+def _dbt_declared():
+    """Every relation dbt's YAML declares: each source table (schema.identifier) and each model, in its own schema (else the prod target's) under its
+    alias (else its name)."""
+    import yaml
+
+    dbt = ORCH.parent / "dbt"
+    prod = yaml.safe_load((dbt / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["target_schemas"]["prod"]
+    declared = set()
+    for p in (dbt / "models").rglob("*.yml"):
+        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        for s in doc.get("sources") or []:
+            declared |= {f"{s.get('schema', s['name'])}.{t.get('identifier', t['name'])}" for t in s.get("tables") or []}
+        for m in doc.get("models") or []:
+            config = m.get("config") or {}
+            declared.add(f"{config.get('schema', prod)}.{config.get('alias', m['name'])}")
+    return declared
+
+
+def test_every_warehouse_asset_a_task_declares_is_a_table_dbt_declares(monkeypatch):
+    tasks, _ = _load_dag_files(monkeypatch)
+    import pgdt_loaders
+    declared = _dbt_declared()
+    seen = {}
+    for name, t in tasks.items():
+        for a in list(t.kw.get("inlets") or ()) + list(t.kw.get("outlets") or ()):
+            if a.uri.startswith("postgres://"):
+                assert a.uri == pgdt_loaders.asset_uri(a.name), (name, a.name)     # named by asset_name and asset_uri alone
+                seen.setdefault(a.name, name)
+    assert {n: task for n, task in seen.items() if n not in declared} == {}
+    assert len(seen) >= 40                                                       # the loaders' outlets and the script tasks' tables are all here
+    for task_id in ("pgdt_pipeline.estimate", "pgdt_pipeline.sync_canonical", "pgdt_pipeline.check_contracts", "pgdt_verify.check_contracts",
+                    "pgdt_verify.golden_check", "pgdt_verify.verify", "pgdt_check_results.freshness", "estimate_run.plan"):
+        assert tasks[task_id].kw.get("inlets"), task_id                         # each script task named in #1367 declares what it reads
+    assert {a.name for a in tasks["pgdt_pipeline.estimate"].kw["outlets"]} == {"lab_data.estimated_demand", "lab_data.estimation_run"}
+    assert {a.name for a in tasks["estimate_run.plan"].kw["inlets"]} == {n for n in declared if n.startswith("dbt_prod.substation_load_")}
+
+
+def test_an_asset_that_names_a_table_dbt_does_not_declare_fails_the_check():
+    declared = _dbt_declared()
+    assert "public_data.jepx_spot" in declared and "dbt_prod.station_features" in declared and "canonical.station_features" in declared
+    assert "public_data.no_such_table" not in declared and "lab_data.champion" not in declared
+
+
+def test_every_dag_with_a_script_task_turns_lineage_on():
+    for p in DAGS:
+        assert re.search(r"^    enable\(dag\)", p.read_text(encoding="utf-8"), re.M), p.name
 
 
 def test_a_callable_task_exits_with_what_the_callable_returns(monkeypatch):

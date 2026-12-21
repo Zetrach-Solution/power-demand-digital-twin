@@ -51,7 +51,7 @@ def _load(monkeypatch):
         "airflow.providers.standard": {},
         "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Task},
-        "airflow.sdk": {"DAG": _Dag},
+        "airflow.sdk": {"DAG": _Dag, "Asset": lambda name, uri: types.SimpleNamespace(name=name, uri=uri)},
         "pendulum": {"datetime": lambda *a, **k: None},
     }
     for name, attrs in stubs.items():

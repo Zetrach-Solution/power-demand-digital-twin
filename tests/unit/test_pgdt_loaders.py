@@ -132,7 +132,8 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
     family = loaders.FAMILIES[kw["dag_id"].removeprefix("pgdt_load_")]
     for loader in family.loaders:
         t = tasks[loader.task_id]
-        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/pgdt_db/{n.replace('.', '/')}") for n in loader.writes]
+        database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]                                  # the dbt profile's database: one dataset with dbt's source
+        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in loader.writes]
         assert [(a.name, a.uri) for a in t.kw["inlets"]] == [(f"source.{family.key}", f"pgdt-source://{family.key}")]
         assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] is None
         cmd = t.kw["bash_command"]
@@ -200,11 +201,13 @@ def test_the_pool_is_set_on_every_airflow_start_with_its_one_slot(loaders):
     assert start.index("airflow db migrate") < start.index("airflow pools set") < start.index("start scheduler")
 
 
-def test_asset_names_refuse_the_answer_key_and_anything_but_schema_table(loaders):
-    for bad in ("validation.station_key_map", "public_data.flow_truth", "flow_measured", "a.b; drop"):
+def test_asset_names_refuse_anything_but_schema_table(loaders):
+    for bad in ("flow_measured", "a.b; drop", "Public.x", "a.b.c"):
         with pytest.raises(ValueError):
             loaders.asset_uri(bad)
-    assert loaders.asset_uri("public_data.jepx_spot") == "postgres://pgdt-db:5432/pgdt_db/public_data/jepx_spot"
+    database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]
+    assert loaders.asset_uri("public_data.jepx_spot") == f"postgres://pgdt-db:5432/{database}/public_data/jepx_spot"
+    assert loaders.asset_name("validation.station_key_map") == "validation.station_key_map"     # decision 0082: no refusal list; dbt's YAML decides
 
 
 def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):

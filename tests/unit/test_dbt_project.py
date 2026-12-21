@@ -271,7 +271,8 @@ def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
     schedule = _Dag.last["schedule"]
     assert isinstance(schedule, _AssetAny) and _Dag.last["catchup"] is False
     assert sorted(a.name for a in schedule.assets) == ["public_data.census_mesh_1km", "public_data.climate_mesh_1km", "public_data.flow_measured"]
-    assert all(a.uri == f"postgres://pgdt-db:5432/pgdt_db/{a.name.replace('.', '/')}" for a in schedule.assets)
+    database = tasks["dbt_build"].kw["env"]["DBT_DBNAME"]                                              # the database dbt connects to: one dataset with dbt's source
+    assert all(a.uri == f"postgres://pgdt-db:5432/{database}/{a.name.replace('.', '/')}" for a in schedule.assets)
     assert _Dag.last["max_active_runs"] == 1
     assert set(tasks) == set(DBT_TASKS + ENGINE_TASKS)
     assert _Task.edges == [("dbt_build", "confirm_fresh"), ("dbt_build", "source_freshness")]     # both after the build, neither after the other
