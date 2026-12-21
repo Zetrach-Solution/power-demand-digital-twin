@@ -146,7 +146,7 @@ week is retired as a scoring window. No figure is copied here. Read them where t
 | what | file |
 |---|---|
 | One score per station: area, key, run, z-layer, tier, measurement quality, APE, r, CV-RMSE, peak metrics, masked hours | `artifacts/validation/h0/station_scores.csv` |
-| Medians and quartiles by measurement quality, area, z-layer and tier (`ALL` marks an aggregate) | `artifacts/validation/h0/strata.csv` |
+| Medians and quartiles of APE and r by measurement quality, area, z-layer and tier (`ALL` marks an aggregate) | `artifacts/validation/h0/strata.csv` |
 | The flat export whose row count is `key_numbers.json` `validation_entries` | `artifacts/validation/h0/micro_accuracy.csv` |
 | Station by station, how the published runs differ from the superseded file | `artifacts/validation/h0/diff_station.csv` |
 

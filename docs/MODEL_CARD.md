@@ -232,7 +232,7 @@ No figure is copied into this card. Read them where they are:
 | what | where |
 |---|---|
 | Score per station: area, run, z-layer, tier, measurement quality, APE, r, CV-RMSE, peak metrics | `artifacts/validation/h0/station_scores.csv` |
-| Medians and quartiles by measurement quality, area, z-layer and tier (`ALL` marks an aggregate). The per-layer table is here | `artifacts/validation/h0/strata.csv` |
+| Medians and quartiles of APE and r by measurement quality, area, z-layer and tier (`ALL` marks an aggregate). The per-layer table is here | `artifacts/validation/h0/strata.csv` |
 | Monthly ratio of estimate to sales, and its CV, per area | `artifacts/validation/h0/monthly_blind.csv` |
 | The flat export whose row count is the published `validation_entries` | `artifacts/validation/h0/micro_accuracy.csv` |
 | Published area totals | `docs/key_numbers.json` `capture_fy2024` |
