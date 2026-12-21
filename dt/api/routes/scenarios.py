@@ -109,8 +109,9 @@ def add_routes(
             return made[0]
 
     @router.get(
-        "/v1/scenarios/base-case", **api.route("area_hourly", ["metadata.build_info"])
-    )  # a model name and a year, no station data: the coarsest grain
+        "/v1/scenarios/base-case",
+        **api.route("area_hourly", ["metadata.build_info", "metadata.build_definition"]),
+    )  # a model name and a year, no station data: the coarsest grain; the seal is in build_definition
     def scenario_base_case(request: Request) -> Any:
         """The base case of a member's scenario spec: {model_name, alias, weather_year}, the registered model of the newest sealed build under its
         champion alias, and the published weather year; never the build's version. 403 when the token names no single organisation, 503 when no

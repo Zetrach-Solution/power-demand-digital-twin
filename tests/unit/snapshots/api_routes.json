@@ -1753,7 +1753,8 @@
      "summary": "Scenario Base Case",
      "x-grain": "area_hourly",
      "x-reads": [
-      "metadata.build_info"
+      "metadata.build_info",
+      "metadata.build_definition"
      ]
     }
    },

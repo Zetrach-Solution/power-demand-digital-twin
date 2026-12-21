@@ -390,6 +390,14 @@ def test_the_base_case_needs_an_organisation_and_a_store_that_reads():
     assert base_case(Down())[0] == 503
 
 
+def test_the_base_case_route_declares_what_the_newest_sealed_build_is_read_from():
+    """`store.version()` reads metadata.build_info joined to the seal in metadata.build_definition (dt/api/store.py, LATEST_RUN), as /v1/version
+    declares; dbt/models/exposures.yml is generated from this declaration (test_api_exposures)."""
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == BASE)
+    assert route.openapi_extra[api.GRAIN_KEY] == "area_hourly"
+    assert route.openapi_extra[api.READS_KEY] == ["metadata.build_info", "metadata.build_definition"]
+
+
 def test_model_name_of_inverts_build_version():
     from pddt_scenarios.spec import build_version, model_name_of
 
