@@ -37,6 +37,10 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
   };
 
   return [
+    // The base case a member's spec names: a model name, its alias and a weather year, never the build's version.
+    http.get(url("/v1/scenarios/base-case"), async () =>
+      HttpResponse.json((await data.getScenarioBaseCase()) satisfies S["ScenarioBaseCase"]),
+    ),
     // The Async Request-Reply routes: 202 with the status route in Location, the status, and the KPIs a page at a time (409 not_ready until the run succeeds).
     http.post(url("/v1/scenarios/runs"), async ({ request }) => {
       const spec = (await request.json().catch(() => null)) as ScenarioSpec | null;

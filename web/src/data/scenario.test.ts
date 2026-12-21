@@ -26,6 +26,18 @@ describe("the scenario routes over the contract mock", () => {
   });
   afterAll(() => server.close());
 
+  it("serves the base case a spec names, which the write route accepts as it stands", async () => {
+    const base_case = await api.getScenarioBaseCase();
+    expect(base_case).toEqual(await createFixtureData("member").getScenarioBaseCase());
+    expect(Object.keys(base_case).sort()).toEqual(["alias", "model_name", "weather_year"]);
+    expect(base_case.alias).toBe("champion");
+    const a = await api.submitScenario({
+      base_case,
+      modifications: [{ type: "add_load", station_id: "AREA_A/S01", size_kw: 9, profile: "flat" }],
+    });
+    expect(a.status).toBe("queued");
+  });
+
   it("accepts a spec, answers the same run for the same spec, and refuses a body that is not a spec with 422", async () => {
     const a = await api.submitScenario(spec(500));
     expect(a.status).toBe("queued");

@@ -769,6 +769,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/base-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The base case a member's scenario spec names.
+         * @description The `base_case` of a scenario spec, so a client never types it: the registered model of the newest sealed build under its `champion` alias,
+         *     and the published weather year. The build's version is read on the server and never served (ruling of 2026-10-23). A token that names no
+         *     organisation, or more than one, is 403 with `refusedBy` organisation; 503 when no sealed build names a registry version or the publication
+         *     database cannot be read. Declared grain area_hourly, the coarsest: the answer carries no station data.
+         */
+        get: operations["getScenarioBaseCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/runs": {
         parameters: {
             query?: never;
@@ -1137,6 +1160,17 @@ export interface components {
             /** @description INTERNAL ONLY. Absent from a member response. */
             tierNotesSha256?: string;
             contractVersion: string;
+        };
+        ScenarioBaseCase: {
+            /** @description The registered estimate model of the newest sealed build; the spec's base_case.model_name. */
+            model_name: string;
+            /**
+             * @description The one alias a member's spec names.
+             * @enum {string}
+             */
+            alias: "champion";
+            /** @description The weather year of every published build; the spec's base_case.weather_year. */
+            weather_year: number;
         };
         ScenarioRun: {
             /** Format: uuid */
@@ -2684,6 +2718,28 @@ export interface operations {
                     "application/json": components["schemas"]["KeyNumbers"];
                 };
             };
+        };
+    };
+    getScenarioBaseCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioBaseCase"];
+                };
+            };
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     submitScenarioRun: {
