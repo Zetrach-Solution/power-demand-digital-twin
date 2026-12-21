@@ -163,10 +163,10 @@ def test_start_checks_the_connection_and_the_database_before_it_migrates():
     assert "config get-value" not in code and "config list" not in code                     # both would print the password
 
 
-def test_install_brings_the_postgres_drivers_and_fails_without_them():
+def test_install_brings_the_postgres_drivers_and_the_statsd_client_and_fails_without_them():
     code = _code(INSTALL_SH)
-    assert '"apache-airflow[postgres]==${AIRFLOW_VERSION}" --constraint "$constraints"' in code
-    assert "import psycopg2, asyncpg" in code
+    assert '"apache-airflow[postgres,statsd]==${AIRFLOW_VERSION}" --constraint "$constraints"' in code
+    assert "import psycopg2, asyncpg" in code and "import statsd" in code          # the statsd client: Airflow's metrics (#1349)
 
 
 def _bash():
@@ -304,7 +304,7 @@ def test_without_python3_venv_the_uv_on_path_makes_the_venv_on_python_3_12_with_
     assert r.returncode == 0, r.stdout + r.stderr
     venv = (tmp_path / "home" / "airflow-pgdt" / "venv").as_posix()
     assert calls[0] == f"uv venv --seed --python 3.12 {venv}"
-    assert calls[1] == "pip install --upgrade pip" and calls[2].startswith("pip install apache-airflow[postgres]==3.3.1 --constraint ")
+    assert calls[1] == "pip install --upgrade pip" and calls[2].startswith("pip install apache-airflow[postgres,statsd]==3.3.1 --constraint ")
     assert calls[2].endswith("/constraints-3.3.1/constraints-3.12.txt") and "airflow version" in calls
 
 
