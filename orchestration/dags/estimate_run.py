@@ -19,9 +19,15 @@ score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run 
    image, one area at a time (`max_active_tis_per_dagrun=1`: the package's own rule, batch.py), and writes `hourly_<AREA>.parquet` and
    `derived_<AREA>.json` to the scratch folder's `out/`. `@task.docker`, the same provider's TaskFlow form, would replace the entry point
    with a Python callable, which this image does not take.
-4. **record** (trigger rule none_failed): `estimate_job:record_main` checks every area's files and logs them to the MLflow run under
+4. **check_outputs** (#1389): dbt's tests of the run's output, `dbt build --select tag:estimate_outputs package:elementary` on the estimate
+   target (dbt/profiles.yml), a DuckDB file of the state folder that reads the areas' `hourly_<AREA>.parquet` in `out/` where they are: the
+   physical invariants of every hour, a PV shape that is the same for every station of an area, and each area's annual totals against the runs
+   before it (elementary, severity warn). A failing test of severity error fails the task, so the run is tagged failed and never complete, and
+   the DAG run fails, which the DAG-failure alert turns into an incident issue. It runs before record, because record empties the folder.
+5. **record** (trigger rule none_failed): `estimate_job:record_main` checks every area's files and logs them to the MLflow run under
    `hourly/`, tagged `estimate_outputs=complete`. No outlets: nothing consumes a shadow run.
-5. **fail** (trigger rule one_failed, downstream of plan, score_area and record): `estimate_job:fail_main` tags the run `failed` and ends it.
+6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record): `estimate_job:fail_main` tags the run
+   `failed` and ends it.
 
 The Params reach plan only as environment variables, quoted in its command; the run id reaches record and fail only as plan's output in
 their environment, from which the command takes the MLflow run id (32 hex) and nothing else. The container gets its arguments as a list,
@@ -49,14 +55,26 @@ from docker.types import Mount  # noqa: TID251 (DockerOperator's mount type; no 
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
-from pgdt_pins import ENGINE_RUN_ENV, OWNER, STATE_DIR, call, enable, in_repo, paths  # noqa: E402
+from pgdt_pins import (  # noqa: E402
+    DBT_ESTIMATE_TARGET,
+    ENGINE_RUN_ENV,
+    OWNER,
+    STATE_DIR,
+    call,
+    dbt_task,
+    enable,
+    in_repo,
+    paths,
+)
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
 from pgdt_pins import task as pinned_task  # noqa: E402
 
 DAG_ID = "estimate_run"
 JOB = "dt.registry.estimate_job"
-MINUTES = {"plan": 60, "areas": 2, "score_area": 90, "record": 30, "fail": 10}
+MINUTES = {"plan": 60, "areas": 2, "score_area": 90, "check_outputs": 30, "record": 30, "fail": 10}
+# The output tests (dbt/models/estimate_outputs/) and elementary's own models, which hold the history its anomaly test reads.
+CHECK_OUTPUTS = "build --select tag:estimate_outputs package:elementary"
 # The registered models this DAG runs, each with its image's repository: the image is this repository at the version's digest.
 MODELS = {"substation-load": "ghcr.io/zetrach-solution/pgdt-substation-load"}
 # substation_load.config.AREAS (a test holds them equal): Airflow's own Python has no engine package.
@@ -231,6 +249,11 @@ with (
         execution_timeout=datetime.timedelta(minutes=MINUTES["score_area"]),
     ).expand_kwargs(areas(plan.output, "{{ params.model }}"))
 
+    check_outputs = BashOperator(
+        **dbt_task(
+            "check_outputs", CHECK_OUTPUTS, MINUTES["check_outputs"], target=DBT_ESTIMATE_TARGET
+        )
+    )
     record = BashOperator(
         **step("record", 'echo "plan printed no run id" >&2; exit 1'), trigger_rule="none_failed"
     )
@@ -239,7 +262,7 @@ with (
         trigger_rule="one_failed",
     )
 
-    score_area >> record
-    [plan, score_area, record] >> fail
+    score_area >> check_outputs >> record
+    [plan, score_area, check_outputs, record] >> fail
     # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
     enable(dag)

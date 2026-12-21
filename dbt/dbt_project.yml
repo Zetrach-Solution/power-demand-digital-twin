@@ -78,6 +78,11 @@ vars:
                 headroom.share_of_hours, headroom.n_no_value]
     held_back: [stations.estimated, stations.registry_daicho, tiers.register.basis, valid_tiers, validation_panel.units, validation_panel.basis,
                 validation_panel.station_values, capture_fy2024.note, src_layers, freshness]
+  # The estimate target (profiles.yml, #1389): dbt-duckdb on a file of the state folder, testing one estimate run's hourly output files before the
+  # run is recorded. It runs `dbt build` of the tag `tag` and of elementary's own models alone (models/estimate_outputs/), inside the DAG estimate_run.
+  # output_decimals is the engine's rounding of every MW value (substation_load.estimator.OUTPUT_DECIMALS) and hours_per_station the length of its
+  # fiscal year (substation_load.inputs.HOURS); tests/unit/test_estimate_outputs.py holds both equal to the engine's.
+  estimate_target: {schema: estimate_outputs, command: build, tag: estimate_outputs, dag_id: estimate_run, output_decimals: 3, hours_per_station: 8760}
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
   # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
@@ -204,15 +209,20 @@ models:
     pub_build:
       +tags: ["pub_build"]
       +enabled: "{{ (target.name == 'pub') | as_bool }}"
-  # elementary (#1115, packages.yml): its models in a schema of their own, <target schema>_elementary (dbt_dev_elementary, dbt_prod_elementary),
-  # the one custom schema macros/guards.sql admits. Off until those two schemas exist, since neither dbt login may create a schema (dbt/README.md,
-  # "Where it writes"): db/migrate_202612211200_elementary_schemas.sql creates them, run once by the superuser. The elementary tests in models/ carry the same switch; tests/unit/test_dbt_project.py holds the
-  # two equal, so one pull request turns both on. That pull request also sets the flag
-  # require_explicit_package_overrides_for_builtin_materializations: false (elementary's install step: its tests record their results through
-  # its override of dbt's test materialization); until then every test runs on dbt's own materialization, as before.
+    # The checks of one estimate run's output (#1389): built and tested by the estimate target alone (var estimate_target), inside the DAG estimate_run.
+    estimate_outputs:
+      +tags: ["estimate_outputs"]
+      +enabled: "{{ (target.name == 'estimate') | as_bool }}"
+  # elementary (#1115, packages.yml): its models in a schema of their own, <target schema>_elementary, the one custom schema macros/guards.sql admits.
+  # On for the estimate target alone, whose DuckDB file dbt may write freely: estimate_outputs_elementary there holds the test history the run-over-run
+  # anomaly test reads. Off on the warehouse targets until dbt_dev_elementary and dbt_prod_elementary exist, since neither dbt login may create a schema
+  # (dbt/README.md, "Where it writes"): db/migrate_202612211200_elementary_schemas.sql creates them, run once by the superuser. The elementary tests on
+  # warehouse models stay `enabled: false` until then, and the tests of models/estimate_outputs/ carry this switch; tests/unit/test_dbt_project.py
+  # holds both. elementary's tests record their results through its test materialization, which macros/elementary.sql adopts for DuckDB alone, so
+  # every Postgres test still runs on dbt's own.
   elementary:
     +schema: elementary
-    +enabled: false
+    +enabled: "{{ (target.name == 'estimate') | as_bool }}"
 
 # The tests that read labelled data (#1230: contracts C1, C33 and C34): tagged label_tests, and enabled for the ci_read target alone, so no other target
 # has them: the production `dbt build` of pgdt_dbt, the nightly `dbt test` of pgdt_verify and the ci target's `path:tests/contracts` never run them as a
@@ -226,3 +236,7 @@ data_tests:
     pub_build:
       +tags: ["pub_build"]
       +enabled: "{{ (target.name == 'pub') | as_bool }}"
+    # The singular tests of one estimate run's output (#1389): the estimate target's alone, as the models they read are.
+    estimate_outputs:
+      +tags: ["estimate_outputs"]
+      +enabled: "{{ (target.name == 'estimate') | as_bool }}"

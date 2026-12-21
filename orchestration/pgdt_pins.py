@@ -280,10 +280,14 @@ DBT_READ_PASSWORD = read_secret_file("DBT_ENV_SECRET_PASSWORD", DBT_PASSWORD_FIL
 # host setting PGDT_PUB_DSN_RUNNER_FILE names, never the dbt_runner password; it checks no warehouse lock.
 LAKE_TARGET = "lake"
 PUB_DSN_RUNNER_FILE = paths.setting("PGDT_PUB_DSN_RUNNER_FILE", required=False) or ""
-DBT_SECRETS = {  # target: (the host setting naming its secret's file, that file, the fragment that reads it)
+# The estimate target (dbt/profiles.yml, #1389): dbt-duckdb on a file of the state folder, which checks one estimate run's output. It touches neither
+# the warehouse nor pgdt_pub, so it reads no secret (None below) and checks no lock; it needs the state folder alone.
+DBT_ESTIMATE_TARGET = "estimate"
+DBT_SECRETS = {  # target: (the host setting naming its secret's file, that file, the fragment that reads it), or None for a target with no secret
     DBT_TARGET: ("PGDT_DBT_PASSWORD_FILE", DBT_PASSWORD_FILE, DBT_READ_PASSWORD),
     LAKE_TARGET: ("PGDT_PUB_DSN_RUNNER_FILE", PUB_DSN_RUNNER_FILE,
                   read_secret_file("DBT_ENV_SECRET_PUB_DSN_RUNNER", PUB_DSN_RUNNER_FILE, "the pub_scenario_runner DSN")),
+    DBT_ESTIMATE_TARGET: None,
 }
 # A run that writes takes no part while the development database's lock is held: the merge gate, a loader or a migration is using it. dt.db.lock --status
 # exits 0 only for FREE (1 held, 2 stale, 3 unusable). Read-only work neither takes nor checks it (dt/db/lock.py).
@@ -299,12 +303,14 @@ RUN_KIND = 'case "${AIRFLOW_CTX_DAG_RUN_ID:-}" in manual__*) manual=1 ;; *) manu
 def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET):
     """The keyword arguments of one dbt task, for `BashOperator(**dbt_task(...))`: `dbt deps`, then `dbt <args> --target <target>` from the dbt project's
     folder, judged by its exit code, in POOL. `scheduled`, when given, is the command a run that is not manual runs instead. `read_only` is for a command
-    that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is prod, or lake
-    (LAKE_TARGET), which reads pub_scenario_runner's DSN instead of the password and checks no warehouse lock: it never touches the warehouse."""
+    that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is a key of
+    DBT_SECRETS: prod, which reads the dbt_runner password; lake (LAKE_TARGET), which reads pub_scenario_runner's DSN instead and checks no warehouse
+    lock, as it never touches the warehouse, and is neither read only nor scheduled; or estimate (DBT_ESTIMATE_TARGET), a DuckDB file of the state
+    folder, which reads no secret and checks no lock. Every target needs the state folder (PGDT_DAG_STATE_DIR); prod and lake need their secret's file too."""
     if target not in DBT_SECRETS or (target == LAKE_TARGET and (read_only or scheduled is not None)):
-        raise ValueError(f"{task_id}: target {target!r} is prod or lake, and lake is neither read only nor scheduled")
-    setting, secret_file, read_secret = DBT_SECRETS[target]
-    unset = [name for name, value in (("PGDT_DAG_STATE_DIR", STATE_DIR), (setting, secret_file)) if not value]
+        raise ValueError(f"{task_id}: a DAG runs dbt on the target prod, lake or estimate, and lake neither read only nor scheduled, not {target!r} as asked")
+    secret = DBT_SECRETS[target]  # (the host setting naming its secret's file, that file, the fragment that reads it), or None: no secret
+    unset = [name for name, value in (("PGDT_DAG_STATE_DIR", STATE_DIR), *([secret[:2]] if secret else [])) if not value]
     if DBT_REFUSED:
         command = f'echo "refusing to run: {DBT_REFUSED}. dbt runs in its own Linux venv, never through interop (decision 0009)" >&2; exit 1'
     elif unset:
@@ -314,8 +320,9 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
         command = (
             f'cd "{DBT_DIR}" && '
             f'if [ ! -x "{DBT}" ]; then echo "no dbt environment at {DBT}: run  cd dbt && uv sync --frozen" >&2; exit 1; fi && '
-            + ("" if read_only or target == LAKE_TARGET else f"{DBT_CHECK_LOCK} && ")
-            + f'{read_secret} && "{DBT}" deps && '
+            + ("" if read_only or target != DBT_TARGET else f"{DBT_CHECK_LOCK} && ")
+            + (f"{secret[2]} && " if secret else "")
+            + f'"{DBT}" deps && '
             + (f'"{DBT}" {args} --target {target}' if scheduled is None else
                f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {target}')
         )

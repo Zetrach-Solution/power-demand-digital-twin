@@ -54,18 +54,41 @@ def test_one_triggered_dag_with_the_four_params(monkeypatch):
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"plan", "areas", "score_area", "record", "fail"}
+    assert set(tasks) == {"plan", "areas", "score_area", "check_outputs", "record", "fail"}
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["score_area"].upstream == ["areas"]
-    assert tasks["record"].upstream == ["score_area"]
-    assert sorted(tasks["fail"].upstream) == ["plan", "record", "score_area"]
+    assert tasks["check_outputs"].upstream == ["score_area"]  # before record, which empties the scratch folder the tests read
+    assert tasks["record"].upstream == ["check_outputs"]
+    assert sorted(tasks["fail"].upstream) == ["check_outputs", "plan", "record", "score_area"]
     assert tasks["record"].kw["trigger_rule"] == "none_failed" and tasks["fail"].kw["trigger_rule"] == "one_failed"
+    assert "trigger_rule" not in tasks["check_outputs"].kw     # all_success: a failed area is never tested, and a failed test fails the run
     assert all("outlets" not in t.kw for t in tasks.values())   # nothing consumes a shadow run
+
+
+def test_check_outputs_builds_the_output_tests_on_the_estimate_target_with_no_password_and_no_lock(monkeypatch):
+    """#1389: dbt's tests of the run's output, on the DuckDB file of the state folder; nothing of the warehouse's password or lock."""
+    tasks, pins = _load(monkeypatch)
+    t = tasks["check_outputs"]
+    assert isinstance(t, _Bash) and _gaps(t, pins) == ()
+    cmd = t.kw["bash_command"]
+    assert cmd.endswith('/dbt/.venv/bin/dbt" build --select tag:estimate_outputs package:elementary --target estimate')
+    assert '/dbt/.venv/bin/dbt" deps && ' in cmd and "--target prod" not in cmd
+    assert pins.DBT_PASSWORD_FILE not in cmd and "dt.db.lock" not in cmd and "PWF=" not in cmd
+    env = t.kw["env"]
+    assert env["PGDT_STATE_DIR"] == "/srv/pgdt_state" and env["DBT_ENV_SECRET_PASSWORD"] == "" and env["DBT_PROFILES_DIR"].endswith("/dbt")
+    assert t.kw["pool"] == pins.POOL and t.kw["execution_timeout"] > datetime.timedelta(0)
+
+
+def test_the_dbt_task_refuses_a_target_a_dag_may_not_run(monkeypatch):
+    _, pins = _load(monkeypatch)
+    for target in ("dev", "ci", "ci_read", "pub"):         # lake is scenario_run's (test_scenario_run_dag.py)
+        with pytest.raises(ValueError, match="a DAG runs dbt on the target"):
+            pins.dbt_task("x", "build", 5, target=target)
 
 
 def test_the_checkout_steps_take_the_params_and_the_run_from_their_environment_only(monkeypatch):
     tasks, pins = _load(monkeypatch)
-    for name in ("plan", "record", "fail"):
+    for name in ("plan", "record", "fail"):              # check_outputs runs dbt, not the checkout's code (above)
         t = tasks[name]
         assert isinstance(t, _Bash) and _gaps(t, pins) == (), name
         cmd = t.kw["bash_command"]

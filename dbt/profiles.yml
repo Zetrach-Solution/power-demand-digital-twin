@@ -24,6 +24,10 @@
 # DBT_ENV_SECRET_PUB_DSN_RUNNER at run time, so dbt scrubs it from its logs. It builds the models tagged scenario_lake alone (models/scenario/);
 # macros/guards.sql holds it to that, to `dbt build` inside the DAG scenario_run, to pub_scenario_runner and to one run id. dbt-duckdb stages the
 # build in a local DuckDB temporary table and appends with INSERT ... SELECT, so the runner needs its INSERT alone and creates nothing in pgdt_pub.
+# A seventh target, estimate (#1389), is dbt-duckdb too: a DuckDB file of the state folder (PGDT_STATE_DIR, which every dbt task pins), outside the run's
+# scratch folder, so the area totals of past runs and elementary's test history survive from run to run. It reads one estimate run's hourly files from
+# that scratch folder (models/estimate_outputs/) and nothing of any database server; it has no login and no password. macros/guards.sql holds it to
+# `dbt build` of its tag and of elementary's models, inside the DAG estimate_run.
 pgdt:
   target: dev
   outputs:
@@ -110,3 +114,8 @@ pgdt:
         - path: "{{ env_var('DBT_ENV_SECRET_PUB_DSN_BUILD', '') }}"
           alias: pgdt_pub
           type: postgres
+    estimate:
+      type: duckdb
+      path: "{{ env_var('PGDT_STATE_DIR', '') }}/estimate_run/observability.duckdb"
+      schema: estimate_outputs
+      threads: 1
