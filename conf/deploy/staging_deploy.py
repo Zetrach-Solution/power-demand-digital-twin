@@ -601,7 +601,7 @@ def load_db_command(docker, pin, volume, profile=STAGING) -> str:
     """The shell command sops exec-env runs to start the throwaway database of a restore: the password reaches docker by name only."""
     return ("export POSTGRES_PASSWORD=\"$PUB_DB_PASSWORD\"; exec " + " ".join(shlex.quote(str(a)) for a in [
         docker, "run", "--pull", "never", "--detach", "--rm", "--name", profile.load_db, "--network", profile.load_network, "--network-alias", "pub-db",
-        "--shm-size", "256m", "--env", "POSTGRES_PASSWORD", "--env", "POSTGRES_DB=pgdt_pub", "--volume", f"{volume}:/var/lib/postgresql/data", pin]))
+        "--shm-size", "256m", "--env", "POSTGRES_PASSWORD", "--env", "POSTGRES_DB=pgdt_pub", "--env", "PGDATA=/var/lib/postgresql/data", "--volume", f"{volume}:/var/lib/postgresql/data", pin]))
 
 
 def restore_command(docker, pin, snapshot, basemap, profile=STAGING) -> str:

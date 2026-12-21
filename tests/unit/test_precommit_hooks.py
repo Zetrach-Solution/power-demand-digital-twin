@@ -654,7 +654,8 @@ def test_the_exclude_list_is_the_old_files_with_their_own_transaction_at_or_belo
 
 
 def test_squawk_assumes_flyway_s_transaction_and_keeps_only_the_transaction_rules():
-    pg_major = re.search(r"^ARG PG_MAJOR=(\d+)$", (ROOT / "db" / "Dockerfile").read_text(encoding="utf-8"), re.M).group(1)
+    # the warehouse of record's major, the oldest a migration runs on (pgdt-pubdb, db/Dockerfile's plain build, is newer)
+    pg_major = re.search(r'^IMAGE = SERVERS\["(\d+)"\]\.image', (ROOT / "db" / "dev_database.py").read_text(encoding="utf-8"), re.M).group(1)
     assert SQUAWK_TOML["assume_in_transaction"] is True and SQUAWK_TOML["pg_version"].split(".")[0] == pg_major
     excluded = SQUAWK_TOML["excluded_rules"]
     assert not TXN_RULES & set(excluded) and len(set(excluded)) == len(excluded) and "included_rules" not in SQUAWK_TOML

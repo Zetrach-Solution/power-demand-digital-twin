@@ -3198,7 +3198,8 @@ on a restore of the warehouse of record from its pgBackRest repository. As the d
 commit; nothing here changes `pgdt-db`, its volumes, its stanza or its timers.
 
 The images first. One `db/Dockerfile` builds every major, chosen by the build argument `PG_MAJOR`; `db/base_images.json` holds each
-major's base image and digest. A plain build is today's 16 image (its defaults are the table's `16` entry). The drill's `--build` builds
+major's base image and digest. A plain build is the 18 image `pgdt-pubdb` runs (its defaults are the table's `18` entry); the
+warehouse's 16 image is built with `PG_MAJOR=16` and the table's `16` base, as below. The drill's `--build` builds
 the three 18 images it runs, through the module `db/build_image.py`, each `--no-cache`: the 18 server on the base the table names for 18
 (tagged as `--new-image` without its `-pgbackrest<v>` suffix), the `upgrade` target (`--upgrade-image`), and `db/pgbackrest/Dockerfile`
 with `BASE` the 18 server (`--new-image`). The PGDG trixie packages of those files (`libh3-1`, `postgresql-18-h3`, `postgresql-16`,
@@ -3207,7 +3208,7 @@ with `BASE` the 18 server (`--new-image`). The PGDG trixie packages of those fil
 
 ```bash
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
-docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
+docker build --no-cache --build-arg PG_MAJOR=16 --build-arg BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
 docker run --rm pgdt-postgis-h3:16-3.4-h3.4.2.2 postgres --version                # still 16
 docker run --rm pgdt-postgis-h3:16-3.4-h3.4.2.2 dpkg-query -W postgresql-16-h3      # still h3 4.2.2
 ```
@@ -3234,16 +3235,36 @@ A clean run's last lines are `downtime: stop ... s, move ... s, pg_upgrade ... s
 ANALYZE and pgBackRest times apart, `columns with an explicit collation other than C or POSIX: none`, and `warehouse restore drill and
 16 to 18 upgrade rehearsal of <stanza> clean`. Paste the last 30 lines into the pull request. Anything but `clean` is a stop.
 
+### Moving the publication database to PostgreSQL 18 (#1357)
+
+`pgdt-pubdb` is a plain build of `db/Dockerfile`, so from #1357 it is the 18 image on trixie. No data is upgraded in place: every release
+restores its own snapshot into its own new volume (`pgdt-stg-pub-<tag>`, `pgdt-prd-pub-<tag>`), so the first release built from #1357 on
+initialises an 18 cluster on a new volume, and the volumes of earlier releases keep their 16 clusters for the rollback. The 18 image keeps
+its cluster under its VOLUME `/var/lib/postgresql`; every start of it on a named volume (the units of `host_tasks.yaml`, the restore's load
+server of `staging_deploy.py`, `conf/gateway/compose.yaml`) sets `PGDATA=/var/lib/postgresql/data`, the 16 layout, so the cluster is on
+the release's volume and an earlier release's image reads its own volume as before. The access log, the tenancy rows and the scenario runs
+of a served volume stay on that volume, as at every release; `db/pub/archive_pub.py` keeps them nightly.
+
+1. Before the first deploy of an 18 release: as each account that runs the units, `bash orchestration/host/install_user_env.sh --role
+   <its role>` writes them with `PGDATA`, then `systemctl --user daemon-reload`. The 16 image's own `PGDATA` is the same path, so the
+   served release is unchanged by it.
+2. Take a fresh backup of the served database: `python db/pub/archive_pub.py`, then `python db/pub/restore_drill.py` against it.
+3. Deploy and promote as for any release ("Staging on ESI", "Production on ESI"). `docker exec <pubdb container> postgres --version`
+   names 18.
+4. Rollback: `python conf/deploy/staging_deploy.py rollback --environment <staging or production>` serves the release before. Its units
+   start its 16 image on its own volume, which no 18 server has opened. Should that volume be gone, restore the backup of step 2 into a
+   container of the 16 image ("The publication database backup", Restore).
+
 ### Upgrading the warehouse of record to PostgreSQL 18 (#1124; not yet run)
 
 The warehouse of record runs PostgreSQL 16 on `postgis/postgis:16-3.4`, a Debian 11 (bullseye) base whose support, LTS included, ended
 on 2026-08-31: nothing under the only store that cannot be rebuilt receives patches. pgBackRest 2.59.3 built from source (#1118) is the
 stop-gap, not the fix. In code, 18 on Debian 13 (trixie) is already the default for a new development database: `db/dev_database.py`
 `SERVERS` and `DEFAULT_MAJOR`, `devdb restore --pg-major 16` while 16 is still needed. `record restore` takes 16 alone (`Profile.majors`)
-until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. Three production
-images still stand on bullseye: the record, `pgdt-pubdb` and `pgdt_airflow_db` all run the 16 image of `db/Dockerfile`. Grype, the image
-scanner of decision 0059, reports the findings of that image on each build of `pgdt-pubdb` (`build_images.yml`). The date by which they
-move is the project lead's, set with the window.
+until the cut: a record restored on 18 would have no PITR, and the record changes major only in the window below. Two production
+containers still stand on bullseye: the record and `pgdt_airflow_db` run the 16 image of `db/Dockerfile`. `pgdt-pubdb` is built from the
+18 image (#1357), and a release's database moves to it through the release's own snapshot ("Moving the publication database to
+PostgreSQL 18"). The date by which the other two move is the project lead's, set with the window.
 
 **A one-way door: the project lead runs it**, with a rollback plan, after every proof below is green. Out of the window, nothing here
 changes `pgdt-db`, its volumes, its stanza or its timers.
@@ -3303,7 +3324,7 @@ Each item is its own pull request, merged before proof P1:
    the 18 layout before `pgdt-restore-drill.timer` runs against the upgraded record.
 5. **After the cut,** in one pull request: remove the `16` entry of `db/base_images.json`, the `bullseye` arm of
    `db/pgbackrest/Dockerfile`, and `SERVERS["16"]` with `--pg-major 16`; `RECORD.majors` becomes 18. Before that, move
-   `pgdt-pubdb` and `pgdt_airflow_db`, which run the same 16 image, each with its own dump and restore (they are not stores of record).
+   `pgdt_airflow_db`, which runs the same 16 image, with its own dump and restore (it is not a store of record).
 
 #### Proofs before the window
 

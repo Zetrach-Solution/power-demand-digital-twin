@@ -40,11 +40,11 @@ def test_no_entry_of_the_table_is_a_placeholder():
     assert not PLACEHOLDER.search((REPO / "db" / "pgbackrest" / "Dockerfile").read_text(encoding="utf-8"))
 
 
-def test_a_plain_build_is_the_16_image_of_the_table():
-    """The Dockerfile's defaults are the table's 16 entry, so a plain build (build_bundle's pgdt-pubdb) and its recorded provenance stay 16."""
+def test_a_plain_build_is_the_18_image_of_the_table():
+    """The Dockerfile's defaults are the table's 18 entry, so a plain build (build_bundle's pgdt-pubdb) and its recorded provenance are 18 (#1357)."""
     defaults = dict(m.groups() for m in re.finditer(r"^ARG (\w+)=(\S+)$", DOCKERFILE.split("\nFROM ", 1)[0], re.M))
-    assert defaults == {"PG_MAJOR": "16", "BASE_IMAGE": build_image.base_image("16")}
-    assert idg.base_images(DOCKERFILE, "db/Dockerfile") == [build_image.base_image("16")]
+    assert defaults == {"PG_MAJOR": "18", "BASE_IMAGE": build_image.base_image("18")}
+    assert idg.base_images(DOCKERFILE, "db/Dockerfile") == [build_image.base_image("18")]
     assert re.findall(r"^FROM\s+(.+)$", DOCKERFILE, re.M) == ["${BASE_IMAGE} AS server", "server AS upgrade", "server"]
 
 

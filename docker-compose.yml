@@ -4,7 +4,7 @@
 # the default 64 MB of shared memory made parallel queries fail with "No space left on device". This file is that definition.
 #
 # The data is on the named volume below, so recreating the container loses nothing. To apply (the database stops for some seconds):
-#   docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 db/ && docker stop "$PGDT_DB" && docker rm "$PGDT_DB" && docker compose up -d
+#   docker build --no-cache --build-arg PG_MAJOR=16 --build-arg BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 -t pgdt-postgis-h3:16-3.4-h3.4.2.2 db/ && docker stop "$PGDT_DB" && docker rm "$PGDT_DB" && docker compose up -d
 # Check: docker exec -i "$PGDT_DB" psql -U postgres -d lab_database -c "show shared_buffers"
 # ($PGDT_DB is the warehouse container's name on this host: RUNBOOK.md, "Host settings".)
 #
