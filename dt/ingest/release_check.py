@@ -1,0 +1,148 @@
+"""The release watcher's check: each public source's publisher page, read for the latest fiscal year it lists. It reads web pages only; no database.
+
+Layer: source/ingest. Single source: the `release` rule of each source-inventory row in the dbt sources (dbt/catalogue_facts.py releases();
+decision 0049: a catalogue fact is written once). Run by the DAG pgdt_release_check (orchestration/dags/pgdt_release_check.py) as
+
+    python -c 'import sys; from dt.ingest.release_check import main; sys.exit(main())'
+
+For each row whose rule is a pattern: one GET of the page (TIMEOUT seconds, a generic User-Agent), the page decoded, the pattern applied to its
+markup and to its text, and the highest fiscal year taken (a `reiwa` year n is FY 2018 + n, the first year written as the character for "first").
+The last line printed is one JSON list, a row per page read:
+{inventory, family, utility, page, status, fiscal_year, held, etag, last_modified, checked}. `status` is FOUND, NO_MATCH, `http_<code>` for a
+page that did not answer 200, or UNREACHABLE; only FOUND carries a year. A page that refuses or fails is a row, never a crash: the exit code is 0
+whenever the check ran, and the DAG's `announce` decides what a row means. A row whose rule is `none` (a page a machine does not read) is not
+listed. The fetch is an argument, so the tests pass recorded responses and never reach the web.
+"""
+
+import datetime as dt
+import importlib.util
+import json
+import pathlib
+import re
+import sys
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+from zoneinfo import ZoneInfo
+
+TIMEOUT = 30
+USER_AGENT = "pgdt-release-check/1"  # names the software, never a person
+FOUND, NO_MATCH, UNREACHABLE = "found", "no_match", "unreachable"
+REIWA_BEFORE = 2018  # Reiwa 1 is FY2019: a Reiwa year n is FY 2018 + n
+FIRST = "\U00005143"  # "first", as the first year of an era is written
+CHARSET = re.compile(rb"""charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.I)
+REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class Page:
+    """One answer of a publisher's server: its status (0 when nothing answered), body and headers."""
+
+    status: int
+    body: bytes = b""
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+def fetch(url: str) -> Page:
+    """One GET of `url`, as the check makes it; a connection that fails is Page(0)."""
+    import requests
+
+    try:
+        r = requests.get(url, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
+    except requests.RequestException:
+        return Page(0)
+    return Page(r.status_code, r.content, dict(r.headers))
+
+
+def decode(page: Page) -> str:
+    """The page as text to match: its markup and its text content (so a year and its word split by a tag still match), NFKC-normalised so
+    full-width digits read as digits. The charset is the header's, else the page's own meta, else UTF-8; a byte it cannot decode is replaced."""
+    found = CHARSET.search(page.headers.get("Content-Type", "").encode()) or CHARSET.search(
+        page.body[:4096]
+    )
+    charset = found.group(1).decode() if found else "utf-8"
+    try:
+        markup = page.body.decode(charset, errors="replace")
+    except LookupError:  # a charset Python does not know
+        markup = page.body.decode("utf-8", errors="replace")
+    try:
+        import lxml.html
+
+        text = lxml.html.document_fromstring(markup).text_content()
+    except Exception:  # an empty or unparsable page (lxml's ParserError, or ValueError): its markup alone is matched
+        text = ""
+    return unicodedata.normalize("NFKC", f"{markup}\n{text}")
+
+
+def fiscal_years(text: str, pattern: str, era: str) -> list[int]:
+    """Every fiscal year the pattern's one group finds in `text`, as a western year."""
+    years = []
+    for m in re.finditer(pattern, text):
+        group = m.group(1)
+        n = 1 if group == FIRST else int(group)
+        years.append(REIWA_BEFORE + n if era == "reiwa" else n)
+    return years
+
+
+def check_row(row: Mapping[str, Any], get: Callable[[str], Page], checked: str) -> dict[str, Any]:
+    """The JSON row of one inventory row (from releases()) whose rule is a pattern."""
+    page = get(row["page"])
+    out = {k: row[k] for k in ("inventory", "family", "utility", "page", "held")}
+    out.update(
+        status=UNREACHABLE,
+        fiscal_year=None,
+        checked=checked,
+        etag=page.headers.get("ETag"),
+        last_modified=page.headers.get("Last-Modified"),
+    )
+    if page.status == 0:
+        return out
+    if page.status != 200:
+        out["status"] = f"http_{page.status}"
+        return out
+    years = fiscal_years(decode(page), row["release"]["pattern"], row["release"]["era"])
+    out.update(status=FOUND if years else NO_MATCH, fiscal_year=max(years) if years else None)
+    return out
+
+
+def rules() -> list[dict[str, Any]]:
+    """dbt/catalogue_facts.py's releases(), by its file (dbt/ is not a package): each inventory row with its rule."""
+    sys.path.insert(0, str(REPO / "dbt"))
+    spec = importlib.util.spec_from_file_location(
+        "catalogue_facts", REPO / "dbt" / "catalogue_facts.py"
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("dbt/catalogue_facts.py cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.releases()
+
+
+def check(
+    rows: Iterable[Mapping[str, Any]],
+    get: Callable[[str], Page] = fetch,
+    today: dt.date | None = None,
+) -> list[dict[str, Any]]:
+    """The JSON rows of every row whose rule is a pattern. A row whose rule is not one (dbt/catalogue_facts.py --check refuses it) is an error."""
+    checked = (today or dt.datetime.now(ZoneInfo("Asia/Tokyo")).date()).isoformat()
+    rows = list(rows)
+    bad = [r for r in rows if r.get("problem")]
+    if bad:
+        raise ValueError(
+            f"inventory rows without a release rule: {', '.join(str(r['inventory']) for r in bad)}; run dbt/catalogue_facts.py --check"
+        )
+    return [check_row(r, get, checked) for r in rows if "pattern" in r["release"]]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Read every page and print the JSON list as the last line; 0 whenever the check ran, whatever each page answered."""
+    found = check(rules(), get=fetch)
+    for r in found:
+        print(
+            f"{r['inventory']}{' ' + r['utility'] if r['utility'] else ''}: {r['status']}"
+            + (f", FY{r['fiscal_year']}" if r["fiscal_year"] else ""),
+            file=sys.stderr,
+        )
+    print(json.dumps(found, ensure_ascii=True, sort_keys=True))
+    return 0

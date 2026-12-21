@@ -21,6 +21,7 @@ code calls.
 
 dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401): one line per public source, from the inventory rows that
 `config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`) and their freshness blocks.
+Each row's `release` says how the release watcher reads its page for the latest fiscal year (releases(); #1408), and --check refuses a row without one.
 """
 import argparse
 import hashlib
@@ -212,6 +213,62 @@ def _held(text):
     return ", ".join(f"{u} FY{keys[u][field]}" for u in sorted(keys))
 
 
+ERAS = ("western", "reiwa")
+
+
+def _release_problem(rule):
+    """Why `rule` is not a release rule, or None: `{pattern: <regex with one group, the year>, era: western | reiwa}` or `{none: <reason>}`."""
+    if not isinstance(rule, dict):
+        return f"no `release` rule (got {rule!r})"
+    if set(rule) == {"none"}:
+        return None if isinstance(rule["none"], str) and rule["none"].strip() else "`none` needs its reason"
+    if set(rule) != {"pattern", "era"} or rule["era"] not in ERAS:
+        return f"a release rule is {{pattern, era: {' | '.join(ERAS)}}} or {{none: <reason>}}, got {rule!r}"
+    try:
+        groups = re.compile(rule["pattern"]).groups
+    except (re.error, TypeError) as e:
+        return f"the pattern {rule['pattern']!r} does not compile: {e}"
+    return None if groups == 1 else f"the pattern {rule['pattern']!r} has {groups} groups; it needs one, the year"
+
+
+def held_year(text, utility=None):
+    """The fiscal year held, from the row's `held` as it is written: `docs/key_numbers.json <block>.<field>` read for `utility`, else the first
+    `FY<year>` of the text; None when it names none (`not recorded`, a file date)."""
+    if text.startswith("docs/key_numbers.json "):
+        block, field = text.split(" ", 1)[1].split(".")
+        value = json.loads((REPO / "docs" / "key_numbers.json").read_text(encoding="utf-8"))[block].get(utility, {}).get(field)
+        return value if type(value) is int else None
+    m = re.search(r"\bFY(\d{4})\b", text)
+    return int(m.group(1)) if m else None
+
+
+def releases():
+    """The release watcher's rows (dt/ingest/release_check.py): one per inventory row, and one per utility for the flow source, as
+    {inventory, family, utility, page, release, held, problem}. `family` is the loader family's key, or None for a publisher no family loads;
+    `problem` says why the rule is not one, or is None. The flow source's rules are `config.meta.release.utilities`, beside its
+    `published_through` (whose shape dt/publish/freshness_rows.py reads), and its pages are orchestration/freshness_published.yaml's."""
+    out = []
+    for _, t in inventory():
+        m = t["config"]["meta"]
+        key = m["inventory"]
+        family = key if key in pgdt_loaders.FAMILIES else None
+        p = m["published_through"]
+        if "utilities" in p:
+            pages = freshness.load_published()[1]
+            rules = ((m.get("release") or {}).get("utilities")) or {}
+            for u in p["utilities"]:
+                rule = rules.get(u)
+                out.append({"inventory": key, "family": family, "utility": u, "page": pages[u]["page"], "release": rule,
+                            "held": held_year(m["held"], u), "problem": _release_problem(rule)})
+            out.extend({"inventory": key, "family": family, "utility": u, "page": None, "release": rules[u], "held": None,
+                        "problem": "a rule for a utility the record does not list"} for u in rules if u not in p["utilities"])
+        else:
+            rule = p.get("release")
+            out.append({"inventory": key, "family": family, "utility": None, "page": p["page"], "release": rule,
+                        "held": held_year(m["held"]), "problem": _release_problem(rule)})
+    return out
+
+
 def inventory_doc():
     """The doc block source_inventory: one line per public source, from the rows of `inventory()` and their freshness blocks."""
     families = pgdt_loaders.FAMILIES
@@ -327,7 +384,11 @@ def main(argv=None):
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
         for b in bad:
             print(b + "; run dbt/catalogue_facts.py --write (a description is edited by hand to end with the doc call)", file=sys.stderr)
-        return 1 if bad else 0
+        rules = [r for r in releases() if r["problem"]]
+        for r in rules:
+            where = r["inventory"] + (f" ({r['utility']})" if r["utility"] else "")
+            print(f"the inventory row {where}: {r['problem']}; its `release` is written by hand in the dbt sources", file=sys.stderr)
+        return 1 if bad or rules else 0
     sys.stdout.write(new)
     return 0
 

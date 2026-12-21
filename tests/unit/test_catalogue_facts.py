@@ -448,7 +448,7 @@ def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is
         if m["inventory"] == "flow":
             assert set(p) == {"checked", "utilities"}, relation                     # the shape dt/publish/freshness_rows.py reads, unchanged
         else:
-            assert set(p) == {"fiscal_year", "checked", "page"} and isinstance(p["page"], str) and p["page"].strip(), relation
+            assert set(p) == {"fiscal_year", "checked", "page", "release"} and isinstance(p["page"], str) and p["page"].strip(), relation
             assert (p["fiscal_year"] is None) == (p["checked"] is None), relation      # a year is never written without the date it was read
         assert isinstance(m["held"], str) and m["held"].strip(), relation
         assert ("freshness" in t) != ("no_freshness" in m), relation               # a block, or the reason there is none
@@ -458,6 +458,33 @@ def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is
     for relation, t in rows.items():
         if relation.split(".")[0].endswith("_catalogued"):
             assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", relation
+
+
+def test_every_inventory_row_has_a_release_rule_and_the_flow_source_one_per_utility():
+    """#1408: a pattern with one group (the year) and its era, or `none` and why; never a typed year."""
+    rows = cf.releases()
+    assert [r["problem"] for r in rows if r["problem"]] == []
+    assert {r["inventory"] for r in rows} == {t["config"]["meta"]["inventory"] for _, t in cf.inventory()}
+    flow = [r for r in rows if r["inventory"] == "flow"]
+    published = next(t for _, t in cf.inventory() if t["config"]["meta"]["inventory"] == "flow")["config"]["meta"]["published_through"]
+    assert sorted(r["utility"] for r in flow) == sorted(published["utilities"])                   # one rule per utility's page
+    assert all(r["page"].startswith("https://") for r in flow)                                    # its page, from freshness_published.yaml
+    assert all(type(r["held"]) is int for r in flow)                                              # the year held, from docs/key_numbers.json
+    for r in rows:
+        rule = r["release"]
+        if "pattern" in rule:
+            assert not re.search(r"(19|20)\d\d", rule["pattern"]), r                              # a pattern only: no year is typed
+        assert r["utility"] is None or r["inventory"] == "flow", r
+    assert any("pattern" in r["release"] and r["family"] for r in rows)                           # at least one loader family is watched
+
+
+def test_a_release_rule_that_is_not_one_is_named():
+    good = cf._release_problem({"pattern": r"(\d{4})x", "era": "western"})
+    assert good is None and cf._release_problem({"none": "a portal home page"}) is None
+    for bad in (None, {"none": " "}, {"pattern": r"\d{4}", "era": "western"}, {"pattern": r"(\d)(\d)", "era": "reiwa"},
+                {"pattern": "(", "era": "western"}, {"pattern": r"(\d{4})", "era": "showa"}, {"pattern": r"(\d{4})"}):
+        assert cf._release_problem(bad), bad
+    assert cf.held_year("FY2024 (as its notes record)") == 2024 and cf.held_year("not recorded") is None
 
 
 def test_the_inventory_doc_has_one_line_per_row_with_its_page_and_freshness(reg_fresh):
