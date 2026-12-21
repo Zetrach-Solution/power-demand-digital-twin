@@ -75,7 +75,7 @@ export AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=True
 # password is in no environment variable and no airflow.cfg. AIRFLOW__DATABASE__SQL_ALCHEMY_CONN, when set, wins over the command.
 export AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD="${AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD:-'$AIRFLOW_HOME/venv/bin/python' -I '$PGDT_REPO/orchestration/airflow_conf/pgdt_airflow_db.py'}"
 
-# Lineage (the OpenLineage provider, installed from airflow_provider_requirements.txt): every task's run and job events go to Marquez on this host, loopback only
+# Lineage (the OpenLineage provider, installed from airflow_lineage_requirements.txt): every task's run and job events go to Marquez on this host, loopback only
 # (orchestration/lineage/docker-compose.yml). No source code (a Bash task's command line) and no full task info (its parameters and environment) is sent:
 # what leaves a task is its name, its state, its times and the datasets the DAG declares by name (orchestration/lineage_datasets.py).
 # The JSON sits in a single-quoted variable: `${VAR:-{...}}` ends at the first `}`, so when VAR was already set (a shell that sourced this file before) it
