@@ -976,12 +976,13 @@ holds the ping URLs. The apply is the job `apply` of the workflow `terraform_dri
 plan in the job's log before approving: no check may be destroyed (`prevent_destroy` refuses it). The
 Healthchecks project's read-write API key is that environment's secret `TF_VAR_healthchecks_api_key`.
 
-The URL files are written on the host, from the state, by the Lead, in a shell on the Lead's host from the main
-checkout, with `terraform_rw`'s connection string from the Lead's secret store (never written to a file). This
-reads the state and changes nothing:
+The URL files are written on the host, from the state, by the Lead, in a shell on `pgdt-db`'s own host from the
+main checkout, with `terraform_rw`'s connection string from the Lead's secret store (never written to a file). It
+connects through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`, which `pg_hba.conf` admits
+`terraform_rw` on ("The state database"); no other machine reaches the state. This reads the state and changes nothing:
 
 ```bash
-export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state on pgdt-db
+export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
 terraform -chdir=infra/terraform/healthchecks init -input=false
 # the URL files: one healthchecks_<key>.url per check, mode 0600, in the state folder; nothing is printed
 ( umask 077; terraform -chdir=infra/terraform/healthchecks output -json ping_urls \
@@ -1514,7 +1515,10 @@ docker exec -it pgdt-db psql -U postgres -c '\password terraform_ro'
 ```
 
 Then `pgdt-db`'s `pg_hba.conf` admits the two roles to the database `terraform_state` alone (`scram-sha-256`), from the network of the
-drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port. Each role's connection string is
+drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port. It also admits `terraform_rw`
+alone, to `terraform_state` alone (`scram-sha-256`), from the Docker network that `pgdt-db`'s published port `127.0.0.1:5432` delivers
+the host's own connections from (a connection through the published port arrives from the Docker network, not loopback), for the
+Lead's shell on that host that writes the Healthchecks URL files ("Applying the checks"). Each role's connection string is
 the secret `PG_CONN_STR` of its environment: `terraform_rw`'s in `terraform-apply`, `terraform_ro`'s in `terraform-drift`.
 
 **Applying** (dispatched by the project lead; nobody applies from a shell). The job `apply` of the workflow `terraform_drift.yml`, on
