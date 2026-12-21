@@ -8,6 +8,7 @@ recorded in the pull request.
 """
 import contextlib
 import importlib.util
+import os
 import pathlib
 import re
 import sys
@@ -304,7 +305,8 @@ def test_the_dag_pins_the_environment_and_calls_the_dbt_venv_only():
         assert env["DT_DB_CONTAINER"] == "pgdt-db" and "DT_DB_CONTAINER" in env["WSLENV"]       # the dt/db route of due and confirm_fresh: the development database only
         assert env["DBT_PROFILES_DIR"].endswith("/dbt")
         assert ".exe" not in t.kw["bash_command"]
-        assert env["DBT_PORT"] == RECORD_PORT and env["DBT_DBNAME"] == "lab_database" and "DBT_USER" not in env   # the login is the profile's
+        assert env["DBT_PORT"] == RECORD_PORT and "DBT_USER" not in env                          # the login is the profile's
+        assert env["DBT_DBNAME"] == (os.environ.get("DBT_DBNAME") or os.environ.get("PGDT_DB_NAME") or "pgdt_db")   # PGDT_DB_NAME until the rename (#1373)
     for name in DBT_TASKS:
         assert tasks[name].kw["skip_on_exit_code"] is None and "/dbt/.venv/bin/dbt" in tasks[name].kw["bash_command"]
     assert tasks["confirm_fresh"].kw["skip_on_exit_code"] is None                                       # no task skips the run
