@@ -806,17 +806,17 @@ host_jobs:
     tasks: [PGDT_DatabaseWatchdog]
     checks: [watchdog-databases, watchdog-exposure]
   nightly_checks:
-    line: "pgdt_verify 05:00: contracts, golden, verify; pings when green"
+    line: "pgdt_verify 05:00: contracts, golden, verify"
     scheduler: Airflow
-    tasks: [pgdt_verify (its last task ping_alive)]
-    checks: [verify]
+    tasks: [pgdt_verify]
+    checks: []
   # The rows the DAG leaves in the landing folder are loaded by pgdt-prd's own timer, which also runs the restore check of its database (#494);
   # it runs on the ESI account pgdt-prd, not under Airflow, so it is listed in `tasks` and adds nothing to the drawn line.
   check_results:
     line: "pgdt_check_results 04:00: check results"
     scheduler: Airflow
-    tasks: [pgdt_check_results (its last task ping_alive), pgdt-prd-check-results (ESI)]
-    checks: [check-results, check-results-prd]
+    tasks: [pgdt_check_results, pgdt-prd-check-results (ESI)]
+    checks: [check-results-prd]
 
 # The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites; target: the view
 # draws the target state (each element's to_be, with its change marker and a chip per deciding record).
@@ -969,13 +969,13 @@ concerns:
       - {path: infra/terraform/healthchecks/main.tf, decision: "0059"}
       - orchestration/liveness_ping.py
       - {path: conf/observability/alertmanager.yml, decision: "0077"}
-    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077), but the always-firing PgdtWatchdog, which Alertmanager delivers to the Healthchecks check alerting-svc as the alerting path's dead-man (#1117); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay."
+    owns: "the Healthchecks checks as code and the one ping function each job and probe calls; a missing ping or a /fail ping is the alarm. Every alert of the metrics store carries severity, team and service and becomes a GitHub issue through Alertmanager's page or ticket route (decisions 0076, 0077), but the always-firing PgdtWatchdog, which Alertmanager delivers to the Healthchecks check alerting-svc as the alerting path's dead-man (#1117); a check Healthchecks holds down reaches it through hc_check_up, and Healthchecks' own channels stay. A scheduled Airflow DAG pings nothing: Airflow's StatsD metrics, through the statsd exporter pgdt-statsd-exporter (conf/observability/statsd-mapping.yml), feed the store's pgdt-airflow rules, which open an issue for a failed or stale DAG (decision 0085)."
     check: auto
     enforced_by: [concern-alerting, "TID251:smtplib"]
     elsewhere:
       - where: "the ping wrappers in the state folder (operator/pingwrap/*.cmd), which ping for jobs that do not ping themselves"
         second: untracked
-        why: "each job calls liveness_ping.py itself, as pgdt_verify does (review, D1 and D4)"
+        why: "each job calls liveness_ping.py itself, as the backup units do (review, D1 and D4)"
   service_probes:
     description: whether a running service answers
     target:
