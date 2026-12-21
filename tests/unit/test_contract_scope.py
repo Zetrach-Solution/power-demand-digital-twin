@@ -300,7 +300,7 @@ def test_a_cut_of_every_section_still_runs_the_summary_and_exits_1_on_a_recorded
 
 
 def test_every_cut_the_runner_makes_leaves_its_closing_code_whole():
-    """The state cut, the fast tier, a cut of every section and instrument()."""
+    """The state cut, the fast tier and a cut of every section."""
     end = cs.end_line(SRC)
     assert SRC.count(chr(10) + "# end of contracts") == 1 and max(b for _, _, b in cs.sections(SRC)) == end - 1
     tail = _closing_code()
@@ -308,7 +308,6 @@ def test_every_cut_the_runner_makes_leaves_its_closing_code_whole():
     cuts = [sorted(cs.STATE_CONTRACTS), cs.plan(SRC, ["web/src/App.tsx"])[0], [cid for cid, _, _ in cs.sections(SRC)]]    # the last: the last section is cut too
     for skip in cuts:
         assert cs.cut(SRC, skip, state_ids=skip, state_label="x").endswith(chr(10) + tail), skip
-    assert cs.instrument(SRC).endswith(chr(10) + tail)
 
 
 def test_a_runner_without_one_end_marker_after_its_last_heading_is_refused():

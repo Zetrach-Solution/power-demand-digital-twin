@@ -56,9 +56,6 @@ def is_na(returncode, tail_lines):
 def run(cmd, **kw):
     env = {**os.environ, "PYTHONUTF8": "1", "MSYS_NO_PATHCONV": "1", "PYTHONUNBUFFERED": "1",
            "PGDT_CONTRACTS_FULL": "1"}      # verify.py runs the whole set: an inherited GITHUB_EVENT_NAME must not cut the state contracts (contract_scope.state_off)
-    import state_cache
-    env.pop(state_cache.ENV_REUSE, None)         # verify.py never reads or writes the state-contract cache (governance/state_cache.py)
-    env.pop(state_cache.ENV_PATH, None)
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, cwd=str(ROOT), **kw)
 
@@ -228,11 +225,6 @@ def main():
         print("   (with the system Python instead, a missing dependency shows as separate failures in each stage and misleads the diagnosis)", file=sys.stderr)
         sys.exit(2)
 
-    # A verify run that includes the contracts removes the state-contract cache before it does anything else, so a run that dies early (a failed sync, 2026-11-04) still invalidates
-    # every cached pass. It never writes the record: only the merge gate's own full pass does, so a nightly run that did not happen cannot stand in for one that did.
-    if "--no-contracts" not in sys.argv:
-        import state_cache
-        state_cache.invalidate(state_cache.cache_path())
     results = []
     def report(stage, ok, detail=""):
         results.append((stage, ok, detail))

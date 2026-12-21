@@ -1,15 +1,12 @@
-"""The state-contract cache (governance/state_cache.py): a pass is reused only while the database and every input are unchanged, and every doubt runs the contracts."""
+"""The pass record (governance/state_cache.py) that the golden reference reuses: a pass is reused only while the database and every input are unchanged, and every doubt runs the check."""
 import json
 import pathlib
 import subprocess
 import sys
 import time
 
-import pytest
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "governance"))
-import contract_scope as cs  # noqa: E402
 import state_cache as sc  # noqa: E402
 
 FP = {"lsn": "A9/20B54A18", "started": "2026-10-31 08:28:15+09", "unlogged": 0, "writes": 7}
@@ -74,11 +71,11 @@ def test_the_fingerprint_is_none_unless_the_database_says_it_is_fully_logged():
 
 def _run_sections(tmp_path, body):
     """Run a tiny runner whose sections C1 (state), C2 (state) and C3 (not state) execute `body` for each, under the recorder; returns the recorder."""
-    src = chr(10).join(["# C1 first", body.get("C1", "pass"), "# C2 second", body.get("C2", "pass"), "# C3 third", body.get("C3", "pass"), "# end of contracts", ""])
+    src = chr(10).join(['_REC.enter("C1")', body.get("C1", "pass"), '_REC.enter("C2")', body.get("C2", "pass"), '_REC.enter("C3")', body.get("C3", "pass"), '_REC.enter("end")', ""])
     rec = sc.Recorder(STATE, tmp_path)
     sys.addaudithook(rec.hook)
     try:
-        exec(compile(cs.instrument(src, "_REC.enter"), "runner.py", "exec"), {"_REC": rec, "pathlib": pathlib, "subprocess": subprocess, "os": __import__("os")})
+        exec(compile(src, "runner.py", "exec"), {"_REC": rec, "pathlib": pathlib, "subprocess": subprocess, "os": __import__("os")})
     finally:
         rec.cur = None                                                # the hook stays installed for the process; a recorder with no current section watches nothing
     return rec
@@ -117,50 +114,23 @@ def test_finish_writes_a_record_only_for_a_clean_pass_and_removes_the_old_one_ot
     (tmp_path / "x.txt").write_text("x", encoding="utf-8")
     rec = sc.Recorder(STATE, tmp_path)
     rec.seen, rec.files = set(STATE), {"x.txt"}
-    ok, _ = rec.finish(out, FP, "db", set(), fp_after=dict(FP, lsn="A9/20B54A99"), extra_files=["x.txt"])
+    ok, _ = rec.finish(out, FP, "db", set(), fp_after=dict(FP, lsn="A9/20B54A99"), extra_files=["x.txt"], inputs=())
     assert ok and json.loads(out.read_text(encoding="utf-8"))["passed"] == ["C1", "C2"]
     assert not sc.decide(sc.load(out), FP, "db", tmp_path)[0]                                      # the record holds the fingerprint AFTER the run: the run's own WAL is in it
     assert sc.decide(sc.load(out), dict(FP, lsn="A9/20B54A99"), "db", tmp_path)[0]
-    ok, why = rec.finish(out, FP, "db", {"C2"}, fp_after=FP)
+    ok, why = rec.finish(out, FP, "db", {"C2"}, fp_after=FP, inputs=())
     assert not ok and "C2" in why and not out.exists()                  # a failure removes the stale pass
-    rec.finish(out, FP, "db", set(), fp_after=FP, extra_files=["x.txt"])
+    rec.finish(out, FP, "db", set(), fp_after=FP, extra_files=["x.txt"], inputs=())
     rec.seen = {"C1"}
-    ok, why = rec.finish(out, FP, "db", set(), fp_after=FP)
+    ok, why = rec.finish(out, FP, "db", set(), fp_after=FP, inputs=())
     assert not ok and "not every state contract ran" in why and not out.exists()
     rec.seen, rec.uncacheable = set(STATE), ["C1 started a process: git"]
-    assert not rec.finish(out, FP, "db", set(), fp_after=FP)[0]
+    assert not rec.finish(out, FP, "db", set(), fp_after=FP, inputs=())[0]
     rec.uncacheable = []
-    assert not rec.finish(out, None, "db", set(), fp_after=FP)[0]       # no fingerprint before the run
-    assert not rec.finish(out, FP, "db", set(), fp_after=None)[0]       # none after it
-    ok, why = rec.finish(out, FP, "db", set(), fp_after=dict(FP, writes=FP["writes"] + 1))
+    assert not rec.finish(out, None, "db", set(), fp_after=FP, inputs=())[0]       # no fingerprint before the run
+    assert not rec.finish(out, FP, "db", set(), fp_after=None, inputs=())[0]       # none after it
+    ok, why = rec.finish(out, FP, "db", set(), fp_after=dict(FP, writes=FP["writes"] + 1), inputs=())
     assert not ok and "written during the run" in why and not out.exists()   # the database's own row counts moved while the contracts ran
-
-
-def test_failed_state_ids_reads_the_contract_id_from_the_check_name():
-    fails = [("C33 flows", "x"), ("C1a part", "y"), ("C15 other", "z"), ("C20 layer", "w")]
-    assert sc.failed_state_ids(fails, cs.STATE_CONTRACTS) == {"C33", "C1"}
-
-
-def test_the_runner_wires_the_cache_in_and_the_inputs_include_the_runner_itself():
-    src = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    assert "PGDT_CONTRACTS_STATE_CACHE" in src and "_SC_REC.finish" in src
-    assert "governance/check_contracts.py" in sc.EXTRA_INPUTS and "governance/state_cache.py" in sc.EXTRA_INPUTS and "requirements_lock.txt" in sc.EXTRA_INPUTS
-    out = cs.instrument(chr(10).join(["x = 1", "# C1 first", "y = 2", "# end of contracts", "z = 3", ""]), "_REC.enter")
-    assert out.split(chr(10))[1].startswith('_REC.enter("C1")  # C1 first') and out.count(chr(10)) == 5
-    assert out.split(chr(10))[3] == '_REC.enter("end")  # end of contracts'           # the closing code is in no section: a state section's recorder stops watching there
-
-
-def test_a_full_run_that_does_not_use_the_cache_removes_it_before_anything_else():
-    src = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    i = src.index("_sc0.invalidate(_sc0.cache_path())")
-    assert i < src.index("# Contracts lock, two slots") and i < src.index("if _ev.get(" + chr(34) + "PGDT_CONTRACTS_STATE_CACHE" + chr(34) + ") and _ev.get")
-    cond = src[src.rindex("if not _ev.get(", 0, i):i]
-    assert "not _STATE_OFF" in cond and "--changed-from" in cond and "_FAST_TIER" in cond      # not a pull-request cut, not the fast tier, not the inner exec
-
-
-def test_verify_never_reads_the_cache():
-    verify = (ROOT / "governance" / "verify.py").read_text(encoding="utf-8")
-    assert "env.pop(state_cache.ENV_REUSE" in verify and "env.pop(state_cache.ENV_PATH" in verify and "ENV_PATH] =" not in verify
 
 
 def test_the_windows_shape_of_the_process_event_is_read_too(tmp_path):
@@ -199,88 +169,6 @@ def test_a_pass_older_than_a_day_is_not_reused(tmp_path):
     assert not sc.decide({k: v for k, v in rec.items() if k != "at_epoch"}, FP, "db", tmp_path)[0]    # no date at all
 
 
-def test_a_verify_run_invalidates_the_cache_first_and_never_writes_it(tmp_path):
-    out = tmp_path / "cache.json"
-    out.write_text("{}", encoding="utf-8")
-    assert sc.invalidate(out) and not out.exists() and not sc.invalidate(out) and not sc.invalidate(None)
-    verify = (ROOT / "governance" / "verify.py").read_text(encoding="utf-8")
-    first_stage = verify.index("results = []")
-    assert verify.index("state_cache.invalidate(") < first_stage                                      # before any stage can fail
-    assert '"--no-contracts" not in sys.argv' in verify[verify.index("state_cache.invalidate(") - 200:verify.index("state_cache.invalidate(")]     # the gate's own call keeps it
-
-
-# ---- the mutants the Validator found alive at 37af3d25: the launcher's decision, the runner's own inputs in the record, and who may use the cache ----
-def test_the_record_a_run_writes_lists_the_runner_and_what_it_imports_and_a_change_to_any_of_them_is_refused(tmp_path):
-    for f in ("governance/check_contracts.py", "governance/contract_scope.py", "governance/state_cache.py", "requirements_lock.txt", "dt/db/client.py", "a.txt"):
-        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / f).write_text("x" + chr(10), encoding="utf-8")
-    out = tmp_path / "cache.json"
-    rec = sc.Recorder(STATE, tmp_path)
-    rec.seen, rec.files = set(STATE), {"a.txt"}                      # the state sections opened only a.txt
-    assert rec.finish(out, FP, "db", set(), fp_after=FP)[0]
-    files = json.loads(out.read_text(encoding="utf-8"))["files"]
-    for must in ("governance/check_contracts.py", "governance/contract_scope.py", "governance/state_cache.py", "requirements_lock.txt", "dt/db/client.py", "a.txt"):
-        assert must in files, must
-    assert sc.decide(sc.load(out), FP, "db", tmp_path)[0]
-    for f in ("governance/check_contracts.py", "governance/contract_scope.py", "requirements_lock.txt", "dt/db/client.py"):
-        (tmp_path / f).write_text("changed" + chr(10), encoding="utf-8")
-        ok, why = sc.decide(sc.load(out), FP, "db", tmp_path)
-        assert not ok and "has changed" in why, f
-        (tmp_path / f).write_text("x" + chr(10), encoding="utf-8")
-
-
-REUSED_C1 = 'check("C1 (database state, reused'          # what a cut section of the runner says; the launcher's own text also holds the words, so look for the check line
-
-
-def _launcher(monkeypatch, tmp_path, record, reuse=True, fp_writes=5):
-    """Run the cache launcher block of check_contracts.py with fakes for the database, `compile` and `exec`: returns (the source it chose to run, the globals it ran it with)."""
-    src = (ROOT / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-    start = src.index('if _ev.get("PGDT_CONTRACTS_STATE_CACHE") and _ev.get("PGDT_CONTRACTS_FULL") == "1"')
-    block = src[start:src.index("# Contracts lock, two slots")]
-    cache = tmp_path / "cache.json"
-    if record is not None:
-        cache.write_text(json.dumps(record), encoding="utf-8")
-    monkeypatch.setattr(sc, "docker_query", lambda container, user: (lambda sql: [[FP["lsn"], FP["started"], "0", str(fp_writes)]]))
-    ran = []
-    env = {"PGDT_CONTRACTS_STATE_CACHE": str(cache), "PGDT_CONTRACTS_FULL": "1", "DT_DB_CONTAINER": "db"}
-    if reuse:
-        env[sc.ENV_REUSE] = "1"
-    ns = {"_ev": env, "_pl": pathlib, "sys": sys, "_cs0": cs, "_STATE_OFF": False, "__file__": str(ROOT / "governance" / "check_contracts.py"), "__name__": "__main__",
-          "_dbc": type("D", (), {"user": staticmethod(lambda: "u")}), "compile": lambda source, fname, mode: source,
-          "exec": lambda code, g: ran.append((code, g))}
-    with pytest.raises(SystemExit):
-        exec(block, ns)
-    assert len(ran) == 1
-    return ran[0]
-
-
-def _good_record():
-    files = ["governance/state_cache.py"]
-    return {"v": sc.VERSION, "container": "db", "fingerprint": sc.core(FP), "files": files, "dirs": [], "hash": sc.hash_inputs(ROOT, files, []), "passed": sorted(STATE),
-            "at": "2026-11-05T01:00:00+0900", "at_epoch": time.time()}
-
-
-def test_the_launcher_cuts_the_state_contracts_on_a_good_record_and_runs_them_in_full_on_any_stale_one(monkeypatch, tmp_path):
-    code, g = _launcher(monkeypatch, tmp_path, _good_record())
-    assert REUSED_C1 in code and g["_FAST_TIER"] == sorted(cs.STATE_CONTRACTS) and "_SC_REC" not in g
-    stale_hash = dict(_good_record(), hash="0" * 64)
-    code, g = _launcher(monkeypatch, tmp_path, stale_hash)
-    assert REUSED_C1 not in code and "_SC_REC" in g and g["_FAST_TIER"] == []
-    stale_fp = dict(_good_record(), fingerprint=dict(sc.core(FP), lsn="A9/FFFFFFFF"))
-    code, g = _launcher(monkeypatch, tmp_path, stale_fp)
-    assert "_SC_REC" in g and REUSED_C1 not in code
-    code, g = _launcher(monkeypatch, tmp_path, None)
-    assert "_SC_REC" in g
-
-
-def test_a_run_without_the_reuse_variable_never_reuses_even_with_a_good_record(monkeypatch, tmp_path):
-    """verify.py and the lock-free trial set the cache path or nothing, and never PGDT_CONTRACTS_STATE_REUSE; the launcher must read that variable, not the record alone."""
-    code, g = _launcher(monkeypatch, tmp_path, _good_record())
-    assert g["_FAST_TIER"] == sorted(cs.STATE_CONTRACTS)          # control: with the variable the same record is a hit
-    code, g = _launcher(monkeypatch, tmp_path, _good_record(), reuse=False)
-    assert "_SC_REC" in g and REUSED_C1 not in code
-
-
 def test_a_socket_connect_or_bind_in_a_state_section_makes_the_run_uncacheable():
     for event in ("socket.connect", "socket.bind"):
         rec = sc.Recorder(STATE, ROOT)
@@ -294,8 +182,8 @@ def test_a_socket_connect_or_bind_in_a_state_section_makes_the_run_uncacheable()
 
 
 def test_a_module_imported_before_the_hook_is_not_recorded_so_state_sections_import_their_helpers_inside_them(monkeypatch, tmp_path):
-    # The recorder sees files opened during a state section. A helper imported at the top of the runner is not opened again, so a change to it
-    # is invisible to the cache unless it is in EXTRA_INPUTS. This pins that limit; it is why the state sections import inside themselves.
+    # The recorder sees files opened during a watched section. A helper imported before the run is not opened again, so a change to it
+    # is invisible to the record unless it is in the `inputs` given to finish(). This pins that limit.
     (tmp_path / "preloaded_helper.py").write_text("def f():" + chr(10) + "    return 1" + chr(10), encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.delitem(sys.modules, "preloaded_helper", raising=False)
@@ -303,3 +191,11 @@ def test_a_module_imported_before_the_hook_is_not_recorded_so_state_sections_imp
     rec = _run_sections(tmp_path, {"C1": "import preloaded_helper; preloaded_helper.f()"})
     monkeypatch.delitem(sys.modules, "preloaded_helper", raising=False)
     assert "preloaded_helper.py" not in rec.files and not rec.uncacheable
+
+
+def test_no_contract_runner_or_verify_code_names_the_state_contract_cache():
+    """The state-contract cache served the merge gate, which is gone (decision 0068): no runner or verify.py code may bring it back (#492)."""
+    for name in ("check_contracts.py", "verify.py", "contract_scope.py"):
+        src = (ROOT / "governance" / name).read_text(encoding="utf-8")
+        for gone in ("PGDT_CONTRACTS_STATE_CACHE", "PGDT_CONTRACTS_STATE_REUSE", "_SC_REC", "state_cache.invalidate", "def instrument"):
+            assert gone not in src, (name, gone)
