@@ -75,6 +75,11 @@ SCENARIO_INSERT = (
     "INSERT INTO scenario.scenario_run (spec_hash, spec_json, organisation, subject, stations, modifications) "
     "VALUES (%s, %s::jsonb, %s, %s, %s, %s) RETURNING run_id, status, spec_hash, created_at, updated_at"
 )
+# The run a re-submit of the same spec reuses: the newest open or succeeded one (row-level security limits it to the organisation; a failed run is not reused)
+SCENARIO_SAME_SPEC = (
+    "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE spec_hash = %s "
+    "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
+)
 SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
 
 # A row is one database row, column name to value (psycopg's dict_row); the values are whatever the columns hold.
@@ -182,7 +187,7 @@ class ScenarioRuns:
     The connection is asked `current_user` when it is opened and refused unless it is pub_scenario_w, so a swapped DSN cannot write as a role that reads
     the read models. Each call is one transaction: `set_config('pddt.organisation', <organisation>, true)` first, so row-level security shows and
     accepts the caller's organisation's rows alone (migrate_pub_202612152201); a submit then takes the organisation's transaction-scoped advisory lock,
-    counts its open runs against the quota and inserts. Every value is bound. One connection is kept; a call that fails closes it, and the next call
+    returns its run of the same spec if one is open or succeeded, and only otherwise counts its open runs against the quota and inserts. Every value is bound. One connection is kept; a call that fails closes it, and the next call
     opens a new one (a failed submit is not retried: its insert may have committed). `connect` is injectable."""
 
     def __init__(
@@ -254,21 +259,25 @@ class ScenarioRuns:
         spec_json: str,
         stations: int,
         modifications: int,
-    ) -> Row:
-        """Insert one queued run and return its run_id, status, spec_hash, created_at and updated_at. Raises QuotaSpent when the organisation already has
-        `open_runs_max` runs queued or running."""
+    ) -> tuple[Row, bool]:
+        """The organisation's newest queued, running or succeeded run of the same spec hash, or else one queued run inserted: (its run_id, status,
+        spec_hash, created_at and updated_at; whether it was inserted). Raises QuotaSpent, before an insert, when the organisation already has
+        `open_runs_max` runs queued or running; a reused run is not counted."""
 
-        def work(conn: Any) -> Row:
+        def work(conn: Any) -> tuple[Row, bool]:
             conn.execute(SCENARIO_LOCK, (organisation,))
+            same = conn.execute(SCENARIO_SAME_SPEC, (spec_hash,)).fetchall()
+            if same:
+                return cast(Row, same[0]), False
             open_runs = conn.execute(SCENARIO_OPEN_RUNS, (organisation,)).fetchall()[0]["n"]
             if open_runs >= self.open_runs_max:
                 raise QuotaSpent(
                     f"{open_runs} runs queued or running; the quota is {self.open_runs_max}"
                 )
             values = (spec_hash, spec_json, organisation, subject, stations, modifications)
-            return cast(Row, conn.execute(SCENARIO_INSERT, values).fetchall()[0])
+            return cast(Row, conn.execute(SCENARIO_INSERT, values).fetchall()[0]), True
 
-        return cast(Row, self._as_organisation(organisation, work))
+        return cast(tuple[Row, bool], self._as_organisation(organisation, work))
 
     def status(self, organisation: str, run_id: str) -> Row | None:
         """The run's run_id, status, spec_hash, created_at and updated_at, or None: for a run id that is not a UUID, an unknown run, and another

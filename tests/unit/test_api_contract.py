@@ -1,9 +1,10 @@
 """The implemented routes sit inside the contract: dt/api/openapi.yaml is the file under contract (the draft of PGDT_state/platform/openapi_draft.yaml).
 
-Every route the application serves is a path of the contract, GET only, and every operation id is unique. The reverse (every contract path implemented)
+Every route the application serves is a path of the contract, GET only but the one write route (POST /v1/scenarios/runs), and every operation id is unique. The reverse (every contract path implemented)
 is not asserted yet: the endpoints land in slices, and the list below says which are still to come, so a forgotten one cannot hide.
 Every route also has the shape `api.route` gives a new one (its grain and the tables it reads declared) and a description in the contract, or is a known gap.
 """
+import json
 import pathlib
 import re
 import sys
@@ -31,18 +32,34 @@ def _implemented():
     return out
 
 
-def test_every_implemented_route_is_a_path_of_the_contract_and_get_only():
+WRITE_PATH = "/v1/scenarios/runs"   # the one write route (dt/api/app.py WRITE_ROUTES): POST only
+
+
+def test_every_implemented_route_is_a_path_of_the_contract_and_get_only_but_the_one_post():
     impl = _implemented()
     assert impl and set(impl) <= set(SPEC["paths"]), sorted(set(impl) - set(SPEC["paths"]))
     for path, methods in impl.items():
-        assert methods == ["GET"] and set(SPEC["paths"][path]) == {"get"}, path
+        want = "post" if path == WRITE_PATH else "get"
+        assert methods == [want.upper()] and set(SPEC["paths"][path]) == {want}, path
+    assert {(m, p) for p, ms in impl.items() for m in ms if m != "GET"} == set(api.WRITE_ROUTES)
 
 
-def test_the_contract_has_only_get_operations_with_unique_operation_ids_and_a_security_story():
+def test_the_contract_has_only_get_operations_but_the_one_post_with_unique_operation_ids_and_a_security_story():
     ids = [op["operationId"] for item in SPEC["paths"].values() for op in item.values()]
     assert len(ids) == len(set(ids)) >= 18
-    assert all(set(item) == {"get"} for item in SPEC["paths"].values())
+    assert all(set(item) == {"get"} for path, item in SPEC["paths"].items() if path != WRITE_PATH)
+    assert set(SPEC["paths"][WRITE_PATH]) == {"post"} and SPEC["paths"][WRITE_PATH]["post"]["operationId"] == "submitScenarioRun"
     assert SPEC["openapi"].startswith("3.1") and SPEC["security"] == [{"bearer": []}]
+
+
+def test_the_contracts_scenario_spec_is_the_spec_models_own_json_schema():
+    """Generated from pddt_scenarios.spec.spec_json_schema(), never typed: the same schema, its references anchored in the document
+    (`#/$defs/X` is written `#/components/schemas/ScenarioSpec/$defs/X`, which an OpenAPI tool resolves; the generated web types need it)."""
+    from pddt_scenarios.spec import spec_json_schema
+
+    written = json.dumps(SPEC["components"]["schemas"]["ScenarioSpec"]).replace('"#/components/schemas/ScenarioSpec/$defs/', '"#/$defs/')
+    assert json.loads(written) == spec_json_schema()
+    assert SPEC["paths"][WRITE_PATH]["post"]["requestBody"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/ScenarioSpec"}
 
 
 # Shrink this set as slices land; it must never grow silently. test_api_contract_agreement.py reads it too.
@@ -60,8 +77,9 @@ def _gaps(route):
     database, and its words in the contract."""
     extra = route.openapi_extra or {}
     reads, internal = extra.get(api.READS_KEY) or [], extra.get(api.READS_INTERNAL_KEY) or []
-    scoped = extra.get(api.READS_ORGANISATION_KEY) or []
-    op = SPEC["paths"].get(re.sub(r"[{]key:path[}]", "{key}", route.path), {}).get("get", {})
+    scoped = (extra.get(api.READS_ORGANISATION_KEY) or []) + (extra.get(api.WRITES_ORGANISATION_KEY) or [])
+    method = "post" if "POST" in (getattr(route, "methods", None) or ()) else "get"
+    op = SPEC["paths"].get(re.sub(r"[{]key:path[}]", "{key}", route.path), {}).get(method, {})
     gaps = []
     if not (reads or extra.get(api.READS_FILES_KEY) or scoped):
         gaps.append("no reads declared")

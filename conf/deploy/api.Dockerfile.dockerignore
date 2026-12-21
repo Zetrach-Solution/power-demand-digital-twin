@@ -2,7 +2,9 @@
 *
 !requirements_lock.txt
 !conf/deploy/api_closure.py
+!pyproject.toml
 !dt/
+!packages/scenario-engine/src/
 !governance/policies/disclosure.yaml
 !docs/key_numbers.json
 !conf/deploy/host_tasks.yaml

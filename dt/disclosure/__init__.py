@@ -97,4 +97,36 @@ def release(audience, grain, *, what, actor="pipeline", **kw):
     return d
 
 
-__all__ = ["evaluate", "release", "policy", "decide", "Decision", "audit_path", "audit_problem"]
+WRITE_DECISIONS = ("accepted", "reused", "no-organisation", "invalid", "quota", "unavailable")
+
+
+def record_write(*, subject, organisation, spec_hash, decision, run_id, actor="api"):
+    """Record one write request of the API (a scenario run submitted, decision 0081 point 6) as a line of the same audit file release() writes,
+    refused requests included: who asked, for which organisation, which spec, what was decided and which run it names (None when none)."""
+    if decision not in WRITE_DECISIONS:
+        raise ValueError(f"decision {decision!r} is not one of {WRITE_DECISIONS}")
+    path = audit_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "actor": actor,
+        "subject": subject,
+        "organisation": organisation,
+        "spec_hash": spec_hash,
+        "decision": decision,
+        "run_id": run_id,
+    }
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+__all__ = [
+    "evaluate",
+    "release",
+    "record_write",
+    "policy",
+    "decide",
+    "Decision",
+    "audit_path",
+    "audit_problem",
+]

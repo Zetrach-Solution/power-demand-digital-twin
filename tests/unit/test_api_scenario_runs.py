@@ -1,10 +1,13 @@
-"""The scenario run status route, GET /v1/scenarios/runs/{run_id} (#1123, slice 1b-read), and the organisation the token names.
+"""The scenario run routes: the status, GET /v1/scenarios/runs/{run_id} (#1123, slice 1b-read), the submit, POST /v1/scenarios/runs (#1303), and the
+organisation the token names.
 
 Tokens are signed here with a test key and verified by the real resolver (dt/api/tokens.py); the store is a fake `ScenarioRuns` that hides another
-organisation's run as row-level security does, or the real one with no DSN. No database, no Keycloak, no container.
+organisation's run as row-level security does, or the real one with no DSN; Airflow is a fake of its REST API behind the real `DagRuns`. No database,
+no Keycloak, no Airflow, no container.
 """
 
 import ast
+import asyncio
 import datetime
 import json
 import pathlib
@@ -21,9 +24,15 @@ from test_api_disclosure import Z1, FixtureStore, call  # noqa: E402
 from test_api_tokens import ISSUER, key_for  # noqa: E402
 from test_api_tokens import make as token  # noqa: E402
 
+from dt import disclosure  # noqa: E402
 from dt.api import app as api  # noqa: E402
+from dt.api import (
+    dag_runs,  # noqa: E402
+    tokens,  # noqa: E402
+)
 from dt.api import store as pubstore  # noqa: E402
-from dt.api import tokens  # noqa: E402
+from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX  # noqa: E402
+from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
 ORG, OTHER = "org-a", "org-b"
@@ -178,7 +187,7 @@ def test_the_store_is_made_on_the_first_request_of_this_route_and_once():
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
-def test_writing_methods_are_405(method):
+def test_writing_methods_on_a_run_are_405(method):
     runs = FakeRuns()
     got = get(make_app(runs), MINE, method=method)
     assert got["status"] == 405 and got["headers"][b"allow"] == b"GET, HEAD" and runs.calls == []
@@ -241,27 +250,254 @@ def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(ext
         api.check_routes(app)
 
 
-def test_the_methods_stay_read_only():
-    assert api.ALLOWED_METHODS == ("GET", "HEAD")
+def test_the_methods_stay_read_only_but_the_one_write_route():
+    assert api.ALLOWED_METHODS == ("GET", "HEAD") and api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs")})
 
 
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
-FORBIDDEN = ("pddt_scenarios", "pyiceberg")
+# decision 0081 point 5.2: model code never enters the API image. The spec model and what it imports may; the engine, the lake, the job, the tracking, the
+# published base case, PyIceberg and MLflow may not.
+FORBIDDEN_MODULES = tuple(f"pddt_scenarios.{m}" for m in ("engine", "lake", "job", "tracking", "pub_source"))
+FORBIDDEN_TOPS = ("pyiceberg", "mlflow")
 
 
-def test_no_module_of_dt_api_names_pddt_scenarios_or_pyiceberg():
-    found = []
+def _forbidden(name):
+    return name.split(".")[0] in FORBIDDEN_TOPS or any(name == m or name.startswith(m + ".") for m in FORBIDDEN_MODULES)
+
+
+def test_no_module_of_dt_api_names_model_code_only_the_scenario_spec():
+    found, spec = [], []
     for path in sorted((REPO / "dt" / "api").rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
-            found += [f"{path.relative_to(REPO)}: {n}" for n in names if n.split(".")[0] in FORBIDDEN]
-    assert found == []
+            found += [f"{path.relative_to(REPO)}: {n}" for n in names if _forbidden(n)]
+            spec += [n for n in names if n.split(".")[0] == "pddt_scenarios"]
+    assert found == [] and set(spec) == {"pddt_scenarios.spec"}
 
 
-def test_building_and_serving_the_api_loads_neither():
+def test_building_and_serving_the_api_loads_the_spec_and_no_model_code():
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); import dt.api.main, dt.api.routes.scenarios; from dt.api import app; app.create_app(object()); "
-        f"print([m for m in sys.modules if m.split('.')[0] in {FORBIDDEN!r}])"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('pddt_scenarios', 'pyiceberg', 'mlflow')))"
     )
     out = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, check=True, timeout=120)
-    assert out.stdout.strip() == "[]"
+    loaded = json.loads(out.stdout.strip().replace("'", '"'))
+    assert "pddt_scenarios.spec" in loaded and not [m for m in loaded if _forbidden(m)], loaded
+
+
+# ---- the write route: POST /v1/scenarios/runs ----------------------------------------------------------------------------------------------------
+RUNS = "/v1/scenarios/runs"
+SPEC = {"base_case": {"model_name": "estimate", "weather_year": 2024},
+        "modifications": [{"type": "add_pv", "station_id": "A/1", "size_kw": 500}]}
+
+
+class FakeStore:
+    """`ScenarioRuns.submit` in memory: an organisation's open or succeeded run of the same spec hash is returned, else one queued run is inserted."""
+
+    def __init__(self, quota=3):
+        self.rows, self.inserts, self.calls, self.quota = [], 0, [], quota
+
+    def submit(self, organisation, subject, digest, spec_json, stations, modifications):
+        self.calls.append((organisation, subject, digest, json.loads(spec_json), stations, modifications))
+        same = [r for r in self.rows if r["organisation"] == organisation and r["spec_hash"] == digest and r["status"] != "failed"]
+        if same:
+            return {k: v for k, v in same[-1].items() if k != "organisation"}, False
+        if len([r for r in self.rows if r["organisation"] == organisation and r["status"] in ("queued", "running")]) >= self.quota:
+            raise pubstore.QuotaSpent("spent")
+        self.inserts += 1
+        row = {"run_id": uuid.uuid4(), "organisation": organisation, "status": "queued", "spec_hash": digest, "created_at": WHEN, "updated_at": WHEN}
+        self.rows.append(row)
+        return {k: v for k, v in row.items() if k != "organisation"}, True
+
+
+class FakeAirflow:
+    """The Airflow REST API behind `DagRuns`: a token, then a DAG run per dag_run_id; a second trigger of one id is 409."""
+
+    def __init__(self, fail=False):
+        self.posts, self.runs, self.fail = [], {}, fail
+
+    def __call__(self, url, body, headers):
+        if self.fail:
+            raise TimeoutError("timed out")
+        self.posts.append((url, body, headers))
+        if url.endswith("/auth/token"):
+            return 201, {"access_token": "tok"}
+        if body["dag_run_id"] in self.runs:
+            return 409, None
+        self.runs[body["dag_run_id"]] = body
+        return 200, {"dag_run_id": body["dag_run_id"]}
+
+
+@pytest.fixture
+def audit(tmp_path, monkeypatch):
+    path = tmp_path / "audit.jsonl"
+    monkeypatch.setenv(disclosure.AUDIT_ENV, str(path))
+    return lambda: [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def airflow_env(tmp_path):
+    creds = tmp_path / "airflow-credentials"
+    creds.write_text("pgdt-api\ns3cret\n", encoding="utf-8")
+    return {dag_runs.URL_ENV: "http://airflow:8080/", dag_runs.CREDENTIALS_ENV: str(creds)}
+
+
+def write_app(tmp_path, store=None, airflow=None, env=..., log=None):
+    store = FakeStore() if store is None else store
+    client = dag_runs.DagRuns(airflow_env(tmp_path) if env is ... else env, post=airflow or FakeAirflow())
+    return api.create_app(FixtureStore(), resolve=RESOLVE, log=log, scenario_runs=lambda: store, dag_runs=client)
+
+
+def post(app, body, path=RUNS, method="POST", **claims):
+    raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+    headers = [(k.encode(), v.encode()) for k, v in (bearer(**({"organization": [ORG]} | claims)) | {"content-type": "application/json"}).items()]
+    scope = {"type": "http", "method": method, "path": path, "query_string": b"", "headers": headers, "http_version": "1.1",
+             "scheme": "http", "server": ("t", 80), "client": ("c", 1), "root_path": ""}
+    out = {"body": b""}
+
+    async def receive():
+        return {"type": "http.request", "body": raw, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            out["status"], out["headers"] = message["status"], dict(message["headers"])
+        else:
+            out["body"] += message.get("body", b"")
+
+    asyncio.run(app(scope, receive, send))
+    return out
+
+
+def test_a_member_submits_a_spec_and_gets_202_with_the_status_route_one_trigger_and_one_audit_line(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    got = post(write_app(tmp_path, store, airflow), SPEC, sub="pseudonym-7")
+    body = json.loads(got["body"])
+    assert got["status"] == 202 and set(body) == {"run_id", "status", "spec_hash"} and body["status"] == "queued"
+    assert body["spec_hash"] == spec_hash(ScenarioSpec.model_validate(SPEC))
+    assert got["headers"][b"location"] == f"/api/v1/scenarios/runs/{uuid.UUID(body['run_id'])}".encode()
+    assert store.calls == [(ORG, "pseudonym-7", body["spec_hash"], ScenarioSpec.model_validate(SPEC).model_dump(mode="json"), 1, 1)]
+    tokens_asked, dag = airflow.posts[0], airflow.posts[1:]
+    assert tokens_asked == ("http://airflow:8080/auth/token", {"username": "pgdt-api", "password": "s3cret"}, {})
+    assert dag == [("http://airflow:8080/api/v2/dags/scenario_run/dagRuns",
+                    {"dag_run_id": f"scenario__{body['run_id']}", "logical_date": None, "conf": {"run_id": body["run_id"]}},
+                    {"authorization": "Bearer tok"})]
+    lines = audit()
+    assert [{k: v for k, v in line.items() if k != "at"} for line in lines] == [
+        {"actor": "api", "subject": "pseudonym-7", "organisation": ORG, "spec_hash": body["spec_hash"], "decision": "accepted", "run_id": body["run_id"]}]
+    assert "s3cret" not in json.dumps(lines)
+
+
+def test_the_same_spec_again_and_with_a_default_written_out_is_the_same_run_and_the_trigger_is_idempotent(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    app = write_app(tmp_path, store, airflow)
+    written_out = {**SPEC, "base_case": {**SPEC["base_case"], "alias": "champion"}}
+    answers = [post(app, body) for body in (SPEC, SPEC, written_out)]
+    assert {a["status"] for a in answers} == {202} and len({a["body"] for a in answers}) == 1 and store.inserts == 1
+    assert len([p for p in airflow.posts if p[0].endswith("/dagRuns")]) == 3 and len(airflow.runs) == 1      # retried, answered 409, one DAG run
+    assert [line["decision"] for line in audit()] == ["accepted", "reused", "reused"]
+
+
+def test_a_reused_run_that_is_no_longer_queued_is_not_triggered_again(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    app = write_app(tmp_path, store, airflow)
+    first = json.loads(post(app, SPEC)["body"])
+    store.rows[0]["status"] = "succeeded"
+    again = post(app, SPEC)
+    assert again["status"] == 202 and json.loads(again["body"]) == {**first, "status": "succeeded"}
+    assert len([p for p in airflow.posts if p[0].endswith("/dagRuns")]) == 1
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_a_token_with_no_organisation_or_two_is_403_and_neither_the_store_nor_airflow_is_called(tmp_path, audit, organization):
+    store, airflow = FakeStore(), FakeAirflow()
+    got = post(write_app(tmp_path, store, airflow), SPEC, organization=organization)
+    assert got["status"] == 403 and json.loads(got["body"])["refusedBy"] == "organisation"
+    assert store.calls == [] and airflow.posts == []
+    assert [(line["decision"], line["organisation"], line["spec_hash"], line["run_id"]) for line in audit()] == [("no-organisation", None, None, None)]
+
+
+def _over_the_cost_cap():
+    stations = RUN_COST_MAX // MODIFICATIONS_MAX + 1                            # stations x modifications over the cap, within MODIFICATIONS_MAX
+    return [{"type": "add_load", "station_id": f"S{i % stations}", "size_kw": 1} for i in range(MODIFICATIONS_MAX)]
+
+
+@pytest.mark.parametrize("body", [
+    {**SPEC, "modifications": [SPEC["modifications"][0]] * (MODIFICATIONS_MAX + 1)},
+    {**SPEC, "modifications": _over_the_cost_cap()},
+    {**SPEC, "modifications": [{"type": "add_nothing", "station_id": "A/1"}]},
+    {"base_case": {"model_name": "estimate"}},
+    b"not json",
+])
+def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored(tmp_path, audit, body):
+    store, airflow = FakeStore(), FakeAirflow()
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 422 and store.calls == [] and airflow.posts == []
+    assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
+
+
+def test_over_the_quota_is_429(tmp_path, audit):
+    store = FakeStore(quota=0)
+    assert post(write_app(tmp_path, store), SPEC)["status"] == 429 and store.inserts == 0
+    assert [line["decision"] for line in audit()] == ["quota"]
+
+
+def test_no_audit_location_is_503_and_nothing_is_called(tmp_path, monkeypatch):
+    monkeypatch.delenv(disclosure.AUDIT_ENV, raising=False)
+    store, airflow = FakeStore(), FakeAirflow()
+    got = post(write_app(tmp_path, store, airflow), SPEC)
+    assert got["status"] == 503 and store.calls == [] and airflow.posts == []
+
+
+@pytest.mark.parametrize("env", [{}, {dag_runs.URL_ENV: "http://airflow:8080"}, None])
+def test_no_airflow_settings_is_503_and_no_insert(tmp_path, audit, env):
+    store = FakeStore()
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: store) if env is None else write_app(tmp_path, store, env=env)
+    assert post(app, SPEC)["status"] == 503 and store.calls == []
+    assert [line["decision"] for line in audit()] == ["unavailable"]
+
+
+def test_a_trigger_that_fails_is_503_the_row_stays_queued_and_a_resubmit_triggers_again(tmp_path, audit):
+    store, broken = FakeStore(), FakeAirflow(fail=True)
+    got = post(write_app(tmp_path, store, broken), SPEC)
+    assert got["status"] == 503 and store.inserts == 1 and store.rows[0]["status"] == "queued"
+    assert "s3cret" not in got["body"].decode()
+    airflow = FakeAirflow()
+    again = post(write_app(tmp_path, store, airflow), SPEC)
+    assert again["status"] == 202 and store.inserts == 1 and len(airflow.runs) == 1
+    run_id = str(store.rows[0]["run_id"])
+    assert [(line["decision"], line["run_id"]) for line in audit()] == [("unavailable", run_id), ("reused", run_id)]
+
+
+@pytest.mark.parametrize("status", [401, 403, 500])
+def test_the_client_raises_on_any_other_answer_and_on_a_missing_credentials_file(tmp_path, status):
+    def refusing(url, body, headers):
+        return (201, {"access_token": "tok"}) if url.endswith("/auth/token") else (status, None)
+
+    with pytest.raises(dag_runs.TriggerFailed, match=str(status)):
+        dag_runs.DagRuns(airflow_env(tmp_path), post=refusing).trigger(MINE)
+    with pytest.raises(dag_runs.TriggerFailed, match="credentials file") as e:
+        dag_runs.DagRuns({dag_runs.URL_ENV: "http://x", dag_runs.CREDENTIALS_ENV: str(tmp_path / "absent")}, post=refusing).trigger(MINE)
+    assert "absent" not in str(e.value)
+
+
+@pytest.mark.parametrize("method, path", [("PUT", RUNS), ("PATCH", RUNS), ("DELETE", RUNS), ("POST", f"{RUNS}/{MINE}"), ("POST", "/v1/stations"),
+                                          ("POST", "/v1/scenarios")])
+def test_every_other_writing_method_and_path_is_405_and_logged(tmp_path, audit, method, path):
+    seen, store = [], FakeStore()
+    got = post(write_app(tmp_path, store, log=seen.append), SPEC, path=path, method=method)
+    assert got["status"] == 405 and store.calls == [] and audit() == []
+    assert [(e["method"], e["path"], e["status"], e["refusal"]) for e in seen] == [(method, path, 405, "method-not-allowed")]
+
+
+def test_the_access_log_records_the_post_with_its_subject(tmp_path, audit):
+    seen = []
+    post(write_app(tmp_path, log=seen.append), SPEC, sub="pseudonym-9")
+    assert [(e["method"], e["path"], e["status"], e["subject"]) for e in seen] == [("POST", RUNS, 202, "pseudonym-9")]
+
+
+def test_the_write_route_declares_its_organisation_scoped_write():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == RUNS)
+    assert route.methods == {"POST"}
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.WRITES_ORGANISATION_KEY: ["scenario.scenario_run"]}
+    for bad in (["pub.station"], ["scenario.scenario_run; drop"]):
+        with pytest.raises(ValueError):
+            api.route("area_hourly", [], organisation_writes=bad)

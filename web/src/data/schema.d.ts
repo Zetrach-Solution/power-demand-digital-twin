@@ -769,6 +769,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a scenario spec as a run of the caller's organisation.
+         * @description The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
+         *     spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. The organisation is the one the access token's
+         *     `organization` claim names, and nothing else; a token that names no organisation, or more than one, is 403 with `refusedBy` organisation. If the
+         *     organisation already has a queued, running or succeeded run of the same spec (the same spec hash: a default left out and the same value written
+         *     out are one spec), that run is answered and nothing is inserted; a failed run is not reused. Otherwise a queued run is inserted, 429 when the
+         *     organisation already has its quota of runs queued or running. A queued run is started in Airflow, idempotently, so submitting the same spec again
+         *     after a 503 retries the start. 202 names the run's status route in `Location`. 503 when the audit location, the Airflow settings, the scenario store
+         *     or the start is unavailable; nothing is inserted unless the store was reached. Every submit is recorded in the disclosure audit, refused ones
+         *     included. Declared grain area_hourly, the coarsest: the answer carries no station data.
+         */
+        post: operations["submitScenarioRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -1102,6 +1130,141 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * ScenarioSpec
+         * @description A scenario: the base case it changes, its modifications in the order they apply, and its parameters.
+         */
+        ScenarioSpec: {
+            base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"];
+            /**
+             * Modifications
+             * @description The modifications, applied in this order. An empty list is the empty scenario delta: the base case itself.
+             */
+            modifications?: (components["schemas"]["ScenarioSpec"]["$defs"]["AddLoad"] | components["schemas"]["ScenarioSpec"]["$defs"]["AddPV"] | components["schemas"]["ScenarioSpec"]["$defs"]["AddStorage"])[];
+            /**
+             * Parameters
+             * @description The run's parameters, by name.
+             */
+            parameters?: {
+                [key: string]: string | number | boolean;
+            };
+            $defs: {
+                /**
+                 * AddLoad
+                 * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
+                 */
+                AddLoad: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_load";
+                    /**
+                     * Station Id
+                     * @description The station the load is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Size Kw
+                     * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
+                     */
+                    size_kw: number;
+                    /**
+                     * Profile
+                     * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+                     * @default flat
+                     * @enum {string}
+                     */
+                    profile: "flat" | "demand";
+                };
+                /**
+                 * AddPV
+                 * @description Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.
+                 */
+                AddPV: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_pv";
+                    /**
+                     * Station Id
+                     * @description The station the PV is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Size Kw
+                     * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
+                     */
+                    size_kw: number;
+                };
+                /**
+                 * AddStorage
+                 * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it.
+                 */
+                AddStorage: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_storage";
+                    /**
+                     * Station Id
+                     * @description The station the storage is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Power Kw
+                     * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
+                     */
+                    power_kw: number;
+                    /**
+                     * Duration H
+                     * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
+                     */
+                    duration_h: number;
+                    /**
+                     * Round Trip Efficiency
+                     * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
+                     * @default 1
+                     */
+                    round_trip_efficiency: number;
+                };
+                /**
+                 * BaseCaseRef
+                 * @description The versioned base case a scenario changes: a registered model, resolved through its MLflow alias, and a weather year.
+                 */
+                BaseCaseRef: {
+                    /**
+                     * Model Name
+                     * @description The registered estimate model's name in the MLflow registry.
+                     */
+                    model_name: string;
+                    /**
+                     * Alias
+                     * @description The MLflow alias resolved to a version and run when the run starts: models:/<model_name>@<alias>.
+                     * @default champion
+                     */
+                    alias: string;
+                    /**
+                     * Weather Year
+                     * @description The year of weather the base case is driven by.
+                     */
+                    weather_year: number;
+                };
+            };
+        };
+        ScenarioRunAccepted: {
+            /** Format: uuid */
+            run_id: string;
+            /**
+             * @description queued for a new run; a reused run answers its own status.
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded";
+            /** @description The SHA-256 of the spec's RFC 8785 canonical JSON, defaults included. */
+            spec_hash: string;
+        };
         Unit: {
             /** @example AREA_A/S01 */
             key: string;
@@ -1403,6 +1566,87 @@ export interface components {
             fileSha256: string;
             /** @description Internal only: absent from a member response, at every depth. */
             runId?: string;
+        };
+        /**
+         * AddLoad
+         * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
+         */
+        AddLoad: {
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_load";
+            /**
+             * Station Id
+             * @description The station the load is added at.
+             */
+            station_id: string;
+            /**
+             * Size Kw
+             * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
+             */
+            size_kw: number;
+            /**
+             * Profile
+             * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+             * @default flat
+             * @enum {string}
+             */
+            profile: "flat" | "demand";
+        };
+        /**
+         * AddPV
+         * @description Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.
+         */
+        AddPV: {
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_pv";
+            /**
+             * Station Id
+             * @description The station the PV is added at.
+             */
+            station_id: string;
+            /**
+             * Size Kw
+             * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
+             */
+            size_kw: number;
+        };
+        /**
+         * AddStorage
+         * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it.
+         */
+        AddStorage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_storage";
+            /**
+             * Station Id
+             * @description The station the storage is added at.
+             */
+            station_id: string;
+            /**
+             * Power Kw
+             * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
+             */
+            power_kw: number;
+            /**
+             * Duration H
+             * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
+             */
+            duration_h: number;
+            /**
+             * Round Trip Efficiency
+             * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
+             * @default 1
+             */
+            round_trip_efficiency: number;
         };
     };
     responses: {
@@ -2390,6 +2634,36 @@ export interface operations {
                     "application/json": components["schemas"]["KeyNumbers"];
                 };
             };
+        };
+    };
+    submitScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioSpec"];
+            };
+        };
+        responses: {
+            /** @description accepted */
+            202: {
+                headers: {
+                    /** @description The run's status route as the client sees it, /api/v1/scenarios/runs/{run_id}. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunAccepted"];
+                };
+            };
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getScenarioRun: {

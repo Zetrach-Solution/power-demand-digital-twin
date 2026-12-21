@@ -9,8 +9,8 @@ from the lock's hashes. If something the API needs is not in the lock, the build
     python conf/deploy/api_closure.py --list            # read-only: the modules, files and distributions it would use (needs no network)
 
 What it writes under --out:
-    app/                the repository files the API imports (dt/...), plus the data files in DATA_FILES, at their repository paths
-    requirements.txt    the lock's own lines (version and hashes) of every distribution the API needs
+    app/                the repository files the API imports at their import path (dt/..., pddt_scenarios/...), plus the data files in DATA_FILES, at their repository paths
+    requirements.txt    the lock's own lines (version and hashes) of every distribution the API needs; build-requirements.txt, setuptools's, for the repository's wheel
     wheels/             those distributions, downloaded against the hashes of the lock (pip download --require-hashes --no-deps --only-binary)
 
 The Python files come from the import graph of ENTRY (static: `import` and `from ... import`, including those inside functions), so a lazy import is followed too. A
@@ -26,11 +26,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-LOCK = ROOT / "requirements_lock.txt"
-ENTRY = ["dt.api.main", "dt.api.app"]
+# The import roots, dt and the scenario engine's sources (decision 0081); the modules the root pyproject.toml registers in the entry-point group pddt.scenarios are entries too (loaded, never imported).
+SOURCE_ROOTS = {"dt": "", "pddt_scenarios": "packages/scenario-engine/src"}
+ENTRY = ["dt.api.main", "dt.api.app", *sorted({v.split(":")[0] for v in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["entry-points"]["pddt.scenarios"].values()})]
 # files the API reads at run time by path (not imports): the disclosure policy, the key numbers, the scheduling declarations (each check's expected interval,
 # dt/publish/check_result.py expected(): the host tasks, the ESI accounts' timer and service files, and the Airflow DAG files, read as text and never imported), and everything next to the API's own modules
 # (the OpenAPI contract, the register file)
@@ -45,7 +47,6 @@ EXTRA_DISTS = ["uvicorn"]
 # (decision 0058), and the API, proto and instrumentation packages they need follow from their metadata.
 DIST_FOR_IMPORT = {"yaml": ["pyyaml"], "jwt": ["pyjwt", "cryptography"], "psycopg": ["psycopg", "psycopg-binary"],
                    "opentelemetry": ["opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http", "opentelemetry-instrumentation-fastapi"]}
-LOCAL_TOPS = ("dt",)
 
 
 def norm(name):
@@ -69,12 +70,8 @@ def parse_lock(text):
 
 
 def _module_file(root, module):
-    base = pathlib.Path(root, *module.split("."))
-    if base.with_suffix(".py").is_file():
-        return base.with_suffix(".py")
-    if (base / "__init__.py").is_file():
-        return base / "__init__.py"
-    return None
+    base = pathlib.Path(root, SOURCE_ROOTS.get(module.split(".")[0], ""), *module.split("."))
+    return next((p for p in (base.with_suffix(".py"), base / "__init__.py") if p.is_file()), None)
 
 
 def import_closure(root, entries):
@@ -101,7 +98,7 @@ def import_closure(root, entries):
                 names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
             for name in names:
                 top = name.split(".")[0]
-                if top in LOCAL_TOPS:
+                if top in SOURCE_ROOTS:
                     visit(name)
                 elif top not in std:
                     third.add(top)
@@ -183,7 +180,7 @@ def _wheel_metadata(wheels, name):
 
 def copy_files(root, out, files):
     for rel in files:
-        dest = out / rel
+        dest = out / next((rel[len(s) + 1:] for s in SOURCE_ROOTS.values() if s and rel.startswith(s + "/")), rel)   # a source root's module at its import path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dest)
 
@@ -217,8 +214,7 @@ def main(argv=None):
         print("imports:", ", ".join(imports))
         print("root distributions:", ", ".join(sorted(roots)))
         return 0
-    out = args.out
-    wheels = out / "wheels"
+    out, wheels = args.out, args.out / "wheels"
 
     def metadata_of(name):
         if not any(norm(w.name.split("-")[0]) == name for w in wheels.glob("*.whl")):
@@ -226,7 +222,8 @@ def main(argv=None):
         return _wheel_metadata(wheels, name)
 
     names = closure(roots, pins, metadata_of)
-    (out / "requirements.txt").write_text("\n".join("\n".join(pins[n]["lines"]) for n in names) + "\n", encoding="utf-8", newline="\n")
+    for file, dists in (("requirements.txt", names), ("build-requirements.txt", ["setuptools"])):   # setuptools builds the repository's wheel (api.Dockerfile)
+        (out / file).write_text("\n".join("\n".join(pins[n]["lines"]) for n in dists) + "\n", encoding="utf-8", newline="\n")
     copy_files(root, out / "app", files + data_files(root))
     print(f"[api_closure] {len(files)} python files, {len(data_files(root))} data files, {len(names)} distributions: {', '.join(names)}")
     return 0

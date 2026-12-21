@@ -15,7 +15,9 @@ FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163e
 WORKDIR /src
 COPY requirements_lock.txt ./
 COPY conf/deploy/api_closure.py conf/deploy/api_closure.py
+COPY pyproject.toml ./
 COPY dt ./dt
+COPY packages/scenario-engine/src packages/scenario-engine/src
 COPY governance/policies/disclosure.yaml governance/policies/disclosure.yaml
 COPY docs/key_numbers.json docs/key_numbers.json
 COPY conf/deploy/host_tasks.yaml conf/deploy/host_tasks.yaml
@@ -26,6 +28,14 @@ RUN python conf/deploy/api_closure.py --out /out \
 # The closure must be able to verify a token: sign and verify one RS256 token with what was just installed. PyJWT does this only when cryptography is present and says nothing
 # at import time when it is not, so without this line a build with the library missing would succeed and the API would refuse every valid token.
 RUN PYTHONPATH=/out/site python -c "import jwt; from cryptography.hazmat.primitives.asymmetric import rsa; k = rsa.generate_private_key(public_exponent=65537, key_size=2048); t = jwt.encode({'sub': 'x'}, k, algorithm='RS256'); assert jwt.decode(t, k.public_key(), algorithms=['RS256'])['sub'] == 'x'"
+# The scenario spec's modification types are found through the entry-point group pddt.scenarios, which the root pyproject.toml alone declares: build the
+# repository's wheel with the locked setuptools (hashes, no index) and keep only its .dist-info, so importlib.metadata finds the group. pddt_scenarios.spec
+# raises at import when it finds no modification type, so importing it here proves the group resolves.
+RUN python -m pip install --require-hashes --no-deps --disable-pip-version-check -r /out/build-requirements.txt \
+ && python -m pip wheel --no-deps --no-build-isolation --no-index --disable-pip-version-check --wheel-dir /tmp/wheel . \
+ && python -m zipfile -e /tmp/wheel/pgdt-*.whl /tmp/unpacked \
+ && cp -r /tmp/unpacked/pgdt-*.dist-info /out/site/ \
+ && python -I -c "import sys; sys.path[:0] = ['/out/app', '/out/site']; import pddt_scenarios.spec"
 
 FROM mirror.gcr.io/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin pgdt
