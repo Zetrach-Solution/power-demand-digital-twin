@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Load the FY2024 power-flow actuals into public_data.flow_measured as published (no estimation, no interpolation).
-(1) apply the migrate_002 DDL (a partitioned table); (2) turn each utility's raw FY2024 files from wide to long, values
+"""Load one fiscal year of CHUGOKU's, SHIKOKU's, KYUSHU's and CHUBU's power-flow actuals into public_data.flow_measured as
+published (no estimation, no interpolation): `--fiscal-year N` names the year, with no default (#1418), and the utility names
+follow it. FY2024 is read from the directories in REGIONS; any other year from its declaration in data/flow_sources.yaml.
+(1) apply the migrate_002 DDL (a partitioned table); (2) turn each utility's raw files of the year from wide to long, values
 unchanged; (3) record a batch in metadata.raw_ingestion per (utility, fiscal year); (4) create the utility x fiscal-year
 leaf partitions; (5) register table_doc and column_catalog; (6) check: sha256 against the manifest, rows = devices x
 hours, the share of missing (NULL) values.
@@ -687,7 +689,7 @@ SOURCE_CATALOG_SQL = """INSERT INTO metadata.source_catalog
       VALUES(%(sid)s,%(dataset)s,%(provider)s,'public','flow',
         %(official_url)s,%(download_url)s,%(licence)s,%(period)s,
         %(format)s,%(file_name)s,%(local_path)s,%(n_bytes)s,%(encoding)s,
-        %(download_date)s,'ingest_flow_measured_fy2024',
+        %(download_date)s,'ingest_flow_measured',
         'Source values kept as published (no estimation, no interpolation). From the live past-data and by-year pages (energia alone from the Wayback original). Every file''s full sha256 is in raw_ingestion.notes and checked against data/MANIFEST.yaml')
       ON CONFLICT (source_id) DO UPDATE SET download_url=EXCLUDED.download_url, license=EXCLUDED.license, notes=EXCLUDED.notes,
         registered_at=now()"""
@@ -695,7 +697,7 @@ RAW_INGESTION_SQL = """INSERT INTO metadata.raw_ingestion
       (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
       VALUES (%(sid)s,'public_data','flow_measured',
         %(spec)s::jsonb,
-        'dt/ingest/ingest_flow_measured_fy2024.py',%(git)s,'partial','ingest_flow_measured_fy2024',
+        'dt/ingest/ingest_flow_measured.py',%(git)s,'partial','ingest_flow_measured',
         %(notes)s) RETURNING ingestion_id"""
 N_DEVICES_SQL = "SELECT count(DISTINCT equipment_id) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
 N_ROWS_SQL = "SELECT count(*) FROM public_data.flow_measured WHERE utility=%s AND fiscal_year=%s"
@@ -787,7 +789,7 @@ def main():
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process(
-        "ingest_flow_measured_fy2024"
+        "ingest_flow_measured"
     )  # a reload excludes the gate and other writers (IWA-150)
     _exists = psql("SELECT to_regclass('public_data.flow_measured') IS NOT NULL") == "t"
     _empty = _exists and psql("SELECT NOT EXISTS (SELECT 1 FROM public_data.flow_measured)") == "t"

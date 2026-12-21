@@ -23,21 +23,36 @@ need prior consent).
 import csv
 import pathlib
 import re
+import sys
 
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DECLARED = ROOT / "data" / "flow_sources.yaml"
 LEDGER = ROOT / "data" / "flow_retrievals.csv"
-LEGACY_YEAR = 2024  # the one year loaded from the loaders' own directories
+LEGACY_YEAR = 2024  # the one year loaded from the loaders' own directories: its file layout, not a year to load by default
+SKIPPED = 99  # orchestration/pgdt_loaders.py SKIPPED: a recorded hold ends the task skipped, not failed
+
+
+class Held(SystemExit):
+    """A hold recorded in data/flow_sources.yaml: a ruling, not a fault. The loader exits SKIPPED; the text is printed and is str()."""
+
+    def __init__(self, text):
+        super().__init__(SKIPPED)
+        self.text = text
+        print(text, file=sys.stderr)
+
+    def __str__(self):
+        return self.text
 
 
 def load(path=DECLARED):
     return yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
 
 
-def fiscal_year_arg(argv, default=LEGACY_YEAR):
-    """`--fiscal-year=N` or `--fiscal-year N` from a loader's arguments; the default otherwise."""
+def fiscal_year_arg(argv):
+    """`--fiscal-year=N` or `--fiscal-year N` from a loader's arguments. There is no default: a run loads only the year a
+    release event or a person names (#1418)."""
     for i, a in enumerate(argv):
         if a.startswith("--fiscal-year="):
             v = a.split("=", 1)[1]
@@ -50,7 +65,7 @@ def fiscal_year_arg(argv, default=LEGACY_YEAR):
         if not v.isdigit():
             raise SystemExit(f"--fiscal-year {v!r} is not a year")
         return int(v)
-    return default
+    raise SystemExit("--fiscal-year N is required: no loader defaults a year")
 
 
 def strip_fiscal_year_arg(argv):
@@ -117,10 +132,10 @@ def files_for(utility, fiscal_year, legacy_files, declared=None, root=ROOT, ledg
     declared = declared if declared is not None else load()
     hold = collection(declared, utility).get("hold")
     if hold:
-        raise SystemExit(f"{utility} FY{fiscal_year}: on hold in data/flow_sources.yaml: {hold}")
+        raise Held(f"{utility} FY{fiscal_year}: on hold in data/flow_sources.yaml: {hold}")
     s = source(declared, utility, fiscal_year)
     if s.get("hold"):
-        raise SystemExit(
+        raise Held(
             f"{utility} FY{fiscal_year}: declared for collection and held from load: {s['hold']}"
         )
     require_corrections_ruled(s)

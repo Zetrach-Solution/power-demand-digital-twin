@@ -197,7 +197,7 @@ paths:
   tests/unit/test_pv1_haihen_check.py:    {owner: estimation, tier: light}
   tests/unit/test_roster_build_guard.py:  {owner: estimation, tier: light}
   tests/unit/test_flow_sources.py:        {owner: data_engineer, tier: routine}   # tests dt/ingest/fetch_flow_sources.py and data/flow_sources.yaml (the name does not say the module)
-  tests/unit/test_flow_chubu_scope.py:    {owner: data_engineer, tier: routine}   # tests dt/ingest/ingest_flow_measured_fy2024.py
+  tests/unit/test_flow_chubu_scope.py:    {owner: data_engineer, tier: routine}   # tests dt/ingest/ingest_flow_measured.py
   tests/unit/test_flow_followups.py:      {owner: data_engineer, tier: routine}   # tests dt/ingest/flow_reload.py and flow_source_hash.py
   tests/unit/test_flow_loader_binds.py:   {owner: data_engineer, tier: routine}   # tests the bound statements of dt/ingest/flow_reload.py and the three flow loaders (#345)
   tests/unit/test_ingest_loader_binds.py: {owner: data_engineer, tier: routine}   # tests the bound statements of the other dt/ingest loaders (#345, slice 3b)

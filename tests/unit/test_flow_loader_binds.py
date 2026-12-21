@@ -18,11 +18,14 @@ import pytest
 from dt import db
 from dt.ingest import flow_declaration as fd
 from dt.ingest import flow_reload as fr
-from dt.ingest import ingest_flow_measured_fy2024 as fy2024
+from dt.ingest import ingest_flow_measured as fy2024
 from dt.ingest import ingest_flow_measured_rest as rest
 from dt.ingest import ingest_flow_measured_tepco as tepco
 
-UTILITIES = ("HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUGOKU", "SHIKOKU", "KYUSHU", "OKINAWA")
+# The loader's own name in registered_by, loader_script and loaded_by: the module that ran, renamed from its _fy2024 name by #1418.
+# It is the one value of the old text that differs on purpose; every other byte of the statements is today's.
+LOADER = "ingest_flow_measured"
+UTILITIES =("HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUGOKU", "SHIKOKU", "KYUSHU", "OKINAWA")
 H1, H2 = "0123456789abcdef" * 4, "fedcba9876543210" * 4
 GIT = "0f2be5c"
 
@@ -298,7 +301,7 @@ def old_fy2024_source_catalog(sid, util, FY, prov, off_url, dl_url, lic, fmt_dis
       VALUES('{sid}','{util} power-flow actuals (lines and transformers) FY{FY}','{prov}','public','flow',
         '{off_url}','{dl_url}','{lic}','FY{FY} ({FY}-04〜{FY + 1}-03)',
         '{fmt_display}','{len(files)} files ({tag})','{reldir}',{tot_bytes},'{"shift_jis" if fmt == "csv" else "xlsx"}',
-        '{_ddate or "2026-07-16"}','ingest_flow_measured_fy2024',
+        '{_ddate or "2026-07-16"}','{LOADER}',
         'Source values kept as published (no estimation, no interpolation). From the live past-data and by-year pages (energia alone from the Wayback original). Every file''s full sha256 is in raw_ingestion.notes and checked against data/MANIFEST.yaml')
       ON CONFLICT (source_id) DO UPDATE SET download_url=EXCLUDED.download_url, license=EXCLUDED.license, notes=EXCLUDED.notes,
         registered_at=now()"""
@@ -309,7 +312,7 @@ def old_fy2024_raw_ingestion(sid, spec, GIT, FY, shas):
       (source_id,target_schema,target_table,load_spec,loader_script,git_commit,status,loaded_by,notes)
       VALUES ('{sid}','public_data','flow_measured',
         '{json.dumps(spec, ensure_ascii=False).replace(chr(39), chr(39) + chr(39))}'::jsonb,
-        'dt/ingest/ingest_flow_measured_fy2024.py','{GIT}','partial','ingest_flow_measured_fy2024',
+        'dt/ingest/{LOADER}.py','{GIT}','partial','{LOADER}',
         'FY{FY} power-flow actuals, each utility''s past data, sha256={shas}') RETURNING ingestion_id"""
 
 

@@ -260,6 +260,34 @@ def test_the_msm_rows_bind_to_the_old_text():
                                    + ",".join(old) + " ON CONFLICT DO NOTHING;")
 
 
+def test_msm_takes_a_fiscal_year_and_fy2024_is_the_old_default_period():
+    """#1418: `--fiscal-year 2024` loads the months the old defaults --start 2024-04 --end 2025-03 named, and no year is a default."""
+    assert msm.fiscal_months(2024) == [(2024, m) for m in range(4, 13)] + [(2025, m) for m in range(1, 4)]
+    assert msm.fiscal_months(2025)[0] == (2025, 4) and msm.fiscal_months(2025)[-1] == (2026, 3)
+    assert msm.parse_args(["--fiscal-year", "2024"]).fiscal_year == 2024
+    assert msm.parse_args(["--validate", "202401"]).fiscal_year is None          # a validation run names no year
+    with pytest.raises(SystemExit):
+        msm.parse_args([])
+
+
+def test_meti_takes_a_fiscal_year_and_fy2024_is_todays_files_and_delete():
+    """#1418: for `--fiscal-year 2024` the workbooks and the DELETE are the text the loader wrote before; the DELETE and the COPY are one
+    transaction now."""
+    from dt.ingest import ingest_meti_demand as meti
+
+    assert meti.workbooks(2024) == [("6-1", "6-1-2024.xlsx", 5, None), ("6-2", "6-2-2024.xlsx", 12, 8)]
+    assert meti.month_range(2024) == ("2024-04-01", "2025-03-01")
+    assert meti.delete_sql(2024) == ("DELETE FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') "
+                                     "AND year_month>='2024-04-01' AND year_month<='2025-03-01';")
+    assert meti.COPY_SQL == ("COPY public_data.meti_demand_stats(utility,year_month,municipality_code,municipality_name,demand_mwh,"
+                             "pv_reverse_mwh,table_source) FROM STDIN WITH (FORMAT csv)")
+    script = meti.load_script(2025, "JAPAN,2025-04-01,,x,1.0,,6-1\n")
+    assert script.startswith("BEGIN;\n" + meti.delete_sql(2025)) and script.endswith("\\.\nCOMMIT;\n")
+    assert "'2025-04-01'" in script and "'2026-03-01'" in script and "2024" not in script
+    with pytest.raises(SystemExit):
+        meti.main([])                                                               # no default year
+
+
 # ---- the mesh loaders ----------------------------------------------------------------------------------------------
 MESHES = ("53394611", "36225731", "64414277")
 
