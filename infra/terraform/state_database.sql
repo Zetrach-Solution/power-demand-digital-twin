@@ -1,4 +1,5 @@
--- The Terraform state database (decision 0085): the database terraform_state on pgdt-db, the warehouse of record's server, so pgBackRest's
+-- The Terraform state database (decision 0085): the database terraform_state on pgdt-db of the ESI account pgdt-svc, the warehouse of
+-- record's server (never the development database pgdt-dev-db, which a refresh replaces every week), so pgBackRest's
 -- point-in-time recovery covers it, and its two login roles. A host step, run once by the superuser (RUNBOOK.md, "GitHub settings as code
 -- (Terraform)"), not a Flyway migration: Flyway reaches the warehouse's own database, and this file makes another database and connects to it.
 -- Nothing at run time needs the superuser. It may be run again: every step is idempotent.
@@ -16,7 +17,11 @@
 -- Reversal (one-way: the state is gone; move it first with `terraform init -migrate-state`):
 --   DROP DATABASE terraform_state;  DROP ROLE terraform_ro;  DROP ROLE terraform_rw;
 
--- 0. the refusal: only the warehouse of record's server
+-- 0. the refusal: only the warehouse of record's server, and only while pgBackRest archives it. The system_identifier refuses every other
+--    cluster, the development database pgdt-dev-db included (a pg_restore of a dump: a cluster of its own). It does not refuse a physical
+--    copy of the record, such as the restore drill's pgdt_wh_drill, which keeps the identifier; the drill runs with archive_mode off (or into
+--    a throwaway stanza), and the record archives into the stanza pgdt-warehouse (db/dev_database.py, PITR_SETTINGS), so the archive
+--    settings refuse it. They also refuse the record itself until its point-in-time recovery is applied, which this decision relies on.
 DO $$
 DECLARE
   got text;
@@ -24,6 +29,11 @@ BEGIN
   SELECT system_identifier::text INTO got FROM pg_control_system();
   IF got IS DISTINCT FROM '7715257019992313899' THEN
     RAISE EXCEPTION 'state_database.sql refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
+  END IF;
+  IF current_setting('archive_mode') <> 'on'
+     OR current_setting('archive_command') <> 'pgbackrest --stanza=pgdt-warehouse archive-push %p' THEN
+    RAISE EXCEPTION 'state_database.sql refuses to run: this server does not archive into the stanza pgdt-warehouse (archive_mode %, archive_command %); a copy of the record, or the record before its point-in-time recovery is applied.',
+      current_setting('archive_mode'), current_setting('archive_command');
   END IF;
 END $$;
 

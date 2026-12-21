@@ -1496,9 +1496,12 @@ guardrails that were first set by hand on 2026-12-12:
 `imports.tf` adopts what exists, so the first apply imports rather than recreates: the environments by name, the two branch policies by
 their ids and the runner group by its id, 4.
 
-**The state database** (decision 0085). The state of both configurations is in the database `terraform_state` on `pgdt-db`, the
-warehouse of record's server, so pgBackRest backs it up and restores it with the rest of the cluster; one schema per configuration,
-`terraform_github` and `terraform_healthchecks`. No state is on the development database, which #1355 replaces every week. Two login roles
+**The state database** (decision 0085). The state of both configurations is in the database `terraform_state` on `pgdt-db` of
+`pgdt-svc`, the warehouse of record's server ("The cut-over"), so pgBackRest backs it up and restores it with the rest of the cluster; one
+schema per configuration, `terraform_github` and `terraform_healthchecks`. No state is on the development database `pgdt-dev-db`, which
+#1355 replaces every week. The host step refuses any other server: it checks the record's `system_identifier`, and it checks the record's
+WAL archiving into the stanza `pgdt-warehouse`, which a physical copy such as the drill's `pgdt_wh_drill` lacks. So it runs only after
+"Point-in-time recovery of the warehouse (pgBackRest)" is applied. Two login roles
 reach it: `terraform_rw`, the apply's, and `terraform_ro`, the drift plan's, which may only SELECT the state of `infra/terraform/github` and
 whose sessions are read-only. The database and the roles are a host step, done once by the superuser, outside Flyway (Flyway reaches the
 warehouse's own database, not another one); nothing at run time needs the superuser. The passwords are typed, from the Lead's secret

@@ -8,8 +8,8 @@ terraform {
     }
   }
 
-  # The state lives in the database terraform_state on pgdt-db, the warehouse of record's server, which pgBackRest
-  # backs up (decision 0085), in a schema of its own. The connection string is never in the repository: the
+  # The state lives in the database terraform_state on pgdt-db of pgdt-svc, the warehouse of record's server, which
+  # pgBackRest backs up (decision 0085), in a schema of its own; never on the development database pgdt-dev-db. The connection string is never in the repository: the
   # pg backend reads PG_CONN_STR from the environment (RUNBOOK.md, "GitHub settings as code (Terraform)").
   backend "pg" {
     schema_name = "terraform_github"

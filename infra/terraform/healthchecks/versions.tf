@@ -8,8 +8,8 @@ terraform {
     }
   }
 
-  # The state lives in the database terraform_state on pgdt-db, the warehouse of record's server, which pgBackRest
-  # backs up (decision 0085), in a schema of its own so the two configurations never share a state. It holds the
+  # The state lives in the database terraform_state on pgdt-db of pgdt-svc, the warehouse of record's server, which
+  # pgBackRest backs up (decision 0085; never on pgdt-dev-db), in a schema of its own so the two configurations never share a state. It holds the
   # ping URLs, so the read-only role terraform_ro cannot read it. The connection string is never in the repository:
   # the pg backend reads PG_CONN_STR from the environment.
   backend "pg" {
