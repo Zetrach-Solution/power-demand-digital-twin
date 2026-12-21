@@ -64,7 +64,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from dt.db import client as _dbc  # noqa: E402  the role it reads as: pgdt_platform, not the superuser (decision 0023)
+from dt.db import client as _dbc  # noqa: E402  the role it reads as: pgdt_ops_ro under pgdt_verify, else dt/db's default pgdt_platform; never the superuser
 from dt.publish.build_record import DEFAULT_RULE, file_sha256  # noqa: E402  one rule for both (IWA-136)
 
 sys.path.insert(0, str(ROOT / "governance"))

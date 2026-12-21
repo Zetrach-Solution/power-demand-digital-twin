@@ -131,7 +131,7 @@ Everything reaches a database through **`dt/db`**. It connects with a driver whe
 
 No file under `dt/` or `pipelines/` (outside `dt/db`) names the container `pgdt-db` without reading `DT_DB_CONTAINER`; `tests/unit/test_no_hardcoded_db_target.py` fails on one. How many scripts still build a `docker exec` command by hand has not been counted; `dt/db` is the route new code uses. Writing needs `ALLOW_DB_WRITE=1` and the database lock (`dt/db/lock.py`).
 
-The two databases are reached with different roles. `lab_database` is today reached as the superuser by the development scripts, with row-level roles for agents (`migrate_018`, `migrate_021`). `pgdt_pub`'s roles and their privileges are generated from `db/pub/grants.yml` (seven roles there):
+The two databases are reached with different roles. `lab_database` is reached through one group role per layer (decision 0065): a login joins `pgdt_ingest`, `pgdt_read`, `pgdt_transform` or `pgdt_service_ro` and holds nothing of its own (dt/db's default login, `pgdt_platform`, joins `pgdt_ingest`; the read-only jobs run as `pgdt_ops_ro`, which joins `pgdt_read`). Five logins hold their own grants by decision: `pgdt_engine`, `pgdt_estimation`, `pgdt_projection`, `pgdt_migrator` and `postgres`. RUNBOOK's table "Layer roles" has the members and what each holds. The superuser is break-glass only, logged (decision 0064). `pgdt_pub`'s roles and their privileges are generated from `db/pub/grants.yml` (seven roles there):
 
 | Role | Reads / writes |
 |---|---|

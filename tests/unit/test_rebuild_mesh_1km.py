@@ -118,6 +118,17 @@ def test_apply_refuses_without_the_flag_and_for_any_target_but_the_warehouse_or_
     assert _apply(raw, spy, env={"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db"}) == 0
 
 
+def test_apply_refuses_the_superuser_and_any_role_but_the_ingest_writer(raw, capsys):
+    # #1363: the rebuild writes as pgdt_platform through pgdt_ingest; feat.check_write_role refuses anything else, before the lock
+    spy, taken = _Spy(), []
+    for extra in ({"DT_DB_SUPERUSER": "1"}, {"DT_DB_ROLE": "pgdt_engine"}):
+        env = {"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db", **extra}
+        assert _apply(raw, spy, env=env, lock=lambda: taken.append(1)) == 3, extra
+        assert "refused: " in capsys.readouterr().out
+    assert spy.scripts == [] and taken == []
+    assert _apply(raw, spy, env={"ALLOW_DB_WRITE": "1", "DT_DB_CONTAINER": "pgdt-db"}) == 0 and len(spy.scripts) == 1
+
+
 def test_apply_takes_the_lock_after_the_flag_and_the_target_and_before_it_reads_anything(raw):
     order = []
     lu, dw = rb.rebuild_frames(*raw)

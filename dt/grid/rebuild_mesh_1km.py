@@ -14,7 +14,9 @@ This tool replaces the first table's counts with the raw files' own and fills th
 `detached_hh` byte-identical**, which it proves with a checksum taken before and after inside the same transaction.
 
     python dt/grid/rebuild_mesh_1km.py --check                        read-only: what would change, and what refuses
-    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 DT_DB_SUPERUSER=1 python dt/grid/rebuild_mesh_1km.py --apply
+    DT_DB_CONTAINER=pgdt-db ALLOW_DB_WRITE=1 python dt/grid/rebuild_mesh_1km.py --apply
+
+`--apply` writes as `pgdt_platform` through `pgdt_ingest` (migrate_018), never as the superuser (`feat.check_write_role`).
 
 `--check` rebuilds both tables from the raw files (after the geometry hard stop of `dt/grid/features.py`) and compares
 them with what is stored. It **refuses** unless the change is exactly the two defects and nothing else: the key sets
@@ -262,12 +264,11 @@ def main(argv=None, stored_loader=_stored_from_db, writer=_write_to_db, lock=Non
     if a.apply:
         if env.get("ALLOW_DB_WRITE") != "1":
             print(
-                "refused: --apply writes the database; set ALLOW_DB_WRITE=1 (and DT_DB_SUPERUSER=1) for a released window."
+                "refused: --apply writes the database; set ALLOW_DB_WRITE=1 for a released window."
             )
             return 3
-        why = feat.check_write_target(
-            env
-        )  # the warehouse (pgdt-db) or a pgdt_ throwaway; never a DSN
+        # the warehouse (pgdt-db) or a pgdt_ throwaway, never a DSN; then the ingest writer, never the superuser or another role
+        why = feat.check_write_target(env) or feat.check_write_role(env)
         if why:
             print("refused: " + why + ".")
             return 3
