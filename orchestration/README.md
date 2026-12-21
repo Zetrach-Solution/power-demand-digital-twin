@@ -81,8 +81,10 @@ clone's root in its `.venv`, with `args` in `sys.argv[1:]` and its return value 
 code; a module that is already an entry point is named without the function,
 `"dt.db.lock"`, and run with `python -m`. It refuses a path to a script and a task without
 a time limit, and pins the environment every DAG pins (`ENV`; pass the DAG's own `env=`
-where it adds to them, `skip=99` where an exit code means skipped). Lineage goes beside it:
-`BashOperator(**task(...), inlets=lineage.tables("canonical.demand"))`.
+where it adds to them, `skip=99` where an exit code means skipped). Lineage goes beside it: the
+warehouse tables the code reads and writes, as Airflow assets named by `pgdt_loaders.asset_name` and `asset_uri`,
+`BashOperator(**task(...), **pgdt_loaders.lineage(Asset, "<its key in pgdt_loaders.SCRIPTS>"))`, and the DAG
+calls `pgdt_pins.enable(dag)`.
 
 `tests/unit/test_dag_files.py` holds every task of every DAG to the same conventions: it is
 built inside its DAG, has a time limit, the owner `pgdt_pins.OWNER` (each DAG's
