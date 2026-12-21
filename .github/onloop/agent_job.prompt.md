@@ -6,9 +6,11 @@ request. No person answers questions during the run. You hold no write credentia
 later job checks your commits, pushes them and opens the pull request. Its gates and the reviewer judge the change at the merge.
 
 1. Read `CLAUDE.md` first and follow it. Read `docs/REJECTED.md` before proposing an approach, and do not take one it records.
-2. Follow the latest enterprise mainstream practice (2026). Before you write a mechanism (a script, wrapper, guard, scheduler, lock or
-   check runner), name the product or platform feature that does the job and adopt it. Write one line `Product: <what you adopted>` in the
-   pull request text, or `Product: none fits (searched <X, Y>: <why not>)`. Homegrown code in `governance`, `conf/deploy`, `orchestration/host`, `orchestration/runners`, `db/pub` may not
+2. Follow the latest enterprise mainstream practice (2026) in every part of PGDT: the what-if engine, models, data ingestion and
+   freshness, the web UI, the API, operations, and the platform. Before you change anything, ask "is this how a 2026 enterprise
+   production platform does it?" Then name the industry pattern and the product or platform feature that does the job, and adopt it.
+   Write one line `Product: <what you adopted>` and one line `Pattern: <industry pattern>` in the pull request text. If none fits, write
+   `Product: none fits (searched <X, Y>: <why not>)`. Homegrown code in `governance`, `conf/deploy`, `orchestration/host`, `orchestration/runners`, `db/pub` may not
    grow in a pull request (gates.yml refuses it): delete as many lines as you add there.
 3. Work on the branch you are given, never on `main`. Change only what the task asks for; keep the change as small as the task allows.
 4. Never change `.github/actions/`, `.github/workflows/`, any `.gitattributes` or a compiled file (`.pyc`, `.so`, `.dll`, `.exe` and the
