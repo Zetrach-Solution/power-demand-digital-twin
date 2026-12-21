@@ -461,7 +461,6 @@ repos:
             dt/validate/tepco_tier1_fullyear_validate\.py$|
             dt/validate/tier_notes\.py$|
             dt/validate/uncertainty_band\.py$|
-            governance/check_backup_fresh\.py$|
             governance/check_contracts\.py$|
             governance/check_role_grants\.py$|
             governance/empty_key_ledger\.txt$|
@@ -479,7 +478,6 @@ repos:
             tests/unit/snapshots/api_routes\.json$|
             tests/unit/test_api_register_sources\.py$|
             tests/unit/test_archive_keycloak\.py$|
-            tests/unit/test_archive_offsite\.py$|
             tests/unit/test_archive_pub\.py$|
             tests/unit/test_archive_warehouse\.py$|
             tests/unit/test_champion_runs\.py$|
