@@ -272,12 +272,10 @@ def test_no_label_starts_a_revision():
 def test_the_workflow_is_one_fast_pass_with_the_model_pinned():
     doc = yaml.safe_load((ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8"))
     text = (ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8")
-    assert set(doc["jobs"]) == {"review", "revise", "telemetry"} and doc[True]["pull_request_target"]["types"] == ["opened", "synchronize"]
+    assert set(doc["jobs"]) == {"review", "revise"} and doc[True]["pull_request_target"]["types"] == ["opened", "synchronize"]
     assert set(doc[True]) == {"pull_request_target", "workflow_run"} and "github.event_name == 'pull_request_target' &&" in doc["jobs"]["review"]["if"]
     job = doc["jobs"]["review"]
-    tel = doc["jobs"]["telemetry"]   # the agent-runs telemetry dispatch: GitHub-hosted, and allowed to start a workflow, nothing else
-    assert tel["runs-on"] == "ubuntu-latest" and tel["permissions"] == {"actions": "write"} and tel["needs"] == "review"
-    assert job["timeout-minutes"] <= 5 and job["runs-on"] == "ubuntu-latest"   # 4 plus the collector install of agent-telemetry (#582)
+    assert job["timeout-minutes"] <= 4 and job["runs-on"] == "ubuntu-latest"
     assert "setup-pgdt" not in text and "sleep" not in text and "seq 1" not in text and "check-runs" not in text
     # Claude Code is called directly: no action, no Bun (PR #688: the action's `bun install` outlasted the job). The one install is the CLI, at the image's pin.
     # (The header's Product line names claude-code-action: it is what the revision loop triggers in claude.yml, never a step here.)
