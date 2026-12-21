@@ -823,6 +823,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The KPIs of one succeeded scenario run of the caller's organisation, a page at a time.
+         * @description The result endpoint of the Async Request-Reply pattern (decision 0081 points 2 and 5.3): each station's KPIs of the run, a screening delta, as the
+         *     scenario run served them to the publication database before it succeeded. A run of the caller's organisation that has not succeeded answers 409
+         *     with `code` not_ready and its `status`: the client polls the status route until it is `succeeded`. The organisation, the 403, the one 404 (another
+         *     organisation's run, an unknown run and a run id that is not a UUID alike) and the 503 are the status route's; the database's row-level security is
+         *     the only organisation filter. Rows are ordered by station id, then KPI. `limit` is 1 to 5000, default 1000; `truncated` says there are more, and
+         *     `next` is the opaque cursor to send as `cursor` for the next page, null on the last. Any other parameter, a repeat, a bad `limit` or a cursor this
+         *     route did not give is the one fixed 400. Declared grain station_summary: one value per station and KPI, no hourly value.
+         */
+        get: operations["getScenarioRunKpis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1253,6 +1279,30 @@ export interface components {
                     weather_year: number;
                 };
             };
+        };
+        ScenarioRunKpis: {
+            /** Format: uuid */
+            run_id: string;
+            /** @description The run's scenario version, the hash of its specification. */
+            spec_hash: string;
+            rows: {
+                station_id: string;
+                /** @description The KPI's name, as its modification type documents it. */
+                kpi: string;
+                value: number;
+            }[];
+            limit: number;
+            /** @description True when the run has more rows after this page. */
+            truncated: boolean;
+            /** @description The cursor of the next page; null on the last. */
+            next: string | null;
+        };
+        ScenarioRunNotReady: {
+            /** @enum {string} */
+            code: "not_ready";
+            message: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "failed";
         };
         ScenarioRunAccepted: {
             /** Format: uuid */
@@ -2689,6 +2739,46 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunKpis: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The `next` of the previous page, as it was given. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID. */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunKpis"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
             503: components["responses"]["Error"];
         };
     };
