@@ -32,7 +32,8 @@ DECLARED = ht.load(ht.DECLARED)
 SVC_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}
 PRD_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}
 USER_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "user").items()}
-ALL_UNITS = {**SVC_UNITS, **PRD_UNITS, **USER_UNITS}
+STG_UNITS = {unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "stg").items()}
+ALL_UNITS = {**SVC_UNITS, **PRD_UNITS, **USER_UNITS, **STG_UNITS}
 UNITS = ("pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service")
 PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8"))
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
@@ -490,7 +491,7 @@ def test_the_agent_listens_only_on_its_docker_network_and_forwards_to_the_gatewa
 
 # environment: (its account's role, the section of its units, the units' prefix, its Docker network)
 AGENTS = {"production": ("prd", ht.PRD_HOST_SERVICES, "pgdt-prd", "pgdt-prd"),
-          "staging": ("user", ht.USER_HOST_SERVICES, "pgdt-stg", "pgdt-stg")}
+          "staging": ("stg", ht.STG_HOST_SERVICES, "pgdt-stg", "pgdt-stg")}
 
 
 @pytest.mark.parametrize("environment", AGENTS)

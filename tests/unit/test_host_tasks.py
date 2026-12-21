@@ -656,7 +656,24 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_time
     assert not set(svc) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}   # no WSL unit of Airflow or MLflow
     assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
         "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
-    assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
+    assert set(ht.user_host_units(d, None)) == (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "stg")) | set(svc)
+                                                | set(ht.user_host_units(d, "prd")))
+
+
+STG_SERVICES = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service", "pgdt-stg-otelcol.service")
+
+
+def test_the_role_stg_has_the_four_staging_services_and_the_role_user_none_of_them(monkeypatch, capsys):
+    """The staging account pgdt-stg (#497, decision 0073 point 6): stg_host_services holds staging's four units alone, each named pgdt-stg-*,
+    rendered as declared; the role user, the agent sandbox's account, installs none of them."""
+    d = ht.load(DECLARED)
+    stg = ht.user_host_units(d, "stg")
+    assert tuple(stg) == STG_SERVICES
+    for unit, (_, text) in stg.items():
+        rc, out = _run(monkeypatch, capsys, ["render", unit])
+        assert rc == 0 and out == text, unit
+    assert not set(stg) & set(ht.user_host_units(d, "user"))
+    assert not any(u.startswith("pgdt-stg-") for u in ht.user_host_units(d, "user"))
 
 
 def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkeypatch, capsys):
@@ -668,7 +685,7 @@ def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkey
     prd = ht.user_host_units(d, "prd")
     own = list(prd) + [f.name for f in PRD_UNITS.iterdir()]
     assert own and all(u.startswith("pgdt-prd-") for u in own)
-    assert not set(own) & (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "svc")))
+    assert not set(own) & (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "stg")) | set(ht.user_host_units(d, "svc")))
     assert {"pgdt-prd-pubdb.service", "pgdt-prd-api.service", "pgdt-prd-web.service", "pgdt-prd-kcdb.service", "pgdt-prd-keycloak.service"} <= set(prd)
     for unit, (_, text) in prd.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
@@ -898,7 +915,7 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
     assert list(svc)[-7:] == store + ["pgdt-alert-github.service", "pgdt-alertmanager.service",     # then the alert containers (decision 0076)
                                       "pgdt-blackbox.service",                                       # the probe exporter (#1117)
                                       "pgdt-svc-runner.service"]                                     # and the deploy runner (0073)
-    for role in ("user", "prd"):
+    for role in ("user", "stg", "prd"):
         assert not set(store) & set(ht.user_host_units(d, role)), role
     for name, unit in zip(("metrics store", "gateway collector", "diagnosis surface"), store, strict=True):
         assert set(d[ht.SVC_HOST_SERVICES][name]) == ht.SERVICE_FIELDS, name

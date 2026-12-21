@@ -1,6 +1,6 @@
 """The user-space host's setup (RUNBOOK, "A user-space host (no sudo)"): orchestration/host/install_user_env.sh and the user units it installs,
 every role's housekeeping timers, conf/deploy/systemd/common, and conf/deploy/host_tasks.yaml user_host_services (the runner pool's scaler, the
-staging units), and, for --role svc, the
+development database); for --role stg the staging account pgdt-stg's stg_host_services; for --role svc, the
 data platform account pgdt-svc's svc_host_services and its timers' unit files, conf/deploy/systemd/svc (to-do E13, decision 0079), and for
 --role prd the same of the production account pgdt-prd. Nothing here changes an account: --check runs against a temporary HOME, stand-ins for id, uname,
 docker, systemctl and curl, and the host's files under PGDT_HOST_ROOT; the PATH step runs, sourced, in a temporary HOME; --disk-budget measures
@@ -32,6 +32,8 @@ COMMON_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "c
 USER_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "user").iterdir())}
 HOST_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}, **USER_FILES}
 SERVICE_UNITS = {unit for entry in DECLARED[ht.USER_HOST_SERVICES].values() for unit in entry["units"]}
+STG_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "stg").items()}}
+STG_SERVICES = {unit for entry in DECLARED[ht.STG_HOST_SERVICES].values() for unit in entry["units"]}
 SVC_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "svc").iterdir())}
 SVC_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
 SVC_SERVICES = {unit for entry in DECLARED[ht.SVC_HOST_SERVICES].values() for unit in entry["units"]}
@@ -369,14 +371,14 @@ def test_each_role_installs_its_declared_services_and_the_common_and_role_unit_f
 def test_the_script_installs_exactly_the_declared_units_and_each_parses():
     units = _role_list("ROLE_UNITS", "user")
     assert units == list(ht.user_host_units(DECLARED))
-    for unit, text in HOST_UNITS.items():
+    for unit, text in {**HOST_UNITS, **STG_UNITS}.items():
         parsed = _sections(text)
         if unit.endswith(".timer"):
             assert unit[:-len(".timer")] + ".service" in HOST_UNITS, unit
             timer = dict(parsed["Timer"])
             assert timer["Persistent"] == "true" and re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 Asia/Tokyo|hourly", timer["OnCalendar"]), unit
             assert parsed["Install"] == [("WantedBy", "timers.target")], unit
-        elif unit in SERVICE_UNITS:                                      # a long-running service: restarted on failure, enabled by hand
+        elif unit in SERVICE_UNITS | STG_SERVICES:                                    # a long-running service: restarted on failure, enabled by hand
             service = parsed["Service"]
             assert ("Type", "simple") in service and ("Restart", "on-failure") in service, unit
             assert len([v for k, v in service if k == "ExecStart"]) == 1, unit
@@ -389,7 +391,7 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
 
 
 def test_the_development_database_refresh_is_an_hourly_pull_of_the_role_user_that_needs_a_live_copy():
-    """#1355: the development account picks up the restore drill's dump within the hour; role user is pgdt-stg too, which has no copy."""
+    """#1355: the development account picks up the restore drill's dump within the hour; the role stg (pgdt-stg) installs no refresh."""
     assert sorted(USER_FILES) == ["pgdt-dev-db-refresh.service", "pgdt-dev-db-refresh.timer"]
     service, timer = _sections(USER_FILES["pgdt-dev-db-refresh.service"]), _sections(USER_FILES["pgdt-dev-db-refresh.timer"])
     assert ("ConditionPathExists", "%h/.config/pgdt/dev-db/live") in service["Unit"]
@@ -408,7 +410,7 @@ def test_the_svc_deploy_runner_is_a_service_of_svc_alone_and_no_timer_deploys_or
     runner = _sections(svc["pgdt-svc-runner.service"][1])["Service"]
     assert [v for k, v in runner if k == "ExecStart"] == ["%h/actions-runner/runsvc.sh"]
     assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in runner and ("Restart", "on-failure") in runner
-    for role in ("user", "prd"):
+    for role in ("user", "stg", "prd"):
         assert "pgdt-svc-runner.service" not in ht.user_host_units(DECLARED, role), role
     assert not [u for role in ht.HOST_ROLES for u in _role_list("ROLE_UNITS", role) if "fetch" in u or "reconcile" in u or "deploy" in u]
 
@@ -441,22 +443,23 @@ def test_the_disk_budget_unit_runs_this_script_with_its_default():
     assert (REPO / run.split("%h/pgdt/repo/", 1)[1].split()[0]).is_file()
 
 
-# ---- the staging units (RUNBOOK, "Staging on ESI"): user_host_services `staging`
+# ---- the staging units (RUNBOOK, "Staging on ESI"): stg_host_services `staging`, installed by --role stg
 
 STAGING = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")
 SECRETS = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD", "PUB_SCENARIO_W_PASSWORD")
 
 
 def _exec_start(unit):
-    return next(v for k, v in _sections(HOST_UNITS[unit])["Service"] if k == "ExecStart")
+    return next(v for k, v in _sections(STG_UNITS[unit])["Service"] if k == "ExecStart")
 
 
 def test_the_staging_units_run_the_served_files_pins_and_publish_on_the_loopback_only():
-    assert [u for u in HOST_UNITS if u.startswith("pgdt-stg-")] == [*STAGING, "pgdt-stg-otelcol.service"]   # and its agent collector
-    assert list(DECLARED[ht.USER_HOST_SERVICES]["staging"]["units"]) == list(STAGING)
-    assert all(DECLARED[ht.USER_HOST_SERVICES]["staging"]["units"].get(u) for u in STAGING)
+    assert [u for u in STG_UNITS if u.startswith("pgdt-stg-")] == [*STAGING, "pgdt-stg-otelcol.service"]   # and its agent collector
+    assert not [u for u in HOST_UNITS if u.startswith("pgdt-stg-")]                                     # the role user has none
+    assert list(DECLARED[ht.STG_HOST_SERVICES]["staging"]["units"]) == list(STAGING)
+    assert all(DECLARED[ht.STG_HOST_SERVICES]["staging"]["units"].get(u) for u in STAGING)
     for unit in STAGING:
-        text, service = HOST_UNITS[unit], _sections(HOST_UNITS[unit])["Service"]
+        text, service = STG_UNITS[unit], _sections(STG_UNITS[unit])["Service"]
         assert ("EnvironmentFile", "%h/pgdt/staging/current.env") in service and ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service
         run = _exec_start(unit)
         assert "%h/bin/docker run --pull never --rm --name " + unit[:-len(".service")] + " --network pgdt-stg " in run, unit
@@ -467,17 +470,17 @@ def test_the_staging_units_run_the_served_files_pins_and_publish_on_the_loopback
         published = re.findall(r"(?:--publish|-p)[ =](\S+)", text)
         assert published == (["127.0.0.1:18443:8443"] if unit == "pgdt-stg-web.service" else []), unit
     assert _exec_start("pgdt-stg-web.service").endswith(' "$$PGDT_WEB_IMAGE"\'')
-    web = HOST_UNITS["pgdt-stg-web.service"]
+    web = STG_UNITS["pgdt-stg-web.service"]
     assert "ExecStartPre=%h/bin/docker volume inspect $PGDT_STG_BASEMAP_VOLUME\n" in web and '"$$PGDT_STG_BASEMAP_VOLUME":/srv/basemap:ro' in web
     assert _exec_start("pgdt-stg-api.service").endswith(' "$$PGDT_API_IMAGE"\'') and _exec_start("pgdt-stg-pubdb.service").endswith(' "$$PGDT_PUBDB_IMAGE"\'')
-    pubdb = HOST_UNITS["pgdt-stg-pubdb.service"]
+    pubdb = STG_UNITS["pgdt-stg-pubdb.service"]
     assert "ExecStartPre=%h/bin/docker volume inspect $PGDT_STG_PUB_VOLUME\n" in pubdb          # never an empty database on a volume docker would make
     assert '--volume "$$PGDT_STG_PUB_VOLUME":/var/lib/postgresql/data' in pubdb and "--network-alias pub-db" in pubdb
 
 
 def test_no_secret_is_in_a_staging_units_text_and_each_reaches_docker_by_name_through_sops():
     for unit in STAGING:
-        text = HOST_UNITS[unit]
+        text = STG_UNITS[unit]
         for name in SECRETS:
             for m in re.finditer(name, text):
                 before = text[max(0, m.start() - 2):m.start()]
@@ -488,8 +491,8 @@ def test_no_secret_is_in_a_staging_units_text_and_each_reaches_docker_by_name_th
     for unit in ("pgdt-stg-pubdb.service", "pgdt-stg-api.service"):
         run = _exec_start(unit)
         assert run.startswith("%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env '"), unit
-        assert ("Environment", "SOPS_AGE_KEY_FILE=%h/.config/sops/age/keys.txt") in _sections(HOST_UNITS[unit])["Service"], unit
-    assert "sops" not in HOST_UNITS["pgdt-stg-web.service"]                                     # the proxy holds no secret
+        assert ("Environment", "SOPS_AGE_KEY_FILE=%h/.config/sops/age/keys.txt") in _sections(STG_UNITS[unit])["Service"], unit
+    assert "sops" not in STG_UNITS["pgdt-stg-web.service"]                                     # the proxy holds no secret
     api = _exec_start("pgdt-stg-api.service")
     for env, role in (("PGDT_PUB_DSN_RO", "pub_api_ro"), ("PGDT_PUB_DSN_INTERNAL", "pub_api_internal"), ("PGDT_PUB_DSN_LOG", "pub_log_w"),
                       ("PGDT_PUB_DSN_SCENARIO", "pub_scenario_w")):
@@ -627,6 +630,7 @@ def test_check_reports_every_change_and_makes_none(tmp_path):
     assert "summary (check, role user):" in out
     for unit in HOST_UNITS:
         assert re.search(rf"^\+ install -D -m 644 \S+ \S+/home/\.config/systemd/user/{re.escape(unit)}$", out, re.M), unit
+    assert "pgdt-stg-" not in out                                          # staging's units are the role stg's (#497)
     assert "+ systemctl --user daemon-reload" in out
     for timer in ("pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer", "systemd-tmpfiles-clean.timer"):
         assert f"+ systemctl --user enable --now {timer}" in out
@@ -1310,6 +1314,7 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 @needs_bash
 @pytest.mark.parametrize("role, files, units, timers", [
     ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer"]),
+    ("stg", {}, STG_UNITS, []),
     ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
     ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
                                    "pgdt-prd-pub-backup.timer"]),
@@ -1350,7 +1355,7 @@ def _layout(home, role, mode="install"):
 def test_airflow_task_logs_have_an_age_retention_for_the_role_svc_only_and_a_second_run_changes_nothing(tmp_path):
     line = "e %h/airflow-pgdt/logs - - - 30d"
     landing = "e %h/pgdt/landing/check_results - - - 35d"                 # #494: the landing folder keeps 35 days of check-result rows
-    for role in ("user", "svc", "prd"):
+    for role in ("user", "stg", "svc", "prd"):
         home = tmp_path / role
         r = _layout(home, role)
         assert r.returncode == 0, r.stdout + r.stderr

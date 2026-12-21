@@ -750,7 +750,7 @@ def test_the_served_file_takes_only_plain_values():
 
 def test_the_user_host_commands_are_the_units_names_and_the_probe_asks_no_keycloak():
     declared = sd.load("host_tasks_for_test", ROOT / "governance" / "host_tasks.py")
-    units = declared.user_host_units(declared.load(declared.DECLARED))
+    units = declared.user_host_units(declared.load(declared.DECLARED), "stg")                       # the staging account's role (#497)
     assert all(u in units and units[u][0] == "staging" for u in sd.USER_UNITS)
     text = "".join(units[u][1] for u in sd.USER_UNITS)
     for name in sd.SERVED_VARS[1:]:

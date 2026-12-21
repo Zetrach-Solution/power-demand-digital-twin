@@ -1,6 +1,6 @@
 # The agent collector of each account that runs the API (decision 0058 point 4; #482 slice 3), one file for every environment: OpenTelemetry
 # Collector Contrib, the container of the unit pgdt-prd-otelcol.service of the production account pgdt-prd (conf/deploy/host_tasks.yaml
-# prd_host_services) and of pgdt-stg-otelcol.service of the staging account pgdt-stg (user_host_services), each on its account's Docker
+# prd_host_services) and of pgdt-stg-otelcol.service of the staging account pgdt-stg (stg_host_services), each on its account's Docker
 # network (pgdt-prd, pgdt-stg) with the alias otelcol and no published port. Nothing here differs by environment: the API names its own
 # environment (deployment.environment.name, set by its unit), and that attribute passes the allowlist. The API sends its request metrics
 # here (OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318, OTLP over HTTP, dt/api/telemetry.py); the collector applies the attribute allowlist

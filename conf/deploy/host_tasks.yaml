@@ -1,4 +1,4 @@
-# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #468's rollback window ends), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
+# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #468's rollback window ends), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its staging account pgdt-stg, stg_host_services, of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
 # Checked by tests/unit/test_host_tasks.py (governance/host_tasks.py): the shape, the placeholders, and that every Healthchecks check of
 # infra/terraform/healthchecks local.checks is pinged by a task or a timer here or listed under pending_checks. CI cannot read the host, so the Lead
 # compares the live tasks with this file by the read-only command in RUNBOOK, "Host tasks", and applies a change with what `render` prints.
@@ -262,6 +262,36 @@ user_host_services:
 
         [Install]
         WantedBy=default.target
+  development database:
+    command: docker start -a pgdt-dev-db, the container `archive_warehouse.py devdb restore` made (db/dev_database.py; the warehouse's allowed schemas, all but the withheld archive and exp_estimation, on the docker network pgdt-dev); docker stop on stop (RUNBOOK, "Development database on ESI")
+    # No restart policy: this unit starts the container after a server restart. A refresh (`devdb pull` of the drill's dump, #1355) stops
+    # the unit before it swaps a new copy in and starts it again after, when it is enabled; with the unit stopped, the database is stopped.
+    units:
+      pgdt-dev-db.service: |
+        [Unit]
+        Description=PGDT development database: the container pgdt-dev-db, the warehouse's allowed schemas (all but archive and exp_estimation)
+        After=docker.service
+
+        [Service]
+        Type=simple
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStart=%h/bin/docker start -a pgdt-dev-db
+        ExecStop=%h/bin/docker stop --time 60 pgdt-dev-db
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStopSec=90
+
+        [Install]
+        WantedBy=default.target
+
+# The staging account pgdt-stg of the user-space host (RUNBOOK, "Staging on ESI"): the served release of conf/deploy/staging_deploy.py and
+# its agent collector. A Linux account with no sudo and linger on, its own rootless Docker, its clone ~/pgdt/repo. `install_user_env.sh --role stg`
+# writes these units with the unit files of conf/deploy/systemd/common, by the same rules: no placeholder, `%h` and `%t` systemd's, each
+# unit's DOCKER_HOST set. No other role writes them.
+#
+# Long-running services of the staging account pgdt-stg: each unit's text whole, with no placeholder, as user_host_services. The installer
+# writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "Staging on ESI", has the step).
+stg_host_services:
   staging:
     command: staging on the user-space host (RUNBOOK, "Staging on ESI"), one container per unit on the Docker network pgdt-stg, each of the release conf/deploy/staging_deploy.py (bundle, rollback) wrote into ~/pgdt/staging/current.env, pinned by digest
     # What runs is the served file's: the three pins and the release's own database and basemap volumes (no tag, no build, no compose file),
@@ -344,8 +374,7 @@ user_host_services:
   agent collector:
     command: docker run of OpenTelemetry Collector Contrib, the image the host setting PGDT_OTELCOL_IMAGE pins, with conf/observability/otelcol-agent.yaml, on the Docker network pgdt-stg with the alias otelcol and no published port; OTLP from the staging API, the attribute allowlist, then the gateway collector of pgdt-svc over its Unix socket in the folder the host setting PGDT_OTEL_GATEWAY_DIR names (decision 0058 point 4); written, enabled by hand on pgdt-stg alone
     # Staging's copy of prd_host_services' agent collector, the same configuration file: only the network and the container's name differ.
-    # The gateway's ACL names the account pgdt-stg (PGDT_OTEL_AGENT_ACCOUNTS); the personal account, which this role's installer also
-    # writes the unit for, is not named there, so this unit stays disabled on it.
+    # The gateway's ACL names the account pgdt-stg (PGDT_OTEL_AGENT_ACCOUNTS).
     units:
       pgdt-stg-otelcol.service: |
         [Unit]
@@ -364,27 +393,6 @@ user_host_services:
         RestartSec=30
         TimeoutStartSec=120
         TimeoutStopSec=60
-
-        [Install]
-        WantedBy=default.target
-  development database:
-    command: docker start -a pgdt-dev-db, the container `archive_warehouse.py devdb restore` made (db/dev_database.py; the warehouse's allowed schemas, all but the withheld archive and exp_estimation, on the docker network pgdt-dev); docker stop on stop (RUNBOOK, "Development database on ESI")
-    # No restart policy: this unit starts the container after a server restart. A refresh (`devdb pull` of the drill's dump, #1355) stops
-    # the unit before it swaps a new copy in and starts it again after, when it is enabled; with the unit stopped, the database is stopped.
-    units:
-      pgdt-dev-db.service: |
-        [Unit]
-        Description=PGDT development database: the container pgdt-dev-db, the warehouse's allowed schemas (all but archive and exp_estimation)
-        After=docker.service
-
-        [Service]
-        Type=simple
-        Environment=DOCKER_HOST=unix://%t/docker.sock
-        ExecStart=%h/bin/docker start -a pgdt-dev-db
-        ExecStop=%h/bin/docker stop --time 60 pgdt-dev-db
-        Restart=on-failure
-        RestartSec=30
-        TimeoutStopSec=90
 
         [Install]
         WantedBy=default.target
@@ -736,7 +744,7 @@ svc_host_services:
     command: OpenTelemetry Collector Contrib (~/.local/lib/pgdt/otelcol-contrib, install_user_env.sh --role svc) with conf/observability/otelcol-gateway.yaml; OTLP on the Unix socket %t/pgdt-otel/otlp.sock, its folder opened by a POSIX ACL to the accounts of the host setting PGDT_OTEL_AGENT_ACCOUNTS, the host's metrics, both to the metrics store; its own telemetry on 127.0.0.1:18888 (decision 0058); written, enabled by hand
     # The socket's folder is made mode 0700 before each start, its ACL cleared, and a socket a killed run left is removed. Then the POSIX ACL
     # of decision 0058 point 4 opens it to the accounts the host setting PGDT_OTEL_AGENT_ACCOUNTS names, whose agent collectors send OTLP
-    # here (prd_host_services, pgdt-prd-otelcol.service; user_host_services, pgdt-stg-otelcol.service): search on the runtime folder %t, read, write and search on the socket's folder, and
+    # here (prd_host_services, pgdt-prd-otelcol.service; stg_host_services, pgdt-stg-otelcol.service): search on the runtime folder %t, read, write and search on the socket's folder, and
     # the same as its default ACL, so the socket the collector makes inherits it. UMask=0007 leaves the socket's group bits, which are its ACL
     # mask, at rwx: with the default 0022 the named accounts' write, which a connect needs, would be masked off. An empty setting opens it to
     # none. The password for the store is read from client.password beside the web config file into the collector's environment, never onto

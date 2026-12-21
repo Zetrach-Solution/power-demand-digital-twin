@@ -5,14 +5,13 @@
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh                  # install what is missing, fix what differs, then a summary
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --check          # report only: changes nothing; exit 1 when anything differs
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget    # what the timer pgdt-disk-budget runs
-#   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc [--check]   # the same, for the data platform account pgdt-svc
-#   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd [--check]   # the same, for the production account pgdt-prd
+#   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg|svc|prd [--check]   # the same, for the account pgdt-stg, pgdt-svc or pgdt-prd
 #
 # --role: which account of the host this is, and so which units and tools it gets (ROLE_UNITS, conf/deploy/systemd/<role>).
-# `user`, the default, is the account where the agent sandbox, the runner pool, staging and the development database run: the kernel modules
-# and the devcontainer CLI. `svc` is the service account pgdt-svc (to-do E13: the warehouse, Airflow and the nightly backups), `prd` the
-# production account pgdt-prd (to-do E21b, RUNBOOK "Production on ESI": the members' site and its backups); both get 7-Zip (7zz) and rclone
-# for the backups and the off-site copy instead (backup_tools, one step for both roles).
+# `user`, the default, is the account where the agent sandbox, the runner pool and the development database run: the kernel modules and the
+# devcontainer CLI. `stg` is the staging account pgdt-stg (RUNBOOK "Staging on ESI": staging's units, sops and age; no extra tool). `svc`
+# is the service account pgdt-svc (E13: the warehouse, Airflow and the nightly backups), `prd` the production account pgdt-prd (E21b, RUNBOOK
+# "Production on ESI": the members' site and its backups); both get 7zz and rclone for the backups and the off-site copy (backup_tools).
 #
 # A script of its own, not a mode of orchestration/wsl/install_linux_env.sh: that one builds a checkout's environments and leaves the host's
 # prerequisites to its root half (install_dev_prereqs_root.sh, with sudo). Here there is no root half; this script is that half done in user
@@ -46,7 +45,7 @@
 #      pgdt-airflow.service starts start_airflow.sh, adds ~/airflow-pgdt/logs (AIRFLOW_LOGS_AGE): files by age, the folder kept; and the landing
 #      folder ~/pgdt/landing/check_results (LANDING_AGE), where its DAGs leave check-result rows for pgdt-prd, the same way.
 #   5. the units of the role, written into ~/.config/systemd/user: the services conf/deploy/host_tasks.yaml declares for it, each rendered
-#      by governance/host_tasks.py render (user_host_services, svc_host_services or prd_host_services), then the unit files of
+#      by governance/host_tasks.py render (user_, stg_, svc_ or prd_host_services), then the unit files of
 #      conf/deploy/systemd/common (every role: Docker hygiene and the disk budget) and <role> as they are (decision 0079). Then each timer
 #      whose file has an [Install] section is enabled; any other is written disabled. A service is written and never enabled here: RUNBOOK does it,
 #      in "Runner pool on ESI", "Staging on ESI", "Development database on ESI", "Warehouse of record on ESI", "The data platform on
@@ -121,7 +120,8 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 # Each role's services in host_tasks.yaml's order (host_tasks.py user_host_units); a test holds them to the file. Step 5 then installs
 # the unit files of conf/deploy/systemd/common and <role> (decision 0079).
 declare -A ROLE_UNITS=(
-  [user]="pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service pgdt-dev-db.service"
+  [user]="pgdt-runner-scaler.service pgdt-dev-db.service"
+  [stg]="pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service"
   [svc]="pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-lake-db.service pgdt-lake-s3.service pgdt-polaris.service pgdt-marquez-db.service pgdt-marquez.service pgdt-marquez-web.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
   [prd]="pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
@@ -163,7 +163,7 @@ export PATH
 $END"
 
 mode=install
-role=user                         # --role: user, svc or prd (ROLE_UNITS)
+role=user                         # --role: user, stg, svc or prd (ROLE_UNITS)
 host=""
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 pending=0                         # the changes a --check run found to make
@@ -317,7 +317,7 @@ install_tools() {
   if [ "$role" = svc ]; then flyway_tool; fi                       # the account whose release migrates the warehouse it owns
   if [ "$role" = svc ]; then psql_tool; fi                         # the account that runs the production estimate over a DSN (DT_DSN)
   if [ "$role" = svc ]; then observability_tools; fi               # the account of the one metrics store (decision 0058)
-  case "$role" in svc|prd) backup_tools; return 0 ;; esac         # the accounts that take backups; the devcontainer CLI is the role user's
+  case "$role" in svc|prd) backup_tools; return 0 ;; stg) return 0 ;; esac   # the accounts that take backups; the devcontainer CLI is the role user's
 
   # the devcontainer CLI: the npm package unpacked (it has no dependencies), started by a wrapper that names nvm's Node
   node="$(nvm_node)"
@@ -621,8 +621,8 @@ install_units() {
     summary+=("services: pgdt-prd-pubdb, pgdt-prd-api, pgdt-prd-web, pgdt-prd-kcdb and pgdt-prd-keycloak written, enabled by hand (RUNBOOK, Production on ESI); pgdt-prd-otelcol too (RUNBOOK, Observability on ESI (decision 0058))")
     return 0
   fi
+  if [ "$role" = stg ]; then summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too (RUNBOOK, Observability on ESI (decision 0058))"); return 0; fi
   summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI)")
-  summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too, on pgdt-stg alone (RUNBOOK, Observability on ESI (decision 0058))")
   summary+=("services: pgdt-dev-db.service written, enabled by hand; pgdt-dev-db-refresh.timer (hourly, devdb pull) enabled, a no-op without a copy (RUNBOOK, Development database on ESI)")
 }
 
@@ -664,7 +664,7 @@ disk_budget() {
 }
 
 main() {
-  local usage="usage: install_user_env.sh [--role user|svc|prd] [--check | --disk-budget]" picked=""
+  local usage="usage: install_user_env.sh [--role user|stg|svc|prd] [--check | --disk-budget]" picked=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --check|--disk-budget)
@@ -672,7 +672,7 @@ main() {
         picked="$1"
         if [ "$1" = --check ]; then mode=check; else mode=budget; fi ;;
       --role)
-        case "${2:-}" in user|svc|prd) role="$2"; shift ;; *) echo "$usage" >&2; exit 2 ;; esac ;;
+        case "${2:-}" in user|stg|svc|prd) role="$2"; shift ;; *) echo "$usage" >&2; exit 2 ;; esac ;;
       *) echo "$usage" >&2; exit 2 ;;
     esac
     shift

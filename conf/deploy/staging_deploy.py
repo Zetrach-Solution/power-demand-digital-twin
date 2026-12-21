@@ -30,7 +30,7 @@ previous recorded commit (RUNBOOK, "Staging deploys itself"). It holds no secret
 the operator's, named by PGDT_ENV_DIR in the runner's environment, and release_up.sh reads it.
 
 Staging on a user-space host (RUNBOOK, "Staging on ESI"): `bundle`, `rollback` and `show`, run by the Lead as the staging account of the ESI server. There staging is three
-user units of conf/deploy/host_tasks.yaml (user_host_services, `staging`): the publication database, the API and the proxy, each a container of one release pinned by
+user units of conf/deploy/host_tasks.yaml (stg_host_services, `staging`): the publication database, the API and the proxy, each a container of one release pinned by
 digest, on rootless Docker, with only the proxy published, on 127.0.0.1:18443, which the Lead reaches with `ssh -L`. The units read what they run from the served file
 (~/pgdt/staging/current.env: the tag, the three pins, the database volume and the basemap volume) and nothing else; this script is the only writer of that file.
   bundle    takes a release bundle (conf/deploy/build_bundle.py, copied to the host), refused while group or other may read any part of it: every file against
@@ -323,7 +323,7 @@ SECRETS_FILE = "~/.config/pgdt/staging.sops.env"                   # the four pa
 AGE_KEY = "~/.config/sops/age/keys.txt"                            # the account's age key, mode 0600, made by the Lead on the host; never in the repository
 SOPS = "~/.local/bin/sops"                                         # installed by orchestration/host/install_user_env.sh, checksum pinned
 DOCKER = "~/bin/docker"                                            # rootless Docker's client
-USER_UNITS = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")   # host_tasks.yaml user_host_services `staging`
+USER_UNITS = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")   # host_tasks.yaml stg_host_services `staging`
 SECRET_NAMES = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD")   # pub-restore.sh's and the units' names
 SERVED_VARS = ("PGDT_STG_TAG", "PGDT_API_IMAGE", "PGDT_WEB_IMAGE", "PGDT_PUBDB_IMAGE", "PGDT_STG_PUB_VOLUME", "PGDT_STG_BASEMAP_VOLUME")
 PUB_VOLUME_PREFIX = "pgdt-stg-pub-"                                # + the tag: one database volume per release, kept for the rollback
