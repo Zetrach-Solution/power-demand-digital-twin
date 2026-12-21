@@ -1571,8 +1571,13 @@ def test_the_run_ends_red_unless_the_coverage_is_fresh_after_the_build(tmp_path,
 
 # The rule of dbt/models/sources_inputs.yml: warn after two periods of the catalogue's cadence and error after three, in days; irregular takes yearly's.
 PERIOD_DAYS = {"daily": 1, "monthly": 31, "quarterly": 92, "yearly": 366, "irregular": 366}
-# Each source with a load time, and the table whose cadence it follows (the table its loader writes).
-FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured"}
+# Each source with a load time, and the table whose cadence it follows (the table its loader writes); None: the table's own update_freq (a dlt table).
+DLT_IRREGULAR = ("ksj_railway.ksj_railway_line", "ksj_railway.ksj_railway_station", "ksj_railway.ksj_railway_class", "ksj_railway.ksj_institution_type",
+                 "ksj_station_ridership.ksj_station_ridership", "ksj_station_ridership.ksj_ridership_duplicate_code",
+                 "ksj_station_ridership.ksj_ridership_data_code", "ksj_zoning.ksj_zoning", "ksj_zoning.ksj_zoning_youto",
+                 "plateau.plateau_building_mesh500", "plateau.plateau_building_usage", "plateau.plateau_municipality")
+FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured", **dict.fromkeys(DLT_IRREGULAR)}
+DLT_LOADED_AT = "to_timestamp(_dlt_load_id::double precision)"         # dlt's load id is the load's start in epoch seconds
 
 
 def _cadence(table):
@@ -1592,7 +1597,13 @@ def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule()
                 stamped[f"{src['name']}.{t['name']}"] = t
     assert set(stamped) == set(FRESHNESS_FEEDS)                                        # a new block names its feed here, and follows the rule
     for name, t in stamped.items():
-        assert t["loaded_at_field"] == "loaded_at" and "loaded_at" in {c["name"] for c in t["columns"]}, name
+        columns = {c["name"] for c in t["columns"]}
+        if FRESHNESS_FEEDS[name] is None:
+            assert t["loaded_at_field"] == DLT_LOADED_AT and "_dlt_load_id" in columns, name
+            days = PERIOD_DAYS[t["config"]["meta"]["update_freq"]]
+            assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
+            continue
+        assert t["loaded_at_field"] == "loaded_at" and "loaded_at" in columns, name
         days = PERIOD_DAYS[_cadence(FRESHNESS_FEEDS[name])]
         assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
     assert "Source freshness (#493, slice 3), the one rule" in _text("models/sources_inputs.yml")

@@ -408,6 +408,72 @@ def test_write_with_a_years_file_changes_the_flow_year_in_meta_and_in_the_table(
     assert "FY2024, whole year (as of 2026-10-28)" in docs.read_text(encoding="utf-8")
 
 
+# ---- the source inventory (#1401): one row per public source, in config.meta of the source table its loader writes -----------------------------
+
+sys.path.insert(0, str(REPO / "orchestration"))
+import pgdt_loaders  # noqa: E402
+
+NOT_PUBLIC = {"lab_files", "third_party_map"}                   # the register's two inputs that are not a public source
+LOADED_BY_A_FAMILY = {"fit_facility": "fit_facilities"}           # a publisher of the register that a family's DAG loads: its row is the family's
+
+
+def test_every_family_and_every_unloaded_publisher_has_exactly_one_inventory_row(reg_fresh):
+    reg, _ = reg_fresh
+    ids = [t["config"]["meta"]["inventory"] for _, t in cf.inventory()]
+    publishers = set(reg["publishers"]) - NOT_PUBLIC - set(LOADED_BY_A_FAMILY)
+    assert sorted(ids) == sorted(set(pgdt_loaders.FAMILIES) | publishers)         # a family added without a row fails here
+    dags = {p.stem for p in (REPO / "orchestration" / "dags").glob("*.py")}
+    for relation, t in cf.inventory():
+        m = t["config"]["meta"]
+        family = pgdt_loaders.FAMILIES.get(m["inventory"])
+        by = m["ingested_by"]
+        if family is None:
+            assert by == "not recorded" or by.startswith("by hand: "), relation
+            if by.startswith("by hand: "):
+                assert (REPO / by[len("by hand: "):]).is_file(), relation
+            continue
+        dag, _, loaders = by.partition(": ")
+        assert dag == family.dag_id and dag in dags, relation                     # the DAG id names a file of orchestration/dags
+        modules = [loader.run.split(":")[0] for loader in family.loaders]
+        if m["inventory"] == "flow":
+            assert not any(mod in str(t) for mod in modules), relation             # the served file names no flow loader module (NEVER_NAMED)
+        else:
+            assert loaders.split(", ") == modules, relation
+
+
+def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is_kept_fresh():
+    for relation, t in cf.inventory():
+        m = t["config"]["meta"]
+        p = m["published_through"]
+        if m["inventory"] == "flow":
+            assert set(p) == {"checked", "utilities"}, relation                     # the shape dt/publish/freshness_rows.py reads, unchanged
+        else:
+            assert set(p) == {"fiscal_year", "checked", "page"} and isinstance(p["page"], str) and p["page"].strip(), relation
+            assert (p["fiscal_year"] is None) == (p["checked"] is None), relation      # a year is never written without the date it was read
+        assert isinstance(m["held"], str) and m["held"].strip(), relation
+        assert ("freshness" in t) != ("no_freshness" in m), relation               # a block, or the reason there is none
+        if m["update_freq"] == "once":
+            assert m["no_freshness"].startswith("once"), relation
+    rows = dict(cf.inventory())
+    for relation, t in rows.items():
+        if relation.split(".")[0].endswith("_catalogued"):
+            assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", relation
+
+
+def test_the_inventory_doc_has_one_line_per_row_with_its_page_and_freshness(reg_fresh):
+    reg, fresh = reg_fresh
+    docs = cf.docs_text(reg, fresh)
+    block = docs.split("{% docs source_inventory %}")[1].split("{% enddocs %}")[0]
+    lines = [line for line in block.splitlines() if line.startswith("| ")][1:]
+    assert len(lines) == len(cf.inventory())
+    for line, (relation, t) in zip(lines, cf.inventory(), strict=True):
+        assert f"({relation})" in line, relation
+        page = t["config"]["meta"]["published_through"].get("page", "")
+        assert not page.startswith("http") or f"]({page})" in line, relation
+        if "freshness" in t:
+            assert f"warn after {t['freshness']['warn_after']['count']} days" in line, relation
+
+
 def test_a_pipe_in_a_fact_is_escaped_so_it_cannot_add_a_column(reg_fresh):
     """The planted case: a publisher name that holds the table separator must stay one cell. Without the escape the row has an extra column."""
     reg, fresh = reg_fresh

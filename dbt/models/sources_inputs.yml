@@ -11,11 +11,15 @@ version: 2
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
-# relation's `loaded_at` (public_data_coverage.input_coverage: the newest load of the flow input, max of ingested_at), never a column of public_data
-# that means something else. The thresholds follow the cadence, in metadata.table_catalog.update_freq (migrate_076), of the table the loader writes:
+# relation's `loaded_at` (public_data_coverage.input_coverage: the newest load of the flow input, max of ingested_at), or a dlt table's own
+# `_dlt_load_id` (the load's start, in epoch seconds) as a timestamp, never a column of public_data that means something else. The thresholds
+# follow the cadence, in metadata.table_catalog.update_freq (migrate_076, or the table's own update_freq here), of the table the loader writes:
 # warn after two periods of the cadence and error after three, counted in days (daily 2 and 3, monthly 62 and 93, quarterly 184 and 276, yearly
 # 732 and 1098). `irregular` has no period, and its publishers issue one fiscal year a year, so it takes yearly's. `once` is one edition, never
 # stale: no block. A warn leaves the task green; an error makes it red.
+#
+# The source inventory (#1401): a table whose config.meta carries `inventory` holds the row of one public source (the fields are explained on
+# public_data.flow_estimation_input in sources.yml); a source left without a freshness block says why in `no_freshness`.
 sources:
   - name: canonical_inputs
     schema: canonical
@@ -165,6 +169,11 @@ sources:
             owner: null
             update_freq: null
             source: null
+            inventory: "fit_city"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary"}
+            ingested_by: "not recorded"
+            held: "data month September 2025"
+            no_freshness: "no load-time column"
         description: "The feed-in-tariff municipal sheets, one row per sheet, municipality, energy type, capacity class and value. The city totals read one data month, the project variable fit_data_month, never the latest loaded; tests/fit_b_city_has_the_pinned_month.sql fails if the source has no row of it."
         columns:
           - name: data_month
@@ -189,6 +198,11 @@ sources:
             owner: "platform"
             update_freq: "once"
             source: "migrate_076"
+            inventory: "mesh"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/"}
+            ingested_by: "pgdt_load_mesh: dt.ingest.ingest_census_mesh_national, dt.ingest.ingest_econ_mesh_national, dt.ingest.ingest_climate_mesh_national"
+            held: "2020 (the census); the economic census and the climate normals not recorded"
+            no_freshness: "once: one edition, never stale"
         description: "The census households of each 1 km mesh cell."
         columns:
           - name: mesh_1km
@@ -205,6 +219,11 @@ sources:
             owner: "platform"
             update_freq: null
             source: "rebuild_mesh_1km"
+            inventory: "census_2020"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/"}
+            ingested_by: "by hand: dt/grid/rebuild_mesh_1km.py"
+            held: "2020"
+            no_freshness: "no load-time column"
         description: "The census dwellings of each 1 km mesh cell, by type."
         columns:
           - name: mesh_1km
@@ -386,6 +405,11 @@ sources:
             owner: "PI"
             update_freq: "annual"
             source: "MLIT National Land Numerical Information N03"
+            inventory: "n03"
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2024.html"}
+            ingested_by: "not recorded"
+            held: "not recorded"
+            no_freshness: "no load-time column"
         description: "The administrative boundaries (the N03 data, version of 1 January 2024), one row per city, with its prefecture; the source the land polygon was built from. Pinned by tests/admin_boundaries_is_the_pinned_source.sql: if its content changes, the polygon built from it is no longer known to match and a person decides."
         columns:
           - name: city_code
@@ -836,6 +860,12 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+            inventory: "railway"
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"}
+            ingested_by: "pgdt_load_railway: dt.ingest.ksj_railway"
+            held: "N02-25 (2025); S12-24 (2024 edition, years 2011 to 2023)"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per N02 railway section, in the file's order."
         columns:
           - name: feature_no
@@ -868,6 +898,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per N02 line-station: a station served by n lines has n rows, which share one station group code. The station is drawn as its platform line."
         columns:
           - name: feature_no
@@ -906,6 +938,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "The railway class code list (ordinary railway, tramway, monorail and the rest), the source codes as they are."
         columns: &ksj_code_list_columns
           - name: code
@@ -926,6 +960,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "The institution type code list (JR Shinkansen, JR conventional line, public, private, third sector), the source codes as they are."
         columns: *ksj_code_list_columns
   - name: ksj_station_ridership
@@ -950,6 +986,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per station code and year. Sum only duplicate_code = 1 for a total."
         columns:
           - name: station_code
@@ -980,6 +1018,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "S12's duplicate code list, the source codes as they are: 1 marks the row a total counts."
         columns: *ksj_code_list_columns
       - name: ksj_ridership_data_code
@@ -990,6 +1030,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161200"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "S12's data code list, the source codes as they are: whether a figure is published for the station and year."
         columns: *ksj_code_list_columns
   # The 2021 Economic Census on the half mesh (#1219): e-Stat's statistical GIS, loaded by dlt (dt/ingest/estat_econ_census_2021.py), the tables created by
@@ -1017,6 +1059,11 @@ sources:
             owner: "platform"
             update_freq: "once"
             source: "migrate_202612161600"
+            inventory: "econ_census"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"}
+            ingested_by: "pgdt_load_econ_census: dt.ingest.estat_econ_census_2021"
+            held: "2021"
+            no_freshness: "once: one edition, never stale"
         description: "e-Stat T001162: establishments and employees by industry division (A to S) on the half mesh, one row per mesh and indicator; the indicators are described in estat_econ_census_2021_indicator."
         meta: {stats_id: "T001162"}
         columns: &estat_econ_census_2021_mesh_columns
@@ -1104,6 +1151,12 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161800"
+            inventory: "zoning"
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A55-2024.html"}
+            ingested_by: "pgdt_load_zoning: dt.ingest.ksj_zoning"
+            held: "A55-24 (2024)"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per polygon of the A55 zoning layer, by prefecture file, municipality layer and position. Reference information only; see the source's restriction."
         columns:
           - name: source_file
@@ -1142,6 +1195,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612161800"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "The zoning code list: each code the files use, paired with the statutory zone (of the thirteen of the City Planning Act) its name gives, and that zone's group."
         columns:
           - name: code
@@ -1203,6 +1258,11 @@ sources:
             owner: "platform"
             update_freq: "once"
             source: "migrate_202612162000"
+            inventory: "municipal_stats"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>"}
+            ingested_by: "pgdt_load_municipal_stats: dt.ingest.estat_municipal_stats"
+            held: "2023 (housing); 2020 and 2025 (manufacturing)"
+            no_freshness: "once: one edition, never stale"
         description: "One row per municipality and indicator of the six workbooks; the indicators are described in estat_housing_2023_indicator."
         columns:
           - name: municipality_code
@@ -1381,6 +1441,12 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612162100"
+            inventory: "plateau"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.mlit.go.jp/plateau/open-data/"}
+            ingested_by: "pgdt_load_plateau: dt.ingest.plateau_buildings"
+            held: "not recorded"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per JIS half mesh holding at least one building (by its footprint's centroid) of a covered city: building count, footprint area and estimated floor area by usage group, and PLATEAU's own floor area beside them. A mesh with no row is unknown, not zero: it lies outside the covered cities, or inside one with no building there; plateau_municipality says which cities are covered. A mesh on the edge of a covered city counts only that city's buildings. A building with no footprint is in no mesh (plateau_municipality.buildings_placed)."
         columns:
           - name: mesh_code
@@ -1447,6 +1513,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612162100"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per usage code of PLATEAU's Building_usage code list: the group it is summed in, the label the cities' code lists give it, and an English label."
         columns:
           - name: usage_code
@@ -1469,6 +1537,8 @@ sources:
             owner: "platform"
             update_freq: "irregular"
             source: "migrate_202612162100"
+        loaded_at_field: "to_timestamp(_dlt_load_id::double precision)"
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
         description: "One row per city PLATEAU covers, as loaded: the newest edition with a CityGML zip in PLATEAU's catalogue. The coverage plateau_building_mesh500 is read against. A designated city appears under its city code, not its wards'."
         columns:
           - name: municipality_code
@@ -1520,6 +1590,11 @@ sources:
             owner: "platform"
             update_freq: "once"
             source: "migrate_202612162200"
+            inventory: "pop_census"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1"}
+            ingested_by: "pgdt_load_pop_census: dt.ingest.estat_pop_census_2020"
+            held: "2020"
+            no_freshness: "once: one edition, never stale"
         description: "e-Stat T001141: the household items of the census on the half mesh (households by size and family type), one row per mesh and indicator; the indicators are described in estat_pop_census_2020_indicator."
         meta: {stats_id: "T001141"}
         columns: &estat_pop_census_2020_mesh_columns
@@ -1802,15 +1877,23 @@ sources:
         description: "EGC area demand by voltage (examiner statistics)."
       - name: chugoku_syscapa
         config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "registers",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.energia.co.jp/nw/service/retailer/keitou/access/"},
+                 ingested_by: "pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster",
+                 held: "CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026", no_freshness: "catalogue_only: needs a grant"}
         description: "Chugoku's published available-capacity list, every winding"
       - name: fit_area_pv
         config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043"}
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary"},
+                 ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
       - name: fit_setsubi_pv
         config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo"},
+                 ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
+                 held: "file saved 9 June 2026, downloaded 10 July 2026", no_freshness: "catalogue_only: needs a grant"}
         description: "FIT business-plan certifications, one row per facility"
       - name: flow_input_hold
         config:
@@ -1827,7 +1910,9 @@ sources:
         description: "Distribution-substation operating capacity"
       - name: jepx_spot
         config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076"}
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076", inventory: "jepx",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/"},
+                 ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
       - name: landuse_mesh_1km
         config:
@@ -1844,15 +1929,20 @@ sources:
       - name: meti_demand_stats
         config:
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
-                 notes: "FY2024 loaded on 2026-07-16."}
+                 notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded"},
+                 ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant"}
         description: "Demand and PV reverse flow by municipality."
       - name: msm_weather
         config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "msm",
+                 published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original"},
+                 ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "JMA MSM-GPV weather at the held sites"
       - name: national_holiday
         config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "yearly in March", source: "migrate_042"}
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "yearly in March", source: "migrate_042", inventory: "holidays",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html"},
+                 ingested_by: "pgdt_load_holidays: dt.ingest.national_holidays", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
         description: "Japanese national holidays (Cabinet Office syukujitsu.csv, PDL 1.0 / CC BY 4.0, attribution required), replaced whole on each load. A calendar fact; no engine reads it."
       - name: occto_supply_demand
         config:
