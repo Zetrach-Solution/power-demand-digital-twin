@@ -1221,12 +1221,13 @@ def c4_deployment():
     # pgdt-svc: the data platform
     d.text("note_esi", 670, 170, 300, 100,
            [P("Nothing else on ESI faces the LAN: every other unit binds 127.0.0.1. Not drawn: the runner "
-              "pool, the development database and the lake.", 11, False, SLATE, italic=True)], solid=False)
+              "pool, the development database and the development account's lake.", 11, False, SLATE, italic=True)], solid=False)
     Inst(d, "airflow_svc", 670, 320, 150, 70, "AF")
     Inst(d, "airflow_db", 670, 400, 150, 80)
-    Inst(d, "warehouse_record", 670, 490, 150, 90)
-    Inst(d, "mlflow_svc", 830, 320, 140, 100, "PY")
-    Inst(d, "observability_svc", 830, 430, 140, 150)
+    Inst(d, "warehouse_record", 670, 490, 150, 80)
+    Inst(d, "mlflow_svc", 830, 320, 140, 90, "PY")
+    Inst(d, "observability_svc", 830, 420, 140, 150)
+    Inst(d, "lake_svc", 670, 580, 300, 50)
     E(d, "deploy_runner", 830, 670, 140, 90, pad=4)
     jobs_esi = [j["line"] for j in M["host_jobs"].values() if j.get("scheduler") in ("Airflow", "systemd")]
     d.text("esi_jobs", 330, 660, 490, 110,
