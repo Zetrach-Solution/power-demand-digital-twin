@@ -44,6 +44,7 @@ from pgdt_pins import (  # noqa: E402
     ENV,
     OWNER,
     PYTHON,
+    READ_ROLE,  # the login the producer reads as, on its command line alone
     REFUSED,
     REPO,
     landing_names,
@@ -53,8 +54,6 @@ RESULTS_FLAG = "--results-jsonl"  # dt/publish/check_result.py RESULTS_FLAG: a p
 
 # The producer of dt/publish/check_result.py producers() this DAG runs: (task id, script, minutes). The restore check runs in pgdt-prd.
 PRODUCERS = (("freshness", "dt/publish/freshness_rows.py", 10),)
-# The login the producer reads as (db/migrate_202612181620): the read layer's, through docker exec; on its command line alone.
-READ_ROLE = "pgdt_ops_ro"
 
 SCHEDULE = "0 4 * * *"
 

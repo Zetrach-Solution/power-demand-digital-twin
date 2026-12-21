@@ -64,7 +64,7 @@ def test_airflow_reads_the_dags_through_a_local_dag_bundle_and_no_task_moves_the
 
 def test_the_night_runs_the_contracts_once_and_gives_them_the_time_they_take():
     text = (ORCH / "dags" / "pgdt_verify.py").read_text(encoding="utf-8")
-    assert 'step("check_contracts", "governance/check_contracts.py", 45)' in text           # about 24 min in full; 20 killed the 2026-11-05 run
+    assert 'step("check_contracts", "governance/check_contracts.py", 45, role=READ_ROLE)' in text   # about 24 min in full; 20 killed the 2026-11-05 run
     assert 'step("verify", "governance/verify.py --no-contracts", 30)' in text              # verify.py's own flag: its contracts stage would run them a second time
     assert 'step("verify", "governance/verify.py", 30)' not in text
 

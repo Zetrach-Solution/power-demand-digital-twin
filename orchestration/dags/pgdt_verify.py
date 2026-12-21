@@ -38,9 +38,10 @@ prints the branch and commit it checks, the release tag's commit.
 **How a task is judged.** By its script's exit code alone: 0 passes, anything else
 fails. Nothing reads the output text, and exit code 99 is not treated as "skipped".
 
-**Which database role.** These scripts reach the database through `docker exec`. From Zetrach-Solution/power-grid-dt-history#183 that is
-the `pgdt_platform` role by default, read-only. The one place the superuser is asked for is
-`check_role_grants.py` (run by verify.py: it needs `SET ROLE` to probe each role's grants), and
+**Which database role.** These scripts reach the database through `docker exec`. check_contracts and golden_check only read, and
+read as the read layer's login `pgdt_ops_ro` (`READ_ROLE` of orchestration/pgdt_pins.py, `DT_DB_ROLE` on their command lines alone;
+decision 0065 point 3). verify and ping_alive use dt/db's default, `pgdt_platform`. The one superuser opt-in is
+`check_role_grants.py` (run by verify.py: it needs `SET ROLE` to probe each role's grants; decision 0064), and
 every such opt-in is logged to `$PGDT_STATE_DIR/logs/db_superuser.jsonl`, so a run that cannot write
 that log fails with `[FATAL]`. The project lead approved this DAG's runs on 2026-09-13.
 
@@ -71,6 +72,7 @@ from pgdt_pins import (  # noqa: E402,F401
     OWNER,
     PINNED,
     PYTHON,
+    READ_ROLE,
     REFUSED,
     REPO,
     STATE_DIR,
@@ -85,8 +87,10 @@ _READS = lineage.clone() + lineage.tables(
 LINEAGE_INLETS = {"check_contracts": _READS, "golden_check": _READS, "verify": _READS}
 
 
-def step(task_id, script, minutes):
-    """One script from the checkout's root, judged by its exit code."""
+def step(task_id, script, minutes, role=None):
+    """One script from the checkout's root, judged by its exit code. `role`, when given, is the docker exec login it runs as: DT_DB_ROLE
+    on its command line alone, as pgdt_pipeline's script() sets it; ENV keeps DT_DB_ROLE pinned empty."""
+    run = f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
     if REFUSED:
         return BashOperator(
             task_id=task_id,
@@ -107,7 +111,7 @@ def step(task_id, script, minutes):
             f'echo "no Linux project environment at {PYTHON}: run orchestration/wsl/install_linux_env.sh" >&2; '
             f"exit 1; fi && "
             f'echo "checking $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)" && '
-            f'"{PYTHON}" {script}'
+            f"{run}"
         ),
         env=ENV,
         append_env=True,  # keep PATH and HOME; ENV's values win over the caller's
@@ -134,8 +138,8 @@ with DAG(
     doc_md=__doc__,
 ) as dag:
     # about 24 min in full (2026-11-05); was 20 and killed the run
-    contracts = step("check_contracts", "governance/check_contracts.py", 45)
-    golden = step("golden_check", "governance/golden.py --check", 20)
+    contracts = step("check_contracts", "governance/check_contracts.py", 45, role=READ_ROLE)
+    golden = step("golden_check", "governance/golden.py --check", 20, role=READ_ROLE)
     # the contracts ran in the task above
     verify = step("verify", "governance/verify.py --no-contracts", 30)
     # the outside dead-man switch: the night finished; silence is the alarm

@@ -84,7 +84,8 @@ up, once, in this order, with no load, estimate or `pgdt_pipeline` run in progre
 Until step 2 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
 and apply it in the same release window.
 
-**The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend` and `check_contracts` tasks, `pgdt_check_results`' producer and
+**The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend` and `check_contracts` tasks, `pgdt_check_results`' producer,
+pgdt_verify's `check_contracts` and `golden_check` (#1363), and
 the five publication extracts (`db/pub/build_values.sql` and the four `db/pub/*_input.sql`) write no database, and run as `pgdt_ops_ro`: a
 login that joins `pgdt_read`, holds nothing of its own, and whose sessions are read-only by default (`default_transaction_read_only = on`,
 `statement_timeout = 45min`). Their command lines alone set `DT_DB_ROLE=pgdt_ops_ro`; it connects through docker exec, with no password and no
@@ -4138,7 +4139,7 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 | Layer role | Member | Holds |
 |---|---|---|
 | `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer, but the projection's writes (migrate_202612181600 moves them to `pgdt_projection`); the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser) |
-| `pgdt_read` | `pgdt_ci_ro`, `pgdt_ops_ro`, and `pgdt_projection` for its reads | what migrate_072 granted the read-only role, and SELECT on any relation the five publication extracts read that it lacked (migrate_202612181620 names each in its closing notice) |
+| `pgdt_read` | `pgdt_ci_ro`, `pgdt_ops_ro` (pgdt_pipeline's `monthly_blend` and `check_contracts`, `pgdt_check_results`' producer, pgdt_verify's `check_contracts` and `golden_check`, the publication extracts), and `pgdt_projection` for its reads | what migrate_072 granted the read-only role, and SELECT on any relation the five publication extracts read that it lacked (migrate_202612181620 names each in its closing notice) |
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 
