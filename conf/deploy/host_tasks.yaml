@@ -288,7 +288,7 @@ user_host_services:
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-stg > /dev/null 2>&1 || %h/bin/docker network create pgdt-stg'
         ExecStartPre=-%h/bin/docker rm --force pgdt-stg-pubdb
         ExecStartPre=%h/bin/docker volume inspect $PGDT_STG_PUB_VOLUME
-        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export POSTGRES_PASSWORD="$$PUB_DB_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-pubdb --network pgdt-stg --network-alias pub-db --shm-size 256m --env POSTGRES_PASSWORD --env POSTGRES_DB=pgdt_pub --volume "$$PGDT_STG_PUB_VOLUME":/var/lib/postgresql/data "$$PGDT_PUBDB_IMAGE"'
+        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/staging.sops.env 'export POSTGRES_PASSWORD="$$PUB_DB_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt-stg-pubdb --network pgdt-stg --network-alias pub-db --shm-size 256m --env POSTGRES_PASSWORD --env POSTGRES_DB=pgdt_pub --env PGDATA=/var/lib/postgresql/data --volume "$$PGDT_STG_PUB_VOLUME":/var/lib/postgresql/data "$$PGDT_PUBDB_IMAGE"'
         ExecStop=%h/bin/docker stop --time 90 pgdt-stg-pubdb
         Restart=on-failure
         RestartSec=30
@@ -861,7 +861,7 @@ prd_host_services:
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-prd > /dev/null 2>&1 || %h/bin/docker network create pgdt-prd'
         ExecStartPre=-%h/bin/docker rm --force pgdt_pub_prd
         ExecStartPre=%h/bin/docker volume inspect $PGDT_PRD_PUB_VOLUME
-        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/production.sops.env 'export POSTGRES_PASSWORD="$$PUB_DB_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt_pub_prd --network pgdt-prd --network-alias pub-db --shm-size 256m --env POSTGRES_PASSWORD --env POSTGRES_DB=pgdt_pub --volume "$$PGDT_PRD_PUB_VOLUME":/var/lib/postgresql/data "$$PGDT_PUBDB_IMAGE"'
+        ExecStart=%h/.local/bin/sops exec-env --same-process %h/.config/pgdt/production.sops.env 'export POSTGRES_PASSWORD="$$PUB_DB_PASSWORD"; exec %h/bin/docker run --pull never --rm --name pgdt_pub_prd --network pgdt-prd --network-alias pub-db --shm-size 256m --env POSTGRES_PASSWORD --env POSTGRES_DB=pgdt_pub --env PGDATA=/var/lib/postgresql/data --volume "$$PGDT_PRD_PUB_VOLUME":/var/lib/postgresql/data "$$PGDT_PUBDB_IMAGE"'
         ExecStop=%h/bin/docker stop --time 90 pgdt_pub_prd
         Restart=on-failure
         RestartSec=30

@@ -37,7 +37,7 @@ git clone <repo> && cd 202607_PowerGridDT
 cp .env.example .env          # choose a new POSTGRES_PASSWORD; this host has no warehouse yet: PGDT_DB_CONTAINER_NAME=pgdt-db, PGDT_DB_VOLUME_NAME=pgdt-db-data
                               # (a host whose warehouse exists copies both names from docker ps -a and docker volume ls instead)
 
-docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/   # build the image once, first (see PORTABILITY.md)
+docker build --no-cache --build-arg PG_MAJOR=16 --build-arg BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/   # build the image once, first (see PORTABILITY.md)
 docker volume create pgdt-db-data   # once, on a new host: the volume is external, so compose neither creates nor ever deletes it
 docker compose up -d          # db/init/ runs and creates the structure (only when the data directory is empty)
 docker compose logs -f db     # wait for "database system is ready"

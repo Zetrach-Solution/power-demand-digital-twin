@@ -635,7 +635,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert prov["commit"] == A and prov["run_id"] == "77" and prov["run_attempt"] == "1" and prov["run_url"].endswith("/runs/77")
     assert prov["workflow"].endswith("build_images.yml@refs/heads/main") and prov["runner"] == {"name": "session-runner-2", "os": "Windows", "arch": "X64"}
     assert set(prov["base_images"]) == set(idg.NAMES) and all(prov["base_images"].values())
-    assert prov["base_images"]["pgdt-pubdb"] == ["postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5"]
+    assert prov["base_images"]["pgdt-pubdb"] == ["postgis/postgis:18-3.7@sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269"]
     assert prov["lock_files"]["requirements_lock.txt"] == digest_of(f"requirements_lock.txt at {A}")              # the committed bytes, not the checkout's
     sc = rec["supply_chain"]
     assert sc["tools"]["syft"]["version"] == "1.57.1" and sc["fail_on"] == "none" and sc["sbom_format"] == "spdx-json"

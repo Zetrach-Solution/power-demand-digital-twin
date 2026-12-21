@@ -1,13 +1,15 @@
 # One recipe for every PostgreSQL major the project runs (#786), chosen by the build argument PG_MAJOR; db/base_images.json is the table of
-# each major's base image and digest. A plain build is the 16 image the warehouse and pgdt-pubdb run: PG_MAJOR and BASE_IMAGE default to the
-# table's "16" entry (a unit test holds the two equal), so conf/deploy/image_digests.py records the same base for it. Another major is built
-# through the module db/build_image.py, which fills BASE_IMAGE from the table; the upgrade rehearsal builds its 18 server image and its
-# `upgrade` target with it (RUNBOOK, "Major upgrade rehearsal"):
+# each major's base image and digest. A plain build is the 18 image pgdt-pubdb runs (#1357: the 16 base is Debian 11, past its support):
+# PG_MAJOR and BASE_IMAGE default to the table's "18" entry (a unit test holds the two equal), so conf/deploy/image_digests.py records the
+# same base for it. The 18 image keeps its cluster under its VOLUME /var/lib/postgresql, so every start of pgdt-pubdb on a named volume at
+# /var/lib/postgresql/data sets PGDATA=/var/lib/postgresql/data, the layout the 16 image had. The 16 image is built for the warehouse of record,
+# its pgBackRest layer and Airflow's metadata database, which run it until the production cut (RUNBOOK, "Upgrading the warehouse of record to
+# PostgreSQL 18"); it and every other major are built through the module db/build_image.py, which fills BASE_IMAGE from the table, and the
+# upgrade rehearsal builds its 18 server image and its `upgrade` target with it (RUNBOOK, "Major upgrade rehearsal"):
 #   python db/pub/restore_drill.py --pgbackrest <stanza> --container <container> --upgrade-to 18 --build \
 #     --upgrade-image pgdt-pg-upgrade:16-to-18 --new-image pgdt-postgis-h3:18-3.7-h3.4.2.3-pgbackrest<v>
-# The 18 builds serve only the upgrade rehearsal (db/pub/restore_drill.py --upgrade-to 18) until the production cut.
-ARG PG_MAJOR=16
-ARG BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+ARG PG_MAJOR=18
+ARG BASE_IMAGE=postgis/postgis:18-3.7@sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269
 
 FROM ${BASE_IMAGE} AS server
 ARG PG_MAJOR
@@ -44,7 +46,7 @@ ARG PG_MAJOR
 # grant probes, which use `SELECT *` today and will need a column-named form for
 # any grid.* table (tracked on IWA-154, not yet done).
 #
-# Built by: docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
+# Built by db/build_image.py (dev_database.py builds it when absent): --build-arg PG_MAJOR=16 and the table's 16 base; a plain build is 18.
 # docker-compose.yml's db service names this tag explicitly, not
 # postgis/postgis:16-3.4 directly — an unbuilt image makes `docker compose up`
 # refuse to start rather than silently bring the database up without h3.

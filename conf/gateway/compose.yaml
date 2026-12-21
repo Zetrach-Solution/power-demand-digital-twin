@@ -15,6 +15,7 @@ services:
     environment:
       POSTGRES_DB: pgdt_pub
       POSTGRES_PASSWORD: ${PUB_DB_PASSWORD:?set PUB_DB_PASSWORD in the env file}
+      PGDATA: /var/lib/postgresql/data   # the cluster on the volume below: the 18 image's own default is under its VOLUME /var/lib/postgresql
     volumes:
       - pub_pg:/var/lib/postgresql/data
     healthcheck:

@@ -18,10 +18,11 @@ container was a plain pull with nothing to build. `db/Dockerfile` layers `h3-pg`
 digest/version so the same inputs always produce the same image. Moving to another
 host now means building this image there before `docker compose up`. Build with `--no-cache`:
 a cached layer once hid that the PGDG apt source had gone (the build 404ed from scratch while a
-cached build kept passing), so a build meant to prove the recipe must not reuse one:
+cached build kept passing), so a build meant to prove the recipe must not reuse one. The warehouse's
+image is the 16 one, named by its build arguments: a plain build is the 18 image of the publication database:
 
 ```bash
-docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
+docker build --no-cache --build-arg PG_MAJOR=16 --build-arg BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
 docker volume create pgdt-db-data   # once: the volume is external (compose never creates or deletes it)
 docker compose up -d db
 ```
@@ -69,7 +70,7 @@ uv venv .venv && uv pip install -p .venv/Scripts/python.exe -r requirements_lock
 python governance/data_manifest.py --check
 
 # database — build the h3-enabled image before compose can start it (phase 1)
-docker build --no-cache -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
+docker build --no-cache --build-arg PG_MAJOR=16 --build-arg BASE_IMAGE=postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 -t pgdt-postgis-h3:16-3.4-h3.4.2.2 -f db/Dockerfile db/
 docker volume create pgdt-db-data   # once: the volume is external
 docker compose up -d db
 psql -d postgres -X -f <globals.sql>   # the roles first, or the policies and grants are lost (db/BOOTSTRAP.md, section 4)

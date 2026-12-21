@@ -8,7 +8,8 @@ The major upgrade rehearsal builds the three images it runs, then rehearses (RUN
 
 rehearsal_commands names them, in order: the 18 server image (db/Dockerfile's last stage, tagged as the new image without its `-pgbackrest<v>`
 suffix: pgdt-postgis-h3:18-3.7-h3.4.2.3), the `upgrade` target with both majors' binaries (--upgrade-image), and db/pgbackrest/Dockerfile on the 18
-server image (--new-image). A plain `docker build -f db/Dockerfile db/` is the 16 image: the Dockerfile's defaults are the table's "16" entry. Every
+server image (--new-image). A plain `docker build -f db/Dockerfile db/` is the 18 image (pgdt-pubdb's): the Dockerfile's defaults are the table's
+"18" entry; the 16 image of the warehouse of record is built here with PG_MAJOR=16 (dev_database.py, `command("16", tag)`). Every
 build here is --no-cache, so a cached layer never stands in for a package source that has gone away."""
 import json
 import pathlib

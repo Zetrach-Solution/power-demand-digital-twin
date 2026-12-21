@@ -8,7 +8,7 @@
 #   ban-drop-database                             DROP DATABASE
 # unused-ignore stays on as well: it reports only a squawk-ignore comment that ignores nothing, and the configuration cannot name it.
 assume_in_transaction = true
-pg_version = "16.0"      # the major db/Dockerfile builds (ARG PG_MAJOR)
+pg_version = "16.0"      # the oldest major a migration runs on: the warehouse of record's (db/dev_database.py IMAGE); pgdt-pubdb is 18
 
 excluded_rules = [
     "adding-field-with-default",
