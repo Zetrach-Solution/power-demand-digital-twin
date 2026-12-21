@@ -159,12 +159,12 @@ from dt.db.client import DEFAULT_DB, ESTIMATES_SCHEMA, SUPERUSER  # noqa: E402,F
 # depends on staging.fit_city_xwalk (checked on the live warehouse), so a copy without staging would not restore. Both profiles take this
 # list: there is one allowlist.
 ALLOWED_SCHEMAS = ("canonical", "dbt_dev", "dbt_prod", "digital_twin", "grid", ESTIMATES_SCHEMA, "metadata", "public", "public_data",
-                   "raw_data", "release", "staging", "validation",
-                   "dbt_dev_elementary", "dbt_prod_elementary")   # elementary's run results and test history (migrate_202612211200)
+                   "raw_data", "release", "staging", "validation")
 # The schemas that never leave, by decision: archive, the warehouse's quarantine for database assets,
-# empty on 2026-12-03, since what is quarantined there is not for a development copy; and exp_estimation, the experiment tables,
-# on which the CI role has no grant.
-WITHHELD_SCHEMAS = ("archive", "exp_estimation")
+# empty on 2026-12-03, since what is quarantined there is not for a development copy; exp_estimation, the experiment tables,
+# on which the CI role has no grant; and elementary's run results and test history (migrate_202612211200), withheld until the project
+# lead approves them leaving (docs/DATA_CONTRACT.md §5).
+WITHHELD_SCHEMAS = ("archive", "exp_estimation", "dbt_dev_elementary", "dbt_prod_elementary")
 # The extensions the copy needs (check.sql asks for each): a dump of named schemas holds none unless named (--extension each).
 EXTENSIONS = ("postgis", "postgis_raster", "h3", "h3_postgis", "pgcrypto", "pg_trgm")
 

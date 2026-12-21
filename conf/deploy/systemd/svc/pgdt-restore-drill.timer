@@ -5,6 +5,3 @@ Description=PGDT weekly restore drill of the warehouse of record and the develop
 OnCalendar=Sun *-*-* 06:00:00 Asia/Tokyo
 Persistent=true
 AccuracySec=1min
-
-[Install]
-WantedBy=timers.target

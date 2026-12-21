@@ -2598,12 +2598,14 @@ its units and timers, and one pull request removes `conf/deploy/systemd/prd` and
 ## Development database on ESI (2026-12-03)
 
 The **development database on ESI** is a copy of the warehouse database for CI and development on the ESI server: the warehouse's
-allowed schemas, every schema but the withheld `archive` and `exp_estimation`, in the container `pgdt-dev-db` of the account's rootless Docker, reached as `pgdt-dev-db:5432` on the docker
+allowed schemas, every schema but the withheld `archive`, `exp_estimation` and elementary's two (`dbt_dev_elementary`, `dbt_prod_elementary`), in the container `pgdt-dev-db` of the account's rootless Docker, reached as `pgdt-dev-db:5432` on the docker
 network `pgdt-dev` and nowhere else (no published port: on a shared server a port on 127.0.0.1 is open to every account). Nothing is
 written back from it to the warehouse; it is refreshed weekly from the warehouse of record's restore drill (#1355): the drill dumps the
 copy it has just restored and judged whole, and this account's hourly timer swaps the newest dump in. Nothing dumps the live record.
 
-**The rule: the allowed schemas.** `archive` (the quarantine for database assets) and `exp_estimation` (experiment tables, on which the CI role has no grant) never leave the Windows host. The rest goes,
+**The rule: the allowed schemas.** `archive` (the quarantine for database assets) and `exp_estimation` (experiment tables, on which the CI role has no grant) never leave the warehouse; nor do elementary's
+`dbt_dev_elementary` and `dbt_prod_elementary` (dbt's run results and test history, migrate_202612211200) until the project lead approves
+them leaving (DATA_CONTRACT §5). The rest goes,
 because the rest is what CI reads: a log of the read-only role `pgdt_ci_ro` over a full gates run showed the CI database job reading
 184 relations in 9 schemas, 108.6 GiB once views and partitions are followed. A narrower copy would have to
 follow every new read; the whole database less the withheld schemas does not. It is held as an allowlist of schemas (`ALLOWED_SCHEMAS`
@@ -2627,14 +2629,16 @@ dump's comment and grants on `public` apply to it, as pg_dump wrote them, as cha
 | server settings | the container's command line, for as long as it lives | the Windows warehouse's tuning, as the comment on `docker-compose.yml`'s command lists it: `shared_buffers=16GB`, `effective_cache_size=40GB`, `work_mem=64MB`, `maintenance_work_mem=2GB`, `max_parallel_workers_per_gather=4` (`TUNING`; a test holds them equal; with the defaults the first CI run took minutes per query), and for the restore `max_wal_size=16GB`, `max_connections=200`. `shared_buffers` takes effect only at a start, so it is a command-line setting, not `ALTER SYSTEM`. One role setting rides on every restore: `pgdt_ci_ro` takes `work_mem=512MB` (`ALTER ROLE` in `check.sql`), since at 64MB contract C2's `count(DISTINCT)` spilled 118 GB of temporary files to a rotational disk on ESI; other roles keep 64MB. During a rebuild two servers run, so the account needs memory for two |
 | user unit `pgdt-dev-db.service` | `conf/deploy/host_tasks.yaml`, `user_host_services` | `docker start -a pgdt-dev-db`, `docker stop` on stop; written by `install_user_env.sh`, enabled by hand (below) |
 
-**Refresh it.** It refreshes itself: the drill runs Sunday 06:00 and the next hour's pull swaps its dump in. The host steps, once
+**Refresh it.** Once the Lead has enabled `pgdt-restore-drill.timer` ("Point-in-time recovery of the warehouse (pgBackRest)": written
+disabled until a clean drill by hand), it refreshes itself: the drill runs Sunday 06:00 and the next hour's pull swaps its dump in. Until
+then, each drill by hand (`systemctl --user start pgdt-restore-drill.service` as pgdt-svc) makes a dump. The host steps, once
 (the folder on a disk both accounts reach, owned by pgdt-svc; the default ACL gives each new file the development account's read):
 
 ```bash
 # as pgdt-svc
 install -d -m 0750 /srv/pgdt-devdb-handoff                                    # any path; then PGDT_DEVDB_HANDOFF_DIR=<it> in ~/.config/pgdt/host.env
 setfacl -m u:<development account>:rx -m d:u:<development account>:r /srv/pgdt-devdb-handoff
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh                        # the drill's timer is enabled
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc            # writes the drill's units; the timer stays disabled
 # as the development account: PGDT_DEVDB_HANDOFF_DIR=<the same path> in ~/.config/pgdt/host.env, then
 bash ~/pgdt/repo/orchestration/host/install_user_env.sh                        # pgdt-dev-db-refresh.timer is enabled
 ```
@@ -2688,8 +2692,8 @@ docker exec -it pgdt-dev-db psql -U postgres -l         # the databases; psql -U
 
 **Who reads it.** The gates workflow's database job, as `pgdt_ci_ro`, on the runner pool's database runners ("Runner pool on ESI", "The
 database job's runners"). Its contracts and golden reference judge the copy as of `pgdt.copy_as_of` (the database setting, UTC), at
-most about eight days old: a figure or a migration the warehouse gained since then is not in it, so a pull request that needs one waits
-for the next Sunday's drill (`systemctl start pgdt-restore-drill.service` as pgdt-svc runs it sooner). C43's dbt test does not judge its baseline lines of the withheld schemas gone
+most about eight days old once the drill's timer is enabled: a figure or a migration the warehouse gained since then is not in it, so a
+pull request that needs one waits for the next drill (`systemctl --user start pgdt-restore-drill.service` as pgdt-svc runs one now). C43's dbt test does not judge its baseline lines of the withheld schemas gone
 here, only because the copy carries its own mark (the database setting `pgdt.copy = development`, which `check.sql` sets on a copy that
 passed and the warehouse never has); the nightly `pgdt_verify` judges them on the warehouse.
 
@@ -3009,7 +3013,7 @@ rehearsal"), and only a clean rehearsal leads to the record.
 | container swap | `~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_warehouse.py record upgrade [--check \| --undo]` (`db/dev_database.py`) |
 | timers, written disabled | `pgdt-warehouse-pitr-full` Saturday 20:00, `-diff` Sunday to Friday 00:30, `-incr` 08:30, 14:30 and 20:30 (not Saturday 20:30), `-check` hourly at :20, Tokyo time |
 | judge | `governance/check_backup_fresh.py --pgbackrest pgdt-db` (or the host setting `PGDT_PITR_CONTAINER`): fails when the stanza is missing or its status is not 0, there is no backup, the newest backup of any type is over 26 hours old or the newest full over 8 days, the repository is not encrypted, the last archive attempt failed after the last success, or `archive_mode` is not `on` |
-| drill, weekly, enabled | `pgdt-restore-drill`, Sunday 06:00: `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump` (the development database's dump, "Development database on ESI") |
+| drill, weekly, disabled | `pgdt-restore-drill`, Sunday 06:00: `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump` (the development database's dump, "Development database on ESI") |
 | weak subkeys (#1112) | A repository encrypted by pgBackRest before 2.59.3 may hold weak subkeys and salts (pgBackRest security notice "Weak Encryption Subkeys and Salts", 2026-10-04, https://pgbackrest.org/news.html). Its remediation: upgrade to the 2.59.3 image; run the notice's check script on the repository's `archive.info` and `backup.info` (a subkey with six or more zero bytes is weak); if a subkey is weak, create the stanza in a new repository and keep the old one only while its backups are needed; take a new full backup, since differential and incremental backups use their full's subkey |
 
 ### The rehearsal on ESI development (for the Lead)
@@ -3105,8 +3109,10 @@ python ~/pgdt/repo/governance/check_backup_fresh.py --pgbackrest pgdt-db     # e
 systemctl --user start pgdt-restore-drill.service                  # one drill by hand; its journal prints the RTO and the RPO
 ```
 
-Then one pull request adds `[Install]` with `WantedBy=timers.target` to the four `pgdt-warehouse-pitr-*.timer` files of `conf/deploy/systemd/svc`:
-the next deploy's `install_user_env.sh --role svc` enables each (decision 0079). `pgdt-restore-drill.timer` has its `[Install]` since #1355.
+Then one pull request adds `[Install]` with `WantedBy=timers.target` to the four `pgdt-warehouse-pitr-*.timer` files of `conf/deploy/systemd/svc`, and
+another to `pgdt-restore-drill.timer` after the drill ended clean: the next deploy's `install_user_env.sh --role svc` enables each (decision 0079).
+That second pull request carries the clean drill's last lines and the Lead's approval, since the drill with `--devdb-dump` also refreshes
+the development database the gates read every week.
 
 The timers are `Persistent=true`. Healthchecks monitors the outcome, not each run: the hourly `check` unit pings
 `pgdt-warehouse-pitr-check-svc` and the restore drill `pgdt-restore-drill-svc`; the full, diff and incr backup units ping nothing. The
@@ -3405,7 +3411,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-alert-github.service`, `pgdt-alertmanager.service` | the incident issue receiver and the alert router, containers ("Incident issues", decision 0076) | written; enabled by hand in that section |
 | `pgdt-warehouse-backup.timer` 02:00, `pgdt-airflow-db-backup.timer` 03:15, `pgdt-offsite-backup.timer` 04:00 | `db/archive_warehouse.py` and its `offsite` mode, from this clone, logs in `~/pgdt/logs`; no Healthchecks ping | written and enabled: the backups of record and the off-site writer of the kinds `warehouse` and `airflow` ("The cut-over", below) |
 | `pgdt-warehouse-pitr-full.timer`, `-diff`, `-incr`, `-check` | pgBackRest's backups and the hourly check of the warehouse of record, `docker exec` in `pgdt-db` ("Point-in-time recovery of the warehouse (pgBackRest)"); no Healthchecks ping | written disabled; the Lead enables them after the first full backup |
-| `pgdt-restore-drill.timer`, Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump`, a weekly restore to the end of the archive into `pgdt_wh_drill`, then the development database's dump of that copy into `PGDT_DEVDB_HANDOFF_DIR` ("Development database on ESI") | written and enabled |
+| `pgdt-restore-drill.timer`, Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump`, a weekly restore to the end of the archive into `pgdt_wh_drill`, then the development database's dump of that copy into `PGDT_DEVDB_HANDOFF_DIR` ("Development database on ESI") | written disabled until the Lead has run it once |
 | `pgdt-airflow-db-restic.timer` 03:45 | `resticprofile --name airflow backup`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("restic for the small stores", below) |
 | `pgdt-restic-check.timer`, Sunday 05:00 | `resticprofile --name repository check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written disabled, enabled with the backup above |
 | `pgdt-airflow-restic-drill.timer`, the first Saturday 06:00 | `conf/deploy/restic/drill.sh airflow`: the newest snapshot restored into `pgdt_airflow_drill` and counted against `pgdt_airflow_db`; no Healthchecks ping | written disabled, enabled after the first drill by hand ("restic for the small stores", below) |
@@ -3572,7 +3578,7 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
   | warehouse, WAL archiving and PITR | ESI, the four `pgdt-warehouse-pitr-*` timers of `pgdt-svc`, written disabled | the warehouse of record: the backup of record once the Lead has applied "Point-in-time recovery of the warehouse (pgBackRest)" |
   | Airflow metadata database, 03:15 | ESI, `pgdt-airflow-db-backup` of `pgdt-svc`, the one backup | Airflow's metadata of record |
   | off-site copy, 04:00 | ESI, `pgdt-offsite-backup` of `pgdt-svc` | the kinds `warehouse` and `airflow` |
-  | restore drill, Sunday 06:00 | ESI, `pgdt-restore-drill` of `pgdt-svc`, enabled | the warehouse of record's pgBackRest repository, restored to the end of its archive into `pgdt_wh_drill`; that copy is the development database's source |
+  | restore drill, Sunday 06:00 | ESI, `pgdt-restore-drill` of `pgdt-svc`, written disabled until the Lead has run it once | the warehouse of record's pgBackRest repository, restored to the end of its archive into `pgdt_wh_drill`; that copy is the development database's source |
 
 - **Each off-site kind has exactly one writer on the remote**: `PGDT_OFFSITE_KINDS=warehouse,airflow` in `pgdt-svc`'s host env file
   and `PGDT_OFFSITE_KINDS=pub,keycloak` in `pgdt-prd`'s and in that of the WSL account that runs the transition backups, each into a

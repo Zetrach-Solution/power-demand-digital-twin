@@ -832,14 +832,14 @@ def _svc_exec(unit):
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
 RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
 UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
-WRITTEN_DISABLED = (*PITR, *UNPINGED)
+WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED)
 # No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
 PER_RUN = (*PITR[:3], *UNPINGED)
 
 
-def test_the_svc_backups_and_the_weekly_drill_are_enabled_and_the_pitr_timers_are_written_disabled():
-    # To-do E13's cut-over: the three backups of record run here, and the weekly restore drill, the development database's source (#1355);
-    # the pgBackRest timers (decision 0062) are written disabled, for the Lead.
+def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_written_disabled():
+    # To-do E13's cut-over: the three backups of record run here; the pgBackRest timers (decision 0062) and the weekly restore drill, the
+    # development database's source (#1355), are written disabled, for the Lead.
     for unit in SVC_TIMERS:
         stem = unit[:-len(".timer")]
         assert ("[Install]" in SVC_FILES[unit]) is (stem not in WRITTEN_DISABLED), unit                     # enabled by its [Install] (decision 0079)
@@ -1243,9 +1243,10 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
         assert unit not in out, unit                                   # the user account's units are not the data platform account's
     enabled = re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M)
     assert sorted(enabled) == ["pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer",
-                               "pgdt-restore-drill.timer", "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer"]
-    assert not [t for t in enabled if "pitr" in t] and "pgdt-dev-db-refresh.timer" not in enabled   # the refresh is the development account's
-    assert "summary (check, role svc):" in out and "pgdt-restore-drill (Sunday 06:00, with the development database's dump) enabled" in out
+                               "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer"]
+    assert "pgdt-restore-drill.timer" not in enabled and not [t for t in enabled if "pitr" in t]
+    assert "pgdt-dev-db-refresh.timer" not in enabled                  # the refresh is the development account's
+    assert "summary (check, role svc):" in out and "pgdt-restore-drill written, disabled until the Lead enables them" in out
     again = _run(env, "--role", "svc", "--check")                     # the options in either order
     assert again.returncode == 1 and "summary (check, role svc):" in again.stdout and _tree(home) == before
     for bad in (["--role"], ["--role", "dev"], ["--check", "--disk-budget"]):
@@ -1256,8 +1257,7 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 @needs_bash
 @pytest.mark.parametrize("role, files, units, timers", [
     ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer"]),
-    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-restore-drill.timer",
-                                   "pgdt-warehouse-backup.timer"]),
+    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
     ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
                                    "pgdt-prd-pub-backup.timer"]),
 ])

@@ -645,8 +645,8 @@ def test_a_wsl_unit_may_name_only_host_settings(tmp_path):
 
 def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_timer_files_enable_the_backups(monkeypatch, capsys):
     """The data platform account pgdt-svc's units (to-do E13), read by install_user_env.sh --role svc as the user account's are: svc_host_services;
-    its timers are unit files (decision 0079), the three backups and the weekly restore drill (#1355) enabled by their [Install] and the others
-    written disabled. Airflow and MLflow run there alone: the WSL host declares no unit of theirs (decision 0070)."""
+    its timers are unit files (decision 0079), the three backups enabled by their [Install] and the others written disabled. Airflow and MLflow
+    run there alone: the WSL host declares no unit of theirs (decision 0070)."""
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
     assert {"pgdt-db.service", "pgdt-airflow-db.service", "pgdt-airflow.service", "pgdt-mlflow.service"} <= set(svc)
@@ -655,7 +655,7 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_time
         assert rc == 0 and out == text, unit
     assert not set(svc) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}   # no WSL unit of Airflow or MLflow
     assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
-        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-restore-drill.timer"}
+        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
     assert set(ht.user_host_units(d, None)) == set(ht.user_host_units(d, "user")) | set(svc) | set(ht.user_host_units(d, "prd"))
 
 
@@ -872,17 +872,18 @@ def test_the_prd_quarantine_expiry_timer_is_written_disabled():
     assert (ROOT / "conf" / "deploy" / "staging_deploy.py").is_file()
 
 
-def test_the_svc_pitr_timers_are_written_disabled_and_the_weekly_drill_is_enabled():
-    """Decision 0062: the four pgBackRest timers of pgdt-svc are written disabled (no [Install], decision 0079); the Lead enables them by a pull
-    request. The restore drill runs weekly, enabled by its [Install], and is the development database's source (#1355). The check unit and the
-    drill ping their own Healthchecks check; the full, diff and incr backups ping none, their outcome judged by the check unit's freshness judge."""
+def test_the_svc_pitr_timers_and_the_weekly_drill_are_written_disabled():
+    """Decision 0062: the four pgBackRest timers and the restore drill of pgdt-svc are written disabled (no [Install], decision 0079); the Lead
+    enables them by a pull request, the drill's after a clean run by hand. The drill is weekly and the development database's source (#1355).
+    The check unit and the drill ping their own Healthchecks check; the full, diff and incr backups ping none, their outcome judged by the check
+    unit's freshness judge."""
     pings = {"pgdt-warehouse-pitr-full": [], "pgdt-warehouse-pitr-diff": [], "pgdt-warehouse-pitr-incr": [],
              "pgdt-warehouse-pitr-check": ["warehouse-pitr-check-svc"], "pgdt-restore-drill": ["restore-drill-svc"]}
     for stem, checks in pings.items():
-        assert ("[Install]" in svc_unit(stem + ".timer")) is (stem == "pgdt-restore-drill"), stem
+        assert "[Install]" not in svc_unit(stem + ".timer"), stem
         assert sorted(set(re.findall(r"liveness_ping\.py ([\w-]+)", svc_unit(stem + ".service")))) == checks, stem
     drill, timer = svc_unit("pgdt-restore-drill.service"), svc_unit("pgdt-restore-drill.timer")
-    assert "OnCalendar=Sun *-*-* 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer and "WantedBy=timers.target\n" in timer
+    assert "OnCalendar=Sun *-*-* 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
     assert "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump\n" in drill
     assert "TimeoutStartSec=12h\n" in drill and "Nice=" not in drill and "weekly" in drill
 

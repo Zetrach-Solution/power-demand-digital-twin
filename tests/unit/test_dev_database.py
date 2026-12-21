@@ -97,8 +97,8 @@ def test_a_table_outside_the_allowlist_of_schemas_is_refused(line):
 
 def test_the_allowlist_is_every_schema_but_the_withheld_ones_and_the_extensions_are_check_sqls():
     assert d.ALLOWED_SCHEMAS == ("canonical", "dbt_dev", "dbt_prod", "digital_twin", "grid", d.ESTIMATES_SCHEMA, "metadata", "public",
-                                 "public_data", "raw_data", "release", "staging", "validation", "dbt_dev_elementary", "dbt_prod_elementary")
-    assert d.WITHHELD_SCHEMAS == ("archive", "exp_estimation")
+                                 "public_data", "raw_data", "release", "staging", "validation")
+    assert d.WITHHELD_SCHEMAS == ("archive", "exp_estimation", "dbt_dev_elementary", "dbt_prod_elementary")
     assert not set(d.ALLOWED_SCHEMAS) & set(d.WITHHELD_SCHEMAS)
     check = (d.INIT / "check.sql").read_text(encoding="utf-8")
     assert re.search(r"ARRAY\[([^\]]*)\]", check).group(1) == ", ".join(f"'{e}'" for e in d.EXTENSIONS)
@@ -305,7 +305,7 @@ def test_the_allowlists_name_every_schema_a_migration_of_the_warehouse_creates()
         created |= set(re.findall(r"\bCREATE SCHEMA (?:IF NOT EXISTS )?(\w+)", text, re.I))
     assert created, "the scan finds the schemas"
     assert created <= set(d.ALLOWED_SCHEMAS) | set(d.WITHHELD_SCHEMAS), sorted(created - set(d.ALLOWED_SCHEMAS) - set(d.WITHHELD_SCHEMAS))
-    assert {"dbt_dev_elementary", "dbt_prod_elementary"} <= set(d.ALLOWED_SCHEMAS) and set(d.WITHHELD_SCHEMAS) <= created
+    assert {"dbt_dev_elementary", "dbt_prod_elementary"} <= set(d.WITHHELD_SCHEMAS) <= created   # withheld until the lead approves them
 
 
 # ---- the ESI account: restore
