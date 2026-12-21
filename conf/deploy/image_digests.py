@@ -38,9 +38,9 @@ SBOM made by syft from `docker save` of the image and grype's findings for that 
 never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
 fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
-Main's build reports only, so a new advisory never reddens main. The release gate is to be the promotion (#1414): once promote.yml's plan has its scan (part B,
-not yet wired), it scans each GHCR digest again with `grype-config`'s file and refuses a critical finding with a fix. That file is `.grype.yaml` without the rules whose `accepted until` date has passed, so an expired
-acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
+Main's build reports only, so a new advisory never reddens main. The release gate is the promotion (#1414): promote.yml's plan verifies each GHCR digest's build
+provenance, then scans it again with `grype-config`'s file and refuses a critical finding with a fix, before the approval. That file is `.grype.yaml` without the rules
+whose `accepted until` date has passed, so an expired acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
 """
 from __future__ import annotations
 
@@ -320,7 +320,7 @@ def summary(rec, already=False) -> str:
         else:
             c, f = e["scan"]["counts"], e["scan"]["fixable"]
             lines.append(f"| {name} | {sbom} | {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {f['critical']} | {f['high']} |")
-    lines += ["", "Report only: the release gate is to be the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414, part B)."]
+    lines += ["", "Report only: the release gate is the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414)."]
     lines += [f"The SBOMs and the findings are in the folder `{rec['commit']}/` beside the record, and in the run's artifact.", ""]
     return NL.join(lines)
 
@@ -743,7 +743,6 @@ def main(argv=None) -> int:
     b.add_argument("--summary", default="", help="a file the summary table is appended to (the job summary)")
     b.add_argument("--syft", required=True, help="the syft binary the workflow fetched and checked")
     b.add_argument("--grype", required=True, help="the grype binary the workflow fetched and checked")
-    b.add_argument("--fail-on", default="none", choices=("none",), help="report only; goes when build_images.yml stops passing it (#1414)")
     b.add_argument("--artifacts", default="", help="a folder the record, its SBOMs and its findings are copied to, for the run's artifact")
     b.add_argument("--glyph-cache", default="")
     for name in ("show", "pin"):
