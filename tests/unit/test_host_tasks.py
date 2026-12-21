@@ -590,6 +590,21 @@ def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
         assert not ht.PLACEHOLDER.search(text)
 
 
+def test_the_state_database_relay_forwards_one_socket_to_the_port_the_record_publishes():
+    """#1432: the Terraform runners' one path to terraform_state. The socket, in the account's 0700 runtime folder, carries libpq's file name;
+    the proxy forwards to the address db/dev_database.py's profile record publishes, and only the socket starts it."""
+    units = ht.user_host_units(ht.load(DECLARED))
+    sock, service = units["pgdt-db-relay.socket"][1], units["pgdt-db-relay.service"][1]
+    assert units["pgdt-db-relay.socket"][0] == units["pgdt-db-relay.service"][0] == "state database relay"
+    for line in ("ListenStream=%t/pgdt-db-relay/.s.PGSQL.5432", "SocketMode=0666", "DirectoryMode=0755", "WantedBy=sockets.target"):
+        assert line + "\n" in sock, line
+    sys.path.insert(0, str(ROOT / "db"))
+    import dev_database as dd
+    address = dd.RECORD.publish[0].rsplit(":", 1)[0]                                              # 127.0.0.1:<port>, the container's 5432 cut off
+    assert f"ExecStart=/usr/lib/systemd/systemd-socket-proxyd {address}\n" in service and address.startswith("127.0.0.1:")
+    assert "Requires=pgdt-db-relay.socket\n" in service and "[Install]" not in service and "docker" not in service
+
+
 @pytest.mark.parametrize("change, message", [
     (lambda t: t.pop("schedule"), "needs a schedule, a command and a list of healthchecks"),
     (lambda t: t["units"].pop("pgdt-sample-wsl.timer"), "a .timer among them"),

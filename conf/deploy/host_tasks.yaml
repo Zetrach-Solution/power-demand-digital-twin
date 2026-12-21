@@ -241,7 +241,7 @@ user_host_services:
     units:
       pgdt-runner-scaler.service: |
         [Unit]
-        Description=PGDT runner pool scaler: an ephemeral GitHub Actions runner container for each queued job labelled esi-db
+        Description=PGDT runner pool scaler: an ephemeral GitHub Actions runner container for each queued job labelled esi-db or esi-tfstate
         After=docker.service
         StartLimitIntervalSec=3600
         StartLimitBurst=5
@@ -252,6 +252,7 @@ user_host_services:
         Environment=DOCKER_HOST=unix://%t/docker.sock
         Environment=PGDT_RUNNER_APP_KEY=%h/.config/pgdt/runner-app.pem
         Environment=PGDT_RUNNER_DB_CREDENTIALS=%h/.config/pgdt/dev-db/runner
+        Environment=PGDT_RUNNER_DB_RELAY=%t/pgdt-db-relay
         ExecStart=/usr/bin/python3 -s -E -m orchestration.runners --docker %h/bin/docker --label esi-db --max-database-runners 6 --rebuild-image
         Restart=on-failure
         RestartSec=30
@@ -260,6 +261,34 @@ user_host_services:
 
         [Install]
         WantedBy=default.target
+  state database relay:
+    command: systemd-socket-proxyd behind the socket %t/pgdt-db-relay/.s.PGSQL.5432, forwarding each connection to 127.0.0.1:15432, where pgdt-db of pgdt-svc listens (db/dev_database.py, the profile record; a test holds the two equal); the runner pool's esi-tfstate runners alone mount the folder, read-only, as terraform.yml's one path to the state database terraform_state (RUNBOOK, "The pool's path to pgdt-db")
+    # Socket activation, the shape of the Cloud SQL Auth Proxy's Unix-socket mode: systemd listens, and starts the proxy at the first
+    # connection. %t is the account's runtime folder, mode 0700, so no other account reaches the socket; the socket is 0666 so that the
+    # runner's user, whom rootless Docker maps to another id, may connect. The proxy connects from the host's loopback, where pg_hba's TCP
+    # lines admit terraform_rw and terraform_ro to terraform_state alone, by password. No iptables rule and no allowlist name: only a
+    # container given the mount can connect. install_user_env.sh enables the socket; the service has no [Install], the socket starts it.
+    units:
+      pgdt-db-relay.socket: |
+        [Unit]
+        Description=PGDT state database relay: the socket the Terraform runners mount, forwarded to pgdt-db
+
+        [Socket]
+        ListenStream=%t/pgdt-db-relay/.s.PGSQL.5432
+        SocketMode=0666
+        DirectoryMode=0755
+
+        [Install]
+        WantedBy=sockets.target
+      pgdt-db-relay.service: |
+        [Unit]
+        Description=PGDT state database relay: each connection of pgdt-db-relay.socket forwarded to pgdt-db on 127.0.0.1:15432
+        Requires=pgdt-db-relay.socket
+        After=pgdt-db-relay.socket
+
+        [Service]
+        Type=notify
+        ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:15432
   development database:
     command: docker start -a pgdt-dev-db, the container `archive_warehouse.py devdb restore` made (db/dev_database.py; the warehouse's allowed schemas, all but the withheld archive and exp_estimation, on the docker network pgdt-dev); docker stop on stop (RUNBOOK, "Development database on ESI")
     # No restart policy: this unit starts the container after a server restart. A refresh (`devdb pull` of the drill's dump, #1355) stops

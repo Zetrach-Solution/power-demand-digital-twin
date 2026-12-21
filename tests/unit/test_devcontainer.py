@@ -55,6 +55,7 @@ def test_the_allowlist_is_exactly_the_agreed_names_and_github_keys_with_no_wildc
     assert all(re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", n) for n in names), names                          # no *, no ?, no bare suffix
     assert ALLOWLIST.count("ALLOWED_NAMES=(") == 1 and "ALLOWED_PROBE=api.anthropic.com" in ALLOWLIST
     assert "DENIED_PROBE=example.com" in ALLOWLIST and "example.com" not in names
+    assert "pgdt-db-relay" not in ALLOWLIST and "15432" not in ALLOWLIST and "esi-tfstate" not in ALLOWLIST   # the relay is a socket, no destination (#1432)
 
 
 def test_the_egress_allowlist_drops_by_default_rejects_the_rest_and_never_opens_the_host_lan():

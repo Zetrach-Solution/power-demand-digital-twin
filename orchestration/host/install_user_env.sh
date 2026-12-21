@@ -97,7 +97,7 @@ HANDOFF_DIR=/srv/pgdt-devdb-handoff   # the role svc's handoff, outside its home
 # Each role's services in host_tasks.yaml's order (host_tasks.py user_host_units); a test holds them to the file. Step 5 then installs
 # the unit files of conf/deploy/systemd/common and <role> (decision 0079).
 declare -A ROLE_UNITS=(
-  [user]="pgdt-runner-scaler.service pgdt-dev-db.service"
+  [user]="pgdt-runner-scaler.service pgdt-db-relay.socket pgdt-db-relay.service pgdt-dev-db.service"
   [stg]="pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service"
   [svc]="pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-lake-db.service pgdt-lake-s3.service pgdt-polaris.service pgdt-marquez-db.service pgdt-marquez.service pgdt-marquez-web.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-statsd-exporter.service pgdt-svc-runner.service"
   [prd]="pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
@@ -599,8 +599,11 @@ install_units() {
     if [ "$changed" = yes ]; then reload=yes; fi
   done
   if [ "$reload" = yes ]; then run systemctl --user daemon-reload; fi
-  # each timer file with an [Install] section; any other timer is written and left alone
-  for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||'); do
+  if [[ " ${ROLE_UNITS[$role]} " == *.socket\ * ]] && [ ! -x /usr/lib/systemd/systemd-socket-proxyd ]; then
+    failed+=("the state database relay: no /usr/lib/systemd/systemd-socket-proxyd (part of systemd); an administrator installs it")
+  fi
+  # each timer file with an [Install] section, and each socket of the role's services; any other timer is written and left alone
+  for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||') $(printf '%s\n' ${ROLE_UNITS[$role]} | grep '\.socket$'); do
     if systemctl --user is-enabled --quiet "$unit" 2> /dev/null && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
       echo "ok: $unit is enabled and active"
     else
@@ -621,7 +624,7 @@ install_units() {
     return 0
   fi
   if [ "$role" = stg ]; then summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too (RUNBOOK, Observability on ESI (decision 0058))"); return 0; fi
-  summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI)")
+  summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI); pgdt-db-relay.socket enabled, the Terraform runners' path to pgdt-db")
   summary+=("services: pgdt-dev-db.service written, enabled by hand; pgdt-dev-db-refresh.timer (hourly, devdb pull) enabled, a no-op without a copy (RUNBOOK, Development database on ESI)")
 }
 

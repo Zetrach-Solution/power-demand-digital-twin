@@ -457,7 +457,7 @@ def test_dry_run_starts_stops_and_deletes_nothing_and_says_what_it_would(key):
     gh, docker = FakeGitHub([run_job(1)], {1: [job(11), job(12)]}, runners), FakeDocker(live)
     rc, out = scale(gh, docker, key, "--dry-run")
     assert rc == 0
-    assert [a[1] for a, _ in docker.calls] == ["ps"]
+    assert [a[1] for a, _ in docker.calls] == ["ps", "ps"]                                          # one for each pool's label
     assert not gh.made("POST", "generate-jitconfig") and not gh.made("DELETE", "") and not gh.made("GET", "/meta")
     assert not (key.parent / "runner-pool").exists()                                                # nor writes the meta copy
     assert out.count(" would-start ") == 2 and " would-stop name=pgdt-esi-db-old" in out and " would-delete runner=pgdt-esi-db-gone" in out
@@ -824,7 +824,8 @@ def test_the_unit_renders_as_a_long_running_user_service_that_runs_the_package(c
     lines = text.splitlines()
     for want in ("Type=simple", "Restart=on-failure", "Environment=DOCKER_HOST=unix://%t/docker.sock",
                  "Environment=PGDT_RUNNER_APP_KEY=%h/.config/pgdt/runner-app.pem", "WorkingDirectory=%h/pgdt/repo", "WantedBy=default.target",
-                 f"Environment={sc.DATABASE_DIR_ENV}=%h/{'/'.join(sc.DATABASE_DIR_DEFAULT)}", "RestartPreventExitStatus=2"):
+                 f"Environment={sc.DATABASE_DIR_ENV}=%h/{'/'.join(sc.DATABASE_DIR_DEFAULT)}", "RestartPreventExitStatus=2",
+                 f"Environment={sc.RELAY_ENV}=%t/{sc.RELAY_DIR}"):
         assert want in lines, want
     unit = lines[lines.index("[Unit]"):lines.index("[Service]")]                 # systemd reads the start limit in [Unit] only
     assert "StartLimitIntervalSec=3600" in unit and "StartLimitBurst=5" in unit
@@ -907,11 +908,63 @@ def test_a_runner_joins_the_network_and_gets_the_read_only_files_by_a_read_only_
     assert re.search(r"\bpoll label=esi-db queued=1 running=0 busy=0 to_start=1 started=1\b", out), out
 
 
-def test_run_argv_never_starts_a_runner_without_the_database_folder():
-    argv = sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, "/home/a/.config/pgdt/dev-db/runner")
+def test_run_argv_never_starts_a_runner_without_its_pool_s_folder():
+    argv = sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, (sc.DATABASE_LABEL, "/home/a/.config/pgdt/dev-db/runner"))
     assert "--network" in argv and argv[-1] == "pgdt-runner"
-    with pytest.raises(sc.ScalerError, match="database folder"):
-        sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, None)
+    for pool in (None, "/home/a/.config/pgdt/dev-db/runner", (sc.DATABASE_LABEL, None), ("esi", "/x")):
+        with pytest.raises(sc.ScalerError, match="its pool's folder"):
+            sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, pool)
+
+
+RELAY = "/run/user/1000/pgdt-db-relay"
+
+
+def test_a_terraform_runner_mounts_the_relay_alone_and_a_database_runner_never_does():
+    """#1432: the relay's socket reaches the esi-tfstate runners alone; they get no database network and no read-only role's files."""
+    tf = sc.Docker.run_argv("pgdt-esi-tfstate-x", "pgdt-runner", NOW, (sc.TFSTATE_LABEL, RELAY))
+    assert [tf[i + 1] for i, a in enumerate(tf) if a == "--mount"] == [f"type=bind,source={RELAY},target=/run/pgdt-db,readonly"]
+    assert "--network" not in tf and not [a for a in tf if sc.DATABASE_MOUNT in a or sc.DSN_FILE_ENV in a]
+    assert f"{sc.POOL_LABEL_KEY}={sc.TFSTATE_LABEL}" in tf
+    db = sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, (sc.DATABASE_LABEL, "/home/a/runner"))
+    assert not [a for a in db if sc.RELAY_MOUNT in a or sc.RELAY_DIR in a] and f"{sc.POOL_LABEL_KEY}={sc.DATABASE_LABEL}" in db
+    assert sc.takes(["self-hosted", "linux", "x64", "esi-tfstate"]) == sc.TFSTATE_LABEL and sc.takes(sc.RUNNER_LABELS) == sc.DATABASE_LABEL
+    assert not sc.takes(["self-hosted", "linux", "x64", "esi-db", "esi-tfstate"])                      # no runner carries both
+
+
+def test_terraform_s_job_gets_an_esi_tfstate_runner_and_another_job_of_that_label_none(key, creds, monkeypatch):
+    monkeypatch.setattr(sc, "relay_dir", lambda path: path)                                          # a socket file is POSIX's; checked below
+    tf = ".github/workflows/terraform.yml"
+    tf_labels = (*sc.BASE_LABELS, sc.TFSTATE_LABEL)
+    runs = [run_job(1, path=tf), run_job(2), run_job(3, path=tf)]
+    jobs = {1: [job(11, labels=tf_labels, name=sc.TERRAFORM_JOBS[1])], 2: [job(21, labels=tf_labels)],
+            3: [job(31, name=sc.TERRAFORM_JOBS[0])]}                                                # gates' job asks for esi-tfstate; terraform's for esi-db
+    gh, docker = FakeGitHub(runs, jobs), FakeDocker()
+    rc, out = scale(gh, docker, key, "--db-relay", RELAY, creds=creds)
+    assert rc == 0, out
+    assert [c[3]["labels"] for c in gh.made("POST", "generate-jitconfig")] == [list(tf_labels)]
+    assert [c[3]["name"].startswith("pgdt-esi-tfstate-") for c in gh.made("POST", "generate-jitconfig")] == [True]
+    (argv, _), = docker.verbs("run")
+    assert f"type=bind,source={RELAY},target=/run/pgdt-db,readonly" in argv and "--network" not in argv
+    assert "job=21" in out and "job=31" in out and out.count(" refuse ") == 2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a Unix socket file is POSIX's")
+def test_the_relay_folder_must_hold_the_socket(tmp_path):
+    import socket
+    folder = tmp_path / "pgdt-db-relay"
+    folder.mkdir()
+    with pytest.raises(sc.ScalerError, match="no socket"):
+        sc.relay_dir(folder)
+    (folder / sc.RELAY_SOCKET).write_text("", encoding="utf-8")
+    with pytest.raises(sc.ScalerError, match="no socket"):
+        sc.relay_dir(folder)                                                                          # a plain file is no socket
+    (folder / sc.RELAY_SOCKET).unlink()
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.bind(str(folder / sc.RELAY_SOCKET))
+        assert sc.relay_dir(folder) == folder
+    finally:
+        s.close()
 
 
 @pytest.mark.parametrize("fault", ["missing", "extra file", "the folder itself", "comma"])
@@ -1036,12 +1089,23 @@ def test_a_database_runner_is_also_started_for_the_database_agent_job_s_work_job
 def test_terraform_yml_s_two_jobs_are_named_as_the_scaler_expects_and_no_pull_request_starts_them():
     wf = yaml.safe_load((ROOT / sc.TERRAFORM_WORKFLOW).read_text(encoding="utf-8"))
     assert sorted(j["name"] for j in wf["jobs"].values()) == sorted(sc.TERRAFORM_JOBS)
-    assert all(j["runs-on"][-1] == sc.DATABASE_LABEL for j in wf["jobs"].values())
+    assert all(j["runs-on"][-1] == sc.TFSTATE_LABEL for j in wf["jobs"].values())
     on = wf.get("on", wf.get(True))
     assert not {"pull_request", "pull_request_target", "merge_group"} & set(on)
-    assert all(sc.database_job({"path": sc.TERRAFORM_WORKFLOW + "@refs/heads/main"}, {"name": n}) for n in sc.TERRAFORM_JOBS)
-    assert not sc.database_job({"path": sc.TERRAFORM_WORKFLOW}, {"name": sc.DATABASE_JOB})
-    assert not sc.database_job({"path": sc.DATABASE_WORKFLOW}, {"name": sc.TERRAFORM_JOBS[0]})
+    assert all(sc.terraform_job({"path": sc.TERRAFORM_WORKFLOW + "@refs/heads/main"}, {"name": n}) for n in sc.TERRAFORM_JOBS)
+    assert not any(sc.database_job({"path": sc.TERRAFORM_WORKFLOW}, {"name": n}) for n in sc.TERRAFORM_JOBS)
+    assert not sc.terraform_job({"path": sc.DATABASE_WORKFLOW}, {"name": sc.TERRAFORM_JOBS[0]})
+
+
+def test_the_push_and_the_schedule_wait_for_the_flag_and_a_dispatch_always_runs():
+    """A staged rollout: main stays green until the state database is reachable (RUNBOOK's one-time setup ends by setting the flag)."""
+    jobs = yaml.safe_load((ROOT / sc.TERRAFORM_WORKFLOW).read_text(encoding="utf-8"))["jobs"]
+    for name, event in (("apply", "push"), ("drift", "schedule")):
+        cond = jobs[name]["if"]
+        assert f"(github.event_name == '{event}' && vars.TERRAFORM_APPLY_ENABLED == 'true')" in cond, name
+        assert f"(github.event_name == 'workflow_dispatch' && inputs.run == '{name}')" in cond, name
+    runbook = (ROOT / "RUNBOOK.md").read_text(encoding="utf-8")
+    assert "TERRAFORM_APPLY_ENABLED" in runbook.split("One-time setup, by the project lead", 1)[1].split("###", 1)[0]
 
 
 def test_the_database_agent_job_s_work_job_is_named_as_the_scaler_expects():
@@ -1149,10 +1213,10 @@ def test_the_copy_is_0600_in_a_0700_folder(tmp_path):
 def test_run_argv_mounts_the_meta_copy_read_only_first():
     copy = "/home/a/.config/pgdt/runner-pool/github-meta.json"
     want = f"type=bind,source={copy},target=/etc/pgdt/github-meta.json,readonly"
-    argv = sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, "/home/a/.config/pgdt/dev-db/runner", meta=copy)
+    argv = sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, (sc.DATABASE_LABEL, "/home/a/.config/pgdt/dev-db/runner"), meta=copy)
     assert [argv[i + 1] for i, a in enumerate(argv) if a == "--mount"][0] == want and argv[-1] == "pgdt-runner"
     assert not any(sc.META_MOUNT in a for a in argv if a.startswith(("--env", "PGDT_")))
-    assert not any(sc.META_MOUNT in a for a in sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, "/home/a/runner"))
+    assert not any(sc.META_MOUNT in a for a in sc.Docker.run_argv("pgdt-esi-db-x", "pgdt-runner", NOW, (sc.DATABASE_LABEL, "/home/a/runner")))
 
 
 def test_the_state_folder_defaults_under_the_accounts_config_and_the_meta_constants_are_the_scripts():

@@ -120,7 +120,7 @@ ISO_DURATION = re.compile(r"^P(?!$)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
 # A systemd unit of the user-space host's sections: its entry's fields, its file name, and the lines read from its text.
 TIMER_FIELDS = {"schedule", "command", "healthchecks", "enabled", "units"}
 SERVICE_FIELDS = {"command", "units"}
-UNIT_NAME = re.compile(r"^pgdt-[a-z0-9-]+\.(service|timer)$")
+UNIT_NAME = re.compile(r"^pgdt-[a-z0-9-]+\.(service|timer|socket)$")
 UNIT_ENVIRONMENT = re.compile(r"^Environment=(.*)$", re.M)
 UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      # a repository script an Exec line runs, by its relative path
 
@@ -288,7 +288,7 @@ def load(path=DECLARED):
 
     def check_unit(where, unit, text, host="user-space"):
         if not UNIT_NAME.match(str(unit)):
-            raise ValueError(f"{where}: unit {unit!r} is not named pgdt-<name>.service or pgdt-<name>.timer")
+            raise ValueError(f"{where}: unit {unit!r} is not named pgdt-<name>.service, .timer or .socket")
         if unit in seen_units[host]:
             raise ValueError(f"{where}: unit {unit} is declared twice")
         seen_units[host].add(unit)
@@ -318,8 +318,8 @@ def load(path=DECLARED):
             if not isinstance(service, dict) or set(service) != SERVICE_FIELDS:
                 raise ValueError(f"{where}: needs exactly {sorted(SERVICE_FIELDS)}")
             units = service["units"]
-            if not isinstance(units, dict) or not units or not all(str(u).endswith(".service") for u in units):
-                raise ValueError(f"{where}: `units` must map each .service file name to its text (a long-running service has no timer)")
+            if not isinstance(units, dict) or not units or not all(str(u).endswith((".service", ".socket")) for u in units):
+                raise ValueError(f"{where}: `units` must map each .service or .socket file name to its text (a long-running service has no timer)")
             for unit, text in units.items():
                 check_unit(where, unit, text)
     return {"accounts": accounts, "scope": [str(p) for p in scope], "not_pgdt": dict(doc.get("not_pgdt") or {}), "tasks": tasks,

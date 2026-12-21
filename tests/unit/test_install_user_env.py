@@ -365,6 +365,9 @@ def test_each_role_installs_its_declared_services_and_the_common_and_role_unit_f
     installer = SCRIPT.split("install_units() {", 1)[1].split("\n}\n", 1)[0]
     assert 'for unit in ${ROLE_UNITS[$role]}; do' in installer and 'for file in "$units"/{common,$role}/pgdt-*; do' in installer
     assert """for unit in $(grep -lx '\\[Install\\]' "$units"/{common,$role}/*.timer""" in installer   # each timer file with [Install] (decision 0079)
+    assert """$(printf '%s\\n' ${ROLE_UNITS[$role]} | grep '\\.socket$'); do""" in installer         # and each socket of the role's services (#1432)
+    assert [u for u in _role_list("ROLE_UNITS", "user") if u.endswith(".socket")] == ["pgdt-db-relay.socket"]
+    assert not [u for role in ("stg", "svc", "prd") for u in _role_list("ROLE_UNITS", role) if u.endswith(".socket")]
     assert "ROLE_TIMERS" not in SCRIPT                                                      # and no list beside the files
 
 
@@ -378,6 +381,10 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
             timer = dict(parsed["Timer"])
             assert timer["Persistent"] == "true" and re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 Asia/Tokyo|hourly", timer["OnCalendar"]), unit
             assert parsed["Install"] == [("WantedBy", "timers.target")], unit
+        elif unit.endswith(".socket"):                                                # socket activation (#1432): the installer enables it
+            assert parsed["Install"] == [("WantedBy", "sockets.target")] and unit[:-len(".socket")] + ".service" in HOST_UNITS, unit
+        elif unit[:-len(".service")] + ".socket" in HOST_UNITS:                       # started by its socket alone
+            assert "Install" not in parsed and len([v for k, v in parsed["Service"] if k == "ExecStart"]) == 1, unit
         elif unit in SERVICE_UNITS | STG_SERVICES:                                    # a long-running service: restarted on failure, enabled by hand
             service = parsed["Service"]
             assert ("Type", "simple") in service and ("Restart", "on-failure") in service, unit
@@ -634,7 +641,8 @@ def test_check_reports_every_change_and_makes_none(tmp_path):
     assert "+ systemctl --user daemon-reload" in out
     for timer in ("pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer", "systemd-tmpfiles-clean.timer"):
         assert f"+ systemctl --user enable --now {timer}" in out
-    for service in SERVICE_UNITS:                                          # written, never enabled or started by the installer
+    assert "+ systemctl --user enable --now pgdt-db-relay.socket" in out   # a socket starts nothing until a runner connects (#1432)
+    for service in SERVICE_UNITS - {"pgdt-db-relay.socket"}:               # written, never enabled or started by the installer
         assert service not in "".join(ln for ln in out.splitlines(keepends=True) if "systemctl" in ln), service
     assert re.search(r"^\+ mkdir -p \S+/home/pgdt/setup$", out, re.M) and "is not a git clone" in out
     # the one item missing for an administrator, with its exact commands
@@ -1313,7 +1321,7 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 
 @needs_bash
 @pytest.mark.parametrize("role, files, units, timers", [
-    ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer"]),
+    ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer", "pgdt-db-relay.socket"]),   # the relay's socket (#1432)
     ("stg", {}, STG_UNITS, []),
     ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
     ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",

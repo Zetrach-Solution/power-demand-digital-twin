@@ -8,9 +8,14 @@
 #   drift  daily, or a dispatch with `run: drift`. Environment terraform-drift. A read-only plan; drift opens or updates the infra/drift issue.
 #
 # No pull-request trigger: the pull-request path gains no job, and no pull request reaches the state database's credentials on a self-hosted
-# runner of a public repository (#1809). Both jobs run on the runner pool on ESI (label esi-db): the state is on pgdt-db, and the pool's image
+# runner of a public repository (#1809). Both jobs run on the runner pool on ESI under their own label, esi-tfstate: those runners alone mount
+# the relay's socket to pgdt-db, where the state is (RUNBOOK, "The pool's path to pgdt-db"), and no other job takes one. The pool's image
 # carries the Terraform CLI and a filesystem mirror of the pinned provider (.devcontainer/Dockerfile, runner stage), so no job reaches a
-# HashiCorp host. The agents App's key reaches actions/create-github-app-token as an input from the job's environment and is never written to
+# HashiCorp host.
+#
+# A feature flag for the staged rollout: the push and the schedule run only once the repository variable TERRAFORM_APPLY_ENABLED is 'true',
+# set as the last step of RUNBOOK's one-time setup, so main never turns red before the state database is reachable. A dispatch always runs,
+# and fails loudly when it is not. The agents App's key reaches actions/create-github-app-token as an input from the job's environment and is never written to
 # disk; each job's token holds the permissions listed and nothing else. infra/terraform/healthchecks keeps its hand apply (decision 0088).
 
 name: terraform (GitHub settings)
@@ -48,8 +53,8 @@ env:
 jobs:
   apply:
     name: terraform apply (infra/terraform/github)
-    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run == 'apply')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, linux, x64, esi-db]
+    if: ${{ ((github.event_name == 'push' && vars.TERRAFORM_APPLY_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.run == 'apply')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, linux, x64, esi-tfstate]
     timeout-minutes: 30
     environment: terraform-apply   # PGDT_AGENTS_KEY_PEM, PG_CONN_STR (terraform_rw), PRODUCTION_REVIEWER_IDS; main only
     concurrency:
@@ -81,8 +86,8 @@ jobs:
 
   drift:
     name: terraform drift plan (infra/terraform/github)
-    if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run == 'drift')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: [self-hosted, linux, x64, esi-db]
+    if: ${{ ((github.event_name == 'schedule' && vars.TERRAFORM_APPLY_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.run == 'drift')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, linux, x64, esi-tfstate]
     timeout-minutes: 20
     environment: terraform-drift   # PGDT_AGENTS_KEY_PEM, PG_CONN_STR (terraform_ro), PRODUCTION_REVIEWER_IDS; main only
     concurrency:

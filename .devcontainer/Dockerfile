@@ -157,6 +157,10 @@ RUN git init -q /tmp/cca \
  && rm -rf /tmp/cca \
  && test -d "${BUN_INSTALL_CACHE_DIR}"
 COPY --chown=root:root --chmod=0755 orchestration/runners/entrypoint.sh /usr/local/bin/runner-entrypoint.sh
+# The digest of this stage's build inputs on main (orchestration/runners/scaler.py, ensure_image: this file, its .dockerignore and the files
+# that lets in), read back with `docker image inspect`; a change to any of them rebuilds the image. Last, so no layer's cache depends on it.
+ARG PGDT_RUNNER_INPUTS=none
+LABEL pgdt.runner.inputs=${PGDT_RUNNER_INPUTS}
 USER dev
 WORKDIR /opt/actions-runner
 ENTRYPOINT ["/usr/local/bin/runner-entrypoint.sh"]

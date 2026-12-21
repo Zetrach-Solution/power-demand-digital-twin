@@ -1,5 +1,5 @@
 """The runner pool's scaler (RUNBOOK.md, "Runner pool on ESI"): one ephemeral GitHub Actions runner container for each queued job labelled
-esi-db, on the ESI server's rootless Docker. Every other job runs on GitHub-hosted runners.
+esi-db or esi-tfstate, on the ESI server's rootless Docker. Every other job runs on GitHub-hosted runners.
 
     python3 -m orchestration.runners                 # the user unit pgdt-runner-scaler.service: poll every 15 s, for ever
     python3 -m orchestration.runners --once          # one poll, then exit (0, or 1 when the poll failed)
@@ -7,18 +7,19 @@ esi-db, on the ESI server's rootless Docker. Every other job runs on GitHub-host
 
 GitHub's own form, an ephemeral runner with a just-in-time (JIT) configuration, Actions Runner Controller's loop without Kubernetes (RUNBOOK).
 
-The label esi-db (--label takes it and only it) serves the gates workflow's database job, the database agent job's `work` job and
-terraform.yml's two jobs alone: a runner is started only for a queued job of .github/workflows/gates.yml whose name is that job's
-(DATABASE_WORKFLOW, DATABASE_JOB), of .github/workflows/claude_db.yml whose name begins AGENT_WORK_JOB_PREFIX, or of
-.github/workflows/terraform.yml whose name is one of TERRAFORM_JOBS, of a run whose head repository is the run's own. Its containers
-join the development database's network and mount the read-only role's files (Docker.run_argv, database_credentials; RUNBOOK, "The
-database job's runners").
+The label esi-db (--label takes it and only it) serves the gates workflow's database job and the database agent job's `work` job alone:
+a runner is started only for a queued job of .github/workflows/gates.yml whose name is that job's (DATABASE_WORKFLOW, DATABASE_JOB), or
+of .github/workflows/claude_db.yml whose name begins AGENT_WORK_JOB_PREFIX, of a run whose head repository is the run's own. Its
+containers join the development database's network and mount the read-only role's files (Docker.run_argv, database_credentials; RUNBOOK,
+"The database job's runners"). The label esi-tfstate (TFSTATE_LABEL) serves terraform.yml's TERRAFORM_JOBS alone: its containers mount
+the folder of the relay's socket to pgdt-db read-only (relay_dir) and nothing of the development database (RUNBOOK, "The pool's path to
+pgdt-db"). The cap counts both labels' containers.
 Each poll (poll; RUNBOOK, "What a poll does"): stops a pool container older than --max-age; deletes a runner of this pool (pool_label) that
 is offline with no running container; reads the queued jobs of the configured repositories a pool runner can take (queued_jobs), refusing
 a fork's run or another repository's; and, unless a refused run holds the label (fork safety), starts min(queued - idle,
 --max-database-runners - running) runners. A job queued past --stale-minutes with no idle online runner is logged `stale` and gets one more
-runner. --rebuild-image (the unit sets it) rebuilds the image when main's lock changes (ensure_image). Every runner mounts the scaler's copy
-of GitHub's `/meta` (GitHubMeta; RUNBOOK, "GitHub's addresses come from the scaler").
+runner. --rebuild-image (the unit sets it) rebuilds the image when one of its build inputs changes on main (ensure_image). Every runner
+mounts the scaler's copy of GitHub's `/meta` (GitHubMeta; RUNBOOK, "GitHub's addresses come from the scaler").
 
 Fork safety (RUNBOOK, "Fork safety"): while a refused run's queued job could be taken by a pool runner, no runner is registered, the idle
 containers are stopped and the label is held; failing closed costs the database jobs that wait, never a fork's job on a runner.
@@ -52,6 +53,7 @@ import os
 import pathlib
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -73,8 +75,11 @@ TOKEN_MARGIN_S = 300                                                  # a token 
 MAX_TOKEN_FAILURES = 20                                               # refused mints in a row that end the process: 5 minutes at 15 s
 
 DATABASE_LABEL = "esi-db"                                             # the database jobs: the pool's runners alone reach the database
-RUNNER_LABELS = ("self-hosted", "linux", "x64", DATABASE_LABEL)       # every label a pool runner carries
-PREFIX = f"pgdt-{DATABASE_LABEL}-"                                    # the name every pool runner and container begins with
+TFSTATE_LABEL = "esi-tfstate"                                         # terraform.yml's jobs: these runners alone reach the Terraform state
+POOLS = (DATABASE_LABEL, TFSTATE_LABEL)                               # each runner carries BASE_LABELS and one of these
+BASE_LABELS = ("self-hosted", "linux", "x64")
+RUNNER_LABELS = (*BASE_LABELS, DATABASE_LABEL)                        # every label a database runner carries
+PREFIX = f"pgdt-{DATABASE_LABEL}-"                                    # the name every database runner and container begins with
 RUNNER_GROUP_ID = 3                                                   # esi: this repository only; public repositories only by the project lead's word (RUNBOOK)
 INTERVAL_S = 15
 BACKOFF_MAX_S = 240                                                   # the longest wait after transient failures (15 s doubled four times)
@@ -83,10 +88,11 @@ MAX_AGE_S = 6 * 3600
 STALE_MINUTES = 10                                                    # a job queued this long with no idle runner of its label: the watchdog
 IMAGE = "pgdt-runner"                                                 # docker buildx build --target runner -t pgdt-runner (RUNBOOK)
 DOCKERFILE = ".devcontainer/Dockerfile"
-LOCK_FILE = "requirements_lock.txt"
-BAKED_LOCK = "/opt/venv/.pgdt-lock-sha256"                            # the Dockerfile writes the lock's sha256 here
+DOCKERIGNORE = ".devcontainer/Dockerfile.dockerignore"               # its `!` lines are the build context's files (build_inputs)
+INPUTS_ARG = "PGDT_RUNNER_INPUTS"                                     # the Dockerfile's build argument, carried as the label INPUTS_LABEL
+INPUTS_LABEL = "pgdt.runner.inputs"
 MAIN_REF = "origin/main"
-IMAGE_CHECK_S = 300                                                   # --rebuild-image looks at main's lock this often
+IMAGE_CHECK_S = 300                                                   # --rebuild-image looks at main's build inputs this often
 IMAGE_BUILD_TIMEOUT_S = 3600
 CPUS = "6"
 MEMORY = "16g"
@@ -107,6 +113,12 @@ DATABASE_DIR_DEFAULT = (".config", "pgdt", "dev-db", "runner")      # under the 
 DATABASE_FILES = ("dsn", "pgpass")
 DATABASE_MOUNT = "/etc/pgdt/ci-ro"
 DSN_FILE_ENV = "PGDT_CI_RO_DSN_FILE"
+# The Terraform jobs' runners (label esi-tfstate): the folder of pgdt-db-relay.socket (conf/deploy/host_tasks.yaml), in the account's runtime
+# folder, mounted read-only where `host=/run/pgdt-db` of PG_CONN_STR finds libpq's socket file.
+RELAY_ENV = "PGDT_RUNNER_DB_RELAY"
+RELAY_DIR = "pgdt-db-relay"                                           # under $XDG_RUNTIME_DIR, systemd's %t
+RELAY_SOCKET = ".s.PGSQL.5432"
+RELAY_MOUNT = "/run/pgdt-db"
 # The scaler's copy of GitHub's /meta (the module's docstring), mounted into every runner. META_MOUNT is egress-allowlist.sh's GITHUB_META_FILE,
 # and META_KEYS and META_DOMAINS its GITHUB_META_KEYS and RUNNER_META_DOMAINS (a test holds each equal). No variable names the file in the
 # container: sudo resets the environment, so the script, run as root, reads only its fixed path.
@@ -178,6 +190,18 @@ def database_credentials(path):
             st = p.stat()
             if st.st_mode & 0o022 or st.st_uid != os.getuid():
                 raise ScalerError(f"{p} is writable by others or is not this account's (mode {st.st_mode & 0o777:o}): refused")
+    return path
+
+
+def relay_dir(path):
+    """`path` when it may be mounted into a Terraform runner, else ScalerError: a folder (not a link) whose RELAY_SOCKET is a socket, which
+    pgdt-db-relay.socket listens on. Nothing in it is read."""
+    path = pathlib.Path(path)
+    if "," in str(path):
+        raise ScalerError(f"{path} has a comma, which a --mount option cannot carry")
+    sock = path / RELAY_SOCKET
+    if path.is_symlink() or not path.is_dir() or not stat.S_ISSOCK(sock.lstat().st_mode if sock.exists() else 0):
+        raise ScalerError(f"{sock} is no socket: `systemctl --user enable --now pgdt-db-relay.socket` (install_user_env.sh does it)")
     return path
 
 
@@ -357,9 +381,9 @@ class Docker:
     def _run(self, args, env=None):
         return self._run_fn([self.exe, *args], capture_output=True, text=True, env=env or self._environ, timeout=120)
 
-    def running(self):
-        """{container name: start time in Unix seconds (0 when the label is missing)} of the pool's running containers."""
-        p = self._run(["ps", "--filter", f"label={POOL_LABEL_KEY}={DATABASE_LABEL}", "--format", "{{.Names}} {{.Label \"" + STARTED_KEY + "\"}}"])
+    def running(self, label=DATABASE_LABEL):
+        """{container name: start time in Unix seconds (0 when the label is missing)} of the running containers of the pool `label`."""
+        p = self._run(["ps", "--filter", f"label={POOL_LABEL_KEY}={label}", "--format", "{{.Names}} {{.Label \"" + STARTED_KEY + "\"}}"])
         if p.returncode:
             raise ScalerError(f"docker ps failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
         out = {}
@@ -370,47 +394,54 @@ class Docker:
         return out
 
     @staticmethod
-    def run_argv(name, image, started, database, cpus=CPUS, memory=MEMORY, pids_limit=PIDS_LIMIT, meta=None):
+    def run_argv(name, image, started, pool, cpus=CPUS, memory=MEMORY, pids_limit=PIDS_LIMIT, meta=None):
         """`docker run`'s arguments for one runner. The JIT configuration is named here, never given: its value is in the environment.
         The CPU quota goes in as CPUS_ENV too: a job sizes its workers by it, since nproc counts the host's cores and the job's user
-        cannot read the container's cgroup cpu.max. `database`, the folder database_credentials() passed: the network pgdt-dev, the folder
-        mounted read-only at DATABASE_MOUNT, and DSN_FILE_ENV naming the DSN file there (a path: the DSN holds no password, and no command
-        line or environment names the password file's content). `meta`, the scaler's copy of GitHub's /meta (GitHubMeta.current), is
-        mounted read-only at META_MOUNT when there is one."""
-        if database is None:
-            raise ScalerError("a pool runner starts only with the database folder database_credentials() passed")
+        cannot read the container's cgroup cpu.max. `pool`, (its label, the folder poll checked): for DATABASE_LABEL the folder
+        database_credentials() passed, so the network pgdt-dev, the folder mounted read-only at DATABASE_MOUNT, and DSN_FILE_ENV naming
+        the DSN file there (a path: the DSN holds no password, and no command line or environment names the password file's content); for
+        TFSTATE_LABEL the folder relay_dir() passed, mounted read-only at RELAY_MOUNT, and no database network or file. `meta`, the
+        scaler's copy of GitHub's /meta (GitHubMeta.current), is mounted read-only at META_MOUNT when there is one."""
+        label, folder = pool if isinstance(pool, tuple) else (None, None)
+        if label not in POOLS or folder is None:
+            raise ScalerError("a pool runner starts only with its pool's folder, as database_credentials() or relay_dir() passed it")
         extra = []
         if meta is not None:
             extra = ["--mount", f"type=bind,source={meta},target={META_MOUNT},readonly"]
-        extra += ["--network", DATABASE_NETWORK,
-                  "--mount", f"type=bind,source={database},target={DATABASE_MOUNT},readonly",
-                  "--env", f"{DSN_FILE_ENV}={DATABASE_MOUNT}/{DATABASE_FILES[0]}"]
+        if label == DATABASE_LABEL:
+            extra += ["--network", DATABASE_NETWORK,
+                      "--mount", f"type=bind,source={folder},target={DATABASE_MOUNT},readonly",
+                      "--env", f"{DSN_FILE_ENV}={DATABASE_MOUNT}/{DATABASE_FILES[0]}"]
+        else:
+            extra += ["--mount", f"type=bind,source={folder},target={RELAY_MOUNT},readonly"]
         return ["run", "--detach", "--rm", "--name", name,
-                "--label", f"{POOL_LABEL_KEY}={DATABASE_LABEL}", "--label", f"{STARTED_KEY}={int(started)}",
+                "--label", f"{POOL_LABEL_KEY}={label}", "--label", f"{STARTED_KEY}={int(started)}",
                 f"--cpus={cpus}", f"--memory={memory}", f"--pids-limit={pids_limit}",
                 *CONTAINER_CAPS, *extra, "--env", JIT_ENV, "--env", f"{CPUS_ENV}={cpus}", image]
 
-    def start(self, name, jit, image, started, database, cpus=CPUS, memory=MEMORY, pids_limit=PIDS_LIMIT, meta=None):
+    def start(self, name, jit, image, started, pool, cpus=CPUS, memory=MEMORY, pids_limit=PIDS_LIMIT, meta=None):
         env = dict(self._environ)
         env[JIT_ENV] = jit
-        p = self._run(self.run_argv(name, image, started, database, cpus, memory, pids_limit, meta), env=env)
+        p = self._run(self.run_argv(name, image, started, pool, cpus, memory, pids_limit, meta), env=env)
         if p.returncode:
             raise ScalerError(f"docker run {name} failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
 
-    def baked_lock(self, image):
-        """The lock sha256 baked into `image` (BAKED_LOCK), or None when there is no such image or file."""
-        p = self._run(["run", "--rm", "--entrypoint", "cat", image, BAKED_LOCK])
-        return (p.stdout or "").strip() or None if p.returncode == 0 else None
+    def built_inputs(self, image):
+        """The input digest `image` carries (its label INPUTS_LABEL), or None when there is no such image or label."""
+        p = self._run(["image", "inspect", "--format", "{{index .Config.Labels \"" + INPUTS_LABEL + "\"}}", image])
+        value = (p.stdout or "").strip()
+        return value if p.returncode == 0 and len(value) == 64 and all(c in "0123456789abcdef" for c in value) else None
 
-    def build(self, image, context, keep_previous):
-        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin), as RUNBOOK's "Build the image" does; the build cache keys the
-        environment's layer on the lock, so only that layer and the ones after it run again. The old image is kept as <image>:prev first."""
+    def build(self, image, context, keep_previous, inputs):
+        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin), as RUNBOOK's "Build the image" does, with the input digest
+        as INPUTS_ARG; BuildKit's layer cache runs again only the layers whose inputs changed. The old image is kept as <image>:prev first."""
         if keep_previous:
             p = self._run(["tag", f"{image}:latest", f"{image}:prev"])
             if p.returncode:
                 raise ScalerError(f"docker tag {image}:prev failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
         with open(context, "rb") as fh:
-            p = self._run_fn([self.exe, "buildx", "build", "--load", "--target", "runner", "-t", image, "-f", DOCKERFILE, "-"],
+            p = self._run_fn([self.exe, "buildx", "build", "--load", "--target", "runner", "-t", image, "-f", DOCKERFILE,
+                              "--build-arg", f"{INPUTS_ARG}={inputs}", "-"],
                              stdin=fh, capture_output=True, text=True, env=self._environ, timeout=IMAGE_BUILD_TIMEOUT_S)
         if p.returncode:
             raise ScalerError(f"docker build {image} failed (exit {p.returncode}): {(p.stderr or '').strip()[-200:]}")
@@ -421,10 +452,16 @@ class Docker:
             raise ScalerError(f"docker stop {name} failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
 
 
+def build_inputs(dockerignore):
+    """The files the build context lets in: the `!` lines of DOCKERIGNORE's text."""
+    return [ln[1:].strip() for ln in dockerignore.splitlines() if ln.startswith("!")]
+
+
 def ensure_image(cfg, docker, run, now, state):
-    """Rebuilds the runner image when main's requirements_lock.txt differs from the sha256 baked in it (--rebuild-image). Checked at most
-    every IMAGE_CHECK_S (`state` keeps the time); the checkout's `git fetch` and `git show` read main's lock, `git archive` makes the build
-    context from main's tree. A failure is one `image-failed` line, never raised: the pool goes on with the image it has."""
+    """Rebuilds the runner image when the digest of its build inputs on main differs from the one it carries (--rebuild-image): a sha256 of
+    `git ls-tree` of main over DOCKERFILE, DOCKERIGNORE and every file the latter lets in, so each one's blob id and mode. Checked at most
+    every IMAGE_CHECK_S (`state` keeps the time); `git archive` makes the build context from main's tree. A failure is one `image-failed`
+    line, never raised: the pool goes on with the image it has."""
     if not cfg.rebuild_image or now - state.get("checked", -IMAGE_CHECK_S) < IMAGE_CHECK_S:
         return
     state["checked"] = now
@@ -436,8 +473,12 @@ def ensure_image(cfg, docker, run, now, state):
                 raise ScalerError(f"git {args[0]} failed (exit {p.returncode}): {(p.stderr or b'').decode(errors='replace').strip()[:200]}")
             return p
         g("fetch", "--quiet", "origin", "main")
-        wanted = hashlib.sha256(g("show", f"{MAIN_REF}:{LOCK_FILE}").stdout).hexdigest()
-        baked = docker.baked_lock(cfg.image)
+        paths = [DOCKERFILE, DOCKERIGNORE, *build_inputs(g("show", f"{MAIN_REF}:{DOCKERIGNORE}").stdout.decode())]
+        tree = g("ls-tree", MAIN_REF, "--", *paths).stdout
+        if len(tree.splitlines()) != len(set(paths)):
+            raise ScalerError(f"main lacks a build input of {DOCKERIGNORE}")
+        wanted = hashlib.sha256(tree).hexdigest()
+        baked = docker.built_inputs(cfg.image)
         if baked == wanted:
             return
         if cfg.dry_run:
@@ -447,8 +488,8 @@ def ensure_image(cfg, docker, run, now, state):
         with tempfile.TemporaryDirectory() as tmp:
             context = os.path.join(tmp, "context.tar")
             g("archive", "--format=tar", "-o", context, MAIN_REF)
-            docker.build(cfg.image, context, keep_previous=baked is not None)
-        log("image-built", image=cfg.image, lock=wanted)
+            docker.build(cfg.image, context, keep_previous=baked is not None, inputs=wanted)
+        log("image-built", image=cfg.image, inputs=wanted)
     except (ScalerError, OSError, subprocess.SubprocessError) as e:
         log("image-failed", why=str(e)[:300])
 
@@ -464,25 +505,37 @@ def refusal(run, repository):
     return None
 
 
+def prefix(label):
+    """The name every runner and container of the pool `label` begins with."""
+    return f"pgdt-{label}-"
+
+
 def takes(job_labels):
-    """True when a pool runner can take a job with these labels: the pool's label is among them, and none the pool's runners lack."""
+    """The label of the pool whose runners can take a job with these labels (its label among them, and none its runners lack), or None."""
     wanted = {str(x).lower() for x in job_labels}
-    return DATABASE_LABEL in wanted and wanted <= {x.lower() for x in RUNNER_LABELS}
+    return next((p for p in POOLS if p in wanted and wanted <= {*BASE_LABELS, p}), None)
 
 
 def pool_label(runner):
-    """DATABASE_LABEL for a registered runner of this pool, else None: it carries that label and its name begins PREFIX, as every runner
-    the scaler registers does. A runner of another pool of the organisation (its label or its name another) is never the scaler's."""
+    """The pool's label for a registered runner of a pool of the scaler, else None: it carries that label and its name begins with the
+    pool's prefix, as every runner the scaler registers does. A runner of another pool of the organisation is never the scaler's."""
     names = {str(x.get("name", "")).lower() for x in runner.get("labels") or [] if isinstance(x, dict)}
-    return DATABASE_LABEL if DATABASE_LABEL in names and str(runner.get("name", "")).startswith(PREFIX) else None
+    return next((p for p in POOLS if p in names and str(runner.get("name", "")).startswith(prefix(p))), None)
 
 
 def database_job(run, job):
-    """True for the jobs an esi-db runner is started for: DATABASE_JOB of a run of DATABASE_WORKFLOW, the `work` job of a run of
-    AGENT_WORKFLOW, and TERRAFORM_JOBS of a run of TERRAFORM_WORKFLOW."""
+    """True for the jobs an esi-db runner is started for: DATABASE_JOB of a run of DATABASE_WORKFLOW, and the `work` job of a run of
+    AGENT_WORKFLOW."""
     path, name = str(run.get("path") or "").split("@", 1)[0], str(job.get("name") or "")
-    return ((path == DATABASE_WORKFLOW and name == DATABASE_JOB) or (path == AGENT_WORKFLOW and name.startswith(AGENT_WORK_JOB_PREFIX))
-            or (path == TERRAFORM_WORKFLOW and name in TERRAFORM_JOBS))
+    return (path == DATABASE_WORKFLOW and name == DATABASE_JOB) or (path == AGENT_WORKFLOW and name.startswith(AGENT_WORK_JOB_PREFIX))
+
+
+def terraform_job(run, job):
+    """True for the jobs an esi-tfstate runner is started for: TERRAFORM_JOBS of a run of TERRAFORM_WORKFLOW."""
+    return str(run.get("path") or "").split("@", 1)[0] == TERRAFORM_WORKFLOW and str(job.get("name") or "") in TERRAFORM_JOBS
+
+
+POOL_JOBS = {DATABASE_LABEL: database_job, TFSTATE_LABEL: terraform_job}
 
 
 def created_s(job):
@@ -494,8 +547,9 @@ def created_s(job):
 
 
 def queued_jobs(gh, repositories, refused, foreign=None, ages=None):
-    """[(repository, run id, job id, job name)]: every queued job a pool runner can take, from one read of the runs and their jobs. A
-    refused run, and a job labelled esi-db that is not a database job, is logged once (`refused` holds what was logged).
+    """[(repository, run id, job id, job name, pool label)]: every queued job a pool runner can take, from one read of the runs and their
+    jobs. A refused run, and a job of a pool's label that is not one of that pool's jobs (POOL_JOBS), is logged once (`refused` holds what
+    was logged).
 
     `foreign`, when given, is filled with what a refused run of a configured repository holds: under "queued" [(repository, run id, job
     id)] for each of its queued jobs a pool runner could take (whatever its name: a runner takes any queued job its labels match), and
@@ -530,16 +584,17 @@ def queued_jobs(gh, repositories, refused, foreign=None, ages=None):
                             foreign["running"].append((repo, run_id, job["id"], str(job["runner_name"])))
                 continue
             for job in gh.pages(f"/repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs"):
-                if job.get("status") != "queued" or not takes(job.get("labels") or []):
+                label = takes(job.get("labels") or [])
+                if job.get("status") != "queued" or not label:
                     continue
-                if not database_job(run, job):
+                if not POOL_JOBS[label](run, job):
                     if ("job", job["id"]) not in refused:
                         refused.add(("job", job["id"]))
-                        log("refuse", repository=repo, run=run_id, job=job["id"], label=DATABASE_LABEL,
-                            why=f"only {DATABASE_WORKFLOW}'s job {json.dumps(DATABASE_JOB)}, {AGENT_WORKFLOW}'s `work` job "
-                                f"and {TERRAFORM_WORKFLOW}'s two jobs get a runner of {DATABASE_LABEL}")
+                        only = (f"{DATABASE_WORKFLOW}'s job {json.dumps(DATABASE_JOB)} and {AGENT_WORKFLOW}'s `work` job"
+                                if label == DATABASE_LABEL else f"{TERRAFORM_WORKFLOW}'s two jobs")
+                        log("refuse", repository=repo, run=run_id, job=job["id"], label=label, why=f"only {only} get a runner of {label}")
                     continue
-                out.append((repo, run_id, job["id"], job.get("name", "")))
+                out.append((repo, run_id, job["id"], job.get("name", ""), label))
                 if ages is not None and created_s(job) is not None:
                     ages[job["id"]] = created_s(job)
     return out
@@ -551,18 +606,18 @@ def plan(queued, running, busy, max_runners):
     return max(min(queued - idle, max_runners - running), 0)
 
 
-def start_one(cfg, gh, docker, now, database, meta=None):
-    name = f"{PREFIX}{time.strftime('%Y%m%d%H%M%S', time.gmtime(now))}-{secrets.token_hex(3)}"
-    labels = list(RUNNER_LABELS)
+def start_one(cfg, gh, docker, now, pool, meta=None):
+    name = f"{prefix(pool[0])}{time.strftime('%Y%m%d%H%M%S', time.gmtime(now))}-{secrets.token_hex(3)}"
+    labels = [*BASE_LABELS, pool[0]]
     if cfg.dry_run:
         log("would-start", name=name, labels=",".join(labels), group=cfg.runner_group_id, image=cfg.image,
-            network=DATABASE_NETWORK, mount=DATABASE_MOUNT)
+            mount=DATABASE_MOUNT if pool[0] == DATABASE_LABEL else RELAY_MOUNT)
         return False
     got = gh.request("POST", f"/orgs/{cfg.org}/actions/runners/generate-jitconfig",
                      {"name": name, "runner_group_id": cfg.runner_group_id, "labels": labels, "work_folder": "_work"})
     runner_id = got["runner"]["id"]
     try:
-        docker.start(name, got["encoded_jit_config"], cfg.image, now, database, cfg.cpus, cfg.memory, cfg.pids_limit, meta)
+        docker.start(name, got["encoded_jit_config"], cfg.image, now, pool, cfg.cpus, cfg.memory, cfg.pids_limit, meta)
     except ScalerError as e:
         log("start-failed", name=name, runner=runner_id, why=str(e))
         gh.request("DELETE", f"/orgs/{cfg.org}/actions/runners/{runner_id}")
@@ -573,14 +628,14 @@ def start_one(cfg, gh, docker, now, database, meta=None):
 
 
 def poll(cfg, gh, docker, refused, clock=time.time, held=None, said=None, meta=None):
-    """One round: reap, count, start. Returns the round's counts. `held` keeps the ids of runners whose delete GitHub refused, and `said`
-    the refusals of the database runners' folder already logged, across rounds. `meta`, a GitHubMeta, gives the copy of GitHub's /meta
+    """One round: reap, count, start, for each pool of POOLS within one cap. Returns the round's counts. `held` keeps the ids of runners
+    whose delete GitHub refused, and `said` the refusals of a pool's folder already logged, across rounds. `meta`, a GitHubMeta, gives the copy of GitHub's /meta
     that every runner started in the round mounts (none when not given)."""
     held = set() if held is None else held
     said = set() if said is None else said
     now = int(clock())
     stopped = 0
-    alive = docker.running()
+    alive = {n: s for label in POOLS for n, s in docker.running(label).items()}
     for name, started in sorted(alive.items()):
         if started and now - started > cfg.max_age:
             if cfg.dry_run:
@@ -591,7 +646,7 @@ def poll(cfg, gh, docker, refused, clock=time.time, held=None, said=None, meta=N
             stopped += 1
     alive = {n: s for n, s in alive.items() if not (s and now - s > cfg.max_age)}
 
-    runners = [r for r in gh.pages(f"/orgs/{cfg.org}/actions/runners", "runners") if pool_label(r) == DATABASE_LABEL]
+    runners = [r for r in gh.pages(f"/orgs/{cfg.org}/actions/runners", "runners") if pool_label(r)]
     deleted = 0
     for r in runners:
         if r.get("status") == "offline" and r["name"] not in alive:
@@ -644,31 +699,36 @@ def poll(cfg, gh, docker, refused, clock=time.time, held=None, said=None, meta=N
 
     cap = cfg.max_database_runners
     busy = sum(1 for r in runners if r.get("busy") and r["name"] in alive)
-    want = 0 if held_jobs else plan(len(queued), len(alive), busy, cap)
-    # Watchdog: a job queued longer than --stale-minutes while no pool runner is online and idle (a container that has not connected, or
-    # that took another job, is no such runner) gets one more runner, once for each job, and is logged `stale`.
-    idle_online = any(r.get("status") == "online" and not r.get("busy") and r["name"] in alive for r in runners)
-    for _, _, job_id, _ in queued:
-        if job_id in ages and now - ages[job_id] > cfg.stale_minutes * 60 and not idle_online and not held_jobs:
-            if ("stale", job_id) not in refused:
-                refused.add(("stale", job_id))
-                log("stale", label=DATABASE_LABEL, job=job_id, queued_s=now - ages[job_id], idle_runners=0)
-                if want == 0 and len(alive) < cap:
-                    want = 1
-    database = None
-    if want:
-        try:
-            database = database_credentials(cfg.database_credentials)
-        except ScalerError as e:
-            if str(e) not in said:
-                said.add(str(e))
-                log("refuse-start", label=DATABASE_LABEL, queued=len(queued), why=str(e))
-            want = 0
-        else:
-            said.clear()
-    meta_path = meta.current(gh, now, cfg.dry_run) if want and meta is not None else None     # read once a round, only for a start
-    started = sum(1 for _ in range(want) if start_one(cfg, gh, docker, now, database, meta_path))
-    return {"queued": len(queued), "running": len(alive), "busy": busy, "to_start": want, "started": started,
+    wants, folders = {}, {}
+    for label in POOLS:
+        mine = {n for n in alive if n.startswith(prefix(label))}
+        jobs = [q for q in queued if q[4] == label]
+        room = cap - (len(alive) - len(mine)) - sum(wants.values())
+        want = 0 if held_jobs else plan(len(jobs), len(mine), sum(1 for r in runners if r.get("busy") and r["name"] in mine), room)
+        # Watchdog: a job queued longer than --stale-minutes while no runner of its pool is online and idle (a container that has not
+        # connected, or that took another job, is no such runner) gets one more runner, once for each job, and is logged `stale`.
+        idle_online = any(r.get("status") == "online" and not r.get("busy") and r["name"] in mine for r in runners)
+        for _, _, job_id, _, _ in jobs:
+            if job_id in ages and now - ages[job_id] > cfg.stale_minutes * 60 and not idle_online and not held_jobs:
+                if ("stale", job_id) not in refused:
+                    refused.add(("stale", job_id))
+                    log("stale", label=label, job=job_id, queued_s=now - ages[job_id], idle_runners=0)
+                    if want == 0 and len(mine) < room:
+                        want = 1
+        if want:
+            try:
+                folders[label] = (database_credentials(cfg.database_credentials) if label == DATABASE_LABEL else relay_dir(cfg.db_relay))
+            except ScalerError as e:
+                if (label, str(e)) not in said:
+                    said.add((label, str(e)))
+                    log("refuse-start", label=label, queued=len(jobs), why=str(e))
+                want = 0
+            else:
+                said.difference_update({s for s in said if s[0] == label})
+        wants[label] = want
+    meta_path = meta.current(gh, now, cfg.dry_run) if any(wants.values()) and meta is not None else None   # read once a round, only for a start
+    started = sum(1 for label in POOLS for _ in range(wants[label]) if start_one(cfg, gh, docker, now, (label, folders[label]), meta_path))
+    return {"queued": len(queued), "running": len(alive), "busy": busy, "to_start": sum(wants.values()), "started": started,
             "stopped": stopped, "held": len(held_jobs), "deleted": deleted}
 
 
@@ -681,11 +741,13 @@ def parse(argv, environ):
                     help="the label whose queued jobs get a runner, the only one (the unit names it)")
     ap.add_argument("--image", default=IMAGE)
     ap.add_argument("--rebuild-image", action="store_true",
-                    help="rebuild --image from origin/main of the scaler's checkout when its requirements_lock.txt differs from the sha256 baked in the image")
+                    help="rebuild --image from origin/main of the scaler's checkout when its build inputs differ from those the image carries")
     ap.add_argument("--interval", type=float, default=INTERVAL_S, help="seconds between polls")
     ap.add_argument("--max-database-runners", type=int, default=MAX_DATABASE_RUNNERS, help="the most running containers")
     ap.add_argument("--database-credentials", default=str(database_dir(environ)),
                     help=f"the folder mounted into the runners (default: {DATABASE_DIR_ENV}, else ~/{'/'.join(DATABASE_DIR_DEFAULT)})")
+    ap.add_argument("--db-relay", default=environ.get(RELAY_ENV) or os.path.join(environ.get("XDG_RUNTIME_DIR") or "/run/user", RELAY_DIR),
+                    help=f"the relay's socket folder mounted into the {TFSTATE_LABEL} runners (default: {RELAY_ENV}, else $XDG_RUNTIME_DIR/{RELAY_DIR})")
     ap.add_argument("--state", default=str(state_dir(environ)),
                     help=f"the scaler's state folder, which keeps its copy of GitHub's /meta (default: {STATE_ENV}, else ~/{'/'.join(STATE_DEFAULT)})")
     ap.add_argument("--stale-minutes", type=float, default=STALE_MINUTES,

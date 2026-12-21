@@ -66,8 +66,10 @@ def test_the_declared_runners_cover_every_selected_label_set_and_no_deploy_runne
 # need the development database run on the runner pool on ESI, in bash, on the runners labelled esi-db (E10), the only ones that reach it; the jobs that need
 # the Windows host stay on its runners (to-do row E8).
 DATABASE_POOL = ["self-hosted", "linux", "x64", "esi-db"]
-DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work"),     # the database agent job (decision 0066)
-                 ("terraform.yml", "apply"), ("terraform.yml", "drift")}   # the state on pgdt-db (decision 0088); no pull request starts them
+DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work")}      # the database agent job (decision 0066)
+# terraform.yml's jobs reach the state on pgdt-db (decision 0088) through the relay's socket, which the pool's esi-tfstate runners alone mount (#1432).
+TFSTATE_POOL = ["self-hosted", "linux", "x64", "esi-tfstate"]
+TFSTATE_JOBS = {("terraform.yml", "apply"), ("terraform.yml", "drift")}
 # The deploy jobs of an ESI account, each on that account's own runner (decision 0073): neither the database pool nor the Windows host. promote.yml's
 # gate is not listed here: its plan job chooses pgdt-svc or the Windows host, an expression this test does not resolve; tests/unit/test_promote.py holds it.
 ESI_DEPLOY_JOBS = {("promote.yml", "deploy"): ["self-hosted", "linux", "pgdt-svc"]}
@@ -78,7 +80,7 @@ WINDOWS_HOST_JOBS = {
 
 
 def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_database_job_runs_on_the_pool_in_bash():
-    seen, on_database, bad = set(), set(), []
+    seen, on_database, on_tfstate, bad = set(), set(), set(), []
     for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         wf = yaml.safe_load(f.read_text(encoding="utf-8"))
         default_shell = ((wf.get("defaults") or {}).get("run") or {}).get("shell")
@@ -99,6 +101,8 @@ def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_data
                     bad.append(f"{f.name}:{name} is an ESI deploy job but runs on {labels}")
             elif labels == DATABASE_POOL:
                 on_database.add((f.name, name))
+            elif labels == TFSTATE_POOL:
+                on_tfstate.add((f.name, name))
             else:
                 bad.append(f"{f.name}:{name} runs on {labels}: a job that needs neither the database nor the Windows host runs on ubuntu-latest")
             if runs and any(s.get("shell", shell) != "bash" for s in runs):
@@ -108,6 +112,7 @@ def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_data
     assert not bad, bad
     assert seen == set(WINDOWS_HOST_JOBS) | set(ESI_DEPLOY_JOBS), (set(WINDOWS_HOST_JOBS) | set(ESI_DEPLOY_JOBS)) - seen                              # a job that moved or went leaves this list in the same change
     assert on_database == DATABASE_JOBS, on_database                                                 # the database's runners take the database job alone
+    assert on_tfstate == TFSTATE_JOBS, on_tfstate                                                    # and the relay's, terraform.yml's alone
 
 
 # A job on a self-hosted runner runs for an event a fork can start only when the event's head is this repository (RUNBOOK, "Runner pool on ESI", fork
