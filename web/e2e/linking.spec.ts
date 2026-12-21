@@ -2,6 +2,7 @@ import { expect, test } from "./base";
 import { SERVED_COPY } from "../src/data/strings.served";
 import {
   allAreas,
+  brushYear,
   byArea,
   cursorHour,
   mapArrives,
@@ -14,6 +15,7 @@ import {
   monthBarBox,
   openKey,
   openNotes,
+  resetByDoubleClick,
 } from "./helpers";
 
 // The linking contract. Each region reads and writes one store; these tests prove a change in one is seen in the others.
@@ -354,12 +356,6 @@ test("flagged stations stay visible and searchable but never lead the ranking or
   expect(await page.getByTestId("inspector-frame").innerText()).not.toMatch(/stage2_|pvaware|truth|answer key/i);
 });
 
-// A double-click on the bar's right part, away from the handles (44 px targets on a phone).
-const resetByDoubleClick = async (page: import("@playwright/test").Page) => {
-  const bed = (await page.getByTestId("window-track-bed").boundingBox())!;
-  await page.mouse.dblclick(bed.x + bed.width * 0.9, bed.y + 12);
-};
-
 test("the month bar names the year's months, and the span being dragged is drawn until the button is released", async ({
   page,
 }) => {
@@ -370,10 +366,7 @@ test("the month bar names the year's months, and the span being dragged is drawn
   const docked = (await page.getByTestId("time-region").getAttribute("data-dock")) === "open";
   const labels = page.viewportSize()!.width < 640 ? 4 : 12;
   await expect(page.getByTestId("year-months").locator("span")).toHaveCount(docked ? 0 : labels);
-  const box = await monthBarBox(page);
-  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
+  await brushYear(page, 0.3, 0.5, { hold: true });
   // While the button is held the span is drawn; on release the window is set and the brush is gone.
   await expect(page.getByTestId("window-brush")).toBeVisible();
   await page.mouse.up();
@@ -386,11 +379,7 @@ test("the month bar names the year's months, and the span being dragged is drawn
   await expect(page.getByTestId("time-region")).toHaveAttribute("data-window", "");
   // The brush works again after a reset, by a double-click and by Escape: the bar starts no native drag that would cancel the pointer.
   for (const reset of ["dblclick", "escape"] as const) {
-    const again = await monthBarBox(page);
-    await page.mouse.move(again.x + again.width * 0.2, again.y + again.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(again.x + again.width * 0.6, again.y + again.height / 2, { steps: 6 });
-    await page.mouse.up();
+    await brushYear(page, 0.2, 0.6);
     await expect(page.getByTestId("time-region")).toHaveAttribute("data-window", /^\d+,\d+$/);
     if (reset === "dblclick") await resetByDoubleClick(page);
     else await page.keyboard.press("Escape");

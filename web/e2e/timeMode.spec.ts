@@ -1,22 +1,21 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./base";
 import { SERVED_COPY } from "../src/data/strings.served";
-import { open, openNational, setSlider, show, timeOnPhone, monthBarBox } from "./helpers";
+import {
+  brushYear as brush,
+  monthBarBox,
+  open,
+  openNational,
+  resetByDoubleClick,
+  setSlider,
+  show,
+  timeOnPhone,
+} from "./helpers";
 
 // The time control (docs/design/spec-time-mode.md, #320): Hour is the time mode; a drag across the month bar sets the time window, the slider runs over it,
 // playback loops inside it, and Escape, a double-click or "Show the whole year" go back. The map reads the cursor only, never the window, and nothing is averaged.
 
 const HOURS = 8760;
-
-/** Drags across the month bar from one fraction of the year to another. */
-const brush = async (page: Page, a: number, b: number) => {
-  const box = await monthBarBox(page);
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width * a, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * b, y, { steps: 8 });
-  await page.mouse.up();
-};
 
 const windowOf = async (page: Page): Promise<[number, number] | null> => {
   const w = await page.getByTestId("time-region").getAttribute("data-window");
@@ -184,8 +183,7 @@ for (const vp of WIDTHS)
 
         await zoomed();
         // Away from the handles, which are 44 px targets on a phone.
-        const bed = (await page.getByTestId("window-track-bed").boundingBox())!;
-        await page.mouse.dblclick(bed.x + bed.width * 0.9, bed.y + 12);
+        await resetByDoubleClick(page);
         await expect(page.getByTestId("time-region")).toHaveAttribute("data-window", "");
         await expect(page.getByTestId("window-label")).toHaveCount(0);
       });
