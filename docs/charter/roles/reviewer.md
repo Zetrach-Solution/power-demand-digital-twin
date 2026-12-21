@@ -19,7 +19,7 @@ Nothing. It posts its review on the pull request itself, through the reviewer id
 It may read everything. It changes nothing: no edits, no commits, no pushes, no
 database writes. Its writes are three, all on a pull request and all through the reviewer
 identity, which can do nothing else: a review comment, a native pull-request review
-(approve, request changes or comment), and adding or removing the `reserved` label (§6).
+(approve or comment, never request changes: the project lead's ruling of 2026-12-21), and adding or removing the `reserved` label (§6).
 
 ## 4. Autonomy
 
@@ -93,8 +93,8 @@ machine-readable form of the verdict; the prose above it is for people.
 
 **The native review (decision 0023 item 1).** Alongside the block, the reviewer submits a
 GitHub pull-request review on the exact head, through the reviewer identity:
-- **Approve** for `merge` or `merge_after_notes`; **Request changes** for `do_not_merge`. A
-  comment-only review is not an approval.
+- **Approve** for `merge` or `merge_after_notes`; **Comment** for `do_not_merge`: the reviewer
+  advises and never requests changes (the project lead's ruling of 2026-12-21). A comment-only review is not an approval.
 - **The `reserved` label** carries the reviewer's own reservation. The reviewer applies it,
   with the reason in a comment, whenever a change falls in a reserved class that the policy
   cannot compute, such as a conditional path that might move an
@@ -132,7 +132,7 @@ builds no environment, runs no code and waits for no check. One pass of the stro
 a push cancels the superseded review, and one head is reviewed once. Its prompt and schema
 are under `.github/onloop/`. The model only reports findings. The approval is decided by
 `governance/review_decision.py`: no blocking finding
-is an approval of the reviewer App; otherwise the review asks for changes once, listing the
+is an approval of the reviewer App; otherwise it posts one advisory comment review listing the
 blocking items, and the agent revises (at most three rounds). The ruleset still requires the
 checks and the code owners, so the approval does not wait for them.
 

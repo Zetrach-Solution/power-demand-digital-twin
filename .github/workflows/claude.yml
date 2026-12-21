@@ -3,7 +3,7 @@
 # Two ways in: the label `agent:work` on an issue, and a comment that begins `@claude` on an issue carrying `agent:work` or on an agent pull
 # request (branch claude/...). The job `admit` (claude_admit.yml) lets in only the accounts governance/policies/merge_gate.yaml trusts, the
 # project lead and the agents App, and on an agent pull request the reviewer App, whose comment is the automatic revision request (reviewer.yml,
-# the job `revise`: on a review that asks for changes or a red gates run, at most three rounds), on an issue or a pull request whose author is
+# the job `revise`: on a review with blocking findings or a red gates run, at most three rounds), on an issue or a pull request whose author is
 # trusted; every later job needs it. The "safe outputs"
 # pattern of GitHub Agentic Workflows: the job `agent` runs the model with the job's read-only token and no secret but the model's own,
 # leaves its commits on a local branch and uploads them as a git bundle with the pull request's text. `admit` has already uploaded, from the

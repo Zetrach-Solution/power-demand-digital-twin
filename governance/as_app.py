@@ -15,7 +15,7 @@ Two identities, chosen with `--identity` (default `agents`):
             merges its own pull requests (SO-11). Contents and pull requests read-write.
   reviewer  used only to post a review or a comment on a pull request, and to apply or remove
             the `reserved` label on one. It runs `gh` only — never `git` — and only
-            `gh pr comment`, `gh pr review` (approve, request changes or comment: the native
+            `gh pr comment`, `gh pr review` (approve or comment, never request changes, 2026-12-21: the native
             review is the verdict, decision 0023 item 1) and `gh pr edit N --add-label reserved`
             / `--remove-label reserved` (nothing else about a pull request may be edited);
             every other command, `git` included, is refused before any token is minted. Contents read-only, pull

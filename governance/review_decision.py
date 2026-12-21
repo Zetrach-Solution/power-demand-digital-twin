@@ -13,15 +13,14 @@ one action. It reads no network and runs nothing; it uses the standard library a
 This file has no `if __name__ == "__main__":` guard on purpose: the entry-point hook (.pre-commit-config.yaml) takes no new runnable
 script, so the workflow imports the module and calls `main`.
 
-The reviewer App approves only when the review's `blocking` list is empty, and only at the head that was reviewed.
-The required checks and the code owners are not read here: the ruleset of main holds the merge for them by itself, so an approval does not wait.
-Anything that cannot be read (findings not in the expected shape, a head the findings do not name, no changed path) is no approval: the
-decision is closed by default. Findings that cannot be read ask for no revision either, since the agent cannot fix them (action `none`).
-
-Actions: `approve`; `revise` (a review with changes requested); `none`.
+The reviewer App approves (event APPROVE) only when the review's `blocking` list is empty, and only at the head that was reviewed; otherwise
+it posts the findings as a COMMENT review and never blocks (the project lead, 2026-12-21): action `revise`. The required checks and the code
+owners are not read here: the ruleset of main gates the merge on them by itself, so an approval does not wait. Anything that cannot be read
+(findings not in the expected shape, a head the findings do not name, no changed path) is no approval: the decision is closed by default.
+Findings that cannot be read ask for no revision either, since the agent cannot fix them (action `none`).
 
 The revision loop (decision 0078, amending 0066; docs/decisions/0078-agent-jobs-are-dispatched-and-revised-by-github-events.md, merged by
-the project lead in #895): when the review asks for changes, or a check of gates.yml
+the project lead in #895): when the review has blocking findings, or a check of gates.yml
 fails, on an agent pull request (author pgdt-agents[bot], branch claude/... of this repository), reviewer.yml's job `revise` posts, as the
 reviewer App, a comment that begins `@claude`; claude.yml takes it as a revision run. `revision` decides: one request per head, at most CAP
 rounds per pull request, counted as the reviewer App's comments that begin `@claude`; at the cap the label NEEDS_HUMAN, and no more.
@@ -39,7 +38,7 @@ AGENT = "pgdt-agents[bot]"              # the agent jobs' account: only its pull
 CAP = 3                                 # automatic revision rounds per pull request
 NEEDS_HUMAN = "needs-human"             # the label at the cap; while a pull request carries it, nothing is asked automatically
 ROUND = "pgdt-revision-request"         # the marker of an automatic request, with its head: one request per head
-LEADS = {"review": "the automatic review asked for changes at `{head}`. Change the pull request so that nothing below blocks.",
+LEADS = {"review": "the automatic review found blocking findings at `{head}`. Change the pull request so that nothing below blocks.",
          "check": "a check of gates.yml failed at `{head}`. Fix its cause; the failed job's name and the last 80 lines of its log follow."}
 
 
@@ -54,7 +53,7 @@ def blocking_of(findings):
 
 
 def decide(*, head, findings, changed_paths):
-    """The decision. Pure. Returns {approve, action, head, conditions: {name: bool}, reasons: [str]}."""
+    """The decision. Pure. Returns {approve, action, event: APPROVE | COMMENT, head, conditions: {name: bool}, reasons: [str]}."""
     reasons = []
     said = findings.get("reviewed_head") if isinstance(findings, dict) else None
     unread = not re.fullmatch(r"[0-9a-f]{40}", head or "") or (findings is not None and said != head)
@@ -70,7 +69,7 @@ def decide(*, head, findings, changed_paths):
     conditions = {"blocking": blocking == []}
     approve = all(conditions.values()) and not unread and bool(changed_paths)
     action = "approve" if approve else ("revise" if blocking and not unread else "none")
-    return {"approve": approve, "action": action, "head": head, "conditions": conditions, "reasons": reasons}
+    return {"approve": approve, "action": action, "event": "APPROVE" if approve else "COMMENT", "head": head, "conditions": conditions, "reasons": reasons}
 
 
 def reviewed_at(reviews, head, login=REVIEWER):
@@ -183,8 +182,9 @@ def approval_body(pr, decision):
 
 
 def request_body(decision):
-    """The body of the review with changes requested: what blocks, for the agent's revision."""
-    return "\n".join([f"Automatic review: changes requested at `{decision['head']}`.", ""] + [f"- {r}" for r in decision["reasons"]]) + "\n"
+    """The body of the advisory findings review: what the agent must address (`blocking:`), read alike by its revision and by people."""
+    head = f"Automatic review: findings at `{decision['head']}` (advisory; the merge is gated by required checks and code owners)."
+    return "\n".join([head, ""] + [f"- {r}" for r in decision["reasons"]]) + "\n"
 
 
 def _load(path):
@@ -208,7 +208,7 @@ def main(argv=None):
     ap.add_argument("--truncated-at", type=int, help="the review read only this many lines of a longer diff")
     ap.add_argument("--out", required=True)
     ap.add_argument("--comment", help="write the review comment here")
-    ap.add_argument("--review", help="write the body of the approval or of the review with changes requested here")
+    ap.add_argument("--review", help="write the body of the approval or of the advisory findings review here")
     ap.add_argument("--summary", help="append the audit line here (the job summary) when approving")
     a = ap.parse_args(argv)
     findings = _load_or_none(a.findings)

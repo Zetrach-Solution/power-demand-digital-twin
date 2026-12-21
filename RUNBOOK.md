@@ -1373,7 +1373,7 @@ of the publication run). Whoever stops it for a window checks that 8001 stays fr
 
 `main` and the release tags are protected by rulesets: no direct push, no force push, one required check (`unit tests (no
 database)`, issue #678), tags immutable. The ruleset of `main` requires one approving review, never the
-author's own, and a code owner's approval when a changed path is in `.github/CODEOWNERS` (`require_code_owner_review = true`: the project lead for the files that file lists, kept by hand and validated by GitHub, decision 0048); a push dismisses earlier approvals. The only bypass actor is the repository admin role, in pull-request mode only: an admin merges through a pull request, never pushes. The ruleset's Rule insights and the organisation audit log record every merge to `main` and every bypass (decision 0068); the pull-request list filter `reviewed-by:pgdt-reviewer[bot]` lists the pull requests the reviewer App approved. The rulesets are a repository setting (Settings, Rules, Rulesets); the one-click way out is
+author's own, and a code owner's approval when a changed path is in `.github/CODEOWNERS` (`require_code_owner_review = true`: the project lead for the files that file lists, kept by hand and validated by GitHub, decision 0048); a push dismisses earlier approvals. The only bypass actor is the repository admin role, in pull-request mode only: an admin merges through a pull request, never pushes. The ruleset's Rule insights and the organisation audit log record every merge to `main` and every bypass (decision 0068); the pull-request list filter `reviewed-by:pgdt-reviewer[bot]` lists the pull requests the reviewer App approved. The reviewer App advises and never blocks (the project lead's ruling of 2026-12-21): on blocking findings it posts a comment review, never a request for changes, as GitHub Copilot code review and CodeRabbit do by default; the merge is gated by the required checks and the code owners. The rulesets are a repository setting (Settings, Rules, Rulesets); the one-click way out is
 Enforcement status: Disabled on the ruleset, the project lead only. A merge that is refused
 for ruleset reasons is not a bug in a check: read the message the ruleset gives.
 
@@ -1400,7 +1400,7 @@ The ruleset requires `unit tests (no database)` only. A pull request that breaks
 
 **The end-to-end specs are in no tier.** The project lead ruled on 2026-12-08 that they leave CI: the product is not live yet, and a front-end change is checked by hand in the UI inner loop. `e2e.yml` answers `workflow_dispatch` alone, no `pull_request`, no `merge_group`, no `push`, and the ruleset requires none of its checks. They run on request (see "The end-to-end specs run in eight shards" below).
 
-A red check on an agent pull request, or a review that asks for changes, starts the agent's revision on its own, at most three rounds ("Agent jobs", "Revise one").
+A red check on an agent pull request, or a review with blocking findings, starts the agent's revision on its own, at most three rounds ("Agent jobs", "Revise one").
 The author merges its own pull request through `governance/as_app.py` once GitHub allows it (SO-11):
 `python governance/as_app.py -- gh pr merge <N> --merge --match-head-commit <head>`. After the merge, the 05:00 `verify.py` on the main checkout covers main; a failure there is read by a person, and a revert is a pull request like any other.
 
@@ -2144,7 +2144,7 @@ development database, add `agent:db` first: only the `agent:work` event starts a
 recommended shape of the body, never a rule; it adds no label.
 
 **Revise one: the automatic loop.** An agent pull request (author `pgdt-agents[bot]`, branch `claude/...` of this repository) is
-revised without anyone in between. The job `revise` of `.github/workflows/reviewer.yml` runs when the reviewer requests changes at a head,
+revised without anyone in between. The job `revise` of `.github/workflows/reviewer.yml` runs when the reviewer's advisory comment review lists blocking findings at a head,
 and when a run of `gates.yml` on the pull request fails (`workflow_run`, main's copy). It posts, as the reviewer App, a comment that begins
 `@claude`: the review's body, or each failed job's name and the last 80 lines of its log. `claude.yml` takes that comment as a revision
 run (`claude_admit.yml` admits the reviewer App on an agent pull request only); the model commits on the pull request's branch,

@@ -4,9 +4,10 @@
 # (capped at DIFF_LINES lines; above the cap the first part is reviewed and the comment says so), gives it to one pass of the model, and posts:
 #   - one pull request comment, the review;
 #   - one review of the reviewer App at the head: an approval (a thumbs-up) when the findings' `blocking` list is empty
-#     (governance/review_decision.py), otherwise changes requested.
+#     (governance/review_decision.py), otherwise a comment review listing the findings: advisory, never a request for changes
+#     (the project lead, 2026-12-21); the merge is gated by the required checks and the code owners.
 #
-# The revision loop (decision 0078 (amends 0066); RUNBOOK.md, "Revise one"), the job `revise`: when the review asks for changes, or when a run of gates.yml
+# The revision loop (decision 0078 (amends 0066); RUNBOOK.md, "Revise one"), the job `revise`: when the review has blocking findings, or when a run of gates.yml
 # fails on a pull request (`workflow_run`, main's copy), and the pull request is an agent's (author pgdt-agents[bot], branch claude/... of
 # this repository), the reviewer App posts a comment that begins `@claude`, with the review's body or the failed jobs' names and the last 80
 # lines of their logs; claude.yml takes it as a revision run of the agent pipeline (claude_admit.yml admits the reviewer App on an agent
@@ -253,7 +254,7 @@ jobs:
           private-key: ${{ secrets.PGDT_REVIEWER_KEY_PEM }}
           permission-pull-requests: write
 
-      - name: the review comment, then the approval or the request for changes, at the head that was reviewed
+      - name: the review comment, then the approval or the advisory findings review, at the head that was reviewed
         if: ${{ steps.decision.outputs.action == 'approve' || steps.decision.outputs.action == 'revise' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -267,7 +268,7 @@ jobs:
           if [ "$now" != "$HEAD_SHA" ]; then echo "the head is now ${now}, not ${HEAD_SHA}: a later run reviews it; nothing posted"; exit 0; fi
           jq -n --rawfile body "$t/comment.md" '{body: $body}' > "$t/comment.json"
           rest_post "issues/${PR}/comments" "$t/comment.json"
-          event="APPROVE"; [ "$ACTION" = "approve" ] || event="REQUEST_CHANGES"
+          event="$(jq -r .event "$t/decision.json")"   # APPROVE or COMMENT (governance/review_decision.py): the reviewer never blocks
           jq -n --arg sha "$HEAD_SHA" --arg event "$event" --rawfile body "$t/review.md" '{event: $event, commit_id: $sha, body: $body}' > "$t/review.json"
           rest_post "pulls/${PR}/reviews" "$t/review.json"
           echo "${event} for #${PR} at ${HEAD_SHA}"
@@ -294,7 +295,7 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: gh workflow run agent_telemetry.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE" -f "run_id=${GITHUB_RUN_ID}"
 
-  # The revision loop (the header): the reviewer App asks the agent for a revision, on a review that asks for changes or a red run of gates.yml.
+  # The revision loop (the header): the reviewer App asks the agent for a revision, on a review with blocking findings or a red run of gates.yml.
   revise:
     name: "revise: ask the agent for a revision (at most three rounds)"
     needs: review
@@ -323,7 +324,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # What to revise, as data: the reviewer App's request for changes at this head (its body), or each failed job's name and the last 80 lines
+      # What to revise, as data: the reviewer App's findings review at this head (its body), or each failed job's name and the last 80 lines
       # of its log, before the runner's own clean-up and without the timestamps. Then the pull request and its comments, and the decision.
       - name: the pull request, its comments and what to revise, read from GitHub; the decision
         id: read
@@ -340,7 +341,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request_target" ]; then
             reason=review; pr="$PR_NUMBER"; head="$PR_HEAD"
             gh api --paginate "repos/${REPO}/pulls/${pr}/reviews?per_page=100" --jq '.[]' | jq -rs --arg sha "$head" \
-              '[.[] | select(.user.login == "pgdt-reviewer[bot]" and .commit_id == $sha and .state == "CHANGES_REQUESTED")] | last | .body // ""' > "$t/what.md"
+              '[.[] | select(.user.login == "pgdt-reviewer[bot]" and .commit_id == $sha and .state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings")))] | last | .body // ""' > "$t/what.md"
           else
             reason=check; head="$RUN_HEAD"
             pr="$(gh api "repos/${REPO}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${RUN_BRANCH}" --jq '.[0].number // empty')"
