@@ -105,6 +105,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from dt import paths  # noqa: E402  (standard library only)
+from dt.db import retired_names  # noqa: E402  (the names a database answers to until its rename)
 
 if str(ROOT / "orchestration") not in sys.path:
     sys.path.append(str(ROOT / "orchestration"))                # appended: no other module of that folder can shadow a name
@@ -238,7 +239,10 @@ def archive_name(db, when):
 
 
 def name_pattern(db):
-    return re.compile(rf"^{re.escape(db)}_\d{{8}}_\d{{6}}\.(dump|7z)$")
+    """<db>_<stamp>.dump or .7z, under every name the database answers to until its rename (#1373: retired_names.names_of, so the
+    warehouse's archives are read under pgdt_db and the name PGDT_DB_NAME gives on this host alike); the writer names an archive after `db`."""
+    stems = "|".join(map(re.escape, sorted(retired_names.names_of(db))))
+    return re.compile(rf"^(?:{stems})_\d{{8}}_\d{{6}}\.(dump|7z)$")
 
 
 def to_drop(files, keep_daily=KEEP_DAILY, keep_months=KEEP_MONTHS):

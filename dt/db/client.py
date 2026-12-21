@@ -93,11 +93,11 @@ if TYPE_CHECKING:
 Query: TypeAlias = "str | Composable"
 Params: TypeAlias = Sequence[Any] | Mapping[str, Any] | None
 
-# The warehouse by its pgdt names; retired_names.live() gives the names it carries on the hosts until the cut-over (to-do row B6).
+# The warehouse by its pgdt names; retired_names.live() gives the names it carries on the hosts until the cut-over (to-do row B6):
+# the database's comes from the host setting PGDT_DB_NAME until its rename (#1320), and is pgdt_db where it is unset.
 DEFAULT_CONTAINER = "pgdt-db"
 DEFAULT_DB = retired_names.live("pgdt_db")
-# The schema of the estimates and the register keeps its physical name until its stage 3 rename, whose target the project lead has
-# still to decide (the same section, `retired`). Code that must name the schema itself, as an allowlist of schemas does
+# The estimates schema keeps its physical name until its rename to `estimates` (#1320, slice 2; the registry's `retired`). Code that must name the schema itself, as an allowlist of schemas does
 # (db/dev_database.py), takes it from here, so the name is written once.
 ESTIMATES_SCHEMA = "lab_data"
 SUPERUSER = "postgres"

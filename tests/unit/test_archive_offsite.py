@@ -147,7 +147,7 @@ else:
     sys.exit(9)
 store_file.write_text(json.dumps(store), encoding="utf-8")
 '''
-WAREHOUSE_NEW, WAREHOUSE_OLD = "lab_database_20261201_020000.7z", "lab_database_20261130_020000.7z"
+WAREHOUSE_NEW, WAREHOUSE_OLD = "pgdt_db_20261201_020000.7z", "pgdt_db_20261130_020000.7z"
 AIRFLOW, PUB, KEYCLOAK = "airflow_20261201_031500.7z", "pgdt_pub_20261201_025000.7z", "lan-20261201T164500Z.7z"
 DAY = 86400
 NOW = 1_796_000_000
@@ -175,15 +175,15 @@ class World:
                            f"runpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
             exe.chmod(0o755)
         self.scenario({"about": {"total": 15 << 30, "used": 1 << 30, "free": 14 << 30}})
-        self.folders = {"DT_BACKUP_DIR": tmp_path / "lab_database_wsl", "DT_PUB_BACKUP_DIR": tmp_path / "pgdt_pub_wsl",
+        self.folders = {"DT_BACKUP_DIR": tmp_path / "pgdt_db_wsl", "DT_PUB_BACKUP_DIR": tmp_path / "pgdt_pub_wsl",
                         "DT_KEYCLOAK_BACKUP_DIR": tmp_path / "keycloak_wsl"}
         for f in self.folders.values():
             f.mkdir()
         self.plant("DT_BACKUP_DIR", WAREHOUSE_OLD, seven_zip(payload=b"old" * 30), age=DAY)
         self.plant("DT_BACKUP_DIR", WAREHOUSE_NEW, seven_zip(payload=b"new" * 40), age=7200)
-        self.plant("DT_BACKUP_DIR", "lab_database_20261201_030000.dump", b"PGDMP" + bytes(300), age=60)   # newer, plain: never chosen
-        self.plant("DT_BACKUP_DIR", "lab_database_20261201_030000.globals.sql", b"CREATE ROLE x;\n", age=60)
-        self.plant("DT_BACKUP_DIR", "lab_database_20261201_031000.7z.partial", seven_zip(), age=30)
+        self.plant("DT_BACKUP_DIR", "pgdt_db_20261201_030000.dump", b"PGDMP" + bytes(300), age=60)   # newer, plain: never chosen
+        self.plant("DT_BACKUP_DIR", "pgdt_db_20261201_030000.globals.sql", b"CREATE ROLE x;\n", age=60)
+        self.plant("DT_BACKUP_DIR", "pgdt_db_20261201_031000.7z.partial", seven_zip(), age=30)
         self.plant("DT_BACKUP_DIR", AIRFLOW, seven_zip(payload=b"af" * 20), age=2700)
         self.plant("DT_BACKUP_DIR", "archive_warehouse.log", b"ok\n", age=10)
         self.plant("DT_PUB_BACKUP_DIR", PUB, seven_zip(payload=b"pub" * 25), age=4200)
@@ -345,7 +345,7 @@ def test_a_kind_with_no_archive_or_no_folder_fails_by_name(world, capsys):
 
 @pytest.mark.parametrize("about", [{"total": 15 << 30, "used": (15 << 30) - (1 << 30)}, {"free": (1 << 30) + 10}, {"used": 5}, {}])
 def test_an_upload_that_would_not_fit_with_the_margin_is_refused_and_nothing_is_deleted(world, capsys, about):
-    world.seed("warehouse", ["lab_database_20261101_020000.7z", "lab_database_20261102_020000.7z", "lab_database_20261103_020000.7z"])
+    world.seed("warehouse", ["pgdt_db_20261101_020000.7z", "pgdt_db_20261102_020000.7z", "pgdt_db_20261103_020000.7z"])
     world.scenario({"about": about})
     assert world.run() == 1
     err = capsys.readouterr().err
@@ -357,10 +357,10 @@ def test_an_upload_that_would_not_fit_with_the_margin_is_refused_and_nothing_is_
 
 def test_older_copies_are_pruned_to_the_newest_n_only_after_the_new_copy_verified(world):
     older = warehouse_names(26, 27, 28, 29)
-    world.seed("warehouse", older + ["notes.txt", "airflow_20261101_031500.7z", "lab_database_20261125_020000.dump"])
+    world.seed("warehouse", older + ["notes.txt", "airflow_20261101_031500.7z", "pgdt_db_20261125_020000.dump"])
     assert world.run() == 0
-    assert world.remote("warehouse") == sorted(["lab_database_20261128_020000.7z", "lab_database_20261129_020000.7z", WAREHOUSE_NEW,
-                                                "notes.txt", "airflow_20261101_031500.7z", "lab_database_20261125_020000.dump"])
+    assert world.remote("warehouse") == sorted(["pgdt_db_20261128_020000.7z", "pgdt_db_20261129_020000.7z", WAREHOUSE_NEW,
+                                                "notes.txt", "airflow_20261101_031500.7z", "pgdt_db_20261125_020000.dump"])
     calls = world.calls()
     where = "onedrive:pgdt_offsite/warehouse"
     upload = next(i for i, c in enumerate(calls) if c[2] == "copyto" and c[4].startswith(where))

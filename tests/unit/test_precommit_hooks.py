@@ -349,7 +349,9 @@ def test_the_alias_map_is_the_registry_s_targets_and_nothing_else():
     assert len(set(pairs.values())) == len(pairs)                                                 # one new name per retired one
     by_target = {e["target"]: e for e in REGISTRY["retired"] if e.get("host_setting")}
     for new, setting in m.HOST_NAMED.items():                                                       # a name a host gives is the registry's too
-        assert by_target[new]["host_setting"] == setting and by_target[new].get("ratchet") is False, new
+        e = by_target[new]                                  # a role-described name the hook cannot see, or a retired name the hook refuses
+        assert e["host_setting"] == setting and (e.get("ratchet") is False) is not bool(re.search(RETIRED["entry"], e["name"])), new
+    assert m.LIVE == {} and m.HOST_NAMED["pgdt_db"] == "PGDT_DB_NAME"                                  # the database is host-named (#1373)
 
 
 # The alias map is on the retired-names hook's exclude list because pygrep cannot scope a file to a block; this holds it to the old ratchet's

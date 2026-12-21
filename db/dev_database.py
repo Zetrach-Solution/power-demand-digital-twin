@@ -1159,8 +1159,9 @@ def run_restore(args, log, profile=DEVDB):
     if os.name == "posix" and folder.is_dir() and folder.stat().st_mode & 0o077:
         w.stop(f"{folder} has mode {folder.stat().st_mode & 0o777:o}, which lets other accounts in: chmod 700 it (`pull` makes it so)")
     dump_file, roles, db = dump_pair(folder, profile)
-    if not profile.swap and db != DEFAULT_DB:
-        w.stop(f"{dump_file.name} is a dump of {db}; the warehouse of record is the database {DEFAULT_DB}")
+    from dt.db import retired_names
+    if not profile.swap and db not in retired_names.names_of(DEFAULT_DB):   # either name until the rename (#1373: PGDT_DB_NAME)
+        w.stop(f"{dump_file.name} is a dump of {db}; the warehouse of record is the database {' or '.join(sorted(retired_names.names_of(DEFAULT_DB)))}")
     manifest, as_of = dump_file.with_name(dump_file.name[:-len(".dump")] + ".json"), None
     if profile.swap:                              # devdb's copy carries the time it is as of, which only the drill's manifest gives
         as_of = json.loads(manifest.read_text(encoding="utf-8")).get("as_of") if manifest.is_file() else None

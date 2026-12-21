@@ -11,10 +11,12 @@ settings are renamed only on the cut-over day (stage 3, to-do row B6), when the 
     any object carries it;
   * a host setting is read by its new name, and its retired name is read when the new one is unset (`SETTINGS`, used by dt/paths.py).
 
-Two kinds of retired name. One is written below, in the alias map (LIVE, SETTINGS). The other never enters the tree, because it
-carries a person's name: the host gives it, in the host setting HOST_NAMED names (conf/deploy/host.env.template; the environment
-first, then the host env file, read by dt/paths.py). An object whose setting is unset is taken to carry its pgdt name, which is what
-every host will say after the cut-over. RUNBOOK.md ("Host settings") says which values this host sets.
+Two kinds of retired name. One is written below, in the alias map (LIVE, SETTINGS); LIVE is empty since the warehouse database became
+a host-named object (#1373). The other is given by the host, in the host setting HOST_NAMED names (conf/deploy/host.env.template; the
+environment first, then the host env file, read by dt/paths.py): a name that carries a person's name never enters the tree, and the
+warehouse database's name is a host setting until its rename (#1320), because the hosts rename it one by one. An object whose setting
+is unset is taken to carry its pgdt name, which is what every host will say after the rename. RUNBOOK.md ("Host settings") says which
+values this host sets.
 
 Removed on the cut-over day (to-do row B6): when the objects carry their new names, LIVE, SETTINGS and HOST_NAMED become empty, the
 retired names leave the guards with them, and this module goes once nothing imports it. Nothing else maps an old name to a new one.
@@ -32,9 +34,7 @@ import importlib.util
 import pathlib
 
 # naming-aliases-begin
-LIVE = {
-    "pgdt_db": "lab_database",  # the warehouse database
-}
+LIVE: dict[str, str] = {}
 SETTINGS = {
     "PGDT_DB_STACK_DIR": "PGDT_LAB_DATABASE_DIR",  # the checkout the database stack's start scripts run from
 }
@@ -44,6 +44,7 @@ SETTINGS = {
 HOST_NAMED = {
     "pgdt-db": "PGDT_DB_CONTAINER_NAME",  # the warehouse container
     "pgdt-db-data": "PGDT_DB_VOLUME_NAME",  # the warehouse's data volume
+    "pgdt_db": "PGDT_DB_NAME",  # the warehouse database, until its rename (#1320)
 }
 
 _paths: list = []  # the loaded dt/paths.py module, once

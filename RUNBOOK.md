@@ -274,6 +274,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | `PGDT_RUNNER_DIR` | only when `governance/elevated_tasks.ps1` part 4 is run | |
 | `PGDT_DB_CONTAINER_NAME` | the warehouse container's name on this host | the same name |
 | `PGDT_DB_VOLUME_NAME` | the warehouse volume's name on this host | |
+| `PGDT_DB_NAME` | the warehouse database's name on this host, `lab_database` until #1320's rename (unset means `pgdt_db`) | the same name |
 | `PGDT_LEGACY_TASK_PREFIX` | the prefix of the database stack's own start task | |
 | `PGDT_SESSION_RUNNER_2` | the name of the runner of the logged-on session (deploy-staging) | |
 | `PGDT_MEMBERS_SITE_ADDRESS` | the members' site address: the host's one address on the IIS network | the same address, when this account runs `release_up.sh lan` |
@@ -282,13 +283,15 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 **Names the repository does not write.** The warehouse container, its volume, the database
 stack's start task and the runner of the logged-on session still carry, on this host, names that hold a person's
 name. The tree names them by role (`pgdt-db`, `pgdt-db-data`) and never spells the names they carry; each
-host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`;
+host gives them in the four settings above, read at run time (`dt/db/retired_names.py` maps `pgdt-db` to `PGDT_DB_CONTAINER_NAME`, and the warehouse database `pgdt_db` to
+`PGDT_DB_NAME` until its rename;
 `tests/unit/test_forbidden_text.py` refuses the name in any tracked file). Set them in the host env file of every account that
 runs PGDT code against the warehouse, the WSL account that runs Airflow included:
 
 ```
 PGDT_DB_CONTAINER_NAME=<the warehouse container's name, as docker ps shows it>
 PGDT_DB_VOLUME_NAME=<the warehouse volume's name, as docker volume ls shows it>
+PGDT_DB_NAME=lab_database   # until #1320's rename; unset means pgdt_db
 PGDT_LEGACY_TASK_PREFIX=<the prefix of the database stack's own start task>
 PGDT_SESSION_RUNNER_2=<the session runner's name (deploy-staging), as GitHub lists it>
 ```

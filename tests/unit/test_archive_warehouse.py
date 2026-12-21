@@ -212,6 +212,18 @@ def test_the_names_are_those_of_backup_ps1():
         assert not p.match(other)
 
 
+def test_the_warehouse_archives_are_read_under_both_of_its_names_until_the_rename(monkeypatch):
+    """#1373: with PGDT_DB_NAME set, the archives of either name are read (judged and retained), whichever name the writer was given."""
+    monkeypatch.setenv("PGDT_DB_NAME", "lab_database")
+    for db in ("pgdt_db", "lab_database"):
+        p = w.name_pattern(db)
+        assert p.match("pgdt_db_20261126_020003.7z") and p.match("lab_database_20261126_020003.dump"), db
+        assert not p.match("pgdt_pub_20261126_020003.7z") and not p.match("airflow_20261126_020003.7z"), db
+    monkeypatch.delenv("PGDT_DB_NAME")
+    assert not w.name_pattern("pgdt_db").match("lab_database_20261126_020003.7z")
+    assert w.name_pattern("pgdt_airflow_db").match("pgdt_airflow_db_20261126_020003.7z")
+
+
 def test_the_database_name_comes_from_the_env_file(host):
     host["env"].write_text(f"POSTGRES_DB=warehouse\n{w.KEY_NAME}={KEY}\n", encoding="utf-8")
     assert w.main(host["args"]) == 0

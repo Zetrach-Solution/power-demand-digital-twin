@@ -79,10 +79,32 @@ def test_no_archive_fails():
 
 
 def test_only_archive_names_are_counted(tmp_path):
-    (tmp_path / "lab_database_20260909_020002.7z").write_bytes(b"x")
+    (tmp_path / "pgdt_db_20260909_020002.7z").write_bytes(b"x")
     (tmp_path / "backup.ps1").write_text("")
     (tmp_path / "firewall_before_20260911.wfw").write_bytes(b"x")
-    assert [a.name for a in c.archives(tmp_path)] == ["lab_database_20260909_020002.7z"]
+    assert [a.name for a in c.archives(tmp_path)] == ["pgdt_db_20260909_020002.7z"]
+
+
+def fresh_check():
+    """check_backup_fresh loaded anew by its file, so NAME is built from the host settings of the test (it is built at import)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_backup_fresh_fresh", ROOT / "governance" / "check_backup_fresh.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("db_name, accepted", [(None, {"pgdt_db"}), ("lab_database", {"pgdt_db", "lab_database"})])
+def test_the_warehouse_archives_take_every_name_the_database_answers_to_and_no_other(monkeypatch, db_name, accepted):
+    """#1373: both prefixes, pgdt_db and the name PGDT_DB_NAME gives on this host, until the rename; anything else is not a warehouse archive."""
+    if db_name:
+        monkeypatch.setenv("PGDT_DB_NAME", db_name)
+    else:
+        monkeypatch.delenv("PGDT_DB_NAME", raising=False)
+    name = fresh_check().NAME
+    for prefix in ("pgdt_db", "lab_database", "pgdt_pub", "pgdt_dbx", "lab_data", "airflow", "pgdt_airflow_db"):
+        assert bool(name.match(f"{prefix}_20260909_020002.7z")) is (prefix in accepted), prefix
+    assert name.match("pgdt_db_20260909_020002.dump") and not name.match("pgdt_db_20260909_020002.7z.partial")
 
 
 def test_main_reports_not_applicable_without_an_option_not_a_fail(capsys):
