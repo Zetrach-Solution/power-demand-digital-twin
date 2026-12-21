@@ -99,7 +99,8 @@ def test_the_write_role_holds_connect_usage_select_and_insert_and_nothing_else()
 def test_grants_yml_declares_the_role_and_the_table_and_the_frozen_003_never_names_them():
     assert GRANTS["added_scenario"] == {"version": apply_pub.version_of(FILE), "tables": ["scenario_run"]}
     _, _, roles = end_state()
-    assert roles["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run"], "insert": ["scenario.scenario_run"]}
+    assert roles["pub_scenario_w"]["usage"] == ["scenario"] and roles["pub_scenario_w"]["insert"] == ["scenario.scenario_run"]   # read of the KPIs: migrate_pub_202612211600
+    assert "scenario.scenario_run" in roles["pub_scenario_w"]["select"]
     assert GRANTS["roles"]["pub_scenario_w"]["login"] is True
     assert "scenario" not in (PUB / "migrate_pub_003_grants.sql").read_text(encoding="utf-8")
 

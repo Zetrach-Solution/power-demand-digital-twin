@@ -53,6 +53,10 @@ added_scenario:        # the schema scenario and its tables, created by a later 
   version: pub_202612152201
   tables: [scenario_run]
 
+added_scenario_result: # the served KPIs of a scenario run in schema scenario (dbt target lake appends them), created by a later migration
+  version: pub_202612211600
+  tables: [scenario_result_kpi]
+
 roles:
   pub_owner:           # owns every object; used by migrations only, never by a running service
     login: false
@@ -72,16 +76,19 @@ roles:
     login: true
     usage: [metadata]
     select: [metadata.access_log]
-  pub_scenario_w:      # the API's scenario write path: reads and inserts its organisation's runs (row-level security on pddt.organisation), nothing else
-    login: true
+  pub_scenario_w:      # the API's scenario write path: reads and inserts its organisation's runs (row-level security on pddt.organisation), and reads
+    login: true        # the KPIs of its organisation's succeeded runs (migrate_pub_202612211600), nothing else
     usage: [scenario]
-    select: [scenario.scenario_run]
+    select: [scenario.scenario_run, scenario.scenario_result_kpi]
     insert: [scenario.scenario_run]
   pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress,
-    login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300), nothing else
+    login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300),
+                       # and appends a running run's KPIs from the lake (dbt target lake, migrate_pub_202612211600), nothing else
     usage: [scenario, pub, metadata, pub_internal]
     select: [scenario.scenario_run, pub.station, pub.station_series, metadata.build_info, metadata.build_definition,
-             {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]}]   # column-level SELECT: no validation_tier, no rank_eligible_strict
+             {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]},   # column-level SELECT: no validation_tier, no rank_eligible_strict
+             scenario.scenario_result_kpi]
+    insert: [scenario.scenario_result_kpi]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE: the one role that holds any, and only these four
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database
