@@ -630,3 +630,87 @@ def test_the_compare_verb_exits_as_the_gate_does(arena, promoted, ring, tmp_path
         CH.main([*argv, "--evaluation-set", "evaluation_set@1", "--champion", arena["baseline"]])
         == 2
     )
+
+
+# ---------------------------------------------------------------- a shadow run's output scored as @challenger (#1329)
+
+
+def shadow(promoted, folder, *, outputs=None, version=None, snapshot=None, areas=("TEPCO", "KANSAI"), row_run=None):
+    """A run as `estimate_run`'s record leaves it: the rows @challenger would predict, per area under `hourly/`, and its tags."""
+    from dt.registry import estimate_job as J
+
+    version = version or promoted["challenger"]
+    long = pd.read_parquet(promoted["second"].inputs / "rows.parquet")
+    mlflow.set_experiment(CH.EXPERIMENT)
+    with mlflow.start_run(run_name="substation-load-challenger-shadow") as run:
+        mlflow.set_tags(
+            {
+                J.OUTPUTS_TAG: outputs or J.COMPLETE,
+                CH.MODEL_NAME_TAG: R.candidates(CH.NAME),
+                CH.MODEL_VERSION_TAG: version,
+                CH.INPUT_SNAPSHOT_TAG: snapshot or CH.snapshot_digest(CH.input_hashes(promoted["second"])),
+            }
+        )
+        folder.mkdir(parents=True)
+        for area in areas:
+            rows = long[long.utility == area].assign(run_id=row_run or run.info.run_id, model_version=version)
+            rows.to_parquet(folder / f"hourly_{area}.parquet")
+        mlflow.log_artifacts(str(folder), "hourly")
+    return run.info.run_id
+
+
+def report(client, gate_run_id):
+    return mlflow.artifacts.load_text(f"{client.get_run(gate_run_id).info.artifact_uri}/{G.REPORT_FILE}")
+
+
+def test_a_shadow_runs_output_is_scored_as_the_prediction_and_reused(arena, promoted, ring, tmp_path):
+    predicted = compare(arena, promoted["second"])
+    run_id = shadow(promoted, tmp_path / "out")
+    shadowed = compare(arena, promoted["second"], estimate_run_id=run_id)
+    assert shadowed.challenger_run_id != predicted.challenger_run_id
+    assert shadowed.champion_run_id == predicted.champion_run_id
+    ours, theirs = (ring.get_run(r).data for r in (shadowed.challenger_run_id, predicted.challenger_run_id))
+    for name in H.NAMES:
+        assert ours.metrics[name] == pytest.approx(theirs.metrics[name])
+    assert ours.tags[CH.ESTIMATE_RUN_TAG] == run_id and CH.ESTIMATE_RUN_TAG not in theirs.tags
+    assert f"- Challenger's output: shadow run `{run_id}`" in report(ring, shadowed.gate.run_id)
+    assert "- Challenger's output: predicted in the evaluation run" in report(ring, predicted.gate.run_id)
+    scored = len(evaluations(ring))
+    again = compare(arena, promoted["second"], estimate_run_id=run_id)
+    assert again.challenger_run_id == shadowed.challenger_run_id and len(evaluations(ring)) == scored
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        ({"outputs": "pending"}, "estimate_outputs"),
+        ({"outputs": "failed"}, "estimate_outputs"),
+        ({"version": "1"}, "model_version"),
+        ({"snapshot": "0" * 64}, "input_snapshot_sha256"),
+        ({"areas": ("TEPCO",)}, "no hourly file of KANSAI"),
+        ({"row_run": "another"}, "run_id is not"),
+    ],
+)
+def test_a_shadow_run_that_does_not_match_is_refused(arena, promoted, ring, tmp_path, change, match):
+    run_id = shadow(promoted, tmp_path / "out", **change)
+    scored, gated = len(evaluations(ring)), len(gates(ring))
+    with pytest.raises(ValueError, match=match):
+        compare(arena, promoted["second"], estimate_run_id=run_id)
+    assert (len(evaluations(ring)), len(gates(ring))) == (scored, gated)
+
+
+def test_a_shadow_run_is_refused_as_the_champion(arena, promoted, ring, tmp_path):
+    run_id = shadow(promoted, tmp_path / "out")
+    scored = len(evaluations(ring))
+    with pytest.raises(ValueError, match="@challenger only"):
+        CH.score(
+            R.CHAMPION, TRUTH, SUBS, evaluation_set=arena["sets"]["1"], input_location=promoted["second"],
+            protocol=PROTOCOL, estimate_run_id=run_id, **arena["paths"],
+        )  # fmt: skip
+    assert len(evaluations(ring)) == scored
+
+
+def test_the_compare_verb_lists_the_estimate_run(capsys):
+    with pytest.raises(SystemExit):
+        CH.main(["compare", "--help"])
+    assert "--estimate-run" in capsys.readouterr().out
