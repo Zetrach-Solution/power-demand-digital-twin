@@ -509,6 +509,7 @@ reh_cp "$STAGE"/lab_database_*.dump pgdt_drill_lab:/tmp/r.dump
 reh_cp "$STAGE"/lab_database_*.globals.sql pgdt_drill_lab:/tmp/r.globals.sql
 # 3. the roles first: without them pg_restore fails every GRANT, owner change and policy that names a role (#357)
 reh_exec pgdt_drill_lab psql -U postgres -d postgres -X -f /tmp/r.globals.sql    # one error is expected: role "postgres" already exists
+#    a globals file made before migrate_202612210000 brings back the NDA tier's group role it retires (#728); see "The restore order" below
 # 4. then the restore; the owners come back with the roles, so there is no --no-owner. An archive made before 2026-12-10 still holds
 #    the schema proprietary: add --exclude-schema=proprietary ("Off-site copy (OneDrive)")
 reh_exec pgdt_drill_lab pg_restore -U postgres -d lab_database -j 4 /tmp/r.dump
@@ -521,7 +522,10 @@ reh_exec pgdt_drill_lab pg_restore -U postgres -d lab_database -j 4 /tmp/r.dump
 
 **The restore order, on any host.** (1) Open the archive: it holds `<db>_<stamp>.dump` and `<db>_<stamp>.globals.sql`.
 (2) In a fresh server, run the `.globals.sql` file with `psql` as the superuser, connected to `postgres`; the only error it
-may report is that the bootstrap superuser already exists. (3) `pg_restore` the dump into an empty `lab_database`, keeping
+may report is that the bootstrap superuser already exists. A `.globals.sql` made before migrate_202612210000 brings back the NDA
+tier's NOLOGIN group role, which that migration retires (#728); after the restore, the superuser runs the migration again through
+the logged route (`DT_DB_SUPERUSER=1`, `psql -1 -v ON_ERROR_STOP=1 -f` the file) and it removes the role. The file refuses any
+server but the warehouse of record, so a drill's throwaway keeps the role and is disposed of with it. (3) `pg_restore` the dump into an empty `lab_database`, keeping
 owners. (4) Check that `pg_policies` has the 14 policies of `lab_data.substation_master` (8) and `lab_data.estimation_run`
 (6; migrate_072 added one read policy to each for `pgdt_ci_ro`), and that no `pg_restore` error line says `role ... does not exist`. (5) Set each login role's password from its own
 secret (`ALTER ROLE ... PASSWORD`, over stdin, never in a file of the repository). An archive written by `backup.ps1` has no
@@ -664,9 +668,10 @@ tried; a restore is a separate, reviewed step.
 
 **The ruling (the project lead, 2026-12-01, gap S4; decision 0054).** The off-site copy of the backups goes to the project lead's
 OneDrive (a personal Microsoft account), **encrypted archives only**; it has about 1 TB for backups. No plain file, no extract, no
-other service. Warehouse archives made before 2026-12-10, on OneDrive and in the sealed folder, still hold the NDA schema
-`proprietary` until retention removes them (#728); a restore of one brings the schema back, so it runs `pg_restore` with
-`--exclude-schema=proprietary`.
+other service. Since 2026-12-15 OneDrive holds only warehouse archives made after 2026-12-10, so none of its copies holds the
+NDA schema `proprietary` (checked on #728). The sealed folder on the Windows host still holds warehouse archives made before
+2026-12-10, which hold that schema until retention removes them (#728); a restore of one brings the schema back, so it runs
+`pg_restore` with `--exclude-schema=proprietary`.
 
 **What runs.** Three timers run `db/archive_warehouse.py offsite` (the code is `db/archive_offsite.py`; the backups' entry point
 takes it, so it adds no runnable script) at 04:00, each for the kinds its host holds, named by `PGDT_OFFSITE_KINDS` in that host's
