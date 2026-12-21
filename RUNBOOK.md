@@ -2136,7 +2136,10 @@ gates. The Lead session does small issues itself; agent jobs are for long, Linux
 dispatcher, `agent_dispatch.yml`, starts it by adding `agent:work` when a slot is free (see "The cap") and every issue it is blocked by is
 closed: GitHub's own "blocked by" links (REST `issues/{n}/dependencies/blocked_by`), and the `Blocked by #N` lines of the form's
 Dependencies field. Oldest issue first. Closing a blocker starts the dispatcher, so its dependents start without anyone relabelling them;
-removing a dependency starts no workflow, so dispatch the dispatcher by hand then
+a held issue need not even carry `agent:ready` (#1334): when an issue closes, the dispatcher adds `agent:ready` to each issue it was
+blocking (GitHub's own "blocked by") that waits for nothing else, carries none of `agent:ready`, `agent:work` and `needs-human`, and is a
+spec (a heading `Done when` or `Acceptance`) written by `project_lead_login` or `bot_login`. So record a held issue's blockers natively.
+Removing a dependency starts no workflow, so dispatch the dispatcher by hand then
 (`python governance/as_app.py -- gh workflow run agent_dispatch.yml`). It applies admit's rule to the queue: the last account that added
 `agent:ready` must be `project_lead_login` or `bot_login` of `merge_gate.yaml`, or the issue is skipped with a warning in the run's log
 (admit then sees only the agents App, which added `agent:work`). The Lead session no longer decides when a job starts and no longer

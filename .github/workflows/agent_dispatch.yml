@@ -14,6 +14,12 @@
 # "blocked by" (REST `issues/{n}/dependencies/blocked_by`) and the `Blocked by #N` lines of the issue form's Dependencies field, and swap
 # its labels. An issue that already carries `agent:work` (a person started it by hand, the override) only loses `agent:ready`.
 #
+# Release (#1334): on an issue closed, the run first reads the issues it was blocking (REST `issues/{n}/dependencies/blocking`) and adds
+# `agent:ready` to each that is open, waits for nothing else (the same blocker test as the queue's), carries none of `agent:ready`,
+# `agent:work` and `needs-human`, and is a spec: a heading `Done when` (the issue form's field) or `Acceptance` (the Lead's issues), written
+# by project_lead_login or bot_login, so a label the agents App adds never queues a stranger's issue. A held issue records its blockers
+# with GitHub's "blocked by" and needs no other label or text.
+#
 # Trust: claude_admit.yml admits on the account that added `agent:work`, here the agents App. So this workflow applies admit's rule to the
 # account that added `agent:ready`: the last one must be project_lead_login or bot_login of governance/policies/merge_gate.yaml, or the
 # issue is skipped with a warning. The label is added with the agents App's token (environment `agent-job`), because a label added with
@@ -85,6 +91,33 @@ jobs:
             };
             const isOpen = (n) => github.rest.issues.get({ owner, repo, issue_number: n }).then((r) => r.data.state !== 'closed', () => true);
             const unready = (n) => github.rest.issues.removeLabel({ owner, repo, issue_number: n, name: 'agent:ready' });
+            // What an issue still waits for: its open native blockers, and the open issues its `Blocked by #N` lines name.
+            const openBlockers = async (issue) => {
+              const native = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by',
+                { owner, repo, issue_number: issue.number, per_page: 100 });
+              const open = native.filter((b) => b.state !== 'closed').map((b) => b.number);
+              for (const m of (issue.body || '').matchAll(/^\s*(?:[-*]\s*)?Blocked by #(\d+)/gim)) {
+                const b = Number(m[1]);
+                if (!native.some((x) => x.number === b) && !open.includes(b) && await isOpen(b)) open.push(b);
+              }
+              return open;
+            };
+            if (context.eventName === 'issues' && context.payload.action === 'closed') {
+              const closed = context.payload.issue.number;
+              const dependants = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking',
+                { owner, repo, issue_number: closed, per_page: 100 });
+              for (const d of dependants) {
+                if (d.state === 'closed' || d.pull_request) continue;
+                if (d.labels.some((l) => ['agent:ready', 'agent:work', 'needs-human'].includes(l.name))) continue;
+                if (!/^#{1,6}\s*(?:Done when|Acceptance)\b/im.test(d.body || '') || !trusted.includes(d.user?.login)) {
+                  core.info(`#${d.number} is not a spec of ${trusted.join(' or ')}; not released`); continue;
+                }
+                const open = await openBlockers(d);
+                if (open.length) { core.info(`#${d.number} still waits for #${open.join(', #')}`); continue; }
+                await github.rest.issues.addLabels({ owner, repo, issue_number: d.number, labels: ['agent:ready'] });
+                core.notice(`#${d.number} released (agent:ready): #${closed}, its last open blocker, closed`);
+              }
+            }
             let running = await inFlight(), started = 0;
             core.info(`agent jobs in flight: ${running} of ${cap}`);
             const queue = await github.paginate(github.rest.issues.listForRepo,
@@ -93,13 +126,7 @@ jobs:
               const n = issue.number;
               if (issue.labels.some((l) => l.name === 'agent:work')) { await unready(n); continue; }   // started by hand
               if (running >= cap) break;
-              const native = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by',
-                { owner, repo, issue_number: n, per_page: 100 });
-              const open = native.filter((b) => b.state !== 'closed').map((b) => b.number);
-              for (const m of (issue.body || '').matchAll(/^\s*(?:[-*]\s*)?Blocked by #(\d+)/gim)) {
-                const b = Number(m[1]);
-                if (!native.some((x) => x.number === b) && !open.includes(b) && await isOpen(b)) open.push(b);
-              }
+              const open = await openBlockers(issue);
               if (open.length) { core.info(`#${n} waits for #${open.join(', #')}`); continue; }
               const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: n, per_page: 100 });
               const by = events.filter((e) => e.event === 'labeled' && e.label?.name === 'agent:ready').map((e) => e.actor?.login).pop();
