@@ -340,8 +340,8 @@ components:
   estimate_run:
     name: estimate_run
     technology: "Airflow DAG, generic"
-    status: planned
-    description: "batch inference: predict, area by area"
+    status: parked
+    description: "batch inference: predict, area by area, the version's image by digest (DockerOperator, the provider's operator for an image with a batch entry point; @task.docker would replace the entry point with a Python callable, which this image does not take); a shadow run, its output in MLflow only"
     to_be: {status: running, change: new, decisions: ["0080", "0081"]}
   scenario_run:
     name: scenario_run
@@ -513,7 +513,7 @@ relations:
   gate_registers: {from: promotion_gate, to: mlflow, verb: "Registers a passing version", protocol: MLflow client, status: planned}
   release_promotes: {from: approval, to: mlflow, verb: Moves @champion, protocol: "promote.yml, promotion account", status: planned}
   estimate_resolves: {from: estimate_run, to: mlflow, verb: Resolves @champion, protocol: MLflow client, status: planned}
-  estimate_predicts: {from: estimate_run, to: model_pyfunc, verb: "Calls predict, area by area", protocol: "@task.docker", status: planned}
+  estimate_predicts: {from: estimate_run, to: model_pyfunc, verb: "Calls predict, area by area", protocol: DockerOperator, status: parked}
   estimate_writes: {from: estimate_run, to: warehouse_db, verb: Writes run-keyed estimates, protocol: "SQL, COPY", status: planned}
   pyfunc_estimator: {from: model_pyfunc, to: model_estimator, verb: Wraps, protocol: python_function, status: planned}
   estimator_features: {from: model_estimator, to: model_features, verb: Takes the inputs from, protocol: call, status: planned}
@@ -1059,9 +1059,9 @@ concerns:
       - path: packages/substation-load/uv.lock
         extends: dbt/uv.lock
         why: "the substation load engine's own locked environment and image (packages/substation-load/Dockerfile); its direct pins equal requirements_lock.txt's (tests/unit/test_substation_load_model.py)"
-      - path: orchestration/wsl/airflow_lineage_requirements.txt
+      - path: orchestration/wsl/airflow_provider_requirements.txt
         second: untracked
-        why: "an unhashed requirements list for Airflow's lineage provider"
+        why: "an unhashed requirements list for Airflow's providers (OpenLineage, Docker)"
     elsewhere:
       - where: "Airflow's own virtual environment from the upstream constraints file (orchestration/wsl/install_airflow.sh), and the Linux clone's .venv for Airflow tasks"
         second: untracked

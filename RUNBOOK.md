@@ -3694,6 +3694,18 @@ baseline, tagged `champion_source` (`registry` or `baseline_run`), with the comp
 `promotion_gate/report.md`. It prints the model, both versions and runs, the set, the verdict and the gate run; exit 0 passed, 1 failed,
 2 refused. The release entry's third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
 
+**A shadow run: `estimate_run`** (decision 0081 point 3, `orchestration/dags/estimate_run.py`, #1328): the generic batch inference DAG
+runs a registered version's image by digest, area by area, with Airflow's Docker provider, as one MLflow run. It needs, as `pgdt-svc`:
+the provider pins in Airflow's venv (`bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh`, then `stop_airflow.sh` and
+`start_airflow.sh`); `docker info` answering as rootless at `DOCKER_HOST` (airflow_env.sh exports the account's socket); the host setting
+`PGDT_ENGINE_TRUTH_DIR`, the truth folder; `~/.mlflow/credentials` holding the `airflow` account's MLflow login (mounted read-only into the
+container, never passed through Airflow); and what plan needs: the reader role for `dbt_prod`, a complete input export and a version at
+`substation-load-candidates@challenger`. Unpause it and trigger it with `model=substation-load`, `alias=challenger` (the default; the
+areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, and record logs every
+area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly/` artifacts, with `outputs.json`, and tags it
+`estimate_outputs=complete`; a failed run is tagged `failed`. That output stays in MLflow: nothing reads it, no table is written and the
+DAG has no outlets.
+
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.
 
