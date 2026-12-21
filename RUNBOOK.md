@@ -1691,7 +1691,7 @@ clone is pinned to one release tag from one source, GitHub, moved by one command
    origin is not GitHub's.
 2. **Read key.** One read-only deploy key per account: `ssh-keygen -t ed25519` on the account, the private key never leaves it, the
    public key added to the repository as read-only by the project lead (by Terraform once #501 lands). No script here makes or places a key.
-3. **The move** is `python -I ~/pgdt/repo/governance/host_tasks.py checkout --target clone --role user|svc|prd --to <tag>`. On
+3. **The move** is `python -I ~/pgdt/repo/governance/host_tasks.py checkout --target clone --role user|stg|svc|prd --to <tag>`. On
    `pgdt-svc` nobody runs it by hand: the deploy job does (next section). It refuses, changing nothing, an origin that is not GitHub's, a
    name that is not a `conf/deploy/promote.py` tag, a tag the clone does not know or whose commit is not on `origin/main`, and a clone
    with any change or untracked file (bytecode caches aside). Then it detaches the clone at the tag, rebuilds the environments
@@ -1914,11 +1914,13 @@ systemctl --user edit pgdt-disk-budget.service            # another budget: [Ser
 
 No Healthchecks check pings these timers yet: the host has no state folder for the ping URLs, so a failed unit is the signal.
 
-The script also writes the services of `user_host_services` of the same file, the runner pool's `pgdt-runner-scaler.service`, the
-three staging units `pgdt-stg-*.service` and the development database's `pgdt-dev-db.service`, and never enables or starts one:
-"Runner pool on ESI", "Staging on ESI" and "Development database on ESI" have that step.
+The script also writes the services of `user_host_services` of the same file, the runner pool's `pgdt-runner-scaler.service` and the
+development database's `pgdt-dev-db.service`, and never enables or starts one: "Runner pool on ESI" and "Development database on ESI"
+have that step.
 
-That is the script's default role, `--role user`. With `--role svc` it sets up the data platform account `pgdt-svc` instead: the same two
+That is the script's default role, `--role user`. With `--role stg` it sets up the staging account `pgdt-stg` instead: the same two
+timers, no kernel modules, no devcontainer CLI and no backup tools, and the four staging units of `stg_host_services` ("Staging on ESI").
+With `--role svc` it sets up the data platform account `pgdt-svc`: the same two
 timers, no kernel modules and no devcontainer CLI, 7-Zip and rclone, and the unit files of `conf/deploy/systemd/svc` and the units of `svc_host_services` ("The data
 platform on ESI").
 
@@ -2385,7 +2387,7 @@ the Windows host ("Staging deploys itself") is unchanged.
 
 | part | where | what |
 |---|---|---|
-| user units `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` | `conf/deploy/host_tasks.yaml`, `user_host_services`, `staging` | one container each, on the Docker network `pgdt-stg`, each `docker run --pull never` of a pin; the database on its release's volume `pgdt-stg-pub-<tag>`, the proxy on 127.0.0.1:18443 (Caddy's internal CA) with its release's basemap volume `pgdt-stg-basemap-<tag>`; written by `install_user_env.sh`, enabled by hand (below) |
+| user units `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` | `conf/deploy/host_tasks.yaml`, `stg_host_services`, `staging` | one container each, on the Docker network `pgdt-stg`, each `docker run --pull never` of a pin; the database on its release's volume `pgdt-stg-pub-<tag>`, the proxy on 127.0.0.1:18443 (Caddy's internal CA) with its release's basemap volume `pgdt-stg-basemap-<tag>`; written by `install_user_env.sh --role stg`, enabled by hand (below) |
 | served file | `~/pgdt/staging/current.env` | the tag, the three pins and the two volumes (database, basemap) the units run; written only by `staging_deploy.py bundle` and `rollback`, holds no secret |
 | staging deploy log | `~/pgdt/staging/deploys.jsonl` | one line per `bundle` and `rollback`: time, action, outcome, tag, commit, run, pins, volumes, and the line a rollback goes to |
 | release bundles | `~/pgdt/staging/releases/<tag>/` | copies of `conf/deploy/build_bundle.py`'s folders ("Building a release bundle"); private: they hold the members' content, so `bundle` refuses one that group or other may read |
@@ -2411,8 +2413,8 @@ to the account's agent collector, `pgdt-stg-otelcol.service`, with `deployment.e
 **Set it up, once, as `pgdt-stg`.** From the clone `~/pgdt/repo` at a merged commit:
 
 ```bash
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --check     # linger, subordinate ids, rootless Docker: forward any administrator line
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh             # sops and age into ~/.local/bin, the units into ~/.config/systemd/user
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg --check   # linger, subordinate ids, rootless Docker: forward any administrator line
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg           # sops and age into ~/.local/bin, the units into ~/.config/systemd/user
 docker info --format '{{.Driver}}'                                  # a containerd snapshotter (overlayfs, fuse-overlayfs), not overlay2: pins resolve only in that store
 ```
 
@@ -2421,7 +2423,7 @@ If the driver is `overlay2`, put `{"features": {"containerd-snapshotter": true}}
 
 ```bash
 mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt && chmod 600 ~/.config/sops/age/keys.txt   # once; never over a key
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh             # now also writes ~/.config/pgdt/.sops.yaml, to this key's recipient
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg  # now also writes ~/.config/pgdt/.sops.yaml, to this key's recipient
 cd ~/.config/pgdt && umask 077
 for n in PUB_DB_PASSWORD PUB_API_RO_PASSWORD PUB_API_INTERNAL_PASSWORD PUB_LOG_W_PASSWORD; do printf '%s=%s\n' "$n" "$(openssl rand -hex 24)"; done \
   | SOPS_CONFIG=~/.config/pgdt/.sops.yaml sops encrypt --input-type dotenv --output-type dotenv --filename-override staging.sops.env > staging.sops.env
@@ -2430,6 +2432,21 @@ grep -c '=ENC\[AES256_GCM,' staging.sops.env                        # 5: the fou
 
 `printf` is the shell's own, so no value reaches a process list. A password is set when a release's volume is restored, so a new
 secrets file takes effect at the next `bundle` of a tag not yet served; a rollback to a volume restored before it then does not connect.
+
+**Moving an existing `pgdt-stg` to the role `stg` (once).** An account set up before the role `stg` existed was installed with the role
+`user`, and so also holds the runner pool's and the development database's units. As `pgdt-stg`, with the clone at a release that holds
+the role `stg`:
+
+```bash
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg
+systemctl --user disable --now pgdt-dev-db-refresh.timer
+rm ~/.config/systemd/user/{pgdt-runner-scaler.service,pgdt-dev-db.service,pgdt-dev-db-refresh.service,pgdt-dev-db-refresh.timer}
+systemctl --user daemon-reload
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg --check   # nothing to do
+```
+
+Then, in the personal account, remove the four `pgdt-stg-*.service` files from `~/.config/systemd/user` (none is enabled there) and run
+`systemctl --user daemon-reload`. The staging units, the served file, the volumes and the secrets are untouched, so staging keeps serving.
 
 **Deploy a release.** The bundle is built on the Windows host ("Building a release bundle", `--from-record`) and copied to the server
 over the VPN. It holds the members' content, so it leaves the Windows host only on the project lead's go
@@ -2499,7 +2516,7 @@ bundle folder with it. Never `docker volume prune` on this account.
 
 **Retire condition.** Staging on ESI retires when the members' site and staging move together to another host or when staging on the
 Windows host becomes the only staging again. Then: `systemctl --user disable --now` the three units, and one pull request removes the
-`staging` entry from `user_host_services` and `UNITS` in `install_user_env.sh`, the `staging` profile of `staging_deploy.py` (its
+`stg_host_services` section and the role `stg` (`HOST_ROLES`, `ROLE_UNITS` in `install_user_env.sh`), the `staging` profile of `staging_deploy.py` (its
 `bundle`, `rollback` and `show` commands with their tests too, unless production on ESI still uses them), this section and the
 glossary rows of the served file and the staging deploy log.
 
@@ -2513,7 +2530,7 @@ on every `staging_deploy.py` command. Until the cut-over, the members' site on t
 
 | | staging (`pgdt-stg`) | production (`pgdt-prd`) |
 |---|---|---|
-| units | `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` (`user_host_services`) | `pgdt-prd-pubdb` (its container is `pgdt_pub_prd`, the name the backup admits), `pgdt-prd-api`, `pgdt-prd-web`, and the Keycloak units `pgdt-prd-kcdb` and `pgdt-prd-keycloak` (`prd_host_services`) |
+| units | `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` (`stg_host_services`, `--role stg`) | `pgdt-prd-pubdb` (its container is `pgdt_pub_prd`, the name the backup admits), `pgdt-prd-api`, `pgdt-prd-web`, and the Keycloak units `pgdt-prd-kcdb` and `pgdt-prd-keycloak` (`prd_host_services`) |
 | listener | 127.0.0.1:18443, Caddy's internal CA | port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate. Nothing listens on the loopback |
 | origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN` (https://<members-site-host>:8443, never written in the repository): the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to `PGDT_MEMBERS_SITE_ADDRESS` with the origin's host name for TLS and `Host` (as `curl --resolve`) |
 | secrets | the four database passwords | those four and `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`; none shared with staging or the Windows host |
@@ -4067,8 +4084,8 @@ deploy and promotion check, not the measurement.
 **The staging API's metrics.** Staging is the same pattern in `pgdt-stg`: `pgdt-stg-api.service` sends to `pgdt-stg-otelcol.service`
 (the network `pgdt-stg`, the same `otelcol-agent.yaml`) with `deployment.environment.name=staging`, and the gateway's list names
 `pgdt-stg` as well. The members' rules, alerts and dashboard select production only, so staging's series are recorded for diagnosis and
-page no one. The role `user` writes the agent's unit in the personal account too; it is enabled on `pgdt-stg` alone, the one account of
-the role the gateway's list names. Once production's agent runs, with the clones at a release that holds this paragraph:
+page no one. The role `stg` writes the agent's unit, and `pgdt-stg` is the one account of that role, the one the gateway's list
+names. Once production's agent runs, with the clones at a release that holds this paragraph:
 
 ```bash
 # as pgdt-svc: the last line of the host env file wins

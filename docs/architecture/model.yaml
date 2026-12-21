@@ -643,7 +643,7 @@ deployment:
       technology: "Caddy, API, pgdt_pub"
       binds: ["127.0.0.1:18443"]
       note: "a release bundle by digest; no Keycloak"
-      defined_by: {outside: "the units of conf/deploy/host_tasks.yaml user_host_services, staging (RUNBOOK, Staging on ESI)"}
+      defined_by: {outside: "the units of conf/deploy/host_tasks.yaml stg_host_services, staging (RUNBOOK, Staging on ESI)"}
     airflow_svc:
       name: Airflow
       node: esi_svc
@@ -1046,7 +1046,7 @@ concerns:
       - where: "lab_database's docker-compose.yml (a second definition of the warehouse container) and docker-compose.tools.yml (pgAdmin, Metabase and Grafana on :latest), another repository"
         second: untracked
         why: "docker-compose.yml here is the warehouse's definition"
-      - where: "the staging units of the ESI user-space host (conf/deploy/host_tasks.yaml user_host_services, staging): one docker run --pull never per container of a release bundle, no compose file (RUNBOOK, Staging on ESI)"
+      - where: "the staging units of the ESI user-space host (conf/deploy/host_tasks.yaml stg_host_services, staging): one docker run --pull never per container of a release bundle, no compose file (RUNBOOK, Staging on ESI)"
         second: untracked
         why: "to-do row E11 asked for user units with linger there; the containers are the release stack's (compose.yaml) without Keycloak"
   python_envs:

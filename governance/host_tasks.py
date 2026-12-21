@@ -10,7 +10,7 @@ PowerShell that would register a task as declared. The shape is governance/runne
     python -I governance/host_tasks.py checkout --back                            # undoes the last recorded move (jobs and ops checkouts)
     python -I governance/host_tasks.py checkout --show                            # where the jobs checkout is, and the recorded moves (read-only)
     python -I governance/host_tasks.py checkout --target ops --to <commit>        # the same for the ops checkout, a clone of pgdt-ops (--back, --show too)
-    python -I governance/host_tasks.py checkout --target clone --role user|svc|prd --to <tag>   # ~/pgdt/repo of an ESI account, at a release tag (Linux only; --show too)
+    python -I governance/host_tasks.py checkout --target clone --role user|stg|svc|prd --to <tag>   # ~/pgdt/repo of an ESI account, at a release tag (Linux only; --show too)
     python -I governance/host_tasks.py migrate                                    # the release's Flyway step on each database this account owns
 
 No mode registers, changes or runs a task or a unit: `compare` reads XML and files, `render` prints text, `checkout` moves one folder, `migrate`
@@ -35,9 +35,9 @@ render      Prints, for one declared task or all of them, the PowerShell that sa
             settings compare does not read are fixed: a new run is ignored while one runs, a missed run starts when the host is next
             available, and the battery is ignored. A task that names the jobs checkout is not registered while that checkout has no venv,
             and one that names the ops checkout is not registered while there is no clone there.
-            For a unit's file name of user_host_services, svc_host_services or prd_host_services (the user-space host: a Linux account with
-            no sudo, RUNBOOK "A user-space host (no sudo)"; the last two hold the services of the accounts pgdt-svc, to-do E13, and pgdt-prd
-            there) it prints that unit's text as declared; such a unit holds no placeholder. orchestration/host/install_user_env.sh installs
+            For a unit's file name of user_host_services, stg_host_services, svc_host_services or prd_host_services (the user-space host: a
+            Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; the last three hold the services of the accounts pgdt-stg,
+            pgdt-svc, to-do E13, and pgdt-prd there) it prints that unit's text as declared; such a unit holds no placeholder. orchestration/host/install_user_env.sh installs
             those of its role (HOST_ROLES), then the unit files of conf/deploy/systemd/common and <role>/ as they are (decision 0079: every
             timer of that host), and enables each timer whose file has [Install]; a long-running service is enabled by hand (RUNBOOK names
             the step); compare does not read that host.
@@ -62,7 +62,7 @@ checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the c
             venv, built from this repository's requirements_lock.txt (one dependency truth), and the smoke import loads OPS_WRAPPED_SCRIPTS in
             that venv. A failed smoke import puts the previous commit back. The moves are recorded in $PGDT_STATE_DIR/operator/ops_checkout.jsonl,
             beside the jobs checkout's record and in its form, so `--back` and `--show` read one checkout's moves only.
-            `--target clone --role user|svc|prd` moves ~/pgdt/repo of an ESI account (Linux only; refused on Windows) to a release tag. `--to`
+            `--target clone --role user|stg|svc|prd` moves ~/pgdt/repo of an ESI account (Linux only; refused on Windows) to a release tag. `--to`
             refuses, before it changes anything, an origin that is not GitHub's Zetrach-Solution/power-demand-digital-twin (HTTPS or SSH), a name
             that is not a conf/deploy/promote.py TAG, a tag the clone does not know or whose commit is not on origin/main, and a clone with any
             change or untracked file. Then `git checkout --detach <tag>`, orchestration/wsl/install_linux_env.sh --env, the private data root
@@ -125,16 +125,16 @@ UNIT_ENVIRONMENT = re.compile(r"^Environment=(.*)$", re.M)
 UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      # a repository script an Exec line runs, by its relative path
 
 # The long-running systemd user services of the user-space host, installed by orchestration/host/install_user_env.sh --role <role> (HOST_ROLES):
-# user_host_services (role user), and those of the data platform account pgdt-svc (to-do E13) and the production account pgdt-prd (to-do E21b).
+# user_host_services (role user), and those of the staging account pgdt-stg, the data platform account pgdt-svc (E13) and the production account pgdt-prd (E21b).
 # No placeholder; each is enabled by hand (RUNBOOK names the step). A unit's file name is one text on that host. Every timer of that host is a
 # unit file of conf/deploy/systemd/common (every role's housekeeping) or <role> (decision 0079).
-USER_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES = "user_host_services", "svc_host_services", "prd_host_services"
-HOST_ROLES = {"user": (USER_HOST_SERVICES,), "svc": (SVC_HOST_SERVICES,), "prd": (PRD_HOST_SERVICES,)}
+USER_HOST_SERVICES, STG_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES = "user_host_services", "stg_host_services", "svc_host_services", "prd_host_services"
+HOST_ROLES = {"user": (USER_HOST_SERVICES,), "stg": (STG_HOST_SERVICES,), "svc": (SVC_HOST_SERVICES,), "prd": (PRD_HOST_SERVICES,)}
 UNIT_FILES = ("conf", "deploy", "systemd")                                        # common/ and <role>/: the unit files, installed as they are
 # The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
 # Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
 WSL_SECTION = "wsl_timers"
-HOST_SERVICE_SECTIONS = (USER_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES)
+HOST_SERVICE_SECTIONS = (USER_HOST_SERVICES, STG_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES)
 
 # The jobs checkout (`checkout`).
 JOBS_SETTING = "PGDT_JOBS_CHECKOUT"
@@ -241,7 +241,7 @@ def check_names():
 
 def load(path=DECLARED):
     """The declared file, checked for shape: {accounts, scope, not_pgdt, tasks, pending_checks, wsl_timers, user_host_services,
-    svc_host_services, prd_host_services}. Raises ValueError naming the first fault."""
+    stg_host_services, svc_host_services, prd_host_services}. Raises ValueError naming the first fault."""
     doc = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
     accounts = doc.get("accounts") or {}
     scope = doc.get("scope") or []
@@ -282,7 +282,7 @@ def load(path=DECLARED):
     for name in doc.get("not_pgdt") or {}:
         if name in tasks:
             raise ValueError(f"{path}: {name} is both a task and not PGDT's")
-    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its three sections, where a name is one
+    # One set of unit names per host: the WSL account's (wsl_timers) and the user-space host's (its four sections, where a name is one
     # text whichever account installs it).
     seen_units = {WSL_SECTION: set(), "user-space": set()}
 
@@ -312,7 +312,7 @@ def load(path=DECLARED):
             raise ValueError(f"{where}: `units` must map each unit file name to its text, a .timer among them")
         for unit, text in units.items():
             check_unit(where, unit, text, WSL_SECTION)
-    for section, what in ((USER_HOST_SERVICES, "user-space host service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
+    for section, what in ((USER_HOST_SERVICES, "user-space host service"), (STG_HOST_SERVICES, "staging account service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
         for name, service in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
             if not isinstance(service, dict) or set(service) != SERVICE_FIELDS:
@@ -1007,7 +1007,7 @@ def clone_main(a):
         print("\n".join(show(target, record_file, label="clone")))
         return 0
     if a.back or not a.role:
-        print("refused: the clone has no --back: a rollback is promote.yml rollback's deploy job (decision 0073)" if a.back else "refused: --role user|svc|prd is needed to move the clone")
+        print("refused: the clone has no --back: a rollback is promote.yml rollback's deploy job (decision 0073)" if a.back else "refused: --role user|stg|svc|prd is needed to move the clone")
         return 2
     if not shutil.which("git"):
         print("cannot move: git is not on PATH")
