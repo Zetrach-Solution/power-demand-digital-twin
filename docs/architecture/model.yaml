@@ -1322,7 +1322,9 @@ concerns:
       replaces: none      # done: orchestration/lineage_datasets.py went when Airflow assets carried the lineage (decision 0049 slice 8, #1367)
       row: "none yet"
     # The provider (pinned in its requirements file) and dbt-ol, which read one client configuration; dbt-ol's own pin joins dbt's lock (dbt/uv.lock) when it is added.
-    canonical: [orchestration/wsl/airflow_lineage_requirements.txt, orchestration/lineage/openlineage.yml]
+    canonical:
+      - {path: orchestration/wsl/airflow_lineage_requirements.txt, decision: "0082"}
+      - {path: orchestration/lineage/openlineage.yml, decision: "0082"}
     owns: "OpenLineage events from Airflow's OpenLineage provider, each script task's warehouse tables as Airflow assets (orchestration/pgdt_loaders.py asset_name, asset_uri, SCRIPTS) and every task run's code version (orchestration/pgdt_pins.py code_version_facet), and from dbt-ol, with one client configuration (orchestration/lineage/openlineage.yml); Marquez runs as the units pgdt-marquez-db, pgdt-marquez and pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services, configured by orchestration/lineage/marquez.yml"
     check: manual
     allow: []
