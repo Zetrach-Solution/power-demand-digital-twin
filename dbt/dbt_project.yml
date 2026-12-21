@@ -61,6 +61,23 @@ vars:
   lake_target: {database: pgdt_pub, schema: scenario, login: pub_scenario_runner, command: build, tag: scenario_lake, dag_id: scenario_run,
                 run_id_var: PGDT_SCENARIO_RUN_ID, kpi_snapshot_var: PGDT_SCENARIO_KPI_SNAPSHOT,
                 run_id_pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+  # The pub target (profiles.yml, #1439, epic #1395): dbt-duckdb building the publication database's read models (models/pub_build/, tag `tag`) into
+  # pgdt_pub's schema pub for one unsealed publication run, logged in as pub_build_w (db/pub/migrate_pub_202612212000_build_role.sql). The run id is
+  # `run_id_var` in the environment, of seal.RUN_ID's form (`run_id_pattern`; tests/unit/test_pub_db.py holds the two equal); macros/guards.sql
+  # holds the target to all of it. `key_number_file` is docs/key_numbers.json, read from dbt/, where every dbt command runs.
+  pub_target: {database: pgdt_pub, schema: pub, login: pub_build_w, command: build, tag: pub_build, run_id_var: PGDT_PUB_RUN_ID,
+               run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json}
+  # docs/key_numbers.json as the member role may read it: dt/core/disclosure_rules.py's KEY_NUMBERS_PUBLISHED and KEY_NUMBERS_HELD_BACK, which
+  # tests/unit/test_pub_key_number.py holds equal to these. A key belongs to a list when it equals an entry or lies under one (entry and a dot).
+  key_number_disclosure:
+    published: [stations.headline, stations.daicho_covered, stations.decision_layer, regions, hours_fy2024, data_points, capacity_gw,
+                validation_entries, measured_share_pct, model_share_pct, capture_fy2024.by_region, capture_fy2024.within_10pct,
+                capture_fy2024.in_band_102_108, capture_fy2024.outside_10pct, capture, validation_panel.whole_station, validation_panel.partial,
+                validation_panel.monthly_ratio, validation_panel.calibration_area, validation_panel.station_level_truth,
+                validation_panel.min_for_median, validation_panel.small_count_below, tiers.register.total, tiers.register.by_area,
+                headroom.share_of_hours, headroom.n_no_value]
+    held_back: [stations.estimated, stations.registry_daicho, tiers.register.basis, valid_tiers, validation_panel.units, validation_panel.basis,
+                validation_panel.station_values, capture_fy2024.note, src_layers, freshness]
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
   # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
@@ -183,6 +200,10 @@ models:
     scenario:
       +tags: ["scenario_lake"]
       +enabled: "{{ (target.name == 'lake') | as_bool }}"
+    # The publication database's read models (#1439, epic #1395), built by the pub target alone (var pub_target) into pgdt_pub; off on every other target.
+    pub_build:
+      +tags: ["pub_build"]
+      +enabled: "{{ (target.name == 'pub') | as_bool }}"
   # elementary (#1115, packages.yml): its models in a schema of their own, <target schema>_elementary (dbt_dev_elementary, dbt_prod_elementary),
   # the one custom schema macros/guards.sql admits. Off until those two schemas exist, since neither dbt login may create a schema (dbt/README.md,
   # "Where it writes"): db/migrate_202612211200_elementary_schemas.sql creates them, run once by the superuser. The elementary tests in models/ carry the same switch; tests/unit/test_dbt_project.py holds the
@@ -201,3 +222,7 @@ data_tests:
     label_contracts:
       +tags: ["label_tests"]
       +enabled: "{{ (target.name == 'ci_read') | as_bool }}"
+    # The publication build's tests (tests/pub_build/), with the models they test: the pub target alone.
+    pub_build:
+      +tags: ["pub_build"]
+      +enabled: "{{ (target.name == 'pub') | as_bool }}"

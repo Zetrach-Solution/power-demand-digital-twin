@@ -28,8 +28,11 @@ RUN = "SELECT 1 FROM scenario.scenario_run r WHERE r.run_id = scenario_result_kp
 
 
 def test_the_version_is_the_newest_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612211600" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    # a later migration's pull request bounds this to the versions below its own: pub_202612212000 (#1439) came after it
+    versions = [apply_pub.version_of(p) for p in apply_pub.files()]
+    assert apply_pub.version_of(FILE) == "pub_202612211600" == [v for v in versions if v < "pub_202612212000"][-1]
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(FILE.name) > above.index("migrate_pub_202612211300_station_long_feeder_radius.sql") and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_after_the_runner_and_refuses_a_second_run():

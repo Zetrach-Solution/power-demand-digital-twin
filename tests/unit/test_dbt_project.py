@@ -68,7 +68,7 @@ def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
     assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci",
-                                                                              "lake": "scenario"}     # lake: pgdt_pub's schema scenario, through DuckDB (below)
+                                                                              "lake": "scenario", "pub": "pub"}     # lake, pub: pgdt_pub's schemas, through DuckDB (below)
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     assert pins["target_schemas"] == {"dev": "dbt_dev", "prod": "dbt_prod"}       # the guard's pins say the same: the two targets that build
     assert pins["ci_target"]["schema"] == "dbt_ci"                                 # the ci target builds nothing (below)
@@ -126,7 +126,7 @@ def test_the_ci_targets_pins_are_the_read_only_role_and_the_copys_mark_of_their_
 
 def test_the_profile_password_has_dbts_secret_prefix_so_dbt_scrubs_it_from_its_logs():
     for name, out in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items():
-        if name not in ("ci", "ci_read", "lake"):                       # the read-only targets have none: libpq reads PGPASSFILE (above); lake: below
+        if name not in ("ci", "ci_read", "lake", "pub"):                # the read-only targets have none: libpq reads PGPASSFILE (above); lake and pub: a DSN
             assert "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]  # dbt hides DBT_ENV_SECRET_* values in its own output
 
 
@@ -154,12 +154,16 @@ def test_the_pins_name_the_warehouse_of_record_not_a_frozen_server():
 def test_no_model_names_a_schema_or_writes_canonical():
     for f in list((DBT / "models").rglob("*.sql")) + list((DBT / "tests").rglob("*.sql")):   # a folder's models and tests/contracts/ too
         text = re.sub(r"--[^\n]*", "", f.read_text(encoding="utf-8"))   # comments may say CREATE
+        text = text.replace("incremental_strategy='delete+insert'", "")     # dbt's own strategy name (models/pub_build/), not a statement of the model
         assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", text, re.I), f.name
         assert "schema=" not in text.replace(" ", "") and "+schema" not in text, f.name
     for f in (DBT / "models").rglob("*.sql"):
         text = f.read_text(encoding="utf-8")
         if f.relative_to(DBT / "models").parts[0] == "catalogue":                     # the catalogue reads dbt's graph, not a relation (#1172)
             assert "graph.sources" in text, f.name
+            continue
+        if f.name == "stg_pub__key_number.sql":                                       # the one source of published figures is a repository file (#1439)
+            assert "read_text('{{ var('pub_target').key_number_file }}')" in text, f.name
             continue
         assert "{{ source(" in text or "{{ ref(" in text, f"{f.name} reads no declared relation"
 
@@ -1103,6 +1107,65 @@ def test_the_lake_target_names_its_own_schema_and_its_models_are_off_on_every_ot
     assert source["config"]["enabled"] == folder["+enabled"] and source["database"] == "lakehouse"
     sql = _text("models/scenario/scenario_result_kpi.sql")
     assert "materialized='incremental', incremental_strategy='append', full_refresh=false" in sql          # appends; dbt never replaces it
+
+
+# --- the pub target: dbt-duckdb building pgdt_pub's read models for one unsealed run (#1439) ---------------------------------------------------------
+
+PUB_MODEL, PUB_STAGE = "model.pgdt.pub_key_number", "model.pgdt.stg_pub__key_number"
+
+
+def _render_pub(which="build", full_refresh=False, run="r1", database="pgdt_pub", schema="pub", selected=(PUB_STAGE, PUB_MODEL),
+                session=("pub_build_w", 1, 0), execute=True):
+    """Render pgdt_assert_safe_target() for the pub target: `session` is what pgdt_pub answers (current_user, the run's build_info rows, its seal rows)."""
+    import jinja2
+
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
+    asked = []
+
+    def raise_compiler_error(msg):
+        raise _Refused(msg)
+
+    def run_query(sql):
+        asked.append(sql)
+        return types.SimpleNamespace(rows=[] if session is None else [session])
+
+    jinja2.Environment().from_string(_text("macros/guards.sql") + "{{ pgdt_assert_safe_target() }}").render(
+        target=types.SimpleNamespace(name="pub", database=database, schema=schema, host=None, port=None, user=None),
+        var=lambda key: pins[key], env_var=lambda key, default=None: {"PGDT_PUB_RUN_ID": run}.get(key, default), execute=execute,
+        modules=types.SimpleNamespace(re=re), flags=types.SimpleNamespace(WHICH=which, STORE_FAILURES=False, FULL_REFRESH=full_refresh),
+        run_query=run_query, selected_resources=list(selected),
+        graph={"nodes": {PUB_MODEL: {"tags": ["pub_build"], "resource_type": "model", "database": "pgdt_pub"},
+                         PUB_STAGE: {"tags": ["pub_build"], "resource_type": "model", "database": "memory"},
+                         LAKE_MODEL: {"tags": ["scenario_lake"], "resource_type": "model", "database": "pgdt_pub"}}},
+        exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error))
+    return asked
+
+
+def test_the_pub_target_is_duckdb_attaching_pgdt_pub_alone_and_builds_its_tag_for_a_recorded_unsealed_run():
+    pub = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]["pub"]
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["pub_target"]
+    assert pub["type"] == "duckdb" and pub["path"] == ":memory:" and (pub["database"], pub["schema"]) == (pins["database"], pins["schema"])
+    assert [(a["alias"], a["type"]) for a in pub["attach"]] == [("pgdt_pub", "postgres")] and "DBT_ENV_SECRET_PUB_DSN_BUILD" in pub["attach"][0]["path"]
+    assert pub["extensions"] == ["postgres"] and "password" not in pub and "secrets" not in pub
+    (asked,) = _render_pub()
+    assert asked.startswith("select * from postgres_query('pgdt_pub', 'select current_user::text, ") and "''run_sealed''" in asked and "''r1''" in asked
+    assert _render_pub(execute=False, session=None) == []                                                     # a parse asks nothing
+    assert _render_pub(selected=(PUB_STAGE,), session=("pub_build_w", 1, 1))                                 # the stage alone writes nothing: a sealed run may be read
+    assert _schema_for("pub") == "pub" and yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["pub_build"] == {
+        "+tags": ["pub_build"], "+enabled": "{{ (target.name == 'pub') | as_bool }}"}
+
+
+@pytest.mark.parametrize("kw, refusal", [
+    ({"which": "run"}, "the pub target runs `dbt build` alone"), ({"full_refresh": True}, "never --full-refresh"),
+    ({"run": "x'; drop table pub.key_number; --"}, "is not a publication run id"), ({"run": ""}, "is not a publication run id"),
+    ({"schema": "scenario"}, "writes only pgdt_pub.pub"),
+    ({"selected": (PUB_MODEL, LAKE_MODEL)}, "builds only tag:pub_build, not " + LAKE_MODEL),
+    ({"session": ("pub_owner", 1, 0)}, "session is pub_owner, not pub_build_w"), ({"session": None}, "session is unknown"),
+    ({"session": ("pub_build_w", 0, 0)}, "is not in metadata.build_info"), ({"session": ("pub_build_w", 1, 1)}, "is sealed"),
+])
+def test_the_pub_target_refuses_anything_but_one_unsealed_runs_build(kw, refusal):
+    with pytest.raises(_Refused, match=re.escape(refusal)):
+        _render_pub(**kw)
 
 
 # --- the strangler comparison's renderer (the tolerance self-test) ----------------------------------------------

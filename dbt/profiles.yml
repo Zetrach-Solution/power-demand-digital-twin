@@ -95,3 +95,18 @@ pgdt:
         - path: "{{ env_var('DBT_ENV_SECRET_PUB_DSN_RUNNER', '') }}"
           alias: pgdt_pub
           type: postgres
+    # The sixth target, pub (#1439, epic #1395), is lake's sibling for the publication database's read models (models/pub_build/): an in-memory DuckDB that
+    # attaches pgdt_pub alone (no Iceberg), as its target, over pub_build_w's DSN from DBT_ENV_SECRET_PUB_DSN_BUILD, which dbt scrubs from its logs. Its
+    # stages are views of the in-memory catalog (database memory) and never reach pgdt_pub. macros/guards.sql holds it to `dbt build` of tag:pub_build,
+    # as pub_build_w, for one unsealed run (var pub_target). Run from dbt/: `dbt build --target pub --select tag:pub_build` (RUNBOOK.md, publication fill).
+    pub:
+      type: duckdb
+      path: ":memory:"
+      database: pgdt_pub
+      schema: pub
+      threads: 1
+      extensions: [postgres]
+      attach:
+        - path: "{{ env_var('DBT_ENV_SECRET_PUB_DSN_BUILD', '') }}"
+          alias: pgdt_pub
+          type: postgres

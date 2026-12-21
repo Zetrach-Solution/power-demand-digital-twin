@@ -90,5 +90,11 @@ roles:
              scenario.scenario_result_kpi]
     insert: [scenario.scenario_result_kpi]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE: the one role that holds any, and only these four
+  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000): replaces one unsealed run's rows of the tables it builds, and reads
+    login: true        # the run's build record and seal; DELETE is this role's alone
+    usage: [pub, metadata]
+    select: [pub.key_number, metadata.build_info, metadata.build_definition]
+    insert: [pub.key_number]   # INSERT and DELETE stop at the seal in the database: the trigger key_number_build_refuses_sealed_run refuses
+    delete: [pub.key_number]   # this role's write into a sealed run, and its INSERT into a run missing from metadata.build_info
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database
