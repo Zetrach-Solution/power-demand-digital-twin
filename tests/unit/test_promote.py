@@ -807,7 +807,7 @@ def test_staging_served_reads_the_staging_deployment_records_of_the_commit_and_t
     assert not any("actions/workflows" in u for u in urls)
 
 
-# ---- the plan job's check, and a re-run of the gated job (#981) ----
+# ---- the plan job's check, and a re-run of the record job (#981) ----
 
 def test_check_runs_the_checks_writes_nothing_and_hands_the_plan_its_product(tmp_path, monkeypatch):
     out = tmp_path / "out"
@@ -816,7 +816,7 @@ def test_check_runs_the_checks_writes_nothing_and_hands_the_plan_its_product(tmp
     gh = FakeGitHub(deployments=history())
     assert pr.cmd_promote(gh, "data-platform-0.2.2", A, RUN_URL, check=True) == 0
     assert pr.cmd_rollback(gh, RUN_URL, check=True) == 0
-    assert pr.cmd_finish(FakeGitHub(deployments=pending()), 1, "success", RUN_URL, check=True) == 0      # a grid success: the probe is the deploy job's
+    assert pr.cmd_finish(FakeGitHub(deployments=pending()), 1, "success", RUN_URL, check=True) == 0      # a grid success: the probe is the gate's
     assert gh.calls == []
     assert out.read_text(encoding="utf-8") == ("product=data-platform\ntag=data-platform-0.2.2\n" "product=grid\ntag=grid-0.6.0\n"
                                                "product=grid\ntag=grid-0.6.0\n")
@@ -832,9 +832,9 @@ def test_a_refused_check_writes_nothing_and_exits_2(monkeypatch, capsys):
     assert gh.calls == [] and "immutable" in capsys.readouterr().out
 
 
-def test_a_rerun_of_the_deploy_job_takes_over_the_record_its_earlier_attempt_wrote(tmp_path, monkeypatch):
-    """A re-run of the gated job asks for the approval again and runs promote.py again: it finds the record of its run's earlier attempt (the payload's
-    run_url) and hands it on, tagging and recording nothing twice; its finish then appends the later attempt's status."""
+def test_a_rerun_of_the_record_job_takes_over_the_record_its_earlier_attempt_wrote(tmp_path, monkeypatch):
+    """A re-run of the record job (Re-run failed jobs) runs promote.py again: it finds the record of its run's earlier attempt (the payload's run_url)
+    and hands it on, tagging and recording nothing twice; the deploy job's finish then appends the later attempt's status."""
     out = tmp_path / "out"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -868,7 +868,9 @@ def test_the_workflow_runs_only_by_hand_one_at_a_time_and_never_cancels():
     assert set(on) == {"workflow_dispatch"}
     assert set(on["workflow_dispatch"]["inputs"]["action"]["options"]) == {"promote", "rollback", "finish", "status"}
     assert "concurrency" not in wf                                         # per job: a read never queues behind a record
-    assert wf["jobs"]["deploy"]["concurrency"] == {"group": "production-promotion", "cancel-in-progress": False}
+    for name in ("gate", "record"):                                        # the approval and the record: two promotions never pass the same check
+        assert wf["jobs"][name]["concurrency"] == {"group": "production-promotion", "cancel-in-progress": False}, name
+    assert wf["jobs"]["deploy"]["concurrency"] == {"group": "deploy-pgdt-svc", "cancel-in-progress": False}
     assert wf["jobs"]["status"]["concurrency"] == {"group": "production-promotion-status-${{ github.run_id }}", "cancel-in-progress": False}
     assert "concurrency" not in wf["jobs"]["plan"]                         # a check writes nothing, so it waits behind nothing
     assert wf["permissions"] == {"contents": "read"}
@@ -876,7 +878,7 @@ def test_the_workflow_runs_only_by_hand_one_at_a_time_and_never_cancels():
 
 def test_a_dispatch_from_any_branch_but_main_runs_no_job():
     jobs = workflow()["jobs"]
-    assert set(jobs) == {"status", "plan", "deploy"}
+    assert set(jobs) == {"status", "plan", "gate", "record", "deploy"}
     for name, job in jobs.items():
         cond = job["if"].replace("${{", "").replace("}}", "").strip()
         assert cond.lstrip("(").startswith("github.ref == 'refs/heads/main' && "), name
@@ -894,13 +896,14 @@ def _needed_by(jobs, name):
 
 
 def test_one_job_references_the_production_environment_and_no_job_before_it_writes():
-    """#981, GitHub's pattern: one protected environment, referenced by the one job that changes production. GitHub asks for one approval per job that
-    references a protected environment, and again on a re-run of that job. The jobs before it only check: read scopes, promote.py with --check, no tag."""
+    """#981, GitHub's pattern: one protected environment, referenced by one job, the gate. GitHub asks for one approval per job that references a protected
+    environment, and again on a re-run of that job. The jobs before it only check: read scopes, promote.py with --check, no tag. Every job that writes needs
+    the gate, so it runs only after the approved job succeeded, and asks for no second approval."""
     jobs = workflow()["jobs"]
     text = (ROOT / ".github" / "workflows" / "promote.yml").read_text(encoding="utf-8")
-    assert {n: j["environment"] for n, j in jobs.items() if "environment" in j} == {"deploy": "production"}
+    assert {n: j["environment"] for n, j in jobs.items() if "environment" in j} == {"gate": "production"}
     assert len(re.findall(r"^\s+environment:", text, re.M)) == 1 and "production-deploy" not in text
-    before = _needed_by(jobs, "deploy")
+    before = _needed_by(jobs, "gate")
     assert before == {"plan"}
     for name in before | {"status"}:
         assert set(jobs[name]["permissions"].values()) == {"read"}, name
@@ -910,20 +913,53 @@ def test_one_job_references_the_production_environment_and_no_job_before_it_writ
             for call in re.findall(r"conf/deploy/promote\.py[^\n]*", run):
                 assert call.rstrip().endswith("--check") or call.rstrip().endswith("promote.py status"), (name, call)
     assert jobs["plan"]["runs-on"] == "ubuntu-latest" and jobs["status"]["runs-on"] == "ubuntu-latest"     # they read GitHub's records only
-    # Every write is the gated job's, after the approval: the tag, the record and its status (promote.py without --check).
-    deploy = jobs["deploy"]
-    assert deploy["permissions"] == {"contents": "write", "deployments": "write"}
-    calls = [c for s in deploy["steps"] for c in re.findall(r"conf/deploy/promote\.py[^\n]*", s.get("run", ""))]
-    assert calls and not any("--check" in c for c in calls)
+    # Every write comes after the approval: the gate's finish, the record job's tag and record, the deploy job's outcome (promote.py without --check).
+    writers = {n for n, j in jobs.items() if any("write" in v for v in j["permissions"].values())}
+    assert writers == {"gate", "record", "deploy"}
+    assert all("gate" in _needed_by(jobs, n) for n in writers - {"gate"})
+    assert jobs["record"]["needs"] == "gate" and jobs["deploy"]["needs"] == "record"
+    for name in writers:
+        calls = [c for s in jobs[name]["steps"] for c in re.findall(r"conf/deploy/promote\.py[^\n]*", s.get("run", ""))]
+        assert calls and not any("--check" in c for c in calls), name
 
 
-def test_the_plan_sends_a_data_platform_deploy_to_pgdt_svc_and_everything_else_to_the_members_sites_host():
-    """The gated job runs where production changes: pgdt-svc for a data-platform promotion or rollback (decision 0073), the members' site's host for a grid
-    record and every finish (its probe reaches the site's LAN address). Both label sets are declared runners; governance/runner_labels.py cannot resolve an
-    expression, so this test holds them."""
+def test_least_privilege_the_self_hosted_jobs_never_write_contents_and_the_tag_is_cut_on_a_github_hosted_runner():
+    """The reviewer's finding on #981: a self-hosted runner runs the account's own code (pgdt-svc's clone: install_user_env.sh, host_tasks.py, the Airflow
+    restart) for up to 7 hours, so its token is what the deploy needs and no more, as deploy-svc's was: contents read, deployments write. The one scope that
+    writes contents, for the annotated release tag, is the record job's alone, on a GitHub-hosted runner and in no environment."""
     jobs = workflow()["jobs"]
-    deploy = jobs["deploy"]
-    assert deploy["needs"] == "plan" and deploy["runs-on"] == "${{ fromJSON(needs.plan.outputs.runner) }}"
+    deploy_svc = {"contents": "read", "deployments": "write"}                     # deploy-svc's token before #981
+    assert jobs["gate"]["permissions"] == deploy_svc and jobs["deploy"]["permissions"] == deploy_svc
+    assert jobs["deploy"]["runs-on"] == ["self-hosted", "linux", "pgdt-svc"]
+    record = jobs["record"]
+    assert record["permissions"] == {"contents": "write", "deployments": "write"}
+    assert record["runs-on"] == "ubuntu-latest" and "environment" not in record
+    assert {n for n, j in jobs.items() if j["permissions"].get("contents") == "write"} == {"record"}
+
+
+def test_no_job_on_a_self_hosted_runner_holds_contents_write_in_any_workflow():
+    """A job is GitHub-hosted only when its runs-on is a literal ubuntu-* label; any other (a list with self-hosted, or an expression such as promote.yml's
+    gate) counts as self-hosted. A job that calls a reusable workflow has no runner of its own: the called workflow's jobs are checked in their own file."""
+    bad = []
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        wf = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for name, job in (wf.get("jobs") or {}).items():
+            runs_on = job.get("runs-on")
+            if runs_on is None or (isinstance(runs_on, str) and runs_on.startswith("ubuntu-")):
+                continue
+            perms = job.get("permissions", wf.get("permissions"))
+            if perms in ("write-all", None) or (isinstance(perms, dict) and perms.get("contents") == "write"):
+                bad.append(f"{path.name}:{name}")
+    assert not bad, bad
+
+
+def test_the_plan_sends_a_data_platform_gate_to_pgdt_svc_and_everything_else_to_the_members_sites_host():
+    """The gate runs where production changes: pgdt-svc for a data-platform promotion or rollback (decision 0073), the members' site's host for a grid
+    promotion or rollback and every finish (its probe reaches the site's LAN address). Both label sets are declared runners; governance/runner_labels.py cannot
+    resolve an expression, so this test holds them."""
+    jobs = workflow()["jobs"]
+    gate = jobs["gate"]
+    assert gate["needs"] == "plan" and gate["runs-on"] == "${{ fromJSON(needs.plan.outputs.runner) }}"
     m = re.fullmatch(r"\$\{\{ \((.+)\) && '(\[.+?\])' \|\| '(\[.+?\])' \}\}", jobs["plan"]["outputs"]["runner"])
     assert m and m.group(1) == "steps.check.outputs.product == 'data-platform' && inputs.action != 'finish'"
     svc, host = json.loads(m.group(2)), json.loads(m.group(3))
@@ -931,36 +967,37 @@ def test_the_plan_sends_a_data_platform_deploy_to_pgdt_svc_and_everything_else_t
     runners = rl.load_runners(ROOT / ".github" / "runners.yaml")
     for labels in (svc, host):
         assert any(rl.custom(frozenset(labels)) <= held for held in runners.values()), labels
-    assert rl.SAME_REPOSITORY["pull_request"] in rl.condition(deploy)              # never a fork's event (#1809)
-    # Each step after the checkout runs on one of the two, and the pgdt-svc steps stay in bash.
-    steps = deploy["steps"]
+    for name in ("gate", "deploy"):
+        assert rl.SAME_REPOSITORY["pull_request"] in rl.condition(jobs[name]), name     # never a fork's event (#1809)
+    # After the checkout, the gate runs only finish, on the members' site's host, in Windows PowerShell; a promotion or rollback holds the approval only.
+    steps = gate["steps"]
     assert steps[0]["uses"].startswith("actions/checkout@")
-    for step in steps[1:]:
-        assert re.search(r"runner\.os == '(Windows|Linux)'", step["if"]), step["name"]
-    windows = [s for s in steps if "runner.os == 'Windows'" in s.get("if", "")]
-    assert [s.get("uses", s.get("id")) for s in windows] == ["./.github/actions/setup-pgdt", "record"]
-    assert windows[1]["shell"].startswith("powershell") and windows[1]["timeout-minutes"] == 15
-    assert deploy["defaults"]["run"]["shell"] == "bash"
-    linux = [s for s in steps if "runner.os == 'Linux'" in s.get("if", "")]
-    assert all("shell" not in s and ".venv/Scripts" not in s["run"] and "$env:" not in s["run"] for s in linux)
+    assert [s.get("uses", s.get("id")) for s in steps[1:]] == ["./.github/actions/setup-pgdt", "finish"]
+    assert all(s["if"] == "${{ inputs.action == 'finish' }}" for s in steps[1:])
+    assert steps[2]["shell"].startswith("powershell") and steps[2]["timeout-minutes"] == 15
+    assert "promote.py finish" in steps[2]["run"]
 
 
-def test_the_deploy_steps_on_pgdt_svc_take_their_target_from_the_record_this_job_wrote():
-    steps = {s.get("id") or s.get("name") or s["uses"]: s for s in workflow()["jobs"]["deploy"]["steps"]}
-    record = steps["record-svc"]
-    assert record["working-directory"] == "${{ github.workspace }}"                 # this run's promote.py, not the clone's older one
-    assert "/home/pgdt-svc/pgdt/repo/.venv/bin/python -I conf/deploy/promote.py" in record["run"]
-    move = steps["move the clone to the tag, with its environments and the private data root"]
-    assert move["env"]["TAG"] == "${{ steps.record-svc.outputs.tag }}"
+def test_the_deploy_steps_on_pgdt_svc_take_their_target_from_the_record_job():
+    jobs = workflow()["jobs"]
+    record = {s.get("id") or s.get("name") or s["uses"]: s for s in jobs["record"]["steps"]}["record"]
+    assert ".venv/bin/python conf/deploy/promote.py" in record["run"]
+    assert jobs["record"]["outputs"] == {k: f"${{{{ steps.record.outputs.{k} }}}}" for k in ("deployment_id", "product", "tag")}
+    deploy = jobs["deploy"]
+    assert deploy["env"]["TAG"] == "${{ needs.record.outputs.tag }}"
+    assert "needs.record.outputs.product == 'data-platform'" in deploy["if"]
+    assert deploy["defaults"]["run"] == {"shell": "bash", "working-directory": "/home/pgdt-svc/pgdt/repo"}
+    steps = {s.get("id") or s.get("name") or s["uses"]: s for s in deploy["steps"]}
+    assert not any(str(s.get("uses", "")).startswith("actions/checkout") for s in deploy["steps"])     # the account's clone is the code that deploys
+    assert '--to "$TAG"' in steps["move the clone to the tag, with its environments and the private data root"]["run"]
     finish = steps["finish"]
-    assert finish["env"]["DEPLOYMENT_ID"] == "${{ steps.record-svc.outputs.deployment_id }}"
-    assert finish["if"] == "${{ !cancelled() && runner.os == 'Linux' && steps.record-svc.outputs.deployment_id != '' }}"
+    assert finish["env"]["DEPLOYMENT_ID"] == "${{ needs.record.outputs.deployment_id }}" and finish["if"] == "${{ !cancelled() }}"
+    assert all("shell" not in s and ".venv/Scripts" not in s["run"] and "$env:" not in s["run"] for s in deploy["steps"])
 
 
 def test_the_deploy_job_puts_the_accounts_tools_first_on_path():
     # 2026-12-12: the runner kept the PATH it was registered with, without ~/.local/bin, so no uv was found and the move failed.
-    linux = [s for s in workflow()["jobs"]["deploy"]["steps"] if "runner.os == 'Linux'" in str(s.get("if", ""))]
-    assert linux[0]["run"] == 'echo "$HOME/.local/bin" >> "$GITHUB_PATH"'
+    assert workflow()["jobs"]["deploy"]["steps"][0]["run"] == 'echo "$HOME/.local/bin" >> "$GITHUB_PATH"'
 
 
 def test_the_inputs_reach_the_script_through_the_environment_only():
@@ -971,11 +1008,11 @@ def test_the_inputs_reach_the_script_through_the_environment_only():
     assert "secrets." not in text and "release_up.sh" not in " ".join(s.get("run", "") for j in workflow()["jobs"].values() for s in j["steps"])
 
 
-def test_by_tag_reaches_the_check_and_both_records_through_the_environment():
+def test_by_tag_reaches_the_check_and_the_record_through_the_environment():
     wf = workflow()
     by_tag = (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]["by_tag"]
     assert by_tag["type"] == "boolean" and by_tag["default"] is False
-    steps = [s for s in wf["jobs"]["plan"]["steps"] + wf["jobs"]["deploy"]["steps"] if s.get("id") in ("check", "record", "record-svc")]
-    assert [s["id"] for s in steps] == ["check", "record", "record-svc"]
+    steps = [s for s in wf["jobs"]["plan"]["steps"] + wf["jobs"]["record"]["steps"] if s.get("id") in ("check", "record")]
+    assert [s["id"] for s in steps] == ["check", "record"]
     for step in steps:
         assert step["env"]["PROMOTE_BY_TAG"] == "${{ inputs.by_tag }}" and "--by-tag" in step["run"], step["id"]

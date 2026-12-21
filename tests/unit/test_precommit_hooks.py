@@ -588,7 +588,7 @@ def test_zizmor_runs_offline_and_no_audit_is_disabled_as_a_whole():
 
 def test_actionlint_knows_every_self_hosted_label_the_workflows_ask_for():
     """actionlint refuses a runner label it does not know; .github/actionlint.yaml lists the custom ones, which .github/runners.yaml declares. A
-    `runs-on` of `fromJSON(needs.<job>.outputs.<name>)` (promote.yml's deploy) asks for each label list that output's expression can give."""
+    `runs-on` of `fromJSON(needs.<job>.outputs.<name>)` (promote.yml's gate) asks for each label list that output's expression can give."""
     known = set(yaml.safe_load((ROOT / ".github" / "actionlint.yaml").read_text(encoding="utf-8"))["self-hosted-runner"]["labels"])
     asked = set()
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):

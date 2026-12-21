@@ -9,7 +9,7 @@
     python conf/deploy/promote.py promote|rollback|finish ... --check               # the same checks, and the step outputs product and tag; writes nothing
 
 Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY); it talks to the GitHub REST API only. The plan job runs the
-command with `--check` before the approval and writes nothing; the deploy job, the one job in `production`, runs it after the approval and writes, and a
+command with `--check` before the approval and writes nothing; after the gate's approval the record job (finish: the gate) runs it and writes, and a
 re-run of that job takes over the record its earlier attempt wrote (taken_over). This script never changes the members' site (8443), the stack started by
 `conf/gateway/release_up.sh lan up` (decision 0051, slice 1) with the operator's secrets file, which no job holds: it records the promotion and prints the
 host steps, the Lead's for grid; the deploy job runs a data-platform release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer
@@ -315,7 +315,7 @@ def deploy_steps(plan, deployment_id):
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
-        f"This job, promote.yml's deploy on pgdt-svc (decision 0073), puts the account's clone at {tag} next and records the outcome; if it fails, re-run it.",
+        f"The next job, promote.yml's deploy on pgdt-svc (decision 0073), puts the account's clone at {tag} and records the outcome; if it fails, re-run it.",
         f"Only when that job recorded none (RUNBOOK, \"Deploying to an ESI account\"): {finish}.",
     ]
 
@@ -459,14 +459,14 @@ def summary(lines):
 
 
 def outputs(**values):
-    """The step's outputs: the plan job's product and tag choose the deploy job's runner; its later steps deploy and finish the record (decision 0073)."""
+    """The step's outputs: the plan job's product and tag choose the gate's runner; the record job's are the deploy job's target (decision 0073)."""
     append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in values.items()))
 
 
 def checked(action, tag):
     """--check: the outputs product and tag, and nothing written to GitHub."""
     outputs(product=product_of(tag), tag=tag)
-    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the deploy job checks again, then writes."])
+    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the record job checks again, then writes."])
     return 0
 
 
@@ -490,7 +490,7 @@ def record(gh, plan, run_url):
         what = "The digests this record carries" if plan.get("images") else "By tag, the fallback: this record carries no digests"
         lines += [f"{what}. The lan secrets file holds:", "", "```"] + [f"{k}={v}" for k, v in release_env(plan).items()] + ["```", "",
                   f"Then, from a clean checkout of {release_checkout(plan)}:", "", "```", RELEASE_UP, "```", ""]
-    lines += ["The deploy step, which this job does not run:" if plan["product"] in DIGEST_PRODUCTS else "The deploy, which this job runs next:", ""] + [f"{i}. {s}" for i, s in enumerate(deploy_steps(plan, deployment_id), 1)]
+    lines += ["The deploy step, which this job does not run:" if plan["product"] in DIGEST_PRODUCTS else "The deploy, which the deploy job runs next:", ""] + [f"{i}. {s}" for i, s in enumerate(deploy_steps(plan, deployment_id), 1)]
     summary(lines)
     return deployment_id
 
@@ -530,7 +530,7 @@ def cmd_rollback(gh, run_url, by_tag=False, check=False):
 
 
 def cmd_finish(gh, deployment_id, result, run_url, check=False):
-    log_url = attempt_url(run_url)          # with --check, the probe is the deploy job's, on the members' site's host, after the approval
+    log_url = attempt_url(run_url)          # with --check, the probe is the gate's, on the members' site's host, after the approval
     plan = plan_finish(gh.deployments(), deployment_id, result, probe=(lambda: (True, "not run by the check")) if check else probe_members, run=run_of(log_url))
     if check:
         return checked("finish", plan["tag"])

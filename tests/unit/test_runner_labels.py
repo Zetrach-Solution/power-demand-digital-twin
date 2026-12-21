@@ -68,8 +68,8 @@ def test_the_declared_runners_cover_every_selected_label_set_and_no_deploy_runne
 DATABASE_POOL = ["self-hosted", "linux", "x64", "esi-db"]
 DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work")}      # the database agent job (decision 0066)
 # The deploy jobs of an ESI account, each on that account's own runner (decision 0073): neither the database pool nor the Windows host. promote.yml's
-# deploy is not listed here: its plan job chooses pgdt-svc or the Windows host, an expression this test does not resolve; tests/unit/test_promote.py holds it.
-ESI_DEPLOY_JOBS: dict[tuple[str, str], list[str]] = {}
+# gate is not listed here: its plan job chooses pgdt-svc or the Windows host, an expression this test does not resolve; tests/unit/test_promote.py holds it.
+ESI_DEPLOY_JOBS = {("promote.yml", "deploy"): ["self-hosted", "linux", "pgdt-svc"]}
 WINDOWS_HOST_JOBS = {
     ("build_images.yml", "build"): "builds into the host's Docker image store and writes the image records",
     ("build_images.yml", "deploy"): "starts staging on the host (18443)",
