@@ -2,7 +2,7 @@
 
 - Date: 2026-12-06
 - Decided by: the project lead, in the Lead session (the ruling of 2026-12-06: modernise ESI only, and leave the Windows legacy as it is); recorded by an agent job (issue #524)
-- Status: proposed; points 3 and 4 amended by 0070 (code checks run on GitHub events; the Windows tasks and the WSL timers retire with the Windows exit), point 2 by 0079 (an ESI host unit is a unit file of its own under `conf/deploy/systemd/`, not an entry of `host_tasks.yaml`)
+- Status: accepted; points 3 and 4 amended by 0070 (code checks run on GitHub events; the Windows tasks and the WSL timers retire with the Windows exit), point 2 by 0079 (an ESI host unit is a unit file of its own under `conf/deploy/systemd/`, not an entry of `host_tasks.yaml`). [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Supersedes: 0009
 
 ## Context

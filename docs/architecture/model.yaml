@@ -35,9 +35,9 @@ decisions:
     slices_done: [1, 2, 3, 5, 7]
   "0059": {status: accepted}
   "0060": {status: proposed}
-  "0063": {status: proposed}
-  "0064": {status: proposed}
-  "0065": {status: proposed}
+  "0063": {status: accepted}
+  "0064": {status: accepted}
+  "0065": {status: accepted}
   "0070": {status: accepted}
   "0073": {status: accepted}
   "0080": {status: accepted}

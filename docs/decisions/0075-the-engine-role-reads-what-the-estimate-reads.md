@@ -2,7 +2,7 @@
 
 - Date: 2026-12-11
 - Decided by: the Lead, in the re-slice of #479 on 2026-12-11 after #558 was withdrawn; recorded by an agent job (issue #807, slice 2 of V9)
-- Status: proposed
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: 0065 points 1, 5 and 6, which gave `pgdt_engine` a row-scoped read of TEPCO's truth rows through `governance/firewall_scope.py`
 
 ## Context

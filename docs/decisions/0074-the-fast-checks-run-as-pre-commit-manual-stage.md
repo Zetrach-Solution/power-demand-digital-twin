@@ -2,7 +2,7 @@
 
 - Date: 2026-12-11
 - Decided by: the project lead (the KPI of homegrown platform lines deleted; issue #784); recorded by an agent job
-- Status: proposed; accepted when the project lead merges the pull request that carries it
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: decision 0066, the `worker.py` table row "Stop hook and its counter" and the bullet "The Stop hook's checks" of "What stays ours (group K)". The checks stay ours; their runner and their one list change. The rest of 0066 stands.
 
 ## Context

@@ -1,9 +1,9 @@
 # 0079. The ESI host units are plain systemd unit files in the repository, installed as they are
 
 - Date: 2026-12-15
-- Decided by: the project lead (pending: the build-vs-buy programme's row "Ansible or Podman Quadlet", issue #876); drafted by an agent job for
-  the Lead
-- Status: proposed
+- Decided by: the project lead, who accepted it on 2026-12-21 (link below); drafted by an agent job for the Lead. Only the build-vs-buy
+  programme's row "Ansible or Podman Quadlet" (issue #876) stays open, and this decision does not depend on it
+- Status: accepted. [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: 0063 point 2, as 0070 restates it: an ESI host unit is declared as a unit file of its own, not as an entry of
   `conf/deploy/host_tasks.yaml`. 0059 point 8 stands: Ansible stays the target of the host configuration layer, and takes these files over
   unchanged if it is adopted.
