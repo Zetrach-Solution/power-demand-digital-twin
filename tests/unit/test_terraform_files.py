@@ -161,15 +161,27 @@ def test_auto_merge_is_allowed():
     assert _attr(_block(_main_tf(), 'resource "github_repository"'), "allow_auto_merge") == "true"
 
 
-def test_environments_match_the_snapshot():
+def _imports_tf() -> str:
+    return (GH / "imports.tf").read_text(encoding="utf-8")
+
+
+def _environments_made_by_the_code() -> set[str]:
+    """The environments imports.tf leaves out of its import loop: the code creates them, so the live snapshot does not list them."""
+    m = re.search(r"setsubtract\(toset\(local\.environments\),\s*\[([^\]]*)\]\)", _imports_tf())
+    assert m, "imports.tf has no setsubtract over local.environments"
+    return set(re.findall(r'"([^"]+)"', m.group(1)))
+
+
+def test_environments_match_the_snapshot_and_those_the_code_creates():
     m = re.search(r"\benvironments\s*=\s*\[([^\]]*)\]", _main_tf())
-    assert m and sorted(re.findall(r'"([^"]+)"', m.group(1))) == sorted(SNAP["environments"])
+    assert m
+    declared = set(re.findall(r'"([^"]+)"', m.group(1)))
+    made = _environments_made_by_the_code()
+    assert not made & set(SNAP["environments"]), "an environment the code creates is live: import it instead"
+    assert declared == set(SNAP["environments"]) | made
 
 
 # ---- production guardrails as code (set by hand on 2026-12-12, declared here since) ------------------------------------------------------
-
-def _imports_tf() -> str:
-    return (GH / "imports.tf").read_text(encoding="utf-8")
 
 
 def _list_local(name: str) -> list[str]:
@@ -194,7 +206,10 @@ def test_the_reviewer_ids_are_a_variable_with_no_default_and_no_id_is_in_a_file(
 
 
 def test_production_agent_job_and_terraform_drift_deploy_from_main_only():
-    assert set(_list_local("main_only_environments")) == {"agent-job", "production", "terraform-drift"} <= set(SNAP["environments"])
+    main_only = set(_list_local("main_only_environments"))
+    assert main_only == {"agent-job", "production", "terraform-drift"}
+    assert main_only - _environments_made_by_the_code() <= set(SNAP["environments"])     # live ones are in the snapshot
+    assert main_only & _environments_made_by_the_code() == {"terraform-drift"}              # the code creates this one
     env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
     policy = _block(env, 'dynamic "deployment_branch_policy"')
     assert "contains(local.main_only_environments, each.key)" in policy

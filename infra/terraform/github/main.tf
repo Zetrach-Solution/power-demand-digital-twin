@@ -78,11 +78,11 @@ locals {
     "agent:work"  = { color = "0e8a16", description = "Starts an agent job (claude.yml); the dispatcher adds it, or a person to skip the queue" }
     "agent:db"    = { color = "1d76db", description = "With agent:work: the agent job reads the development database (claude_db.yml)" }
     "reserved"    = { color = "d93f0b", description = "The reviewer's doubt: the pull request waits for the project lead" }
-    "infra/drift" = { color = "fbca04", description = "Configuration drift found by the scheduled Terraform plan (terraform_drift.yml)" }
+    "infra/drift" = { color = "fbca04", description = "Configuration drift found by a read-only Terraform plan" }
   }
 
-  # `terraform-drift` holds the read-only secrets of the scheduled drift plan (terraform_drift.yml; RUNBOOK.md, "Drift detection (Terraform)")
-  # and nothing else: the state database's SELECT-only role, a read-only App's key and the production reviewer ids.
+  # `terraform-drift` holds the read-only secrets of the drift plan (RUNBOOK.md, "Drift detection (Terraform)"; its scheduled workflow is
+  # planned in #1318) and nothing else: the state database's SELECT-only role, a read-only App's key and the production reviewer ids.
   environments = ["agent-job", "production", "staging", "terraform-drift"]
 
   # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key
