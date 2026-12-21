@@ -32,7 +32,8 @@ def test_the_version_is_above_every_migration_on_main():
     # a later migration's pull request bounds this to the versions below its own: the warehouse's 202612181620 (#479 slice 3) came after it
     assert max(v for v in versions if v != 202612181611 and v < 202612181620) < 202612181611
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    # the pub migration 202612211300 (#1372) came after it
+    assert above[above.index(FILE.name) + 1].startswith("migrate_pub_202612211300_") and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_after_the_runners_role_without_transaction_control():
@@ -61,7 +62,8 @@ def test_it_grants_usage_and_select_on_the_base_cases_three_tables_only_as_their
 
 def test_grants_yml_declares_what_the_migration_grants_and_the_source_reads():
     _, _, roles = end_state()
-    assert roles["pub_scenario_runner"]["usage"] == ["scenario", "pub", "metadata"]
-    assert roles["pub_scenario_runner"]["select"] == ["scenario.scenario_run", *TABLES]
+    # migrate_pub_202612211300 grants more after it (pub_internal and the build definitions): what this one granted is the start of each list
+    assert roles["pub_scenario_runner"]["usage"][:3] == ["scenario", "pub", "metadata"]
+    assert roles["pub_scenario_runner"]["select"][:4] == ["scenario.scenario_run", *TABLES]
     read = set(re.findall(r"(?:FROM|JOIN) ([a-z_]+\.[a-z_]+)", SOURCE))
     assert read == set(TABLES), read
