@@ -111,7 +111,7 @@ manual run on 2026-12-01 took about 65 minutes. A manual run starts when nothing
 after this DAG's scheduled run; max_active_runs 1 makes a scheduled run wait for a manual one in progress.
 
 **No Healthchecks ping.** A red or missed run opens an issue through the metrics store's `pgdt-airflow` rules, from Airflow's own metrics
-(decision 0085), and a missed or stopped hand-back shows as a stale `pipeline.hand_back` on GET /v1/checks.
+(decision 0086), and a missed or stopped hand-back shows as a stale `pipeline.hand_back` on GET /v1/checks.
 
 **How it runs.** In Ubuntu, in the Linux clone and its Linux project environment, never through WSL interop (decision 0009). A task is judged by
 its command's exit code alone: 0 succeeds, anything else fails, except the estimate task's 99, which skips it.

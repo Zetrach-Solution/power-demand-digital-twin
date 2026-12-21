@@ -62,7 +62,7 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
             continue
         interval, by = cr.ping_schedule(key, declared, dags, units)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
-    assert cr.ping_schedule("verify", declared, dags) == (None, None)                       # no DAG pings a check (decision 0085)
+    assert cr.ping_schedule("verify", declared, dags) == (None, None)                       # no DAG pings a check (decision 0086)
     assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P7D", "pgdt-restore-drill")    # weekly, with the devdb dump (#1355)
 
 

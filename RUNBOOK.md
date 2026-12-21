@@ -945,7 +945,7 @@ and the unit files declare it and `GET /v1/checks` reads it;
 trigger and its timeout change in one pull request. The grace is two periods and at
 most an hour, unless the job may run longer (the table's second column). A scheduled
 Airflow DAG is judged by the store's `pgdt-airflow` rules, not by a ping
-("Observability on ESI (decision 0058)", "Airflow's DAGs"; decision 0085).
+("Observability on ESI (decision 0058)", "Airflow's DAGs"; decision 0086).
 
 **Alert routing is declared with the check.** Every check of `local.checks` sets
 `channels` to the project's e-mail integration, which the data source
@@ -4138,7 +4138,7 @@ systemctl --user reload pgdt-prometheus.service
 then, "The outside dead-man switch", The count, step 2 retires the Windows task and its four checks. Record the result in the pull request's
 thread.
 
-**Airflow's DAGs** (#1349, decision 0085). A scheduled data job is judged by Airflow's own metrics. Airflow sends StatsD
+**Airflow's DAGs** (#1349, decision 0086). A scheduled data job is judged by Airflow's own metrics. Airflow sends StatsD
 (`orchestration/wsl/airflow_env.sh`, the `statsd` extra of `install_airflow.sh`) to `pgdt-statsd-exporter.service`, whose mapping keeps
 each DAG run's duration by outcome and the scheduler's heartbeat and drops the rest; the store's job `airflow` scrapes it. The group
 `pgdt-airflow` records each run's end and opens a ticket for a daily DAG whose newest run failed (`PgdtAirflowDagRunFailed`, until it next

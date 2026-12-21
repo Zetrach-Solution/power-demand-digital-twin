@@ -25,7 +25,7 @@ The two `watchdog-*` checks are pinged by `governance/watchdog.py`, which runs i
 `db/archive_warehouse.py offsite --healthcheck <name>`. The WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers) back up
 the stores the members' site serves today and ping the checks of WSL_UNTIL_EXIT, which the account holds by hand outside
 infra/terraform/healthchecks local.checks. A name not in NAMES is answered `failed` without a call.
-No Airflow DAG pings a check: a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0085).
+No Airflow DAG pings a check: a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0086).
 """
 import importlib.util
 import os

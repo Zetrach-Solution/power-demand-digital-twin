@@ -155,7 +155,7 @@ groups:
         annotations:
           summary: "the metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused"
 
-  # Every scheduled Airflow DAG (decision 0085, #1349), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml): a batch job is
+  # Every scheduled Airflow DAG (decision 0086, #1349), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml): a batch job is
   # judged by its last success. A run's end is recorded in the store while its outcome's run count has grown in the last 5 minutes, or while
   # that series is new (the exporter keeps no history, so after its restart a run's series starts at 1) and the store scraped the exporter
   # 5 minutes ago: after a gap in the scrapes (the store down, or a scrape failing) every series looks new, and none of them is a run's end,

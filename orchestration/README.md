@@ -73,7 +73,7 @@ line to the DAG it belongs to, inside its `with DAG(...)`:
 from pgdt_pins import task   # beside the DAG file's other pgdt_pins imports
 
 station_peaks = BashOperator(**task("station_peaks", "dt.publish.station_peaks:main", 15, args="--fy 2024"))
-contracts >> station_peaks   # after the contracts: a red task skips it, and the red run opens an issue (decision 0085)
+contracts >> station_peaks   # after the contracts: a red task skips it, and the red run opens an issue (decision 0086)
 ```
 
 `task` (`orchestration/pgdt_pins.py`) imports the function and calls it, from the Linux

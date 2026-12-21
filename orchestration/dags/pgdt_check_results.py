@@ -7,7 +7,7 @@ One task, run from the clone at the release tag the deploy put it at (no task mo
    a `warn` or `fail` row is a result, not a failed run.
 
 A red or missed night is judged by the run's state alone, which Airflow's StatsD metrics carry to the metrics store: its `pgdt-airflow` rules open an
-issue for a failed run or for no success within the DAG's window (decision 0085).
+issue for a failed run or for no success within the DAG's window (decision 0086).
 
 **Where the rows go.** No task of this account writes the publication database: the account that owns a database is its only writer. The producer writes
 its rows to a temporary name in the landing folder (the host setting `PGDT_CHECK_LANDING_DIR`, pgdt_pins.landing_names), then renames the file to

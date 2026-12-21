@@ -4,7 +4,7 @@
 # orchestration/liveness_ping.py is called with) -> the check's name, period (timeout), grace and what a ping means, all in seconds.
 # The period is the interval of the task or ESI timer that pings the check, as conf/deploy/host_tasks.yaml and the unit files declare it
 # (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); no Airflow DAG pings a check, since the metrics store's
-# pgdt-airflow rules judge every scheduled DAG (decision 0085); alerting-svc's is the repeat_interval of the
+# pgdt-airflow rules judge every scheduled DAG (decision 0086); alerting-svc's is the repeat_interval of the
 # route that delivers PgdtWatchdog in conf/observability/alertmanager.yml. tests/unit/test_healthchecks_terraform.py fails when
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.

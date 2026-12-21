@@ -123,7 +123,7 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
 
 
 def test_no_airflow_dag_pings_a_check():
-    """Decision 0085: a scheduled DAG is judged by the metrics store's pgdt-airflow rules from Airflow's own metrics, not by a ping."""
+    """Decision 0086: a scheduled DAG is judged by the metrics store's pgdt-airflow rules from Airflow's own metrics, not by a ping."""
     for dag_file in sorted((ROOT / "orchestration" / "dags").glob("*.py")):
         assert "liveness_ping" not in dag_file.read_text(encoding="utf-8"), dag_file.name
     assert list(ht.load(DECLARED)["pending_checks"]) == ["alerting-svc"]

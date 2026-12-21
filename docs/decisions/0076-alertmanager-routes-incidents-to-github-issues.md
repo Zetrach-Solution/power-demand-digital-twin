@@ -4,7 +4,7 @@
 - Decided by: the project lead's rulings of 2026-12-11 (follow the latest enterprise mainstream practice; red checks land in the incident
   queue), applied by issue #860; recorded by the agent job of that issue
 - Status: accepted, amended by 0077 (points 3 and 4: every alert is routed by its severity, and
-  the issue label is `incident/alert`) and by 0085 (point 3, for Airflow DAGs: judged by Airflow's own metrics, not a ping). [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
+  the issue label is `incident/alert`) and by 0086 (point 3, for Airflow DAGs: judged by Airflow's own metrics, not a ping). [Accepted by the project lead on 2026-12-21](https://github.com/Zetrach-Solution/power-demand-digital-twin/pull/1340#issuecomment-7897556013) (Lead session).
 - Amends: decision 0058, point 1 ("There is no Alertmanager") and point 3 ("Healthchecks.io stays the only alert channel"). Everything
   else in 0058 stands.
 

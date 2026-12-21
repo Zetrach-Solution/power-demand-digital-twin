@@ -86,7 +86,7 @@ def dag(monkeypatch):
 def test_the_one_producer_is_the_one_task(dag):
     _, tasks = dag
     assert list(tasks) == ["freshness"]                               # the restore check runs in pgdt-prd, the database's own account
-    assert _Task.edges == []                                          # no ping: the run's state is the signal (decision 0085); no task moves the clone (#1057)
+    assert _Task.edges == []                                          # no ping: the run's state is the signal (decision 0086); no task moves the clone (#1057)
     assert "liveness_ping" not in tasks["freshness"].kw["bash_command"]
 
 

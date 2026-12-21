@@ -156,7 +156,7 @@ def test_without_a_body_the_ping_is_a_get_that_carries_no_data(tmp_path):
 
 def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
     """The other way round is a ping that can never arrive: a name here with no check declared has no URL file written, so every run of its
-    caller says `no url file`. No Airflow DAG pings a check (decision 0085): `verify` and `check-results` are neither checks nor names."""
+    caller says `no url file`. No Airflow DAG pings a check (decision 0086): `verify` and `check-results` are neither checks nor names."""
     assert not {"verify", "check-results"} & (DECLARED | set(lp.NAMES))
     assert DECLARED | set(lp.WSL_UNTIL_EXIT) == set(lp.NAMES), sorted((DECLARED | set(lp.WSL_UNTIL_EXIT)) ^ set(lp.NAMES))
 

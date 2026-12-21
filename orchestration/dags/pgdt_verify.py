@@ -16,7 +16,7 @@ no task moves the clone.
    role permissions, the unit test suite (pytest), published figures and a live engine run.
 
 **How a night is judged.** By the run's state alone: Airflow's StatsD metrics carry it to the metrics store, whose `pgdt-airflow` rules open an
-issue for a failed run or for no success within the DAG's window (decision 0085, conf/observability/rules.yaml). The DAG sends nothing itself.
+issue for a failed run or for no success within the DAG's window (decision 0086, conf/observability/rules.yaml). The DAG sends nothing itself.
 
 The contracts run once, in the first task, where the UI shows them on their own. `verify.py` is
 called with its own `--no-contracts` flag, the one the merge gate uses for the same reason: the

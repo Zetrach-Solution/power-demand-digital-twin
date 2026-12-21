@@ -47,7 +47,7 @@ Each account also runs the two housekeeping timers of `conf/deploy/systemd/commo
 
 The data jobs are Airflow DAGs of `pgdt-svc` (decision 0049): `pgdt_verify` at 05:00 and `pgdt_check_results` at 04:00 among them. No
 DAG pings a check: Airflow's StatsD metrics reach the metrics store through `pgdt-statsd-exporter`, whose `pgdt-airflow` rules open an issue
-for a failed or stale DAG (decision 0085). Every backup, check and drill unit pings its own Healthchecks check from the unit, outbound only;
+for a failed or stale DAG (decision 0086). Every backup, check and drill unit pings its own Healthchecks check from the unit, outbound only;
 `tests/unit/test_architecture_model.py` fails when a check of `infra/terraform/healthchecks` belongs to no job class of the model
 (`host_jobs`). The times are Tokyo time.
 

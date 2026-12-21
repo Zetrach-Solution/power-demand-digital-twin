@@ -93,7 +93,7 @@ def test_four_tasks_and_dbt_s_contract_tests_beside_the_runner(dag):
     _, tasks = dag
     assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts"]
     assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]   # dbt_contracts beside them; no task moves the clone (#1057)
-    assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0085)
+    assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
 
 def test_it_is_the_daily_heartbeat_at_0500_tokyo_time(monkeypatch):
