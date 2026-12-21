@@ -188,7 +188,7 @@ containers:
     description: service levels
     to_be: {status: running, change: new, decisions: ["0049"]}
   # The scenario platform of decision 0081 (accepted). Parked: built on main (packages/scenario-engine, its Iceberg tables in pddt_scenarios.lake),
-  # not running; the lake of decision 0060 runs only on the development account. The sidecar of tier 2 is not built.
+  # not running; the lake of decision 0060 has units on pgdt-svc (instance lake_svc, enabled by hand). The sidecar of tier 2 is not built.
   scenario_engine:
     name: Scenario engine
     technology: "pddt_scenarios, Python"
@@ -609,7 +609,8 @@ deployment:
   nodes:
     # The ESI server (to-do E13, E21b; decisions 0070 and 0073): one Linux account per role, each with no sudo, linger on, its own rootless
     # Docker and its own systemd user units (conf/deploy/host_tasks.yaml). Drawn: pgdt-prd, pgdt-stg and pgdt-svc. Not drawn: the development
-    # units (the runner pool and the development database of user_host_services, and the lake of decision 0060 on the development account).
+    # units (the runner pool and the development database of user_host_services, and the lake of decision 0060 on the development account);
+    # the lake on pgdt-svc is drawn as lake_svc.
     esi: {name: ESI server, technology: "Linux, rootless Docker per account"}
     esi_prd: {name: pgdt-prd, technology: systemd user units}
     esi_stg: {name: pgdt-stg, technology: systemd user units}
@@ -673,6 +674,13 @@ deployment:
       binds: ["127.0.0.1:15500", "127.0.0.1:15501"]
       note: registry; enabled by hand
       defined_by: {outside: "the units pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy of conf/deploy/host_tasks.yaml svc_host_services (RUNBOOK, MLflow on ESI)"}
+    lake_svc:
+      name: Lake
+      node: esi_svc
+      technology: "Apache Polaris, SeaweedFS"
+      binds: ["127.0.0.1:18181", "127.0.0.1:18333"]
+      note: decision 0060; enabled by hand
+      defined_by: {outside: "the units pgdt-lake-db, pgdt-lake-s3 and pgdt-polaris of conf/deploy/host_tasks.yaml svc_host_services, storage in ~/pgdt/lake (RUNBOOK, The lake on ESI)"}
     observability_svc:
       name: Observability
       node: esi_svc

@@ -2675,6 +2675,73 @@ before `polaris` starts if it is not there yet (its Polaris step then waits for 
 extension at the first `INSTALL iceberg`, so the account needs to reach DuckDB's extension host once. The smoke test decides decision 0060:
 its output goes into the decision's record; a `FAIL` line names the check, and the decision is not accepted while any shows.
 
+## The lake on ESI (2026-12-21)
+
+The lake of decision 0060 runs as a service on the data platform account `pgdt-svc` (#1306): `conf/lake/compose.yaml`'s services as three
+user units of `conf/deploy/host_tasks.yaml` (`svc_host_services`, lake), each a container on the Docker network `pgdt-lake`, the way that
+account runs its other containers (it has no Compose). Their storage is in the account's data folder, `~/pgdt/lake`, never a Docker volume,
+so the disk budget counts it and `docker volume prune` cannot touch it.
+
+| unit | what | reached at |
+|---|---|---|
+| `pgdt-lake-db.service` | `pgdt_lake_db`, PostgreSQL 16 (MLflow's backend store image), the role and database `polaris`, files in `~/pgdt/lake/postgres` | the network only, as `lake-db` |
+| `pgdt-lake-s3.service` | `pgdt-lake-s3`, SeaweedFS (`PGDT_LAKE_SEAWEED_IMAGE`), S3 with STS from `s3.json`, files in `~/pgdt/lake/seaweed` | `127.0.0.1:18333`; `seaweedfs:8333` on the network |
+| `pgdt-polaris.service` | `pgdt-polaris`, Apache Polaris (`PGDT_LAKE_POLARIS_IMAGE`), its metadata in `polaris` on `lake-db` | `127.0.0.1:18181` (the catalog), `127.0.0.1:18182` (`/q/health`) |
+
+The ports are not the development account's (8333, 8181, 8182), which listen on the same loopback. On a shared server a loopback port is
+open to every account, so the S3 keys and the Polaris credentials are the only guard. The three images are pinned by digest: the database's
+in the unit, the two lake images as host settings the units refuse unless they are `<name>@sha256:<hex>`.
+
+**The secrets**, in the folder the host setting `PGDT_LAKE_SECRETS_DIR` names (mode 0700, each file 0600, outside every repository):
+`db.password` (one line: the role `polaris`; the database's password file, read into Polaris's environment), `s3.json` (SeaweedFS's
+identities and STS, as on the development account) and `polaris.env` (`KEY=value` lines handed to docker as an env file:
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of an `s3.json` identity, `POLARIS_ROOT_CLIENT_ID` and `POLARIS_ROOT_CLIENT_SECRET`, and
+any other Polaris setting the development account's env file carries). Polaris's database URL, user and password are flags of its unit,
+which win over the env file.
+
+**The Lead's host steps, once, in order**, as `pgdt-svc` (`sudo -iu pgdt-svc`, `XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for
+the small stores"), after a deploy of a release with this change (its `install_user_env.sh --role svc` writes the units):
+
+1. **Host settings**, in `~/.config/pgdt/host.env`: `PGDT_LAKE_SECRETS_DIR=$HOME/.config/pgdt/lake` (an absolute path),
+   `PGDT_LAKE_SEAWEED_IMAGE`, `PGDT_LAKE_POLARIS_IMAGE` and `PGDT_LAKE_POLARIS_ADMIN_IMAGE` (the pins the development account runs, or
+   newer ones chosen by the Lead), then `docker pull` each of the three images and `postgres:16@sha256:...` as the unit names it.
+2. **The secrets**:
+   ```bash
+   install -d -m 700 ~/.config/pgdt/lake && cd ~/.config/pgdt/lake && umask 077
+   openssl rand -hex 24 > db.password
+   # s3.json and polaris.env: as the development account's, with new keys and new root credentials (never the development values)
+   ```
+3. **The store and the catalog's database**: `systemctl --user enable --now pgdt-lake-db.service pgdt-lake-s3.service`.
+4. **The realm**, once, before the server first starts (the admin tool makes Polaris's tables and the root credentials; it leaves a realm
+   it finds):
+   ```bash
+   cd ~/pgdt/repo && . conf/deploy/host_env.sh && set -a && . ~/.config/pgdt/lake/polaris.env && set +a
+   QUARKUS_DATASOURCE_PASSWORD="$(head -n 1 ~/.config/pgdt/lake/db.password)" docker run --pull never --rm --network pgdt-lake \
+     --env POLARIS_PERSISTENCE_TYPE=relational-jdbc --env QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://lake-db:5432/polaris \
+     --env QUARKUS_DATASOURCE_USERNAME=polaris --env QUARKUS_DATASOURCE_PASSWORD \
+     "$(pgdt_setting PGDT_LAKE_POLARIS_ADMIN_IMAGE)" bootstrap --realm=POLARIS --credential="POLARIS,$POLARIS_ROOT_CLIENT_ID,$POLARIS_ROOT_CLIENT_SECRET"
+   ```
+   The credentials are on that one command line for the run, as on the development account; run it from a shell no one else shares.
+5. **The catalog**: `systemctl --user enable --now pgdt-polaris.service` (the start ends when `/q/health` answers), then bootstrap the
+   bucket, the catalog `pgdt`, its namespaces and the principal `pipelines`, and run the smoke test against this lake:
+   ```bash
+   cd ~/pgdt/repo && set -a && . ~/.config/pgdt/lake/polaris.env && set +a
+   export LAKE_S3_ENDPOINT=http://127.0.0.1:18333 LAKE_POLARIS_URI=http://127.0.0.1:18181 \
+     LAKE_S3_ACCESS_KEY="$AWS_ACCESS_KEY_ID" LAKE_S3_SECRET_KEY="$AWS_SECRET_ACCESS_KEY" LAKE_PIPELINE_CREDENTIALS_FILE=~/.config/pgdt/lake/pipelines.json
+   .venv/bin/python -c "from orchestration.lake.bootstrap import main; raise SystemExit(main())"   # leave LAKE_PG_ADMIN_DSN unset: the unit made the database
+   .venv/bin/python -c "from orchestration.lake.smoke import main; raise SystemExit(main())"       # seven `ok` lines, then `failures: 0`
+   ```
+   The smoke test's output goes into #1306. DuckDB fetches its `iceberg` extension at the first `INSTALL iceberg`, so the account needs
+   to reach DuckDB's extension host once.
+
+**Check it.** `systemctl --user status pgdt-lake-db pgdt-lake-s3 pgdt-polaris`, `curl -fsS http://127.0.0.1:18182/q/health`,
+`du -sh ~/pgdt/lake/*`.
+
+**Undo.** `systemctl --user disable --now pgdt-polaris.service pgdt-lake-s3.service pgdt-lake-db.service`. The files in `~/pgdt/lake`
+stay; removing them deletes the lake and is a one-way door.
+
+**Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
+
 ## Warehouse of record on ESI (2026-12-03)
 
 The **warehouse of record on ESI** (to-do E13) is the warehouse database restored on the ESI server under the service account
@@ -3272,6 +3339,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-airflow-db.service` | `docker run` of `pgdt_airflow_db` on `pgdt_airflow_data`; 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT` (55434 unset); the password file `PGDT_AIRFLOW_DB_PASSWORD_FILE`, read only to make a new cluster | written; enabled below |
 | `pgdt-airflow.service` | `orchestration/wsl/start_airflow.sh`; the UI on 127.0.0.1 at `PGDT_AIRFLOW_API_PORT` | written; enabled below |
 | `pgdt-mlflow-db.service`, `pgdt-mlflow.service`, `pgdt-mlflow-proxy.service` | the platform's MLflow: its PostgreSQL, the server on 127.0.0.1:15501 and oauth2-proxy on 127.0.0.1:15500 ("MLflow on ESI", below) | written; enabled by hand in that section |
+| `pgdt-lake-db.service`, `pgdt-lake-s3.service`, `pgdt-polaris.service` | the lake of decision 0060: the catalog's PostgreSQL, SeaweedFS on 127.0.0.1:18333 and Apache Polaris on 127.0.0.1:18181, storage in `~/pgdt/lake` ("The lake on ESI") | written; enabled by hand in that section |
 | `pgdt-prometheus.service`, `pgdt-otelcol.service`, `pgdt-grafana.service` | the metrics store, its gateway collector and its diagnosis surface, native binaries ("Observability on ESI (decision 0058)") | written; enabled by hand in that section |
 | `pgdt-alert-github.service`, `pgdt-alertmanager.service` | the incident issue receiver and the alert router, containers ("Incident issues", decision 0076) | written; enabled by hand in that section |
 | `pgdt-warehouse-backup.timer` 02:00, `pgdt-airflow-db-backup.timer` 03:15, `pgdt-offsite-backup.timer` 04:00 | `db/archive_warehouse.py` and its `offsite` mode, from this clone, logs in `~/pgdt/logs`; no Healthchecks ping | written and enabled: the backups of record and the off-site writer of the kinds `warehouse` and `airflow` ("The cut-over", below) |

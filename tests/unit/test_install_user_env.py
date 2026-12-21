@@ -1075,6 +1075,48 @@ def test_the_mlflow_units_pin_their_images_publish_on_the_loopback_alone_and_hol
     assert re.search(r"^PGDT_MLFLOW_SECRETS_DIR=\s+#", template, re.M) and re.search(r"^MLFLOW_TRACKING_URI=\s+# .*127\.0\.0\.1:15501", template, re.M)
 
 
+LAKE_UNITS = ("pgdt-lake-db.service", "pgdt-lake-s3.service", "pgdt-polaris.service")
+LAKE_SECRETS = {"pgdt-lake-db.service": ("db.password",), "pgdt-lake-s3.service": ("s3.json",), "pgdt-polaris.service": ("db.password", "polaris.env")}
+LAKE_PUBLISH = {"pgdt-lake-db.service": [], "pgdt-lake-s3.service": ["127.0.0.1:18333:8333"],
+                "pgdt-polaris.service": ["127.0.0.1:18181:8181", "127.0.0.1:18182:8182"]}
+LAKE_IMAGES = {"pgdt-lake-s3.service": "PGDT_LAKE_SEAWEED_IMAGE", "pgdt-polaris.service": "PGDT_LAKE_POLARIS_IMAGE"}
+
+
+def test_the_lake_units_keep_their_storage_in_the_data_folder_publish_on_the_loopback_alone_and_hold_no_secret():
+    """The lake of decision 0060 on pgdt-svc (RUNBOOK, "The lake on ESI"; #1306): conf/lake/compose.yaml's services as a unit each, after
+    MLflow's. Their files are in ~/pgdt/lake, never a Docker volume; only SeaweedFS and Polaris publish, on the loopback and on ports apart
+    from the development account's; the two lake images are host settings a start refuses unless pinned by digest; every secret is a file
+    of the folder PGDT_LAKE_SECRETS_DIR names, and Polaris's database is set by flags its env file cannot override."""
+    svc = list(SVC_UNITS)
+    assert svc[svc.index("pgdt-mlflow-proxy.service") + 1:][:3] == list(LAKE_UNITS)
+    dev = set(re.findall(r'"127\.0\.0\.1:\$\{PGDT_LAKE_\w+_PORT:-(\d+)\}:\d+"', (REPO / "conf" / "lake" / "compose.yaml").read_text(encoding="utf-8")))
+    assert dev == {"8333", "8181", "8182"}
+    for unit in LAKE_UNITS:
+        text, run = SVC_UNITS[unit], _svc_exec(unit)
+        service = _sections(text)["Service"]
+        assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and ("WorkingDirectory", "%h/pgdt/repo") in service, unit
+        assert text.count("docker run ") == text.count("docker run --pull never --rm --name ") == 1, unit
+        assert "--network pgdt-lake " in run and re.findall(r"--publish (\S+)", run) == LAKE_PUBLISH[unit], unit
+        assert not {p.split(":")[1] for p in LAKE_PUBLISH[unit]} & dev, unit                            # not the development lake's ports
+        mounts = re.findall(r"--volume (\S+):(/\S+?)(?::ro)?(?= )", run)
+        assert all(src.startswith(("%h/pgdt/lake/", '"$$dir/')) for src, _ in mounts), (unit, mounts)       # no named volume
+        assert 'dir="$$(pgdt_setting PGDT_LAKE_SECRETS_DIR)"' in run and f"for f in {' '.join(LAKE_SECRETS[unit])}; do" in run, unit
+        if unit in LAKE_IMAGES:
+            setting = LAKE_IMAGES[unit]
+            assert f'image="$$(pgdt_setting {setting})"' in run and 'case "$$image" in ?*@sha256:?*) ;;' in run and ' "$$image"' in run, unit
+            assert any(k == "ExecStartPost" and "curl " in v for k, v in service), unit                         # a start ends answering
+    store = [src for src, _ in re.findall(r"--volume (%h/pgdt/lake/\w+):(/\S+)", "".join(SVC_UNITS[u] for u in LAKE_UNITS))]
+    assert sorted(store) == ["%h/pgdt/lake/postgres", "%h/pgdt/lake/seaweed"]
+    assert PINNED.findall(_svc_exec("pgdt-lake-db.service")) == PINNED.findall(_svc_exec("pgdt-mlflow-db.service"))   # one PostgreSQL image
+    polaris = _svc_exec("pgdt-polaris.service")
+    assert polaris.index('--env-file "$$dir/polaris.env"') < polaris.index("--env QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://lake-db:5432/polaris ")
+    assert 'QUARKUS_DATASOURCE_PASSWORD="$$(head -n 1 "$$dir/db.password")"' in polaris and " --env QUARKUS_DATASOURCE_PASSWORD " in polaris
+    assert "--network-alias seaweedfs " in _svc_exec("pgdt-lake-s3.service")                     # bootstrap.py's internal endpoint
+    template = (REPO / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
+    for name in ("PGDT_LAKE_SECRETS_DIR", *LAKE_IMAGES.values(), "PGDT_LAKE_POLARIS_ADMIN_IMAGE"):
+        assert re.search(rf"^{name}=\s+#", template, re.M), name
+
+
 def test_the_mlflow_proxy_is_the_keycloak_client_its_partial_import_declares_and_no_stack_imports_it():
     """conf/gateway/realm-pgdt.mlflow.json is the client the proxy signs people in with: its id, its one redirect on the published loopback
     port, and the client role the proxy requires. It is posted once to production's Keycloak by the Lead; no compose file mounts it."""
