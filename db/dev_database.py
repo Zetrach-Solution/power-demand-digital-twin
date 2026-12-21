@@ -30,7 +30,7 @@ the live record, as postgres over the copy's local socket:
      and its pg_dumpall --globals-only --no-role-passwords, into the container's /tmp;
   2. `pg_restore -l` of that dump, still in the container: a table of contents with no entry, or with a table outside the allowlist,
      refuses the copy (check_toc) before a byte is copied out;
-  3. both files copied out into the folder of the host setting PGDT_DEVDB_HANDOFF_DIR as <name>.partial, the roles file held to
+  3. both files copied out into the handoff folder (handoff_dir: PGDT_DEVDB_HANDOFF_DIR, else /srv/pgdt-devdb-handoff) as <name>.partial, the roles file held to
      archive_warehouse.check_globals (no PASSWORD clause), each given mode 0640 (the folder's default ACL lets the development account read
      what the group bits allow) and renamed; the copies in the container are removed whatever happens;
   4. the manifest <db>_dev_<stamp>.json last, the same way: each file's name, bytes and sha256, the table count, the pgBackRest label
@@ -38,7 +38,7 @@ the live record, as postgres over the copy's local socket:
      older files of the three names, and the .partial files of a killed run, are removed, and nothing else.
 
 On the ESI account (`pull` and `restore`, on the host's own python3 and the standard library):
-  0. `pull`: the newest manifest of PGDT_DEVDB_HANDOFF_DIR; when <secrets>/source names it already, nothing to do. Else both files copied
+  0. `pull`: the newest manifest of the handoff folder; when <secrets>/source names it already, nothing to do. Else both files copied
      as .partial into ~/pgdt/setup/devdb (0700), each sha256 held to the manifest (a dump the drill replaced meanwhile fails, and the next
      hour tries again), renamed, the manifest copied last, `restore` run on that pair, and only after its swap <secrets>/source written;
   1. the newest <db>_dev_<stamp>.dump of --dir (refused when other accounts may enter the folder), its roles file and, for devdb, its
@@ -236,8 +236,11 @@ SHM = "4g"
 TIMEOUT = {"docker": 120, "toc": 600, "build": 3600, "cp": 3600, "restore": 8 * 3600}
 POLL_S = 15
 # The folder the restore drill writes devdb's dump into (pgdt-svc's, readable by the development account through its ACL) and `devdb pull`
-# reads: a host setting of both accounts (conf/deploy/host.env.template).
+# reads: the host setting, when either account names one (conf/deploy/host.env.template), else HANDOFF_DIR, outside pgdt-svc's home so
+# that the development account is never given search on it; `install_user_env.sh --role svc` gives it its ACLs (its HANDOFF_DIR; a test
+# holds them equal).
 HANDOFF_SETTING = "PGDT_DEVDB_HANDOFF_DIR"
+HANDOFF_DIR = "/srv/pgdt-devdb-handoff"
 AS_OF_ENV = "PGDT_COPY_AS_OF"                      # the copy's as_of, to check.sql by environment name: it sets pgdt.copy_as_of
 SOURCE = "source"                                  # <secrets>/source: the name of the manifest the live copy was restored from
 SHARED = 0o640                                     # the drill's files: the group bits are the ACL's mask, so the development account reads them
@@ -365,12 +368,14 @@ def guard_query():
 
 
 def handoff_dir():
-    """The handoff folder, from the host setting PGDT_DEVDB_HANDOFF_DIR; unset, the run stops."""
+    """The handoff folder: the host setting PGDT_DEVDB_HANDOFF_DIR, else HANDOFF_DIR, the same path for the drill (run as pgdt-svc) and
+    the development account's pull. No such folder: the run stops, before the drill restores anything."""
     from dt import paths
-    try:
-        return pathlib.Path(paths.setting(HANDOFF_SETTING))
-    except paths.Unset as e:
-        w.stop(str(e))
+    folder = pathlib.Path(paths.setting(HANDOFF_SETTING, required=False) or HANDOFF_DIR)
+    if not folder.is_dir():
+        w.stop(f"no handoff folder {folder} ({HANDOFF_SETTING} in {paths.host_env_file()}, else {HANDOFF_DIR}): an administrator makes it "
+               f"once for pgdt-svc, whose `install_user_env.sh --role svc` prints the command")
+    return folder
 
 
 def partial(path):
