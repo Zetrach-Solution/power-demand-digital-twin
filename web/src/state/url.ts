@@ -110,5 +110,13 @@ export function onlyCursorDiffers(a: URLSearchParams, b: URLSearchParams): boole
   return strip(a) === strip(b);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The scenario run the address names (`run`), so a reload resumes polling it; null when absent or not a UUID. Not a shareable key: `toParams` keeps it as it is. */
+export function scenarioRunOf(p: URLSearchParams): string | null {
+  const run = p.get("run");
+  return run && UUID.test(run) ? run : null;
+}
+
 /** A parameter set as one comparable string, independent of key order. */
 export const canonical = (p: URLSearchParams) => [...p.entries()].sort().join("&");

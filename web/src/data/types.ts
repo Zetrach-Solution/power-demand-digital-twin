@@ -222,7 +222,24 @@ export interface DatasetFile {
   filename: string;
 }
 
+/** A scenario spec as the write route takes it: the base case, its modifications (AddPV, AddLoad, AddStorage) and its parameters. */
+// The generator turns the schema's inline `$defs` into a property; no spec carries it.
+export type ScenarioSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
+/** The write route's answer: the run, new (`queued`) or the organisation's earlier run of the same spec (its own status). */
+export type ScenarioRunAccepted = components["schemas"]["ScenarioRunAccepted"];
+/** One scenario run's status, as the status route serves it. */
+export type ScenarioRun = components["schemas"]["ScenarioRun"];
+/** One page of a succeeded run's KPIs, ordered by station then KPI; `next` is the cursor of the next page, null on the last. */
+export type ScenarioKpiPage = components["schemas"]["ScenarioRunKpis"];
+export type ScenarioKpiRow = ScenarioKpiPage["rows"][number];
+
 export interface GridData {
+  /** Submit a scenario spec as a run of the caller's organisation (POST /v1/scenarios/runs, 202). A refusal (403, 422, 429, 503) throws an `ApiError`. */
+  submitScenario(spec: ScenarioSpec): Promise<ScenarioRunAccepted>;
+  /** One scenario run's status. A refusal throws an `ApiError`. */
+  getScenarioRun(runId: string): Promise<ScenarioRun>;
+  /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
+  getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
   getCopy(): Promise<Copy>;
   /** The datasets whose files are ready to download, in the page's order. A refusal throws an `ApiError`. */
   getDatasets(): Promise<DatasetCatalogue>;

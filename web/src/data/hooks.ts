@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { gridData } from "./index";
 import { outlineOf, placement, type Outline } from "@/lib/geo";
 import { reachedShare } from "@/lib/reachedShare";
+import { scenarioKpisQuery, scenarioRunQuery } from "./scenario";
 import type { HeadroomKind, Scope, Variable } from "./types";
 
 const FOREVER = { staleTime: Infinity, gcTime: Infinity } as const;
@@ -78,6 +79,12 @@ export const useHeadroom = (unitKey: string | null, kind: HeadroomKind) =>
     enabled: unitKey !== null,
     ...FOREVER,
   });
+/** A scenario run's status, polled until it is terminal (`scenarioRunQuery`), and on `succeeded` every KPI row of the run. */
+export function useScenarioRun(runId: string | null) {
+  const run = useQuery(scenarioRunQuery(gridData, runId));
+  const kpis = useQuery(scenarioKpisQuery(gridData, runId, run.data?.status === "succeeded"));
+  return { run, kpis };
+}
 export const useHeadroomSeries = (unitKey: string | null, kind: HeadroomKind) =>
   useQuery({
     queryKey: ["headroom-series", unitKey, kind],

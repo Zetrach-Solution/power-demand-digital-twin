@@ -1,0 +1,130 @@
+import { QueryClient, type FetchQueryOptions, type Query } from "@tanstack/react-query";
+import { setupServer } from "msw/node";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ApiError, createApiData } from "./api";
+import { createFixtureData } from "./fixture";
+import { mockHandlers } from "./mockApi";
+import { allKpis, pollDelay, scenarioKpisQuery, scenarioRunQuery } from "./scenario";
+import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioSpec } from "./types";
+
+// A test spec on the synthetic fixture: the base case names are the test's own, not the served build's.
+const spec = (size_kw: number): ScenarioSpec => ({
+  base_case: { model_name: "fixture-model", alias: "champion", weather_year: 2000 },
+  modifications: [
+    { type: "add_pv", station_id: "AREA_A/S02", size_kw },
+    { type: "add_load", station_id: "AREA_A/S01", size_kw, profile: "flat" },
+  ],
+});
+
+describe("the scenario routes over the contract mock", () => {
+  const BASE = "http://127.0.0.1:18960";
+  const server = setupServer(...mockHandlers("member", BASE));
+  let api: GridData;
+  beforeAll(() => {
+    server.listen({ onUnhandledFrame: "error" });
+    api = createApiData(BASE);
+  });
+  afterAll(() => server.close());
+
+  it("accepts a spec, answers the same run for the same spec, and refuses a body that is not a spec with 422", async () => {
+    const a = await api.submitScenario(spec(500));
+    expect(a.status).toBe("queued");
+    expect((await api.submitScenario(spec(500))).run_id).toBe(a.run_id);
+    expect((await api.submitScenario(spec(600))).run_id).not.toBe(a.run_id);
+    const refused = await api.submitScenario({} as ScenarioSpec).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).status).toBe(422);
+  });
+
+  it("moves a run from queued through running to succeeded, and answers its KPIs with 409 not_ready until then", async () => {
+    const { run_id } = await api.submitScenario(spec(700));
+    const statuses = [];
+    for (let i = 0; i < 3; i++) {
+      const kpis = await api.getScenarioKpis(run_id).catch((e: unknown) => e);
+      if (statuses.at(-1) !== "succeeded")
+        expect([(kpis as ApiError).status, (kpis as ApiError).body]).toMatchObject([409, { code: "not_ready" }]);
+      statuses.push((await api.getScenarioRun(run_id)).status);
+    }
+    expect(statuses).toEqual(["queued", "running", "succeeded"]);
+    const rows = await allKpis(api, run_id);
+    expect(rows?.map((r) => r.kpi)).toContain("reverse_flow_hours_base");
+  });
+});
+
+/**
+ * What the query observer does in a page: fetch, ask the options' `refetchInterval`, and fetch again until it answers false. The observer itself never
+ * polls under node (TanStack Query switches intervals off where there is no window), so the loop is driven here; the delays it would wait are returned.
+ */
+async function poll<T>(options: {
+  queryKey: readonly unknown[];
+  queryFn?: unknown;
+  retry?: unknown;
+  refetchInterval?: unknown;
+}): Promise<{ data: T; delays: number[] }> {
+  const client = new QueryClient();
+  const interval = options.refetchInterval as (q: Query) => number | false;
+  const delays: number[] = [];
+  for (;;) {
+    await client.fetchQuery({ ...(options as FetchQueryOptions), staleTime: 0 });
+    const q = client.getQueryCache().find({ queryKey: options.queryKey })!;
+    const d = interval(q);
+    if (d === false) return { data: q.state.data as T, delays };
+    delays.push(d);
+    if (delays.length > 20) throw new Error("still polling after 20 answers");
+  }
+}
+
+describe("useScenarioRun's queries", () => {
+  it("backs off from 2 s to 15 s", () => {
+    expect([1, 2, 3, 4, 9].map(pollDelay)).toEqual([2000, 4000, 8000, 15000, 15000]);
+  });
+
+  it("polls the status route until the run succeeds, then stops", async () => {
+    const data = createFixtureData();
+    const { run_id } = await data.submitScenario(spec(500));
+    const read = vi.spyOn(data, "getScenarioRun");
+    const { data: run, delays } = await poll<ScenarioRun>(scenarioRunQuery(data, run_id));
+    expect(run.status).toBe("succeeded");
+    expect(read.mock.results.length).toBe(3);
+    expect(delays).toEqual([2000, 4000]);
+  });
+
+  it("stops at failed as at succeeded", async () => {
+    const data = createFixtureData();
+    vi.spyOn(data, "getScenarioRun").mockResolvedValue({
+      run_id: "r",
+      status: "failed",
+      spec_hash: "h",
+      created_at: "2026-12-21T00:00:00Z",
+      updated_at: "2026-12-21T00:00:00Z",
+    });
+    expect((await poll<ScenarioRun>(scenarioRunQuery(data, "r"))).delays).toEqual([]);
+  });
+
+  it("delivers every KPI row exactly once across pages", async () => {
+    const data = createFixtureData();
+    const { run_id } = await data.submitScenario(spec(500));
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const pages = vi.spyOn(data, "getScenarioKpis");
+    const rows = (await allKpis(data, run_id))!;
+    expect(pages.mock.calls.length).toBeGreaterThan(1);
+    const keys = rows.map((r) => `${r.station_id} ${r.kpi}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    // The two modifications' KPIs (D1: 4, D2: 5), all of them.
+    expect(keys).toHaveLength(9);
+  });
+
+  it("keeps polling the KPIs while the route answers 409 not_ready", async () => {
+    const data = createFixtureData();
+    let refusals = 2;
+    const page = vi.spyOn(data, "getScenarioKpis").mockImplementation(async () => {
+      if (refusals-- > 0) throw new ApiError(409, { code: "not_ready", message: "x", status: "running" });
+      const rows = [{ station_id: "AREA_A/S01", kpi: "k", value: 1 }];
+      return { run_id: "r", spec_hash: "h", rows, limit: 1, truncated: false, next: null };
+    });
+    const { data: rows, delays } = await poll<ScenarioKpiRow[]>(scenarioKpisQuery(data, "r", true));
+    expect(rows).toEqual([{ station_id: "AREA_A/S01", kpi: "k", value: 1 }]);
+    expect(page).toHaveBeenCalledTimes(3);
+    expect(delays).toEqual([2000, 4000]);
+  });
+});
