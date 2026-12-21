@@ -1,0 +1,13 @@
+[Unit]
+Description=PGDT development database refresh: a new dump of the restore drill's, copied from PGDT_DEVDB_HANDOFF_DIR, checked and swapped in (archive_warehouse.py devdb pull)
+After=docker.service
+ConditionPathExists=%h/.config/pgdt/dev-db/live
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/usr/bin/python3 db/archive_warehouse.py devdb pull
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=10h

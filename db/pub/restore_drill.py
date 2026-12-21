@@ -325,8 +325,7 @@ def keycloak_drill(a, step):
     except paths.Unset as e:
         sys.exit(str(e))
     password = ap.read_password(env_file)
-    leftover = remove_drill(KC_DRILL)
-    if leftover:
+    if leftover := remove_drill(KC_DRILL):
         sys.exit(leftover)
     stage = pathlib.Path(a.stage or tempfile.mkdtemp(prefix="pgdt_kc_drill_"))
     t0 = time.monotonic()
@@ -345,7 +344,7 @@ def keycloak_drill(a, step):
         t = step(f"dump {dump.stat().st_size:,} bytes, the sha256 manifest.json gives", t)
         start_drill(KC_DRILL, image, {"POSTGRES_PASSWORD": secrets.token_hex(16), "POSTGRES_USER": s["db_user"], "POSTGRES_DB": s["db"]})
         t = step(f"container {KC_DRILL} up from {image}, no network", t)
-        docker(["docker", "cp", str(dump), f"{KC_DRILL}:/tmp/{KC_DUMP}"], 1800, "docker cp of the dump")
+        wh_run(["docker", "cp", str(dump), f"{KC_DRILL}:/tmp/{KC_DUMP}"], 1800, "docker cp of the dump")
         r = subprocess.run(["docker", "exec", KC_DRILL, "pg_restore", "-U", s["db_user"], "-d", s["db"], "--exit-on-error", f"/tmp/{KC_DUMP}"],
                            capture_output=True, timeout=3600)
         if r.returncode != 0:
@@ -568,8 +567,7 @@ def warehouse_drill(a, step):
     except paths.Unset as e:
         sys.exit(str(e))
     volumes = WH_VOLUMES if a.upgrade_to else ()
-    leftover = cleanup(volumes)
-    if leftover:
+    if leftover := cleanup(volumes):
         sys.exit(leftover)
     t0 = time.monotonic()
     start = datetime.datetime.now(datetime.UTC)
@@ -763,8 +761,7 @@ def upgrade_copy(a, key, live, live_tables, restored, step):
     wh_run(move_argv(), docker_t, f"the move into {WH_OLD}/data")
     seconds["move"] = time.monotonic() - t
     t = step(f"moved into {WH_OLD}/data on the same volume", t)
-    leftover = remove_drill(WH_DRILL)                 # the 16 container goes; the named volume stays
-    if leftover:
+    if leftover := remove_drill(WH_DRILL):            # the 16 container goes; the named volume stays
         sys.exit(leftover)
     wh_run(wh_argv(WH_UPGRADE, a.upgrade_image, [f"{WH_VOLUME}:{WH_ROOT}"], datadir(major), key=False), docker_t, f"docker run of {WH_UPGRADE}")
     wh_run([*exec_up, *initdb_argv(controldata, template, major)], docker_t, f"initdb of {datadir(major)}")
@@ -773,8 +770,7 @@ def upgrade_copy(a, key, live, live_tables, restored, step):
         for line in out.splitlines():
             print("   | " + line)
     wh_run([*exec_up, "cp", f"{datadir(WH_OLD)}/pg_hba.conf", f"{datadir(major)}/pg_hba.conf"], docker_t, "the copy of pg_hba.conf")
-    leftover = remove_drill(WH_UPGRADE)
-    if leftover:
+    if leftover := remove_drill(WH_UPGRADE):
         sys.exit(leftover)
     seconds["pg_upgrade"] = time.monotonic() - t
     t = step(f"initdb, pg_upgrade --check and pg_upgrade --link --jobs={WH_UPGRADE_JOBS}, no network", t)
@@ -1027,13 +1023,6 @@ def rehearse_handover(step, target="warehouse"):
 
 # ---- the publication database drill ---------------------------------------------------------------------------------------------------------
 
-def docker(cmd, timeout, what):
-    """A Docker command that writes only the drill container; a failure stops the drill, naming the step."""
-    r = subprocess.run(cmd, capture_output=True, timeout=timeout)
-    if r.returncode != 0:
-        sys.exit(f"{what} failed (exit {r.returncode}): {r.stderr.decode('utf-8', 'replace').strip()[-300:]}")
-
-
 def pub_drill(a, step):
     live_name = apply_pub.container()
     if live_name in DRILL_CONTAINERS:
@@ -1049,8 +1038,7 @@ def pub_drill(a, step):
         sys.exit(str(e))
     password = ap.read_password(env_file)
     docker_answers()
-    leftover = remove_drill(DRILL)
-    if leftover:
+    if leftover := remove_drill(DRILL):
         sys.exit(leftover)
     stage = pathlib.Path(a.stage or tempfile.mkdtemp(prefix="pgdt_pub_drill_"))
     t0 = time.monotonic()
@@ -1069,7 +1057,7 @@ def pub_drill(a, step):
         start_drill(DRILL, image, {"POSTGRES_PASSWORD": secrets.token_hex(16), "POSTGRES_DB": DATABASE})
         t = step(f"container {DRILL} up from {image}, no network", t)
         psql_in(DRILL, data=(stage / "roles.sql").read_bytes())
-        docker(["docker", "cp", str(dump), f"{DRILL}:/tmp/pub.dump"], 1800, "docker cp of the dump")
+        wh_run(["docker", "cp", str(dump), f"{DRILL}:/tmp/pub.dump"], 1800, "docker cp of the dump")
         r = subprocess.run(["docker", "exec", DRILL, "pg_restore", "-U", apply_pub.ADMIN, "-d", DATABASE, "--exit-on-error", "/tmp/pub.dump"], capture_output=True, timeout=7200)
         if r.returncode != 0:
             sys.exit("pg_restore failed: " + r.stderr.decode("utf-8", "replace")[-800:])

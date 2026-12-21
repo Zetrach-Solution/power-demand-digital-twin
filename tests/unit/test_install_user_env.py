@@ -29,7 +29,8 @@ import host_tasks as ht  # noqa: E402
 
 DECLARED = ht.load(ht.DECLARED)
 COMMON_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "common").iterdir())}
-HOST_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}}
+USER_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "user").iterdir())}
+HOST_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED).items()}, **USER_FILES}
 SERVICE_UNITS = {unit for entry in DECLARED[ht.USER_HOST_SERVICES].values() for unit in entry["units"]}
 SVC_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "svc").iterdir())}
 SVC_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "svc").items()}, **SVC_FILES}
@@ -373,7 +374,7 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
         if unit.endswith(".timer"):
             assert unit[:-len(".timer")] + ".service" in HOST_UNITS, unit
             timer = dict(parsed["Timer"])
-            assert timer["Persistent"] == "true" and re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 Asia/Tokyo", timer["OnCalendar"]), unit
+            assert timer["Persistent"] == "true" and re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 Asia/Tokyo|hourly", timer["OnCalendar"]), unit
             assert parsed["Install"] == [("WantedBy", "timers.target")], unit
         elif unit in SERVICE_UNITS:                                      # a long-running service: restarted on failure, enabled by hand
             service = parsed["Service"]
@@ -385,6 +386,18 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
             assert ("Type", "oneshot") in service and [v for k, v in service if k == "ExecStart"], unit
             assert "Install" not in parsed, unit                        # a service runs from its timer alone
     assert "liveness_ping" not in "".join(COMMON_FILES.values())        # no Healthchecks check pings the housekeeping timers yet
+
+
+def test_the_development_database_refresh_is_an_hourly_pull_of_the_role_user_that_needs_a_live_copy():
+    """#1355: the development account picks up the restore drill's dump within the hour; role user is pgdt-stg too, which has no copy."""
+    assert sorted(USER_FILES) == ["pgdt-dev-db-refresh.service", "pgdt-dev-db-refresh.timer"]
+    service, timer = _sections(USER_FILES["pgdt-dev-db-refresh.service"]), _sections(USER_FILES["pgdt-dev-db-refresh.timer"])
+    assert ("ConditionPathExists", "%h/.config/pgdt/dev-db/live") in service["Unit"]
+    s = dict(service["Service"])
+    assert s["ExecStart"] == "/usr/bin/python3 db/archive_warehouse.py devdb pull" and s["Type"] == "oneshot"
+    assert s["WorkingDirectory"] == "%h/pgdt/repo" and s["Environment"] == "DOCKER_HOST=unix://%t/docker.sock"
+    assert (s["Nice"], s["IOSchedulingClass"], s["TimeoutStartSec"]) == ("10", "idle", "10h")
+    assert dict(timer["Timer"]) == {"OnCalendar": "hourly", "Persistent": "true"} and timer["Install"] == [("WantedBy", "timers.target")]
 
 
 def test_the_svc_deploy_runner_is_a_service_of_svc_alone_and_no_timer_deploys_or_fetches():
@@ -819,14 +832,14 @@ def _svc_exec(unit):
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
 RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
 UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
-WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED)
+WRITTEN_DISABLED = (*PITR, *UNPINGED)
 # No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
 PER_RUN = (*PITR[:3], *UNPINGED)
 
 
-def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_written_disabled():
-    # To-do E13's cut-over: the three backups of record run here; the pgBackRest timers (decision 0062) and the monthly restore drill are written
-    # disabled, for the Lead.
+def test_the_svc_backups_and_the_weekly_drill_are_enabled_and_the_pitr_timers_are_written_disabled():
+    # To-do E13's cut-over: the three backups of record run here, and the weekly restore drill, the development database's source (#1355);
+    # the pgBackRest timers (decision 0062) are written disabled, for the Lead.
     for unit in SVC_TIMERS:
         stem = unit[:-len(".timer")]
         assert ("[Install]" in SVC_FILES[unit]) is (stem not in WRITTEN_DISABLED), unit                     # enabled by its [Install] (decision 0079)
@@ -840,7 +853,7 @@ def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_writt
         service = _sections(SVC_UNITS[unit[:-len(".timer")] + ".service"])
         assert ("Type", "oneshot") in service["Service"] and "Install" not in service, unit
     assert calendar == {"pgdt-airflow-db-backup.timer": ["*-*-* 03:15:00 Asia/Tokyo"], "pgdt-offsite-backup.timer": ["*-*-* 04:00:00 Asia/Tokyo"],
-                        "pgdt-restore-drill.timer": ["Sun *-*-01..07 06:00:00 Asia/Tokyo"], "pgdt-warehouse-backup.timer": ["*-*-* 02:00:00 Asia/Tokyo"],
+                        "pgdt-restore-drill.timer": ["Sun *-*-* 06:00:00 Asia/Tokyo"], "pgdt-warehouse-backup.timer": ["*-*-* 02:00:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-full.timer": ["Sat *-*-* 20:00:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-diff.timer": ["Sun,Mon..Fri *-*-* 00:30:00 Asia/Tokyo"],
                         "pgdt-warehouse-pitr-incr.timer": ["*-*-* 08:30:00 Asia/Tokyo", "*-*-* 14:30:00 Asia/Tokyo", "Sun,Mon..Fri *-*-* 20:30:00 Asia/Tokyo"],
@@ -882,8 +895,9 @@ def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_th
         assert re.search(r"--log %h/pgdt/logs/archive_\w+\.log$", run) and "--healthcheck" not in run, svc
         assert ht.unit_scripts(SVC_UNITS[svc]) == ["orchestration/liveness_ping.py", "db/archive_warehouse.py"] and (REPO / "db" / "archive_warehouse.py").is_file()
     drill = SVC_UNITS["pgdt-restore-drill.service"]
-    assert _svc_exec("pgdt-restore-drill.service") == "%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db"
-    assert ht.unit_scripts(drill) == ["orchestration/liveness_ping.py", "db/pub/restore_drill.py"] and "TimeoutStartSec=8h\n" in drill and "Nice=" not in drill   # the time measured is a recovery's
+    assert _svc_exec("pgdt-restore-drill.service") == ("%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db "
+                                                       "--devdb-dump")
+    assert ht.unit_scripts(drill) == ["orchestration/liveness_ping.py", "db/pub/restore_drill.py"] and "TimeoutStartSec=12h\n" in drill and "Nice=" not in drill   # the time measured is a recovery's
     restic_drill = SVC_UNITS["pgdt-airflow-restic-drill.service"]                             # resticprofile's dump into the short drill script
     assert _svc_exec("pgdt-airflow-restic-drill.service") == "/bin/bash conf/deploy/restic/drill.sh airflow"
     assert (REPO / "conf" / "deploy" / "restic" / "drill.sh").is_file() and "Nice=" not in restic_drill
@@ -1229,9 +1243,9 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
         assert unit not in out, unit                                   # the user account's units are not the data platform account's
     enabled = re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M)
     assert sorted(enabled) == ["pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer",
-                               "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer"]
-    assert "pgdt-restore-drill.timer" not in enabled and not [t for t in enabled if "pitr" in t]
-    assert "summary (check, role svc):" in out and "pgdt-restore-drill written, disabled until the Lead enables them" in out
+                               "pgdt-restore-drill.timer", "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer"]
+    assert not [t for t in enabled if "pitr" in t] and "pgdt-dev-db-refresh.timer" not in enabled   # the refresh is the development account's
+    assert "summary (check, role svc):" in out and "pgdt-restore-drill (Sunday 06:00, with the development database's dump) enabled" in out
     again = _run(env, "--role", "svc", "--check")                     # the options in either order
     assert again.returncode == 1 and "summary (check, role svc):" in again.stdout and _tree(home) == before
     for bad in (["--role"], ["--role", "dev"], ["--check", "--disk-budget"]):
@@ -1241,8 +1255,9 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 
 @needs_bash
 @pytest.mark.parametrize("role, files, units, timers", [
-    ("user", {}, HOST_UNITS, []),
-    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
+    ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer"]),
+    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-restore-drill.timer",
+                                   "pgdt-warehouse-backup.timer"]),
     ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
                                    "pgdt-prd-pub-backup.timer"]),
 ])

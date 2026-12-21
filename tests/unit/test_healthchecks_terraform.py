@@ -23,7 +23,7 @@ OLD_TABLE = {
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
-              "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (35 * 86400, 10 * 3600)}
+              "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (7 * 86400, 14 * 3600)}
 # Out of the table: retired with the Windows exit (#744), the WSL timers' checks (the Keycloak backup's on 2026-12-21) and the seal task's; and the four availability checks,
 # retired with the blackbox exporter (#1117), whose alerts go through Alertmanager.
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
@@ -60,7 +60,7 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
         interval, by = cr.ping_schedule(key, declared, dags, units)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
     assert cr.ping_schedule("verify", declared, dags) == ("P1D", "pgdt_verify")
-    assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P35D", "pgdt-restore-drill")   # the longest gap of its calendar
+    assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P7D", "pgdt-restore-drill")    # weekly, with the devdb dump (#1355)
 
 
 ALERTMANAGER_PINGS = {"alerting-svc"}   # pinged by Alertmanager's dead-man route, not by a task, timer or DAG (#1117)

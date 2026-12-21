@@ -1,7 +1,10 @@
 [Unit]
-Description=PGDT monthly restore drill of the warehouse of record, the first Sunday 06:00 Tokyo time
+Description=PGDT weekly restore drill of the warehouse of record and the development database's dump, Sunday 06:00 Tokyo time
 
 [Timer]
-OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo
+OnCalendar=Sun *-*-* 06:00:00 Asia/Tokyo
 Persistent=true
 AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

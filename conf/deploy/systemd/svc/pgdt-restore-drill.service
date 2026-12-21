@@ -1,5 +1,5 @@
 [Unit]
-Description=PGDT monthly restore drill of the warehouse of record: a point-in-time restore of its pgBackRest repository (writes only its throwaway pgdt_wh_drill)
+Description=PGDT weekly restore drill of the warehouse of record: a point-in-time restore of its pgBackRest repository (writes only its throwaway pgdt_wh_drill), which also writes the development database's dump from that copy into PGDT_DEVDB_HANDOFF_DIR
 After=docker.service pgdt-db.service
 
 [Service]
@@ -7,6 +7,6 @@ Type=oneshot
 WorkingDirectory=%h/pgdt/repo
 Environment=DOCKER_HOST=unix://%t/docker.sock
 ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restore-drill-svc start
-ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db
+ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump
 ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restore-drill-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restore-drill-svc fail; fi; exit 0'
-TimeoutStartSec=8h
+TimeoutStartSec=12h

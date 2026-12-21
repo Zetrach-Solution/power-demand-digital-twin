@@ -1,0 +1,9 @@
+[Unit]
+Description=PGDT development database refresh, hourly: a no-op until the restore drill has handed over a new dump
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
