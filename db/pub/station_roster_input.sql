@@ -18,6 +18,10 @@
 --               headroom_ruling_2026-10-22.md addendum section 3): layer z2, AND no row in canonical.mesh_substation_allocation for the register station (utility and the
 --               register station id, the join build_values.sql uses for the radius), AND a PV estimate of zero in every hour of the published runs. The tier file does not
 --               change. The loader prints how many there are per area (46 expected: TEPCO 31, KANSAI 10, OKINAWA 3, CHUGOKU 1, KYUSHU 1).
+--   radius_km   the equivalent territory radius, sqrt(n / pi), n = the inhabited 1 km meshes (public_data.census_mesh_1km, population > 0) allocated to the station
+--               (canonical.mesh_substation_allocation, 8-digit mesh codes); a station with no inhabited mesh has n = 0 and radius 0 and is kept. Public geometry only:
+--               territory_radius.csv of the exploration lane is never read. The headroom loader flags radius_km >= the build definition long_feeder_radius_km, which
+--               build_values.sql records with the same definition.
 -- The tier (T1, T2, T3), the series state (own, shared, not available) and the municipality are NOT read here: they come from the tier file and the municipality file,
 -- which the loader reads (the tier file is read at build time and never served).
 BEGIN READ ONLY;
@@ -37,10 +41,19 @@ reg AS (
     JOIN validation.station_key_map k ON k.kind = 'master' AND k.utility = e.utility AND k.key = e.station_id
     JOIN lab_data.substation_master sm ON sm.utility = e.utility AND sm.station_id = k.src_name AND sm.node_type = 'haihen'
    ORDER BY sm.utility, sm.station_id, e.station_id COLLATE "C"
+),
+-- Assumption: public_data.census_mesh_1km holds one row per 1 km mesh, so counting DISTINCT mesh_code over the allocation counts inhabited meshes once. build_values.sql
+-- (the long-feeder count the legend reads) uses the same definition; the headroom loader's flagged-count check stops the first live run if the two ever disagree.
+inhabited AS (
+  SELECT a.utility, a.station_id, count(DISTINCT a.mesh_code) AS n
+    FROM canonical.mesh_substation_allocation a
+    JOIN public_data.census_mesh_1km c ON c.mesh_1km = a.mesh_code AND c.population > 0
+   WHERE length(a.mesh_code) = 8
+   GROUP BY 1, 2
 )
 SELECT json_build_object('key', g.utility || '/' || g.station_id, 'utility', g.utility, 'name', coalesce(g.station_name, g.station_id),
                          'opcap_mva', CASE WHEN g.opcap_mva > 0 THEN g.opcap_mva END, 'layer', g.src, 'neg_gross', coalesce(g.neg_gross, false),
-                         'series_fallback', coalesce(g.series_fallback, false))::text
-  FROM reg g
+                         'series_fallback', coalesce(g.series_fallback, false), 'radius_km', sqrt(coalesce(i.n, 0) / pi()))::text
+  FROM reg g LEFT JOIN inhabited i ON i.utility = g.utility AND i.station_id = g.station_id
  ORDER BY g.utility COLLATE "C", g.station_id COLLATE "C";
 ROLLBACK;

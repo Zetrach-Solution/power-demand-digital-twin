@@ -400,7 +400,7 @@ components:
   headroom_loader:
     name: Headroom loader
     technology: db/pub/load_headroom.py
-    description: loads the indicative headroom
+    description: loads headroom with the roster's radius
     to_be: {change: retires, decisions: ["0081"]}
 
 infrastructure:
@@ -1545,7 +1545,7 @@ names:
     - {name: pgdt_projection, kind: database role,
        note: "the canonical projection's login role (decision 0083; db/migrate_202612181600): pgdt_pipeline's sync_canonical and publish_capture run as it through docker exec, with no password; reads through pgdt_read; writes canonical.demand, canonical.node, canonical.correction_log, validation.station_key_map and lab_data.estimation_run.t2_capture_pct, and nothing else; creates nothing"}
     - {name: pgdt_ops_ro, kind: database role,
-       note: "the read layer's docker exec login (decision 0065 point 3; db/migrate_202612181620): pgdt_pipeline's monthly_blend and check_contracts, pgdt_check_results' producer and the five publication extracts (db/pub/*.sql) run as it, with no password; joins pgdt_read and holds nothing of its own; its sessions are read-only by default"}
+       note: "the read layer's docker exec login (decision 0065 point 3; db/migrate_202612181620): pgdt_pipeline's monthly_blend and check_contracts, pgdt_check_results' producer and the four publication extracts (db/pub/*.sql) run as it, with no password; joins pgdt_read and holds nothing of its own; its sessions are read-only by default"}
     - {name: changelog.d, kind: folder,
        note: "the changelog fragments of decision 0072, one folder per product (changelog.d/<product>/) with its towncrier.toml, and the release entry's template"}
     - {name: templates/experiment/, kind: folder,

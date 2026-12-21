@@ -86,7 +86,7 @@ and apply it in the same release window.
 
 **The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend` and `check_contracts` tasks, `pgdt_check_results`' producer,
 pgdt_verify's `check_contracts` and `golden_check` (#1363), and
-the five publication extracts (`db/pub/build_values.sql` and the four `db/pub/*_input.sql`) write no database, and run as `pgdt_ops_ro`: a
+the four publication extracts (`db/pub/build_values.sql` and the three `db/pub/*_input.sql`) write no database, and run as `pgdt_ops_ro`: a
 login that joins `pgdt_read`, holds nothing of its own, and whose sessions are read-only by default (`default_transaction_read_only = on`,
 `statement_timeout = 45min`). Their command lines alone set `DT_DB_ROLE=pgdt_ops_ro`; it connects through docker exec, with no password and no
 DSN file, as `pgdt_platform` does. To set it up, once: rehearse the migration as `pgdt_migrator`

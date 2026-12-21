@@ -60,10 +60,13 @@ def end_state(g=GRANTS):
         # column-level UPDATE is the scenario runner's alone, and only of a run's progress (migrate_pub_202612152230)
         allowed = {"login", "usage", "select", "insert"} | ({"update"} if role == "pub_scenario_runner" else set())
         assert not set(spec) - allowed, role
-        sel = [r for rel in spec.get("select", []) for r in expand.get(rel, [rel])]
+        # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's alone (migrate_pub_202612211300): the table is listed, its columns kept apart
+        columns = {t: cs for rel in spec.get("select", []) if isinstance(rel, dict) for t, cs in rel.items()}
+        assert not columns or role == "pub_scenario_runner", role
+        sel = [r for rel in spec.get("select", []) for r in (list(rel) if isinstance(rel, dict) else expand.get(rel, [rel]))]
         ins = list(spec.get("insert", []))
         assert all(r.split(".")[0] in SCHEMAS and NAME.match(r.split(".")[1]) for r in sel + ins) and set(spec.get("usage", [])) <= set(SCHEMAS), role
-        out[role] = {"usage": list(spec.get("usage", [])), "select": sel, "insert": ins}
+        out[role] = {"usage": list(spec.get("usage", [])), "select": sel, "insert": ins} | ({"columns": columns} if columns else {})
     assert not out["pub_owner"]["select"] and not out["pub_owner"]["insert"]
     for api in ("pub_api_ro", "pub_api_internal"):
         assert not out[api]["insert"] and "metadata.access_log" not in out[api]["select"], api
@@ -72,9 +75,13 @@ def end_state(g=GRANTS):
     assert out["pub_log_w"]["insert"] == ["metadata.access_log"] and not out["pub_log_w"]["select"]
     # the scenario write role: its one table, read and insert, and no schema of the read models; no other role touches schema scenario
     assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run"], "insert": ["scenario.scenario_run"]}
-    # the scenario runner: reads the runs and updates the four columns of a run's progress, and reads a build's base case, nothing else
-    assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata"],
-                                          "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info"], "insert": []}
+    # the scenario runner: reads the runs and updates the four columns of a run's progress, reads a build's base case and its headroom's inputs, nothing else
+    assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
+                                          "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info", "metadata.build_definition",
+                                                     "pub_internal.station_internal"], "insert": [],
+                                          "columns": {"pub_internal.station_internal": ["run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason",
+                                                                                        "radius_km"]}}
+    assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     return tables, internal, out
@@ -282,7 +289,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     assert apply_pub.container() == "pgdt_pub_rehearsal"
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
-                                                                      "pub_202612152230", "pub_202612181611"]
+                                                                      "pub_202612152230", "pub_202612181611", "pub_202612211300"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

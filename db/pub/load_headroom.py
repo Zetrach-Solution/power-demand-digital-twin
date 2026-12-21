@@ -2,20 +2,20 @@
 """Fill the headroom tables: pub.station_headroom (reverse-flow, a row per register station), pub.headroom_load (load headroom of z1 stations with a value) and
 pub.headroom_flags (the basis marker and the full reason, both kinds, a row per register station).
 
-    python db/pub/load_headroom.py --run-id R --export <export folder> --tier-notes tier_notes.json --long-feeder station_long_feeder_input.jsonl             # dry run
+    python db/pub/load_headroom.py --run-id R --export <export folder> --tier-notes tier_notes.json             # dry run
     ALLOW_DB_WRITE=1 python db/pub/load_headroom.py ... --apply                                                                                             # one transaction per chunk
     ALLOW_DB_WRITE=1 python db/pub/load_headroom.py --run-id R --rollback                                                                                  # removes the run's rows from the three tables
 
 The rule is dt/publish/headroom.py's (the Validator's headroom ruling, 2026-10-22, with the addenda): load = C - net on layer z1, reverse = C + net on every layer, the 90-percent
 value floored at zero, the median, the hours below zero, the lowest hour, the sorted-hours duration curve stored as float16. C is the register's operating capacity (opcap_mva read as MW),
-which the roster holds as pub.station.capacity_mw. The series come from the export's files; the layer, the capacity and the sets from the roster; the radius from the long-feeder input
-(db/pub/station_long_feeder_input.sql, an Operator read); the threshold, the flagged count and the claim id from the run's named build definitions (long_feeder_radius_km, long_feeder_flagged,
+which the roster holds as pub.station.capacity_mw. The series come from the export's files; the layer, the capacity, the sets and the radius from the roster (the radius is
+pub_internal.station_internal.radius_km, from db/pub/station_roster_input.sql); the threshold, the flagged count and the claim id from the run's named build definitions (long_feeder_radius_km, long_feeder_flagged,
 headroom_claim_id, headroom_claim). `as_of` is the JST date of metadata.build_info.built_at.
 
 Before it writes, and stopping on any of it: the tier file is not the one the export was built with; the run is not in metadata.build_info; a definition is missing; the roster is not the tier
 file's stations or a station has no layer; pub.station_series does not hold exactly the planned stations; headroom.eligibility() disagrees with the roster's reverse_eligible or load_eligible for any
-station; a station has no value and no member reason (the Validator: it must be zero); the long-feeder input does not hold exactly the roster's stations, was made with a threshold other than the
-build's long_feeder_radius_km, or flags a number of stations other than the build's long_feeder_flagged; a table already holds a station of the run that is not in the plan. Each chunk (250
+station; a station has no value and no member reason (the Validator: it must be zero); a roster station has no radius (a roster loaded before the radius: load it again) or one that is
+not finite or below 0, or the radii flag a number of stations other than the build's long_feeder_flagged at its long_feeder_radius_km; a table already holds a station of the run that is not in the plan. Each chunk (250
 stations) is one transaction across the three tables: COPY blocks into temporary tables, upserts, and a check INSIDE the database that every row equals what was sent (it shows that the upsert ran,
 nothing more). What the tables hold is then read back (the md5 of every duration curve and every other column as text) and compared in Python with the rows the rule gives from the files: a
 difference stops the load, and after a commit the stop says that the chunks up to it are committed and that --rollback removes them. It refuses any container not named pgdt_pub*.
@@ -65,30 +65,17 @@ def hex_field(data):
     return chr(92) + "N" if data is None else chr(92) * 2 + "x" + data.hex()
 
 
-def parse_long_feeder(text, roster_keys, threshold, flagged):
-    """{key: bool} from the input's JSON lines. Stops on a key that is not in the roster or is missing, a threshold other than the build's, or a flagged count other than the build's."""
-    out, thresholds = {}, set()
-    for number, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-            key, radius, made_with = row["key"], float(row["radius_km"]), float(row["threshold_km"])
-        except (ValueError, KeyError, TypeError):
-            raise HeadroomStop(f"stop: long-feeder input line {number} is not a JSON object with key, radius_km and threshold_km") from None
-        if key in out:
-            raise HeadroomStop(f"stop: long-feeder input repeats {key!r}")
-        if not np.isfinite(radius) or radius < 0:
-            raise HeadroomStop(f"stop: long-feeder input has radius {radius!r} for {key!r}")
-        thresholds.add(made_with)
-        out[key] = radius
-    if set(out) != set(roster_keys):
-        raise HeadroomStop(f"stop: the long-feeder input holds {len(out)} stations and the roster {len(roster_keys)}, or they are not the same stations")
-    if thresholds != {threshold}:
-        raise HeadroomStop(f"stop: the long-feeder input was made with threshold {sorted(thresholds)} km and the build records long_feeder_radius_km = {threshold:g}")
-    flags = {k: r >= threshold for k, r in out.items()}
+def long_feeder_flags(roster, threshold, flagged):
+    """{key: bool}, radius_km >= the build's long_feeder_radius_km, for every roster station. Stops on a station with no radius (a roster loaded before the radius) or with
+    a radius that is not finite or is below 0, and on a flagged count other than the build's long_feeder_flagged."""
+    for r in roster:
+        if r["radius_km"] is None:
+            raise HeadroomStop(f"stop: {r['key']} has no radius: the roster of this run was loaded before the radius: load it again from the current station_roster_input.sql")
+        if not np.isfinite(r["radius_km"]) or r["radius_km"] < 0:
+            raise HeadroomStop(f"stop: the roster has radius {r['radius_km']!r} for {r['key']!r}")
+    flags = {r["key"]: r["radius_km"] >= threshold for r in roster}
     if sum(flags.values()) != flagged:
-        raise HeadroomStop(f"stop: the long-feeder input flags {sum(flags.values())} stations at {threshold:g} km and the build records long_feeder_flagged = {flagged}")
+        raise HeadroomStop(f"stop: the roster's radii flag {sum(flags.values())} stations at {threshold:g} km and the build records long_feeder_flagged = {flagged}")
     return flags
 
 
@@ -219,14 +206,14 @@ def keys_of(name, sql, params=None):
 
 def read_roster(name, run):
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.capacity_mw::text, '') || chr(9) || coalesce(s.capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
-                          " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '')\n"
+                          " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '') || chr(9) || coalesce(i.radius_km::text, '')\n"
                           " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     out = []
     for line in text.splitlines():
         p = line.split(chr(9))
-        if len(p) == 10:
+        if len(p) == 11:
             out.append({"key": p[0], "area": p[1], "capacity_mw": float(p[2]) if p[2] else None, "capacity_source": p[3] or None, "member": p[4] == "1", "reverse_eligible": p[5] == "1",
-                        "load_eligible": p[6] == "1", "layer": p[7] or None, "series_basis": p[8] or None, "ineligible_reason": p[9] or None})
+                        "load_eligible": p[6] == "1", "layer": p[7] or None, "series_basis": p[8] or None, "ineligible_reason": p[9] or None, "radius_km": float(p[10]) if p[10] else None})
     return out
 
 
@@ -260,7 +247,6 @@ def main(argv=None):
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--export")
     ap.add_argument("--tier-notes")
-    ap.add_argument("--long-feeder")
     ap.add_argument("--chunk", type=int, default=250)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true")
@@ -280,8 +266,8 @@ def main(argv=None):
                                                    "DELETE FROM pub.headroom_flags WHERE run_id = %(run)s;\n", {"run": run}), delete_map_definitions(run), "COMMIT;\n")).encode())
         print(f"run {run}: the headroom removed from the three tables, and the map's scale and gridlines from the build definitions")
         return 0
-    if not (args.export and args.tier_notes and args.long_feeder):
-        sys.exit("--export, --tier-notes and --long-feeder are required")
+    if not (args.export and args.tier_notes):
+        sys.exit("--export and --tier-notes are required")
     export = pathlib.Path(args.export)
     manifest = json.loads((export / "manifest.json").read_text(encoding="utf-8"))
     notes_path = pathlib.Path(args.tier_notes)
@@ -295,7 +281,7 @@ def main(argv=None):
     roster = read_roster(name, run)
     if {r["key"] for r in roster} != set(notes["stations"]):
         sys.exit(f"the roster holds {len(roster)} stations of run {run} and the tier file {len(notes['stations'])}: load the roster first, and from the same tier file")
-    long_feeder = parse_long_feeder(pathlib.Path(args.long_feeder).read_text(encoding="utf-8"), [r["key"] for r in roster], d["threshold"], d["flagged"])
+    long_feeder = long_feeder_flags(roster, d["threshold"], d["flagged"])
     series = station_series.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
     nets = {r["key"]: r["net"] for r in series}
     if keys_of(name, "SELECT station_key FROM pub.station_series WHERE run_id = %s", [run]) != set(nets):

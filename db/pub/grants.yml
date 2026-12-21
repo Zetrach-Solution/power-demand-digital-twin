@@ -78,9 +78,10 @@ roles:
     select: [scenario.scenario_run]
     insert: [scenario.scenario_run]
   pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress,
-    login: true        # and reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611), nothing else
-    usage: [scenario, pub, metadata]
-    select: [scenario.scenario_run, pub.station, pub.station_series, metadata.build_info]
+    login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300), nothing else
+    usage: [scenario, pub, metadata, pub_internal]
+    select: [scenario.scenario_run, pub.station, pub.station_series, metadata.build_info, metadata.build_definition,
+             {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]}]   # column-level SELECT: no validation_tier, no rank_eligible_strict
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE: the one role that holds any, and only these four
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database

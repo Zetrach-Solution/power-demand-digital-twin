@@ -35,7 +35,7 @@ from dt.publish import register_municipality, service_areas, station_roster  # n
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 STATION_COLUMNS = ("station_key", "utility", "name", "municipality", "municipality_code", "capacity_mw", "capacity_source", "rank_eligible_member", "reverse_eligible")
-INTERNAL_COLUMNS = ("station_key", "validation_tier", "layer", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible")
+INTERNAL_COLUMNS = ("station_key", "validation_tier", "layer", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible", "radius_km")
 DEPENDENTS = (("pub", "station_series"), ("pub", "service_area"), ("pub", "station_mean"), ("pub", "station_typical"), ("pub", "station_rank"), ("pub", "station_headroom"),
               ("pub_internal", "station_rank_strict"), ("pub", "headroom_load"), ("pub", "headroom_flags"))
 
@@ -63,7 +63,7 @@ def read_facts(path):
             continue
         try:
             row = json.loads(line)
-            row["key"], row["utility"], row["name"], row["layer"], row["neg_gross"], row["opcap_mva"], row["series_fallback"]
+            row["key"], row["utility"], row["name"], row["layer"], row["neg_gross"], row["opcap_mva"], row["series_fallback"], row["radius_km"]
         except (ValueError, KeyError, TypeError):
             sys.exit(f"{path}:{number}: not a roster fact line")
         facts.append(row)
@@ -103,7 +103,7 @@ def sql_text(run_id, stations, internals, commit):
         "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, capacity_mw real, capacity_source text,"
         " rank_eligible_member boolean, reverse_eligible boolean) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE si_in (station_key text PRIMARY KEY, validation_tier text, layer text, series_basis text, ineligible_reason text,"
-        " rank_eligible_strict boolean, load_eligible boolean) ON COMMIT DROP;\n"
+        " rank_eligible_strict boolean, load_eligible boolean, radius_km double precision) ON COMMIT DROP;\n"
         f"COPY st_in ({', '.join(STATION_COLUMNS)}) FROM STDIN;\n", copy_block(stations, STATION_COLUMNS), "\\.\n"
         f"COPY si_in ({', '.join(INTERNAL_COLUMNS)}) FROM STDIN;\n", copy_block(internals, INTERNAL_COLUMNS), "\\.\n",
         db.bind(f"INSERT INTO pub.station (run_id, {', '.join(STATION_COLUMNS)}) SELECT %(run)s, {', '.join(STATION_COLUMNS)} FROM st_in\n"  # noqa: S608 (STATION_COLUMNS, INTERNAL_COLUMNS)
@@ -112,7 +112,7 @@ def sql_text(run_id, stations, internals, commit):
                 " reverse_eligible = EXCLUDED.reverse_eligible;\n"
                 f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(INTERNAL_COLUMNS)}) SELECT %(run)s, {', '.join(INTERNAL_COLUMNS)} FROM si_in\n"
                 " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
-                " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible;\n", {"run": run_id}),
+                " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible, radius_km = EXCLUDED.radius_km;\n", {"run": run_id}),
         readback_sql(run_id), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
@@ -121,32 +121,32 @@ def readback_sql(run_id):
                    " coalesce(capacity_mw::text, '\\N'), coalesce(capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station"
                    " WHERE run_id = %(run)s ORDER BY station_key COLLATE \"C\";\n"
                    "SELECT 'internal' || chr(9) || concat_ws(chr(9), station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
-                   " coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text) FROM pub_internal.station_internal WHERE run_id = %(run)s"
+                   " coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text, coalesce(radius_km::text, '\\N')) FROM pub_internal.station_internal WHERE run_id = %(run)s"
                    " ORDER BY station_key COLLATE \"C\";\n", {"run": run_id})
 
 
 def expected_lines(stations, internals):
-    """What the read-back must give, line by line, as strings (the database prints booleans as true and false, and a real as the shortest text that reads back)."""
-    def text(value):
+    """What the read-back must give, line by line, as strings (the database prints booleans as true and false, and a real or a double as the shortest text that reads back)."""
+    def text(value, double=False):
         if value is None:
             return chr(92) + "N"
         if isinstance(value, bool):
             return "true" if value else "false"
         if isinstance(value, float):
-            return format_real(value)
+            return format_real(value, double)
         return str(value)
     out = []
     for s in stations:
         out.append("station" + chr(9) + chr(9).join(text(s[c]) for c in STATION_COLUMNS))
     for i in internals:
-        out.append("internal" + chr(9) + chr(9).join(text(i[c]) for c in INTERNAL_COLUMNS))
+        out.append("internal" + chr(9) + chr(9).join(text(i[c], c == "radius_km") for c in INTERNAL_COLUMNS))
     return out
 
 
-def format_real(value):
-    """PostgreSQL prints a real (4 bytes) as the shortest text that reads back as the same float; so does numpy for a float32."""
+def format_real(value, double=False):
+    """PostgreSQL prints a real (4 bytes), or a double precision (radius_km), as the shortest text that reads back as the same float; so does numpy for a float32 or float64."""
     import numpy as np
-    return np.format_float_positional(np.float32(value), unique=True, trim="-")
+    return np.format_float_positional((np.float64 if double else np.float32)(value), unique=True, trim="-")
 
 
 def read_back_lines(output):

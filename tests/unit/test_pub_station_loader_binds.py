@@ -262,7 +262,8 @@ def test_the_headroom_statements_are_the_old_text_with_the_station_keys_and_map_
     assert p.sql == [(f"SELECT name || chr(9) || value || chr(9) || coalesce(unit, '') FROM metadata.build_definition WHERE run_id = '{run}' AND name {in_list(names)} "
                       'ORDER BY name COLLATE "C"').replace(in_list(names), any_of(names)),
                      "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.capacity_mw::text, '') || chr(9) || coalesce(s.capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
-                     " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '')\n"
+                     " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '')"
+                     " || chr(9) || coalesce(i.radius_km::text, '')\n"
                      f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'"]
     old = (f"BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = '{run}';\nDELETE FROM pub.headroom_load WHERE run_id = '{run}';\n"
            f"DELETE FROM pub.headroom_flags WHERE run_id = '{run}';\n{old_delete}COMMIT;\n")
@@ -272,14 +273,13 @@ def test_the_headroom_statements_are_the_old_text_with_the_station_keys_and_map_
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_headroom_reads_are_the_old_text_with_the_definitions_as_an_array(run, db, export, monkeypatch, tmp_path):
     monkeypatch.setattr(lh.sc, "load_notes", lambda path: {"stations": {}})
-    monkeypatch.setattr(lh, "parse_long_feeder", lambda text, keys, threshold, flagged: {})
+    monkeypatch.setattr(lh, "long_feeder_flags", lambda roster, threshold, flagged: {})
     monkeypatch.setattr(lh.station_series, "plan", lambda notes, files, read: [])
     monkeypatch.setattr(lh.headroom, "map_definitions", lambda reverse, load: (_ for _ in ()).throw(ValueError("no value to scale")))
-    (tmp_path / "lf.jsonl").write_text("", encoding="utf-8")
     defs = "long_feeder_radius_km\t4\nlong_feeder_flagged\t0\nheadroom_claim_id\tx\nheadroom_claim\ty\n"
     p = db(["2026-10-23", defs, "", "", "", "", ""])
     with pytest.raises(SystemExit, match="no value to scale"):
-        lh.main(["--run-id", run, "--long-feeder", str(tmp_path / "lf.jsonl")] + export)
+        lh.main(["--run-id", run] + export)
     assert p.sql[:2] == [f"SELECT to_char(built_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') FROM metadata.build_info WHERE run_id = '{run}'",
                          f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name {any_of(lh.DEFINITIONS)}"]
     assert p.sql[3:] == [f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"] + [f"SELECT station_key FROM {t} WHERE run_id = '{run}'" for t in lh.TABLES]
@@ -389,7 +389,7 @@ def old_roster_readback(run_id):
     station = (f"SELECT 'station' || {tab} || concat_ws({tab}, station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'), coalesce(capacity_mw::text, '\\N'),"
                f" coalesce(capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n")
     internal = (f"SELECT 'internal' || {tab} || concat_ws({tab}, station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
-                f" coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text) FROM pub_internal.station_internal WHERE run_id = '{run_id}'"
+                f" coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text, coalesce(radius_km::text, '\\N')) FROM pub_internal.station_internal WHERE run_id = '{run_id}'"
                 " ORDER BY station_key COLLATE \"C\";\n")
     return station + internal
 
@@ -401,7 +401,7 @@ def old_roster_script(run_id, stations, internals, commit):
         "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, capacity_mw real, capacity_source text,"
         " rank_eligible_member boolean, reverse_eligible boolean) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE si_in (station_key text PRIMARY KEY, validation_tier text, layer text, series_basis text, ineligible_reason text,"
-        " rank_eligible_strict boolean, load_eligible boolean) ON COMMIT DROP;\n"
+        " rank_eligible_strict boolean, load_eligible boolean, radius_km double precision) ON COMMIT DROP;\n"
         f"COPY st_in ({', '.join(sc_)}) FROM STDIN;\n" + lro.copy_block(stations, sc_) + "\\.\n"
         f"COPY si_in ({', '.join(ic_)}) FROM STDIN;\n" + lro.copy_block(internals, ic_) + "\\.\n"
         f"INSERT INTO pub.station (run_id, {', '.join(sc_)}) SELECT '{run_id}', {', '.join(sc_)} FROM st_in\n"
@@ -410,7 +410,7 @@ def old_roster_script(run_id, stations, internals, commit):
         " reverse_eligible = EXCLUDED.reverse_eligible;\n"
         f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(ic_)}) SELECT '{run_id}', {', '.join(ic_)} FROM si_in\n"
         " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
-        " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible;\n"
+        " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible, radius_km = EXCLUDED.radius_km;\n"
         + old_roster_readback(run_id) + ending(commit))
 
 

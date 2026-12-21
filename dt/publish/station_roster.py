@@ -16,7 +16,10 @@ sees it once an API route carries it, and until then the existing "no own series
 
 Headroom eligibility is the member filter plus a capacity (the Validator's headroom ruling, addendum A, on Zetrach-Solution/power-grid-dt-history#824): reverse-eligible = member-eligible with a capacity;
 load-eligible = reverse-eligible with layer z1. Headroom does not use the strict flag, so a validated (T1) station that is in the member set can carry a headroom record.
+The equivalent territory radius (`radius_km`, from the same read) is carried into the internal row for the headroom's long-feeder flag.
 """
+
+import math
 
 LAYERS = ("z1", "z1s", "z2")
 TIER_CODES = {
@@ -47,6 +50,10 @@ def derive(fact, tier_entry, municipality, municipality_code):
     fallback = bool(
         fact["series_fallback"]
     )  # required: a facts file made before the 2026-10-23 ruling has none and stops in the loader
+    # required as well: a facts file made before the radius moved into the roster's read has none
+    radius = float(fact["radius_km"])
+    if not math.isfinite(radius) or radius < 0:
+        raise ValueError(f"{fact['key']}: radius_km {radius!r} is below 0 or not finite")
     member = own and not fallback and not negative
     strict = member and tier != "T1"
     if not own:
@@ -79,7 +86,9 @@ def derive(fact, tier_entry, municipality, municipality_code):
         "ineligible_reason": reason,
         "rank_eligible_strict": strict,
         "load_eligible": member and capacity is not None and layer == "z1",
-    }  # reverse-eligible, and layer z1
+        # the equivalent territory radius the headroom's long-feeder flag reads
+        "radius_km": radius,
+    }  # load_eligible: reverse-eligible, and layer z1
     return station, internal
 
 
