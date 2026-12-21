@@ -65,10 +65,20 @@ resource "github_repository_ruleset" "main" {
       # The end-to-end specs are not a required check: e2e.yml runs on request only.
     }
 
-    # No merge queue (the project lead, 2026-12-09): a pull request merges once its required checks pass. The required check is not
-    # strict, so a pull request based on an older main merges as it is (claude_publish.yml pushes an agent's commits without a rebase),
-    # the database job runs on request only (#656), and main is checked after the merge by full_suite.yml, so a queue would only run
-    # the unit jobs a second time.
+    # main merges through GitHub's merge queue (epic #1392): the required check runs again on the queued merge result (gates.yml,
+    # `merge_group`), so a pull request that passes alone but breaks main with the ones queued ahead of it never lands. The required
+    # check stays non-strict: the queue tests the merge result, so a pull request needs no update with main before it queues.
+    # `gh pr merge --auto` (claude_publish.yml, dependabot_auto_merge.yml) enqueues once the pull request's own rules pass.
+    # Provider 6.6.0: every argument has a default; all are stated here.
+    merge_queue {
+      merge_method                      = "MERGE" # the ruleset's only merge method (allowed_merge_methods above)
+      grouping_strategy                 = "ALLGREEN"
+      min_entries_to_merge              = 1
+      min_entries_to_merge_wait_minutes = 0 # a group of one never waits for company
+      max_entries_to_merge              = 5
+      max_entries_to_build              = 5
+      check_response_timeout_minutes    = 15
+    }
   }
 }
 

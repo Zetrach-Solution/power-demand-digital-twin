@@ -98,9 +98,17 @@ def _if_holds(expr, event):
     return bool(eval(py, {"EVENT": event, "pr": pr, "repo": lambda: (pr(), "r")[1]}))       # noqa: S307 - the repository's own workflow text
 
 
-def test_no_merge_queue_and_the_database_job_runs_on_request_only_with_every_contract():
-    """There is no merge queue (decision 0068): no `merge_group` trigger. A manual run runs the database job, every contract; the pull request runs the others."""
-    assert "merge_group" not in ON and "merge_group" not in yaml.safe_dump(GATES)
+def test_the_merge_queue_runs_the_required_check_and_the_database_job_runs_on_request_only_with_every_contract():
+    """The merge queue (epic #1392) runs the required check alone, on the group's commit, measured from the group's base. A manual run runs the database job,
+    every contract; the pull request runs the others."""
+    assert ON["merge_group"] == {"types": ["checks_requested"]}
+    assert JOBS["unit"]["name"] == "unit tests (no database)"                                  # the ruleset's required check, by name
+    assert _if_holds(JOBS["unit"]["if"], "merge_group") and "needs" not in JOBS["unit"]          # runs in the queue, waiting for nothing
+    for name in ("changes", "web", "gates"):
+        assert not _if_holds(JOBS[name]["if"], "merge_group"), name                            # no required check: not run in the queue
+    base = _step("unit", UNIT_STEP)["env"]["BASE_SHA"]
+    assert "github.event_name == 'merge_group' && github.event.merge_group.base_sha" in base   # the queue measures the change from the group's base
+    assert _step("unit", "homegrown platform code does not grow")["if"] == "${{ github.event_name == 'pull_request' }}"   # a pull request's own rule
     for event in ("push", "pull_request"):
         assert not _if_holds(JOBS["gates"]["if"], event), event                                # the database job: on request only (2026-12-09)
     assert _if_holds(JOBS["gates"]["if"], "workflow_dispatch")

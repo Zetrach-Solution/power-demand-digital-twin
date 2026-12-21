@@ -1454,7 +1454,7 @@ author's own, and a code owner's approval when a changed path is in `.github/COD
 Enforcement status: Disabled on the ruleset, the project lead only. A merge that is refused
 for ruleset reasons is not a bug in a check: read the message the ruleset gives.
 
-**No merge queue (the project lead, 2026-12-09).** The queue of 2026-12-06 is off: a pull request merges once its required checks pass. The required check is not strict, so a pull request based on an older `main` merges as it is and its checks run on the merge commit; the database job runs on request only (#656), and `main` is checked after the merge by `full_suite.yml`, so the queue only ran the unit jobs a second time. `gates.yml` has no `merge_group` trigger.
+**main merges through the merge queue (epic #1392).** A pull request whose rules pass joins GitHub's merge queue, and the required check `unit tests (no database)` runs once more on the queued merge result (`gates.yml`, `merge_group`: the group's commit, which holds every pull request queued ahead of it, with the tests its change reaches from the group's parent commit, `merge_group.base_sha`); only a green group merges, with a merge commit. So a pull request that passes alone but breaks `main` together with the ones queued ahead of it never lands. Nothing is added to the pull request's own checks. `gh pr merge --auto` enqueues (claude_publish.yml, dependabot_auto_merge.yml, the author's merge below); `--delete-branch` is refused while a queue is on. A group that fails is removed from the queue and its pull request stays open. The queue is the ruleset's `merge_queue` rule in `infra/terraform/github/main.tf` (merge commit, all-green grouping, groups of one to five, a 15-minute check timeout); a change to it is a Terraform apply of `infra/terraform/github` ("GitHub settings as code (Terraform)"), never the web interface.
 
 **The database job runs on request only (the project lead, 2026-12-09).** `contracts, golden, imports (needs the database)` runs only on `workflow_dispatch`, never on a pull request or a push: ESI's disk is rotational and the job held every database runner. It is no required check. Run it by hand with `workflow_dispatch` on `gates.yml`.
 
@@ -1466,11 +1466,12 @@ homegrown lines on 2026-12-11); the project lead's principle is that a rule brok
 out of these folders to escape the sum is a review finding. The agent brief, the issue form (`Mainstream practice`) and the reviewer
 (blocking category 5) ask for the `Product:` line.
 
-**Tiered gates (2026-12-08, decision 0067; the queue tier removed 2026-12-09).** A pull request's checks stay fast; the heavier checks run after the merge.
+**Tiered gates (2026-12-08, decision 0067; the queue tier removed 2026-12-09 and restored for the required check by epic #1392).** A pull request's checks stay fast; the queue runs the required check again on the merge result; the heavier checks run after the merge.
 
 | Tier | Runs on | Content |
 |---|---|---|
 | T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: ruff, mypy (which also holds that every import resolves) and the suite in shards |
+| T2, the merge queue | every merge group | `unit tests (no database)` on the group's commit, the tests its change reaches from the group's parent commit |
 | T3, after the merge | a push to `main`, the schedule | `full_suite.yml`, `build_images.yml` and the staging deploy, the scans |
 
 The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27, a unit test, counts them against the runner; the count does not change): every contract left in the runner reads the database, so only the database job runs it; the contracts that read none are unit tests (#492). The unit tests the change reaches (#547) are not chosen by path yet, so T1 still runs the whole suite, about a minute in parallel shards.
@@ -1483,7 +1484,7 @@ The author merges its own pull request through `governance/as_app.py` once GitHu
 
 ## The ruleset of main (Terraform)
 
-The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule and the required check, compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`. There is no merge queue (2026-12-09; the comment in `main.tf`). It is applied with the rest of the GitHub settings (next section); after an apply that changes it, record its new state in `live_snapshot.json`.
+The ruleset `main` is declared in `infra/terraform/github/main.tf` (`github_repository_ruleset.main`), not set in the web interface: the pull request rule and the required check, compared with the live snapshot, `infra/terraform/github/live_snapshot.json`, by `tests/unit/test_terraform_files.py`. It holds the merge queue (`merge_queue`, epic #1392; the comment in `main.tf`). It is applied with the rest of the GitHub settings (next section); after an apply that changes it, record its new state in `live_snapshot.json`.
 
 ## GitHub settings as code (Terraform)
 
@@ -2127,7 +2128,7 @@ dbt retries its connection (`retries` of the `ci` target). Open for the Lead: th
 (a workflow change), and PgBouncer in front of `pgdt-dev-db` is not set up.
 
 At most six run at once (`--max-database-runners 6` in `conf/deploy/host_tasks.yaml`). The role's connection
-limit above (24) leaves a quarter of headroom over six runners. There is no merge queue (decision 0068) and the database job runs on request
+limit above (24) leaves a quarter of headroom over six runners. The merge queue runs no database job (epic #1392) and the database job runs on request
 only, so the six serve that job and the database agent jobs, whose `work` takes one each. One is started only for the database job itself: a
 queued job of `.github/workflows/gates.yml` named `contracts, golden, imports (needs the database)`, or for the job `work` of
 `.github/workflows/claude_db.yml`, of a run whose head repository is this repository. Any other job that asks for `esi-db` is refused and logged once (`refuse ... label=esi-db`). Since 2026-12-04 the job is queued
