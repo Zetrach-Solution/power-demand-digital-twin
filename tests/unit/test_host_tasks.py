@@ -872,19 +872,20 @@ def test_the_prd_quarantine_expiry_timer_is_written_disabled():
     assert (ROOT / "conf" / "deploy" / "staging_deploy.py").is_file()
 
 
-def test_the_svc_pitr_timers_and_the_monthly_drill_are_written_disabled():
+def test_the_svc_pitr_timers_and_the_weekly_drill_are_written_disabled():
     """Decision 0062: the four pgBackRest timers and the restore drill of pgdt-svc are written disabled (no [Install], decision 0079); the Lead
-    enables them by a pull request. The check unit and the drill ping their own Healthchecks check; the full, diff and incr backups ping none,
-    their outcome judged by the check unit's freshness judge."""
+    enables them by a pull request, the drill's after a clean run by hand. The drill is weekly and the development database's source (#1355).
+    The check unit and the drill ping their own Healthchecks check; the full, diff and incr backups ping none, their outcome judged by the check
+    unit's freshness judge."""
     pings = {"pgdt-warehouse-pitr-full": [], "pgdt-warehouse-pitr-diff": [], "pgdt-warehouse-pitr-incr": [],
              "pgdt-warehouse-pitr-check": ["warehouse-pitr-check-svc"], "pgdt-restore-drill": ["restore-drill-svc"]}
     for stem, checks in pings.items():
         assert "[Install]" not in svc_unit(stem + ".timer"), stem
         assert sorted(set(re.findall(r"liveness_ping\.py ([\w-]+)", svc_unit(stem + ".service")))) == checks, stem
     drill, timer = svc_unit("pgdt-restore-drill.service"), svc_unit("pgdt-restore-drill.timer")
-    assert "OnCalendar=Sun *-*-01..07 06:00:00 Asia/Tokyo\n" in timer and "Nice=" not in drill
-    assert "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db\n" in drill
-    assert "TimeoutStartSec=8h\n" in drill
+    assert "OnCalendar=Sun *-*-* 06:00:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
+    assert "ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump\n" in drill
+    assert "TimeoutStartSec=12h\n" in drill and "Nice=" not in drill and "weekly" in drill
 
 
 def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_last_services_and_render_as_declared(monkeypatch, capsys):

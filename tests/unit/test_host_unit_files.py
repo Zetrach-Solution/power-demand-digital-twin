@@ -1,7 +1,9 @@
 """The ESI accounts' systemd unit files (decision 0079): conf/deploy/systemd/<role>/, each installed as it is by
 orchestration/host/install_user_env.sh step 5. Slice 1 moved pgdt-svc's timers out of conf/deploy/host_tasks.yaml (svc_host_timers), slice 2
 pgdt-prd's (prd_host_timers), slice 3 every role's housekeeping two (user_host_timers, into common/). Their proof is here: each file is the unit governance/host_tasks.py rendered from that section at the base
-commit and the installer wrote, byte for byte, but for the [Install] section of a timer that section declared disabled (decision 0079 point 2)."""
+commit and the installer wrote, byte for byte, but for the [Install] section of a timer that section declared disabled (decision 0079 point 2),
+and but for the units changed since the move (CHANGED), which their own tests hold. user/ holds the development account's units, written as files
+from the start (#1355)."""
 import importlib.util
 import pathlib
 import re
@@ -19,6 +21,9 @@ MOVED = {"common": ("user_host_timers", {"pgdt-docker-hygiene.timer", "pgdt-disk
          "svc": ("svc_host_timers", {"pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}),
          "prd": ("prd_host_timers", {"pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer", "pgdt-prd-offsite-backup.timer",
                                      "pgdt-prd-check-results.timer"})}
+# the units changed after the move: the restore drill weekly, with the development database's dump (#1355; tests/unit/test_host_tasks.py)
+CHANGED = {"pgdt-restore-drill.service", "pgdt-restore-drill.timer"}
+NEW = {"user"}                                         # the folders no section of host_tasks.yaml declared: the development account's (#1355)
 sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
 
@@ -60,7 +65,7 @@ def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_
             if unit.endswith(".timer") and not entry["enabled"]:
                 assert installed.endswith(INSTALL), unit
                 installed = installed[:-len(INSTALL)]
-            assert files[unit] == installed.encode("ascii"), (name, unit)
+            assert unit in CHANGED or files[unit] == installed.encode("ascii"), (name, unit)
             moved += 1
     assert moved == len(files) == {"common": 4, "svc": 24, "prd": 20}[role]
 
@@ -80,7 +85,7 @@ def test_every_unit_file_is_a_plain_unit_the_installer_writes_as_it_is():
     unit host_tasks.yaml still declares, and no two folders name the same unit."""
     declared = set(ht.user_host_units(ht.load(ht.DECLARED), None))
     roles = sorted(p.name for p in UNITS.iterdir())
-    assert roles == sorted(MOVED)
+    assert roles == sorted({*MOVED, *NEW})
     seen = set()
     for role in roles:
         files = _files(role)

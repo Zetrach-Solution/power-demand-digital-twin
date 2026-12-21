@@ -1,8 +1,9 @@
 """The development database and the warehouse of record on ESI (db/dev_database.py, run as `archive_warehouse.py devdb` and `record`), with
-subprocess faked: no Docker, no ssh, no database. Under test: an allowlist of schemas, the guard against relations that read a
-withheld schema, a dump refused at the dump and again at the restore; the command lines; a live development copy replaced only by one whose
-check line (db/dev_database_init/check.sql) is in its log, on the other of two volumes; and a record restored only into an empty slot,
-never swapped, trusted only on both check lines, streamed to its account through sudo with its sha256 checked there."""
+subprocess faked: no Docker, no database. Under test: an allowlist of schemas, the guard against relations that read a withheld schema, the
+restore drill's dump of its copy handed over with its manifest, refused at the dump and again at the restore; `devdb pull`; the command
+lines; a live development copy replaced only by one whose check line (db/dev_database_init/check.sql) is in its log, on the other of two
+volumes; and a record restored only into an empty slot, never swapped, trusted only on both check lines."""
+import datetime
 import hashlib
 import json
 import os
@@ -23,7 +24,6 @@ import dev_database as d  # noqa: E402
 import e13_freeze  # noqa: E402  (the freeze, whose NOLOGIN on dbt_runner the record's roles file undoes)
 
 DB = d.DEFAULT_DB
-SOURCE = "pgdt-test-db"
 
 
 @pytest.fixture(autouse=True)
@@ -98,7 +98,7 @@ def test_a_table_outside_the_allowlist_of_schemas_is_refused(line):
 def test_the_allowlist_is_every_schema_but_the_withheld_ones_and_the_extensions_are_check_sqls():
     assert d.ALLOWED_SCHEMAS == ("canonical", "dbt_dev", "dbt_prod", "digital_twin", "grid", d.ESTIMATES_SCHEMA, "metadata", "public",
                                  "public_data", "raw_data", "release", "staging", "validation")
-    assert d.WITHHELD_SCHEMAS == ("archive", "exp_estimation")
+    assert d.WITHHELD_SCHEMAS == ("archive", "exp_estimation", "dbt_dev_elementary", "dbt_prod_elementary")
     assert not set(d.ALLOWED_SCHEMAS) & set(d.WITHHELD_SCHEMAS)
     check = (d.INIT / "check.sql").read_text(encoding="utf-8")
     assert re.search(r"ARRAY\[([^\]]*)\]", check).group(1) == ", ".join(f"'{e}'" for e in d.EXTENSIONS)
@@ -130,144 +130,141 @@ GUARD_ROWS = {
 }
 
 
-# ---- the Windows host: dump, send
+# ---- the restore drill's copy (pgdt-svc): the dump, handed to the development account
 
 
-class FakeSource:
-    """subprocess.run for the Windows host: docker, icacls, ssh and scp."""
+DRILL = "pgdt_wh_drill"
+HSTAMP = "20261220_061500"
+HSTEM = f"{DB}_dev_{HSTAMP}"
+BACKUP = {"label": "20261219-200000F_20261220-003000D", "timestamp": {"start": 1798200000, "stop": 1798203600}}
+REPLAY = "1798210000.25"                                                    # the copy's last replayed transaction, epoch seconds
+NEWEST = "migrate_202612211200_elementary_schemas.sql"
 
-    def __init__(self, toc=TOC, roles=ROLES_SQL, remote_rc=0, guard="", corrupt=False):
-        self.toc, self.roles, self.remote_rc, self.guard, self.calls = toc, roles, remote_rc, guard, []
-        self.corrupt, self.streamed = corrupt, {}                   # record send: what reached the other account, by file name
+
+def utc(epoch):
+    return datetime.datetime.fromtimestamp(float(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class FakeCopy:
+    """subprocess.run for the drill's copy pgdt_wh_drill (docker exec of pg_dump, pg_restore -l, pg_dumpall and rm; docker cp), and `sql`, the
+    drill's wh_sql there, which answers the guard and the newest migration. Every call is recorded in order."""
+
+    def __init__(self, toc=TOC, roles=ROLES_SQL, guard=""):
+        self.toc, self.roles, self.guard, self.calls = toc, roles, guard, []
 
     def __call__(self, cmd, **kw):
         cmd = list(cmd)
         self.calls.append(cmd)
-        assert kw["timeout"] > 0 and "shell" not in kw
-        if cmd[0] in ("icacls", "scp"):
-            return done(cmd)
-        if cmd[0] == "ssh":
-            if "devdb" in cmd:
-                return done(cmd, b"ok: pgdt-dev-db serves the copy\n", self.remote_rc, b"FAILED: " + FAILED.encode() if self.remote_rc else b"")
-            stream = re.search(r"cat > \S+/(\S+)'$", cmd[-1])
-            if stream:                                              # record send: the file arrives on stdin
-                data = kw["stdin"].read()
-                self.streamed[stream.group(1)] = data + b"!" if self.corrupt else data
-            if "sha256sum" in cmd[-1]:
-                names = cmd[-1].split("sha256sum ", 1)[1].rstrip("'").split()
-                return done(cmd, "".join(f"{hashlib.sha256(self.streamed[n]).hexdigest()}  {n}\n" for n in names).encode())
-            return done(cmd)
-        verb = cmd[1]
-        if verb == "version":
-            return done(cmd, b"27.3.1\n")
-        if verb == "inspect":
-            return done(cmd, b"true\n")
-        if verb == "cp":
+        assert cmd[0] == "docker" and kw["timeout"] > 0 and "shell" not in kw
+        if cmd[1] == "cp":
             target = pathlib.Path(cmd[3])
+            assert cmd[2].startswith(f"{DRILL}:/tmp/") and target.name.endswith(".partial"), "copied out of the copy as <name>.partial"
             target.write_bytes(self.roles.encode() if cmd[2].endswith(w.GLOBALS_SUFFIX) else DUMP_BYTES)
             return done(cmd)
-        if verb == "exec":
-            assert "psql" not in cmd, "the guard reads through dt/db, never a psql of its own"
-            return done(cmd, self.toc.encode() if "pg_restore" in cmd else b"")
-        raise AssertionError(f"unexpected command {cmd}")
+        assert cmd[1:3] == ["exec", DRILL] and "psql" not in cmd, cmd
+        return done(cmd, self.toc.encode() if "pg_restore" in cmd else b"")
 
-    def text(self, query, **kw):
-        """dt.db.text: the guard's one query, recorded in the order of the commands."""
-        assert not kw
-        self.calls.append(["dt.db.text", query.as_string()])
-        if self.guard is None:
-            raise SystemExit("[db] query failed: permission denied for table table_catalog")
-        return self.guard.strip()
+    def sql(self, text):
+        self.calls.append(["sql", text])
+        if text == d.NEWEST_MIGRATION_SQL:
+            return f"newest|{NEWEST}\n"
+        assert text == d.guard_query().as_string(None), "the guard, rendered, is the one other statement"
+        return self.guard
 
     def named(self, word):
         return [c for c in self.calls if word in c]
 
-    def program(self, name):
-        return [c for c in self.calls if c[0] == name]
+
+def handoff(tmp_path, monkeypatch, fake, replay=REPLAY, events=None):
+    """d.handoff into tmp_path/handoff with `fake`; returns (the folder, the manifest, the lines logged). With `events`, every chmod and replace."""
+    folder = tmp_path / "handoff"
+    folder.mkdir(exist_ok=True)
+    monkeypatch.setattr(w.subprocess, "run", fake)
+    if events is not None:
+        chmod, replace = os.chmod, os.replace
+        monkeypatch.setattr(d.os, "chmod", lambda p, m: events.append(("chmod", pathlib.Path(p).name, m)) or chmod(p, m))
+        monkeypatch.setattr(d.os, "replace", lambda a, b: events.append(("replace", pathlib.Path(a).name, pathlib.Path(b).name)) or replace(a, b))
+    lines = []
+    manifest = d.handoff(folder, DRILL, fake.sql, BACKUP, replay, lambda line, err=False: lines.append(line), stamp=HSTAMP)
+    return folder, manifest, lines
 
 
-@pytest.fixture
-def source(monkeypatch):
-    from dt import db
-
-    def make(**kw):
-        fake = FakeSource(**kw)
-        monkeypatch.setattr(w.subprocess, "run", fake)
-        monkeypatch.setattr(db, "text", fake.text)
-        monkeypatch.setenv("DT_DB_CONTAINER", SOURCE)               # dt/db reaches the container the run names
-        monkeypatch.delenv("DT_DSN", raising=False)
-        return fake
-    return make
-
-
-def devdb(tmp_path, *args):
-    return w.main(["devdb", *args, "--container", SOURCE, "--dir", str(tmp_path / "staging")])
-
-
-def left_behind(tmp_path):
-    return [p for p in (tmp_path / "staging").rglob("*") if p.is_file()] if (tmp_path / "staging").exists() else []
-
-
-def test_the_dump_takes_the_allowlist_alone_checks_the_toc_in_the_container_and_prints_the_hashes(tmp_path, source, capsys):
-    fake = source()
-    assert devdb(tmp_path, "dump") == 0
-    out = capsys.readouterr().out
-    pg_dump = fake.named("pg_dump")[0]
-    assert pg_dump[:4] == ["docker", "exec", SOURCE, "pg_dump"] and "-Fc" in pg_dump and "--no-large-objects" in pg_dump
+def test_the_drill_dumps_the_allowlist_of_its_copy_after_the_guard_and_writes_each_file_partial_then_0640_then_renamed(tmp_path, monkeypatch):
+    fake, events = FakeCopy(), []
+    folder, manifest, lines = handoff(tmp_path, monkeypatch, fake, events=events)
+    guard, pg_dump = fake.named("sql")[0], fake.named("pg_dump")[0]
+    assert guard[1] == d.guard_query().as_string(None) and f"'{','.join(d.ALLOWED_SCHEMAS)}'" in guard[1], "rendered by psycopg, never by hand"
+    assert fake.calls.index(guard) < fake.calls.index(pg_dump), "the guard runs before pg_dump"
+    assert pg_dump[:8] == ["docker", "exec", DRILL, "pg_dump", "-U", d.SUPERUSER, "-d", DB] and "-Fc" in pg_dump and "--no-large-objects" in pg_dump
     assert [a[len("--schema="):] for a in pg_dump if a.startswith("--schema=")] == list(d.ALLOWED_SCHEMAS)
     assert [a[len("--extension="):] for a in pg_dump if a.startswith("--extension=")] == list(d.EXTENSIONS)
     assert not [a for a in pg_dump if a.startswith(("--exclude", "-N", "-n", "-b", "--large-objects", "--blobs"))]
-    guard = fake.named("dt.db.text")[0]
-    assert guard[1] == d.guard_query().as_string() and f"'{','.join(d.ALLOWED_SCHEMAS)}'" in guard[1]
-    assert fake.calls.index(guard) < fake.calls.index(pg_dump), "the guard runs before pg_dump"
     pg_dumpall = fake.named("pg_dumpall")[0]
-    assert "--globals-only" in pg_dumpall and "--no-role-passwords" in pg_dumpall
+    assert pg_dumpall[:3] == ["docker", "exec", DRILL] and "--globals-only" in pg_dumpall and "--no-role-passwords" in pg_dumpall
     toc = fake.named("-l")[0]
-    assert toc[:4] == ["docker", "exec", SOURCE, "pg_restore"] and toc[-1] == pg_dump[-1]       # the copy in the container's /tmp
-    order = [c for c in fake.calls if c[0] == "docker" and c[1] in ("exec", "cp")]
-    assert order.index(toc) < min(order.index(c) for c in fake.named("cp")), "the toc is read before anything is copied out"
+    assert toc[:4] == ["docker", "exec", DRILL, "pg_restore"] and toc[-1] == pg_dump[-1]       # the dump in the copy's /tmp
+    assert fake.calls.index(toc) < min(fake.calls.index(c) for c in fake.named("cp")), "the toc is read before anything is copied out"
     assert fake.named("rm")[-1][-2:] == [pg_dump[-1], pg_dumpall[-1]]                         # the copies in the container removed
-    assert hashlib.sha256(DUMP_BYTES).hexdigest() in out and f"{len(DUMP_BYTES):,} bytes" in out
-    assert hashlib.sha256(ROLES_SQL.encode()).hexdigest() in out and f"{TOC_TABLES} tables" in out
-    assert left_behind(tmp_path) == [] and not fake.program("ssh")
+    dump, roles, json_name = f"{HSTEM}.dump", f"{HSTEM}{w.GLOBALS_SUFFIX}", f"{HSTEM}.json"
+    assert events == [("chmod", f"{roles}.partial", 0o640), ("replace", f"{roles}.partial", roles),
+                      ("chmod", f"{dump}.partial", 0o640), ("replace", f"{dump}.partial", dump),
+                      ("chmod", f"{json_name}.partial", 0o640), ("replace", f"{json_name}.partial", json_name)], "the manifest last"
+    assert sorted(p.name for p in folder.iterdir()) == sorted([dump, roles, json_name])
+    if os.name == "posix":
+        assert all(p.stat().st_mode & 0o777 == 0o640 for p in folder.iterdir())
+    assert json.loads((folder / json_name).read_text(encoding="utf-8")) == manifest == {
+        "files": [{"name": dump, "bytes": len(DUMP_BYTES), "sha256": hashlib.sha256(DUMP_BYTES).hexdigest()},
+                  {"name": roles, "bytes": len(ROLES_SQL.encode()), "sha256": hashlib.sha256(ROLES_SQL.encode()).hexdigest()}],
+        "tables": TOC_TABLES, "backup": BACKUP["label"], "as_of": utc(REPLAY), "newest_migration": NEWEST}
+    assert re.fullmatch(r"devdb dump: \d+ s", lines[-2])
+    assert lines[-1] == f"devdb dump {HSTEM} written: as of {utc(REPLAY)} UTC, newest migration {NEWEST}, {TOC_TABLES} tables"
+
+
+def test_a_copy_that_replayed_nothing_is_as_of_its_backups_stop_time(tmp_path, monkeypatch):
+    _folder, manifest, _lines = handoff(tmp_path, monkeypatch, FakeCopy(), replay="")
+    assert manifest["as_of"] == utc(BACKUP["timestamp"]["stop"]) and manifest["as_of"].endswith("Z")
+
+
+def test_the_drill_keeps_one_set_removes_only_its_own_names_and_the_partials_of_a_killed_run(tmp_path, monkeypatch):
+    folder = tmp_path / "handoff"
+    folder.mkdir()
+    old = f"{DB}_dev_20261213_061500"
+    kept = ["notes.txt", f"{DB}_record_20261213_061500.dump", f"{old}.dump.bak"]                # names the drill never writes
+    for name in (f"{old}.dump", f"{old}{w.GLOBALS_SUFFIX}", f"{old}.json", f"{old}.dump.partial", *kept):
+        (folder / name).write_bytes(b"x")
+    handoff(tmp_path, monkeypatch, FakeCopy())
+    assert sorted(p.name for p in folder.iterdir()) == sorted([f"{HSTEM}.dump", f"{HSTEM}{w.GLOBALS_SUFFIX}", f"{HSTEM}.json", *kept])
+
+
+@pytest.mark.parametrize("kind", sorted(GUARD_ROWS))
+def test_a_guard_row_refuses_the_dump_before_pg_dump_and_nothing_is_written_to_the_folder(tmp_path, monkeypatch, kind):
+    folder = tmp_path / "handoff"
+    folder.mkdir()
+    (folder / f"{DB}_dev_20261213_061500.json").write_text("{}", encoding="utf-8")            # the last good set stays
+    fake = FakeCopy(guard=GUARD_ROWS[kind] + "\n")
+    with pytest.raises(w.Failure, match=r"the guard refuses the dump \(1 reasons") as e:
+        handoff(tmp_path, monkeypatch, fake)
+    assert GUARD_ROWS[kind].split("|", 1)[1] in str(e.value)
+    assert not fake.named("pg_dump") and [p.name for p in folder.iterdir()] == [f"{DB}_dev_20261213_061500.json"]
 
 
 @pytest.mark.parametrize("fault, message", [
     ({"toc": TOC + OUTSIDE + "\n"}, "outside the allowlist of schemas"),
     ({"roles": ROLES_SQL + "ALTER ROLE pgdt_ci_ro WITH PASSWORD 'SCRAM-SHA-256$4096:abc';\n"}, "PASSWORD clause"),
 ])
-def test_a_dump_with_a_table_outside_the_allowlist_or_roles_with_a_password_are_refused_and_nothing_is_left(tmp_path, source, capsys, fault, message):
-    fake = source(**fault)
-    assert devdb(tmp_path, "send", "--host", "esi") == 1
-    err = capsys.readouterr().err
-    assert err.count("FAILED") == 1 and message in err
-    assert left_behind(tmp_path) == [] and not fake.program("scp") and not fake.program("ssh")
-    assert fake.named("rm"), "the copies in the container are removed whatever happens"
+def test_a_dump_with_a_table_outside_the_allowlist_or_roles_with_a_password_is_refused_and_nothing_is_left(tmp_path, monkeypatch, fault, message):
+    fake = FakeCopy(**fault)
+    with pytest.raises(w.Failure, match=message):
+        handoff(tmp_path, monkeypatch, fake)
+    assert list((tmp_path / "handoff").iterdir()) == [] and fake.named("rm"), "the copies in the container are removed whatever happens"
 
 
-@pytest.mark.parametrize("kind", sorted(GUARD_ROWS))
-def test_the_guard_refuses_each_kind_before_pg_dump_and_names_the_object(tmp_path, source, capsys, kind):
-    fake = source(guard=GUARD_ROWS[kind] + "\n")
-    assert devdb(tmp_path, "send", "--host", "esi") == 1
-    err = capsys.readouterr().err
-    assert err.count("FAILED") == 1 and "the guard refuses the dump (1 reasons" in err
-    assert GUARD_ROWS[kind].split("|", 1)[1] in err
-    assert not fake.named("pg_dump") and not fake.program("scp") and not fake.program("ssh") and left_behind(tmp_path) == []
-
-
-def test_a_guard_that_fails_or_would_read_another_server_refuses_the_dump(tmp_path, source, capsys, monkeypatch):
-    fake = source(guard=None)
-    assert devdb(tmp_path, "dump") == 1
-    err = capsys.readouterr().err
-    assert err.count("FAILED") == 1 and "the guard (guard.sql) failed: [db] query failed: permission denied" in err
-    assert not fake.named("pg_dump") and left_behind(tmp_path) == []
-    for name, value in (("DT_DB_CONTAINER", "pgdt-other-db"), ("DT_DSN", "host=elsewhere dbname=x")):
-        fake = source()
-        monkeypatch.setenv(name, value)
-        assert devdb(tmp_path, "dump") == 1
-        err = capsys.readouterr().err
-        assert err.count("FAILED") == 1 and "the guard reads through dt/db" in err and f"not {SOURCE}" in err
-        assert not fake.named("dt.db.text") and not fake.named("pg_dump")
+def test_the_space_check_adds_twice_the_previous_dump_or_the_database_size_without_a_manifest(tmp_path):
+    assert d.dump_room(tmp_path, 100) == 100
+    (tmp_path / f"{DB}_dev_20261206_061500.json").write_text(json.dumps({"files": [{"bytes": 1}, {"bytes": 2}]}), encoding="utf-8")
+    (tmp_path / f"{HSTEM}.json").write_text(json.dumps({"files": [{"bytes": 30}, {"bytes": 5}]}), encoding="utf-8")
+    (tmp_path / f"{DB}_dev_20261227_061500.json.partial").write_text("{", encoding="utf-8")       # a manifest being written is not one
+    assert d.dump_room(tmp_path, 100) == 70
 
 
 def test_the_guard_names_every_reason():
@@ -281,28 +278,34 @@ def test_the_nightly_backup_still_dumps_the_whole_database():
     assert argv == ["docker", "exec", "c", "pg_dump", "-U", "u", "-d", "db", "-Fc", "-f", "/tmp/x.dump"]
 
 
-def test_send_copies_both_files_and_restores_there_with_ssh_that_never_prompts(tmp_path, source, capsys):
-    fake = source()
-    assert devdb(tmp_path, "send", "--host", "esi") == 0
-    ssh, scp = fake.program("ssh"), fake.program("scp")
-    assert ssh[0][:6] == ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", "esi"] and "mkdir" in ssh[0]
-    assert len(scp) == 1 and "BatchMode=yes" in scp[0] and scp[0][-1] == "esi:pgdt/setup/devdb/"
-    assert sorted(pathlib.Path(a).name.split(".", 1)[1] for a in scp[0][5:-1]) == ["dump", "globals.sql"]
-    assert ssh[-1][6:] == ["python3", "pgdt/repo/db/archive_warehouse.py", "devdb", "restore", "--dir", "pgdt/setup/devdb"]
-    assert "esi: ok: pgdt-dev-db serves the copy" in capsys.readouterr().out
-    assert left_behind(tmp_path) == []
+@pytest.mark.parametrize("argv", [["devdb", "send"], ["devdb", "dump"], ["record", "send", "--host", "esi"], ["record", "dump"],
+                                  ["devdb", "--check"], ["record", "restore", "--container", "pgdt-db"]])
+def test_the_windows_verbs_and_options_are_gone_and_end_in_argparses_usage_error(argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        w.main(argv)
+    assert e.value.code == 2 and capsys.readouterr().err.startswith("usage:")
+    for name in ("send", "send_as", "source", "preflight", "guard", "SSH_OPTIONS"):
+        assert not hasattr(d, name), name
 
 
-def test_a_failed_restore_there_fails_the_send_and_still_removes_the_local_working_copy(tmp_path, source, capsys):
-    source(remote_rc=1)
-    assert devdb(tmp_path, "send", "--host", "esi") == 1
-    assert FAILED in capsys.readouterr().err and left_behind(tmp_path) == []
+def test_check_is_record_upgrades_alone(capsys):
+    with pytest.raises(SystemExit) as e:
+        w.main(["record", "restore", "--check"])
+    assert e.value.code == 2 and "--check is for record upgrade" in capsys.readouterr().err
 
 
-def test_check_writes_nothing(tmp_path, source, capsys):
-    fake = source()
-    assert w.main(["devdb", "--check", "--container", SOURCE]) == 0
-    assert [c[1] for c in fake.calls] == ["version", "inspect"]
+def test_the_allowlists_name_every_schema_a_migration_of_the_warehouse_creates():
+    """Every CREATE SCHEMA of db/ but db/pub/ (the publication database's own) is allowed or withheld, and each list names only such
+    schemas or ones the warehouse had before its migrations (its init files and dbt's)."""
+    created = set()
+    for path in (REPO / "db").rglob("*.sql"):
+        if "pub" in path.relative_to(REPO / "db").parts:
+            continue
+        text = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        created |= set(re.findall(r"\bCREATE SCHEMA (?:IF NOT EXISTS )?(\w+)", text, re.I))
+    assert created, "the scan finds the schemas"
+    assert created <= set(d.ALLOWED_SCHEMAS) | set(d.WITHHELD_SCHEMAS), sorted(created - set(d.ALLOWED_SCHEMAS) - set(d.WITHHELD_SCHEMAS))
+    assert {"dbt_dev_elementary", "dbt_prod_elementary"} <= set(d.WITHHELD_SCHEMAS) <= created   # withheld until the lead approves them
 
 
 # ---- the ESI account: restore
@@ -461,15 +464,22 @@ class FakeDocker:
 
 
 STEM = f"{DB}_dev_20261203_101500"
+AS_OF = "2026-12-03T00:59:58Z"
+
+
+def put_dump(folder, stem, as_of=AS_OF):
+    """A devdb dump as `devdb pull` leaves it: the dump, its roles file and the drill's manifest, which carries as_of."""
+    (folder / f"{stem}.dump").write_bytes(DUMP_BYTES)
+    (folder / f"{stem}{w.GLOBALS_SUFFIX}").write_bytes(ROLES_SQL.encode())
+    (folder / f"{stem}.json").write_text(json.dumps({"as_of": as_of}), encoding="utf-8")
 
 
 @pytest.fixture
 def esi(tmp_path, monkeypatch):
-    """A dump pair in a setup folder, a secrets folder and a logs folder; systemctl recorded (the unit enabled, not running)."""
+    """A dump with its manifest in a setup folder, a secrets folder and a logs folder; systemctl recorded (the unit enabled, not running)."""
     setup, keys, logs = tmp_path / "setup", tmp_path / "config" / "dev-db", tmp_path / "logs"
     setup.mkdir(mode=0o700)
-    (setup / f"{STEM}.dump").write_bytes(DUMP_BYTES)
-    (setup / f"{STEM}{w.GLOBALS_SUFFIX}").write_bytes(ROLES_SQL.encode())
+    put_dump(setup, STEM)
     monkeypatch.setenv(d.DEVDB.dir_env, str(keys))
     monkeypatch.setattr(d, "logs_dir", lambda: logs)
     monkeypatch.setattr(d, "POLL_S", 0)
@@ -497,6 +507,8 @@ def test_a_first_restore_goes_to_volume_a_and_a_second_to_b_removing_a(esi, monk
     env = fake.envs["pgdt-dev-db-next"]
     superuser, ci = (keys / "superuser").read_text().strip(), (keys / "pgdt_ci_ro").read_text().strip()
     assert env["POSTGRES_PASSWORD"] == superuser and env["PGDT_CI_RO_PASSWORD"] == ci
+    assert d.AS_OF_ENV == "PGDT_COPY_AS_OF" and d.AS_OF_ENV in named and env[d.AS_OF_ENV] == AS_OF, "as_of by environment name"
+    assert not any(AS_OF in a for a in create), "never in argv"
     assert not any(superuser in " ".join(c) or ci in " ".join(c) for c in fake.calls), "no password on a command line"
     initdb = sorted(k for k in fake.copied if k.startswith(d.INITDB))
     assert initdb == [f"{d.INITDB}/20_roles.sql", f"{d.INITDB}/30_restore.sh", f"{d.INITDB}/40_check.sql"]
@@ -511,8 +523,7 @@ def test_a_first_restore_goes_to_volume_a_and_a_second_to_b_removing_a(esi, monk
     assert PASSED in out and f"{d.DEVDB.unit} started" in out and superuser not in out and ci not in out
     assert not (setup / "roles.sql").exists()
 
-    (setup / f"{DB}_dev_20261204_101500.dump").write_bytes(DUMP_BYTES)
-    (setup / f"{DB}_dev_20261204_101500{w.GLOBALS_SUFFIX}").write_bytes(ROLES_SQL.encode())
+    put_dump(setup, f"{DB}_dev_20261204_101500")
     assert restore(setup, fake, monkeypatch) == 0
     assert (keys / "live").read_text() == "pgdt-dev-db-b\n" and fake.containers == {"pgdt-dev-db": "pgdt-dev-db-b"}
     assert fake.volumes == {"pgdt-dev-db-b"} and ["docker", "volume", "rm", "pgdt-dev-db-a"] in fake.calls
@@ -531,7 +542,7 @@ def test_a_failed_check_leaves_the_live_copy_and_removes_only_the_new_one(esi, m
     assert ["docker", "rm", "-f", "pgdt-dev-db-next"] in fake.calls and ["docker", "volume", "rm", "pgdt-dev-db-b"] in fake.calls
     assert not fake.verbs("rename") and not fake.verbs("stop") and not units
     assert (keys / "live").read_text() == "pgdt-dev-db-a\n" and not (keys / "ci_dsn").exists()
-    assert sorted(p.name for p in setup.iterdir()) == sorted([f"{STEM}.dump", f"{STEM}{w.GLOBALS_SUFFIX}"]), "kept for a second try"
+    assert sorted(p.name for p in setup.iterdir()) == sorted([f"{STEM}.dump", f"{STEM}{w.GLOBALS_SUFFIX}", f"{STEM}.json"]), "kept for a second try"
     saved = [p.read_text() for p in logs.iterdir()]
     ci = (keys / "pgdt_ci_ro").read_text().strip()
     assert len(saved) == 1 and FAILED in saved[0] and ci not in saved[0] and "PASSWORD '***'" in saved[0]
@@ -606,6 +617,75 @@ def test_a_dump_folder_other_accounts_may_enter_is_refused(esi, monkeypatch, cap
     fake = FakeDocker()
     assert restore(setup, fake, monkeypatch) == 1
     assert "lets other accounts in" in capsys.readouterr().err and not fake.calls
+
+
+def test_a_devdb_dump_without_its_manifest_is_refused_before_any_container(esi, monkeypatch, capsys):
+    setup, _keys, _logs, _units = esi
+    (setup / f"{STEM}.json").unlink()
+    fake = FakeDocker()
+    assert restore(setup, fake, monkeypatch) == 1
+    assert f"has no manifest {STEM}.json with its as_of" in capsys.readouterr().err and not fake.calls
+
+
+@pytest.fixture
+def handed(tmp_path, monkeypatch, esi):
+    """The drill's handoff folder (PGDT_DEVDB_HANDOFF_DIR) with one dump and its manifest, as handoff() writes them; the setup folder empty."""
+    setup, keys, _logs, _units = esi
+    for p in list(setup.iterdir()):
+        p.unlink()
+    folder = tmp_path / "handoff"
+    folder.mkdir()
+    files = {f"{HSTEM}.dump": DUMP_BYTES, f"{HSTEM}{w.GLOBALS_SUFFIX}": ROLES_SQL.encode()}
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    manifest = {"files": [{"name": n, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in files.items()],
+                "tables": TOC_TABLES, "backup": BACKUP["label"], "as_of": AS_OF, "newest_migration": NEWEST}
+    (folder / f"{HSTEM}.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setenv(d.HANDOFF_SETTING, str(folder))
+    return folder, setup, keys
+
+
+def pull(setup, fake, monkeypatch):
+    monkeypatch.setattr(w.subprocess, "run", fake)
+    return w.main(["devdb", "pull", "--dir", str(setup), "--docker", "docker"])
+
+
+def test_pull_copies_and_restores_the_drills_newest_dump_and_records_its_source_only_after_the_swap(handed, monkeypatch, capsys):
+    folder, setup, keys = handed
+    before = sorted(p.name for p in folder.iterdir())
+    seen = []
+    fake = FakeDocker(on_connect=lambda: seen.append((keys / d.SOURCE).exists()))     # the swap's last docker step
+    assert pull(setup, fake, monkeypatch) == 0, capsys.readouterr().err
+    assert seen == [False] and (keys / d.SOURCE).read_text() == f"{HSTEM}.json\n", "source is written after the swap, never before"
+    assert fake.containers == {"pgdt-dev-db": "pgdt-dev-db-a"} and fake.copied[d.DUMP_IN] == DUMP_BYTES
+    assert fake.envs["pgdt-dev-db-next"][d.AS_OF_ENV] == AS_OF
+    assert list(setup.iterdir()) == [] and sorted(p.name for p in folder.iterdir()) == before, "the drill's folder is only read"
+    capsys.readouterr()
+    again = FakeDocker(containers=dict(fake.containers))
+    assert pull(setup, again, monkeypatch) == 0
+    assert f"nothing new: the copy is {HSTEM}.json, as of {AS_OF}" in capsys.readouterr().out and not again.calls
+
+
+def test_pull_stops_on_a_sha256_that_differs_before_restore_and_leaves_the_live_copy_as_it_is(handed, monkeypatch, capsys):
+    folder, setup, keys = handed
+    (folder / f"{HSTEM}.dump").write_bytes(DUMP_BYTES + b"!")                         # the drill replaced it during the copy
+    keys.mkdir(parents=True)
+    (keys / "live").write_text("pgdt-dev-db-a\n", encoding="utf-8")
+    fake = FakeDocker(containers={"pgdt-dev-db": "pgdt-dev-db-a"})
+    assert pull(setup, fake, monkeypatch) == 1
+    err = capsys.readouterr().err
+    assert err.count("FAILED") == 1 and "sha256 differs" in err and "the live copy is as it was" in err
+    assert not fake.calls and not (keys / d.SOURCE).exists() and list(setup.iterdir()) == []
+
+
+def test_pull_stops_without_the_handoff_setting_or_a_manifest(handed, monkeypatch, capsys, tmp_path):
+    _folder, setup, _keys = handed
+    monkeypatch.delenv(d.HANDOFF_SETTING)
+    monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no-host.env"))
+    assert pull(setup, FakeDocker(), monkeypatch) == 1 and d.HANDOFF_SETTING in capsys.readouterr().err
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv(d.HANDOFF_SETTING, str(tmp_path / "empty"))
+    assert pull(setup, FakeDocker(), monkeypatch) == 1 and "has handed over no dump yet" in capsys.readouterr().err
 
 
 @pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX's")
@@ -697,7 +777,13 @@ def test_the_init_files_restore_with_owners_and_check_what_the_brief_names():
     assert "current_setting('default_transaction_read_only')" in check and e13_freeze.SETTING == "default_transaction_read_only"
     for problem in ("the database sets default_transaction_read_only", "a new session on the database starts with"):
         assert problem in check, problem
-    assert set(re.findall(r"\\getenv \w+ (\w+)", check)) == {"PGDT_DEV_DB_NAME", "PGDT_TOC_TABLES", "PGDT_CI_RO_PASSWORD"}
+    assert set(re.findall(r"\\getenv \w+ (\w+)", check)) == {"PGDT_DEV_DB_NAME", "PGDT_TOC_TABLES", "PGDT_CI_RO_PASSWORD", d.AS_OF_ENV}
+    # devdb's copy carries the time it is as of, beside its mark and under the same condition; devdb's check fails without it (#1355)
+    as_of = "ALTER DATABASE :\"db\" SET pgdt.copy_as_of TO :'copy_as_of';"
+    assert check.count(as_of) == 1 and check.index("\\if :marks_copy") < check.index(as_of) < check.index("\\endif", check.index(as_of))
+    missing = check[check.index("\\if :{?copy_as_of}"):check.index("\\set marks_copy false")]
+    assert missing.index("\\set marks_copy true") < missing.index("\\else") < missing.index("pgdt-dev-db check failed") < missing.index("RAISE EXCEPTION")
+    assert check.index("\\if :{?ci_password}") < check.index("\\if :{?copy_as_of}"), "devdb's alone: the record passes no CI password"
     assert "PASSWORD :'ci_password'" in check, "the password is bound by psql as a quoted literal"
     for extension in ("postgis", "postgis_raster", "h3", "h3_postgis", "pgcrypto", "pg_trgm"):
         assert f"'{extension}'" in check, extension
@@ -813,64 +899,6 @@ def test_restore_sh_analyses_the_restored_database_before_the_checks_in_both_pro
         names = [name for _src, name in profile.init]
         assert "30_restore.sh" in names and sorted(names) == names and "40_check.sql" in names, profile.verb
         assert d.ROLES_INIT < "30_restore.sh" < "40_check.sql"
-
-
-# ---- the warehouse of record: the Windows host
-
-
-RECORD_FOLDER = "~pgdt-svc/pgdt/setup/record"
-
-
-def record(tmp_path, *args):
-    return w.main(["record", *args, "--container", SOURCE, "--dir", str(tmp_path / "staging")])
-
-
-def test_record_send_streams_into_the_account_through_sudo_checks_the_sha256_there_and_never_restores(tmp_path, source, capsys):
-    fake = source()
-    assert record(tmp_path, "send", "--host", "esi", "--as", "pgdt-svc") == 0, capsys.readouterr().err
-    pg_dump = fake.named("pg_dump")[0]
-    assert [a[len("--schema="):] for a in pg_dump if a.startswith("--schema=")] == list(d.ALLOWED_SCHEMAS), "one allowlist, both profiles"
-    assert fake.calls.index(fake.named("dt.db.text")[0]) < fake.calls.index(pg_dump), "the same guard, first"
-    assert not fake.program("scp")
-    ssh = fake.program("ssh")
-    assert all(c[:6] == ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", "esi"] and len(c) == 7 for c in ssh)
-    remote = [c[-1] for c in ssh]
-    assert all(r.startswith("sudo -n -u pgdt-svc sh -c '") and r.endswith("'") for r in remote)
-    assert remote[0] == f"sudo -n -u pgdt-svc sh -c 'umask 077; mkdir -p {RECORD_FOLDER} && chmod 700 {RECORD_FOLDER}'"
-    streams = [r for r in remote if " cat > " in r]
-    assert len(streams) == 2 and all(r.startswith(f"sudo -n -u pgdt-svc sh -c 'umask 077; cat > {RECORD_FOLDER}/") for r in streams)
-    assert all(re.fullmatch(rf"{DB}_record_\d{{8}}_\d{{6}}\.(dump|globals\.sql)\.partial", n) for n in fake.streamed)
-    assert sorted(fake.streamed.values()) == sorted([DUMP_BYTES, ROLES_SQL.encode()])
-    assert "sha256sum" in remote[-2] and " mv " in remote[-1]
-    renames = remote[-1]
-    assert renames.index(".globals.sql.partial") < renames.index(".dump.partial"), "the roles first: a dump never lacks its roles"
-    assert not any("archive_warehouse.py" in r or "restore" in r for r in remote), "the record is restored by hand, as the account"
-    out = capsys.readouterr().out
-    assert "not restored yet" in out and left_behind(tmp_path) == []
-
-
-def test_record_send_refuses_a_copy_whose_sha256_differs_there_and_renames_nothing(tmp_path, source, capsys):
-    fake = source(corrupt=True)
-    assert record(tmp_path, "send", "--host", "esi", "--as", "pgdt-svc") == 1
-    err = capsys.readouterr().err
-    assert err.count("FAILED") == 1 and "sha256 differs" in err and "which no restore reads" in err
-    assert not any(" mv " in c[-1] for c in fake.program("ssh")) and left_behind(tmp_path) == []
-
-
-def test_record_send_needs_an_account_and_devdb_takes_none_and_another_database_is_refused(tmp_path, source, capsys):
-    source()
-    with pytest.raises(SystemExit) as e:
-        record(tmp_path, "send", "--host", "esi")
-    assert e.value.code == 2 and "record send needs --as" in capsys.readouterr().err
-    with pytest.raises(SystemExit) as e:
-        devdb(tmp_path, "send", "--host", "esi", "--as", "pgdt-svc")
-    assert e.value.code == 2 and "--as is for record send" in capsys.readouterr().err
-    fake = source()
-    assert record(tmp_path, "send", "--host", "esi", "--as", "pgdt svc; rm -rf ~") == 1
-    assert "is not an account name" in capsys.readouterr().err and not fake.program("ssh")
-    fake = source()
-    assert record(tmp_path, "dump", "--database", "another_db") == 1
-    assert "the warehouse of record is the database" in capsys.readouterr().err and not fake.named("pg_dump")
 
 
 # ---- the warehouse of record: the ESI account
@@ -1255,10 +1283,10 @@ def test_admit_tcp_roles_is_the_records_alone_and_has_no_check(capsys):
     with pytest.raises(SystemExit) as e:
         w.main(["devdb", "admit-tcp-roles"])
     assert e.value.code == 2 and "admit-tcp-roles is the record's alone" in capsys.readouterr().err
-    for extra in (["--check"], ["--container", "pgdt-other"]):
+    for extra, message in ((["--check"], "--check is for record upgrade"), (["--container", "pgdt-other"], "unrecognized arguments: --container")):
         with pytest.raises(SystemExit) as e:
             w.main(["record", "admit-tcp-roles", *extra])
-        assert e.value.code == 2 and "admit-tcp-roles acts on the record's own container" in capsys.readouterr().err
+        assert e.value.code == 2 and message in capsys.readouterr().err    # it acts on the record's own container alone
 
 
 # ---- the warehouse of record: record upgrade (pgBackRest, decision 0062)

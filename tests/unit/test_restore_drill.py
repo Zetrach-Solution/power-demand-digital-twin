@@ -697,6 +697,115 @@ def test_the_options_of_the_warehouse_drill_are_checked_before_anything_runs(cap
     capsys.readouterr()
 
 
+# ---- the development database's dump of the drill copy (--devdb-dump, #1355) ---------------------------------------------------------------------
+
+WH_TOC = "220; 1259 16500 TABLE canonical substation_master postgres\n221; 1259 16510 TABLE public_data flow_measured postgres\n"
+WH_NEWEST = "migrate_202612211200_elementary_schemas.sql"
+
+
+class DumpDocker(WhDocker):
+    """WhDocker that also answers the dump of the copy: the guard and the newest migration in the copy's psql, and pg_dump, pg_restore -l,
+    pg_dumpall, rm and docker cp in the copy. Anything of the dump in the running warehouse fails the test."""
+
+    def __init__(self, guard="", **kw):
+        super().__init__(**kw)
+        self.guard = guard
+
+    def psql(self, cmd, data):
+        sql = (data or b"").decode("utf-8")
+        if sql == d.dd.guard_query().as_string(None):
+            assert container_of(cmd) == d.WH_DRILL and apply_pub.READ_ONLY_OPTIONS in cmd, "the guard reads the copy, read-only"
+            return ok(self.guard.encode())
+        if sql == d.dd.NEWEST_MIGRATION_SQL:
+            assert container_of(cmd) == d.WH_DRILL
+            return ok(f"newest|{WH_NEWEST}\n".encode())
+        return super().psql(cmd, data)
+
+    def __call__(self, cmd, input=None, env=None, **kw):
+        cmd = list(cmd)
+        if cmd[:2] == ["docker", "exec"] and cmd[3:4] in (["pg_dump"], ["pg_restore"], ["pg_dumpall"], ["rm"]):
+            assert cmd[2] == d.WH_DRILL, f"the dump reads the copy alone, never {cmd[2]}"
+            self.calls.append((cmd, env))
+            return ok(WH_TOC.encode() if cmd[3] == "pg_restore" else b"")
+        if cmd[:2] == ["docker", "cp"] and cmd[2].startswith(f"{d.WH_DRILL}:/tmp/"):
+            self.calls.append((cmd, env))
+            pathlib.Path(cmd[3]).write_bytes(b"CREATE ROLE postgres;\n" if cmd[2].endswith(".globals.sql") else b"PGDMP" + b"\0" * 100)
+            return ok()
+        return super().__call__(cmd, input=input, env=env, **kw)
+
+    def dumped(self):
+        return [c for c, _ in self.calls if "pg_dump" in c]
+
+
+def dump_drill(monkeypatch, tmp_path, docker, free=500 * GIB):
+    folder = tmp_path / "handoff"
+    folder.mkdir(exist_ok=True)
+    monkeypatch.setenv("PGDT_DEVDB_HANDOFF_DIR", str(folder))
+    return wh_drill(monkeypatch, tmp_path, docker, free, "--devdb-dump"), folder
+
+
+def test_the_devdb_dump_runs_on_a_whole_copy_after_the_clean_line_and_ends_with_its_own_line(monkeypatch, tmp_path, capsys):
+    docker = DumpDocker()
+    code, folder = dump_drill(monkeypatch, tmp_path, docker)
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0, lines
+    clean = next(i for i, ln in enumerate(lines) if ln.startswith("warehouse restore drill of pgdt-warehouse clean:"))
+    rto = next(i for i, ln in enumerate(lines) if ln.startswith("RTO: "))
+    assert rto < clean < len(lines) - 2 and re.fullmatch(r"devdb dump: \d+ s", lines[-2]), "the dump's seconds apart from the RTO line"
+    assert re.fullmatch(rf"devdb dump {d.dd.DEFAULT_DB}_dev_\d{{8}}_\d{{6}} written: as of 1970-01-01T00:16:40Z UTC, "
+                        rf"newest migration {WH_NEWEST}, 2 tables", lines[-1]), lines[-1]
+    calls = [c for c, _ in docker.calls]
+    assert calls.index(docker.dumped()[0]) < calls.index(["docker", "rm", "-f", "-v", d.WH_DRILL]), "dumped before the copy is removed"
+    names = sorted(p.name for p in folder.iterdir())
+    assert len(names) == 3 and [n.rsplit("_", 1)[-1].split(".", 1)[1] for n in names] == ["dump", "globals.sql", "json"]
+    manifest = json.loads(next(folder.glob("*.json")).read_text(encoding="utf-8"))
+    assert manifest["backup"] == WH_INFO[0]["backup"][-1]["label"] and manifest["tables"] == 2 and manifest["newest_migration"] == WH_NEWEST
+
+
+def test_a_copy_that_did_not_come_back_whole_is_not_dumped_and_the_drill_fails(monkeypatch, tmp_path, capsys):
+    docker = DumpDocker(copy=dict(WH_COPY, policies="13"))
+    code, folder = dump_drill(monkeypatch, tmp_path, docker)
+    out = capsys.readouterr().out
+    assert code == 1 and "devdb dump: not run, the restore did not come back whole" in out
+    assert not docker.dumped() and list(folder.iterdir()) == [] and docker.containers == {}
+
+
+def test_a_guard_row_in_the_copy_stops_the_dump_before_pg_dump_writes_nothing_and_removes_the_copy(monkeypatch, tmp_path, capsys):
+    docker = DumpDocker(guard="schema|the schema scratch is not in the allowlist\n")
+    code, folder = dump_drill(monkeypatch, tmp_path, docker)
+    out = capsys.readouterr().out.splitlines()
+    assert code == 1 and out[-1].startswith("FAIL: the guard refuses the dump (1 reasons") and "the schema scratch" in out[-1]
+    assert not docker.dumped() and list(folder.iterdir()) == [] and docker.containers == {}
+
+
+def test_the_devdb_dump_is_refused_with_a_rehearsal_or_an_upgrade_and_without_pgbackrest(capsys):
+    for argv in (["--pgbackrest", WH_STANZA, "--container", WH_LIVE, "--devdb-dump", "--rehearse-handover"],
+                 ["--pgbackrest", WH_STANZA, "--container", WH_LIVE, "--devdb-dump", "--upgrade-to", "18", "--upgrade-image", "u", "--new-image", "n"],
+                 ["--devdb-dump"]):
+        with pytest.raises(SystemExit) as e:
+            d.main(argv)
+        assert e.value.code == 2 and "--devdb-dump dumps a --pgbackrest copy as it came back" in capsys.readouterr().err, argv
+
+
+def test_the_devdb_dump_without_its_folder_setting_fails_before_docker_is_asked(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("PGDT_DEVDB_HANDOFF_DIR", raising=False)
+    monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no-host.env"))
+    docker = DumpDocker()
+    assert wh_drill(monkeypatch, tmp_path, docker, 500 * GIB, "--devdb-dump") == 1
+    assert "PGDT_DEVDB_HANDOFF_DIR" in capsys.readouterr().out and docker.calls == []
+
+
+def test_the_space_check_adds_twice_the_previous_dump(monkeypatch, tmp_path, capsys):
+    folder = tmp_path / "handoff"
+    folder.mkdir()
+    (folder / f"{d.dd.DEFAULT_DB}_dev_20261220_061500.json").write_text(json.dumps({"files": [{"bytes": 2 * GIB}, {"bytes": GIB}]}), encoding="utf-8")
+    docker = DumpDocker()
+    code, _ = dump_drill(monkeypatch, tmp_path, docker, free=125 * GIB)             # 120 GiB for the copy and 6 for the dump: refused
+    assert code == 1 and "plus the dump's room (6.0 GiB)" in capsys.readouterr().out
+    assert not [c for c, _ in docker.calls if c[:2] == ["docker", "run"]]
+    assert d.space_problem(126 * GIB, 100 * GIB, dump=6 * GIB) is None and d.space_problem(125 * GIB, 100 * GIB, dump=6 * GIB)
+
+
 # ---- the rehearsal of the Flyway handover on the warehouse drill copy (--rehearse-handover, #552) --------------------------------------------------
 
 DIGEST = "a" * 64

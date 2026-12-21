@@ -1,46 +1,48 @@
-"""The warehouse database's allowed schemas (every schema but the withheld archive and exp_estimation), dumped on the
-Windows host and restored on the ESI server, for one of two profiles. It extends db/archive_warehouse.py's entry point, as the off-site
-copy does, with one verb per profile:
+"""The warehouse database's allowed schemas (every schema but the withheld archive and exp_estimation), dumped by the
+restore drill from its verified copy of the warehouse of record and restored on the ESI server, for one of two profiles. It extends
+db/archive_warehouse.py's entry point, as the off-site copy does, with one verb per profile:
 
-  devdb, the development database on ESI (RUNBOOK.md, "Development database on ESI"): CI's copy, rebuilt by hand in turn on two volumes
+  devdb, the development database on ESI (RUNBOOK.md, "Development database on ESI"): CI's copy, refreshed weekly in turn on two volumes
   and swapped in on its check line;
-  record, the warehouse of record on ESI (RUNBOOK.md, "Warehouse of record on ESI"): the same dump, restored once, under the service
+  record, the warehouse of record on ESI (RUNBOOK.md, "Warehouse of record on ESI"): a dump restored once, under the service
   account, into an empty slot and never swapped (the record profile, at the end of this text).
 
-    python db/archive_warehouse.py devdb --check                # Windows host: Docker answers, the warehouse's container runs; writes nothing
-    python db/archive_warehouse.py devdb dump                   # Windows host: dump, check, print sizes and sha256, remove
-    python db/archive_warehouse.py devdb send --host esi        # Windows host: dump, check, scp to ~/pgdt/setup/devdb/, restore there over ssh
-    python3 ~/pgdt/repo/db/archive_warehouse.py devdb restore   # ESI account: what `send` runs there (--dir, --docker, --jobs)
+    python3 ~/pgdt/repo/db/archive_warehouse.py devdb pull      # ESI account, hourly (pgdt-dev-db-refresh.timer): a new dump of the drill's, copied and restored
+    python3 ~/pgdt/repo/db/archive_warehouse.py devdb restore   # ESI account: what `pull` runs (--dir, --docker, --jobs)
     python3 ~/pgdt/repo/db/archive_warehouse.py devdb runner-files   # ESI account: the database runners' two files again, from the secrets
-    python db/archive_warehouse.py record --check               # Windows host: as devdb --check
-    python db/archive_warehouse.py record send --host esi --as pgdt-svc   # Windows host: dump, check, stream into ~pgdt-svc/pgdt/setup/record/
     python3 ~/pgdt/repo/db/archive_warehouse.py record restore  # ESI, as the service account, by hand: restore into the empty slot
     ~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_warehouse.py record upgrade [--check | --undo]   # ESI, as that account (the clone's .venv: dt.db): pgBackRest and WAL archiving
     ~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_warehouse.py record admit-tcp-roles   # ESI, as that account: pgdt_migrator's and pgdt_engine's pg_hba.conf lines
 
 The rule is the warehouse's allowed schemas, every schema but the withheld archive and exp_estimation, held as an allowlist: the schemas of
 ALLOWED_SCHEMAS are what leaves, and a schema not named there stays. Both profiles take the same allowlist, the same guard and the same
-checks of the table of contents: what leaves the Windows host is decided once, here, whichever host restores it.
+checks of the table of contents: what leaves the warehouse of record is decided once, here, whichever host restores it.
 It is measured, not chosen: over a full gates run the CI read-only role pgdt_ci_ro read 184 relations in 9 schemas, 108.6 GiB once views
 and partitions are followed. Every step below is a non-zero exit with one line on failure, and every command
-has a timeout and runs from an argument list (archive_warehouse.run; windowless on Windows), but the guard's query, which is dt/db's.
+has a timeout and runs from an argument list (archive_warehouse.run).
 
-On the Windows host (`dump`, `send`):
-  0. in the warehouse's container (--container, else the deployment's; dt/db must reach the same one), the guard db/dev_database_init/guard.sql, read through dt/db with the allowlists bound by psycopg.sql: a view, materialized
-     view, rule or foreign key outside the withheld schemas on a relation in one of them, or a schema or extension in neither allowlist
-     refuses the dump, naming the object;
+In the restore drill (pgdt-svc; db/pub/restore_drill.py --devdb-dump, `handoff`), only once its copy pgdt_wh_drill came back whole, never on
+the live record, as postgres over the copy's local socket:
+  0. the guard db/dev_database_init/guard.sql, the allowlists bound by psycopg.sql and rendered with as_string(None), run by the drill's psql in
+     the copy: a view, materialized view, rule or foreign key outside the withheld schemas on a relation in one of them, or a schema or
+     extension in neither allowlist refuses the dump, naming the object;
   1. archive_warehouse's pg_dump -Fc of the allowed schemas alone (--schema each), the extensions of EXTENSIONS and no large objects,
      and its pg_dumpall --globals-only --no-role-passwords, into the container's /tmp;
   2. `pg_restore -l` of that dump, still in the container: a table of contents with no entry, or with a table outside the allowlist,
      refuses the copy (check_toc) before a byte is copied out;
-  3. both files copied out into archive_warehouse's private_staging (the backups' plain working copy, under --dir or the host setting
-     DT_BACKUP_DIR), the roles file held to archive_warehouse.check_globals (no PASSWORD clause); the copies in the container are removed
-     whatever happens;
-  4. sizes and sha256 printed; with `send`, ~/pgdt/setup/devdb made (0700) and both files copied there with scp, then `restore` run there
-     over ssh. ssh and scp run with BatchMode, so a missing key is a failure and never a prompt. The working copy is removed whatever happens.
+  3. both files copied out into the folder of the host setting PGDT_DEVDB_HANDOFF_DIR as <name>.partial, the roles file held to
+     archive_warehouse.check_globals (no PASSWORD clause), each given mode 0640 (the folder's default ACL lets the development account read
+     what the group bits allow) and renamed; the copies in the container are removed whatever happens;
+  4. the manifest <db>_dev_<stamp>.json last, the same way: each file's name, bytes and sha256, the table count, the pgBackRest label
+     restored, `as_of` (the copy's last replayed transaction, UTC) and the copy's newest metadata.schema_migrations entry; then the folder's
+     older files of the three names, and the .partial files of a killed run, are removed, and nothing else.
 
-On the ESI account (`restore`, on the host's own python3 and the standard library):
-  1. the newest <db>_dev_<stamp>.dump of --dir (refused when other accounts may enter the folder) and its roles file; Docker answers;
+On the ESI account (`pull` and `restore`, on the host's own python3 and the standard library):
+  0. `pull`: the newest manifest of PGDT_DEVDB_HANDOFF_DIR; when <secrets>/source names it already, nothing to do. Else both files copied
+     as .partial into ~/pgdt/setup/devdb (0700), each sha256 held to the manifest (a dump the drill replaced meanwhile fails, and the next
+     hour tries again), renamed, the manifest copied last, `restore` run on that pair, and only after its swap <secrets>/source written;
+  1. the newest <db>_dev_<stamp>.dump of --dir (refused when other accounts may enter the folder), its roles file and, for devdb, its
+     manifest, whose as_of the container gets by environment name (PGDT_COPY_AS_OF); Docker answers;
      the server image of --pg-major (SERVERS: 18 by default, pgdt-postgis-h3:18-3.7-h3.4.2.3 on trixie; 16, the record's today, until it has
      moved) is built from this clone's db/Dockerfile when absent, the data volume at that image's mount and PGDATA; the network
      pgdt-dev is made when absent;
@@ -55,7 +57,7 @@ On the ESI account (`restore`, on the host's own python3 and the standard librar
      restore writes no planner statistics), and
      check.sql (pgdt_ci_ro's password and its own work_mem 512MB; then as many tables as the table of contents
      lists, the extensions, rows in the register, no read-only default on the database; when all pass, the copy's mark pgdt.copy =
-     development on the database, devdb's alone).
+     development and its age pgdt.copy_as_of on the database, devdb's alone).
      A failure there ends the entrypoint and the container exits; the server answers on TCP only once all of them passed. The server
      runs with the Windows warehouse's own tuning (TUNING: shared_buffers 16GB, effective_cache_size 40GB, work_mem 64MB,
      maintenance_work_mem 2GB, max_parallel_workers_per_gather 4) on its command line, in both profiles; on devdb's copy the role
@@ -83,13 +85,10 @@ Docker maps it to a subordinate id), so the folder is 0755 and its files 0644, t
 them, 0700, is what keeps the server's other accounts out, and the scaler refuses the mount when it is not. The runner's entrypoint copies
 `pgpass` to its home with mode 0600, as libpq requires.
 
-The record profile (to-do E13: the warehouse of record moves to ESI under the account pgdt-svc). The dump is the
-devdb dump, step for step, named <db>_record_<stamp>. Its database is DEFAULT_DB (the warehouse's, by the name dt/db/retired_names.py
-gives it until the cut-over), and another is refused. What differs:
-  - `send --as <account>` streams each file into <account>'s ~/pgdt/setup/record (0700) as `ssh <host> "sudo -n -u <account> sh -c
-    'umask 077; cat > <path>.partial'" < <file>` (scp cannot write into another account's home), compares the sha256 of each copy there
-    with the local one, and only then renames them, the roles first, so a dump the restore can pick always has its roles beside it. It
-    runs no restore: the record is restored by hand, as that account (RUNBOOK);
+The record profile (to-do E13: the warehouse of record moves to ESI under the account pgdt-svc). Its dump is named
+<db>_record_<stamp> in ~/pgdt/setup/record; nothing writes one any more (the Windows warehouse it came from is frozen, #744), so its
+empty-slot restore has no dump source until a follow-up decides it. Its database is DEFAULT_DB (the warehouse's, by the name
+dt/db/retired_names.py gives it until the cut-over), and another is refused. What differs:
   - `restore` restores only into an empty slot: the container pgdt-db or the volume pgdt-db-data existing refuses the run before
     anything is made. There is no second volume, no rename and no swap: no run of this program ever replaces a system of record. A
     failure before the checks passed saves the log, removes the container and the volume this run made, and the slot is empty again.
@@ -102,8 +101,8 @@ gives it until the cut-over), and another is refused. What differs:
     last (dbt_runner's password, then the 14 row-security policies of substation_master and estimation_run, row security on both, dbt_runner
     able to log in, and pg_hba.conf as record_hba.sh wrote it). pgdt_migrator (Flyway's), pgdt_engine (the published estimate's login,
     with its four policies, migrate_080) and dbt_dev_runner (dbt's dev target's login, migrate_081) are made later, through Flyway.
-    check.sql runs between them as for devdb, less the CI role's password, its work_mem and the copy's mark, which the record does not set;
-  - the source is the Windows warehouse frozen at T0 (db/e13_freeze.py). The dump of the allowlist carries no database-level setting
+    check.sql runs between them as for devdb, less the CI role's password, its work_mem and the copy's marks, which the record does not set;
+  - its last source was the Windows warehouse frozen at T0 (db/e13_freeze.py). The dump of the allowlist carries no database-level setting
     or comment, so neither the freeze's default_transaction_read_only nor its comment arrives; its roles file carries dbt_runner NOLOGIN,
     which roles_sql turns to LOGIN. The record is the warehouse that is written to;
   - the copy is trusted only on both check lines in the container's log; without them the container is stopped and left for inspection,
@@ -134,7 +133,9 @@ handover_warehouse.sql and before Flyway, the order of the production run.
 """
 import argparse
 import dataclasses
+import datetime
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -151,17 +152,19 @@ import archive_warehouse as w  # noqa: E402  (the backups' run, staging, dump co
 
 from dt.db.client import DEFAULT_DB, ESTIMATES_SCHEMA, SUPERUSER  # noqa: E402,F401  (the warehouse database's, a schema's and the server's role names; SUPERUSER is re-read by db/pub/restore_drill.py)
 
-# What leaves the Windows host, by name: the warehouse's allowed schemas, every schema but the withheld ones below. pg_dump takes these
+# What leaves the warehouse of record, by name: the warehouse's allowed schemas, every schema but the withheld ones below. pg_dump takes these
 # and nothing else (--schema each), so a schema not named here never leaves; adding one is a code change and its review. The guard
 # (guard.sql) refuses a dump while the database has a schema that is in neither this list nor WITHHELD_SCHEMAS, so a new schema is
-# decided, not missed. staging stays allowed: canonical.v_fit_city_xwalk depends on staging.fit_city_xwalk (checked on the live
-# warehouse), so a copy without staging would not restore. Both profiles take this list: there is one allowlist.
+# decided, not missed; a test holds the two lists to every CREATE SCHEMA of db/. staging stays allowed: canonical.v_fit_city_xwalk
+# depends on staging.fit_city_xwalk (checked on the live warehouse), so a copy without staging would not restore. Both profiles take this
+# list: there is one allowlist.
 ALLOWED_SCHEMAS = ("canonical", "dbt_dev", "dbt_prod", "digital_twin", "grid", ESTIMATES_SCHEMA, "metadata", "public", "public_data",
                    "raw_data", "release", "staging", "validation")
 # The schemas that never leave, by decision: archive, the warehouse's quarantine for database assets,
-# empty on 2026-12-03, since what is quarantined there is not for a development copy; and exp_estimation, the experiment tables,
-# on which the CI role has no grant.
-WITHHELD_SCHEMAS = ("archive", "exp_estimation")
+# empty on 2026-12-03, since what is quarantined there is not for a development copy; exp_estimation, the experiment tables,
+# on which the CI role has no grant; and elementary's run results and test history (migrate_202612211200), withheld until the project
+# lead approves them leaving (docs/DATA_CONTRACT.md §5).
+WITHHELD_SCHEMAS = ("archive", "exp_estimation", "dbt_dev_elementary", "dbt_prod_elementary")
 # The extensions the copy needs (check.sql asks for each): a dump of named schemas holds none unless named (--extension each).
 EXTENSIONS = ("postgis", "postgis_raster", "h3", "h3_postgis", "pgcrypto", "pg_trgm")
 
@@ -230,11 +233,16 @@ SYSTEM_IDENTIFIER = "7715257019992313899"          # the warehouse of record's, 
 ASIDE = "{container}-before-{stamp}"               # the container `record upgrade` renames aside, kept and never removed by it
 UPGRADED = "{container}-upgraded-{stamp}"          # the container `--undo` renames aside, likewise
 SHM = "4g"
-SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=30")
-TIMEOUT = {"docker": 120, "toc": 600, "build": 3600, "cp": 3600, "ssh": 120, "scp": 7200, "restore": 8 * 3600, "send": 9 * 3600}
+TIMEOUT = {"docker": 120, "toc": 600, "build": 3600, "cp": 3600, "restore": 8 * 3600}
 POLL_S = 15
-ACCOUNT = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")   # a Linux account name, so `--as` can go into the remote shell's text unquoted
-FILE_NAME = re.compile(r"^[\w.]+$")                # the dump's and the roles' names: word characters and dots, safe in that text too
+# The folder the restore drill writes devdb's dump into (pgdt-svc's, readable by the development account through its ACL) and `devdb pull`
+# reads: a host setting of both accounts (conf/deploy/host.env.template).
+HANDOFF_SETTING = "PGDT_DEVDB_HANDOFF_DIR"
+AS_OF_ENV = "PGDT_COPY_AS_OF"                      # the copy's as_of, to check.sql by environment name: it sets pgdt.copy_as_of
+SOURCE = "source"                                  # <secrets>/source: the name of the manifest the live copy was restored from
+SHARED = 0o640                                     # the drill's files: the group bits are the ACL's mask, so the development account reads them
+# The copy's newest ledger entry (migrate_077's view: version, filename, sha256, applied_at, applied_by, note), for the manifest.
+NEWEST_MIGRATION_SQL = "SELECT 'newest|' || filename FROM metadata.schema_migrations ORDER BY applied_at DESC NULLS LAST, version DESC LIMIT 1;"
 
 # The table of contents of `pg_restore -l`: `<id>; <catalog oid> <oid> <kind> <schema> <name> <owner>`; `;` lines are comments.
 TOC_ENTRY = re.compile(r"^\d+;\s+\d+\s+\d+\s+(.*)$")
@@ -300,6 +308,9 @@ RECORD = Profile(verb="record", tag="record", container="pgdt-db", network="pgdt
                  passwords=(("superuser", "POSTGRES_PASSWORD"), (DBT_ROLE, "PGDT_DBT_RUNNER_PASSWORD")),
                  checks=(CHECK_PASSED, RECORD_PASSED), majors=("16",), login=(DBT_ROLE,))
 PROFILES = {p.verb: p for p in (DEVDB, RECORD)}
+# The drill's three names in the handoff folder, <db>_dev_<stamp>.dump, .globals.sql and .json, and their .partial forms: the only files it
+# writes or removes there.
+HANDOFF_FILE = re.compile(rf"^\w+_{DEVDB.tag}_\d{{8}}_\d{{6}}(\.dump|{re.escape(w.GLOBALS_SUFFIX)}|\.json)(\.partial)?$")
 
 
 def check_toc(text):
@@ -343,33 +354,7 @@ def sha256(path):
     return h.hexdigest()
 
 
-# ---- the Windows host: dump, send
-
-
-def source(args, profile=DEVDB):
-    """The warehouse's container, database and role, from the arguments or the deployment; a record of another database than the
-    warehouse's is refused."""
-    from dt import config, paths
-    database = config.deploy().get("database", {})
-    container = args.container or database.get("container")
-    if not container:
-        w.stop("no container is named (--container, DT_DB_CONTAINER or database.container in conf/deploy)")
-    try:
-        folder = None if args.check else pathlib.Path(args.dir or paths.setting(w.DIR_SETTING))
-    except paths.Unset as e:
-        w.stop(f"{e} (--dir names another folder for one run)")
-    db = args.database or database.get("name") or DEFAULT_DB
-    if not profile.swap and db != DEFAULT_DB:
-        w.stop(f"the warehouse of record is the database {DEFAULT_DB}, not {db}")
-    return {"container": container, "db": db, "user": args.user or database.get("user") or "postgres", "folder": folder}
-
-
-def preflight(s):
-    w.run(["docker", "version", "--format", "{{.Server.Version}}"], w.TIMEOUT["docker version"], "docker version (the Docker daemon does not answer)")
-    state = w.run(["docker", "inspect", "--format", "{{.State.Running}}", s["container"]], w.TIMEOUT["docker inspect"],
-                  f"docker inspect {s['container']} (the container is missing or does not answer)").strip()
-    if state != "true":
-        w.stop(f"the container {s['container']} is not running (state {state or 'unknown'})")
+# ---- the restore drill (pgdt-svc): the dump of its copy, handed to the development account
 
 
 def guard_query():
@@ -379,87 +364,125 @@ def guard_query():
     return sql.SQL((INIT / "guard.sql").read_text(encoding="utf-8")).format(**{k: sql.Literal(",".join(v)) for k, v in lists.items()})
 
 
-def guard(s):
-    """guard.sql, read through dt/db (its docker route, as its own role, which reads the server's catalogs); any row it returns, or its failure, stops the run before pg_dump. dt/db reaches the server DT_DB_CONTAINER names, so
-    a run whose container or database is another, or a session with DT_DSN set, is refused: the guard reads the database pg_dump dumps."""
-    from dt import db
-    from dt.db import client, retired_names
-    reached = "DT_DSN" if db.dsn() else f"{db.container()} ({client.DEFAULT_DB})"
-    if db.dsn() or db.container() != retired_names.live(s["container"]) or client.DEFAULT_DB != s["db"]:
-        w.stop(f"the guard reads through dt/db, which reaches {reached}, not {s['container']} ({s['db']}): name the warehouse's "
-               f"container in DT_DB_CONTAINER and leave DT_DSN unset")
+def handoff_dir():
+    """The handoff folder, from the host setting PGDT_DEVDB_HANDOFF_DIR; unset, the run stops."""
+    from dt import paths
     try:
-        found = db.text(guard_query())
-    except SystemExit as e:                                          # dt/db ends the process on a failed query; here it fails the run
-        w.stop(f"the guard (guard.sql) failed: {e}")
-    check_guard(found)
+        return pathlib.Path(paths.setting(HANDOFF_SETTING))
+    except paths.Unset as e:
+        w.stop(str(e))
 
 
-def dump(s, work, name, log):
-    """Steps 1 to 3 of the Windows host into `work`. Returns (dump, roles), both checked."""
+def partial(path):
+    return path.with_name(path.name + ".partial")
+
+
+def place(path, mode=SHARED):
+    """<path>.partial given `mode` and only then renamed to `path`: no reader sees a file half written, or one it may not read."""
+    os.chmod(partial(path), mode)
+    os.replace(partial(path), path)
+
+
+def prune(folder, keep=None):
+    """The handoff folder's .partial files of the drill's names removed and, with `keep` (a dump's name), every other file of those names;
+    a file of any other name is left alone."""
+    for p in folder.iterdir():
+        m = HANDOFF_FILE.match(p.name)
+        if m and (m.group(2) or (keep and not p.name.startswith(keep + "."))):
+            p.unlink()
+
+
+def dump(s, folder, name, log, sql):
+    """Steps 0 to 3 of the drill into `folder`, from the database s["db"] of the container s["container"], as s["user"]. `sql(text)` returns the
+    rows of a statement run there (the drill's wh_sql, in its copy). Returns (dump, roles, the number of tables), both checked and in place."""
     container, user, db = s["container"], s["user"], s["db"]
     in_dump, in_roles = f"/tmp/{name}.dump", f"/tmp/{name}{w.GLOBALS_SUFFIX}"
-    dump_file, roles_file = work / f"{name}.dump", work / f"{name}{w.GLOBALS_SUFFIX}"
-    guard(s)
+    dump_file, roles_file = folder / f"{name}.dump", folder / f"{name}{w.GLOBALS_SUFFIX}"
+    check_guard(sql(guard_query().as_string(None)))
     try:
         w.run(w.dump_argv(container, user, db, in_dump, schemas=ALLOWED_SCHEMAS, extensions=EXTENSIONS), w.TIMEOUT["pg_dump"], "pg_dump")
         tables = check_toc(w.run(["docker", "exec", container, "pg_restore", "-l", in_dump], TIMEOUT["toc"], "pg_restore -l (the table of contents)"))
         w.run(w.globals_argv(container, user, db, in_roles), w.TIMEOUT["pg_dumpall"], "pg_dumpall --globals-only (the roles)")
-        w.run(["docker", "cp", f"{container}:{in_roles}", str(roles_file)], w.TIMEOUT["docker cp"], "docker cp of the roles")
-        roles = w.check_globals(roles_file)
-        w.run(["docker", "cp", f"{container}:{in_dump}", str(dump_file)], w.TIMEOUT["docker cp"], "docker cp of the dump")
+        w.run(["docker", "cp", f"{container}:{in_roles}", str(partial(roles_file))], w.TIMEOUT["docker cp"], "docker cp of the roles")
+        roles = w.check_globals(partial(roles_file))
+        w.run(["docker", "cp", f"{container}:{in_dump}", str(partial(dump_file))], w.TIMEOUT["docker cp"], "docker cp of the dump")
     finally:
         try:
             w.run(["docker", "exec", container, "rm", "-f", in_dump, in_roles], w.TIMEOUT["rm"], "removing the dump and the roles inside the container")
         except w.Failure as e:
             log(f"warning: {e}", err=True)
-    w.at_least(dump_file, 1, "the dump")
+    w.at_least(partial(dump_file), 1, "the dump")
+    for f in (roles_file, dump_file):                                # the roles first: a dump in place always has its roles beside it
+        place(f)
     log(f"dump of {len(ALLOWED_SCHEMAS)} allowed schemas: {tables} tables in its table of contents, none outside the allowlist; roles: {roles} {w.ROLE_STATEMENT}, no passwords")
-    for f in (dump_file, roles_file):
-        log(f"  {f.name}: {f.stat().st_size:,} bytes, sha256 {sha256(f)}")
-    return dump_file, roles_file
+    return dump_file, roles_file, tables
 
 
-def send(host, files, log, repo="pgdt/repo"):
-    """devdb's step 4 of the Windows host: the files to the host's dump folder, then `restore` there."""
-    ssh, dumps = ["ssh", *SSH_OPTIONS, host], DEVDB.dumps
-    w.run([*ssh, "mkdir", "-p", dumps, "&&", "chmod", "700", dumps], TIMEOUT["ssh"], f"ssh {host} mkdir {dumps}")
-    w.run(["scp", *SSH_OPTIONS, *[str(f) for f in files], f"{host}:{dumps}/"], TIMEOUT["scp"], f"scp to {host}:{dumps}")
-    log(f"copied to {host}:~/{dumps}; restoring there")
-    out = w.run([*ssh, "python3", f"{repo}/db/archive_warehouse.py", "devdb", "restore", "--dir", dumps], TIMEOUT["send"],
-                f"ssh {host} archive_warehouse.py devdb restore")
-    for line in out.splitlines():
-        log(f"  {host}: {line}")
+def handoff(folder, container, sql, backup, replay, log, stamp=None, clock=time.monotonic):
+    """The drill's dump of its copy (db/pub/restore_drill.py --devdb-dump, run only once the copy came back whole): dump() into `folder`, then the
+    manifest, then the older files of the drill's names removed. `backup` is the restored backup of `pgbackrest info`, `replay` the copy's last
+    replayed transaction in epoch seconds ("" when none was replayed: the backup's stop time then). Returns the manifest."""
+    start, name = clock(), f"{DEFAULT_DB}_{DEVDB.tag}_{stamp or time.strftime(STAMP)}"
+    as_of = datetime.datetime.fromtimestamp(float(replay or backup["timestamp"]["stop"]), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    prune(folder)
+    try:
+        dump_file, roles_file, tables = dump({"container": container, "db": DEFAULT_DB, "user": SUPERUSER}, folder, name, log, sql)
+        newest = dict(ln.split("|", 1) for ln in sql(NEWEST_MIGRATION_SQL).splitlines() if "|" in ln).get("newest", "")
+        manifest = {"files": [{"name": f.name, "bytes": f.stat().st_size, "sha256": sha256(f)} for f in (dump_file, roles_file)],
+                    "tables": tables, "backup": backup["label"], "as_of": as_of, "newest_migration": newest}
+        partial(folder / f"{name}.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+        place(folder / f"{name}.json")
+    finally:
+        prune(folder)
+    prune(folder, keep=name)
+    log(f"devdb dump: {clock() - start:.0f} s")
+    log(f"devdb dump {name} written: as of {as_of} UTC, newest migration {newest}, {tables} tables")
+    return manifest
 
 
-def send_as(host, account, files, log, profile=RECORD):
-    """The record's step 4 of the Windows host: each file streamed into `account`'s dump folder through `sudo -n -u <account>` (scp
-    cannot write into another account), as <name>.partial; the sha256 of each copy there compared with the local one; then both renamed,
-    the roles first. No restore: the record is restored by hand, as that account. sudo -n fails rather than asks for a password."""
-    if not ACCOUNT.match(account):
-        w.stop(f"--as {account!r} is not an account name")
-    for f in files:
-        if not FILE_NAME.match(f.name):
-            w.stop(f"{f.name!r} is not a dump's name")
-    ssh, folder = ["ssh", *SSH_OPTIONS, host], f"~{account}/{profile.dumps}"
+# ---- the ESI account: pull
 
-    def as_account(script, what, **kw):
-        return w.run([*ssh, f"sudo -n -u {account} sh -c '{script}'"], kw.pop("timeout", TIMEOUT["ssh"]), f"ssh {host} sudo -u {account} {what}", **kw)
 
-    as_account(f"umask 077; mkdir -p {folder} && chmod 700 {folder}", f"mkdir {folder}")
-    for f in files:
-        with open(f, "rb") as stream:
-            as_account(f"umask 077; cat > {folder}/{f.name}.partial", f"cat > {f.name}.partial", stdin=stream, timeout=TIMEOUT["scp"])
-    out = as_account(f"cd {folder} && sha256sum {' '.join(f.name + '.partial' for f in files)}", "sha256sum")
-    there = {name: digest for digest, name in (ln.split(None, 1) for ln in out.splitlines() if ln.strip())}
-    for f in files:
-        if there.get(f"{f.name}.partial") != sha256(f):
-            w.stop(f"the copy of {f.name} in {host}:{folder} is not the dump that was sent (sha256 differs): it stays as {f.name}.partial, "
-                   f"which no restore reads; send again")
-    renames = " && ".join(f"mv {f.name}.partial {f.name}" for f in sorted(files, key=lambda f: f.suffix == ".dump"))
-    as_account(f"cd {folder} && {renames}", "mv")
-    log(f"streamed to {host}:{folder} as {account}, the sha256 of each file the same there; restore it there as {account} "
-        f"(RUNBOOK, \"Warehouse of record on ESI\")")
+def newest_manifest(folder):
+    """The newest <db>_dev_<stamp>.json of `folder`; None when it holds none."""
+    found = sorted(p for p in folder.glob("*.json") if (m := HANDOFF_FILE.match(p.name)) and not m.group(2)) if folder.is_dir() else []
+    return found[-1] if found else None
+
+
+def dump_room(folder, size):
+    """The room the drill's space check adds for a dump into `folder`: twice the bytes of the files its newest manifest lists, or `size`, the
+    newest backup's database size, when it holds no manifest."""
+    found = newest_manifest(folder)
+    return size if found is None else 2 * sum(f["bytes"] for f in json.loads(found.read_text(encoding="utf-8"))["files"])
+
+
+def pull(args, log):
+    """`devdb pull`: the drill's newest dump, when the live copy is not already from it, copied out of the handoff folder, held to its manifest's
+    sha256 and restored (run_restore); <secrets>/source records it only after the swap. A failure leaves the live copy as it is."""
+    handoff_folder = handoff_dir()
+    found = newest_manifest(handoff_folder)
+    if found is None:
+        w.stop(f"no <db>_{DEVDB.tag}_<stamp>.json in {handoff_folder}: the restore drill has handed over no dump yet")
+    manifest = json.loads(found.read_text(encoding="utf-8"))
+    keys = private_dir(secrets_dir())
+    if (keys / SOURCE).is_file() and (keys / SOURCE).read_text(encoding="utf-8").strip() == found.name:
+        return f"nothing new: the copy is {found.name}, as of {manifest['as_of']}"
+    folder = private_dir(pathlib.Path(args.dir or pathlib.Path.home() / DEVDB.dumps))
+    for entry in manifest["files"]:
+        target = folder / entry["name"]
+        if not HANDOFF_FILE.match(target.name) or entry["name"] != target.name:
+            w.stop(f"{found.name} names {entry['name']!r}, which is not a file of the drill's dump")
+        shutil.copyfile(handoff_folder / entry["name"], partial(target))
+        if sha256(partial(target)) != entry["sha256"]:
+            partial(target).unlink()
+            w.stop(f"the copy of {entry['name']} is not the file {found.name} names (sha256 differs: the drill may have replaced it); "
+                   f"the live copy is as it was, and the next hour tries again")
+        place(target, 0o600)
+    shutil.copyfile(found, partial(folder / found.name))
+    place(folder / found.name, 0o600)
+    done = run_restore(args, log)
+    write_private(keys / SOURCE, found.name + "\n")
+    return done
 
 
 # ---- the ESI account: restore
@@ -552,7 +575,7 @@ def dump_pair(folder, profile=DEVDB):
     """The newest <db>_<tag>_<stamp>.dump of `folder`, its roles file beside it, and the database's name its file name carries."""
     dumps = sorted(p for p in folder.glob("*.dump") if profile.dump_name.match(p.name)) if folder.is_dir() else []
     if not dumps:
-        w.stop(f"no <db>_{profile.tag}_<stamp>.dump in {folder} (`{profile.verb} send` puts it there)")
+        w.stop(f"no <db>_{profile.tag}_<stamp>.dump in {folder}" + (" (`devdb pull` puts it there)" if profile.swap else ""))
     roles = dumps[-1].with_name(dumps[-1].name[:-len(".dump")] + w.GLOBALS_SUFFIX)
     if not roles.is_file():
         w.stop(f"{dumps[-1].name} has no roles file {roles.name} beside it")
@@ -676,11 +699,11 @@ def save_log(docker, hide, log, target=NEXT, profile=DEVDB):
     return next((ln.strip() for ln in reversed(text.splitlines()) if CHECK_LINE.search(ln)), "")
 
 
-def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB, server=None):
+def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep, clock=time.monotonic, profile=DEVDB, server=None, as_of=None):
     """Steps 2 and 3 of the ESI account. devdb: into NEXT on the volume that is not live. record: into the profile's container on its
     one volume, which must not exist yet. Either on `server`'s image (default: the profile's first major), the volume at its mount and its
-    PGDATA. Returns (the container, its volume, the live volume or None, the number of tables). A failure saves the container's log, removes
-    the container and the volume this run made, and raises Failure."""
+    PGDATA. `as_of` (devdb's) reaches the container by environment name, AS_OF_ENV. Returns (the container, its volume, the live volume or None,
+    the number of tables). A failure saves the container's log, removes the container and the volume this run made, and raises Failure."""
     server = server or SERVERS[profile.majors[0]]
     if profile.swap:
         live = live_volume(docker, keys / "live")
@@ -698,6 +721,7 @@ def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep
     if profile.swap:
         docker.remove(NEXT, volume, log, fatal=True)   # what a failed or killed run left; never the live ones
     env = {name: password(keys / secret) for secret, name in profile.passwords}
+    named = {**env, **({AS_OF_ENV: as_of} if as_of else {})}       # the passwords and as_of, each by name; only the passwords are cut from logs
     init_roles = dump_file.with_name("roles.sql")
     init_roles.write_text(roles_text, encoding="utf-8", newline="\n")
     rest = dump_file.with_name("restore.list")
@@ -716,10 +740,10 @@ def restore(docker, dump_file, roles, db, keys, log, jobs=JOBS, sleep=time.sleep
         docker("volume", "create", "--label", profile.label, volume)
         docker("create", "--name", target, "--label", profile.label, "--network", profile.network,
                *[a for port in profile.publish for a in ("--publish", port)], "--volume", f"{volume}:{server.mount}", "--env", f"PGDATA={server.pgdata}",
-               f"--shm-size={SHM}", *[a for name in env for a in ("--env", name)], "--env", f"PGDT_DEV_DB_NAME={db}",
+               f"--shm-size={SHM}", *[a for name in named for a in ("--env", name)], "--env", f"PGDT_DEV_DB_NAME={db}",
                "--env", f"PGDT_TOC_TABLES={tables}", "--env", f"PGDT_RESTORE_JOBS={jobs}", server.image, "postgres", *SERVER,
                *[a for setting in profile.settings for a in ("-c", setting)],
-               env={**os.environ, **env}, what=f"docker create {target}")
+               env={**os.environ, **named}, what=f"docker create {target}")
         for src, dst in copies:
             docker("cp", str(src), f"{target}:{dst}", timeout=TIMEOUT["cp"])
         docker("start", target)
@@ -1133,20 +1157,25 @@ def run_restore(args, log, profile=DEVDB):
         os.environ.setdefault("DOCKER_HOST", f"unix://{runtime}/docker.sock")
     folder = pathlib.Path(args.dir or pathlib.Path.home() / profile.dumps)
     if os.name == "posix" and folder.is_dir() and folder.stat().st_mode & 0o077:
-        w.stop(f"{folder} has mode {folder.stat().st_mode & 0o777:o}, which lets other accounts in: chmod 700 it (`send` makes it so)")
+        w.stop(f"{folder} has mode {folder.stat().st_mode & 0o777:o}, which lets other accounts in: chmod 700 it (`pull` makes it so)")
     dump_file, roles, db = dump_pair(folder, profile)
     if not profile.swap and db != DEFAULT_DB:
         w.stop(f"{dump_file.name} is a dump of {db}; the warehouse of record is the database {DEFAULT_DB}")
+    manifest, as_of = dump_file.with_name(dump_file.name[:-len(".dump")] + ".json"), None
+    if profile.swap:                              # devdb's copy carries the time it is as of, which only the drill's manifest gives
+        as_of = json.loads(manifest.read_text(encoding="utf-8")).get("as_of") if manifest.is_file() else None
+        if not as_of:
+            w.stop(f"{dump_file.name} has no manifest {manifest.name} with its as_of beside it: refused (`devdb pull` copies the drill's three files)")
     keys = private_dir(secrets_dir(profile))
     docker = Docker(args.docker or shutil.which("docker") or str(pathlib.Path.home() / "bin" / "docker"))
     server = SERVERS[args.pg_major or profile.majors[0]]
     prepare(docker, log, profile, server)
-    target, volume, live, tables = restore(docker, dump_file, roles, db, keys, log, args.jobs, profile=profile, server=server)
+    target, volume, live, tables = restore(docker, dump_file, roles, db, keys, log, args.jobs, profile=profile, server=server, as_of=as_of)
     if profile.swap:
         swap(docker, volume, live, keys, db, tables, log)
     else:
         serve(docker, tables, log, profile)
-    for p in (dump_file, roles):                  # this run's pair only; another dump in the folder is not this run's to remove
+    for p in (dump_file, roles, manifest):        # this run's files only; another dump in the folder is not this run's to remove
         p.unlink(missing_ok=True)
     if profile.swap:
         return f"{profile.container} serves {db} on the network {profile.network}; this run's dump files are removed"
@@ -1157,50 +1186,34 @@ def run_restore(args, log, profile=DEVDB):
 
 def main(argv=None, verb="devdb"):
     profile = PROFILES[verb]
-    # the runners' files are devdb's alone, and the pgBackRest upgrade and the TCP roles' pg_hba.conf lines are the record's alone
-    record_only = ("upgrade", "admit-tcp-roles")
-    commands = ("dump", "send", "restore", *(("runner-files",) if profile.swap else record_only))
+    # the drill's dump and the runners' files are devdb's alone, and the pgBackRest upgrade and the TCP roles' pg_hba.conf lines are the record's alone
+    devdb_only, record_only = ("pull", "runner-files"), ("upgrade", "admit-tcp-roles")
+    commands = ("restore", *(devdb_only if profile.swap else record_only))
     ap = argparse.ArgumentParser(prog=f"archive_warehouse.py {verb}", description=__doc__.split("\n")[0])
-    ap.add_argument("command", nargs="?", choices=("dump", "send", "restore", "runner-files", *record_only))
-    ap.add_argument("--check", action="store_true", help="preflight only (record upgrade: the ESI account's, reports only); writes nothing")
+    ap.add_argument("command", choices=("restore", *devdb_only, *record_only))
+    ap.add_argument("--check", action="store_true", help="record upgrade: reports only; writes nothing")
     ap.add_argument("--undo", action="store_true", help="record upgrade: rename the new container aside and the one before the upgrade back; no volume is touched")
     ap.add_argument("--env-file", help="record upgrade: the .env that holds the repository's key (default: the host setting PGDT_BACKUP_ENV_FILE)")
-    ap.add_argument("--host", help="send: the ssh alias of the ESI account")
-    ap.add_argument("--as", dest="account", help="record send: the account on that host the files are streamed into, through sudo -n")
-    ap.add_argument("--repo", default="pgdt/repo", help="devdb send: the checkout on that account whose restore runs, under its home (a trial checkout for a branch)")
-    ap.add_argument("--container", help="the warehouse's container (default: the deployment's, DT_DB_CONTAINER wins)")
-    ap.add_argument("--database", help="the database in it (default: database.name in conf/deploy)")
-    ap.add_argument("--user", help="the role pg_dump runs as (default: database.user in conf/deploy)")
-    ap.add_argument("--dir", help=f"dump, send: the folder of the plain working copy (default: the host setting {w.DIR_SETTING}); "
-                                  f"restore: the folder of the dump (default: ~/{profile.dumps})")
-    ap.add_argument("--docker", help="restore: the docker CLI (default: docker on PATH, else ~/bin/docker)")
-    ap.add_argument("--jobs", type=int, default=JOBS, help="restore: pg_restore's parallel jobs")
+    ap.add_argument("--dir", help=f"restore, pull: the folder of the dump (default: ~/{profile.dumps})")
+    ap.add_argument("--docker", help="restore, pull: the docker CLI (default: docker on PATH, else ~/bin/docker)")
+    ap.add_argument("--jobs", type=int, default=JOBS, help="restore, pull: pg_restore's parallel jobs")
     ap.add_argument("--pg-major", choices=sorted(SERVERS),
-                    help=f"restore: the PostgreSQL major of the new environment (default {profile.majors[0]}; this profile takes "
+                    help=f"restore, pull: the PostgreSQL major of the new environment (default {profile.majors[0]}; this profile takes "
                          f"{', '.join(profile.majors)})")
     args = ap.parse_args(argv)
-    if args.pg_major and args.command != "restore":
+    if args.pg_major and args.command not in ("restore", "pull"):
         ap.error("--pg-major is for restore: record upgrade takes the major of the image the record runs")
     if args.pg_major and args.pg_major not in profile.majors:
         ap.error(f"{verb} restore takes PostgreSQL {', '.join(profile.majors)} alone: the warehouse of record changes major only in the "
                  f"lead's window (RUNBOOK, \"Upgrading the warehouse of record to PostgreSQL 18\")")
-    if args.undo and args.command != "upgrade":
-        ap.error("--undo is for record upgrade")
+    if (args.undo or args.check) and args.command != "upgrade":
+        ap.error(f"--{'undo' if args.undo else 'check'} is for record upgrade")
     if args.undo and args.check:
         ap.error("--undo and --check are two runs")
-    if not args.check and not args.command:
-        ap.error(f"name {', '.join(commands[:-1])} or {commands[-1]}, or --check")
-    if args.command not in (None, *commands):
+    if args.command not in commands:
         ap.error("upgrade is the record's alone: the development database has no pgBackRest" if args.command == "upgrade" else
                  "admit-tcp-roles is the record's alone: Flyway migrates the warehouse of record" if args.command == "admit-tcp-roles" else
-                 f"{args.command} is devdb's alone: the {verb} profile has no CI role and no database runners")
-    if args.command == "admit-tcp-roles" and (args.check or args.container):
-        ap.error("admit-tcp-roles acts on the record's own container and has no --check: run it, a second run changes nothing")
-    if args.command == "send" and not args.host:
-        ap.error("send needs --host")
-    if args.command == "send" and profile.swap == bool(args.account):
-        ap.error("record send needs --as, the account the warehouse of record runs under" if not profile.swap else
-                 "--as is for record send: devdb copies into the ssh account itself")
+                 f"{args.command} is devdb's alone: the {verb} profile has no CI role, no database runners and no drill's dump")
     log = w.Log()
     for stream in (sys.stdout, sys.stderr):                          # a cp932 console must not turn a path into a crash
         if stream is not None and hasattr(stream, "reconfigure"):
@@ -1212,28 +1225,14 @@ def main(argv=None, verb="devdb"):
             done = run_admit_tcp_roles(args, log, profile)
         elif args.command == "restore":
             done = run_restore(args, log, profile)
-        elif args.command == "runner-files":
+        elif args.command == "pull":
+            done = pull(args, log)
+        else:
             keys = secrets_dir(profile)
             if not keys.is_dir():
                 w.stop(f"no secrets folder {keys}: a restore makes it (`devdb restore`)")
             runner_files(keys, log)
             done = "the database runners' files are written; nothing else changed"
-        else:
-            s = source(args, profile)
-            preflight(s)
-            if args.check:
-                log(f"ok: {s['container']} is running; nothing was written")
-                return 0
-            name = f"{s['db']}_{profile.tag}_{time.strftime(STAMP)}"
-            with w.private_staging(s["folder"], name, rf"{re.escape(s['db'])}_{profile.tag}_\d{{8}}_\d{{6}}", log) as work:
-                files = dump(s, work, name, log)
-                if args.command == "send" and profile.swap:
-                    send(args.host, files, log, args.repo)
-                elif args.command == "send":
-                    send_as(args.host, args.account, files, log, profile)
-            done = ("dump checked" if args.command != "send" else
-                    f"the development database on {args.host} is the new copy" if profile.swap else
-                    f"the dump is in ~{args.account}/{profile.dumps} on {args.host}, not restored yet") + "; the local working copy is removed"
     except Exception as e:                                           # anything unforeseen is a failure too, never a silent 0
         log(f"FAILED: {e if isinstance(e, w.Failure) else f'unexpected {type(e).__name__}: {e}'}", err=True)
         return 1

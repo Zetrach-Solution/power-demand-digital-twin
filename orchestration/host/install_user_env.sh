@@ -623,7 +623,7 @@ install_units() {
   fi
   summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI)")
   summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too, on pgdt-stg alone (RUNBOOK, Observability on ESI (decision 0058))")
-  summary+=("services: pgdt-dev-db.service written, enabled by hand (RUNBOOK, Development database on ESI)")
+  summary+=("services: pgdt-dev-db.service written, enabled by hand; pgdt-dev-db-refresh.timer (hourly, devdb pull) enabled, a no-op without a copy (RUNBOOK, Development database on ESI)")
 }
 
 # ---- --disk-budget

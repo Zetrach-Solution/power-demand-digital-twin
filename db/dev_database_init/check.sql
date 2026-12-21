@@ -4,10 +4,13 @@
 -- The container's environment gives the database's name, the number of TABLE entries in the dump's table of contents, and the CI role's
 -- password, which psql binds as a quoted literal (:'name') and never prints. The warehouse of record (the profile record) runs this file
 -- too, between record_hba.sh and record_check.sql, and passes no CI role's password: over TCP it admits dbt_runner, pgdt_migrator,
--- pgdt_engine and dbt_dev_runner alone (record_hba.sh), so the CI role is left without one there, and its database without the copy's mark below: the record is a warehouse, not the development copy.
+-- pgdt_engine and dbt_dev_runner alone (record_hba.sh), so the CI role is left without one there, and its database without the copy's marks below: the record is a warehouse, not the development copy.
+-- devdb's copy also gets the time it is as of (PGDT_COPY_AS_OF, from the restore drill's manifest: the copy's last replayed transaction, UTC);
+-- without it, devdb's check fails.
 \getenv db PGDT_DEV_DB_NAME
 \getenv toc_tables PGDT_TOC_TABLES
 \getenv ci_password PGDT_CI_RO_PASSWORD
+\getenv copy_as_of PGDT_COPY_AS_OF
 
 \if :{?ci_password}
 ALTER ROLE pgdt_ci_ro WITH LOGIN PASSWORD :'ci_password';
@@ -15,7 +18,12 @@ ALTER ROLE pgdt_ci_ro WITH LOGIN PASSWORD :'ci_password';
 -- The CI role's own work_mem, above the server's 64MB (TUNING): on ESI, contract C2's count(DISTINCT) spilled 118 GB of temporary files to a
 -- rotational disk at 64MB (2026-12-03). A role setting holds for that role's new sessions alone, and every restore carries it.
 ALTER ROLE pgdt_ci_ro SET work_mem = '512MB';
+\if :{?copy_as_of}
 \set marks_copy true
+\else
+\echo pgdt-dev-db check failed: PGDT_COPY_AS_OF is not set, so the copy cannot say how old it is
+DO $$ BEGIN RAISE EXCEPTION 'pgdt-dev-db check failed'; END $$;
+\endif
 \else
 \set marks_copy false
 \endif
@@ -64,11 +72,13 @@ SELECT :'problems' = '' AND :register_rows > 0 AS passed,
        CASE WHEN :register_rows = 0 THEN 'the register has no row' ELSE '' END AS empty
 \gset
 \if :passed
--- The copy's own mark, set only here and only on devdb's copy (marks_copy, above): a session on this database reads
+-- The copy's own marks, set only here and only on devdb's copy (marks_copy, above): a session on this database reads
 -- current_setting('pgdt.copy', true) = 'development' (db/dev_database.py, COPY_SETTING). C43's dbt test sets aside its baseline lines of a
 -- withheld schema only on a server that carries it; the warehouse never does, on Windows or as the record on ESI.
+-- current_setting('pgdt.copy_as_of') is the time the copy is as of, so an agent knows how old it is.
 \if :marks_copy
 ALTER DATABASE :"db" SET pgdt.copy TO 'development';
+ALTER DATABASE :"db" SET pgdt.copy_as_of TO :'copy_as_of';
 \endif
 \echo pgdt-dev-db check passed: :tables tables, as the table of contents lists; the extensions; :register_rows rows in :register
 \else

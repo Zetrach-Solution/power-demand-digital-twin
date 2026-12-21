@@ -143,7 +143,7 @@ def test_the_dbt_tests_catalogue_reads_pg_class_and_leaves_out_what_is_out_of_sc
 def test_the_withheld_schemas_are_the_development_copys():
     sys.path.insert(0, str(REPO / "db"))
     import dev_database
-    assert VARS["c43_withheld_on_copy"] == sorted(dev_database.WITHHELD_SCHEMAS) == ["archive", "exp_estimation"]
+    assert VARS["c43_withheld_on_copy"] == sorted(dev_database.WITHHELD_SCHEMAS) == ["archive", "dbt_dev_elementary", "dbt_prod_elementary", "exp_estimation"]
 
 
 # ---- the repository half ----------------------------------------------------------------------------------------------------------------------

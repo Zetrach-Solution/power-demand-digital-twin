@@ -68,9 +68,9 @@ locals {
     }
     "restore-drill-svc" = {
       name    = "pgdt-restore-drill-svc"
-      timeout = 3024000 # the longest gap between two first Sundays
-      grace   = 36000   # the drill's run, up to its unit's 8-hour limit, plus margin
-      desc    = "the warehouse of record's monthly restore drill, the systemd user timer pgdt-restore-drill of the ESI account pgdt-svc, the first Sunday 06:00, time limit 8 hours: a point-in-time restore into pgdt_wh_drill; the unit pings start, then success or fail by its result; the reason and the measured RTO and RPO are in the unit's journal"
+      timeout = 604800 # the gap between two Sundays
+      grace   = 50400  # the drill's run, up to its unit's 12-hour limit, plus margin
+      desc    = "the warehouse of record's weekly restore drill, the systemd user timer pgdt-restore-drill of the ESI account pgdt-svc, Sunday 06:00, time limit 12 hours: a point-in-time restore into pgdt_wh_drill, then the development database's dump from that copy (--devdb-dump); the unit pings start, then success or fail by its result; the reason, the measured RTO and RPO and the dump's seconds are in the unit's journal"
     }
     "retention" = {
       name    = "pgdt-retention"

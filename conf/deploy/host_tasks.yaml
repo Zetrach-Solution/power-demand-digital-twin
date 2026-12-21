@@ -369,8 +369,8 @@ user_host_services:
         WantedBy=default.target
   development database:
     command: docker start -a pgdt-dev-db, the container `archive_warehouse.py devdb restore` made (db/dev_database.py; the warehouse's allowed schemas, all but the withheld archive and exp_estimation, on the docker network pgdt-dev); docker stop on stop (RUNBOOK, "Development database on ESI")
-    # The container has no restart policy: this unit is what starts it after a restart of the server. A rebuild stops the unit
-    # before it swaps a new copy in and starts it again after, when it is enabled; with the unit stopped, the database is stopped.
+    # No restart policy: this unit starts the container after a server restart. A refresh (`devdb pull` of the drill's dump, #1355) stops
+    # the unit before it swaps a new copy in and starts it again after, when it is enabled; with the unit stopped, the database is stopped.
     units:
       pgdt-dev-db.service: |
         [Unit]

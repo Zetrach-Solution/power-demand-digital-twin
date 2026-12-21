@@ -142,7 +142,7 @@ vars:
   # The schemas the development copy withholds (db/dev_database.py, WITHHELD_SCHEMAS; a unit test holds the two equal). On a server that carries the
   # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
   # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.
-  c43_withheld_on_copy: [archive, exp_estimation]
+  c43_withheld_on_copy: [archive, dbt_dev_elementary, dbt_prod_elementary, exp_estimation]
   # The owners a dbt-declared table's catalogue facts may name (its config meta: sensitivity, usage, owner, update_freq, source; #1172): the values the
   # column owner of metadata.table_catalog holds for the tables dbt declares. tests/unit/test_dbt_project.py holds every meta.owner to this list.
   owners: [PI, pgdt, platform]
