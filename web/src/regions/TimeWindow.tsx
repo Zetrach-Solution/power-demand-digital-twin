@@ -61,6 +61,11 @@ export function sparkRange(values: ArrayLike<number>): [number, number] | null {
   return [lo - span / 8, lo + (span * 9) / 8];
 }
 
+/** The hour under a pointer at `clientX` on a track whose box starts at `left` and is `width` wide: rounded, and held inside the year. */
+export function hourAtX(clientX: number, box: { left: number; width: number }): number {
+  return Math.max(0, Math.min(HOURS - 1, Math.round(((clientX - box.left) / box.width) * (HOURS - 1))));
+}
+
 const NO_TICKS: number[] = [];
 const NO_LABELS = new Map<number, string>();
 
@@ -117,10 +122,13 @@ export function WindowTrack({
     if (edge === "from") setTimeWindow([Math.min(h, to - MIN_WINDOW_HOURS + 1), to]);
     else setTimeWindow([from, Math.max(h, from + MIN_WINDOW_HOURS - 1)]);
   };
-  const hourAt = (clientX: number) => {
-    const r = track.current!.getBoundingClientRect();
-    return ((clientX - r.left) / r.width) * (HOURS - 1);
+  // The track's box as it was when the press began: a gesture maps the pointer through it to its end. Setting a window can resize the track under the pointer (on a phone the time
+  // row's way back appears beside the bar and narrows it), and read afresh the box threw a dragged handle to the year's end (#1409).
+  const frame = useRef<DOMRect | null>(null);
+  const begin = () => {
+    frame.current = track.current!.getBoundingClientRect();
   };
+  const hourAt = (clientX: number) => hourAtX(clientX, frame.current ?? track.current!.getBoundingClientRect());
   const handle = (edge: "from" | "to") => {
     const at = edge === "from" ? from : to;
     const { date, hh } = hourParts(at, lang);
@@ -139,6 +147,7 @@ export function WindowTrack({
         onPointerDown={(e: PointerEvent<HTMLSpanElement>) => {
           e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
+          begin();
           dragging.current = edge;
         }}
         onPointerMove={(e: PointerEvent<HTMLSpanElement>) => {
@@ -146,6 +155,7 @@ export function WindowTrack({
         }}
         onPointerUp={() => {
           dragging.current = null;
+          frame.current = null;
         }}
         onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
           // An hour on the arrows, a day with Shift, a week on Page Up and Page Down.
@@ -184,13 +194,14 @@ export function WindowTrack({
           // preventDefault also stops the click from focusing the bar, so it is focused here: Escape then resets the window.
           (e.currentTarget.closest('[data-testid="month-bar"]') as HTMLElement | null)?.focus({ preventScroll: true });
           e.currentTarget.setPointerCapture(e.pointerId);
-          const h = Math.max(0, Math.min(HOURS - 1, Math.round(hourAt(e.clientX))));
+          begin();
+          const h = hourAt(e.clientX);
           setBrush({ x0: e.clientX, from: h, to: h, moved: false });
         }}
         onPointerMove={(e) => {
           if (!brush) return;
-          const h = Math.max(0, Math.min(HOURS - 1, Math.round(hourAt(e.clientX))));
-          const a = Math.round(hourAt(brush.x0));
+          const h = hourAt(e.clientX);
+          const a = hourAt(brush.x0);
           setBrush({
             ...brush,
             from: Math.min(a, h),
@@ -204,6 +215,7 @@ export function WindowTrack({
             setTimeWindow([lo, Math.max(brush.to, lo + MIN_WINDOW_HOURS - 1)]);
           }
           setBrush(null);
+          frame.current = null;
         }}
         onDoubleClick={() => setTimeWindow([0, HOURS - 1])}
       />

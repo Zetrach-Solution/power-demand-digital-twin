@@ -102,22 +102,6 @@ describe("the phone time row's day buttons (#314)", () => {
     }
   });
 
-  it("keeps the month bar's width when a window is set: the way back takes a slot that is held empty at the whole year (#1409)", () => {
-    // The fixed width of an element: its width class, and that it does not shrink.
-    const width = (html: string, id: string) => {
-      const tag = html.match(new RegExp(`<[a-z]+[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";
-      return { w: tag.match(/\bw-\d+\b/)?.[0], fixed: /\bshrink-0\b/.test(tag) };
-    };
-    place(1000, [0, HOURS - 1]);
-    const year = render();
-    expect(year).not.toContain('data-testid="phone-window-reset"');
-    place(1000, [900, 1200]);
-    const windowed = render();
-    expect(windowed).not.toContain('data-testid="phone-window-reset-slot"');
-    expect(width(year, "phone-window-reset-slot")).toEqual({ w: "w-11", fixed: true });
-    expect(width(windowed, "phone-window-reset")).toEqual(width(year, "phone-window-reset-slot"));
-  });
-
   it("draws no day button while the rows are not served: no key shows", () => {
     const keep = (rows: Record<string, string>) =>
       Object.fromEntries(

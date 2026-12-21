@@ -4,7 +4,8 @@ import type { ChartColours } from "@/lib/chartTheme";
 import { STATION_SERIES, stationToken } from "@/lib/stationColours";
 import { dockMode, dockRange, HOURLY_UP_TO, timeDockOption, type DockRow } from "@/lib/timeDockOption";
 import { dailyBand } from "@/lib/yearBand";
-import { sparkRange } from "@/regions/TimeWindow";
+import { hourAtX, sparkRange } from "@/regions/TimeWindow";
+import { MIN_WINDOW_HOURS } from "@/state/store";
 
 const colours: ChartColours = {
   ink: "i",
@@ -90,5 +91,23 @@ describe("the year track's line", () => {
     const [flo, fhi] = sparkRange([4, 4])!;
     expect((4 - flo) / (fhi - flo)).toBeCloseTo(0.1);
     expect(sparkRange([Number.NaN, Number.NaN])).toBeNull();
+  });
+});
+
+describe("the year track's pixel-to-hour mapping (#1409)", () => {
+  // A phone's track at the whole year, 79 px from x = 10, and the same track once a window narrowed it to 27 px.
+  const wide = { left: 10, width: 79 };
+  const narrow = { left: 10, width: 27 };
+  it("maps the track's ends to the year's first and last hour, rounds, and holds a pointer past either end inside the year", () => {
+    expect(hourAtX(10, wide)).toBe(0);
+    expect(hourAtX(89, wide)).toBe(HOURS - 1);
+    expect(hourAtX(10 + 0.6 * 79, wide)).toBe(Math.round(0.6 * (HOURS - 1)));
+    expect(hourAtX(-40, wide)).toBe(0);
+    expect(hourAtX(400, wide)).toBe(HOURS - 1);
+  });
+  it("needs the box the gesture began on: read on the narrowed track, the same pointer is past the year's end", () => {
+    const x = 10 + 0.6 * 79;
+    expect(hourAtX(x, narrow)).toBe(HOURS - 1);
+    expect(hourAtX(x, wide)).toBeLessThan(HOURS - 1 - MIN_WINDOW_HOURS);
   });
 });
