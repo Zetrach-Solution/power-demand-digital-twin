@@ -249,3 +249,13 @@ def test_a_run_that_made_no_commit_fails_on_its_issue_and_loses_agent_work():
     assert 'gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/comments"' in run
     assert 'gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork"' in run
     assert run.rstrip().endswith("exit 1")                                                 # the run concludes failure
+
+
+def test_a_pull_request_links_its_issue_by_a_closing_keyword_from_the_template_or_from_publish():
+    """Issue #1297: GitHub pre-fills a new pull request's body with the template, whose first line is `Closes #` (a partial delivery writes
+    `Refs #n`); the agent job's pull request gets its keyword from publish, which writes its own body. The Project's built-in workflows do the rest."""
+    lines = (ROOT / ".github" / "pull_request_template.md").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "Closes #"
+    assert [line for line in lines if line.startswith("## ")] == ["## Why", "## What changes", "## Acceptance", "## Cost"]
+    run = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if "gh pr create" in s.get("run", ""))["run"]
+    assert "kw=Closes;" in run and "printf '\\n\\n%s #%s\\n' \"$kw\" \"$N\"" in run
