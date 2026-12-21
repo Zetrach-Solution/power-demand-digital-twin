@@ -96,7 +96,20 @@ def test_one_resource_per_check_from_the_map_and_none_may_be_destroyed():
     assert main.count('resource "healthchecksio_check"') == 1
     assert "for_each = { for key, check in local.checks : key => check if !contains(var.deferred_checks, key) }" in main
     assert "prevent_destroy = true" in main
-    assert "ignore_changes  = [channels]" in main  # where an alert goes is set on Healthchecks
+
+
+def test_every_check_routes_its_alerts_to_a_channel_declared_here():
+    """The incident of 2026-12-21 (docs/incidents.md): with `channels` left to a hand step and ignored by Terraform, 13 of the 14 checks had no
+    channel, and `pgdt-verify` and `pgdt-check-results` were silent for 17 days with nobody told. Every check resource declares its channels from
+    the e-mail integration's data source, and no lifecycle block may hand them back to the account."""
+    main = MAIN_TF.read_text(encoding="utf-8")
+    assert re.search(r'data "healthchecksio_channel" "email" \{\n  kind = "email"\n\}', main)
+    resources = re.findall(r'^resource "healthchecksio_check" "[^"]+" \{\n(.*?)^\}', main, re.M | re.S)
+    assert resources
+    for body in resources:
+        assert re.search(r"^  channels = \[data\.healthchecksio_channel\.email\.id\]$", body, re.M), body
+    for ignored in re.findall(r"ignore_changes\s*=\s*\[([^\]]*)\]", main):
+        assert "channels" not in ignored, ignored
 
 
 def test_a_check_is_deferred_by_a_variable_not_by_a_cli_flag():
