@@ -8,7 +8,7 @@
 --
 -- What it makes.
 --   terraform_rw  LOGIN, no other attribute; CONNECT and CREATE on terraform_state, USAGE and CREATE on its schema public (the pg backend makes
---                 its sequence public.global_states_id_seq there), and owner of the two state schemas. The apply job's identity.
+--                 its sequence public.global_states_id_seq there), and owner of the two state schemas. The Lead's shell apply's identity.
 --   terraform_ro  LOGIN, sessions read-only; CONNECT on terraform_state, USAGE on terraform_github and SELECT on its tables (the state table
 --                 `states`, made by terraform_rw's first init, by a default privilege). The drift plan's identity: it initialises with
 --                 readonly.tfbackend and plans with -lock=false. It reads nothing of terraform_healthchecks, whose state holds the ping URLs.

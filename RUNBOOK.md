@@ -968,22 +968,20 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 Adding a check to `local.checks` does not add the ping line to the job; until the job
 has it, its check stays silent and alerts.
 
-**Applying the checks** (dispatched by the project lead; nobody applies from a shell). The state lives in its
+**Applying the checks** (the project lead; CI never applies). The state lives in its
 own schema, `terraform_healthchecks`, of the state database `terraform_state` on `pgdt-db` (decision 0085), and
-holds the ping URLs. The apply is the job `apply` of the workflow `terraform_drift.yml`, dispatched with
-`configuration: healthchecks` ("GitHub settings as code (Terraform)", "Applying"): it runs `init`, `validate`,
-`plan` and, once the project lead approves the environment `terraform-apply`, `apply` of that plan. Read the
-plan in the job's log before approving: no check may be destroyed (`prevent_destroy` refuses it). The
-Healthchecks project's read-write API key is that environment's secret `TF_VAR_healthchecks_api_key`.
-
-The URL files are written on the host, from the state, by the Lead, in a shell on `pgdt-db`'s own host from the
-main checkout, with `terraform_rw`'s connection string from the Lead's secret store (never written to a file). It
-connects through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`, which `pg_hba.conf` admits
-`terraform_rw` on ("The state database"); no other machine reaches the state. This reads the state and changes nothing:
+holds the ping URLs. In a shell on `pgdt-db`'s own host, from the main checkout, with `terraform_rw`'s connection
+string and the Healthchecks project's read-write API key from the Lead's secret store (neither is ever written to a
+file). The shell reaches the state through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`,
+which `pg_hba.conf` admits `terraform_rw` on ("The state database"); no other machine reaches it as `terraform_rw`:
 
 ```bash
 export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
-terraform -chdir=infra/terraform/healthchecks init -input=false
+export TF_VAR_healthchecks_api_key=...    # the Healthchecks project's read-write API key
+terraform -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
+terraform -chdir=infra/terraform/healthchecks validate
+terraform -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
+terraform -chdir=infra/terraform/healthchecks apply
 # the URL files: one healthchecks_<key>.url per check, mode 0600, in the state folder; nothing is printed
 ( umask 077; terraform -chdir=infra/terraform/healthchecks output -json ping_urls \
   | jq -r 'to_entries[] | "\(.key) \(.value)"' \
@@ -992,14 +990,14 @@ terraform -chdir=infra/terraform/healthchecks init -input=false
 
 **The first apply adopts the checks the account holds.** Their UUIDs are not in the
 repository (a ping URL holds its check's UUID), so `imports.tf` imports each check
-named in `var.existing_check_ids`. Before the first dispatch, the Lead reads each
+named in `var.existing_check_ids`. Before the first `plan`, the Lead reads each
 check's UUID from the Healthchecks dashboard (the check's details page, or the API's
-`GET /api/v3/checks/`) and sets them, by file key, as the secret `TF_VAR_existing_check_ids`
-of the environment `terraform-apply`, for example `{"verify":"<uuid>","retention":"<uuid>"}` with every
-check that exists. The plan must then say `will be imported` for each of them and
+`GET /api/v3/checks/`) and gives them for that shell only, by file key, for example
+`export TF_VAR_existing_check_ids='{"verify":"<uuid>","retention":"<uuid>"}'` with every check
+that exists. The plan must then say `will be imported` for each of them and
 `will be created` only for a check the account does not hold yet (a `-prd` check,
 below). After the first apply the state holds them:
-delete the secret, and the next dispatch's plan shows no change. A check's ping URL in the
+unset the variable, and a second `plan` shows no change. A check's ping URL in the
 output may have another form than a URL file written earlier (the UUID form rather
 than the slug form); both ping the same check, so rewriting the files is safe.
 
@@ -1042,9 +1040,9 @@ Lead deletes by hand in Healthchecks, **before** each apply:
 
 1. **Now (#744).** Delete `pgdt-host-liveness` and `pgdt-seal-backups`, and
    `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain
-   (no state holds them: the state database was empty until the first apply). Keep the `-wsl` checks. Then set
-   the variable `TF_VAR_deferred_checks` of the environment `terraform-apply` to `["offsite-backup-prd"]`
-   before the dispatch ("Applying the checks"): the variable `deferred_checks` leaves that
+   (no state holds them: the state database was empty until the first apply). Keep the `-wsl` checks. Then, in
+   the same shell, `export TF_VAR_deferred_checks='["offsite-backup-prd"]'` before
+   `plan` and `apply` ("Applying the checks"): the variable `deferred_checks` leaves that
    key out of the plan (its address stays `healthchecksio_check.this["offsite-backup-prd"]`,
    and it is in no state yet, so `prevent_destroy` has nothing to refuse); the plan creates
    the other `-prd` checks the account does not hold yet and destroys nothing. Copy each
@@ -1055,7 +1053,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    (`Unregister-ScheduledTask -TaskName PGDT_LivenessPing`, which `compare` lists as
    `live only` until then), delete `pgdt-members-site`, `pgdt-members-api`,
    `pgdt-docker-engine` and `pgdt-pub-database` in Healthchecks (no state holds them),
-   remove their four `healthchecks_*.url` files, and dispatch the apply with
+   remove their four `healthchecks_*.url` files, and run `plan` and `apply` with
    `TF_VAR_deferred_checks` as in step 1: the plan creates `pgdt-alerting-svc` and destroys nothing.
    Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s `PGDT_HEALTHCHECKS_DIR`
    names. Alertmanager reads it at each send, so the next `PgdtWatchdog` delivery (within
@@ -1063,8 +1061,8 @@ Lead deletes by hand in Healthchecks, **before** each apply:
 3. **After the #468 cut-over plus its rollback window** (the transition backups' retire
    condition; `docs/runbook/members_site_cutover.md`, phase 3): disable the two WSL
    timers, delete `pgdt-pub-backup-wsl` and
-   `pgdt-offsite-backup-wsl`, delete the variable `TF_VAR_deferred_checks` of `terraform-apply`
-   and dispatch the apply again (the account then holds 15 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
+   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks`
+   unset (the account then holds 15 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
    `PGDT_HEALTHCHECKS_DIR`, and merge the pull request that deletes `wsl_timers` and
    `WSL_UNTIL_EXIT`.
 
@@ -1514,21 +1512,26 @@ docker exec -it pgdt-db psql -U postgres -c '\password terraform_rw'
 docker exec -it pgdt-db psql -U postgres -c '\password terraform_ro'
 ```
 
-Then `pgdt-db`'s `pg_hba.conf` admits the two roles to the database `terraform_state` alone (`scram-sha-256`), from the network of the
-drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port. It also admits `terraform_rw`
-alone, to `terraform_state` alone (`scram-sha-256`), from the Docker network that `pgdt-db`'s published port `127.0.0.1:5432` delivers
-the host's own connections from (a connection through the published port arrives from the Docker network, not loopback), for the
-Lead's shell on that host that writes the Healthchecks URL files ("Applying the checks"). Each role's connection string is
-the secret `PG_CONN_STR` of its environment: `terraform_rw`'s in `terraform-apply`, `terraform_ro`'s in `terraform-drift`.
+Then `pgdt-db`'s `pg_hba.conf` admits `terraform_ro` alone to the database `terraform_state` alone (`scram-sha-256`), from the network of
+the drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port; `terraform_ro`'s connection
+string is the secret `PG_CONN_STR` of the environment `terraform-drift`. It admits `terraform_rw` alone, to `terraform_state` alone
+(`scram-sha-256`), only from the Docker network that `pgdt-db`'s published port `127.0.0.1:5432` delivers the host's own connections from
+(a connection through the published port arrives from the Docker network, not loopback), for the Lead's shell on that host that applies
+("Applying", next; "Applying the checks"). `terraform_rw`'s connection string stays in the Lead's secret store; no CI identity holds it.
 
-**Applying** (dispatched by the project lead; nobody applies from a shell). The job `apply` of the workflow `terraform_drift.yml`, on
-`workflow_dispatch` alone, with the input `configuration` (`github` or `healthchecks`), on the drift workflow's runners, in the environment
-`terraform-apply` (main only; the project lead its required reviewer). It runs `init` and `plan` as `terraform_rw`, and applies once the
-project lead approves the environment. Read the plan in the job's log first: imports and no change to the live settings, never a destroy.
-The first dispatch of each configuration is its first import. For `github`, `GITHUB_TOKEN` is an installation token of a GitHub App with
-the repository's Administration and Environments and the organisation's Self-hosted runners, all write, minted for the run; the
-environment's variable `TF_VAR_production_reviewer_ids` holds production's required reviewer, the `id` field of the REST API's
-`users/<login>`. For `healthchecks`, the environment's secrets and variables are those of "Applying the checks".
+**Applying** (the project lead, from the main checkout, in a shell on `pgdt-db`'s own host; CI never applies). The token must
+administer the repository and the organisation's self-hosted runners (a classic token with `repo` and `admin:org`, or a fine-grained one
+with the repository's Administration and Environments and the organisation's Self-hosted runners, all write). The reviewer's id is the
+`id` field of the REST API's `users/<login>`; it is typed in the shell, never into a file:
+
+```bash
+export PG_CONN_STR=...                          # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
+export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
+export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
+terraform -chdir=infra/terraform/github init
+terraform -chdir=infra/terraform/github plan    # read it: imports and no change to the live settings, never a destroy
+terraform -chdir=infra/terraform/github apply
+```
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
 pull request, before applying ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
@@ -1554,10 +1557,10 @@ turns 2 into an issue labelled `infra/drift`. Its identities read only: `PG_CONN
 installation token, minted for the run, of a GitHub App whose permissions are all read.
 
 **A drift plan.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
-dispatch the apply ("Applying", above). No agent picks drift up on its own: which side is right is a decision.
+apply it ("Applying", above). No agent picks drift up on its own: which side is right is a decision.
 
-**Until `terraform_drift.yml` is on main** (the Lead's pull request; an agent may not change `.github/`), nothing applies and no drift is
-detected: the state database is empty.
+**Until `terraform_drift.yml` is on main** (the Lead's pull request; an agent may not change `.github/`), drift shows only in the plan of
+the Lead's next apply.
 
 **Not covered: `infra/terraform/healthchecks`.** Its provider reads each check by its UUID, which a Healthchecks read-only key cannot do,
 so there is no read-only path; and its state holds the ping URLs.
@@ -1741,7 +1744,7 @@ Setting it up, once, by the Lead (the project lead's ruling of 2026-12-11 approv
    then `cd ~/actions-runner && ./config.sh --url https://github.com/Zetrach-Solution/power-demand-digital-twin --token <token>
    --labels pgdt-svc --runnergroup pgdt-deploy --unattended`. The runner group `pgdt-deploy` is its own, restricted to this repository
    and to the selected workflow `.github/workflows/promote.yml@refs/heads/main`; it and the environment `production` are declared in
-   `infra/terraform/github` ("GitHub settings as code (Terraform)": the job `apply` of `terraform_drift.yml`). Write the hook line above into
+   `infra/terraform/github` ("GitHub settings as code (Terraform)": `terraform plan`, then `terraform apply`). Write the hook line above into
    `~/actions-runner/.env`.
 2. `install_user_env.sh --role svc` writes the runner's unit; it does not enable it. Start the runner:
    `systemctl --user enable --now pgdt-svc-runner.service`. The read-only deploy key of step 2 above lets the job's fetch through.
@@ -2642,7 +2645,7 @@ setfacl -d -m u:pgdt-prd:r-- ~/pgdt/landing/check_results
 # then PGDT_CHECK_LANDING_DIR=<that absolute path> in ~/.config/pgdt/host.env
 # 2. as pgdt-prd: the same PGDT_CHECK_LANDING_DIR and a PGDT_HEALTHCHECKS_DIR (mode 0700) in its host env file
 ls "$(. ~/pgdt/repo/conf/deploy/host_env.sh; pgdt_setting PGDT_CHECK_LANDING_DIR)"
-# 3. the Lead: dispatch the apply of healthchecks (terraform_drift.yml, job apply), then write the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
+# 3. the Lead: terraform apply and the URL files ("The outside dead-man switch", "Applying the checks"), then copy check-results-prd.url into pgdt-prd's PGDT_HEALTHCHECKS_DIR
 # 4. as pgdt-prd: one run by hand, then the installer, which enables the timer
 systemctl --user start pgdt-prd-check-results.service; journalctl --user -u pgdt-prd-check-results.service -n 30
 ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd
@@ -3206,8 +3209,8 @@ check, 14 h for the drill, past its 12-hour limit). The three nightly backups of
 and `pgdt-offsite-backup-svc` the same way, each its own check, so a success of one job never clears another's failure ("The outside
 dead-man switch").
 
-The account has no state folder, so its ping URLs reach it by one hand step, the only one. The apply of
-`infra/terraform/healthchecks`, dispatched by the Lead (`terraform_drift.yml`, job `apply`), creates the checks, and the Lead writes each URL from its output as
+The account has no state folder, so its ping URLs reach it by one hand step, the only one. `terraform apply` in
+`infra/terraform/healthchecks`, run by the Lead, creates the checks, and the Lead writes each URL from its output as
 `healthchecks_<key>.url` in the Lead's state folder ("The outside dead-man switch", "Applying the checks"). The checks are 20, the
 free plan's 20; a create refused at the limit fails that check's apply. Nothing there deletes a check (`prevent_destroy`), so before
 the first apply the Lead deletes, by hand in Healthchecks, the retired WSL checks and

@@ -24,6 +24,11 @@ server, so pgBackRest's point-in-time recovery covers it. It is never on `pgdt-d
 `terraform_rw` applies, and `terraform_ro` may only SELECT the GitHub configuration's state, for the drift plan (`plan -lock=false`). The
 database and the roles are a superuser host step done once (`infra/terraform/state_database.sql`); nothing at run time needs the superuser.
 
+This decision does not change who applies. The apply of both configurations stays the project lead's shell step, on `pgdt-db`'s own host
+through its loopback port; CI never applies. `terraform_rw`'s connection string, the write token and the Healthchecks read-write key stay
+in the Lead's secret store, and no CI identity holds them. Only the read-only drift identities run in CI. An apply path in CI needs the
+project lead's own approval, recorded in a decision of its own.
+
 The host step refuses any other server, and the `system_identifier` check alone is not enough for that. A physical copy of the record keeps
 the identifier: the restore drill's `pgdt_wh_drill` is a pgBackRest restore, for example. So the step also requires
 `archive_mode = on` and the record's `archive_command` into the stanza `pgdt-warehouse` (`db/dev_database.py`, `PITR_SETTINGS`). The drill
@@ -39,8 +44,8 @@ versioning and `use_lockfile` is the alternative; the project's object store hol
 
 - No Terraform state is on the development database `pgdt-dev-db`. The weekly dump that feeds it is of the warehouse database alone, so
   `terraform_state` never travels there.
-- The drift workflow's runner must reach `pgdt-db` on its Postgres port, for the two `terraform_*` roles and the database `terraform_state`
-  alone (RUNBOOK, "GitHub settings as code (Terraform)").
+- The drift workflow's runner must reach `pgdt-db` on its Postgres port, for `terraform_ro` and the database `terraform_state` alone;
+  `terraform_rw` is admitted only from the host's own published loopback port (RUNBOOK, "GitHub settings as code (Terraform)").
 - Reversible: `terraform init -migrate-state` to another backend, then drop the database and the roles.
 
 ## Evidence
