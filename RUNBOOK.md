@@ -1451,11 +1451,44 @@ terraform -chdir=infra/terraform/github plan    # read it: imports and no change
 terraform -chdir=infra/terraform/github apply
 ```
 
-A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
-pull request, before applying. **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
+A plan that shows a change where nothing changed means the live setting drifted from the code; the scheduled plan finds it first and
+says what to do ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
 approval for all external contributors", Settings, Actions, General). The GitHub provider has no resource for it (6.6.0, nor any
 release up to 6.13.0; integrations/terraform-provider-github#2108), so it stays a repository setting, checked by hand after any change
 to the repository's Actions settings.
+
+### Drift detection (Terraform)
+
+**What runs.** `terraform_drift.yml`, daily and on dispatch, on the runner pool (label `esi-db`, the runners that reach the state
+database), for `infra/terraform/github` only. It never applies, uploads no artifact and sends the plan's own output to nowhere:
+
+```bash
+terraform -chdir=infra/terraform/github init -input=false -backend-config=../readonly.tfbackend
+terraform -chdir=infra/terraform/github plan -lock=false -input=false -no-color -detailed-exitcode -out=drift.tfplan
+```
+
+`readonly.tfbackend` sets the pg backend's three `skip_*_creation` flags, so the job's role never needs CREATE. `-lock=false` keeps the
+job from ever holding the lock a Lead apply waits for.
+
+**The exit codes.**
+- 0, no drift: the open issue labelled `infra/drift`, if any, is closed.
+- 2, drift: one issue titled `Drift: infra/terraform/github`, labelled `infra/drift`, is opened or commented on. It lists only the
+  resource addresses and their actions, read from `terraform show -json`, never a value; the plan file is deleted before the job ends.
+- 1, the plan could not be made: the run is red, and `incident_main_red.yml` opens an incident.
+
+**A drift issue.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
+apply it ("Applying", above). The issue closes itself on the next clean run. No agent picks it up on its own: which side is right is a
+decision.
+
+**The read-only path.** The main-only environment `terraform-drift` holds the job's three secrets and nothing else:
+- `TF_STATE_RO_CONN`: the connection string of the login role `pgdt_tfstate_ro`, which may connect to `pgdt_tfstate` and SELECT from
+  `terraform_remote_state.states`, nothing more (no other schema, two connections at most);
+- `TF_DRIFT_APP_KEY`: the private key of a GitHub App that may only read (repository Administration and Metadata, the organisation's
+  Self-hosted runners), installed on this repository alone; the job makes a short-lived token from it;
+- `TF_PRODUCTION_REVIEWER_IDS`: the value of `TF_VAR_production_reviewer_ids`, a secret so no id appears in a log.
+
+**Not covered: `infra/terraform/healthchecks`.** Its provider reads each check by its UUID, which a Healthchecks read-only key cannot do,
+so there is no read-only path; and its state holds the ping URLs.
 
 ## Runner labels (2026-11-26)
 

@@ -27,5 +27,8 @@
       {"context": "unit tests (no database)", "integration_id": 15368}
     ]
   },
-  "environments": ["agent-job", "production", "staging"]
+  "environments": ["agent-job", "production", "staging", "terraform-drift"],
+  "notes": {
+    "terraform-drift": "not live on the recorded date: made by the code (#1318) and applied by the Lead's next apply"
+  }
 }

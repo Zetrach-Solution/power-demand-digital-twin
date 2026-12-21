@@ -1,7 +1,7 @@
 """Infrastructure as code (decision 0059, issue #458): every .tf file is formatted and every provider version is pinned.
 
-`terraform fmt -check` is the authority and runs in iac.yml. This test runs it when a binary is on the PATH and
-otherwise holds the part of the format a reader can check without one: no tabs, no trailing blanks, a final newline, two-space indents.
+`terraform fmt -check` is the authority. It runs where a binary exists, which is nowhere in CI: this test runs it when one is on the
+PATH and otherwise holds the part of the format a reader can check without one: no tabs, no trailing blanks, a final newline, two-space indents.
 The tool is Terraform (decision 0059): no file uses a construct Terraform lacks, and every runbook command is `terraform`.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ def test_tf_file_is_formatted(path):
 def test_terraform_fmt_check_when_a_binary_exists():
     tool = shutil.which("terraform")
     if not tool:
-        pytest.skip("no terraform binary; iac.yml runs fmt -check")
+        pytest.skip("no terraform binary; the checks below hold the readable part of the format")
     r = subprocess.run([tool, "fmt", "-check", "-recursive", str(TF_ROOT)], capture_output=True, text=True)
     assert r.returncode == 0, f"unformatted:\n{r.stdout}{r.stderr}"
 
@@ -193,8 +193,8 @@ def test_the_reviewer_ids_are_a_variable_with_no_default_and_no_id_is_in_a_file(
         assert not re.search(r"\b(users|teams)\s*=\s*\[\s*\d", path.read_text(encoding="utf-8")), f"{path.name}: a reviewer id typed into a file"
 
 
-def test_production_and_agent_job_deploy_from_main_only():
-    assert set(_list_local("main_only_environments")) == {"agent-job", "production"} <= set(SNAP["environments"])
+def test_production_agent_job_and_terraform_drift_deploy_from_main_only():
+    assert set(_list_local("main_only_environments")) == {"agent-job", "production", "terraform-drift"} <= set(SNAP["environments"])
     env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
     policy = _block(env, 'dynamic "deployment_branch_policy"')
     assert "contains(local.main_only_environments, each.key)" in policy
@@ -225,8 +225,26 @@ def test_the_first_apply_adopts_the_live_guardrails():
 
 
 
+def test_the_drift_label_and_environment_are_made_by_the_code_not_imported():
+    assert "infra/drift" in _block(_main_tf(), "labels = {")
+    imports = _imports_tf()
+    assert re.search(r'for_each\s*=\s*\{\s*for k, v in local\.labels\s*:\s*k => v if k != "infra/drift"\s*\}', imports)
+    assert re.search(r'for_each\s*=\s*setsubtract\(toset\(local\.environments\),\s*\["terraform-drift"\]\)', imports)
+
+
+READONLY_BACKEND = TF_ROOT / "readonly.tfbackend"
+
+
+def test_the_readonly_backend_holds_the_three_skip_flags_and_nothing_else():
+    lines = [ln for ln in READONLY_BACKEND.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    pairs = [re.fullmatch(r"(\w+)\s*=\s*(\S+)", ln) for ln in lines]
+    assert all(pairs), f"a line that is not `name = value`: {lines}"
+    settings = {m.group(1): m.group(2) for m in pairs if m}
+    assert len(settings) == len(lines) and settings == {"skip_schema_creation": "true", "skip_table_creation": "true", "skip_index_creation": "true"}
+
+
 def test_the_state_connection_string_is_not_in_the_repository():
-    for path in TF_FILES:
+    for path in [*TF_FILES, READONLY_BACKEND]:
         text = path.read_text(encoding="utf-8")
         assert "conn_str" not in text and "postgres://" not in text, f"{path.name}: connection string in a file (use PG_CONN_STR)"
 

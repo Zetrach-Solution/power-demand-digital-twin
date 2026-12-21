@@ -78,13 +78,17 @@ locals {
     "agent:work"  = { color = "0e8a16", description = "Starts an agent job (claude.yml); the dispatcher adds it, or a person to skip the queue" }
     "agent:db"    = { color = "1d76db", description = "With agent:work: the agent job reads the development database (claude_db.yml)" }
     "reserved"    = { color = "d93f0b", description = "The reviewer's doubt: the pull request waits for the project lead" }
+    "infra/drift" = { color = "fbca04", description = "Configuration drift found by the scheduled Terraform plan (terraform_drift.yml)" }
   }
 
-  environments = ["agent-job", "production", "staging"]
+  # `terraform-drift` holds the read-only secrets of the scheduled drift plan (terraform_drift.yml; RUNBOOK.md, "Drift detection (Terraform)")
+  # and nothing else: the state database's SELECT-only role, a read-only App's key and the production reviewer ids.
+  environments = ["agent-job", "production", "staging", "terraform-drift"]
 
   # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key
-  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs. Each policy's live id is in imports.tf.
-  main_only_environments = ["agent-job", "production"]
+  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs; `terraform-drift` holds the drift plan's read credentials.
+  # The live ids of the first two policies are in imports.tf; `terraform-drift`'s is created by the apply.
+  main_only_environments = ["agent-job", "production", "terraform-drift"]
 }
 
 resource "github_issue_label" "this" {
