@@ -25,6 +25,9 @@ models:
     config:
       materialized: incremental
       contract: {enforced: true}
+      # dbt checks an incremental model's enforced contract against this block's on_schema_change when it reads the file, before the model's own
+      # config() is applied, and refuses the default (ignore) on every target: without this line `dbt parse` stops, and with it the image build.
+      on_schema_change: fail
       grants: {select: [pub_api_ro, pub_api_internal]}
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
