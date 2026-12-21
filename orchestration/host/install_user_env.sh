@@ -7,58 +7,34 @@
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --disk-budget    # what the timer pgdt-disk-budget runs
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg|svc|prd [--check]   # the same, for the account pgdt-stg, pgdt-svc or pgdt-prd
 #
-# --role: which account of the host this is, and so which units and tools it gets (ROLE_UNITS, conf/deploy/systemd/<role>).
-# `user`, the default, is the account where the agent sandbox, the runner pool and the development database run: the kernel modules and the
-# devcontainer CLI. `stg` is the staging account pgdt-stg (RUNBOOK "Staging on ESI": staging's units, sops and age; no extra tool). `svc`
-# is the service account pgdt-svc (E13: the warehouse, Airflow and the nightly backups), `prd` the production account pgdt-prd (E21b, RUNBOOK
-# "Production on ESI": the members' site and its backups); both get 7zz and rclone for the backups and the off-site copy (backup_tools).
-#
-# A script of its own, not a mode of orchestration/wsl/install_linux_env.sh: that one builds a checkout's environments and leaves the host's
-# prerequisites to its root half (install_dev_prereqs_root.sh, with sudo). Here there is no root half; this script is that half done in user
-# space, and it builds no checkout environment.
+# --role: which account this is, so which units and tools it gets (ROLE_UNITS, conf/deploy/systemd/<role>): `user`, the default, runs the
+# agent sandbox, the runner pool and the development database; `stg` is pgdt-stg (staging's units, sops and age); `svc` is pgdt-svc (the
+# warehouse, Airflow, the nightly backups); `prd` is pgdt-prd (the members' site and its backups). It is the user-space half of
+# orchestration/wsl/install_dev_prereqs_root.sh.
 #
 # Each step looks first and changes only what differs, so a second run changes nothing:
 #   1. verifies, never installs, what needs an administrator: subordinate ids for rootless Docker, linger (the account's systemd runs with
 #      no one logged in) and, for the role user, the kernel modules ip_set and xt_set (the agent sandbox's egress allowlist). A missing one prints the exact
 #      command to forward to an administrator, and the run ends with exit 1. It also checks that rootless Docker answers (`docker info`).
-#   2. installs the user-space tools of the table below, each checked against its pinned checksum before it is put in place: the buildx
-#      plugin (~/.docker/cli-plugins/docker-buildx); uv into ~/.local/bin when there is none (one of another version is left as it is);
-#      for the role user, the devcontainer CLI, unpacked into ~/.local/lib/pgdt/devcontainers-cli and started by ~/.local/bin/devcontainer
-#      with nvm's Node, which a non-interactive shell does not have on PATH; sops and age (age, age-keygen) into ~/.local/bin, for the
-#      units' secrets; for the roles svc and prd, 7zz (7-Zip's own Linux build: the backups' encryption) and rclone (unpacked from its release's
-#      .deb with dpkg-deb, which needs no root) into ~/.local/bin, where the units find them on PATH, and restic (the small stores' backups,
-#      decision 0071: its release's .bz2, decompressed with bzip2) into ~/.local/bin, once its pin is filled in; for the role svc, Flyway's command-line
-#      tool (Community, Linux x64 with its own Java), unpacked into ~/.local/opt/flyway-<version> and started by ~/.local/bin/flyway, for
-#      the release's migration step (governance/host_tasks.py migrate); for the role svc, psql 16 with its own libpq (the PostgreSQL project's
-#      Ubuntu .deb files, unpacked with dpkg-deb) into ~/.local/opt/psql-<version> and started by ~/.local/bin/psql, for the DSN route of
-#      dt/db/client.py (DT_DSN: the production estimate as pgdt_engine); and for the role svc, Prometheus, otelcol-contrib and Grafana OSS
-#      (decision 0058), each release archive unpacked into ~/.local/lib/pgdt/<name>, where the units of the metrics store run them.
-#      Once the account has an age key (~/.config/sops/age/keys.txt, mode 0600, made by the Lead on the host, never by this script),
-#      the sops creation rule ~/.config/pgdt/.sops.yaml: a file named *.sops.env is encrypted to that key's public recipient.
-#   3. PATH for non-interactive shells: ~/bin and ~/.local/bin, in ~/.config/environment.d/50-pgdt-path.conf (the account's systemd and
-#      its units) and in a marked block at the top of ~/.bashrc, above Ubuntu's return for a shell that is not interactive, so that
-#      `ssh host command` has it too. The block is added once and replaced in place when its text changes.
-#   4. the home layout ~/pgdt/{repo,setup,logs} and its retention: setup and logs by age (SETUP_AGE, LOGS_AGE) in
-#      ~/.config/user-tmpfiles.d/pgdt.conf, which systemd's own user timer systemd-tmpfiles-clean.timer applies daily. repo is the git
-#      clone of this repository (never made here) and has no age; its origin and pinned release tag are printed, and an origin that is
-#      not GitHub's is a `not done` line with the git remote set-url command (governance/host_tasks.py checkout --target clone); Docker's data root has the hygiene timer. The role svc, whose
-#      pgdt-airflow.service starts start_airflow.sh, adds ~/airflow-pgdt/logs (AIRFLOW_LOGS_AGE): files by age, the folder kept; and the landing
-#      folder ~/pgdt/landing/check_results (LANDING_AGE), where its DAGs leave check-result rows for pgdt-prd, the same way.
-#   5. the units of the role, written into ~/.config/systemd/user: the services conf/deploy/host_tasks.yaml declares for it, each rendered
-#      by governance/host_tasks.py render (user_, stg_, svc_ or prd_host_services), then the unit files of
-#      conf/deploy/systemd/common (every role: Docker hygiene and the disk budget) and <role> as they are (decision 0079). Then each timer
-#      whose file has an [Install] section is enabled; any other is written disabled. A service is written and never enabled here: RUNBOOK does it,
-#      in "Runner pool on ESI", "Staging on ESI", "Development database on ESI", "Warehouse of record on ESI", "The data platform on
-#      ESI", "Observability on ESI (decision 0058)" and "Production on ESI".
+#   2. installs the role's user-space tools of the table below, each checked against its pinned checksum before it is put in place, into
+#      ~/.local/bin, ~/.local/opt or ~/.local/lib/pgdt (uv only when there is none); then, once the account has an age key (made by the
+#      Lead, never here), the sops creation rule ~/.config/pgdt/.sops.yaml: a file named *.sops.env is encrypted to that key's recipient.
+#   3. PATH for non-interactive shells: ~/bin and ~/.local/bin, in ~/.config/environment.d/50-pgdt-path.conf and in a marked block at the
+#      top of ~/.bashrc, above Ubuntu's return for a shell that is not interactive; the block is replaced in place when its text changes.
+#   4. the home layout ~/pgdt/{repo,setup,logs} and its retention by age (user-tmpfiles.d, systemd-tmpfiles-clean.timer); repo, the git
+#      clone, is never made here: its origin and pinned tag are printed, and an origin that is not GitHub's is `not done`. The role svc
+#      adds Airflow's task logs and the landing folder to the retention, and the development database's handoff folder (devdb_handoff).
+#   5. the units of the role into ~/.config/systemd/user: its services of conf/deploy/host_tasks.yaml, rendered, then the unit files of
+#      conf/deploy/systemd/common and <role> as they are (decision 0079). Each timer whose file has [Install] is enabled; any other is
+#      written disabled. A service is written and never enabled here: the RUNBOOK's section of each does it.
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
 #
 # --disk-budget: du of ~/pgdt and of the Docker data root (`docker info`, else ~/.local/share/docker; du runs in rootless Docker's user
 # namespace, where it reads the containers' files), against PGDT_DISK_BUDGET_GB (default BUDGET_GB, in GB of 10^9 bytes). Over the budget
 # it prints the sizes and exits 1, so the unit is failed and `systemctl --user --failed` shows it.
 #
-# PGDT_HOST_ROOT, for the tests' --check only (a run that changes anything refuses it): the host's own files this script reads (/etc/subuid,
-# /etc/subgid, systemd's linger folder, /sys/module) are read under that folder instead of /. HOME is the account's; the tests give a
-# temporary one. PGDT_PYTHON: the Python that runs governance/host_tasks.py; else this checkout's .venv, else uv with the lock's PyYAML.
+# PGDT_HOST_ROOT, for the tests' --check only: the host's files this script reads (/etc/subuid, /etc/subgid, linger, /sys/module) are read
+# under it. PGDT_PYTHON: the Python that runs governance/host_tasks.py; else this checkout's .venv, else uv with the lock's PyYAML.
 set -euo pipefail
 
 # ---- the pinned tools: one row each, the version, the file, its checksum and where that checksum is published. A new pin changes the row whole.
@@ -117,6 +93,7 @@ SETUP_AGE=14d                     # ~/pgdt/setup, a scratch area
 LOGS_AGE=30d                      # ~/pgdt/logs
 AIRFLOW_LOGS_AGE=30d              # ~/airflow-pgdt/logs, the role svc's: Airflow's task logs
 LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's: the check-result rows pgdt-prd loads (PGDT_CHECK_LANDING_DIR)
+HANDOFF_FOLDER=devdb-handoff      # the role svc's ~/devdb-handoff, unless PGDT_DEVDB_HANDOFF_DIR names another (db/dev_database.py HANDOFF_FOLDER; a test holds them equal)
 # Each role's services in host_tasks.yaml's order (host_tasks.py user_host_units); a test holds them to the file. Step 5 then installs
 # the unit files of conf/deploy/systemd/common and <role> (decision 0079).
 declare -A ROLE_UNITS=(
@@ -130,6 +107,7 @@ MODULES="ip_set xt_set"          # .devcontainer/egress-allowlist.sh makes an ip
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$here/../.." && pwd)"
+. "$REPO/conf/deploy/host_env.sh"                 # pgdt_setting: a host setting, by dt/paths.py's rule
 PGDT="$HOME/pgdt"
 BIN="$HOME/bin"
 LOCAL_BIN="$HOME/.local/bin"
@@ -571,6 +549,28 @@ e %h/pgdt/landing/check_results - - - $LANDING_AGE"   # the landing folder: file
   summary+=("layout:   $PGDT/{repo,setup,logs}; setup kept $SETUP_AGE, logs $LOGS_AGE (systemd-tmpfiles-clean.timer)")
 }
 
+acl() {            # acl <path> <entry>: the entry, as getfacl prints it, is in the path's ACL, or setfacl -m adds it (the other entries stay)
+  if getfacl -cE "$1" 2> /dev/null | grep -xF "$2" > /dev/null; then echo "ok: $1 has the ACL entry $2"; else run setfacl -m "$2" "$1"; fi
+}
+
+devdb_handoff() {  # the role svc: the folder the restore drill hands the development database's dump over in (db/dev_database.py handoff_dir)
+  local dir reader
+  dir="$(pgdt_setting PGDT_DEVDB_HANDOFF_DIR)"; dir="${dir:-$HOME/$HANDOFF_FOLDER}"; reader="$(pgdt_setting PGDT_DEVDB_READER)"
+  if [ ! -e "$dir" ]; then run install -d -m 0750 "$dir"
+  elif [ ! -d "$dir" ] || [ ! -O "$dir" ]; then failed+=("the handoff $dir is not a folder of this account's; move it aside, then run this again"); return 0
+  elif [ "$(stat -c %a "$dir")" != 750 ]; then run chmod 0750 "$dir"; else echo "ok: $dir, mode 0750"; fi
+  if [ -z "$reader" ]; then
+    echo "warning: PGDT_DEVDB_READER is unset in $(pgdt_host_env_file), so no ACL lets the development account read $dir"
+  elif ! getfacl -c "$HOME" > /dev/null 2>&1; then
+    echo "warning: getfacl cannot read the ACL of $HOME (no ACL support?), so no ACL is set and no mode is widened"
+  else
+    case "$dir" in "$HOME"/*) acl "$HOME" "user:$reader:--x" ;; esac     # search only: the home lists nothing to the reader
+    acl "$dir" "user:$reader:r-x"
+    acl "$dir" "default:user:$reader:r--"                                # each new file of the drill's, read only
+  fi
+  summary+=("handoff:  $dir (0750), read by ${reader:-no one yet} through its ACL; the drill writes it, devdb pull reads it")
+}
+
 # ---- 5. the units of the role: those of conf/deploy/host_tasks.yaml, rendered, then the unit files of conf/deploy/systemd/common and <role>
 
 install_units() {
@@ -695,6 +695,7 @@ main() {
   fix_path
   echo "== 4. layout and retention"
   fix_layout
+  if [ "$role" = svc ]; then devdb_handoff; fi
   echo "== 5. units (role $role)"
   install_units
 

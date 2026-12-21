@@ -790,6 +790,7 @@ def test_the_devdb_dump_is_refused_with_a_rehearsal_or_an_upgrade_and_without_pg
 def test_the_devdb_dump_without_its_folder_setting_fails_before_docker_is_asked(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("PGDT_DEVDB_HANDOFF_DIR", raising=False)
     monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no-host.env"))
+    monkeypatch.setattr(d.dd, "HANDOFF_ACCOUNT", "pgdt-no-such-account")    # and no account whose home holds the default folder
     docker = DumpDocker()
     assert wh_drill(monkeypatch, tmp_path, docker, 500 * GIB, "--devdb-dump") == 1
     assert "PGDT_DEVDB_HANDOFF_DIR" in capsys.readouterr().out and docker.calls == []
