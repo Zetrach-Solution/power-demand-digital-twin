@@ -131,6 +131,7 @@ from pgdt_pins import (
     ENGINE_RUN_ENV,
     OWNER,
     PYTHON,
+    READ_ROLE,  # monthly_blend and check_contracts read as it, and write no database
     REFUSED,
     call,
     in_repo,
@@ -201,8 +202,6 @@ def script(name, write=False, role=None):
 
 # The canonical projection's login (db/migrate_202612181600, decision 0083): sync_canonical and publish_capture write as it, through docker exec.
 PROJECTION_ROLE = "pgdt_projection"
-# The read layer's docker exec login (db/migrate_202612181620): monthly_blend and check_contracts read as it, and write no database.
-READ_ROLE = "pgdt_ops_ro"
 
 
 # The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,

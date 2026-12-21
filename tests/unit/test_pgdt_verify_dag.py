@@ -294,6 +294,24 @@ def test_the_rebuild_fetches_nothing_from_github_and_needs_no_sudo():
     assert "github.com" not in code and "sudo" not in code.replace("needs sudo", "")
 
 
+def test_exactly_the_two_read_only_checks_run_as_the_read_layer_and_no_task_opts_in_to_a_write(dag):
+    """#1363: check_contracts and golden_check only read, so they run as pgdt_ops_ro (pgdt_pins.READ_ROLE), on their command lines alone.
+    verify and ping_alive stay on dt/db's default; ENV keeps DT_DB_ROLE pinned empty, and no task sets a write or superuser opt-in."""
+    module, tasks = dag
+    import pgdt_pins
+    assert pgdt_pins.READ_ROLE == "pgdt_ops_ro"
+    as_read = [k for k, t in tasks.items() if "DT_DB_ROLE=pgdt_ops_ro" in t.kw["bash_command"]]
+    assert as_read == ["check_contracts", "golden_check"]
+    for task_id, script in (("check_contracts", "governance/check_contracts.py"), ("golden_check", "governance/golden.py --check")):
+        cmd = tasks[task_id].kw["bash_command"]
+        assert cmd.count("DT_DB_ROLE=") == 1 and cmd.endswith(f'DT_DB_ROLE=pgdt_ops_ro "{module.PYTHON}" {script}'), task_id
+    for t in tasks.values():
+        cmd = t.kw["bash_command"]
+        assert "ALLOW_DB_WRITE=1" not in cmd and "DT_DB_SUPERUSER=1" not in cmd, t.task_id
+        assert t.kw["env"].get("DT_DB_ROLE", "") == "", t.task_id
+    assert module.ENV["DT_DB_ROLE"] == ""
+
+
 def test_every_task_has_the_state_dir_the_superuser_log_needs_and_cannot_unlock_the_superuser(monkeypatch, tmp_path):
     """Zetrach-Solution/power-grid-dt-history#183 makes dt/db default to pgdt_platform; check_role_grants.py (run by verify.py) asks for the superuser and
     refuses with [FATAL] unless PGDT_STATE_DIR names where its log goes. The DAG's tasks must carry it: the host setting

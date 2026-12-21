@@ -78,6 +78,9 @@ ENV = {"DT_DB_CONTAINER": "pgdt-db", "DT_DSN": "", "ALLOW_DB_WRITE": "", "PYTHON
        "DT_DB_ROLE": "", "PGDT_ENGINE_DSN_FILE": "", "DT_DB_SUPERUSER": "", "PGDT_STATE_DIR": STATE_DIR,
        "BASH_ENV": "", "WSLENV": ":".join(PINNED)}
 
+# The read layer's docker exec login, a member of pgdt_read (db/migrate_202612181620_ops_read_role.sql); a read-only task sets it on its command line.
+READ_ROLE = "pgdt_ops_ro"
+
 
 def read_secret_file(var, path, what):
     """The shell fragment that sets and exports `var` from the first line of the file at `path`, at run time, inside the task's own shell.

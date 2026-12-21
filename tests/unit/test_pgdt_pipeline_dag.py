@@ -435,7 +435,8 @@ READ_TASKS = ("monthly_blend", "check_contracts")
 
 def test_exactly_monthly_blend_and_check_contracts_run_as_pgdt_ops_ro_and_neither_writes(dag):
     module, tasks = dag
-    assert module.READ_ROLE == "pgdt_ops_ro"
+    import pgdt_pins  # the one read-layer constant (#1363)
+    assert pgdt_pins.READ_ROLE == "pgdt_ops_ro" and module.READ_ROLE is pgdt_pins.READ_ROLE
     as_read = [t.task_id for t in tasks.values() if "DT_DB_ROLE=pgdt_ops_ro" in t.kw.get("bash_command", "")]
     assert as_read == list(READ_TASKS)
     for task_id in READ_TASKS:
@@ -445,7 +446,7 @@ def test_exactly_monthly_blend_and_check_contracts_run_as_pgdt_ops_ro_and_neithe
     for t in tasks.values():                                                           # no task that sets the read login opts in to a write
         assert not ("DT_DB_ROLE=pgdt_ops_ro" in t.kw.get("bash_command", "") and "ALLOW_DB_WRITE=1" in t.kw["bash_command"]), t.task_id
     from dt.db import client
-    assert module.READ_ROLE in client.ROLES and module.READ_ROLE not in client.DSN_FILE_ROLES     # docker exec, no DSN file
+    assert pgdt_pins.READ_ROLE in client.ROLES and pgdt_pins.READ_ROLE not in client.DSN_FILE_ROLES     # docker exec, no DSN file
     doc = module.__doc__
     assert "`dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro" in doc and "`governance/check_contracts.py` as pgdt_ops_ro" in doc
 

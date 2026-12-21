@@ -127,7 +127,9 @@ def test_the_producer_reads_as_the_read_layers_docker_exec_login(dag):
     from dt.db import client
 
     module, tasks = dag
-    assert module.READ_ROLE == "pgdt_ops_ro" and module.READ_ROLE in client.ROLES and module.READ_ROLE not in client.DSN_FILE_ROLES
+    import pgdt_pins  # the one read-layer constant (#1363)
+    assert pgdt_pins.READ_ROLE == "pgdt_ops_ro" and pgdt_pins.READ_ROLE in client.ROLES and pgdt_pins.READ_ROLE not in client.DSN_FILE_ROLES
+    assert module.READ_ROLE is pgdt_pins.READ_ROLE
     for task_id, script, _ in module.PRODUCERS:
         cmd = tasks[task_id].kw["bash_command"]
         assert cmd.count("DT_DB_ROLE=pgdt_ops_ro") == 1 and f'DT_DB_ROLE=pgdt_ops_ro "{module.PYTHON}" {script}' in cmd, task_id
