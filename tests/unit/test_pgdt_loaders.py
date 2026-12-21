@@ -262,7 +262,7 @@ def _fake_repo(tmp_path, lock, stub_loaders=False):
         "#!/bin/bash\n"
         'echo "$*" >> "$SEEN"\n'
         f'case "$*" in *dt.db.lock*) exit {lock} ;; esac\n'
-        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_demand*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
+        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
            if stub_loaders else "")
         +
         f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
@@ -327,7 +327,7 @@ def test_a_release_of_one_utility_loads_that_year_in_its_loader_and_skips_the_ot
     event = {**NO_EVENT, "PGDT_RELEASE_FISCAL_YEAR": "2025", "PGDT_RELEASE_UTILITY": "CHUBU"}
     r = _run(tasks["flow"], tmp_path, event)
     assert r.returncode == 0, r.stderr
-    assert "-m dt.ingest.ingest_flow_measured --fiscal-year 2025 CHUBU\n" in _seen(tmp_path)
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2025 CHUBU\n" in _seen(tmp_path)
     for task_id, module in (("flow_rest", "ingest_flow_measured_rest"), ("flow_tepco", "ingest_flow_measured_tepco")):
         r = _run(tasks[task_id], tmp_path, event)
         assert r.returncode == 99 and "loads none of CHUBU" in r.stderr, task_id
@@ -338,10 +338,10 @@ def test_a_year_a_person_names_is_passed_to_every_year_loader(monkeypatch, tmp_p
     flow = _year_tasks(monkeypatch, tmp_path, "flow")
     param = {**NO_EVENT, "PGDT_FISCAL_YEAR": "2024"}
     assert _run(flow["flow"], tmp_path, param).returncode == 0
-    assert "-m dt.ingest.ingest_flow_measured --fiscal-year 2024 CHUGOKU SHIKOKU KYUSHU CHUBU\n" in _seen(tmp_path)    # its own set
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2024 CHUGOKU SHIKOKU KYUSHU CHUBU\n" in _seen(tmp_path)    # its own set
     assert _run(flow["flow_tepco"], tmp_path, {**param, "PGDT_UTILITIES": "tepco KANSAI"}).returncode == 0
     assert "-m dt.ingest.ingest_flow_measured_tepco --fiscal-year 2024 TEPCO\n" in _seen(tmp_path)  # KANSAI is flow_rest's
-    for family, task_id, module in (("meti", "meti_demand", "ingest_meti_demand"), ("msm", "msm_weather", "etl_msm_gpv")):
+    for family, task_id, module in (("meti", "meti_demand", "ingest_meti_fy2024"), ("msm", "msm_weather", "etl_msm_gpv")):
         tasks = _load(monkeypatch, DAGS / f"pgdt_load_{family}.py", repo=tmp_path)[1]
         assert "PGDT_RELEASE_UTILITY" not in tasks[task_id].kw["env"]
         assert _run(tasks[task_id], tmp_path, param).returncode == 0
@@ -380,7 +380,7 @@ def test_the_templates_read_the_event_extra_and_the_params(loaders):
 
 def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
     # the modules by name: this file tests the DAGs, and the ownership reader (test_policy.py) keeps it with them
-    flow, rest = (importlib.import_module(f"dt.ingest.{m}") for m in ("ingest_flow_measured", "ingest_flow_measured_rest"))
+    flow, rest = (importlib.import_module(f"dt.ingest.{m}") for m in ("ingest_flow_measured_fy2024", "ingest_flow_measured_rest"))
     by_task = {loader.task_id: loader.utilities for loader in loaders.FAMILIES["flow"].loaders}
     assert set(by_task["flow"]) == set(flow.REGIONS)
     assert set(by_task["flow_rest"]) == set(rest.REGIONS)

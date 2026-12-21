@@ -136,7 +136,7 @@ FAMILIES = {
             (
                 Loader(
                     "flow",
-                    "dt.ingest.ingest_flow_measured",
+                    "dt.ingest.ingest_flow_measured_fy2024",
                     120,
                     (FLOW,),
                     fiscal_year=True,
@@ -352,7 +352,7 @@ FAMILIES = {
             (
                 Loader(
                     "meti_demand",
-                    "dt.ingest.ingest_meti_demand",
+                    "dt.ingest.ingest_meti_fy2024",
                     20,
                     ("public_data.meti_demand_stats",),
                     fiscal_year=True,

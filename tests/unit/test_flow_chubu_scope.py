@@ -1,6 +1,6 @@
 """The CHUBU scope declaration and the guard that checks it against the data.
 
-dt/ingest/ingest_flow_measured.py runs a database load at import, so these tests take the
+dt/ingest/ingest_flow_measured_fy2024.py runs a database load at import, so these tests take the
 two functions under test out of its source text (never a hand-copied second version) and run
 them on synthetic parsed items shaped like parse_chubu_xlsx()'s output:
 (equipment_type, column, no, name, kv, kv_sec, direction, id_suffix, series).
@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-SRC = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "ingest" / "ingest_flow_measured.py"
+SRC = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "ingest" / "ingest_flow_measured_fy2024.py"
        ).read_text(encoding="utf-8")
 
 

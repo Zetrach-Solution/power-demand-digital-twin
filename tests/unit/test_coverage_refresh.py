@@ -70,7 +70,7 @@ def test_no_loader_rebuilds_the_coverage_airflow_does():
     body = src[src.index("def run_reload("):src.index("_open_batches = {}")]
     assert "coverage_refresh" not in body and "refresh_input_coverage" not in src                         # migrate_058 removed the function and the call
     assert "pgdt_dbt" in body                                                                              # the comment says who rebuilds it
-    for loader in ("ingest_flow_measured","ingest_flow_measured_rest", "ingest_flow_measured_tepco"):
+    for loader in ("ingest_flow_measured_fy2024", "ingest_flow_measured_rest", "ingest_flow_measured_tepco"):
         text = (REPO / "dt" / "ingest" / f"{loader}.py").read_text(encoding="utf-8")
         assert "flow_reload.run_reload(" in text and "coverage_refresh" not in text
     dag = (REPO / "orchestration" / "dags" / "pgdt_dbt.py").read_text(encoding="utf-8")

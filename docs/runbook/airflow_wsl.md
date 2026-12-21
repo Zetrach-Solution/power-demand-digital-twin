@@ -305,7 +305,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 
 | Loader | Writes | Now | Cadence (catalogue) |
 |---|---|---|---|
-| `ingest_flow_measured.py`, `_rest.py`, `_tepco.py`, each `--fiscal-year N` and its utilities | `public_data.flow_measured` | `pgdt_load_flow`; starts `pgdt_dbt` | irregular |
+| `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py`, each `--fiscal-year N` and its utilities | `public_data.flow_measured` | `pgdt_load_flow`; starts `pgdt_dbt` | irregular |
 | `jepx_spot.py --load` | `public_data.jepx_spot` | `pgdt_load_jepx` | yearly in April |
 | `national_holidays.py --load` (through dlt: needs a DSN, `DT_DSN` or a role's DSN file, and migrate_202612152330) | `public_data.national_holiday`; dlt's `public_data._dlt_loads`, `_dlt_version`, `_dlt_pipeline_state` and its staging copy `staging.national_holiday` | `pgdt_load_holidays` | yearly in March |
 | `ksj_railway.py`, its `main` with `--load` (through dlt, as the holidays: needs a DSN and migrate_202612161200; the zips pinned under `data/railway/ksj/` with a `retrieval.json`) | `public_data.ksj_railway_line`, `ksj_railway_station`, `ksj_station_ridership` and the four `ksj_*` code lists; dlt's own tables and the seven staging copies `staging.ksj_*` | `pgdt_load_railway` | irregular |
@@ -316,7 +316,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `estat_pop_census_2020.py`, its `main` with `--load` (through dlt, on the economic census loader's helpers: needs a DSN and migrate_202612162200; the zips fetched by hand with `--fetch` under `data/estat/pop_census_2020/` and pinned, with a `retrieval.json` that names the first-level meshes with no file) | `public_data.estat_pop_census_2020_mesh500_households`, `estat_pop_census_2020_mesh500_labour_commuting`, `estat_pop_census_2020_mesh500_housing`, `estat_pop_census_2020_indicator`; dlt's own tables and the four staging copies `staging.estat_pop_census_2020_*` | `pgdt_load_pop_census` | once |
 | `fit_area_tables.py --load` | `public_data.fit_area_pv` | `pgdt_load_fit_area` | quarterly |
 | `ingest_fit_setsubi_national.py` | `public_data.fit_setsubi_pv` | `pgdt_load_fit_facilities` | irregular |
-| `ingest_meti_demand.py --fiscal-year N` | `public_data.meti_demand_stats` | `pgdt_load_meti` | monthly |
+| `ingest_meti_fy2024.py --fiscal-year N` | `public_data.meti_demand_stats` | `pgdt_load_meti` | monthly |
 | `ingest_census_mesh_national.py`, `ingest_econ_mesh_national.py`, `ingest_climate_mesh_national.py` | `public_data.census_mesh_1km`, `econ_census_mesh_1km`, `climate_mesh_1km` | `pgdt_load_mesh`; the census and climate tables start `pgdt_dbt` | once |
 | `etl_msm_gpv.py --fiscal-year N` | `public_data.msm_weather` | `pgdt_load_msm` | irregular |
 | `ingest_chugoku_syscapa.py`, `ingest_tepco_yosochoryu.py`, `ingest_kansai_official_roster.py` (without `apply`) | `public_data.chugoku_syscapa`, `haihen_capacity`, `tepco_yosochoryu_ss`, `tepco_yosochoryu_line`, `official_haihen_roster` | `pgdt_load_registers` | irregular |
@@ -341,8 +341,8 @@ by hand:
 
 ```bash
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_meti --conf "{\"fiscal_year\": 2024}"'
-.venv/bin/python -m dt.ingest.ingest_flow_measured --fiscal-year 2024 CHUBU
-.venv/bin/python -m dt.ingest.ingest_meti_demand --fiscal-year 2024
+.venv/bin/python -m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2024 CHUBU
+.venv/bin/python -m dt.ingest.ingest_meti_fy2024 --fiscal-year 2024
 .venv/bin/python -m dt.ingest.etl_msm_gpv --fiscal-year 2024
 ```
 

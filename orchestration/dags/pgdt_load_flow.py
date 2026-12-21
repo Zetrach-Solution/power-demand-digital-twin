@@ -1,6 +1,6 @@
 """pgdt_load_flow: the ten utilities' published power-flow files, loaded into public_data.flow_measured on the cadence the catalogue records (issue #743).
 
-Loaders: dt/ingest/ingest_flow_measured.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py (tasks flow, flow_rest, flow_tepco), each
+Loaders: dt/ingest/ingest_flow_measured_fy2024.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py (tasks flow, flow_rest, flow_tepco), each
 as it runs by hand with `--fiscal-year N` and its utilities: each replaces one (utility, fiscal year) leaf in one transaction (flow_reload), takes the
 database lock itself and refuses a clone with tracked changes. A year on hold in data/flow_sources.yaml skips with the hold's text.
 The year is the release event's (`on_release`, #1408: pgdt_release_check announces a utility's newer year as an event of source.flow, with

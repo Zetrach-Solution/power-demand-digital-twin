@@ -21,7 +21,7 @@ from srcnorm import norm  # noqa: E402
 from dt.ingest import flow_reload as fr  # noqa: E402
 from dt.ingest import flow_source_hash as fsh  # noqa: E402
 
-LOADERS = ["ingest_flow_measured.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
+LOADERS = ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +85,7 @@ def test_every_loader_tracks_its_batch_before_the_reload_and_clears_it_after_suc
 
 
 def test_the_fy2024_note_keeps_every_hash():
-    src = _src("ingest_flow_measured.py")
+    src = _src("ingest_flow_measured_fy2024.py")
     assert "shas[:" not in src and "sha256={shas}" in src
 
 
@@ -333,7 +333,7 @@ def test_importing_an_ingest_module_calls_no_lock_psql_subprocess_or_network(nam
 
 
 # The three flow loaders keep the shape Zetrach-Solution/power-grid-dt-history#970 gave them: the load in main(), under the guard.
-IMPORT_SAFE = ["ingest_flow_measured.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
+IMPORT_SAFE = ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
 
 
 @pytest.mark.parametrize("name", IMPORT_SAFE)

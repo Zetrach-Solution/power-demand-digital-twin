@@ -14,7 +14,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from dt.ingest import flow_source_hash as fsh  # noqa: E402
 
-LOADERS = ["ingest_flow_measured.py","ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
+LOADERS = ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
 
 
 def _src(name):

@@ -226,7 +226,7 @@ def test_an_older_copy_named_as_the_same_bytes_has_them_and_is_declared_nowhere(
 
 
 def test_the_loaders_read_the_year_and_the_utility_names_through_the_declaration_module():
-    for name in ("ingest_flow_measured.py", "ingest_flow_measured_rest.py"):
+    for name in ("ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py"):
         src = (ROOT / "dt" / "ingest" / name).read_text(encoding="utf-8")
         assert "_decl.fiscal_year_arg(sys.argv[1:])" in src and "_decl.strip_fiscal_year_arg(sys.argv[1:])" in src
         assert "_decl.files_for(util, FY," in src, name
@@ -277,7 +277,7 @@ def test_a_utility_without_recorded_terms_writes_no_licence():
         fd.licence({"collection": {"TOHOKU": {**entry, "clause": "one string"}}}, "TOHOKU")
 
 
-LOADERS = ("ingest_flow_measured.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py")
+LOADERS = ("ingest_flow_measured_fy2024.py","ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py")
 # Labels the loaders once wrote as a licence, until 2026-10-29: "government standard terms" and
 # "each company's grid information disclosure". Written as escapes.
 OLD_LABELS = ("\u653f\u5e9c\u6a19\u6e96", "\u7cfb\u7d71\u60c5\u5831\u516c\u958b")

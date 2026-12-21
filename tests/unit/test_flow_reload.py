@@ -29,7 +29,7 @@ from dt.ingest import flow_reload as fr  # noqa: E402
 SCH = "fr_test_" + uuid.uuid4().hex[:8]
 H1, H2 = "1" * 64, "2" * 64          # two source_sha256 values: the same file name with different bytes
 
-LOADERS = ["ingest_flow_measured.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
+LOADERS = ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
 
 
 def _src(name):
@@ -207,7 +207,7 @@ def test_run_reload_checks_the_declaration_and_no_loader_can_name_another_table(
 
 # ---- the FY2024 loader's schema step -----------------------------------------------------------
 def _take(name):
-    m = re.search(rf"^def {name}\(.*?(?=^\S)", _src("ingest_flow_measured.py"), re.DOTALL | re.MULTILINE)
+    m = re.search(rf"^def {name}\(.*?(?=^\S)", _src("ingest_flow_measured_fy2024.py"), re.DOTALL | re.MULTILINE)
     assert m, name
     ns = {}
     exec(compile(m.group(0), name, "exec"), ns)
@@ -597,7 +597,7 @@ def test_a_reload_into_existing_partitions_needs_no_create_privilege(live_db):
 # ---- --rebuild-schema: what it may drop and what it must give back -----------------------------
 def _fy2024_ns():
     """The fy2024 loader's pure pieces (constants and rebuild_blockers), taken from its source text."""
-    src = _src("ingest_flow_measured.py")
+    src = _src("ingest_flow_measured_fy2024.py")
     a = src.index("REBUILT_VIEWS = ")
     b = src.index("# area -> its files (scope = system tier)")
     ns = {}
@@ -641,7 +641,7 @@ def test_rebuild_restores_the_column_and_both_views(live_db):
 
 
 def test_the_loader_restores_the_column_then_the_views_after_the_table_and_checks_they_exist():
-    src = _src("ingest_flow_measured.py")
+    src = _src("ingest_flow_measured_fy2024.py")
     i2 = src.index("migrate_002_flow_measured.sql\", encoding")
     ic = src.index("psql(RESTORE_COLUMN_SQL)")
     i4 = src.index("migrate_004_kyushu_datefix.sql\", encoding")
@@ -741,7 +741,7 @@ def test_no_loader_deletes_its_old_batch_outside_the_reload_transaction(name):
 
 
 def test_the_fy2024_loader_leaves_an_existing_table_catalog_row_untouched():
-    strings = _executable_strings(_src("ingest_flow_measured.py"))
+    strings = _executable_strings(_src("ingest_flow_measured_fy2024.py"))
     assert not [t for t in strings if re.search(r"DELETE\s+FROM\s+metadata\.table_catalog", t, re.I)]
     ins = [t for t in strings if "INSERT INTO metadata.table_catalog" in t]
     assert ins and all("WHERE NOT EXISTS" in t for t in ins)

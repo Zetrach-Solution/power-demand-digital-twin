@@ -1,7 +1,7 @@
 """parse_chubu_combined_xlsx: CHUBU's workbooks before FY2024, read from synthetic workbooks in each of their two sheet
 layouts. parse_tohoku_csv: the Tohoku-layout csv, read from a synthetic file in code page 932.
 
-dt/ingest/ingest_flow_measured.py runs a database load at import, so the parser and what it calls are taken
+dt/ingest/ingest_flow_measured_fy2024.py runs a database load at import, so the parser and what it calls are taken
 out of its source text (never a hand-copied second version), as test_flow_chubu_scope.py does.
 
 The publisher's header terms are written as escapes (the language rule). In English: LINE_NO "transmission line
@@ -19,7 +19,7 @@ import re
 import openpyxl
 import pytest
 
-SRC = pathlib.Path(__file__).resolve().parents[2] / "dt" / "ingest" / "ingest_flow_measured.py"
+SRC = pathlib.Path(__file__).resolve().parents[2] / "dt" / "ingest" / "ingest_flow_measured_fy2024.py"
 _tree = ast.parse(SRC.read_text(encoding="utf-8"))
 _keep = [n for n in _tree.body
          if (isinstance(n, ast.FunctionDef) and n.name in ("val", "parse_chubu_combined_xlsx", "header_row", "parse_tohoku_csv"))

@@ -273,7 +273,7 @@ def test_msm_takes_a_fiscal_year_and_fy2024_is_the_old_default_period():
 def test_meti_takes_a_fiscal_year_and_fy2024_is_todays_files_and_delete():
     """#1418: for `--fiscal-year 2024` the workbooks and the DELETE are the text the loader wrote before; the DELETE and the COPY are one
     transaction now."""
-    from dt.ingest import ingest_meti_demand as meti
+    from dt.ingest import ingest_meti_fy2024 as meti
 
     assert meti.workbooks(2024) == [("6-1", "6-1-2024.xlsx", 5, None), ("6-2", "6-2-2024.xlsx", 12, 8)]
     assert meti.month_range(2024) == ("2024-04-01", "2025-03-01")

@@ -1,6 +1,6 @@
 """pgdt_load_meti: METI's electric power survey statistics, tables 6-1 and 6-2, loaded into public_data.meti_demand_stats on the cadence the catalogue records (issue #743).
 
-Loader: dt/ingest/ingest_meti_demand.py --fiscal-year N, as it runs by hand: it replaces that fiscal year's range of the two tables from the held
+Loader: dt/ingest/ingest_meti_fy2024.py --fiscal-year N, as it runs by hand: it replaces that fiscal year's range of the two tables from the held
 workbooks 6-1-N.xlsx and 6-2-N.xlsx, in one transaction. N is the Param `fiscal_year` of a manual run; with none the loader skips (#1418). It
 does not take the database lock, so the task's lock check alone keeps it from meeting another writer.
 
