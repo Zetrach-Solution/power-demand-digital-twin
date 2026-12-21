@@ -32,19 +32,12 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LOCK = ROOT / "requirements_lock.txt"
-# The import roots: the repository (dt) and the scenario engine's sources (pddt_scenarios, decision 0081), whose spec model is the write route's body.
+# The import roots: the repository (dt) and the scenario engine's sources (pddt_scenarios, decision 0081), whose spec model is the write route's body. The
+# modification types are loaded through the entry-point group pddt.scenarios, not imported: the modules the root pyproject.toml registers there are entries too.
 SOURCE_ROOTS = {"dt": "", "pddt_scenarios": "packages/scenario-engine/src"}
-# The modification types are loaded through the entry-point group, not imported: the modules the root pyproject.toml registers there are entries too.
-ENTRY_POINT_GROUPS = ["pddt.scenarios"]
 BUILD_DISTS = ["setuptools"]
-
-
-def entry_point_modules(root):
-    eps = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["entry-points"]
-    return sorted({v.split(":")[0] for g in ENTRY_POINT_GROUPS for v in eps[g].values()})
-
-
-ENTRY = ["dt.api.main", "dt.api.app", *entry_point_modules(ROOT)]
+ENTRY = ["dt.api.main", "dt.api.app", *sorted({v.split(":")[0] for v in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+                                               ["project"]["entry-points"]["pddt.scenarios"].values()})]
 # files the API reads at run time by path (not imports): the disclosure policy, the key numbers, the scheduling declarations (each check's expected interval,
 # dt/publish/check_result.py expected(): the host tasks, the ESI accounts' timer and service files, and the Airflow DAG files, read as text and never imported), and everything next to the API's own modules
 # (the OpenAPI contract, the register file)
