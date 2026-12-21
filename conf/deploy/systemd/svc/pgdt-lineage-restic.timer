@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT lineage store (Marquez's database) into the restic repository, daily 04:15 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s

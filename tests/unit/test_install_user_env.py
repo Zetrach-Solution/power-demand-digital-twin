@@ -830,7 +830,8 @@ def _svc_exec(unit):
 
 
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
-RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill")   # decision 0071's pilot: written disabled, no Healthchecks check
+RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill",    # decision 0071's pilot: written disabled, no Healthchecks check
+          "pgdt-lineage-restic")                                                       # and Marquez's database (#1368), the same way
 UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
 WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED)
 # No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
@@ -860,6 +861,7 @@ def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_writt
                         "pgdt-warehouse-pitr-check.timer": ["*-*-* *:20:00 Asia/Tokyo"],
                         "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
                         "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"],
+                        "pgdt-lineage-restic.timer": ["*-*-* 04:15:00 Asia/Tokyo"],
                         "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"]}
 
 

@@ -1,5 +1,5 @@
 # resticprofile's configuration of the small stores' restic backups (decision 0071; RUNBOOK, "restic for the small stores").
-# One profile per kind: airflow on pgdt-svc; keycloak and pub on pgdt-prd. Each account has its own local repository; the units of
+# One profile per kind: airflow and lineage (Marquez's database) on pgdt-svc; keycloak and pub on pgdt-prd. Each account has its own local repository; the units of
 # conf/deploy/host_tasks.yaml run `resticprofile --config <this file> --name <kind> backup` (and `--name repository check`).
 #
 #   - the repository: ~/pgdt/backups/restic, made by the first backup (initialize);
@@ -40,6 +40,13 @@ airflow:
     stdin-command: "docker exec pgdt_airflow_db pg_dump -Fc -Z 0 -U airflow airflow"
     stdin-filename: airflow.dump
     tag: [airflow]
+
+lineage:
+  inherit: repository
+  backup:
+    stdin-command: "docker exec pgdt_marquez_db pg_dump -Fc -Z 0 -U marquez marquez"     # Marquez's every job, run and lineage event
+    stdin-filename: lineage.dump
+    tag: [lineage]
 
 keycloak:
   inherit: repository

@@ -207,7 +207,7 @@ def test_the_profiles_back_up_each_kind_from_its_container_into_one_repository_w
     assert base["check"] == {"read-data-subset": "10%"}
     assert {k: base["retention"][k] for k in ("after-backup", "keep-daily", "keep-monthly", "prune", "tag")} == {
         "after-backup": True, "keep-daily": 7, "keep-monthly": 12, "prune": True, "tag": True}
-    live = {"airflow": "pgdt_airflow_db", "keycloak": "pgdt-prd-kcdb", "pub": "pgdt_pub_prd"}
+    live = {"airflow": "pgdt_airflow_db", "lineage": "pgdt_marquez_db", "keycloak": "pgdt-prd-kcdb", "pub": "pgdt_pub_prd"}
     for kind, container in live.items():
         backup = p[kind]["backup"]
         assert p[kind]["inherit"] == "repository" and backup["stdin-filename"] == f"{kind}.dump" and backup["tag"] == [kind], kind
