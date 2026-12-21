@@ -116,5 +116,43 @@ def test_every_cadence_migrate_076_writes_is_a_word_this_module_reads():
     assert set(cadence.CADENCES) == {"daily", "monthly", "quarterly", "yearly in <Month>", "irregular", "once"}
 
 
+def _dbt_cadences():
+    """{schema.table: update_freq} of every source table dbt declares (dbt/models/sources.yml and sources_inputs.yml, config meta; #1172)."""
+    import yaml
+
+    out = {}
+    for name in ("sources.yml", "sources_inputs.yml"):
+        for src in yaml.safe_load((REPO / "dbt" / "models" / name).read_text(encoding="utf-8"))["sources"]:
+            for t in src["tables"]:
+                out[f"{src['schema']}.{t.get('identifier') or t['name']}"] = ((t.get("config") or {}).get("meta") or {}).get("update_freq")
+    return out
+
+
+def test_every_table_a_loader_family_writes_has_a_dbt_cadence_the_module_reads(monkeypatch):
+    """#1345: dbt declares each table of orchestration/pgdt_loaders.py FAMILIES with an update_freq of CADENCES, so the catalogue dbt generates
+    (models/catalogue/table_catalog.sql) gives every loader DAG the cadence it reads."""
+    monkeypatch.setenv("PGDT_DAG_STATE_DIR", "/srv/pgdt_state")
+    for name in ("pgdt_pins", "pgdt_loaders"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(REPO / "orchestration"))
+    import pgdt_loaders
+
+    declared = _dbt_cadences()
+    tables = [t for family in pgdt_loaders.FAMILIES.values() for t in family.tables]
+    assert tables
+    missing = sorted(t for t in tables if declared.get(t) is None)
+    assert not missing, missing
+    for t in tables:
+        cadence.is_due(declared[t], D(2027, 4, 1))                                            # raises ValueError for a word outside CADENCES
+
+
+def test_the_tables_of_migrate_076_carry_its_cadence_words_in_dbt_exactly():
+    sql = (REPO / "db" / "migrate_076_loader_cadence.sql").read_text(encoding="utf-8")
+    words = dict(re.findall(r"\('public_data', '(\w+)',\s*'([^']+)',", sql))
+    assert len(words) == 15
+    declared = _dbt_cadences()
+    assert {t: declared.get(f"public_data.{t}") for t in words} == words
+
+
 def test_the_exit_codes_are_the_ones_the_dags_read():
     assert (cadence.DUE, cadence.NOT_DUE, cadence.CANNOT_JUDGE) == (0, 99, 1)          # 99: pgdt_loaders.SKIPPED, the task's skip_on_exit_code

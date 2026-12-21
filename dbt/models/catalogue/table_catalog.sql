@@ -6,11 +6,12 @@
 -- A relation is its schema and its name in the target: a source's schema and identifier, a model's schema (generate_schema_name) and alias. A relation
 -- declared more than once (the register, under two source names; a reader view's name, declared as a source for C43 and built as a model)
 -- is one row: a source's declaration before a model's, and among sources the first by unique_id, so the row is the same on every target. Its
--- declarations must name the same five facts, or the build stops.
+-- declarations must name the same facts, or the build stops.
 --
--- notes has no counterpart in the graph and is null; updated_at is the start of the run that built the row.
-{%- set facts_named = ['sensitivity', 'usage', 'owner', 'update_freq', 'source'] %}
-{%- set text_columns = ['schema_name', 'table_name', 'description', 'source', 'sensitivity', 'update_freq', 'owner', 'usage'] %}
+-- notes is the fact notes of config meta, which only a declaration whose catalogue row has notes carries (#1345); updated_at is the start of the
+-- run that built the row.
+{%- set facts_named = ['sensitivity', 'usage', 'owner', 'update_freq', 'source', 'notes'] %}
+{%- set text_columns = ['schema_name', 'table_name', 'description', 'source', 'sensitivity', 'update_freq', 'owner', 'notes', 'usage'] %}
 {%- set rows = {} %}
 {%- set order = [] %}
 {%- if execute %}
@@ -49,7 +50,7 @@ select
     sensitivity::text as sensitivity,
     update_freq::text as update_freq,
     owner::text as owner,
-    null::text as notes,
+    notes::text as notes,
     '{{ run_started_at.isoformat() }}'::timestamptz as updated_at,
     usage::text as usage
 {%- if order %}

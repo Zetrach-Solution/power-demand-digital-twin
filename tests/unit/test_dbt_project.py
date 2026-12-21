@@ -491,9 +491,9 @@ def test_the_grants_file_equals_the_declared_sources():
 
 
 def test_a_catalogue_only_source_is_a_catalogue_row_dbt_neither_holds_a_grant_on_nor_reads():
-    """The catalogue-only sources (#1172, slice 2b): each of their relations has a catalogue row (a sensitivity), sits outside validation and
-    proprietary, is declared by no other source, is in no list of grants.yml, and carries no test and no freshness; no SQL of the project names
-    the source, so declaring it never makes dbt read a relation it holds no grant on."""
+    """The catalogue-only sources (#1172, slice 2b): each of their relations has a catalogue row (a sensitivity), is declared by no other source,
+    is in no list of grants.yml, and carries no test and no freshness; no SQL of the project names the source, so declaring it never makes dbt
+    read a relation it holds no grant on (validation's among them, #1345)."""
     grants = yaml.safe_load(_text("grants.yml"))
     granted = set(grants["select"]) | {t for rels in grants["select_by_migration"].values() for t in rels}
     granted |= {v for views in grants["views_by_migration"].values() for v in views}
@@ -502,7 +502,6 @@ def test_a_catalogue_only_source_is_a_catalogue_row_dbt_neither_holds_a_grant_on
     others = {f"{s['schema']}.{t['name']}" for s in _all_sources() if not _catalogue_only(s) for t in s["tables"]}
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros", "snapshots", "analyses") for p in (DBT / d).rglob("*.sql"))
     for src in only:
-        assert src["schema"] not in ("validation", "proprietary"), src["name"]
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]""", code), src["name"]
         for t in src["tables"]:
             rel = f"{src['schema']}.{t['name']}"
@@ -545,8 +544,9 @@ def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivit
 
 
 def test_every_catalogue_fact_is_english_ascii_text():
-    """The language rule (CLAUDE.md): a catalogue fact is English. The parsed value is checked, so a YAML \\u escape does not hide other text."""
-    bad = {(k, f): m[f] for k, m in _catalogue_facts().items() for f in CATALOGUE_FACTS if isinstance(m.get(f), str) and not m[f].isascii()}
+    """The language rule (CLAUDE.md): a catalogue fact, and its notes, is English. The parsed value is checked, so a YAML \\u escape does not hide
+    other text."""
+    bad = {(k, f): m[f] for k, m in _catalogue_facts().items() for f in (*CATALOGUE_FACTS, "notes") if isinstance(m.get(f), str) and not m[f].isascii()}
     assert not bad, bad
 
 
