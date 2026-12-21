@@ -185,6 +185,7 @@ MARKED = {
     "dt/validate/stage2_monthly_blend.py": 45,
     "dt/validate/station_scores.py": 18,
     "dt/validate/t2_capture.py": 110,
+    "dt/validate/tepco_tier1_fullyear_validate.py": 41,
     "dt/validate/tier_notes.py": 235,
     "dt/validate/truth_completeness.py": 9,
     "dt/validate/uncertainty_band.py": 6,
