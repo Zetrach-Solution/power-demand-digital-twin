@@ -62,7 +62,7 @@
   --map-boundary: 217 14% 72%;
   --map-label: 215 32% 18%;
   --map-label-halo: 216 26% 96%;
-  --map-label-water: 217 24% 46%;
+  --map-label-water: 217 24% 42%;
 }
 
 /* The dark theme's basemap colours; the rest of the dark tokens arrive with the restyle. */

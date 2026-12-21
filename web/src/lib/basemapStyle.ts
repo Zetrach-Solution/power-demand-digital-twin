@@ -213,9 +213,9 @@ export const COAST_MAXZOOM = 9;
 
 /** The zoom from which the place names of other countries are drawn at all. */
 export const ABROAD_MINZOOM = 7;
-/** A place label outside Japan is one size step below the Japanese labels (they are 12 to 13 px) and muted. */
+/** A place label outside Japan is one size step below the Japanese labels (they are 12 to 13 px) and muted, no further than 4.5:1 on the land and the water allows (basemapStyle.test.ts). */
 const ABROAD_TEXT_SIZE = 11;
-const ABROAD_TEXT_OPACITY = 0.6;
+export const ABROAD_TEXT_OPACITY = 0.75;
 
 /** A flavour's filters are in the legacy form (`["==", "kind", "locality"]`); `within` exists only as an expression, and the two forms cannot be mixed, so the legacy ones are written as expressions first. */
 function asExpression(f: unknown): unknown {

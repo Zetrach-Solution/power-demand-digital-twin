@@ -1,7 +1,11 @@
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { hslTripletToRgb, type Rgb } from "./color";
+import { contrast } from "./noValueTile";
 import {
   ABROAD_MINZOOM,
+  ABROAD_TEXT_OPACITY,
   basemapStyle,
   flavorFor,
   MAP_TOKENS,
@@ -172,6 +176,71 @@ describe("the Northern Territories", () => {
     expect(inside(polys, 145.58, 43.33), "Nemuro").toBe(false);
     expect(inside(polys, 144.38, 43.33), "Kushiro").toBe(false);
     expect(inside(polys, 141.67, 45.41), "Wakkanai").toBe(false);
+  });
+});
+
+// The labels are drawn into a WebGL canvas, which axe cannot read, so their contrast (WCAG 2.2 SC 1.4.3, 4.5:1) is measured here on the stylesheets the map reads its tokens from.
+// Two cascades: the page's (tokens.css, with its dark block on the root), and the Control frame's, where the map runs (control.css over tokens.css; the page root carries no theme).
+const block = (file: string, selector: string): Record<string, string> => {
+  const css = readFileSync(new URL(`../styles/${file}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const at = css.indexOf(`${selector} {`);
+  expect(at, `${selector} in ${file}`).toBeGreaterThan(-1);
+  const body = css.slice(at, css.indexOf("}", at));
+  return Object.fromEntries([...body.matchAll(/(--[\w-]+): *([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+};
+const page = block("tokens.css", ":root");
+const CASCADES = {
+  "page light": page,
+  "page dark": { ...page, ...block("tokens.css", ':root[data-theme="dark"]') },
+  "frame light": { ...page, ...block("control.css", '[data-look="control"][data-theme="light"]') },
+  "frame dark": { ...page, ...block("control.css", '[data-look="control"][data-theme="dark"]') },
+};
+const over = (fg: Rgb, bg: Rgb, alpha: number): Rgb =>
+  fg.map((v, i) => Math.round(bg[i]! + (v - bg[i]!) * alpha)) as Rgb;
+const pairs = (t: Record<string, string>): [string, number][] => {
+  const c = (name: string) => hslTripletToRgb(t[name] ?? "")!;
+  const abroad = `--map-label at ${ABROAD_TEXT_OPACITY}`;
+  return [
+    ["--map-label on --map-land", contrast(c("--map-label"), c("--map-land"))],
+    ["--map-label on --map-label-halo", contrast(c("--map-label"), c("--map-label-halo"))],
+    ["--map-label-water on --map-water", contrast(c("--map-label-water"), c("--map-water"))],
+    ["--map-label-water on --map-label-halo", contrast(c("--map-label-water"), c("--map-label-halo"))],
+    [
+      `${abroad} on --map-land`,
+      contrast(over(c("--map-label"), c("--map-land"), ABROAD_TEXT_OPACITY), c("--map-land")),
+    ],
+    [
+      `${abroad} on --map-water`,
+      contrast(over(c("--map-label"), c("--map-water"), ABROAD_TEXT_OPACITY), c("--map-water")),
+    ],
+    ["--ink on --bg (place names)", contrast(c("--ink"), c("--bg"))],
+    ["--map-label-water on --bg (place names)", contrast(c("--map-label-water"), c("--bg"))],
+  ];
+};
+/** Pairs measured short today and open on defect #304 (docs/product/defects.md). Each is asserted to be still short, so a fix fails here until its entry is removed. */
+const OPEN = new Set([
+  "page dark: --map-label-water on --bg (place names)",
+  "frame light: --map-label-water on --map-water",
+  "frame light: --map-label-water on --map-label-halo",
+  "frame light: --map-label-water on --bg (place names)",
+  "frame dark: --map-label on --map-land",
+  "frame dark: --map-label-water on --map-label-halo",
+  "frame dark: --map-label at 0.75 on --map-land",
+  "frame dark: --map-label at 0.75 on --map-water",
+]);
+
+describe("the contrast of the map's labels, in both themes and both cascades", () => {
+  const table = Object.entries(CASCADES).flatMap(([name, t]) =>
+    pairs(t).map(([pair, ratio]) => [`${name}: ${pair}`, ratio] as const),
+  );
+  it("every pair reaches 4.5:1, but for those open on #304", () => {
+    console.info(table.map(([p, r]) => `${r.toFixed(2)}  ${p}${OPEN.has(p) ? "  (open, #304)" : ""}`).join("\n"));
+    for (const [p, r] of table) {
+      expect(Number.isFinite(r), p).toBe(true);
+      if (OPEN.has(p)) expect(r, `${p} now passes: remove it from OPEN`).toBeLessThan(4.5);
+      else expect(r, p).toBeGreaterThanOrEqual(4.5);
+    }
+    expect([...OPEN].filter((p) => !table.some(([q]) => q === p))).toEqual([]);
   });
 });
 

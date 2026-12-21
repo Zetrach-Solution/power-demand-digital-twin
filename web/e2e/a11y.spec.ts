@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./base";
 import { show } from "./helpers";
 
-// Accessibility: axe on every main view, member and internal, EN and JA, at desktop and phone width (the projects). No serious or critical violation is allowed.
+// Accessibility: axe on every main view, member and internal, EN and JA, dark and light, at desktop and phone width (the projects). No serious or critical violation is allowed.
 // Each view is opened in a state that shows what a person would see: the map with a selected station, the card of a station with a value, the card of a
 // station with no value, the function region and the time view.
 
@@ -12,8 +12,18 @@ const views = [
   { name: "headroom map", path: "/map?layer=headroom", ready: "map-region" },
 ] as const;
 
+// Each audit runs in both themes: dark is the default (src/shell/theme.ts), light is the member's choice kept in the browser.
+const themes = ["dark", "light"] as const;
+const useTheme = (page: Page, theme: (typeof themes)[number]) =>
+  page.addInitScript((t) => window.localStorage.setItem("pgdt.theme", t), theme);
+
 async function audit(page: Page, label: string) {
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  // Text axe cannot decide (over an image or a canvas) is listed for a reader, not failed: the map's canvas labels are measured in basemapStyle.test.ts.
+  const unsure = result.incomplete
+    .filter((v) => v.id === "color-contrast")
+    .flatMap((v) => v.nodes.map((n) => n.target.join(" ")));
+  if (unsure.length) await test.info().attach(`color-contrast incomplete: ${label}`, { body: unsure.join("\n") });
   const bad = result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   const summary = bad.map(
     (v) =>
@@ -25,40 +35,44 @@ async function audit(page: Page, label: string) {
   expect(summary, `${label}\n${summary.join("\n")}`).toEqual([]);
 }
 
-for (const lang of ["en", "ja"] as const)
-  for (const audience of ["member", "internal"] as const) {
-    const q = `lang=${lang}${audience === "internal" ? "&audience=internal" : ""}`;
-    for (const v of views)
-      test(`a11y: ${v.name}, ${lang}, ${audience}`, async ({ page }) => {
-        await page.goto(`${v.path}${v.path.includes("?") ? "&" : "?"}${q}`);
-        await expect(page.getByTestId(v.ready)).toBeVisible();
-        await page.waitForTimeout(500);
-        await audit(page, `${v.name} ${lang} ${audience}`);
-        if (v.ready === "map-region") {
-          // The headroom page has no time row on the phone sheet, so its time region is not in the loop.
-          for (const r of (v.path.includes("headroom") ? ["function", "display"] : ["function", "time", "display"]) as (
-            "function" | "time" | "display"
-          )[]) {
-            await show(page, r);
-            await page.waitForTimeout(300);
-            await audit(page, `${v.name} / ${r} ${lang} ${audience}`);
+for (const theme of themes)
+  for (const lang of ["en", "ja"] as const)
+    for (const audience of ["member", "internal"] as const) {
+      const q = `lang=${lang}${audience === "internal" ? "&audience=internal" : ""}`;
+      const tag = `${lang}, ${audience}, ${theme}`;
+      for (const v of views)
+        test(`a11y: ${v.name}, ${tag}`, async ({ page }) => {
+          await useTheme(page, theme);
+          await page.goto(`${v.path}${v.path.includes("?") ? "&" : "?"}${q}`);
+          await expect(page.getByTestId(v.ready)).toBeVisible();
+          await page.waitForTimeout(500);
+          await audit(page, `${v.name} ${tag}`);
+          if (v.ready === "map-region") {
+            // The headroom page has no time row on the phone sheet, so its time region is not in the loop.
+            for (const r of (v.path.includes("headroom")
+              ? ["function", "display"]
+              : ["function", "time", "display"]) as ("function" | "time" | "display")[]) {
+              await show(page, r);
+              await page.waitForTimeout(300);
+              await audit(page, `${v.name} / ${r} ${tag}`);
+            }
           }
+        });
+
+      test(`a11y: headroom cards, ${tag}`, async ({ page }) => {
+        await useTheme(page, theme);
+        await page.goto(`/map?layer=headroom&${q}`);
+        await expect(page.getByTestId("map-region")).toBeVisible(); // the headroom map opens with nothing selected
+        for (const key of ["AREA_A/S02", "AREA_A/S08", "AREA_C/S16"]) {
+          await show(page, "map");
+          await page.getByTestId("map-search-input").fill(key);
+          await page.getByTestId("map-search-result").first().click();
+          await show(page, "display");
+          await page.waitForTimeout(300);
+          await audit(page, `headroom card ${key} ${tag}`);
         }
       });
-
-    test(`a11y: headroom cards, ${lang}, ${audience}`, async ({ page }) => {
-      await page.goto(`/map?layer=headroom&${q}`);
-      await expect(page.getByTestId("map-region")).toBeVisible(); // the headroom map opens with nothing selected
-      for (const key of ["AREA_A/S02", "AREA_A/S08", "AREA_C/S16"]) {
-        await show(page, "map");
-        await page.getByTestId("map-search-input").fill(key);
-        await page.getByTestId("map-search-result").first().click();
-        await show(page, "display");
-        await page.waitForTimeout(300);
-        await audit(page, `headroom card ${key} ${lang} ${audience}`);
-      }
-    });
-  }
+    }
 
 // The keyboard walk, with no mouse: reach a station from the search box, open its card and the claim behind it, play and pause the time cursor, step the
 // slider, and download. Run at desktop width, where every region is in the tab order at once (a phone reaches a region through its tabs, also by keyboard).
