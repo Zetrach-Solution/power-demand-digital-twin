@@ -73,8 +73,8 @@ Each row names what a CGMES model needs, whether PDDT holds it, and where. Every
 | `GeographicalRegion`, `SubGeographicalRegion` (EQ) | containment | yes: the utility and its area | the register's utility |
 | `Substation` with name and identifier (EQ) | containment, the join to the utility's own model | yes, keyed by the register key, **not** by the utility's own model identifier (mRID) | `pub.station` |
 | `Location`, `PositionPoint` (GL) | maps | yes, for the register's stations | the station's label coordinates |
-| `BaseVoltage`, `VoltageLevel` (EQ), primary side | containment, nominal voltage | yes | `primary_voltage` (`canonical.haihen_roster.pri_kv`, served as `pub.station.primary_kv`; the glossary's row for 一次電圧) |
-| `VoltageLevel` (EQ), secondary side | the feeder side | only a nominal class, not per station | none: the register has no reliable secondary voltage (`docs/GLOSSARY.md`, 一次電圧) |
+| `BaseVoltage`, `VoltageLevel` (EQ), primary side | containment, nominal voltage | yes | `canonical.haihen_roster.pri_kv`, served as `pub.station.primary_kv` (the glossary's row for primary voltage) |
+| `VoltageLevel` (EQ), secondary side | the feeder side | only a nominal class, not per station | none: no served table carries a secondary voltage per station |
 | `PowerTransformer`, `PowerTransformerEnd.ratedS` (EQ) | thermal limit | an aggregate only: operating capacity and equipment capacity per station, not per bank | `operating_capacity_mw`, `equipment_capacity_mw` (`docs/DATA_CONTRACT.md` §1) |
 | `PowerTransformerEnd` r, x, tap changer (EQ, SSH) | power flow | **no**: not published | none |
 | `ACLineSegment` with r, x, length; `ConnectivityNode`, `Terminal` (EQ, TP) | power flow, which station feeds which | **no**: Japan publishes no feeder topology and no distribution impedances (decision 0080 point 6; `docs/REJECTED.md`, "An AC power-flow engine") | none |
