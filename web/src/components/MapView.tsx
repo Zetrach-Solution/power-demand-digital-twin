@@ -38,9 +38,11 @@ import { resolved } from "@/lib/origin";
 maplibregl.setWorkerUrl(workerUrl);
 
 // The basemap is a background colour only. The scaffold loads nothing from a third-party host; the chosen tile source, with its terms, arrives with the design.
-// GSI's pale map is the one basemap for every module. VITE_BASEMAP_URL overrides it; an empty value draws the background only (the end-to-end
-// tests use that, so they need no network). Self-hosted tiles replace this for production.
-const BASEMAP = import.meta.env.VITE_BASEMAP_URL ?? "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
+// The raster fallback is GSI's blank map (白地図: boundaries and coastlines, no names, zoom 5 to 14), so the only names on any build are our own symbol layers with token halos.
+// VITE_BASEMAP_URL overrides it; an empty value draws the background only (the end-to-end tests use that, so they need no network). The vector basemap replaces it where named.
+const BASEMAP = import.meta.env.VITE_BASEMAP_URL ?? "https://cyberjapandata.gsi.go.jp/xyz/blank/{z}/{x}/{y}.png";
+/** The deepest zoom GSI serves the blank map at; MapLibre overzooms beyond it. */
+const BASEMAP_MAXZOOM = 14;
 /**
  * The self-hosted vector basemap (a PMTiles file on our own host or the loopback), where the build names it: VITE_BASEMAP_PMTILES_URL, or `?basemap=<url>` in a development
  * build. With it the vector style is the basemap, in the theme on screen (`data-theme="dark"` on the page, else light); without it the raster above is.
@@ -52,12 +54,8 @@ const VECTOR_BASEMAP = resolved(
     (import.meta.env.VITE_BASEMAP_PMTILES_URL as string | undefined) ||
     undefined,
 );
-/**
- * How the third party's pale raster is drawn. Opaque, so the tile's own white is not blended with the background colour (that lowered every label's contrast);
- * a little extra contrast around the mid grey, which darkens the labels that are darker than it. The place names are in the raster and cannot be restyled, so
- * what these two properties can reach is limited; the Designer's measurement on the label pixels says where it ends (issue 1291).
- */
-export const BASEMAP_PAINT = { "raster-opacity": 1, "raster-contrast": 0.3 } as const;
+/** How the raster fallback is drawn: opaque, so the tile is not blended with the background colour. It carries no names, so nothing in it needs its contrast raised (#304). */
+export const BASEMAP_PAINT = { "raster-opacity": 1 } as const;
 /** The basemap style. The credit is not in it: it is an attribution control, replaced when the page's language changes. */
 // The theme and the map colours are read where the map is: inside the Control frame the tokens are scoped to the frame, not to the page root.
 const themeAt = (from: Element): BasemapTheme =>
@@ -93,7 +91,7 @@ const rasterStyle = (ground: string, tiles = true): maplibregl.StyleSpecificatio
             type: "raster",
             tiles: [BASEMAP],
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: BASEMAP_MAXZOOM,
           },
         }
       : {},
@@ -392,7 +390,7 @@ export function MapView({
     map.addControl(o as unknown as maplibregl.IControl);
     overlay.current = o;
     // The place names are a second map above the overlay's canvas, only where the build names the tile file; the first map's drawing is untouched.
-    const detachNames = PLACE_NAMES_URL ? attachPlaceNames(map, PLACE_NAMES_URL) : undefined;
+    const detachNames = PLACE_NAMES_URL ? attachPlaceNames(map, PLACE_NAMES_URL, !VECTOR_BASEMAP) : undefined;
     // Where the names map is on the screen it names the prefectures, so the basemap's own prefecture labels are not drawn: both sources named the same places, one beside the other. They come
     // back the moment the names are not drawn. (Municipalities are the basemap's, except in the Northern Territories: placeNames.ts.)
     const oneName = (drawn: boolean) => {

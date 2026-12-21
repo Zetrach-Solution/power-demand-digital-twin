@@ -8,7 +8,7 @@ At substation zoom the service-area fills cover the basemap, so the place names 
 
 ## What the source offers (checked 2026-11-11)
 
-1. **The raster tiles in use** (GSI pale map, `cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png`): the names are baked into the image. GSI's tile list has no labels-only raster.
+1. **The raster tiles then in use** (GSI pale map): the names are baked into the image. GSI's tile list has no labels-only raster; its blank map (`xyz/blank`) has no names at all, and is now the raster fallback (design-system.md §9).
 2. **GSI optimal vector tiles** (same host): the names are a separate data layer (source layer `Anno`), so a labels-only style is possible. Facts:
    - Delivery: one PMTiles file, `https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/optimal_bvmap-v1.pmtiles` (about 17 GB, served with HTTP range requests and `Access-Control-Allow-Origin: *`, so a browser reads only the tiles it needs). The older per-tile `.pbf` route still answers, but its data stops at October 2023 and GSI says it will be withdrawn. Use the PMTiles file, whose data is as of 2026-07-01.
    - Zoom range: vector zoom 4 to 16, overzoomed beyond. A vector zoom is one lower than the raster zoom at the same screen scale. The map's maximum zoom (13) is inside the range.

@@ -68,13 +68,17 @@ export function fontStack(): string {
   }
 }
 
-/** The labels-only style. Sizes: 12 px where names first appear, 13 px from city zoom; prefecture names the same size. Water names take `waterInk` (the map's water-label token, no hue). */
+/**
+ * The labels-only style. Sizes: 12 px where names first appear, 13 px from city zoom; prefecture names the same size. Water names take `waterInk` (the map's water-label token, no hue).
+ * `allMunicipalities` is for the raster fallback, whose blank tiles name nothing: the municipalities are then this layer's everywhere.
+ */
 export function placeNameStyle(
   glyphs: string,
   tileUrl: string,
   ink: string,
   halo: string,
   waterInk: string = ink,
+  allMunicipalities = false,
 ): maplibregl.StyleSpecification {
   const base = {
     type: "symbol" as const,
@@ -110,16 +114,18 @@ export function placeNameStyle(
         filter: filter(PLACE_CODES.water),
         paint: paint(waterInk),
       },
-      // Municipality names come from this source only in the Northern Territories, where the basemap names nothing (its own labels are not drawn there, basemapStyle.ts); everywhere else the
-      // basemap names the municipalities and this layer does not, so each place is named once.
+      // Over the vector basemap, municipality names come from this source only in the Northern Territories, where the basemap names nothing (its own labels are not drawn there,
+      // basemapStyle.ts); everywhere else the basemap names them and this layer does not, so each place is named once. Over the raster fallback this layer names them all.
       {
         ...base,
         id: "names-municipality",
-        filter: [
-          "all",
-          filter(PLACE_CODES.municipality),
-          ["within", NORTHERN_TERRITORIES],
-        ] as unknown as maplibregl.FilterSpecification,
+        filter: allMunicipalities
+          ? filter(PLACE_CODES.municipality)
+          : ([
+              "all",
+              filter(PLACE_CODES.municipality),
+              ["within", NORTHERN_TERRITORIES],
+            ] as unknown as maplibregl.FilterSpecification),
         paint: paint(ink),
       },
       { ...base, id: "names-prefecture", filter: filter(PLACE_CODES.prefecture), paint: paint(ink) },
@@ -152,7 +158,7 @@ async function glyphRange(params: { url: string }): Promise<{ data: ArrayBuffer 
  * (the names are decoration; the station card names the station), and keeps it on the same camera as `main`. Returns what removes it. A failure of any kind
  * leaves nothing behind and says nothing.
  */
-export function attachPlaceNames(main: maplibregl.Map, tileUrl: string): () => void {
+export function attachPlaceNames(main: maplibregl.Map, tileUrl: string, allMunicipalities = false): () => void {
   let names: maplibregl.Map | null = null;
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
@@ -174,6 +180,7 @@ export function attachPlaceNames(main: maplibregl.Map, tileUrl: string): () => v
         tokenColour("--ink", "#141c27", main.getContainer()),
         tokenColour("--bg", "#f3f5f8", main.getContainer()),
         tokenColour("--map-label-water", "#767b81", main.getContainer()),
+        allMunicipalities,
       ),
       center: main.getCenter(),
       zoom: main.getZoom(),

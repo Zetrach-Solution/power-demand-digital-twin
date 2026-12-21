@@ -26,6 +26,12 @@ describe("the place-name style", () => {
     const f = JSON.stringify((style.layers.find((l) => l.id === "names-municipality") as { filter: unknown }).filter);
     expect(f).toContain('"within"');
     expect(f).toContain("1301");
+    // Over the raster fallback, which names nothing, the municipalities are this source's everywhere.
+    const all = placeNameStyle("g", "t", "#141c27", "#f3f5f8", "#767b81", true).layers.find(
+      (l) => l.id === "names-municipality",
+    );
+    expect(JSON.stringify((all as { filter: unknown }).filter)).not.toContain("within");
+    expect(JSON.stringify((all as { filter: unknown }).filter)).toContain("1301");
     // Prefectures and water are this source's everywhere.
     expect(
       JSON.stringify((style.layers.find((l) => l.id === "names-prefecture") as { filter: unknown }).filter),
