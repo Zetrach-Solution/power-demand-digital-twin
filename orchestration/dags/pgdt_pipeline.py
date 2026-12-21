@@ -81,8 +81,9 @@ ALLOW_DB_WRITE. Every other script runs as it runs by hand, as dt/db's default p
 **The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
 run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
 environment (a task's env is templated), never into the command, since a manual run id is free text. dt/registry/tracking.py tags the MLflow
-run with them; no other task is given them. MLflow is the host setting `MLFLOW_TRACKING_URI`, which orchestration/wsl/airflow_env.sh
-exports to Airflow and its tasks; without it the estimate stops before it writes.
+run with them; no other task here is given them, and elsewhere only estimate_run's plan (both from pgdt_pins.ENGINE_RUN_ENV). MLflow is
+the host setting `MLFLOW_TRACKING_URI`, which orchestration/wsl/airflow_env.sh exports to Airflow and its tasks; without it the estimate
+stops before it writes.
 
 **The publication database's DSN** is read by the key_numbers task itself, at run time, from a file by path: the host setting
 `PGDT_PUB_DSN_RO_FILE` of dt/paths.py, from the environment or the host env file, a file outside the repository with mode 600 whose first
@@ -128,6 +129,7 @@ from airflow.sdk import DAG, Param
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import (
+    ENGINE_RUN_ENV,
     OWNER,
     PYTHON,
     REFUSED,
@@ -206,13 +208,6 @@ READ_ROLE = "pgdt_ops_ro"
 # The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
 # DSN_FILE_ROLES). Read when the DAG file is parsed, as PUB_DSN_FILE is; the file itself is read by dt/db in the estimate's own process.
 ENGINE_DSN_FILE = paths.setting("PGDT_ENGINE_DSN_FILE", required=False) or ""
-# The run's ids (the docstring's "The run's ids"): Airflow renders them into the estimate task's environment alone, never into a command. The
-# OpenLineage run id is the provider's macro, empty where the provider's plugin is not loaded (PGDT_LINEAGE=off).
-LINEAGE_RUN_ID = (
-    "{{ macros.OpenLineageProviderPlugin.lineage_run_id(task_instance) "
-    "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
-)
-ENGINE_RUN_ENV = {"PGDT_DAG_RUN_ID": "{{ run_id }}", "PGDT_LINEAGE_RUN_ID": LINEAGE_RUN_ID}
 PERSIST_AS_ENGINE = f'{CHECK_LOCK}; DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
 NO_ENGINE_DSN = (
     "echo \"refusing to run: the host setting PGDT_ENGINE_DSN_FILE (the file that holds pgdt_engine's DSN) is not set, in the environment "

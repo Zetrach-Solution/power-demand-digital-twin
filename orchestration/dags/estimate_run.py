@@ -1,0 +1,161 @@
+"""estimate_run: the one generic batch inference DAG (decision 0081 point 3). It runs a registered model version's image by digest, area by
+area, as one tracked shadow run whose output only MLflow holds (decision 0080 point 2, decision 0082 point 2, the glossary's "shadow run").
+
+A run is triggered with four Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
+score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest).
+
+**How it runs.**
+
+1. **plan**: `dt.registry.estimate_job:plan_main`, the checkout's code (pgdt_pins.task): resolves `<model>@<alias>` once, exports the inputs
+   to the scratch folder `<state>/estimate_run/current/inputs`, opens the MLflow run tagged `estimate_outputs=pending` and prints a JSON
+   object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`.
+2. **areas**: a TaskFlow task that only parses that JSON into one set of DockerOperator arguments per area: the image, the model's
+   repository (MODELS, never read from MLflow) at the digest plan read, refused unless it is `sha256:<64 hex>`; and the arguments of the
+   image's entry point (`substation-load score --inputs /data/inputs`, packages/substation-load/Dockerfile). It imports nothing of the
+   repository.
+3. **score_area**, mapped over those arguments (Airflow's dynamic task mapping, `expand_kwargs`): the provider's DockerOperator runs the
+   image, one area at a time (`max_active_tis_per_dagrun=1`: the package's own rule, batch.py), and writes `hourly_<AREA>.parquet` and
+   `derived_<AREA>.json` to the scratch folder's `out/`. `@task.docker`, the same provider's TaskFlow form, would replace the entry point
+   with a Python callable, which this image does not take.
+4. **record** (trigger rule none_failed): `estimate_job:record_main` checks every area's files and logs them to the MLflow run under
+   `hourly/`, tagged `estimate_outputs=complete`. No outlets: nothing consumes a shadow run.
+5. **fail** (trigger rule one_failed, downstream of plan, score_area and record): `estimate_job:fail_main` tags the run `failed` and ends it.
+
+The Params reach plan only as environment variables, quoted in its command; the run id reaches record and fail only as plan's output in
+their environment, from which the command takes the MLflow run id (32 hex) and nothing else. The container gets its arguments as a list,
+never through a shell. One run at a time (`max_active_runs=1`): the scratch folder is the DAG's alone.
+
+**Where things come from.** The Docker daemon: `DOCKER_HOST`, the account's rootless socket (orchestration/wsl/airflow_env.sh). In the
+container, as root, which under rootless Docker is the account itself: MLflow at `http://mlflow:5000` on the network `pgdt-mlflow` (the
+server's alias, conf/deploy/host_tasks.yaml), with the account's `~/.mlflow/credentials` mounted read-only, so no secret passes through
+Airflow; the inputs (read-only), the truth folder, the host setting PGDT_ENGINE_TRUTH_DIR (read-only), and `out/`. MLflow for the checkout
+tasks: `MLFLOW_TRACKING_URI`, the host setting airflow_env.sh exports.
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import sys
+
+import pendulum
+from airflow.providers.docker.operators.docker import DockerOperator
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG, Param, task
+from docker.types import Mount
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from pgdt_pins import ENGINE_RUN_ENV, OWNER, STATE_DIR, call, in_repo, paths  # noqa: E402
+from pgdt_pins import ENV as PINS_ENV  # noqa: E402
+from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
+from pgdt_pins import task as pinned_task  # noqa: E402
+
+DAG_ID = "estimate_run"
+JOB = "dt.registry.estimate_job"
+MINUTES = {"plan": 60, "areas": 2, "score_area": 90, "record": 30, "fail": 10}
+# The registered models this DAG runs, each with its image's repository: the image is this repository at the version's digest.
+MODELS = {"substation-load": "ghcr.io/zetrach-solution/pgdt-substation-load"}
+# substation_load.config.AREAS (a test holds them equal): Airflow's own Python has no engine package.
+AREAS = ("TEPCO", "KANSAI", "CHUBU", "TOHOKU", "KYUSHU", "CHUGOKU", "HOKKAIDO", "HOKURIKU", "SHIKOKU", "OKINAWA")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+# The Params, each a variable of plan's environment (pinned, and listed in WSLENV); and plan's output, in record's and fail's.
+MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR = (
+    "PGDT_ESTIMATE_MODEL", "PGDT_ESTIMATE_ALIAS", "PGDT_ESTIMATE_AREAS", "PGDT_ESTIMATE_KPI_RUN", "PGDT_ESTIMATE_PLAN",
+)
+PINNED = tuple(dict.fromkeys(PINS_PINNED + tuple(ENGINE_RUN_ENV) + (MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR)))
+ENV = {
+    **PINS_ENV,
+    **{var: "" for var in PINNED if var not in PINS_ENV},
+    "WSLENV": ":".join(PINNED),
+}
+PLAN_ENV = {
+    **ENV,
+    **ENGINE_RUN_ENV,
+    MODEL_VAR: "{{ params.model }}",
+    ALIAS_VAR: "{{ params.alias }}",
+    AREAS_VAR: "{{ params.areas | join(',') }}",
+    KPI_RUN_VAR: "{{ params.kpi_run }}",
+}
+RUN_ENV = {**ENV, PLAN_VAR: "{{ ti.xcom_pull(task_ids='plan') or '' }}"}
+PLAN_ARGS = (f'--model "${MODEL_VAR}" --alias "${ALIAS_VAR}" --areas "${AREAS_VAR}" '
+             f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}}')
+# The MLflow run id (32 hex) out of plan's JSON line into `run`; bash's own regex match, so nothing of that line is shell source.
+RUN_FROM_PLAN = f'[[ "${PLAN_VAR}" =~ \\"run_id\\":\\ \\"([0-9a-f]{{32}})\\" ]] && run="${{BASH_REMATCH[1]}}"'
+
+# The container's side (conf/deploy/host_tasks.yaml: pgdt-mlflow.service; RUNBOOK, "MLflow on ESI" step 5, the airflow account).
+SCRATCH = f"{STATE_DIR}/estimate_run/current"
+TRUTH_DIR = paths.setting("PGDT_ENGINE_TRUTH_DIR", required=False) or ""
+CREDENTIALS = str(pathlib.Path.home() / ".mlflow" / "credentials")
+MOUNTS = [
+    Mount(target="/data/inputs", source=f"{SCRATCH}/inputs", type="bind", read_only=True),
+    Mount(target="/data/truth", source=TRUTH_DIR, type="bind", read_only=True),
+    Mount(target="/out", source=f"{SCRATCH}/out", type="bind", read_only=False),
+    Mount(target="/root/.mlflow/credentials", source=CREDENTIALS, type="bind", read_only=True),
+]
+
+
+def step(name, on_no_run):
+    """record or fail: estimate_job's `<name>_main` with `--run` the run plan opened, taken from its output in the environment."""
+    run = f"{JOB}:{name}_main"
+    return {**pinned_task(name, run, MINUTES[name], env=RUN_ENV),
+            "bash_command": in_repo(f"{RUN_FROM_PLAN} || {{ {on_no_run}; }}; {call(run, '--run \"$run\"')}")}
+
+
+with DAG(
+    dag_id=DAG_ID,
+    description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
+    schedule=None,  # triggered, until its inputs are complete from the warehouse (decision 0080 point 2: then on Assets)
+    start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
+    catchup=False,
+    max_active_runs=1,  # the scratch folder is the DAG's alone
+    params={
+        "model": Param("substation-load", type="string", enum=list(MODELS), title="model",
+                       description="The registered model whose version runs."),
+        "alias": Param("challenger", type="string", enum=["challenger", "champion"], title="alias",
+                       description="The alias whose version runs, resolved once by plan."),
+        "areas": Param(list(AREAS), type="array", items={"type": "string", "enum": list(AREAS)}, minItems=1, uniqueItems=True,
+                       title="areas", description="The areas to score, one at a time."),
+        "kpi_run": Param("", type="string", pattern="^[0-9a-f]*$", title="KPI run",
+                         description="The evaluation run whose KPIs the run records; empty: the version's newest."),
+    },
+    default_args={"owner": OWNER},
+    tags=["pgdt", "model"],
+    doc_md=__doc__,
+):
+    plan = BashOperator(**pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV))
+
+    @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
+    def areas(planned, model):
+        """plan's last line of output, a JSON object, as one set of DockerOperator arguments per area. Parses JSON, nothing else."""
+        p = json.loads(planned)
+        if not isinstance(p.get("image_digest"), str) or not DIGEST.fullmatch(p["image_digest"]):
+            raise ValueError(f"plan's image digest {p.get('image_digest')!r} is not sha256:<64 hex>")
+        image = f"{MODELS[model]}@{p['image_digest']}"
+        return [
+            {"image": image, "command": ["--area", area, "--truth", "/data/truth", "--out", "/out", "--model-uri", p["model_uri"],
+                                         "--run-id", p["run_id"], "--model-version", p["model_version"]]}
+            for area in p["areas"]
+        ]
+
+    score_area = DockerOperator.partial(
+        task_id="score_area",
+        docker_url=os.environ.get("DOCKER_HOST"),  # None: the provider's default
+        user="0:0",
+        network_mode="pgdt-mlflow",
+        environment={"MLFLOW_TRACKING_URI": "http://mlflow:5000", "HOME": "/root"},
+        mounts=MOUNTS,
+        mount_tmp_dir=False,
+        auto_remove="success",
+        force_pull=False,
+        do_xcom_push=False,
+        max_active_tis_per_dagrun=1,
+        execution_timeout=datetime.timedelta(minutes=MINUTES["score_area"]),
+    ).expand_kwargs(areas(plan.output, "{{ params.model }}"))
+
+    record = BashOperator(**step("record", 'echo "plan printed no run id" >&2; exit 1'), trigger_rule="none_failed")
+    fail = BashOperator(**step("fail", 'echo "plan opened no run: nothing to mark failed"; exit 0'), trigger_rule="one_failed")
+
+    score_area >> record
+    [plan, score_area, record] >> fail

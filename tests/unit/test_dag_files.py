@@ -145,6 +145,13 @@ class _Partial:
         t.upstream.extend(v.op.task_id for v in mapped.values() if isinstance(v, _Out))
         return t
 
+    def expand_kwargs(self, mapped):
+        """Each mapped value is a dict of arguments; the stand-in result is not resolved (a per-DAG test calls its producer itself)."""
+        t = self.cls(**self.kw)
+        t.mapped = ("kwargs",)
+        t.upstream.append(mapped.op.task_id)
+        return t
+
 
 def _taskflow(**decorator_kw):
     """The stand-in for airflow.sdk.task(...): calling the decorated function builds one task and returns its stand-in result."""
@@ -180,12 +187,26 @@ class _Trigger(_Op):
     """The stand-in for TriggerDagRunOperator: it runs no command and has no environment of its own."""
 
 
+class _Docker(_Op):
+    """The stand-in for the Docker provider's DockerOperator: it runs an image, not the checkout's code."""
+
+
+class _Mount:
+    """The stand-in for docker.types.Mount."""
+
+    def __init__(self, target, source, type="volume", read_only=False, **kw):
+        self.target, self.source, self.type, self.read_only, self.kw = target, source, type, read_only, kw
+
+
 def _load_dag_files(monkeypatch, files=DAGS):
     """{"dag_id.task_id": task} for every task the DAG files build (every DAG file, by default), and the pins module those files read."""
     stubs = {
         "airflow": {}, "airflow.providers": {}, "airflow.providers.standard": {}, "airflow.providers.standard.operators": {},
         "airflow.providers.standard.operators.bash": {"BashOperator": _Bash},
         "airflow.providers.standard.operators.trigger_dagrun": {"TriggerDagRunOperator": _Trigger},
+        "airflow.providers.docker": {}, "airflow.providers.docker.operators": {},
+        "airflow.providers.docker.operators.docker": {"DockerOperator": _Docker},
+        "docker": {}, "docker.types": {"Mount": _Mount},
         "airflow.sdk": {"DAG": _Dag, "Param": _Param, "Asset": _Asset, "AssetAny": lambda *a: a, "task": _taskflow},
         "pendulum": {"datetime": lambda *a, **k: None},
     }
@@ -198,7 +219,7 @@ def _load_dag_files(monkeypatch, files=DAGS):
         monkeypatch.delenv(name, raising=False)
     for name, value in (("PGDT_DAG_STATE_DIR", "/srv/pgdt_state"), ("PGDT_DBT_PASSWORD_FILE", "/srv/secrets/dbt.txt"),
                         ("PGDT_PUB_DSN_RO_FILE", "/srv/secrets/pub_dsn.txt"),
-                        ("PGDT_ENGINE_DSN_FILE", "/srv/secrets/pgdt_engine.dsn"),
+                        ("PGDT_ENGINE_DSN_FILE", "/srv/secrets/pgdt_engine.dsn"), ("PGDT_ENGINE_TRUTH_DIR", "/srv/truth"),
                         ("PGDT_PUB_DSN_RUNNER_FILE", "/srv/secrets/pub_runner.dsn")):   # stand-ins no host has: every task builds its real command
         monkeypatch.setenv(name, value)
     monkeypatch.delitem(sys.modules, "pgdt_pins", raising=False)    # the pins are read from the environment at import

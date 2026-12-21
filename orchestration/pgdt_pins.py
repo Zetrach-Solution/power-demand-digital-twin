@@ -122,6 +122,15 @@ def landing_names(prefix):
 # Who answers for a task: the platform engineer owns orchestration/ (decision 0007, point 5). Every DAG sets it in default_args.
 OWNER = "platform"
 
+# The run's ids, for a task that opens an MLflow run (dt/registry/tracking.py tags it with them): pgdt_pipeline's estimate and estimate_run's
+# plan. Airflow renders them into that task's environment alone, never into a command. The OpenLineage run id is the provider's macro, empty
+# where the provider's plugin is not loaded (PGDT_LINEAGE=off).
+LINEAGE_RUN_ID = (
+    "{{ macros.OpenLineageProviderPlugin.lineage_run_id(task_instance) "
+    "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
+)
+ENGINE_RUN_ENV = {"PGDT_DAG_RUN_ID": "{{ run_id }}", "PGDT_LINEAGE_RUN_ID": LINEAGE_RUN_ID}
+
 
 def in_repo(body):
     """The body from the checkout's root, after the checks every DAG here makes; or the refusal, saying why. Moved unchanged from pgdt_pipeline.py."""
