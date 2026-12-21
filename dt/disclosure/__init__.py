@@ -120,4 +120,13 @@ def record_write(*, subject, organisation, spec_hash, decision, run_id, actor="a
         fh.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
-__all__ = ["evaluate", "release", "record_write", "policy", "decide", "Decision", "audit_path", "audit_problem"]
+__all__ = [
+    "evaluate",
+    "release",
+    "record_write",
+    "policy",
+    "decide",
+    "Decision",
+    "audit_path",
+    "audit_problem",
+]

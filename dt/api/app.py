@@ -658,7 +658,8 @@ def create_app(
     lens.add_routes(app.router, store)  # /v1/lens/{lens}, its geometry and its frame
     areas.add_routes(app.router, store)  # /v1/areas/frame, /v1/aggregate
     checks.add_routes(app.router, store)  # /v1/checks
-    scenarios.add_routes(app.router, scenario_runs, dag_runs)  # /v1/scenarios/runs, /v1/scenarios/runs/{run_id}
+    # /v1/scenarios/runs, /v1/scenarios/runs/{run_id}
+    scenarios.add_routes(app.router, scenario_runs, dag_runs)
 
     return finish_app(app, resolve, log)
 

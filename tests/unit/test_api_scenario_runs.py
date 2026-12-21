@@ -24,14 +24,15 @@ from test_api_disclosure import Z1, FixtureStore, call  # noqa: E402
 from test_api_tokens import ISSUER, key_for  # noqa: E402
 from test_api_tokens import make as token  # noqa: E402
 
-from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX  # noqa: E402
-from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
-
 from dt import disclosure  # noqa: E402
 from dt.api import app as api  # noqa: E402
-from dt.api import dag_runs  # noqa: E402
+from dt.api import (
+    dag_runs,  # noqa: E402
+    tokens,  # noqa: E402
+)
 from dt.api import store as pubstore  # noqa: E402
-from dt.api import tokens  # noqa: E402
+from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX  # noqa: E402
+from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
 ORG, OTHER = "org-a", "org-b"

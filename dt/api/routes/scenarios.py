@@ -121,7 +121,8 @@ def add_routes(
             audit("invalid")
             return JSONResponse(status_code=422, content=INVALID)
         digest = spec_hash(spec)
-        if dag_runs is None or not dag_runs.configured():  # refused before the insert, so no run is left that nothing would start
+        # refused before the insert, so no run is left that nothing would start
+        if dag_runs is None or not dag_runs.configured():
             audit("unavailable", digest)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         modifications = len(spec.modifications)
@@ -145,7 +146,8 @@ def add_routes(
             audit("unavailable", digest)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         run_id = str(row["run_id"])
-        if row["status"] == "queued":  # a new run, or one whose trigger failed before: trigger (again); Airflow answers 409 for one it has
+        # a new run, or one whose trigger failed before: trigger (again); Airflow answers 409 for a DAG run it has
+        if row["status"] == "queued":
             try:
                 await run_in_threadpool(dag_runs.trigger, run_id)
             except Exception as e:  # the row stays queued; a re-submit of the same spec tries again

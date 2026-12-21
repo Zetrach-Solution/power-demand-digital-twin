@@ -68,10 +68,16 @@ class DagRuns:
             raise TriggerFailed(f"{URL_ENV} and {CREDENTIALS_ENV} are required")
         base = self.env[URL_ENV].strip().rstrip("/")
         try:
-            lines = pathlib.Path(self.env[CREDENTIALS_ENV].strip()).read_text(encoding="utf-8").splitlines()
+            lines = (
+                pathlib.Path(self.env[CREDENTIALS_ENV].strip())
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
             username, password = lines[0].strip(), lines[1].strip()
         except (OSError, IndexError, UnicodeDecodeError) as e:
-            raise TriggerFailed(f"the credentials file cannot be read ({type(e).__name__})") from None
+            raise TriggerFailed(
+                f"the credentials file cannot be read ({type(e).__name__})"
+            ) from None
         try:
             status, answer = self.post(
                 f"{base}/auth/token", {"username": username, "password": password}, {}
@@ -79,7 +85,11 @@ class DagRuns:
             token = answer.get("access_token") if isinstance(answer, dict) else None
             if status not in (200, 201) or not isinstance(token, str) or not token:
                 raise TriggerFailed(f"no token from the Airflow API (status {status})")
-            body = {"dag_run_id": dag_run_id(run_id), "logical_date": None, "conf": {"run_id": run_id}}
+            body = {
+                "dag_run_id": dag_run_id(run_id),
+                "logical_date": None,
+                "conf": {"run_id": run_id},
+            }
             status, _ = self.post(
                 f"{base}/api/v2/dags/{DAG_ID}/dagRuns", body, {"authorization": f"Bearer {token}"}
             )
