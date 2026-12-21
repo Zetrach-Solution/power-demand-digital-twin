@@ -739,12 +739,6 @@ def test_rollback_records_a_redeploy_of_the_targets_digests_and_prints_the_pins(
     assert "./conf/gateway/release_up.sh lan up" in out and "clean checkout of grid-0.6.0" in out
 
 
-def test_record_rollback_returns_the_plan_slice_4_deploys():
-    gh = FakeGitHub(deployments=history())
-    p, deployment_id = pr.record_rollback(gh, "")
-    assert deployment_id == 42 and pr.release_env(p)["PGDT_API_IMAGE"] == "pgdt-api@" + digests(C)["pgdt-api"] and pr.release_checkout(p) == "grid-0.6.0"
-
-
 def test_a_refused_rollback_records_nothing():
     gh = FakeGitHub(deployments=history(), staging={C: None})          # the target's commit has no served staging record
     with pytest.raises(pr.Refused, match="staging has no successful deployment record of cccccccccc"):
@@ -852,8 +846,6 @@ def test_a_rerun_of_the_deploy_job_takes_over_the_record_its_earlier_attempt_wro
     assert pr.cmd_promote(gh, "data-platform-0.2.2", A, RUN_URL, check=True) == 0             # the plan job of a re-run of all jobs
     assert gh.calls == []
     assert out.read_text(encoding="utf-8") == "deployment_id=42\nproduct=data-platform\ntag=data-platform-0.2.2\n" * 2
-    with pytest.raises(pr.Refused, match="which is not this promote"):
-        pr.cmd_promote(gh, "data-platform-0.2.3", A, RUN_URL)
     with pytest.raises(pr.Refused, match="already has a recorded production deployment"):    # another run: refused, as before
         pr.cmd_promote(gh, "data-platform-0.2.2", A, f"https://github.com/o/r/actions/runs/{RUN + 1}")
     assert pr.plan_finish([earlier], 42, "success", run=(RUN, 2))["follows"] == "failure"

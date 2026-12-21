@@ -8,36 +8,13 @@
     python conf/deploy/promote.py status                                            # the recorded production deployments, newest first (read-only)
     python conf/deploy/promote.py promote|rollback|finish ... --check               # the same checks, and the step outputs product and tag; writes nothing
 
-Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY). It talks to the GitHub REST API only: it reads no host folder and no
-checkout. The workflow's plan job runs a command with `--check` before the approval: the checks, and nothing written. The deploy job, the one job in the
-environment `production`, runs it again after the approval and writes. A re-run of that job (a new approval) finds the record its earlier attempt wrote
-(recorded_by_run: the payload's run_url names the run) and takes it over, writing nothing again.
-
-What it records and what it does not do. The members' site (8443) is the stack `pgdt_gateway_lan` on this host, started from a checkout of the release tag by
-`conf/gateway/release_up.sh lan up` (compose.lan.yaml and env/lan.env; decision 0051, slice 1) with the operator's secrets file, which pins pgdt-api and pgdt-web by
-digest. A GitHub job holds no secrets file, and the deploy is the Lead's step until the gated job of slice 4 (SO-10 B), so this script never changes the site: it
-records the promotion, prints the exact host steps for the deploy (data-platform: promote.yml's deploy job runs them next, decision 0073), and records the result when `finish` is run. A recorded grid success needs the members' site to
-answer the RUNBOOK's availability probe; any other finish says "not probed" in its status.
-
-A deployment that has ended takes a new status only from a later attempt of the run that ended it (Actions' re-run of failed jobs, the retry): appended, never
-rewritten, naming its attempt; the newest terminal status is the outcome, and a different run never writes over an ended deployment.
-
-The digests (decision 0051, slice 5). A grid production record carries the pgdt-api and pgdt-web digests it deployed, in its payload (`images`). `promote` copies
-them from the staging deployment record of the tag's commit (environment `staging`, task `deploy:images`, its payload's `images`; the newest of that commit that
-ended in success): production gets the digests staging served and the Lead walked, read from GitHub's records, never typed and never read from a host folder. A
-grid commit whose served staging record carries none is refused. `rollback` copies the digests of its target record, never builds and never asks for a value: it
-refuses a target that carries none, and a target whose digests are not the ones the served staging record of its commit names. A data-platform record carries no
-digests: pgdt-svc's clone is moved to its tag (decision 0073), not served from these images.
-
-The fallback for records made before digests (grid-0.6.0, promoted on 2026-11-24 from a bundle built by hand): a rollback to such a record is asked for by tag
-(`--by-tag`, the workflow input `by_tag`) and redeployed from its bundle (plan_rollback; RUNBOOK, "Promoting to the members' site").
-
-The checks before a tag is cut (decision 0026 point 2; the operator's charter, section 2) are plan_promote's, the version check_version_is_next's: a served
-product's tag, the next SemVer of its newest release (its tags, and its changelog as the history first holds it), never moved, on a main commit whose changelog
-has its entry and that staging served (decision 0051, slice 3). Every list is read 100 a page to its end; a list that could not be read to its end is a refusal.
-
-The rollback target is read from the records, never typed: the newest earlier successful deployment of the current one's product, whose tag differs and was never
-rolled back from, so a second rollback goes one release further back. Slice 4's gated job calls record_rollback; until then the Lead runs the printed steps.
+Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY); it talks to the GitHub REST API only. The plan job runs the
+command with `--check` before the approval and writes nothing; the deploy job, the one job in `production`, runs it after the approval and writes, and a
+re-run of that job takes over the record its earlier attempt wrote (taken_over). This script never changes the members' site (8443), the stack started by
+`conf/gateway/release_up.sh lan up` (decision 0051, slice 1) with the operator's secrets file, which no job holds: it records the promotion and prints the
+host steps, the Lead's for grid; the deploy job runs a data-platform release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer
+the RUNBOOK's availability probe. The digests (decision 0051, slice 5): a grid record carries those staging served of its commit, read from GitHub's records,
+never typed; a rollback copies its target's; a data-platform record carries none. The checks are plan_promote's, plan_rollback's and plan_finish's.
 """
 import argparse
 import base64
@@ -241,7 +218,8 @@ def recorded(deployments):
 
 
 def plan_rollback(deployments, served=None, by_tag=False):
-    """The rollback target and what to redeploy, or Refused. The target is the previous successful record (the module's text); a grid target's digests are copied
+    """The rollback target and what to redeploy, or Refused. The target is read from the records, never typed: the newest earlier successful deployment of the
+    current one's product whose tag differs and was never rolled back from, so a second rollback goes one release further back. A grid target's digests are copied
     from its record and compared with what staging served of its commit: served(sha) gives that staging record (GitHub.staging_served), and only a test passes
     none. by_tag is the fallback for a target recorded before digests (grid-0.6.0)."""
     recs = recorded(deployments)
@@ -317,7 +295,7 @@ def release_checkout(plan):
 
 
 def deploy_steps(plan, deployment_id):
-    """The host steps for the deploy, which this job does not run (the Lead's step until slice 4, SO-10 B)."""
+    """The host steps of the deploy: the Lead's for grid; the deploy job's for data-platform."""
     tag, sha = plan["tag"], plan["sha"]
     finish = f"Actions > promote > Run workflow: action finish, deployment_id {deployment_id}, outcome success or failure"
     if plan["product"] == "grid":
@@ -337,8 +315,7 @@ def deploy_steps(plan, deployment_id):
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
-        f"This job, promote.yml's deploy on pgdt-svc (decision 0073), puts the account's clone at {tag} next and records the outcome; if it fails, re-run "
-        "its failed jobs, which asks for the approval again.",
+        f"This job, promote.yml's deploy on pgdt-svc (decision 0073), puts the account's clone at {tag} next and records the outcome; if it fails, re-run it.",
         f"Only when that job recorded none (RUNBOOK, \"Deploying to an ESI account\"): {finish}.",
     ]
 
@@ -468,56 +445,38 @@ def probe_members(urls=None, opener=None):
     return load(PROBES).probe_urls(urls, PROBE_TIMEOUT, PROBE_AGENT, fetch=fetch)
 
 
-def as_app_tag_command(tag, sha, message):
-    """What the operator runs from the main checkout when the job's token may not create the tag (decision 0026: the operator tags; GitHub writes go through
-    as_app.py, with PGDT_APP_KEY set as for every as_app call). The tag is made locally first; only the push writes to GitHub."""
-    return (f'git fetch origin main && git tag -a {tag} {sha} -m "{message}"\n'
-            f"python -I governance/as_app.py -- git push origin refs/tags/{tag}")
-
-
 # ---- the commands ----
 
-def summary(lines):
-    text = "\n".join(lines) + "\n"
-    print(text)
-    path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if path:
-        with open(path, "a", encoding="utf-8") as f:
+def append(variable, text):
+    if os.environ.get(variable):
+        with open(os.environ[variable], "a", encoding="utf-8") as f:
             f.write(text)
 
 
+def summary(lines):
+    print(text := "\n".join(lines) + "\n")
+    append("GITHUB_STEP_SUMMARY", text)
+
+
 def outputs(**values):
-    """The step's outputs (GITHUB_OUTPUT): the plan job's product and tag, which choose the deploy job's runner, and the record the deploy job's later steps
-    deploy and finish (decision 0073)."""
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("".join(f"{k}={v}\n" for k, v in values.items()))
+    """The step's outputs: the plan job's product and tag choose the deploy job's runner; its later steps deploy and finish the record (decision 0073)."""
+    append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in values.items()))
 
 
-def checked(plan):
-    """--check: the outputs and a summary line; nothing is written to GitHub."""
-    outputs(product=plan["product"], tag=plan["tag"])
-    summary([f"Checked: {plan['action']} of {plan['tag']}. Nothing is written before the approval; the deploy job checks again, then writes."])
+def checked(action, tag):
+    """--check: the outputs product and tag, and nothing written to GitHub."""
+    outputs(product=product_of(tag), tag=tag)
+    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the deploy job checks again, then writes."])
     return 0
 
 
-def recorded_by_run(deployments, run_url):
-    """The record an earlier attempt of this run wrote, or None: its payload's run_url is RUN_URL, which names the run and not the attempt."""
-    if not run_url:
-        return None
-    return next((d for d in recorded(deployments) if (d.get("payload") or {}).get("run_url") == run_url), None)
-
-
-def resume(d, action, tag=None, sha=None):
-    """A later attempt of the run takes over the record its earlier attempt wrote: the step outputs, and nothing written again. Refused when that record is
-    not the one this dispatch asks for."""
-    if d["task"] != action or (tag is not None and (d["ref"], d["sha"]) != (tag, sha)):
-        raise Refused(f"this run already recorded deployment {d['id']} ({d['task']} of {d['ref']}), which is not this {action}: dispatch a new run")
-    outputs(deployment_id=d["id"], product=product_of(d["ref"]), tag=d["ref"])
-    summary([f"Deployment {d['id']} ({d['task']} of {d['ref']}, {d['sha']}) was recorded by an earlier attempt of this run: nothing is written again, "
-             "and this attempt takes it over."])
-    return 0
+def taken_over(deployments, run_url):
+    """True when an earlier attempt of this run, with the same inputs, recorded it (its payload's run_url): its outputs again, and nothing written again."""
+    d = next((d for d in recorded(deployments) if run_url and (d.get("payload") or {}).get("run_url") == run_url), None)
+    if d:
+        outputs(deployment_id=d["id"], product=product_of(d["ref"]), tag=d["ref"])
+        summary([f"Deployment {d['id']} ({d['task']} of {d['ref']}) was recorded by an earlier attempt of this run: this attempt takes it over."])
+    return bool(d)
 
 
 def record(gh, plan, run_url):
@@ -540,9 +499,8 @@ def cmd_promote(gh, tag, sha, run_url, check=False):
     product, _ = parse_tag(tag)
     check_sha(sha)
     deployments = gh.deployments()
-    earlier = recorded_by_run(deployments, run_url)
-    if earlier:
-        return resume(earlier, "promote", tag, sha)
+    if taken_over(deployments, run_url):
+        return 0
     tags = gh.tags()
     if tag in tags:
         tags[tag] = gh.tag_commit(tag)
@@ -551,42 +509,31 @@ def cmd_promote(gh, tag, sha, run_url, check=False):
                         staging=gh.staging_served(sha), deployments=deployments,
                         first_changelog=None if tag in tags else gh.first_file(changelog, sha))
     if check:
-        return checked(plan)
+        return checked("promote", tag)
     if plan["create_tag"]:
         message = f"{tag}: promoted to production from {sha[:10]} (#1772)"
         try:
             gh.create_tag(tag, sha, message)
-        except RuntimeError as e:
+        except RuntimeError as e:        # decision 0026: the operator tags, locally first; the push goes through as_app.py, with PGDT_APP_KEY set
             summary([f"The job's token could not create {tag} ({e}).", "", "Run from the main checkout, then dispatch this workflow again with the same inputs:", "",
-                     "```", as_app_tag_command(tag, sha, message), "```"])
+                     "```", f'git fetch origin main && git tag -a {tag} {sha} -m "{message}"', f"python -I governance/as_app.py -- git push origin refs/tags/{tag}", "```"])
             return 3
     return 0 if record(gh, plan, run_url) else 1
 
 
-def record_rollback(gh, run_url, by_tag=False):
-    """Resolve the rollback from the records and record it: (plan, deployment id). The plan names what to redeploy (release_env, release_checkout); slice 4's
-    gated job calls this, then starts the stack with those values."""
-    plan = plan_rollback(gh.deployments(), served=gh.staging_served, by_tag=by_tag)
-    return plan, record(gh, plan, run_url)
-
-
 def cmd_rollback(gh, run_url, by_tag=False, check=False):
     deployments = gh.deployments()
-    earlier = recorded_by_run(deployments, run_url)
-    if earlier:
-        return resume(earlier, "rollback")
-    if check:
-        return checked(plan_rollback(deployments, served=gh.staging_served, by_tag=by_tag))
-    record_rollback(gh, run_url, by_tag)
-    return 0
+    if taken_over(deployments, run_url):
+        return 0
+    plan = plan_rollback(deployments, served=gh.staging_served, by_tag=by_tag)
+    return checked("rollback", plan["tag"]) if check else 0 if record(gh, plan, run_url) else 1
 
 
 def cmd_finish(gh, deployment_id, result, run_url, check=False):
-    log_url = attempt_url(run_url)
-    if check:                                     # the probe is the deploy job's, on the members' site's host, after the approval
-        p = plan_finish(gh.deployments(), deployment_id, result, probe=lambda: (True, "not run by the check"), run=run_of(log_url))
-        return checked({"action": "finish", "tag": p["tag"], "product": product_of(p["tag"])})
-    plan = plan_finish(gh.deployments(), deployment_id, result, probe=probe_members, run=run_of(log_url))
+    log_url = attempt_url(run_url)          # with --check, the probe is the deploy job's, on the members' site's host, after the approval
+    plan = plan_finish(gh.deployments(), deployment_id, result, probe=(lambda: (True, "not run by the check")) if check else probe_members, run=run_of(log_url))
+    if check:
+        return checked("finish", plan["tag"])
     gh.set_status(deployment_id, plan["state"], plan["description"], log_url)
     summary([f"Deployment {deployment_id} ({plan['tag']}): {plan['description']}" + (f" (after the earlier attempt's {plan['follows']})" if plan["follows"] else "")])
     return 0
