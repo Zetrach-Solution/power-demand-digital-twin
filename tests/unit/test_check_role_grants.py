@@ -410,15 +410,6 @@ def test_the_read_logins_probes_alone_are_skipped_while_its_role_is_absent_and_n
     assert set(filter(None, reasons.values())) == {f"the role {OPS_RO} does not exist yet: migrate_202612181620"}
 
 
-def test_without_proprietary_the_engines_probe_of_it_alone_is_skipped_and_says_why():
-    for probes in (c.PROBES, c.ROLE_PROBES[ENGINE]):
-        reasons = {what: c.skip_reason(sql, _present("proprietary")) for what, _, sql in probes}
-        assert {what for what, why in reasons.items() if why} == {what for what in reasons if what.endswith("cannot read proprietary")}
-        assert set(filter(None, reasons.values())) == {"the schema proprietary does not exist on this database"}
-        assert not any(c.skip_reason(sql, _present()) for _, _, sql in probes)
-    assert GATES["proprietary"][1] == EXP_PRESENT_SQL.replace("exp_estimation", "proprietary")    # the catalogue alone, as below
-
-
 CALIB_REASON = ("migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, "
                 "nor pgdt_engine's grants on TEPCO's truth")
 CALIB_PROBES = {"reads TEPCO's truth banks", "reads the TEPCO truth keys"}

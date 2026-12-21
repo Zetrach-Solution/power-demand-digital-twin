@@ -156,14 +156,14 @@ def test_the_engine_joins_no_layer_writes_no_append_and_its_probes_need_the_role
 
 
 def test_the_engine_reads_tepcos_truth_through_the_view_and_no_other_truth():
-    """#479 slice 1: the calibration step reads TEPCO's banks and the TEPCO-only view; the bridge, the whole answer key and proprietary are refused."""
+    """#479 slice 1: the calibration step reads TEPCO's banks and the TEPCO-only view; the bridge and the whole answer key are refused."""
     ok, denied = _probes(ENGINE, "ok"), _probes(ENGINE, "denied")
     assert "SELECT count(*) FROM (SELECT 1 FROM validation.tepco_bank_fy2024_full LIMIT 1) s;" in ok
     assert "SELECT count(*) FROM (SELECT 1 FROM validation.v_tepco_truth_key LIMIT 1) s;" in ok
-    for relation in ("validation.station_key_map", "proprietary.sm_catalog"):
-        assert f"SELECT 1 FROM {relation} LIMIT 1;" in denied, relation
+    assert "SELECT 1 FROM validation.station_key_map LIMIT 1;" in denied
     assert "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;" in denied   # the whole answer key (#1249)
-    assert not [sql for sql in ok if "validation.station_key_map" in sql or "proprietary." in sql]
+    assert not [sql for sql in ok if "validation.station_key_map" in sql]
+    assert not [sql for role in PROBES for _, _, sql in PROBES[role] if "proprietary." in sql]
     # migrate_202612181410 grants both reads: they, and no other probe of any role, wait for it (check_role_grants.skip_reason)
     assert [sql for sql in ok if needs("calib", sql)] == [s for s in ok if "tepco_bank_fy2024_full" in s or "v_tepco_truth_key" in s]
     assert len([sql for sql in ok if needs("calib", sql)]) == 2

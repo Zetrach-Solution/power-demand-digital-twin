@@ -78,7 +78,7 @@ def classify(text, path):
 MARKED = {
     ".claude/skills/japanese-doc-style/SKILL.md": 275,
     "db/init/02_schemas.sql": 150,
-    "db/init/03_roles.sql": 79,
+    "db/init/03_roles.sql": 51,
     "db/init/04_metadata_catalog.sql": 97,
     "db/init/05_tables_public_data.sql": 221,
     "/".join(("db", "init", f"06_tables_{RETIRED_WORD}_data.sql")): 232,        # the retired name built from parts, as the hooks read this file
