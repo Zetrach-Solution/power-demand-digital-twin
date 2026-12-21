@@ -43,7 +43,7 @@ import pendulum
 from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Param, task
-from docker.types import Mount
+from docker.types import Mount  # noqa: TID251 (DockerOperator's mount type; no database is reached)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pgdt_pins import ENGINE_RUN_ENV, OWNER, STATE_DIR, call, in_repo, paths  # noqa: E402
@@ -57,14 +57,35 @@ MINUTES = {"plan": 60, "areas": 2, "score_area": 90, "record": 30, "fail": 10}
 # The registered models this DAG runs, each with its image's repository: the image is this repository at the version's digest.
 MODELS = {"substation-load": "ghcr.io/zetrach-solution/pgdt-substation-load"}
 # substation_load.config.AREAS (a test holds them equal): Airflow's own Python has no engine package.
-AREAS = ("TEPCO", "KANSAI", "CHUBU", "TOHOKU", "KYUSHU", "CHUGOKU", "HOKKAIDO", "HOKURIKU", "SHIKOKU", "OKINAWA")
+AREAS = (
+    "TEPCO",
+    "KANSAI",
+    "CHUBU",
+    "TOHOKU",
+    "KYUSHU",
+    "CHUGOKU",
+    "HOKKAIDO",
+    "HOKURIKU",
+    "SHIKOKU",
+    "OKINAWA",
+)
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 # The Params, each a variable of plan's environment (pinned, and listed in WSLENV); and plan's output, in record's and fail's.
 MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR = (
-    "PGDT_ESTIMATE_MODEL", "PGDT_ESTIMATE_ALIAS", "PGDT_ESTIMATE_AREAS", "PGDT_ESTIMATE_KPI_RUN", "PGDT_ESTIMATE_PLAN",
+    "PGDT_ESTIMATE_MODEL",
+    "PGDT_ESTIMATE_ALIAS",
+    "PGDT_ESTIMATE_AREAS",
+    "PGDT_ESTIMATE_KPI_RUN",
+    "PGDT_ESTIMATE_PLAN",
 )
-PINNED = tuple(dict.fromkeys(PINS_PINNED + tuple(ENGINE_RUN_ENV) + (MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR)))
+PINNED = tuple(
+    dict.fromkeys(
+        PINS_PINNED
+        + tuple(ENGINE_RUN_ENV)
+        + (MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR)
+    )
+)
 ENV = {
     **PINS_ENV,
     **{var: "" for var in PINNED if var not in PINS_ENV},
@@ -79,10 +100,14 @@ PLAN_ENV = {
     KPI_RUN_VAR: "{{ params.kpi_run }}",
 }
 RUN_ENV = {**ENV, PLAN_VAR: "{{ ti.xcom_pull(task_ids='plan') or '' }}"}
-PLAN_ARGS = (f'--model "${MODEL_VAR}" --alias "${ALIAS_VAR}" --areas "${AREAS_VAR}" '
-             f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}}')
+PLAN_ARGS = (
+    f'--model "${MODEL_VAR}" --alias "${ALIAS_VAR}" --areas "${AREAS_VAR}" '
+    f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}}'
+)
 # The MLflow run id (32 hex) out of plan's JSON line into `run`; bash's own regex match, so nothing of that line is shell source.
-RUN_FROM_PLAN = f'[[ "${PLAN_VAR}" =~ \\"run_id\\":\\ \\"([0-9a-f]{{32}})\\" ]] && run="${{BASH_REMATCH[1]}}"'
+RUN_FROM_PLAN = (
+    f'[[ "${PLAN_VAR}" =~ \\"run_id\\":\\ \\"([0-9a-f]{{32}})\\" ]] && run="${{BASH_REMATCH[1]}}"'
+)
 
 # The container's side (conf/deploy/host_tasks.yaml: pgdt-mlflow.service; RUNBOOK, "MLflow on ESI" step 5, the airflow account).
 SCRATCH = f"{STATE_DIR}/estimate_run/current"
@@ -99,8 +124,12 @@ MOUNTS = [
 def step(name, on_no_run):
     """record or fail: estimate_job's `<name>_main` with `--run` the run plan opened, taken from its output in the environment."""
     run = f"{JOB}:{name}_main"
-    return {**pinned_task(name, run, MINUTES[name], env=RUN_ENV),
-            "bash_command": in_repo(f"{RUN_FROM_PLAN} || {{ {on_no_run}; }}; {call(run, '--run \"$run\"')}")}
+    return {
+        **pinned_task(name, run, MINUTES[name], env=RUN_ENV),
+        "bash_command": in_repo(
+            f"{RUN_FROM_PLAN} || {{ {on_no_run}; }}; {call(run, '--run "$run"')}"
+        ),
+    }
 
 
 with DAG(
@@ -111,31 +140,72 @@ with DAG(
     catchup=False,
     max_active_runs=1,  # the scratch folder is the DAG's alone
     params={
-        "model": Param("substation-load", type="string", enum=list(MODELS), title="model",
-                       description="The registered model whose version runs."),
-        "alias": Param("challenger", type="string", enum=["challenger", "champion"], title="alias",
-                       description="The alias whose version runs, resolved once by plan."),
-        "areas": Param(list(AREAS), type="array", items={"type": "string", "enum": list(AREAS)}, minItems=1, uniqueItems=True,
-                       title="areas", description="The areas to score, one at a time."),
-        "kpi_run": Param("", type="string", pattern="^[0-9a-f]*$", title="KPI run",
-                         description="The evaluation run whose KPIs the run records; empty: the version's newest."),
+        "model": Param(
+            "substation-load",
+            type="string",
+            enum=list(MODELS),
+            title="model",
+            description="The registered model whose version runs.",
+        ),
+        "alias": Param(
+            "challenger",
+            type="string",
+            enum=["challenger", "champion"],
+            title="alias",
+            description="The alias whose version runs, resolved once by plan.",
+        ),
+        "areas": Param(
+            list(AREAS),
+            type="array",
+            items={"type": "string", "enum": list(AREAS)},
+            minItems=1,
+            uniqueItems=True,
+            title="areas",
+            description="The areas to score, one at a time.",
+        ),
+        "kpi_run": Param(
+            "",
+            type="string",
+            pattern="^[0-9a-f]*$",
+            title="KPI run",
+            description="The evaluation run whose KPIs the run records; empty: the version's newest.",
+        ),
     },
     default_args={"owner": OWNER},
     tags=["pgdt", "model"],
     doc_md=__doc__,
 ):
-    plan = BashOperator(**pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV))
+    plan = BashOperator(
+        **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV)
+    )
 
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
     def areas(planned, model):
         """plan's last line of output, a JSON object, as one set of DockerOperator arguments per area. Parses JSON, nothing else."""
         p = json.loads(planned)
         if not isinstance(p.get("image_digest"), str) or not DIGEST.fullmatch(p["image_digest"]):
-            raise ValueError(f"plan's image digest {p.get('image_digest')!r} is not sha256:<64 hex>")
+            raise ValueError(
+                f"plan's image digest {p.get('image_digest')!r} is not sha256:<64 hex>"
+            )
         image = f"{MODELS[model]}@{p['image_digest']}"
         return [
-            {"image": image, "command": ["--area", area, "--truth", "/data/truth", "--out", "/out", "--model-uri", p["model_uri"],
-                                         "--run-id", p["run_id"], "--model-version", p["model_version"]]}
+            {
+                "image": image,
+                "command": [
+                    "--area",
+                    area,
+                    "--truth",
+                    "/data/truth",
+                    "--out",
+                    "/out",
+                    "--model-uri",
+                    p["model_uri"],
+                    "--run-id",
+                    p["run_id"],
+                    "--model-version",
+                    p["model_version"],
+                ],
+            }
             for area in p["areas"]
         ]
 
@@ -154,8 +224,13 @@ with DAG(
         execution_timeout=datetime.timedelta(minutes=MINUTES["score_area"]),
     ).expand_kwargs(areas(plan.output, "{{ params.model }}"))
 
-    record = BashOperator(**step("record", 'echo "plan printed no run id" >&2; exit 1'), trigger_rule="none_failed")
-    fail = BashOperator(**step("fail", 'echo "plan opened no run: nothing to mark failed"; exit 0'), trigger_rule="one_failed")
+    record = BashOperator(
+        **step("record", 'echo "plan printed no run id" >&2; exit 1'), trigger_rule="none_failed"
+    )
+    fail = BashOperator(
+        **step("fail", 'echo "plan opened no run: nothing to mark failed"; exit 0'),
+        trigger_rule="one_failed",
+    )
 
     score_area >> record
     [plan, score_area, record] >> fail

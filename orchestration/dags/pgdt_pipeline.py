@@ -127,7 +127,6 @@ from airflow.sdk import DAG, Param
 # The pins (checkout, Linux environment, target database, state directory, no WSL interop) are shared with the
 # other DAGs and live in orchestration/pgdt_pins.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import (
     ENGINE_RUN_ENV,
     OWNER,
@@ -139,6 +138,7 @@ from pgdt_pins import (
     paths,
     read_secret_file,
 )
+from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED
 
 DAG_ID = "pgdt_pipeline"
