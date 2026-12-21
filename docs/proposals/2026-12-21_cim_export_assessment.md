@@ -97,7 +97,7 @@ export (`docs/proposals/2026-11-08_member_station_export.md`) already delivers a
 
 | Option | What it buys | What it costs | Verdict |
 |---|---|---|---|
-| A. CGMES export now, through PowSyBl (`pypowsybl`) | a file that opens in PowerFactory, PSS®E and NEPLAN | a model with no connectivity or impedances, which a conformity check flags and a planner cannot solve; a new dependency and a new export route for a data asset (CLAUDE.md: data assets do not leave the project before ESI phase 4 ends, but through the member routes) | no |
+| A. CGMES export now, through PowSyBl (`pypowsybl`) | a file that opens in PowerFactory, PSS®E and NEPLAN | a model with no connectivity or impedances, which a conformity check flags and a planner cannot solve; a new dependency and a new export route for a data asset (CLAUDE.md: data assets do not leave the project before ESI phase 4 ends, but for the encrypted backup archives of decision 0054) | no |
 | B. pandapower network, then CGMES | the network tier of decision 0080 point 6 | pandapower has no CGMES writer, and there is no topology to build its network from; 0081 rejects pandapower "until a network topology exists" | no, for the same reason as 0081 |
 | C. Load profiles only, as CIM time series or SSH per hour | the one part a utility's model could take | needs the utility's mRIDs to be useful; 8,760 SSH files per station set is a heavy way to ship a table | no, while no utility gives us its identifiers |
 | D. **Defer**; keep the member station export as the channel; keep the radar row at `assess` | nothing new to run | nothing | **yes** |
