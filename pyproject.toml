@@ -240,7 +240,7 @@ module = [
     "dt.publish.register_municipality", "dt.publish.register_page", "dt.publish.register_sources", "dt.publish.serve_map", "dt.publish.service_areas",
     "dt.publish.station_card", "dt.validate.accuracy_panel", "dt.validate.apply_h0_registry", "dt.validate.examiner_harmonize",
     "dt.validate.gen_val_daily_fy2024", "dt.validate.h0_compare", "dt.validate.h0_rescore", "dt.validate.stage2_monthly_blend",
-    "dt.validate.station_scores", "dt.validate.t2_capture", "dt.validate.tepco_tier1_fullyear_validate", "dt.validate.tier_notes",
+    "dt.validate.station_scores", "dt.validate.t2_capture", "dt.validate.tier_notes",
     "dt.validate.truth_completeness", "dt.validate.uncertainty_band", "persist_stage2_fy2024",
 ]
 check_untyped_defs = false

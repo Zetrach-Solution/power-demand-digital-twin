@@ -15,7 +15,8 @@ Reads only. Writes to `artifacts/validation/h0/` and nowhere else:
   micro_accuracy.csv  what artifacts/out/micro_accuracy_v62.csv was, with no generator:
                       the same columns (reg, mq, ape, r, pk, spk, wpk, pkm, em) for the
                       station and partial rows, now written by code
-  strata.csv          n and medians by measurement quality x area / z-layer / tier
+  strata.csv          n, n with r, medians and quartiles of APE and r by measurement
+                      quality x area / z-layer / tier
   monthly_blind.csv   the monthly blind metric of stage2_monthly_blend.py (monthly mean
                       of the summed net estimate / monthly high+low voltage sales,
                       ratio median / min / max and CV over the months) applied to the
@@ -178,7 +179,6 @@ def strata(df):
                 n_with_r=int(g.r.notna().sum()),
                 ape_median=round(g.ape.median(), 1),
                 r_median=round(g.r.median(), 3),
-                cv_rmse_median=round(g.cv_rmse.median(), 1),
                 ape_p25=round(g.ape.quantile(0.25), 1),
                 ape_p75=round(g.ape.quantile(0.75), 1),
             )
@@ -218,6 +218,7 @@ def main():
                     masked_hours=int((np.isfinite(t0) & ~np.isfinite(t)).sum()),
                     ape=s["ape"],
                     r=s["r"],
+                    # the accuracy panel reads this column until decision 0080 phase 3
                     cv_rmse=cv_rmse(e, t, m),
                     pk=s["pk"],
                     spk=s["spk"],
