@@ -38,7 +38,7 @@ import { resolved } from "@/lib/origin";
 maplibregl.setWorkerUrl(workerUrl);
 
 // The basemap is a background colour only. The scaffold loads nothing from a third-party host; the chosen tile source, with its terms, arrives with the design.
-// The raster fallback is GSI's blank map (白地図: boundaries and coastlines, no names, zoom 5 to 14), so the only names on any build are our own symbol layers with token halos.
+// The raster fallback is GSI's blank map (boundaries and coastlines, no names, zoom 5 to 14), so the only names on any build are our own symbol layers with token halos.
 // VITE_BASEMAP_URL overrides it; an empty value draws the background only (the end-to-end tests use that, so they need no network). The vector basemap replaces it where named.
 const BASEMAP = import.meta.env.VITE_BASEMAP_URL ?? "https://cyberjapandata.gsi.go.jp/xyz/blank/{z}/{x}/{y}.png";
 /** The deepest zoom GSI serves the blank map at; MapLibre overzooms beyond it. */
