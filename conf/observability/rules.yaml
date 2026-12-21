@@ -154,3 +154,85 @@ groups:
         labels: {severity: ticket, team: data-platform, service: healthchecks}
         annotations:
           summary: "the metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused"
+
+  # Every scheduled Airflow DAG (decision 0086, #1349), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml): a batch job is
+  # judged by its last success. A run's end is recorded in the store while its outcome's run count has grown in the last 5 minutes, or while
+  # that series is new (the exporter keeps no history, so after its restart a run's series starts at 1) and the store scraped the exporter
+  # 5 minutes ago: after a gap in the scrapes (the store down, or a scrape failing) every series looks new, and none of them is a run's end,
+  # so a run that ends inside such a gap is not recorded. Recorded here, an end outlives a restart of the exporter or of Airflow. The
+  # expected set is data: one window per DAG whose schedule is daily, 24 hours plus the sum of its task time limits rounded up to the hour (tests/unit/test_observability_config.py derives both from the DAG files and pgdt_loaders):
+  #   failed    the newest recorded end in 7 days is a failure; it resolves when the DAG next succeeds;
+  #   stale     no recorded success within the window, a DAG never run (paused) included; quiet until the heartbeat has been seen for that
+  #             window, and while the heartbeat is flat, which metrics-unseen reports once;
+  #   unseen    the scheduler's heartbeat flat or absent for 15 minutes, unless the target itself is down (PgdtTargetDown's).
+  # All are tickets: the DAGs are nightly.
+  - name: pgdt-airflow
+    rules:
+      - record: pgdt:airflow_dagrun_end:timestamp_seconds
+        expr: |
+          max by (dag_id, status) (
+            (
+              increase(airflow_dagrun_duration_seconds_count{job="airflow"}[5m]) > 0
+              or (
+                (airflow_dagrun_duration_seconds_count{job="airflow"} unless airflow_dagrun_duration_seconds_count{job="airflow"} offset 5m)
+                and on (job, instance) (up{job="airflow"} offset 5m == 1)
+              )
+            ) * 0 + time()
+          )
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_verify}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_check_results}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_pipeline}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_econ_census}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_fit_area}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_load_fit_facilities}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(108000), labels: {dag_id: pgdt_load_flow}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_holidays}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_jepx}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_load_mesh}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_meti}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_msm}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_municipal_stats}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_load_plateau}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_pop_census}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_railway}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_registers}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_zoning}}
+      - alert: PgdtAirflowMetricsUnseen
+        expr: |
+          (
+            increase(airflow_scheduler_heartbeat_total{job="airflow"}[16m]) == 0
+            or absent_over_time(airflow_scheduler_heartbeat_total{job="airflow"}[15m])
+          )
+          unless on () (up{job="airflow"} == 0)
+        labels: {severity: ticket, team: data-platform, service: airflow}
+        annotations:
+          summary: "the metrics store has seen no heartbeat of Airflow's scheduler for 15 minutes: the scheduler is stopped or sends no StatsD"
+      - alert: PgdtAirflowDagRunFailed
+        expr: |
+          max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="failed"}[7d]))
+          > (
+            max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="success"}[7d]))
+            or max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="failed"}[7d])) * 0
+          )
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
+        annotations:
+          summary: "the newest run of the Airflow DAG {{ $labels.dag_id }} failed; its task logs in the Airflow UI say why, and its next success resolves this"
+      - alert: PgdtAirflowDagStale
+        expr: |
+          (
+            pgdt:airflow_dag_success_window:seconds
+              < on (dag_id) (time() - max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="success"}[7d])))
+            or pgdt:airflow_dag_success_window:seconds
+              unless on (dag_id) max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="success"}[7d]))
+          )
+          and on (dag_id) (
+            pgdt:airflow_dag_success_window:seconds
+              <= on () group_left () (time() - min(min_over_time(timestamp(airflow_scheduler_heartbeat_total{job="airflow"})[2d:5m])))
+          )
+          unless on () (
+            increase(airflow_scheduler_heartbeat_total{job="airflow"}[16m]) == 0
+            or absent_over_time(airflow_scheduler_heartbeat_total{job="airflow"}[15m])
+          )
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
+        annotations:
+          summary: "the Airflow DAG {{ $labels.dag_id }} has no successful run recorded within its expected interval: it is paused, failing or not scheduled"

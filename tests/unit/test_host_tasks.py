@@ -122,13 +122,11 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     assert pinged | set(d["pending_checks"]) == checks, sorted(checks - pinged - set(d["pending_checks"]))
 
 
-def test_a_check_an_airflow_dag_pings_names_its_dag_file_and_that_file_pings_it():
-    d = ht.load(DECLARED)
-    by_dag = {k: v for k, v in d["pending_checks"].items() if "orchestration/dags/" in v}
-    assert {"verify", "check-results"} <= set(by_dag)
-    for check, reason in by_dag.items():
-        dag_file = re.search(r"orchestration/dags/\w+\.py", reason).group(0)
-        assert "ping_alive" in reason and f"orchestration/liveness_ping.py {check}" in (ROOT / dag_file).read_text(encoding="utf-8"), check
+def test_no_airflow_dag_pings_a_check():
+    """Decision 0086: a scheduled DAG is judged by the metrics store's pgdt-airflow rules from Airflow's own metrics, not by a ping."""
+    for dag_file in sorted((ROOT / "orchestration" / "dags").glob("*.py")):
+        assert "liveness_ping" not in dag_file.read_text(encoding="utf-8"), dag_file.name
+    assert list(ht.load(DECLARED)["pending_checks"]) == ["alerting-svc"]
 
 
 def test_the_database_watchdog_runs_through_pythonw_so_no_console_window_opens():
@@ -912,8 +910,9 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
     store = ["pgdt-prometheus.service", "pgdt-otelcol.service", "pgdt-grafana.service"]
-    assert list(svc)[-7:] == store + ["pgdt-alert-github.service", "pgdt-alertmanager.service",     # then the alert containers (decision 0076)
+    assert list(svc)[-8:] == store + ["pgdt-alert-github.service", "pgdt-alertmanager.service",     # then the alert containers (decision 0076)
                                       "pgdt-blackbox.service",                                       # the probe exporter (#1117)
+                                      "pgdt-statsd-exporter.service",                                # Airflow's metrics exporter (#1349)
                                       "pgdt-svc-runner.service"]                                     # and the deploy runner (0073)
     for role in ("user", "stg", "prd"):
         assert not set(store) & set(ht.user_host_units(d, role)), role

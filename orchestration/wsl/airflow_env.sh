@@ -69,6 +69,14 @@ export AIRFLOW__CORE__LOAD_EXAMPLES=False
 # such as the data platform account's, nothing runs until a person unpauses it. No DAG file sets is_paused_upon_creation (a test holds it).
 export AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=True
 
+# Metrics (#1349): Airflow's StatsD client (the statsd extra, install_airflow.sh) sends to the exporter pgdt-statsd-exporter on the loopback,
+# whose mapping (conf/observability/statsd-mapping.yml) keeps only a DAG run's duration by outcome and the scheduler's heartbeat for the
+# metrics store; the store's pgdt-airflow rules open an issue for a failed or stale DAG. UDP, fire and forget: a missing exporter fails no task.
+export AIRFLOW__METRICS__STATSD_ON="${AIRFLOW__METRICS__STATSD_ON:-True}"
+export AIRFLOW__METRICS__STATSD_HOST="${AIRFLOW__METRICS__STATSD_HOST:-127.0.0.1}"
+export AIRFLOW__METRICS__STATSD_PORT="${AIRFLOW__METRICS__STATSD_PORT:-19125}"
+export AIRFLOW__METRICS__STATSD_PREFIX="${AIRFLOW__METRICS__STATSD_PREFIX:-airflow}"
+
 # The metadata database is PostgreSQL: the container pgdt_airflow_db of docker-compose.yml (profile airflow) on 127.0.0.1:55434,
 # database and role airflow. Airflow runs the command below whenever it reads [database] sql_alchemy_conn; it prints the URL with the
 # password read from the file the host setting PGDT_AIRFLOW_DB_PASSWORD_FILE names (orchestration/airflow_conf/pgdt_airflow_db.py), so the

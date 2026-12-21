@@ -124,11 +124,9 @@ tasks:
       - command: '${USERPROFILE}\actions-runner-unit2\run.cmd'
         working_directory: '${USERPROFILE}\actions-runner-unit2'
 
-# Checks of infra/terraform/healthchecks local.checks that no task or timer here pings, and why (check: reason): one whose pinger is not in place yet,
-# or one an Airflow DAG pings (data jobs are Airflow DAGs, not host tasks: decision 0049), named by its DAG file and task.
+# Checks of infra/terraform/healthchecks local.checks that no task or timer here pings, and why (check: reason). No Airflow DAG pings a check:
+# a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0086).
 pending_checks:
-  verify: pinged by the Airflow DAG pgdt_verify, its last task ping_alive (orchestration/dags/pgdt_verify.py), not by a host task or timer
-  check-results: pinged by the Airflow DAG pgdt_check_results, its last task ping_alive (orchestration/dags/pgdt_check_results.py), not by a host task or timer
   alerting-svc: pinged by Alertmanager (the unit pgdt-alertmanager.service of pgdt-svc), the receiver healthchecks-deadman of conf/observability/alertmanager.yml delivering the always-firing PgdtWatchdog every 5 minutes, not by a host task or timer
 
 # The transition backups (#744; the project lead's decision of 2026-12-15 on the review of #1031): the WSL systemd timers that back up the
@@ -873,6 +871,32 @@ svc_host_services:
         ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; image="$$(pgdt_setting PGDT_BLACKBOX_IMAGE)"; if [ ! -f "$$web" ] || [ -z "$$image" ]; then echo "pgdt-blackbox: the host settings PGDT_PROMETHEUS_WEB_CONFIG and PGDT_BLACKBOX_IMAGE must name a file and an image" >&2; exit 1; fi; exec %h/bin/docker run --pull never --rm --name pgdt-blackbox --user 0:0 --cap-drop ALL --security-opt no-new-privileges --publish 127.0.0.1:19115:9115 --volume %h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro --volume "$$web":/etc/blackbox_exporter/web-config.yml:ro "$$image" --config.file=/etc/blackbox_exporter/config.yml --web.config.file=/etc/blackbox_exporter/web-config.yml'
         ExecReload=%h/bin/docker kill --signal HUP pgdt-blackbox
         ExecStop=%h/bin/docker stop --time 30 pgdt-blackbox
+        MemoryMax=64M
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStopSec=60
+
+        [Install]
+        WantedBy=default.target
+  Airflow metrics exporter:
+    command: docker run of the Prometheus statsd_exporter, the image the host setting PGDT_STATSD_EXPORTER_IMAGE pins by digest, with conf/observability/statsd-mapping.yml, taking Airflow's StatsD on 127.0.0.1:19125/udp and serving its metrics on 127.0.0.1:19102 behind the metrics store's login, scraped by the store's job airflow (#1349); written, enabled by hand
+    # Airflow (orchestration/wsl/airflow_env.sh) sends StatsD over UDP, which has no login: the residual risk of decision 0086. The metrics side
+    # is guarded by the store's web config file, mounted read-only as the exporter's own, as for pgdt-blackbox; the TCP listener is off. It
+    # holds current values in memory alone, no history. A missing file or image stops the start, saying which.
+    units:
+      pgdt-statsd-exporter.service: |
+        [Unit]
+        Description=PGDT Airflow metrics exporter: statsd_exporter, StatsD on 127.0.0.1:19125/udp, its metrics on 127.0.0.1:19102 behind the store's login (#1349)
+        After=docker.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=-%h/bin/docker rm --force pgdt-statsd-exporter
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; web="$$(pgdt_setting PGDT_PROMETHEUS_WEB_CONFIG)"; image="$$(pgdt_setting PGDT_STATSD_EXPORTER_IMAGE)"; map=%h/pgdt/repo/conf/observability/statsd-mapping.yml; [ -f "$$map" ] || { echo "pgdt-statsd-exporter: no mapping file $$map" >&2; exit 1; }; [ -f "$$web" ] || { echo "pgdt-statsd-exporter: the host setting PGDT_PROMETHEUS_WEB_CONFIG names no file" >&2; exit 1; }; [ -n "$$image" ] || { echo "pgdt-statsd-exporter: the host setting PGDT_STATSD_EXPORTER_IMAGE names no image" >&2; exit 1; }; exec %h/bin/docker run --pull never --rm --name pgdt-statsd-exporter --user 0:0 --cap-drop ALL --security-opt no-new-privileges --publish 127.0.0.1:19102:9102 --publish 127.0.0.1:19125:9125/udp --volume "$$map":/etc/statsd_exporter/mapping.yml:ro --volume "$$web":/etc/statsd_exporter/web-config.yml:ro "$$image" --statsd.mapping-config=/etc/statsd_exporter/mapping.yml --statsd.listen-udp=:9125 --statsd.listen-tcp= --web.config.file=/etc/statsd_exporter/web-config.yml'
+        ExecReload=%h/bin/docker kill --signal HUP pgdt-statsd-exporter
+        ExecStop=%h/bin/docker stop --time 30 pgdt-statsd-exporter
         MemoryMax=64M
         Restart=on-failure
         RestartSec=30

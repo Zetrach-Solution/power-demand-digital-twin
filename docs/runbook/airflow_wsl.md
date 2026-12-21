@@ -117,20 +117,18 @@ into `~/airflow-pgdt/logs/components/api-server.log`. It is never pasted into a 
 
 `pgdt_verify` is the verification half of decision 0022 section 4's daily heartbeat. It
 runs every day at 05:00 Tokyo time, clear of the 02:00 backup, and by hand when
-triggered. It is read-only, in five tasks, on the clone the deploy put at a release tag (see "The clone"):
+triggered. It is read-only, in four tasks, on the clone the deploy put at a release tag (see "The clone"):
 
 1. `check_contracts`: `governance/check_contracts.py`, every contract the runner holds; beside it,
    `dbt_contracts`: `dbt test --target prod --select path:tests/contracts`, the contracts dbt's tests hold, on a read-only
    session, in the pool `pgdt_warehouse_write` (`dbt/README.md`, "On production, every night"). It needs what `pgdt_dbt`'s
    tasks need: `PGDT_DBT_PASSWORD_FILE` and the clone's dbt environment;
 2. `golden_check`: `governance/golden.py --check`;
-3. `verify`: `governance/verify.py`, the handover check;
-4. `ping_alive`: `orchestration/liveness_ping.py verify`, the ping of the Healthchecks check
-   `pgdt-verify` (RUNBOOK, "The outside dead-man switch"). It runs only when every task before it
-   passed, so a red night or a night that did not run sends nothing, and the silence alerts. Its
-   URL file is `secrets/healthchecks_verify.url` in the state folder that `PGDT_DAG_STATE_DIR` names in
-   `~/.config/pgdt/host.env` (every task gets it as `PGDT_STATE_DIR`); the Lead writes that file
-   from Terraform's output (RUNBOOK, "The outside dead-man switch"), and the task prints only `ping verify: ok`, `failed` or `no url file`.
+3. `verify`: `governance/verify.py`, the handover check.
+
+A red night, or one that did not run (Airflow down, the DAG paused), opens an `incident/alert` issue, `[ticket] PgdtAirflowDagRunFailed
+on pgdt_verify` or `[ticket] PgdtAirflowDagStale on pgdt_verify`, from Airflow's own metrics in the store (RUNBOOK, "Observability on ESI
+(decision 0058)", "Airflow's DAGs"); the run's page in the Airflow UI shows which task was red.
 
 The digest of the queue, the sessions and their contexts is the lead assistant's, not this DAG's.
 
@@ -161,7 +159,7 @@ To run it, in the UI: **Dags → pgdt_verify → Trigger**. Or:
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_verify'
 ```
 
-A green run means all five passed. A red task's log (click the task, then **Logs**)
+A green run means all four passed. A red task's log (click the task, then **Logs**)
 shows the script's own output. The fix is in the script or the data, never in the DAG.
 
 ## Run `pgdt_check_results`
@@ -169,10 +167,10 @@ shows the script's own output. The fix is in the script or the data, never in th
 `pgdt_check_results` runs the freshness check-result producer every day at 04:00 Tokyo time and leaves its rows in the
 landing folder (the host setting `PGDT_CHECK_LANDING_DIR`). Nothing in this account writes the publication database: the production
 account `pgdt-prd`, which owns it, loads the folder into `metadata.check_result` (decision 0049), which `GET /v1/checks` serves
-(RUNBOOK, "Production on ESI", "Check results"). Two tasks:
-
-1. `freshness`: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility, reading `pgdt-db` as the default read-only role;
-2. `ping_alive`: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results`, sent only when `freshness` passed.
+(RUNBOOK, "Production on ESI", "Check results"). One task, `freshness`: `dt/publish/freshness_rows.py --results-jsonl`, one row per
+utility, reading `pgdt-db` as the default read-only role. A red or missed run opens an `incident/alert` issue,
+`[ticket] PgdtAirflowDagRunFailed on pgdt_check_results` or `[ticket] PgdtAirflowDagStale on pgdt_check_results` (RUNBOOK, "Airflow's
+DAGs"); the Airflow UI's task log says why.
 
 The producer writes its rows to a temporary name in the landing folder and renames the file to `freshness_<UTC stamp>_<run id>.jsonl`,
 so the intake never reads half a file; the task's exit code is the producer's, and an unset landing folder makes it refuse, naming

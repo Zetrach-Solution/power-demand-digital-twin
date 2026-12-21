@@ -60,10 +60,15 @@ pip="$AIRFLOW_HOME/venv/bin/pip"
 "$pip" install --upgrade pip
 constraints="https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
 # The postgres extra: the drivers of the metadata database (PostgreSQL, the container pgdt_airflow_db), psycopg2 for the sync
-# engine and asyncpg for the async one the API server uses, at the versions the same constraints pin.
-"$pip" install "apache-airflow[postgres]==${AIRFLOW_VERSION}" --constraint "$constraints"
+# engine and asyncpg for the async one the API server uses, at the versions the same constraints pin. The statsd extra: the client of
+# [metrics] statsd_on (airflow_env.sh), without which Airflow sends no metric and the store's pgdt-airflow rules see nothing.
+"$pip" install "apache-airflow[postgres,statsd]==${AIRFLOW_VERSION}" --constraint "$constraints"
 "$AIRFLOW_HOME/venv/bin/python" -c 'import psycopg2, asyncpg' || {
   echo "the PostgreSQL drivers (psycopg2, asyncpg) are not importable; the metadata database cannot be reached" >&2
+  exit 1
+}
+"$AIRFLOW_HOME/venv/bin/python" -c 'import statsd' || {
+  echo "the StatsD client (statsd) is not importable; Airflow would send no metric to pgdt-statsd-exporter" >&2
   exit 1
 }
 # The providers (the OpenLineage emitter, Docker for the model images), pinned exactly in airflow_lineage_requirements.txt and held to the

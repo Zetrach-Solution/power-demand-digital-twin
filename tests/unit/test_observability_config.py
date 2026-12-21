@@ -66,7 +66,7 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
         "alertmanager.yml", "blackbox.targets.template.yml", "blackbox.yml", "dashboards/esi-host.json", "dashboards/members-api.json",
         "github-issue-title.tmpl", "grafana.ini",
         "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-agent.yaml",
-        "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "web-config.template.yml"]
+        "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "statsd-mapping.yml", "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -82,11 +82,14 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
 def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
     assert PROMETHEUS["rule_files"] == ["rules.yaml"]
     targets = {job["job_name"]: [t for sc in job.get("static_configs", []) for t in sc["targets"]] for job in PROMETHEUS["scrape_configs"]}
-    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "marquez": ["127.0.0.1:15001"], "blackbox-members": []}
+    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "marquez": ["127.0.0.1:15001"], "blackbox-members": [],
+                       "airflow": ["127.0.0.1:19102"]}
     marquez = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "marquez")
     assert "metrics_path" not in marquez                                                             # /metrics, Marquez's admin port
-    own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "prometheus")
-    assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}           # the store asks its own login
+    for name in ("prometheus", "airflow"):                                                          # the store asks its own login, as does the statsd exporter
+        own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == name)
+        assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}, name
+        assert "scrape_interval" not in own, name                                                    # the global 60 s
     assert set(PROMETHEUS["otlp"]["promote_resource_attributes"]) < SIX                             # the environment and the audience
     assert PROMETHEUS["scrape_config_files"] == ["healthchecks.scrape.yml"]                          # on the host, never in the repository
     assert PROMETHEUS["alerting"] == {"alertmanagers": [{"basic_auth": {"username": "pgdt", "password_file": "client.password"},
@@ -206,7 +209,8 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
-            "PgdtWatchdog": "deadman"}
+            "PgdtWatchdog": "deadman",
+            "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -421,6 +425,60 @@ def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_l
     assert '--volume "$$web":/etc/blackbox_exporter/web-config.yml:ro' in run and "--web.config.file=/etc/blackbox_exporter/web-config.yml" in run
     assert "%h/pgdt/repo/conf/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro" in run
     assert dict(_service("pgdt-blackbox.service"))["MemoryMax"] == "64M" and ("Restart", "on-failure") in _service("pgdt-blackbox.service")
+
+
+def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_stores_login_and_its_mapping_drops_the_rest():
+    """#1349: statsd_exporter, the image a host setting pins by digest, StatsD on 127.0.0.1:19125/udp (TCP off) and its metrics on 127.0.0.1:19102
+    behind the store's web config; no capability. The mapping keeps a DAG run's duration by outcome and the heartbeat, and drops all else last."""
+    assert list(DECLARED[ht.SVC_HOST_SERVICES]["Airflow metrics exporter"]["units"]) == ["pgdt-statsd-exporter.service"]
+    run = _exec_start("pgdt-statsd-exporter.service")
+    assert "--pull never" in run and "--cap-drop ALL" in run and "--security-opt no-new-privileges" in run and "--network" not in run
+    assert re.findall(r"--publish (\S+)", run) == ["127.0.0.1:19102:9102", "127.0.0.1:19125:9125/udp"]
+    assert "--statsd.listen-udp=:9125" in run and re.search(r"--statsd\.listen-tcp= ", run)
+    assert "PGDT_STATSD_EXPORTER_IMAGE" in ht.host_setting_names() and '"$$(pgdt_setting PGDT_STATSD_EXPORTER_IMAGE)"' in run
+    assert '--volume "$$web":/etc/statsd_exporter/web-config.yml:ro' in run and "--web.config.file=/etc/statsd_exporter/web-config.yml" in run
+    assert "map=%h/pgdt/repo/conf/observability/statsd-mapping.yml;" in run and "--statsd.mapping-config=/etc/statsd_exporter/mapping.yml" in run
+    assert run.count("exit 1;") == 3                                                                 # the mapping, the web config and the image, each named
+    service = dict(_service("pgdt-statsd-exporter.service"))
+    assert service["MemoryMax"] == "64M" and service["Restart"] == "on-failure"
+    mapping = yaml.safe_load((OBS / "statsd-mapping.yml").read_text(encoding="utf-8"))
+    rules = mapping["mappings"]
+    assert [(m["match"], m["name"]) for m in rules[:2]] == [("airflow.dagrun.duration.*.*", "airflow_dagrun_duration_seconds"),
+                                                            ("airflow.scheduler_heartbeat", "airflow_scheduler_heartbeat_total")]
+    assert rules[0]["labels"] == {"status": "$1", "dag_id": "$2"} and rules[0]["observer_type"] == "histogram"
+    assert rules[0]["histogram_options"]["buckets"] == [60, 300, 900, 1800, 3600, 7200, 14400, 28800]
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 3
+    env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
+    for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
+        assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name
+    assert '"apache-airflow[postgres,statsd]==${AIRFLOW_VERSION}"' in (REPO / "orchestration" / "wsl" / "install_airflow.sh").read_text(encoding="utf-8")
+
+
+def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_its_task_limits(monkeypatch):
+    """#1349: the dag_ids of pgdt:airflow_dag_success_window:seconds are the DAGs whose schedule check_result reads as daily, plus the loader DAGs
+    (their schedule is pgdt_loaders.CLOCK, passed through dag_kwargs); each window is 24 hours plus the sum of the DAG's task limits, rounded up
+    to the hour, as the DAG files build their tasks."""
+    from test_dag_files import _load_dag_files
+
+    from dt.publish import check_result as cr
+
+    windows = {r["labels"]["dag_id"]: int(re.fullmatch(r"vector\((\d+)\)", r["expr"]).group(1))
+               for g in RULES["groups"] for r in g["rules"] if r.get("record") == "pgdt:airflow_dag_success_window:seconds"}
+    daily = {d["dag_id"] for d in cr.read_dags().values() if cr.cron_every(d["schedule"]) == "P1D"}
+    tasks, _ = _load_dag_files(monkeypatch)
+    import pgdt_loaders
+    loaders = {f.dag_id for f in pgdt_loaders.FAMILIES.values()}
+    assert {f.dag_id: pgdt_loaders.dag_kwargs(f, "")["schedule"] for f in pgdt_loaders.FAMILIES.values()} == dict.fromkeys(loaders, pgdt_loaders.CLOCK)
+    assert cr.cron_every(pgdt_loaders.CLOCK) == "P1D" and daily == {"pgdt_check_results", "pgdt_verify", "pgdt_pipeline"} and len(loaders) == 15
+    assert set(windows) == daily | loaders and len(windows) == 18
+    limits: dict = {}
+    for name, task in tasks.items():
+        dag_id = name.split(".", 1)[0]
+        limits[dag_id] = limits.get(dag_id, 0) + task.kw["execution_timeout"].total_seconds()
+    for dag_id, window in windows.items():
+        assert window == 86400 + -(-limits[dag_id] // 3600) * 3600, (dag_id, window, limits[dag_id])
+        assert window <= 2 * 86400, dag_id                                                           # the stale rule's heartbeat look-back, [2d:5m]
+    assert windows["pgdt_verify"] == 27 * 3600 and windows["pgdt_check_results"] == 25 * 3600
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")

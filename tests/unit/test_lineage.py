@@ -133,7 +133,7 @@ def test_the_pin_file_has_exact_versions_only_and_the_installer_uses_it_with_the
         assert any(ln.startswith(f"{name}==") for ln in lines), name
     install = (ORCH / "wsl" / "install_airflow.sh").read_text(encoding="utf-8")
     assert '-r "$here/airflow_lineage_requirements.txt" --constraint "$constraints"' in install
-    assert '"apache-airflow[postgres]==${AIRFLOW_VERSION}"' in install       # the postgres provider: it turns a warehouse asset into a dataset
+    assert '"apache-airflow[postgres,statsd]==${AIRFLOW_VERSION}"' in install       # the postgres provider: it turns a warehouse asset into a dataset
 
 
 def test_lineage_datasets_is_gone_and_nothing_names_it():

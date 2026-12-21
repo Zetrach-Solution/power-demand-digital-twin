@@ -2,15 +2,17 @@
 #
 # local.checks is the one list of the checks: file key (the <key> of $PGDT_STATE_DIR/secrets/healthchecks_<key>.url, the name
 # orchestration/liveness_ping.py is called with) -> the check's name, period (timeout), grace and what a ping means, all in seconds.
-# The period is the interval of the task, ESI timer, or Airflow DAG that pings the check, as conf/deploy/host_tasks.yaml and the DAG
-# files declare it (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); alerting-svc's is the repeat_interval of the
+# The period is the interval of the task or ESI timer that pings the check, as conf/deploy/host_tasks.yaml and the unit files declare it
+# (dt/publish/check_result.py ping_schedule, the reader of GET /v1/checks); no Airflow DAG pings a check, since the metrics store's
+# pgdt-airflow rules judge every scheduled DAG (decision 0086); alerting-svc's is the repeat_interval of the
 # route that delivers PgdtWatchdog in conf/observability/alertmanager.yml. tests/unit/test_healthchecks_terraform.py fails when
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
-# The account is on the free plan, 20 checks, and this list uses 15 (t0 and seal-backups retired with the Windows exit, #744; the four
-# availability checks with the blackbox exporter, #1117). Until the #468 cut-over plus its rollback window the account also holds, by
-# hand, the two checks of the WSL timers of the transition backups (liveness_ping.WSL_UNTIL_EXIT): 17 of 20 (RUNBOOK, The free plan's
+# The account is on the free plan, 20 checks, and this list uses 13 (t0 and seal-backups retired with the Windows exit, #744; the four
+# availability checks with the blackbox exporter, #1117; verify and check-results with the Airflow rules, #1349). Until the #468 cut-over
+# plus its rollback window the account also holds, by hand, the two checks of the WSL timers of the transition backups
+# (liveness_ping.WSL_UNTIL_EXIT): 15 of 20 (RUNBOOK, The free plan's
 # limit). Where an alert goes is declared here with the check, monitors as code: every check routes to the project's e-mail channel, which
 # data.healthchecksio_channel.email looks up by kind, so a check adopted or created by Terraform can never be left with no channel (the
 # incident of 2026-12-21, docs/incidents.md: 13 of 14 checks alerted nobody). A destroyed check would come back with a new ping URL and its
@@ -77,18 +79,6 @@ locals {
       timeout = 86400
       grace   = 3600
       desc    = "PGDT_Retention, 03:40 daily"
-    }
-    "verify" = {
-      name    = "pgdt-verify"
-      timeout = 86400
-      grace   = 7200 # more than pgdt_verify's longest path of task limits (97 minutes)
-      desc    = "Airflow DAG pgdt_verify (Ubuntu), 05:00 JST daily, about 35 minutes: its last task ping_alive pings only when check_contracts, dbt_contracts, golden_check and verify.py all passed. Silence means a red night, or a night the DAG did not run (Airflow or WSL down); the task logs in the Airflow UI say which"
-    }
-    "check-results" = {
-      name    = "pgdt-check-results"
-      timeout = 86400
-      grace   = 3600
-      desc    = "Airflow DAG pgdt_check_results of the ESI account pgdt-svc, 04:00 JST daily, task limits 12 minutes at most: its last task ping_alive pings only when freshness passed, so the freshness rows are in the landing folder, where pgdt-prd's check results unit loads them. Silence means a red night, or a night the DAG did not run; the task logs in the Airflow UI say which"
     }
     "check-results-prd" = {
       name    = "pgdt-check-results-prd"

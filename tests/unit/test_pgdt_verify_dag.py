@@ -89,12 +89,11 @@ def _scripts(tasks):
     return {k: t for k, t in tasks.items() if k != "dbt_contracts"}
 
 
-def test_five_tasks_and_dbt_s_contract_tests_beside_the_runner(dag):
+def test_four_tasks_and_dbt_s_contract_tests_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["check_contracts", "golden_check", "verify", "ping_alive", "dbt_contracts"]
-    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify"), ("verify", "ping_alive"),
-                           ("dbt_contracts", "ping_alive")]     # beside the runner; the ping waits for both; no task moves the clone (#1057)
-    assert "orchestration/liveness_ping.py verify" in tasks["ping_alive"].kw["bash_command"]      # the nightly ping names the check "verify", not "t0"
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts"]
+    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]   # dbt_contracts beside them; no task moves the clone (#1057)
+    assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
 
 def test_it_is_the_daily_heartbeat_at_0500_tokyo_time(monkeypatch):
@@ -169,7 +168,7 @@ def test_a_linux_override_is_not_refused(monkeypatch):
     monkeypatch.delenv("PGDT_PYTHON", raising=False)
     module, tasks = _load(monkeypatch)
     assert module.REFUSED is None
-    assert all("governance/" in t.kw["bash_command"] for k, t in _scripts(tasks).items() if k != "ping_alive")
+    assert all("governance/" in t.kw["bash_command"] for t in _scripts(tasks).values())
 
 
 def test_every_nonzero_exit_fails(dag):
@@ -296,7 +295,7 @@ def test_the_rebuild_fetches_nothing_from_github_and_needs_no_sudo():
 
 def test_exactly_the_two_read_only_checks_run_as_the_read_layer_and_no_task_opts_in_to_a_write(dag):
     """#1363: check_contracts and golden_check only read, so they run as pgdt_ops_ro (pgdt_pins.READ_ROLE), on their command lines alone.
-    verify and ping_alive stay on dt/db's default; ENV keeps DT_DB_ROLE pinned empty, and no task sets a write or superuser opt-in."""
+    verify stays on dt/db's default; ENV keeps DT_DB_ROLE pinned empty, and no task sets a write or superuser opt-in."""
     module, tasks = dag
     import pgdt_pins
     assert pgdt_pins.READ_ROLE == "pgdt_ops_ro"
@@ -328,41 +327,6 @@ def test_every_task_has_the_state_dir_the_superuser_log_needs_and_cannot_unlock_
         merged = {**os.environ, **t.kw["env"]}
         assert merged["PGDT_STATE_DIR"] == module.STATE_DIR, t.task_id
         assert merged["DT_DB_SUPERUSER"] == "", t.task_id
-
-
-def test_ping_alive_finds_the_verify_url_file_in_the_state_folder_the_host_env_file_names(monkeypatch, tmp_path):
-    """The night's dead-man ping read `$PGDT_STATE_DIR/secrets/healthchecks_verify.url` and found none. The task's PGDT_STATE_DIR is the
-    host setting PGDT_DAG_STATE_DIR, not the caller's PGDT_STATE_DIR: a URL file there is the one liveness_ping.py sends to, and nothing prints it."""
-    state = tmp_path / "state"
-    (state / "secrets").mkdir(parents=True)
-    url = "https://hc-ping.example/stand-in-uuid"
-    (state / "secrets" / "healthchecks_verify.url").write_text(url + "\n", encoding="utf-8")
-    host_env = tmp_path / "host.env"
-    host_env.write_text(f"PGDT_DAG_STATE_DIR={state.as_posix()}   # the state folder as Airflow sees it\n", encoding="utf-8")
-    monkeypatch.setenv("PGDT_HOST_ENV", str(host_env))
-    monkeypatch.delenv("PGDT_DAG_STATE_DIR", raising=False)
-    monkeypatch.setenv("PGDT_STATE_DIR", str(tmp_path / "elsewhere"))     # the caller's value is not the one the task gets
-    module, tasks = _load(monkeypatch)
-    env = {**os.environ, **tasks["ping_alive"].kw["env"]}
-    assert not module.REFUSED and env["PGDT_STATE_DIR"] == state.as_posix()
-    monkeypatch.setenv("PGDT_STATE_DIR", env["PGDT_STATE_DIR"])            # what the task's process sees
-    sys.path.insert(0, str(REPO / "orchestration"))
-    import liveness_ping
-    sent = []
-
-    class _Response:
-        status = 200
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-    def opener(req, timeout):
-        sent.append(req.full_url)
-        return _Response()
-    assert liveness_ping.ping("verify", opener=opener) == "ok" and sent == [url]
 
 
 def test_the_state_dir_can_be_overridden_for_another_host(monkeypatch):

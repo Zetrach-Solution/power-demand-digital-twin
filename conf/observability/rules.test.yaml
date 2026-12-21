@@ -374,3 +374,148 @@ tests:
       - eval_time: 45m
         alertname: PgdtCheckGone
         exp_alerts: []
+
+  # pgdt-airflow, a run's end. pgdt_verify fails at 10m on a series that appears at 1 (the exporter's first run of it since its start), then
+  # succeeds at 30m on a series held at 1 since 0m: the failure fires, the success resolves it. pgdt_check_results's success count is reset
+  # to 0 at 10m and back at 1 at 11m: recorded as an end. A recorded value is the evaluation's time, so nothing ends at 0m here. The store
+  # scrapes the exporter throughout.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x60'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="failed"}'
+        values: '_x10 1+0x50'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="success"}'
+        values: '1+0x29 2+0x30'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_check_results", status="success"}'
+        values: '1+0x9 0 1+0x50'
+    promql_expr_test:
+      - expr: 'pgdt:airflow_dagrun_end:timestamp_seconds'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'pgdt:airflow_dagrun_end:timestamp_seconds{dag_id="pgdt_verify", status="failed"}'
+            value: 720
+          - labels: 'pgdt:airflow_dagrun_end:timestamp_seconds{dag_id="pgdt_check_results", status="success"}'
+            value: 720
+      - expr: 'pgdt:airflow_dagrun_end:timestamp_seconds'
+        eval_time: 20m                      # no count grew in the last 5 minutes and no series is new
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_verify, severity: ticket, team: data-platform, service: pgdt_verify}
+            exp_annotations:
+              summary: "the newest run of the Airflow DAG pgdt_verify failed; its task logs in the Airflow UI say why, and its next success resolves this"
+      - eval_time: 40m                      # the success at 30m is newer than the failure
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts: []
+
+  # pgdt-airflow, a gap in the scrapes. pgdt_verify succeeds at 10m and fails at 20m, each on a series new while the store scrapes the
+  # exporter; then the store is down from 30m to 44m and every series, up included, has no sample. From 45m the series are back and look
+  # new, but the store did not scrape the exporter 5 minutes before: nothing is recorded, the newest success stays the one of 10m (recorded
+  # until 14m), and the failure keeps firing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x29 _x15 1+0x20'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="success"}'
+        values: '_x10 1+0x19 _x15 1+0x20'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="failed"}'
+        values: '_x20 1+0x9 _x15 1+0x20'
+    promql_expr_test:
+      - expr: 'pgdt:airflow_dagrun_end:timestamp_seconds'
+        eval_time: 47m
+        exp_samples: []
+      - expr: 'max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="success"}[1h])'
+        eval_time: 55m
+        exp_samples:
+          - labels: '{dag_id="pgdt_verify", status="success"}'
+            value: 840
+    alert_rule_test:
+      - eval_time: 26m
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_verify, severity: ticket, team: data-platform, service: pgdt_verify}
+            exp_annotations:
+              summary: "the newest run of the Airflow DAG pgdt_verify failed; its task logs in the Airflow UI say why, and its next success resolves this"
+      - eval_time: 55m                      # without the scrape condition, the gap would stamp both outcomes at 45m and resolve this
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_verify, severity: ticket, team: data-platform, service: pgdt_verify}
+            exp_annotations:
+              summary: "the newest run of the Airflow DAG pgdt_verify failed; its task logs in the Airflow UI say why, and its next success resolves this"
+
+  # PgdtAirflowDagStale. The heartbeat grows from 0m; pgdt_check_results succeeds once, a series first seen at 100m and recorded until 104m;
+  # nothing else runs. Its window is 25 h (1,500 minutes): quiet at 1,603m, one minute inside, firing at 1,605m, one minute outside. The other
+  # expected DAGs have no series: all quiet while the heartbeat is younger than every window (1,490m), and the 25-hour ones fire at 1,500m.
+  - interval: 1m
+    input_series:
+      - series: 'airflow_scheduler_heartbeat_total{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0+1x1610'
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x1610'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_check_results", status="success"}'
+        values: '_x100 1+0x1510'
+    promql_expr_test:
+      - expr: 'count(pgdt:airflow_dag_success_window:seconds)'
+        eval_time: 1m
+        exp_samples:
+          - labels: '{}'
+            value: 18
+      - expr: 'pgdt:airflow_dag_success_window:seconds{dag_id=~"pgdt_verify|pgdt_check_results"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_verify"}'
+            value: 97200
+          - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_check_results"}'
+            value: 90000
+      - expr: 'ALERTS{alertname="PgdtAirflowDagStale", dag_id="pgdt_check_results"}'
+        eval_time: 1603m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="PgdtAirflowDagStale", dag_id="pgdt_check_results"}'
+        eval_time: 1605m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PgdtAirflowDagStale", alertstate="firing", dag_id="pgdt_check_results", severity="ticket", team="data-platform", service="pgdt_check_results"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 1490m
+        alertname: PgdtAirflowDagStale
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: PgdtAirflowDagStale
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_load_fit_area, severity: ticket, team: data-platform, service: pgdt_load_fit_area}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_fit_area has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+          - exp_labels: {dag_id: pgdt_load_holidays, severity: ticket, team: data-platform, service: pgdt_load_holidays}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_holidays has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+          - exp_labels: {dag_id: pgdt_load_jepx, severity: ticket, team: data-platform, service: pgdt_load_jepx}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_jepx has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+          - exp_labels: {dag_id: pgdt_load_meti, severity: ticket, team: data-platform, service: pgdt_load_meti}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_meti has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+          - exp_labels: {dag_id: pgdt_load_railway, severity: ticket, team: data-platform, service: pgdt_load_railway}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_railway has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+
+  # PgdtAirflowMetricsUnseen: the heartbeat grows until 10m and is flat after, while the target answers: quiet after 14 flat minutes (24m),
+  # firing after 16 (26m).
+  - interval: 1m
+    input_series:
+      - series: 'airflow_scheduler_heartbeat_total{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0+1x10 10+0x30'
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x40'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: PgdtAirflowMetricsUnseen
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: PgdtAirflowMetricsUnseen
+        exp_alerts:
+          - exp_labels: {job: airflow, instance: "127.0.0.1:19102", severity: ticket, team: data-platform, service: airflow}
+            exp_annotations:
+              summary: "the metrics store has seen no heartbeat of Airflow's scheduler for 15 minutes: the scheduler is stopped or sends no StatsD"

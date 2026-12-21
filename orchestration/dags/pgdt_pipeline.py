@@ -102,18 +102,16 @@ A cleared and retried `pgdt_dbt` task here resets that run and waits for it agai
 is waited for first.
 
 **Why 07:00.** A run must not overlap pgdt_check_results (04:00 Tokyo time) or pgdt_verify (05:00): pgdt_verify reads the database this run
-writes, and checks the clone this run leaves with tracked changes until its hand-back. pgdt_verify's task limits add up to 97 minutes
-(45 + 20 + 30 + 2), so it ends by 06:37 at the latest, and a 07:00 start never meets it; it usually takes about 35 minutes. This run's longest
+writes, and checks the clone this run leaves with tracked changes until its hand-back. pgdt_verify's task limits add up to 95 minutes
+(45 + 20 + 30), so it ends by 06:35 at the latest, and a 07:00 start never meets it; it usually takes about 35 minutes. This run's longest
 path is the sum of its task limits, station_levels 30, estimate 90, sync_canonical 60, publish_capture 15, pgdt_dbt 90, monthly_blend 45,
 key_numbers 20, claims_accounts 5, check_contracts 45 and hand_back 5: 405 minutes, so a run ends by 13:45 at the latest, more than 14 hours
 before the next 04:00. A scheduled run skips the estimate (the param's default); a
 manual run on 2026-12-01 took about 65 minutes. A manual run starts when nothing else holds the clone: before 04:00 if it can end by then, or
 after this DAG's scheduled run; max_active_runs 1 makes a scheduled run wait for a manual one in progress.
 
-**No Healthchecks ping.** A red or missed run is seen in the Airflow UI, and a missed or stopped hand-back as a stale `pipeline.hand_back` on
-GET /v1/checks; nothing outside the host watches it. The checks fill the account's check limit (infra/terraform/healthchecks,
-the free plan's 20), so no check of this DAG's own can be created, and sharing pgdt-verify's would let one DAG's ping hide the other's silence.
-Once a check is free, the ping is `orchestration/liveness_ping.py <name>` after check_contracts, as in pgdt_verify.
+**No Healthchecks ping.** A red or missed run opens an issue through the metrics store's `pgdt-airflow` rules, from Airflow's own metrics
+(decision 0086), and a missed or stopped hand-back shows as a stale `pipeline.hand_back` on GET /v1/checks.
 
 **How it runs.** In Ubuntu, in the Linux clone and its Linux project environment, never through WSL interop (decision 0009). A task is judged by
 its command's exit code alone: 0 succeeds, anything else fails, except the estimate task's 99, which skips it.

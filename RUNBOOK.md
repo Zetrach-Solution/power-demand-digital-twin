@@ -939,11 +939,13 @@ plus its grace time, or at once when a ping says `/fail`. Silence is the alarm, 
 a host that is down cannot hide it. The checks are monitors as code, Terraform
 resources of the Healthchecks.io provider in `infra/terraform/healthchecks`: the map
 `local.checks` in its `main.tf` names each one by its file key. A check's period is the
-interval of the task, timer or DAG that pings it, as `conf/deploy/host_tasks.yaml`
-and the DAG files declare it and `GET /v1/checks` reads it;
+interval of the task or timer that pings it, as `conf/deploy/host_tasks.yaml`
+and the unit files declare it and `GET /v1/checks` reads it;
 `tests/unit/test_healthchecks_terraform.py` fails when a check's `timeout` differs, so a moved
 trigger and its timeout change in one pull request. The grace is two periods and at
-most an hour, unless the job may run longer (the table's second column).
+most an hour, unless the job may run longer (the table's second column). A scheduled
+Airflow DAG is judged by the store's `pgdt-airflow` rules, not by a ping
+("Observability on ESI (decision 0058)", "Airflow's DAGs"; decision 0086).
 
 **Alert routing is declared with the check.** Every check of `local.checks` sets
 `channels` to the project's e-mail integration, which the data source
@@ -962,8 +964,6 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 | `pgdt-warehouse-backup-svc`, `pgdt-airflow-db-backup-svc`, `pgdt-offsite-backup-svc` | the units of the systemd user timers `pgdt-warehouse-backup` (02:00), `pgdt-airflow-db-backup` (03:15) and `pgdt-offsite-backup` (04:00) of the ESI account `pgdt-svc`: `liveness_ping.py <key> start` (`ExecStartPre`), then success or `fail` by `$SERVICE_RESULT` (`ExecStopPost`) | 1 day, 1 h (the off-site copy 3.5 h) | the backup of record (the warehouse, Airflow's metadata database, the off-site copy of the kinds `warehouse` and `airflow`) began and ended clean; a `/fail` carries no reason, which is in its log in `~/pgdt/logs`. The URL files are a hand copy ("The record upgrade, as `pgdt-svc`") |
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (Sunday 06:00) | 7 days, 14 h (past the unit's 12-hour limit) | the weekly point-in-time restore began and ended clean, with the development database's dump; the journal has the RTO, the RPO and the dump's line |
-| `pgdt-verify` | `liveness_ping.py verify`, the last task (`ping_alive`) of the Airflow DAG `pgdt_verify`, 05:00 daily in Ubuntu | 1 day, 2 h | the night's contracts, golden check and `verify.py` all passed. The task reads its URL file under the state folder the host setting `PGDT_DAG_STATE_DIR` names, which every DAG task gets as `PGDT_STATE_DIR` (`orchestration/pgdt_pins.py`) |
-| `pgdt-check-results` | `liveness_ping.py check-results`, the last task (`ping_alive`) of the Airflow DAG `pgdt_check_results` of `pgdt-svc`, 04:00 daily | 1 day, 1 h | the freshness producer ran and its rows are in the landing folder (docs/runbook/airflow_wsl.md, "Run `pgdt_check_results`") |
 | `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when the `-wsl` checks of the transition backups are deleted (The free plan's limit, below) |
 | `pgdt-pub-backup-wsl`, `pgdt-offsite-backup-wsl` (held by hand, outside `local.checks`) | the WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` wsl_timers): the publication backup's unit (start, then success or `fail` by `$SERVICE_RESULT`) and `archive_warehouse.py offsite --healthcheck` | 1 day, as set on the account | the Windows host's `pgdt_pub`, the store the members' site serves until #468, was backed up, or the newest archives copied off-site, clean. They retire after the #468 cut-over plus its rollback window (The free plan's limit, below) |
 | `pgdt-check-results-prd` | the unit of the systemd user timer `pgdt-prd-check-results` (04:30) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | the restore check of `pgdt_pub_prd` passed, and its rows and every file of the landing folder are in its `metadata.check_result` ("Production on ESI", "Check results"); the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
@@ -997,7 +997,7 @@ repository (a ping URL holds its check's UUID), so `imports.tf` imports each che
 named in `var.existing_check_ids`. Before the first `plan`, the Lead reads each
 check's UUID from the Healthchecks dashboard (the check's details page, or the API's
 `GET /api/v3/checks/`) and gives them for that shell only, by file key, for example
-`export TF_VAR_existing_check_ids='{"verify":"<uuid>","retention":"<uuid>"}'` with every check
+`export TF_VAR_existing_check_ids='{"warehouse-backup-svc":"<uuid>","retention":"<uuid>"}'` with every check
 that exists. The plan must then say `will be imported` for each of them and
 `will be created` only for a check the account does not hold yet (a `-prd` check,
 below). After the first apply the state holds them:
@@ -1013,8 +1013,8 @@ mode 0600, into the folder its `PGDT_HEALTHCHECKS_DIR` names, as for `pgdt-svc`
 `no url file` and runs on.
 
 **The free plan's limit.** The account is on Healthchecks' free plan, 20 checks,
-and the project spends nothing extra. `local.checks` declares 15 (a unit test holds it
-within 20). The pgBackRest backups
+and the project spends nothing extra. `local.checks` declares 13 (a unit test holds the
+count, and it with the two `-wsl` checks within 20). The pgBackRest backups
 are monitored by their outcome, not each run: `pgdt-warehouse-pitr-check-svc`
 alone covers the full, diff and incr backups. **Retired checks**: the WSL timers'
 `pgdt-warehouse-backup-wsl` and `pgdt-host-liveness` (`t0`), and the seal task's
@@ -1023,7 +1023,8 @@ warehouse is not the record, and ESI's pgBackRest and restic repositories are th
 backups of record. The four availability checks `pgdt-members-site`, `pgdt-members-api`,
 `pgdt-docker-engine` and `pgdt-pub-database` retired with `orchestration/availability_ping.py`
 (#1117): the blackbox exporter probes the members' site, and its alerts go through Alertmanager.
-A ping with a name `liveness_ping.py` does not know is answered `failed` and sends nothing.
+`pgdt-verify` and `pgdt-check-results` retired with the pings of the DAGs `pgdt_verify` and `pgdt_check_results` (#1349):
+the store's `pgdt-airflow` rules judge every scheduled DAG. A ping with a name `liveness_ping.py` does not know is answered `failed` and sends nothing.
 **The transition backups' checks, kept while they guard the serving site**: `pgdt-pub-backup-wsl`
 and `pgdt-offsite-backup-wsl` are outside `local.checks` but
 still pinged (`liveness_ping.WSL_UNTIL_EXIT`): their WSL timers (`wsl_timers`) are
@@ -1034,8 +1035,8 @@ until the #468 cut-over plus its rollback window, while the Windows site is the
 way back, and the `-prd` checks watch ESI's site from the switch on. `pgdt-keycloak-backup-wsl`
 retired on 2026-12-21 with its timer, the Windows site and its Keycloak having stopped ("Host tasks").
 
-**The count.** Once step 2 below is done, the account holds the 15 of `local.checks` less one, and the two
-`-wsl` checks: 16 of 20. The one left out until the transition backups retire is
+**The count.** Once step 2 below is done, the account holds the 13 of `local.checks` less one, and the two
+`-wsl` checks: 14 of 20. The one left out until the transition backups retire is
 `pgdt-offsite-backup-prd`: it cannot go green before #468 gives `pgdt-prd` its remote,
 and during the rollback window the Lead reads `pgdt-prd-offsite-backup`'s result on
 the host instead (`systemctl --user --failed` as `pgdt-prd`). Nothing in
@@ -1066,7 +1067,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    condition; `docs/runbook/members_site_cutover.md`, phase 3): disable the two WSL
    timers, delete `pgdt-pub-backup-wsl` and
    `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks`
-   unset (the account then holds 15 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
+   unset (the account then holds 13 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
    `PGDT_HEALTHCHECKS_DIR`, and merge the pull request that deletes `wsl_timers` and
    `WSL_UNTIL_EXIT`.
 
@@ -1393,7 +1394,7 @@ The `team` is `grid` for a check of the production account (its name ends `-prd`
 3. Pull both images and pin them by digest in the host env file: `PGDT_ALERTMANAGER_IMAGE=quay.io/prometheus/alertmanager@sha256:...`, `PGDT_ALERT_GITHUB_IMAGE=<the receiver's image>@sha256:...`, and `PGDT_ALERT_GITHUB_TOKEN_FILE=<the token file>`. Alertmanager must be 0.26 or later (the dead-man receiver's `url_file`), and `PGDT_HEALTHCHECKS_DIR` must name the account's URL folder, which the router mounts read-only ("The outside dead-man switch").
 4. `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc` (the units written), then `systemctl --user enable --now pgdt-alert-github.service pgdt-alertmanager.service` and `systemctl --user reload pgdt-prometheus.service`.
 
-**Accept it** on the development host first, as a dry run: `ss -ltn` shows only `127.0.0.1:19093` new; `hc_check_up{job="healthchecks"}` has a series per check; a forced red of `pgdt-verify` (a `/fail` ping by hand) opens one `incident/alert` issue titled `[ticket] PgdtCheckDown on pgdt-verify` within the hour; a second `/fail` before it is up again opens no second issue; a success ping closes it. Record the result in the pull request's thread.
+**Accept it** on the development host first, as a dry run: `ss -ltn` shows only `127.0.0.1:19093` new; `hc_check_up{job="healthchecks"}` has a series per check; a forced red of `pgdt-retention` (a `/fail` ping by hand) opens one `incident/alert` issue titled `[ticket] PgdtCheckDown on pgdt-retention` within the hour; a second `/fail` before it is up again opens no second issue; a success ping closes it. Record the result in the pull request's thread.
 
 **Moving from the label `incident/data-check`** (decision 0077), where the two units already run: create the label `incident/alert`, then, with the clone at that change, `systemctl --user restart pgdt-alert-github.service` and `systemctl --user reload pgdt-alertmanager.service pgdt-prometheus.service`. The receiver no longer sees an open `incident/data-check` issue: close any by hand with a comment that points to its successor.
 
@@ -1406,7 +1407,7 @@ Every alert of `conf/observability/rules.yaml` carries three labels: `severity` 
 | severity | wait before the first notice | repeat while firing | alerts | the responder |
 |---|---|---|---|---|
 | `page` | 30 s | every hour | `PgdtFilesystemNearlyFull` (90 % or more, 10 min), `PgdtTargetDown` (a scrape target of the store, 10 min), `PgdtMembersApiErrorBudgetFastBurn` (14.4 times the budget over 1 h and 5 min), `PgdtPitrCheckDown` (the PITR check down) | acts within the hour: takes the issue (assignee), restores the service first (free the disk, restart the unit, roll back the last promotion), then records the cause and the fix in the issue; the issue closes itself when the alert resolves |
-| `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtCheckDown` (any other Healthchecks check down), `PgdtCheckGone` (a check unread for 30 min), `PgdtChecksUnseen` (no check read for 30 min) | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
+| `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtCheckDown` (any other Healthchecks check down), `PgdtCheckGone` (a check unread for 30 min), `PgdtChecksUnseen` (no check read for 30 min), `PgdtAirflowDagRunFailed` (a scheduled DAG's newest run failed), `PgdtAirflowDagStale` (no success of a scheduled DAG within its window), `PgdtAirflowMetricsUnseen` (no heartbeat of Airflow's scheduler for 15 min) | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
 
 **Silencing** is for planned work only, from the router's API or UI through the store's login (`ssh -L 19093:127.0.0.1:19093`), with an end time and a comment that names the issue or the change; never to quiet an alert that is right.
 
@@ -3997,10 +3998,11 @@ dashboards, the ESI host and the members' API's golden signals and SLO, provisio
 | `pgdt-prometheus.service` | `127.0.0.1:19090`, behind a login | `~/.local/lib/pgdt/prometheus/prometheus`, `conf/observability/prometheus.yml`, data in `~/pgdt/prometheus` | `MemoryMax=1G` |
 | `pgdt-otelcol.service` | the socket `$XDG_RUNTIME_DIR/pgdt-otel/otlp.sock` (folder mode 0700); its own telemetry on `127.0.0.1:18888` | `~/.local/lib/pgdt/otelcol-contrib/otelcol-contrib`, `conf/observability/otelcol-gateway.yaml` | `MemoryMax=256M` |
 | `pgdt-grafana.service` | `127.0.0.1:19030`, behind its own login; no anonymous access, no sign-up, no Grafana alerting | `~/.local/lib/pgdt/grafana/bin/grafana`, `conf/observability/grafana.ini` and the provisioning of `conf/observability/grafana/`, data in `~/pgdt/grafana` | `MemoryMax=512M` |
+| `pgdt-statsd-exporter.service` | `127.0.0.1:19102` behind the store's login; StatsD on `127.0.0.1:19125/udp`, with no login ("Airflow's DAGs") | the image `PGDT_STATSD_EXPORTER_IMAGE` pins, `conf/observability/statsd-mapping.yml` | `MemoryMax=64M` |
 | `pgdt-prd-otelcol.service` (of `pgdt-prd`) | port 4318 of its container on the Docker network `pgdt-prd`, published nowhere | the image `PGDT_OTELCOL_IMAGE` pins, `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
 | `pgdt-stg-otelcol.service` (of `pgdt-stg`) | port 4318 of its container on the Docker network `pgdt-stg`, published nowhere | the same image and the same `conf/observability/otelcol-agent.yaml` | `--memory 256m` |
 
-The first three are written by `install_user_env.sh --role svc`, the agent by `--role prd`, and none is enabled by it. The installer unpacks the binaries only from pinned
+The first four are written by `install_user_env.sh --role svc`, the agent by `--role prd`, and none is enabled by it. The installer unpacks the binaries only from pinned
 releases whose sha256 it checks, and a release with no pinned version and checksum in its table is a `not done` line: nothing is installed.
 
 **The login.** The loopback is shared by every account of the server, so the store asks every caller for one login: a person, the
@@ -4047,7 +4049,7 @@ and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the m
 (14.4 times the budget over 1 hour and 5 minutes, at least 20 requests in the hour) and a p95 over 250 ms for 15 minutes (objective 2).
 Objective 2 itself is the good-request ratio over 30 days, `pgdt:members_api_latency_good:ratio_30d`: the requests within 250 ms
 (`pgdt:http_server_requests_fast:rate5m`, the histogram's bucket `le="0.25"`) over all of them (`pgdt:http_server_requests:rate5m`).
-Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues". After a
+Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues", and `pgdt-airflow` is "Airflow's DAGs" below. After a
 change to the rules, `systemctl --user reload pgdt-prometheus.service` once the clone is at the change.
 
 **The production API's metrics** (slice 3a). The production API sends `http.server.request.duration` every minute to the agent collector
@@ -4135,6 +4137,32 @@ systemctl --user reload pgdt-prometheus.service
 `/api/v2/alerts` (with the store's login) lists `PgdtWatchdog` and no issue was opened for it. Then, and only
 then, "The outside dead-man switch", The count, step 2 retires the Windows task and its four checks. Record the result in the pull request's
 thread.
+
+**Airflow's DAGs** (#1349, decision 0086). A scheduled data job is judged by Airflow's own metrics. Airflow sends StatsD
+(`orchestration/wsl/airflow_env.sh`, the `statsd` extra of `install_airflow.sh`) to `pgdt-statsd-exporter.service`, whose mapping keeps
+each DAG run's duration by outcome and the scheduler's heartbeat and drops the rest; the store's job `airflow` scrapes it. The group
+`pgdt-airflow` records each run's end and opens a ticket for a daily DAG whose newest run failed (`PgdtAirflowDagRunFailed`, until it next
+succeeds), for one that is stale, with no success within its window of a day plus its task limits, a DAG that is paused included
+(`PgdtAirflowDagStale`), and for a scheduler whose heartbeat is flat for 15 minutes (`PgdtAirflowMetricsUnseen`). A new daily DAG adds its
+window to `rules.yaml` in the same pull request (`tests/unit/test_observability_config.py` fails otherwise). As `pgdt-svc`, with the clone
+at a release that holds this paragraph, and the alert path live (`systemctl --user is-active pgdt-prometheus.service
+pgdt-alertmanager.service pgdt-alert-github.service pgdt-airflow.service` answers `active` four times):
+
+```bash
+docker pull quay.io/prometheus/statsd-exporter:<the release statsd-mapping.yml names>
+echo "PGDT_STATSD_EXPORTER_IMAGE=quay.io/prometheus/statsd-exporter@sha256:<digest>" >> ~/.config/pgdt/host.env
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-statsd-exporter.service
+systemctl --user enable --now pgdt-statsd-exporter.service
+bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh                  # the statsd extra; when the Airflow UI shows no running DAG run
+systemctl --user restart pgdt-airflow.service
+systemctl --user reload pgdt-prometheus.service
+```
+
+**Accept it** when `ss -ltnu` shows only `127.0.0.1:19102` (TCP) and `127.0.0.1:19125` (UDP) new, `up{job="airflow"}` is 1,
+`airflow_scheduler_heartbeat_total` increases, and within five minutes of the end of `airflow dags trigger pgdt_check_results`
+`pgdt:airflow_dagrun_end:timestamp_seconds{dag_id="pgdt_check_results"}` has a sample. A red or late run then shows as an `incident/alert`
+issue titled `[ticket] PgdtAirflowDagRunFailed on <dag_id>` or `[ticket] PgdtAirflowDagStale on <dag_id>`; the Airflow UI's task logs say
+why. Record the result in the pull request's thread.
 
 **Agent runs** are read where the platforms already keep them; this store holds none of them (issue #1322). Job durations, queue
 time and failures of the agent jobs (`claude.yml`, `claude_db.yml`) and the reviews (`reviewer.yml`): GitHub's Actions usage metrics and
