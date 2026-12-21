@@ -39,6 +39,7 @@ loaders whose write is gated by it (`gated`), and of no other.
 """
 
 import datetime
+import functools
 import pathlib
 import re
 from dataclasses import dataclass
@@ -377,8 +378,8 @@ DBT_FEEDS = {
 
 @dataclass(frozen=True)
 class Tables:
-    """The warehouse tables a script of a DAG task reads and writes: its asset inlets and outlets. Only what dbt's YAML declares (a source or a model) can
-    be named; a table it does not declare is left out until it does."""
+    """The warehouse tables a script of a DAG task reads and writes: its asset inlets and outlets, each schema.table by its pgdt name (asset_name). Only
+    what dbt's YAML declares (a source or a model) can be named; a table it does not declare is left out until it does."""
 
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
@@ -388,7 +389,7 @@ _ESTIMATE_INPUTS = (
     "canonical.haihen_roster",
     "canonical.mesh_substation_allocation",
     "canonical.substation_pv",
-    "lab_data.substation_master",
+    "estimates.substation_master",
     "public_data.census_mesh_1km",
     "public_data.econ_census_mesh_1km",
     "public_data.flow_estimation_input",
@@ -400,7 +401,7 @@ SCRIPTS = {
         reads=(
             "canonical.haihen_roster",
             "canonical.mesh_substation_allocation",
-            "lab_data.substation_master",
+            "estimates.substation_master",
             "public_data.area_demand_by_voltage",
             "public_data.census_mesh_1km",
             "public_data.econ_census_mesh_1km",
@@ -409,13 +410,13 @@ SCRIPTS = {
         )
     ),
     "pipelines/persist_stage2_fy2024.py": Tables(
-        reads=_ESTIMATE_INPUTS, writes=("lab_data.estimated_demand", "lab_data.estimation_run")
+        reads=_ESTIMATE_INPUTS, writes=("estimates.estimated_demand", "estimates.estimation_run")
     ),
     "pipelines/sync_canonical.py": Tables(
         reads=(
             "canonical.node",
-            "lab_data.estimated_demand_fy2024",
-            "lab_data.substation_master",
+            "estimates.estimated_demand_fy2024",
+            "estimates.substation_master",
             "validation.station_key_map",
         ),
         writes=(
@@ -427,13 +428,13 @@ SCRIPTS = {
     ),
     "dt/validate/publish_capture.py": Tables(
         reads=(
-            "lab_data.estimated_demand",
+            "estimates.estimated_demand",
             "public_data.area_demand_by_voltage",
             "public_data.meti_demand_stats",
             "public_data.occto_supply_demand",
             "public_data.pv_curtailment_fy2024",
         ),
-        writes=("canonical.correction_log", "lab_data.estimation_run"),
+        writes=("canonical.correction_log", "estimates.estimation_run"),
     ),
     "dt/validate/stage2_monthly_blend.py": Tables(
         reads=(
@@ -447,9 +448,9 @@ SCRIPTS = {
         reads=(
             "canonical.demand",
             "canonical.station_features",
-            "lab_data.estimated_demand",
-            "lab_data.estimation_run",
-            "lab_data.substation_master",
+            "estimates.estimated_demand",
+            "estimates.estimation_run",
+            "estimates.substation_master",
             "public_data.input_coverage",
             "validation.station_key_map",
         )
@@ -459,8 +460,8 @@ SCRIPTS = {
             "canonical.correction_log",
             "canonical.mesh_grid",
             "canonical.mesh_substation_allocation",
-            "lab_data.pv1_totalgen_regional",
-            "lab_data.substation_master",
+            "estimates.pv1_totalgen_regional",
+            "estimates.substation_master",
             "public_data.census_mesh_1km",
             "public_data.econ_census_mesh_1km",
             "public_data.flow_estimation_input",
@@ -474,7 +475,7 @@ SCRIPTS = {
     "governance/golden.py": Tables(
         reads=(
             "canonical.demand",
-            "lab_data.estimated_demand",
+            "estimates.estimated_demand",
             "public_data.area_demand_by_voltage",
         )
     ),
@@ -514,11 +515,29 @@ def lineage(asset, script):
     return {"inlets": assets(asset, *tables.reads), "outlets": assets(asset, *tables.writes)}
 
 
+# The schema written here by its pgdt name, and the dbt source that names the schema it is on the warehouse today (the naming registry, docs/architecture/
+# model.yaml `names`; dt.db.client.ESTIMATES_SCHEMA): an asset names the table as the warehouse does, which is what dbt-ol names it too.
+ESTIMATES = "estimates"
+
+
+@functools.cache
+def _estimates_schema():
+    import yaml
+
+    for p in sorted((DBT_DIR / "models").glob("sources*.yml")):
+        for s in (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("sources") or []:
+            if s["name"] == ESTIMATES:
+                return s.get("schema", ESTIMATES)
+    raise LookupError(f"dbt's YAML declares no source {ESTIMATES!r}")
+
+
 def asset_name(table):
-    """The asset's name: the warehouse table, schema.table. Which tables exist is dbt's YAML (tests/unit/test_dag_files.py holds every asset to it)."""
+    """The asset's name: the warehouse table, schema.table, the estimates schema written by its pgdt name (ESTIMATES) and named as the warehouse names it.
+    Which tables exist is dbt's YAML (tests/unit/test_dag_files.py holds every asset to it)."""
     if not TABLE.fullmatch(table):
         raise ValueError(f"{table!r} is not a warehouse table, schema.table")
-    return table
+    schema, _, name = table.partition(".")
+    return f"{_estimates_schema()}.{name}" if schema == ESTIMATES else table
 
 
 def asset_uri(table):

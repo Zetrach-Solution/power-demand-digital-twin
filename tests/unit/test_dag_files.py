@@ -337,14 +337,17 @@ def test_every_warehouse_asset_a_task_declares_is_a_table_dbt_declares(monkeypat
     for task_id in ("pgdt_pipeline.estimate", "pgdt_pipeline.sync_canonical", "pgdt_pipeline.check_contracts", "pgdt_verify.check_contracts",
                     "pgdt_verify.golden_check", "pgdt_verify.verify", "pgdt_check_results.freshness", "estimate_run.plan"):
         assert tasks[task_id].kw.get("inlets"), task_id                         # each script task named in #1367 declares what it reads
-    assert {a.name for a in tasks["pgdt_pipeline.estimate"].kw["outlets"]} == {"lab_data.estimated_demand", "lab_data.estimation_run"}
+    outlets = {pgdt_loaders.asset_name(t) for t in ("estimates.estimated_demand", "estimates.estimation_run")}   # the estimates schema, as the warehouse names it
+    assert {a.name for a in tasks["pgdt_pipeline.estimate"].kw["outlets"]} == outlets
     assert {a.name for a in tasks["estimate_run.plan"].kw["inlets"]} == {n for n in declared if n.startswith("dbt_prod.substation_load_")}
 
 
-def test_an_asset_that_names_a_table_dbt_does_not_declare_fails_the_check():
+def test_an_asset_that_names_a_table_dbt_does_not_declare_fails_the_check(monkeypatch):
+    _load_dag_files(monkeypatch, files=())
+    import pgdt_loaders
     declared = _dbt_declared()
     assert "public_data.jepx_spot" in declared and "dbt_prod.station_features" in declared and "canonical.station_features" in declared
-    assert "public_data.no_such_table" not in declared and "lab_data.champion" not in declared
+    assert "public_data.no_such_table" not in declared and pgdt_loaders.asset_name("estimates.champion") not in declared
 
 
 def test_every_dag_with_a_script_task_turns_lineage_on():

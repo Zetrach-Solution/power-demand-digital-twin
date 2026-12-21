@@ -208,6 +208,10 @@ def test_asset_names_refuse_anything_but_schema_table(loaders):
     database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]
     assert loaders.asset_uri("public_data.jepx_spot") == f"postgres://pgdt-db:5432/{database}/public_data/jepx_spot"
     assert loaders.asset_name("validation.station_key_map") == "validation.station_key_map"     # decision 0082: no refusal list; dbt's YAML decides
+    import yaml
+    sources = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
+    (schema,) = [s["schema"] for s in sources if s["name"] == "estimates"]
+    assert loaders.asset_name("estimates.estimated_demand") == f"{schema}.estimated_demand"     # the pgdt name, as the warehouse names the schema
 
 
 def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
