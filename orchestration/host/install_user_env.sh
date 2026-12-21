@@ -559,8 +559,7 @@ devdb_handoff() {  # the role svc: the folder the restore drill hands the develo
   elif [ ! -e "$dir" ]; then run install -d -m 0750 "$dir"
   elif [ ! -d "$dir" ] || [ ! -O "$dir" ]; then failed+=("the handoff $dir is not a folder of this account's; move it aside, then run this again"); return 0
   elif [ "$(stat -c %a "$dir")" != 750 ]; then run chmod 0750 "$dir"; else echo "ok: $dir, mode 0750"; fi
-  if [ -z "$reader" ]; then
-    echo "warning: PGDT_DEVDB_READER is unset in $(pgdt_host_env_file), so no ACL lets the development account read $dir"
+  if [ -z "$reader" ]; then echo "warning: PGDT_DEVDB_READER is unset in $(pgdt_host_env_file), so no ACL lets the development account read $dir"
   elif [ "$dir" = "$HOME" ] || [ "${dir#"$HOME"/}" != "$dir" ]; then echo "warning: $dir is in $HOME, so no ACL is set (search on the home is never granted)"
   elif [ -e "$dir" ] && ! getfacl -c "$dir" > /dev/null 2>&1; then
     echo "warning: getfacl cannot read the ACL of $dir (no ACL support?), so no ACL is set and no mode is widened"
