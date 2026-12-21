@@ -182,9 +182,8 @@ with (
 ):
     plan = BashOperator(
         **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV),
-        inlets=pgdt_loaders.assets(
-            Asset, *pgdt_loaders.engine_inputs()
-        ),  # the contracted inputs it exports
+        # the contracted inputs it exports
+        inlets=pgdt_loaders.assets(Asset, *pgdt_loaders.engine_inputs()),
     )
 
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
@@ -242,6 +241,5 @@ with (
 
     score_area >> record
     [plan, score_area, record] >> fail
-    enable(
-        dag
-    )  # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
+    # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
+    enable(dag)

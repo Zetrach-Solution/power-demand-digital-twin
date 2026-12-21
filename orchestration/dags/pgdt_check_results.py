@@ -110,9 +110,8 @@ def produce_and_land(task_id, script, minutes):
         'echo "rows left in the landing folder: ${landed##*/}"; '
         'exit "$rc"'
     )
-    return _task(
-        task_id, _in_repo(body), minutes, pgdt_loaders.lineage(Asset, script)
-    )  # the tables it reads, as asset inlets
+    lineage = pgdt_loaders.lineage(Asset, script)  # the tables it reads, as asset inlets
+    return _task(task_id, _in_repo(body), minutes, lineage)
 
 
 with DAG(

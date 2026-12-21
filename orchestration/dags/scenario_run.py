@@ -126,6 +126,5 @@ with DAG(
 
     run_area >> succeed
     [plan, run_area, succeed] >> fail
-    enable(
-        dag
-    )  # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
+    # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
+    enable(dag)

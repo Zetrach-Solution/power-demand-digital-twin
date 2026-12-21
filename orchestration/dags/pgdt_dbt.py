@@ -138,6 +138,5 @@ with DAG(
     freshness = BashOperator(**dbt_task("source_freshness", "source freshness", 10))
     build >> confirm
     build >> freshness
-    enable(
-        dag
-    )  # the provider sends this DAG's task runs, each with its code version, to Marquez: the parent of a dbt run's own events
+    # the provider sends this DAG's task runs, each with its code version, to Marquez: the parent of a dbt run's own events
+    enable(dag)
