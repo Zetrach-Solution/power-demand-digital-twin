@@ -140,7 +140,8 @@ def _line(page):
 
 
 def test_the_right_columns_as_of_line_is_the_files_date_once_and_under_the_sub_paragraph():
-    page = fr.render(ROWS, PUB, CHECKED, "now")
+    one_date = {u: {k: v for k, v in d.items() if k != "checked"} for u, d in PUB.items()}     # no utility with its own date (the range: the next test)
+    page = fr.render(ROWS, one_date, CHECKED, "now")
     assert _line(page) == fr.LINE_CHECKED.format(checked=str(CHECKED)) == f"Right column checked by hand on {CHECKED}."
     assert page.index("Fiscal years run April to March.") < page.index("data-pgdt-checked") < page.index("<table>")
 

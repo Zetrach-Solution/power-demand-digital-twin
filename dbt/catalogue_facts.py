@@ -18,9 +18,13 @@ the terms page, the date the terms were read, and where consent stands.
 dbt/models/exposures.yml has one marked block of the same kind, `api-routes`: the API's read-only routes as dbt exposures, from each route's own
 `x-reads` (dbt/api_exposures.py). dbt/models/page_exposures.yml has one, `web-pages`: the web pages as dbt exposures, from the routes each page's
 code calls.
+
+dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401): one line per public source, from the inventory rows that
+`config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`) and their freshness blocks.
 """
 import argparse
 import hashlib
+import json
 import pathlib
 import re
 import sys
@@ -40,6 +44,7 @@ FOUR = ("page", "year", "terms", "consent")
 sys.path.insert(0, str(REPO / "orchestration"))
 import api_exposures  # noqa: E402  the API routes as dbt exposures, beside this file
 import freshness  # noqa: E402  the utilities' pages and terms, read by the freshness page's own loader
+import pgdt_loaders  # noqa: E402  FAMILIES: the source families the loader DAGs ingest, for the inventory's source names
 
 
 def load(years=None, page=None):
@@ -181,12 +186,60 @@ def render_doc(reg, fresh, relation):
     return lines
 
 
+def inventory():
+    """[(source.table, table)] of every dbt source table whose config.meta holds a row of the source inventory (`inventory`), in file order."""
+    out = []
+    for name in api_exposures.SOURCE_FILES:
+        for s in yaml.safe_load((HERE / "models" / name).read_text(encoding="utf-8"))["sources"]:
+            out.extend((f"{s['name']}.{t['name']}", t) for t in s["tables"] if "inventory" in ((t.get("config") or {}).get("meta") or {}))
+    return out
+
+
+def _published(p):
+    """The latest year a publisher's page listed and the date it was read; the flow source's record (decision 0049) holds one per utility."""
+    if "utilities" in p:
+        own = "".join(f"; {u} {i['checked']}" for u, i in p["utilities"].items() if "checked" in i)
+        return ", ".join(f"{u} FY{i['fiscal_year']}" for u, i in p["utilities"].items()) + f" (checked {p['checked']}{own})"
+    return "not read yet" if p["fiscal_year"] is None else f"FY{p['fiscal_year']} (checked {p['checked']})"
+
+
+def _held(text):
+    """The vintage held, as the row writes it; `docs/key_numbers.json <block>.<field>` is read there, one value per utility."""
+    if not text.startswith("docs/key_numbers.json "):
+        return text
+    block, field = text.split(" ", 1)[1].split(".")
+    keys = json.loads((REPO / "docs" / "key_numbers.json").read_text(encoding="utf-8"))[block]
+    return ", ".join(f"{u} FY{keys[u][field]}" for u in sorted(keys))
+
+
+def inventory_doc():
+    """The doc block source_inventory: one line per public source, from the rows of `inventory()` and their freshness blocks."""
+    families = pgdt_loaders.FAMILIES
+    publishers = yaml.safe_load(REGISTER.read_text(encoding="utf-8"))["publishers"]
+    lines = ["{% docs source_inventory %}", "**Public sources: what each publisher has published, what PGDT holds, and how it is kept fresh**", "",
+             "| Source | Publisher page | Latest FY published | FY held | Ingested by | Freshness |", "|---|---|---|---|---|---|"]
+    for relation, t in inventory():
+        m = t["config"]["meta"]
+        key = m["inventory"]
+        label = families[key].source if key in families else publishers[key]["source"]
+        p = m["published_through"]
+        page = "the ten utilities' pages (orchestration/freshness_published.yaml)" if "utilities" in p else p["page"]
+        f = t.get("freshness")
+        fresh = f"warn after {f['warn_after']['count']} days, error after {f['error_after']['count']} days" if f else m["no_freshness"]
+        cells = (f"{label} ({relation})", page, _published(p), _held(m["held"]), m["ingested_by"], fresh)
+        lines.append("| " + " | ".join(_cell(c, "source page" if i == 1 else None) for i, c in enumerate(cells)) + " |")
+    lines.append("{% enddocs %}")
+    return lines
+
+
 def docs_text(reg, fresh):
-    """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order."""
-    out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml. Do not edit by hand. -->", ""]
+    """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory."""
+    out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml and the source inventory's rows. Do not edit by hand. -->", ""]
     for relation in reg["tables"]:
         out.extend(render_doc(reg, fresh, relation))
         out.append("")
+    out.extend(inventory_doc())
+    out.append("")
     return "\n".join(out)
 
 

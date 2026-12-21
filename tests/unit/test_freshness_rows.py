@@ -116,7 +116,7 @@ def test_the_statement_and_the_wholeness_rule_agree_with_the_freshness_page():
 def test_the_catalogue_record_is_read_as_it_is_and_every_utility_in_it_gets_a_row():
     checked, utilities = fr.published_through()
     assert datetime.date.fromisoformat(checked).isoformat() == checked and len(utilities) == 10
-    assert all(set(i) == {"published_through"} and type(i["published_through"]) is int for i in utilities.values())
+    assert all(set(i) <= {"published_through", "checked"} and type(i["published_through"]) is int for i in utilities.values())   # a utility may carry its own date
     got = fr.rows(None, utilities, checked)
     assert set(got) == set(utilities) and all(r["status"] == fr.UNKNOWN for r in got.values())
 

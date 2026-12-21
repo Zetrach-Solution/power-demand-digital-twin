@@ -13,6 +13,11 @@ sources:
             owner: "pgdt"
             update_freq: null
             source: "migrate_017"
+            inventory: "osm"
+            published_through: {fiscal_year: null, checked: null, page: "https://www.openstreetmap.org/copyright"}
+            ingested_by: "not recorded"
+            held: "not recorded"
+            no_freshness: "no load-time column"
         # catalogue-facts:begin canonical.mesh_substation_allocation
         meta:
           key: "Key: mesh_code. One row per 1 km mesh cell, with the substation its PV is allocated to."
@@ -130,14 +135,20 @@ sources:
               utilities:
                 HOKKAIDO: {fiscal_year: 2025}
                 TOHOKU: {fiscal_year: 2025}
-                TEPCO: {fiscal_year: 2024}
+                TEPCO: {fiscal_year: 2024}          # its page refuses automated reads (HTTP 403 on 2026-12-21): the year stays as read on 2026-10-20
                 CHUBU: {fiscal_year: 2025}
                 HOKURIKU: {fiscal_year: 2025}
                 KANSAI: {fiscal_year: 2025}
                 CHUGOKU: {fiscal_year: 2025}
                 SHIKOKU: {fiscal_year: 2025}
-                KYUSHU: {fiscal_year: 2024}
+                KYUSHU: {fiscal_year: 2024, checked: "2026-12-21"}
                 OKINAWA: {fiscal_year: 2025}
+            # The source inventory (#1401): one row per public source, on the table its loader writes; dbt/catalogue_facts.py writes the doc block
+            # source_inventory from these rows. The loaders' module names are not written in this served file (tests/unit/test_catalogue_facts.py).
+            inventory: "flow"
+            ingested_by: "pgdt_load_flow: the three loaders of FAMILIES['flow'] in orchestration/pgdt_loaders.py"
+            held: "docs/key_numbers.json freshness.loaded_through_fy"
+            no_freshness: "covered by public_data_coverage.input_coverage, whose loaded_at is this view's newest ingested_at"
         description: "The ten utilities' published flow files, one set per utility, as the estimating side reads them. Metadata only here, with no values and no counts.\n\n{{ doc('catalogue_inputs__public_data__flow_estimation_input') }}"
         columns:
           - name: utility
@@ -202,6 +213,11 @@ sources:
             owner: null
             update_freq: null
             source: null
+            inventory: "isj"
+            published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/"}
+            ingested_by: "by hand: dt/foundation/build_isj_chomoku.py"
+            held: "not recorded"
+            no_freshness: "no load-time column"
         # catalogue-facts:begin public_data.pv_com_mesh_1km
         meta:
           key: "Key: mesh_1km. One row per 1 km mesh cell."
