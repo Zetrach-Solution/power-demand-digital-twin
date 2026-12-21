@@ -165,6 +165,11 @@ def test_the_run_id_rule_is_seal_run_id_and_the_model_replaces_one_run_and_is_ne
     for fragment in ("incremental_strategy='delete+insert'", "unique_key='run_id'", "full_refresh=false", "on_schema_change='fail'", "alias='key_number'"):
         assert fragment in text, fragment
     assert "database='memory'" in STAGE.read_text(encoding="utf-8")                                         # the stage never reaches pgdt_pub
+    props = yaml.safe_load((DBT / "models" / "pub_build" / "pub_build.yml").read_text(encoding="utf-8"))
+    config = next(m["config"] for m in props["models"] if m["name"] == "pub_key_number")
+    # dbt checks an incremental model's enforced contract against its properties' on_schema_change at parse, before config() applies: without it
+    # every `dbt parse` stops, on every target, and with it the image build (#1447)
+    assert config["contract"] == {"enforced": True} and config["on_schema_change"] == "fail"
 
 
 def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grants_what_grants_yml_declares():
