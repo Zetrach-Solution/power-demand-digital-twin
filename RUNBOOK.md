@@ -3704,9 +3704,8 @@ metrics for 35 days or 10 GB, whichever comes first, and evaluates the rules of 
 (OpenTelemetry Collector Contrib) in the same account takes OTLP on a Unix socket and the host's own metrics, and writes them to the
 store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHub issue, routed by its severity ("Incident issues",
 "Alert handling"; decisions 0076 and 0077), but the always-firing `PgdtWatchdog`, which goes to Healthchecks as the alerting path's
-dead-man ("The outside dead-man switch"). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): three
-dashboards, the ESI host, the members' API's golden signals and SLO, and the agent runs (issue #582), provisioned read-only from
-`conf/observability/dashboards/`.
+dead-man ("The outside dead-man switch"). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
+dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
 **A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test.
 
@@ -3854,47 +3853,16 @@ systemctl --user reload pgdt-prometheus.service
 then, "The outside dead-man switch", The count, step 2 retires the Windows task and its four checks. Record the result in the pull request's
 thread.
 
-**Agent runs** (issue #582). Each agent job (`claude.yml`) and each review (`reviewer.yml`) runs on a GitHub-hosted runner, which
-reaches no service on ESI, and ESI opens no port to it. For the length of the Claude Code step, the action
-`.github/actions/agent-telemetry` runs OpenTelemetry Collector Contrib (the release and sha256 that `install_user_env.sh` pins) on the
-runner's loopback, and turns on Claude Code's own export (`CLAUDE_CODE_ENABLE_TELEMETRY=1`, OTLP over gRPC, cumulative sums, the resource
-attributes `pgdt.issue`, `pgdt.run_id` (the Actions run id) and `pgdt.role` (`agent` or `reviewer`)). That collector
-(`conf/observability/otelcol-runner.yaml`) keeps `claude_code.token.usage`, `claude_code.cost.usage` and a count of Claude Code's events
-by `event.name` (`pgdt.agent.events`: `api_request` is one model request, a turn; `tool_result` is one tool call), keeps only the attribute
-allowlist, and writes one OTLP JSON file: the artifact `agent-telemetry-<run id>-<attempt>`, kept one day. The run's job `telemetry` then
-dispatches `agent_telemetry.yml`. Its job runs main's copy on a GitHub-hosted runner, never on a deploy runner (decision 0073: the runner
-group `pgdt-deploy` and `deploy_runner_hook.sh` admit `promote.yml` on main alone), downloads the artifact with its own read-only token,
-keeps only the telemetry file of each attempt, at most 20 MB, and publishes it as the artifact `agent-runs-<run id>`, kept one day. No job
-writes into this account: the account pulls. A pull of `agent-runs-*` into `~/pgdt/telemetry/agent-runs/<run id>/` is not built yet
-("Not yet" below). The gateway's receiver `otlpjsonfile/agent-runs` reads that folder, and its pipeline `metrics/agent-runs` applies the
-same filter and allowlist again before the store. The store takes a sample up to 8 hours old (`out_of_order_time_window`), so the pull
-keeps a run's folder 8 hours. The dashboard **Agent runs** shows, per run, the turns, tool calls, tokens, cost and the
-time since the last event. A run's samples arrive when it has ended, so the dashboard tells whether a finished run worked to its end,
-stopped early or sat idle; a run in progress is read on its own page in GitHub Actions. Set it up: the next data-platform promotion
-moves `pgdt-svc`'s clone to a release that holds this paragraph (the configurations above). Then, as `pgdt-svc`:
+**Agent runs** are read where the platforms already keep them; this store holds none of them (issue #1322). Job durations, queue
+time and failures of the agent jobs (`claude.yml`, `claude_db.yml`) and the reviews (`reviewer.yml`): GitHub's Actions usage metrics and
+Actions performance metrics (the organisation's Insights, filtered by repository and workflow). A run in progress, and the agent's last
+message: the run's own page in GitHub Actions. Tokens and spend: Claude's own usage view for the account whose token the jobs use
+(`CLAUDE_CODE_OAUTH_TOKEN`). A Grafana panel of agent tokens, if one is wanted, takes Claude Code's own OpenTelemetry exporter pushing
+OTLP to a managed endpoint, its token an Actions secret, and adds no step to the pull request path.
 
-```bash
-systemctl --user restart pgdt-otelcol.service       # the receiver otlpjsonfile/agent-runs and the pipeline metrics/agent-runs
-systemctl --user reload pgdt-prometheus.service     # the three promoted attributes and the 8-hour window
-```
+**Not yet**: a postgres exporter for `pgdt_pub` (the API probe sees it today), the agent of the personal account, each account's PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, and Caddy's metrics.
 
-**Accept it** when, after an agent run or a review ends, the `agent telemetry` run for its run id is green and holds the artifact
-`agent-runs-<run id>`; once the pull is built, also when `ls ~/pgdt/telemetry/agent-runs/` lists that run id, `journalctl --user -u
-pgdt-otelcol` shows no export error, the store answers `pgdt_agent_events_total{pgdt_run_id="<run id>"}`, and the dashboard Agent runs
-has the run's row. A run whose job log warns "no
-telemetry was exported in this run" left no file: read the collector's log lines under that warning, then whether the pinned Claude
-Code still exports with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set (`claude.yml`). Record the result in the pull request's thread.
-
-**Not yet**: a postgres exporter for `pgdt_pub` (the API probe sees it today), the agent of the personal account, each account's
-PostgreSQL through the OpenTelemetry `postgresql` receiver as a `pg_monitor` role of that database, Caddy's metrics, the database
-agent job (`claude_db.yml`, on the runner pool on ESI) among the agent runs, and the agent runs' pull: a user timer of `pgdt-svc` that
-lists the artifacts `agent-runs-*` of `agent_telemetry.yml` runs on main, downloads each new one into
-`~/pgdt/telemetry/agent-runs/<run id>/` by one rename, and deletes a run's folder after 8 hours. A download of an artifact needs a token
-even from a public repository, so the pull waits for a fine-grained token, `actions: read` on this repository alone, that the Lead
-places as a file of the account (a credential: the Lead's step).
-
-**Retire** with decision 0058: the four units, the API's `OTEL_` settings, `conf/observability/`, `.github/actions/agent-telemetry`,
-`agent_telemetry.yml` and the agent jobs' `telemetry` jobs leave in one pull request, then
+**Retire** with decision 0058: the four units, the API's `OTEL_` settings and `conf/observability/` leave in one pull request, then
 `systemctl --user disable --now` all four and remove `~/pgdt/prometheus` (one-way: the series are gone) and `~/pgdt/grafana`.
 
 ## Building a release bundle (2026-11-24)

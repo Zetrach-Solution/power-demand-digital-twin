@@ -62,8 +62,8 @@ jobs:
       github.event.pull_request.base.ref == github.event.repository.default_branch) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    # The model's two minutes, the install of Claude Code and of the collector on the runner (agent-telemetry), and the reads and posts around them.
-    timeout-minutes: 5
+    # The model's two minutes, the install of Claude Code and the reads and posts around them.
+    timeout-minutes: 4
     concurrency:
       # One review per pull request. A push cancels the review of the head it superseded.
       group: reviewer-review-${{ github.event.pull_request.number }}
@@ -189,15 +189,6 @@ jobs:
           echo "path=${path}" >> "$GITHUB_OUTPUT"
           echo "claude at ${path}: $("$path" --version)"
 
-      # Claude Code's own OpenTelemetry metrics and events (issue #582), to a collector on this runner's loopback; the job `telemetry` hands
-      # the file to the metrics store on ESI (agent_telemetry.yml). Main's copy of the action: this job checks out main only.
-      - uses: ./.github/actions/agent-telemetry  # zizmor: ignore[self-repository] main's copy, as checked out above
-        if: ${{ steps.pr.outputs.pr != '' }}
-        with:
-          step: start
-          role: reviewer
-          issue: ${{ steps.pr.outputs.pr }}
-
       # Claude Code, called directly: no action. The marketplace action installed its own JavaScript packages on every review, and on PR #688 that alone
       # outlasted the job's three minutes. The prompt and the diff are a file; the model gets no tools and no GitHub token, and answers once in the schema's
       # shape (--json-schema: the result's structured_output).
@@ -221,11 +212,6 @@ jobs:
           else
             rm -f "$t/structured.json"; echo "::warning::the model gave no findings in the schema's shape"
           fi
-
-      - uses: ./.github/actions/agent-telemetry  # zizmor: ignore[self-repository] main's copy, as checked out above
-        if: ${{ !cancelled() && steps.pr.outputs.pr != '' }}
-        with:
-          step: stop
 
       - name: the findings as a file, and the decision
         id: decision
@@ -278,22 +264,6 @@ jobs:
         run: |
           echo "::error::the review's findings could not be read at ${HEAD_SHA}: nothing posted; the next push reviews again"
           exit 1
-
-  # The review's telemetry toward the metrics store (issue #582): main's copy of agent_telemetry.yml, on a GitHub-hosted runner, checks the
-  # artifact and publishes it as agent-runs-<run id>, which pgdt-svc pulls (its one input is this run's id). It holds no other write.
-  telemetry:
-    needs: review
-    if: ${{ !cancelled() && needs.review.outputs.pr != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write   # workflow_dispatch of agent_telemetry.yml, and nothing else
-    steps:
-      - name: dispatch agent_telemetry.yml on main for this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.repository.default_branch }}
-        run: gh workflow run agent_telemetry.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE" -f "run_id=${GITHUB_RUN_ID}"
 
   # The revision loop (the header): the reviewer App asks the agent for a revision, on a review with blocking findings or a red run of gates.yml.
   revise:

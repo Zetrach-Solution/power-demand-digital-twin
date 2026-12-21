@@ -6,18 +6,8 @@
 #
 # ${env:XDG_RUNTIME_DIR} and ${env:PGDT_PROMETHEUS_PASSWORD} are the collector's own expansions, from the environment the unit's shell
 # gives it: the runtime folder (%t), and the account's password for the store, read from client.password beside the host setting
-# PGDT_PROMETHEUS_WEB_CONFIG's file and never written here. ${env:HOME} is the account's home, which systemd gives every user unit.
-#
-# Agent runs (issue #582): the receiver otlpjsonfile/agent-runs reads the one OTLP JSON file of each agent or reviewer run, which this account
-# pulls from the artifact agent-runs-<run id> of the workflow agent_telemetry.yml into ~/pgdt/telemetry/agent-runs/<run id>/ (the pull is not
-# built yet: RUNBOOK, "Agent runs"); no job writes into this account, and the receiver opens no listener. The file is
-# data from a job where a model ran, so the pipeline metrics/agent-runs keeps only the three metrics and the attribute allowlist of the run
-# collector (otelcol-runner.yaml), applied again here; the six attributes of decision 0058 point 4 stay the allowlist of the OTLP pipeline.
+# PGDT_PROMETHEUS_WEB_CONFIG's file and never written here.
 receivers:
-  otlpjsonfile/agent-runs:
-    include:
-      - ${env:HOME}/pgdt/telemetry/agent-runs/**/metrics.json
-    start_at: beginning                    # a restart reads the folder's files again; the store drops a sample it holds already
   otlp:
     protocols:
       grpc:
@@ -58,20 +48,6 @@ processors:
       - context: datapoint
         statements:
           - keep_keys(attributes, ["http.route", "http.request.method", "http.response.status_code"])
-  filter/agent-runs:                       # the filter of the collector on the runner, the same text
-    error_mode: ignore
-    metrics:
-      metric:
-        - 'not IsMatch(name, "^(claude_code[.]token[.]usage|claude_code[.]cost[.]usage|pgdt[.]agent[.]events)$")'
-  transform/agent-allowlist:               # the allowlist of the collector on the runner, the same text
-    error_mode: ignore
-    metric_statements:
-      - context: resource
-        statements:
-          - keep_keys(attributes, ["service.name", "pgdt.issue", "pgdt.run_id", "pgdt.role"])
-      - context: datapoint
-        statements:
-          - keep_keys(attributes, ["type", "model", "event.name"])
   batch: {}
 
 extensions:
@@ -96,10 +72,6 @@ service:
     metrics/host:
       receivers: [hostmetrics]
       processors: [memory_limiter, batch]
-      exporters: [otlphttp/prometheus]
-    metrics/agent-runs:
-      receivers: [otlpjsonfile/agent-runs]
-      processors: [memory_limiter, filter/agent-runs, transform/agent-allowlist, batch]
       exporters: [otlphttp/prometheus]
   telemetry:
     metrics:
