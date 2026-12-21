@@ -22,8 +22,7 @@ import re
 import sys
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 TIMEOUT = 30
@@ -35,13 +34,13 @@ CHARSET = re.compile(rb"""charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.I)
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
-@dataclass(frozen=True)
-class Page:
-    """One answer of a publisher's server: its status (0 when nothing answered), body and headers."""
+class Page(NamedTuple):
+    """One answer of a publisher's server: its status (0 when nothing answered), body and headers. A NamedTuple, not a dataclass: a
+    dt/ingest module makes no call at import (tests/unit/test_flow_followups.py), and `@dataclass(...)` is one."""
 
     status: int
     body: bytes = b""
-    headers: Mapping[str, str] = field(default_factory=dict)
+    headers: Mapping[str, str] = {}  # never mutated: read only
 
 
 def fetch(url: str) -> Page:

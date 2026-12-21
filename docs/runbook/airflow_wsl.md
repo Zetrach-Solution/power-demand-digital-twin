@@ -343,6 +343,8 @@ and no pool, and it is green whenever it ran. `announce` adds an event of the fa
 alias `source-release`) for each page whose fiscal year is above both the year held and the year last announced for that page, with
 the row as the event's `extra`; each year is announced once. `refused` is red when a page answered other than 200, was unreachable or
 matched nothing: look at its log, then at the page, and fix the row's `release` in the dbt sources (`dbt/catalogue_facts.py --check`).
+A red run opens `[ticket] PgdtAirflowDagRunFailed on pgdt_release_check`, and no success within its 25-hour window (a day plus its task
+limits, `conf/observability/rules.yaml`) opens `[ticket] PgdtAirflowDagStale on pgdt_release_check` (RUNBOOK, "Airflow's DAGs").
 
 **Assets → source.<family>** lists the releases found. A family with `on_release` in `orchestration/pgdt_loaders.py` (today `jepx`)
 is scheduled on 15:00 or an event of its source asset, whichever comes first; a run an event started is due whatever the cadence, and
