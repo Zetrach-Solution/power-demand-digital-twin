@@ -81,7 +81,9 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
 def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
     assert PROMETHEUS["rule_files"] == ["rules.yaml"]
     targets = {job["job_name"]: [t for sc in job.get("static_configs", []) for t in sc["targets"]] for job in PROMETHEUS["scrape_configs"]}
-    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "blackbox-members": []}
+    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "marquez": ["127.0.0.1:15001"], "blackbox-members": []}
+    marquez = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "marquez")
+    assert "metrics_path" not in marquez                                                             # /metrics, Marquez's admin port
     own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "prometheus")
     assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}           # the store asks its own login
     assert set(PROMETHEUS["otlp"]["promote_resource_attributes"]) < SIX                             # the environment and the audience

@@ -1140,6 +1140,12 @@ API's environment, never onto a command line. Owner: Control Plane.
 `marquez.yml`) is left out, because what it deletes cannot be restored; it is turned on only with the project lead's recorded approval of a
 retention period.
 
+**Backup and alert.** Marquez's database is the restic kind `lineage` (`conf/deploy/restic/profiles.yaml`; "restic for the small stores"):
+the timer `pgdt-lineage-restic` streams `pg_dump -Fc` of `pgdt_marquez_db` into the account's restic repository daily at 04:15, under the
+repository's forget policy, and is written disabled until the Lead's first run by hand. The metrics store scrapes Marquez's Prometheus
+text at `127.0.0.1:15001/metrics` (the job `marquez` of `conf/observability/prometheus.yml`), so `PgdtTargetDown` pages when Marquez stops
+answering for 10 minutes. Cost: one scrape a minute; harm it guards against: lineage lost in silence; owner: the platform role; it goes with Marquez.
+
 **The Lead's host steps, once, in order**, as `pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"),
 after a deploy of a release with this change (its `install_user_env.sh --role svc` writes the units):
 
@@ -1154,7 +1160,14 @@ bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc
 systemctl --user enable --now pgdt-marquez-db.service pgdt-marquez.service pgdt-marquez-web.service
 curl -fsS http://127.0.0.1:15001/healthcheck
 systemctl --user restart pgdt-airflow.service              # Airflow reads the host settings at its start
+curl -fsS http://127.0.0.1:15001/metrics | grep -m 1 '^# TYPE'   # Prometheus text, not JSON: else the job marquez reads as down
+systemctl --user reload pgdt-prometheus.service            # the job marquez; with the clone at a release with it
+cd ~/pgdt/repo && ~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --name lineage backup   # the first run by hand
+.venv/bin/python governance/check_backup_fresh.py --restic lineage                                         # exit 0: a fresh snapshot
 ```
+
+After that first run ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-lineage-restic.timer` of
+`conf/deploy/systemd/svc`; the next deploy enables it (decision 0079).
 
 Then, on the Windows host, `docker compose -p pgdt_lineage stop`: its volume stays (never `down -v`; removing it is a one-way door for the
 project lead, after ESI has held 30 days of events).
@@ -3471,6 +3484,7 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-warehouse-pitr-full.timer`, `-diff`, `-incr`, `-check` | pgBackRest's backups and the hourly check of the warehouse of record, `docker exec` in `pgdt-db` ("Point-in-time recovery of the warehouse (pgBackRest)"); no Healthchecks ping | written disabled; the Lead enables them after the first full backup |
 | `pgdt-restore-drill.timer`, Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump`, a weekly restore to the end of the archive into `pgdt_wh_drill`, then the development database's dump of that copy into `PGDT_DEVDB_HANDOFF_DIR` ("Development database on ESI") | written disabled until the Lead has run it once |
 | `pgdt-airflow-db-restic.timer` 03:45 | `resticprofile --name airflow backup`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("restic for the small stores", below) |
+| `pgdt-lineage-restic.timer` 04:15 | `resticprofile --name lineage backup`: `pgdt_marquez_db`'s dump streamed into the same repository, then the same forget; log `~/pgdt/logs/restic_lineage.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("Lineage on ESI (Marquez)") |
 | `pgdt-restic-check.timer`, Sunday 05:00 | `resticprofile --name repository check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written disabled, enabled with the backup above |
 | `pgdt-airflow-restic-drill.timer`, the first Saturday 06:00 | `conf/deploy/restic/drill.sh airflow`: the newest snapshot restored into `pgdt_airflow_drill` and counted against `pgdt_airflow_db`; no Healthchecks ping | written disabled, enabled after the first drill by hand ("restic for the small stores", below) |
 
@@ -3523,7 +3537,7 @@ reference: restic runs `db/archive_warehouse.py --print-key` as its password com
 command line or in restic's environment. Each store is a kind; its snapshots hold one file, `<kind>.dump`, tagged `<kind>`: an
 uncompressed `pg_dump -Fc` streamed into restic by the profile's `stdin-command`, which restic compresses and deduplicates against the
 night before (the glossary has restic repository, restic snapshot, forget policy and resticprofile profile). The kinds are `airflow` on
-`pgdt-svc` (the pilot) and, on `pgdt-prd` (slice 2), `keycloak` (Keycloak's database in `pgdt-prd-kcdb`) and `pub` (the five schemas of
+`pgdt-svc` (the pilot), `lineage` there too (Marquez's database in `pgdt_marquez_db`, whose only backup this is) and, on `pgdt-prd` (slice 2), `keycloak` (Keycloak's database in `pgdt-prd-kcdb`) and `pub` (the five schemas of
 `pgdt_pub_prd` that its 7-Zip backup holds). Each store's 7-Zip backup stays the backup of record and the off-site copy's only feed
 (decision 0054 sends 7-Zip archives alone) until two clean monthly restic drills of that store; the follow-up that retires its timer
 comes after them. Like the pgBackRest repository, this one is on the same server as the data: it is **not** an off-site copy.
@@ -3531,6 +3545,7 @@ comes after them. Like the pgBackRest repository, this one is on the same server
 | account | timer | runs | limit |
 |---|---|---|---|
 | `pgdt-svc` | `pgdt-airflow-db-restic` 03:45 | `resticprofile --name airflow backup`, log `~/pgdt/logs/restic_airflow.log` | 30 min |
+| `pgdt-svc` | `pgdt-lineage-restic` 04:15 | `resticprofile --name lineage backup`, log `~/pgdt/logs/restic_lineage.log` | 30 min |
 | `pgdt-svc` | `pgdt-restic-check` Sunday 05:00 | `resticprofile --name repository check`, log `~/pgdt/logs/restic_check.log` | 6 h |
 | `pgdt-svc` | `pgdt-airflow-restic-drill` the first Saturday 06:00 | `conf/deploy/restic/drill.sh airflow`, its journal the record | 1 h; on Saturday, clear of the Sunday check's 6 h |
 | `pgdt-prd` | `pgdt-prd-keycloak-restic` 02:05 | `resticprofile --name keycloak backup`, log `~/pgdt/logs/restic_keycloak.log` | 15 min |
