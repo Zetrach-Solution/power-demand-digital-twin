@@ -46,8 +46,10 @@ again): a registered version is immutable and carries its git sha and image dige
 the same version on other inputs is scored again.
 `compare` scores `@challenger` and `@champion` and gates the one against the other and the baseline; the gate run carries the comparison
 report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the tag `champion_source`, `registry`, or `baseline_run` while
-`@champion` is unset and the champion's run is the baseline run. The verdict is the promotion recommendation the release names; nothing
-here writes `@champion`.
+`@champion` is unset and the champion's run is the baseline run. With `estimate_run_id` (`--estimate-run`), `@challenger` does not
+predict: its evaluation run scores the rows a shadow run of `estimate_run` recorded (`shadow_rows`; the run must be complete, of the
+version `@challenger` holds and on the input snapshot given) and is tagged `estimate_run_id`, which the gate's report names. The verdict is
+the promotion recommendation the release names; nothing here writes `@champion`.
 """
 
 from __future__ import annotations
@@ -76,7 +78,7 @@ if TYPE_CHECKING:
 NAME = "substation-load"
 EXPERIMENT = "substation-load"
 MODEL_URI = R.alias_uri(NAME, R.CHALLENGER)
-IN_SAMPLE_TAG = G.IN_SAMPLE_TAG
+IN_SAMPLE_TAG, ESTIMATE_RUN_TAG = G.IN_SAMPLE_TAG, G.ESTIMATE_RUN_TAG
 MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
 CHAMPION_SOURCE_TAG = "champion_source"
 INPUT_SNAPSHOT_TAG = "input_snapshot_sha256"
@@ -260,6 +262,49 @@ def reusable(client, filters: Mapping[str, str]) -> str | None:
     return found[0].info.run_id if found else None
 
 
+def shadow_rows(
+    estimate_run_id: str, areas, *, holder: str, version, snapshot: str, client
+) -> pd.DataFrame:
+    """The hourly rows a shadow run of `estimate_run` recorded for `areas` (its artifacts `hourly/hourly_<AREA>.parquet`). ValueError
+    unless the run is `estimate_outputs=complete`, of `holder` version `version`, on the input snapshot `snapshot`, holds every area's
+    file, and every row carries the run's id and that version."""
+    from mlflow.artifacts import download_artifacts
+
+    from dt.registry import estimate_job as J
+
+    tags = client.get_run(estimate_run_id).data.tags
+    want = {
+        J.OUTPUTS_TAG: J.COMPLETE,
+        MODEL_NAME_TAG: holder,
+        MODEL_VERSION_TAG: str(version),
+        INPUT_SNAPSHOT_TAG: snapshot,
+    }
+    for tag, value in want.items():
+        if tags.get(tag) != value:
+            raise ValueError(
+                f"shadow run {estimate_run_id}: {tag} is {tags.get(tag)!r}, not {value!r}"
+            )
+    held = {
+        pathlib.PurePosixPath(f.path).name for f in client.list_artifacts(estimate_run_id, "hourly")
+    }
+    missing = [a for a in areas if f"hourly_{a}.parquet" not in held]
+    if missing:
+        raise ValueError(
+            f"shadow run {estimate_run_id} holds no hourly file of {', '.join(missing)}"
+        )
+    frames = [
+        pd.read_parquet(
+            download_artifacts(run_id=estimate_run_id, artifact_path=f"hourly/hourly_{a}.parquet")
+        )
+        for a in areas
+    ]
+    rows = pd.concat(frames, ignore_index=True)
+    for column, value in (("run_id", estimate_run_id), ("model_version", str(version))):
+        if set(rows[column].astype(str)) != {value}:
+            raise ValueError(f"shadow run {estimate_run_id}: a row's {column} is not {value}")
+    return rows
+
+
 def score(
     alias: str,
     truth: pd.DataFrame,
@@ -274,10 +319,12 @@ def score(
     key_map: Mapping[tuple[str, str], str] | None = None,
     dataset_name: str = "characterization-baseline",
     rescore: bool = False,
+    estimate_run_id: str | None = None,
     client=None,
 ) -> str:
     """The id of the evaluation run of the version `alias` points at, on the registered evaluation set: the version predicts through the
-    alias, `evaluation_mlflow.evaluate` scores the net flow and `characterization.characterize` logs the invariants and golden samples; the
+    alias (or, with `estimate_run_id`, `@challenger` only, the rows are that shadow run's, `shadow_rows`, and the run is tagged
+    `estimate_run_id`, which joins the reuse key), `evaluation_mlflow.evaluate` scores the net flow and `characterization.characterize` logs the invariants and golden samples; the
     run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256`, `dbt_manifest_sha256`,
     `dbt_run_results_sha256`, `key_map_sha256` and `areas`, and logs each input's hash (`input_snapshot.json`). A FINISHED run of the same
     version on the same set name, version and digest, `kpi_set`, protocol, input snapshot, dbt manifest and run results, key map and
@@ -287,6 +334,8 @@ def score(
 
     from substation_load.config import AREAS
 
+    if estimate_run_id and alias != R.CHALLENGER:
+        raise ValueError(f"a shadow run is scored as @{R.CHALLENGER} only, not @{alias}")
     ES.check(truth, evaluation_set, key_map)
     client = _client(client)
     found = resolved(alias, client=client)
@@ -309,16 +358,34 @@ def score(
         KEY_MAP_TAG: key_map_digest(key_map),
         AREAS_TAG: ",".join(sorted(scored_areas)),
     }
+    if estimate_run_id:
+        key[ESTIMATE_RUN_TAG] = estimate_run_id
     if not rescore and (run_id := reusable(client, key)):
         return run_id
+    shadow = (
+        shadow_rows(
+            estimate_run_id,
+            scored_areas,
+            holder=key[MODEL_NAME_TAG],
+            version=version,
+            snapshot=key[INPUT_SNAPSHOT_TAG],
+            client=client,
+        )
+        if estimate_run_id
+        else None
+    )
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run(run_name=f"{NAME}-{alias}-evaluation") as run:
-        rows = predict(
-            input_location,
-            scored_areas,
-            alias=alias,
-            run_id=run.info.run_id,
-            model_version=str(version),
+        rows = (
+            shadow
+            if shadow is not None
+            else predict(
+                input_location,
+                scored_areas,
+                alias=alias,
+                run_id=run.info.run_id,
+                model_version=str(version),
+            )
         )
         frames = wide(rows, key_map)
         scored_in_sample = in_sample(rows, truth, key_map)
@@ -327,7 +394,7 @@ def score(
                 IN_SAMPLE_TAG: str(scored_in_sample).lower(),
                 MODEL_NAME_TAG: key[MODEL_NAME_TAG],
                 MODEL_VERSION_TAG: key[MODEL_VERSION_TAG],
-                **{k: key[k] for k in DATA_TAGS},
+                **{k: key[k] for k in (*DATA_TAGS, ESTIMATE_RUN_TAG) if k in key},
                 **ES.tags(evaluation_set),
             }
         )
@@ -423,6 +490,7 @@ def compare(
     key_map: Mapping[tuple[str, str], str] | None = None,
     dataset_name: str = "characterization-baseline",
     rescore: bool = False,
+    estimate_run_id: str | None = None,
     client=None,
 ) -> Compared:
     """Score `@challenger` and `@champion` on one registered evaluation set (`score`, which reuses a run of an unchanged version) and
@@ -451,7 +519,9 @@ def compare(
         rescore=rescore,
         client=client,
     )
-    challenger_run_id = score(R.CHALLENGER, truth, substations, **common)
+    challenger_run_id = score(
+        R.CHALLENGER, truth, substations, estimate_run_id=estimate_run_id, **common
+    )
     if champion is None:
         champion_run, source = str(champion_run_id), BASELINE_RUN
     else:
@@ -545,6 +615,10 @@ def compare_main(argv=None):
     ap.add_argument(
         "--rescore", action="store_true", help="score both versions again, not reusing a run"
     )
+    ap.add_argument(
+        "--estimate-run",
+        help="a complete shadow run of @challenger (estimate_run) whose output is scored instead of predicting again",
+    )
     a = ap.parse_args(argv)
     try:
         kwargs = _common(a)
@@ -553,6 +627,7 @@ def compare_main(argv=None):
             pd.read_parquet(a.substations),
             champion_run_id=a.champion,
             rescore=a.rescore,
+            estimate_run_id=a.estimate_run,
             **kwargs,
         )
     except ValueError as exc:

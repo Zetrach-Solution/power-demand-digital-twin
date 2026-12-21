@@ -46,7 +46,8 @@ logged too, as `threshold_<kpi>`), so every number in them is a metric of the ga
 `to_json`, which `log_table` uses, keeps): `promotion_gate/comparison.json` (`log_table`),
 one row per KPI figure of either run, `all` and every stratum, with the KPI, the stratum, the champion's and the challenger's value, and
 for the gated figures of `all` the threshold and the margin; and `promotion_gate/report.md`: the verdict, the two versions (the runs'
-`model_name` and `model_version` tags, else their `model_uri`) and runs, the evaluation set `name@version` and its digest, the baseline,
+`model_name` and `model_version` tags, else their `model_uri`) and runs, where the challenger's output came from (the shadow run its
+evaluation run's tag `estimate_run_id` names, else predicted in the evaluation run), the evaluation set `name@version` and its digest, the baseline,
 the challenger's `in_sample`, the regressions and the cleared known failures. The report carries no figure.
 
 The characterization baseline (decision 0082 point 1, #1240). With `baseline_run_id`, the challenger's run is also compared with the
@@ -85,6 +86,7 @@ TABLE_DECIMALS_TOLERANCE = (
 CLEARED_TAG = "cleared_pending_promotion"
 # The tags an evaluation run of a registered version carries (dt/validate/challenger.py, `score`), read into the report when present.
 MODEL_NAME_TAG, MODEL_VERSION_TAG, IN_SAMPLE_TAG = "model_name", "model_version", "in_sample"
+ESTIMATE_RUN_TAG = "estimate_run_id"  # the shadow run whose output the evaluation run scored
 _BATCH = 1000  # MLflow's log_batch takes at most 1,000 metrics a call
 
 
@@ -262,6 +264,12 @@ def report(passed, challenger, champion, *, baseline_run_id, regressions, cleare
         "The verdict is the promotion recommendation; promotion itself is an approved release (decision 0080 point 4).",
         "",
         f"- Challenger: {_model(challenger)}, evaluation run `{challenger.info.run_id}`",
+        "- Challenger's output: "
+        + (
+            f"shadow run `{tags[ESTIMATE_RUN_TAG]}`"
+            if ESTIMATE_RUN_TAG in tags
+            else "predicted in the evaluation run"
+        ),
         f"- Champion: {_model(champion)}, evaluation run `{champion.info.run_id}`",
         f"- Evaluation set: `{the_set}`, digest `{tags['evaluation_set_digest']}`",
         f"- Baseline: {f'run `{baseline_run_id}`' if baseline_run_id else 'none'}",

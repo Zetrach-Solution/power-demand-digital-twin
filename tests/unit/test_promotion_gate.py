@@ -306,6 +306,19 @@ def test_the_report_names_the_baseline_its_regressions_and_the_cleared_failures(
     )
 
 
+def test_the_report_names_where_the_challengers_output_came_from(store):
+    client, _, runs = store
+    shadowed = scored(1.05 * BIG, "models:/toy@challenger")
+    client.set_tag(shadowed, G.ESTIMATE_RUN_TAG, "shadow-1")
+    for run_id, line in (
+        (shadowed, "shadow run `shadow-1`"),
+        (runs["better"], "predicted in the evaluation run"),
+    ):
+        gate = client.get_run(G.gate(run_id, runs["champion"]).run_id)
+        text = mlflow.artifacts.load_text(f"{gate.info.artifact_uri}/{G.REPORT_FILE}")
+        assert f"- Challenger's output: {line}\n" in text
+
+
 # ---------------------------------------------------------------- the characterization baseline (decision 0082 point 1, #1240)
 
 

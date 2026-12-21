@@ -3694,7 +3694,12 @@ hash in the input and truth folders, listed in the run's `input_snapshot.json`),
 manifest, run results, key map and areas is reused (`--rescore` scores again). One gate run holds the challenger to the champion and the
 baseline, tagged `champion_source` (`registry` or `baseline_run`), with the comparison report: `promotion_gate/comparison.json` and
 `promotion_gate/report.md`. It prints the model, both versions and runs, the set, the verdict and the gate run; exit 0 passed, 1 failed,
-2 refused. The release entry's third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
+2 refused. For a release that names a challenger which has run in shadow (below), add `--estimate-run <that shadow run>`: the challenger
+is not predicted again; its evaluation run scores the rows the shadow run recorded under `hourly/`, and is tagged `estimate_run_id`
+(joining the reuse key). The shadow run is refused (exit 2, nothing scored) unless it is `estimate_outputs=complete`, of the version
+`@challenger` holds, tagged with the `input_snapshot_sha256` of the folders given, holds every area's file, and every row carries its run id
+and version. The report's line "Challenger's output" names the shadow run, or says "predicted in the evaluation run". The release entry's
+third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
 
 **A shadow run: `estimate_run`** (decision 0081 point 3, `orchestration/dags/estimate_run.py`, #1328): the generic batch inference DAG
 runs a registered version's image by digest, area by area, with Airflow's Docker provider, as one MLflow run. It needs, as `pgdt-svc`:
@@ -3705,8 +3710,8 @@ container, never passed through Airflow); and what plan needs: the reader role f
 `substation-load-candidates@challenger`. Unpause it and trigger it with `model=substation-load`, `alias=challenger` (the default; the
 areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, and record logs every
 area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly/` artifacts, with `outputs.json`, and tags it
-`estimate_outputs=complete`; a failed run is tagged `failed`. That output stays in MLflow: nothing reads it, no table is written and the
-DAG has no outlets.
+`estimate_outputs=complete`; a failed run is tagged `failed`. That output stays in MLflow: only `challenger compare --estimate-run` (above)
+reads it, no table is written and the DAG has no outlets.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.
