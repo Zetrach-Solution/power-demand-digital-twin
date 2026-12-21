@@ -592,6 +592,82 @@ svc_host_services:
 
         [Install]
         WantedBy=default.target
+  lake:
+    command: the lake of decision 0060, three containers on the Docker network pgdt-lake, their storage in the account's data folder ~/pgdt/lake; the catalog's PostgreSQL pgdt_lake_db (role and database polaris, ~/pgdt/lake/postgres), SeaweedFS pgdt-lake-s3 (S3 with STS, ~/pgdt/lake/seaweed) on 127.0.0.1:18333, and Apache Polaris pgdt-polaris (the Iceberg REST catalog) on 127.0.0.1:18181, its management port (health) on 127.0.0.1:18182; written, enabled by hand (RUNBOOK, "The lake on ESI")
+    # conf/lake/compose.yaml's services as this account runs its other containers: no Compose here, a unit each. The ports differ from the
+    # development account's (8333, 8181, 8182), which listen on the same server's loopback. The two images of the lake are host settings pinned
+    # by digest (a start refuses another reference); the database's is MLflow's backend store image. The secrets are files of the folder
+    # PGDT_LAKE_SECRETS_DIR names: db.password is the database's password file and is read into Polaris's environment, s3.json is mounted
+    # read-only into SeaweedFS, polaris.env is handed to docker as an env file; none reaches a command line or a unit's text. Polaris's --env
+    # flags win over its env file, so the env file cannot move its database. Polaris reaches SeaweedFS as seaweedfs:8333 on the network
+    # (orchestration/lake/bootstrap.py's LAKE_S3_ENDPOINT_INTERNAL default); clients on this host reach 127.0.0.1:18333, the endpoint the
+    # catalog vends. A start of the server ends when its health answers.
+    units:
+      pgdt-lake-db.service: |
+        [Unit]
+        Description=PGDT lake catalog store: PostgreSQL in the container pgdt_lake_db, the database polaris, its files in ~/pgdt/lake/postgres, on the network pgdt-lake only
+        After=docker.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lake > /dev/null 2>&1 || %h/bin/docker network create pgdt-lake'
+        ExecStartPre=-%h/bin/docker rm --force pgdt_lake_db
+        ExecStartPre=/bin/mkdir -p %h/pgdt/lake/postgres
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LAKE_SECRETS_DIR)"; for f in db.password; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-lake-db: no $$f in the folder the host setting PGDT_LAKE_SECRETS_DIR names" >&2; exit 1; fi; done; exec %h/bin/docker run --pull never --rm --name pgdt_lake_db --network pgdt-lake --network-alias lake-db --stop-timeout 120 --memory 512m --health-cmd "pg_isready -U polaris -d polaris" --health-interval 30s --env POSTGRES_DB=polaris --env POSTGRES_USER=polaris --env POSTGRES_PASSWORD_FILE=/run/secrets/lake_db_password --env "POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C" --env PGDATA=/var/lib/postgresql/data/pgdata --volume "$$dir/db.password":/run/secrets/lake_db_password:ro --volume %h/pgdt/lake/postgres:/var/lib/postgresql/data postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94'
+        ExecStop=%h/bin/docker stop --time 120 pgdt_lake_db
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=120
+        TimeoutStopSec=180
+
+        [Install]
+        WantedBy=default.target
+      pgdt-lake-s3.service: |
+        [Unit]
+        Description=PGDT lake object store: SeaweedFS in the container pgdt-lake-s3, S3 with STS on 127.0.0.1:18333, its files in ~/pgdt/lake/seaweed
+        After=docker.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lake > /dev/null 2>&1 || %h/bin/docker network create pgdt-lake'
+        ExecStartPre=-%h/bin/docker rm --force pgdt-lake-s3
+        ExecStartPre=/bin/mkdir -p %h/pgdt/lake/seaweed
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LAKE_SECRETS_DIR)"; image="$$(pgdt_setting PGDT_LAKE_SEAWEED_IMAGE)"; for f in s3.json; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-lake-s3: no $$f in the folder the host setting PGDT_LAKE_SECRETS_DIR names" >&2; exit 1; fi; done; case "$$image" in ?*@sha256:?*) ;; *) echo "pgdt-lake-s3: the host setting PGDT_LAKE_SEAWEED_IMAGE is not <name>@sha256:<hex>" >&2; exit 1 ;; esac; exec %h/bin/docker run --pull never --rm --name pgdt-lake-s3 --network pgdt-lake --network-alias seaweedfs --stop-timeout 60 --memory 2g --health-cmd "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status" --health-interval 30s --publish 127.0.0.1:18333:8333 --volume "$$dir/s3.json":/etc/seaweedfs/s3.json:ro --volume %h/pgdt/lake/seaweed:/data "$$image" server -dir=/data -volume.max=0 -master.volumeSizeLimitMB=1024 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json'
+        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 60); do if curl -sS -o /dev/null http://127.0.0.1:18333/; then exit 0; fi; sleep 2; done; echo "pgdt-lake-s3: S3 did not answer on 127.0.0.1:18333 in 120 s" >&2; exit 1'
+        ExecStop=%h/bin/docker stop --time 60 pgdt-lake-s3
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=180
+        TimeoutStopSec=90
+
+        [Install]
+        WantedBy=default.target
+      pgdt-polaris.service: |
+        [Unit]
+        Description=PGDT lake catalog: Apache Polaris in the container pgdt-polaris, the Iceberg REST catalog on 127.0.0.1:18181, health on 127.0.0.1:18182
+        After=docker.service pgdt-lake-db.service pgdt-lake-s3.service
+        Wants=pgdt-lake-db.service pgdt-lake-s3.service
+
+        [Service]
+        Type=simple
+        WorkingDirectory=%h/pgdt/repo
+        Environment=DOCKER_HOST=unix://%t/docker.sock
+        ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lake > /dev/null 2>&1 || %h/bin/docker network create pgdt-lake'
+        ExecStartPre=-%h/bin/docker rm --force pgdt-polaris
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LAKE_SECRETS_DIR)"; image="$$(pgdt_setting PGDT_LAKE_POLARIS_IMAGE)"; for f in db.password polaris.env; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-polaris: no $$f in the folder the host setting PGDT_LAKE_SECRETS_DIR names" >&2; exit 1; fi; done; case "$$image" in ?*@sha256:?*) ;; *) echo "pgdt-polaris: the host setting PGDT_LAKE_POLARIS_IMAGE is not <name>@sha256:<hex>" >&2; exit 1 ;; esac; QUARKUS_DATASOURCE_PASSWORD="$$(head -n 1 "$$dir/db.password")"; export QUARKUS_DATASOURCE_PASSWORD; exec %h/bin/docker run --pull never --rm --name pgdt-polaris --network pgdt-lake --network-alias polaris --cap-drop ALL --security-opt no-new-privileges --memory 2g --env-file "$$dir/polaris.env" --env POLARIS_PERSISTENCE_TYPE=relational-jdbc --env QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://lake-db:5432/polaris --env QUARKUS_DATASOURCE_USERNAME=polaris --env QUARKUS_DATASOURCE_PASSWORD --publish 127.0.0.1:18181:8181 --publish 127.0.0.1:18182:8182 "$$image"'
+        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 90); do if curl -fsS -o /dev/null http://127.0.0.1:18182/q/health; then exit 0; fi; sleep 2; done; echo "pgdt-polaris: /q/health did not answer on 127.0.0.1:18182 in 180 s" >&2; exit 1'
+        ExecStop=%h/bin/docker stop --time 30 pgdt-polaris
+        Restart=on-failure
+        RestartSec=30
+        TimeoutStartSec=240
+        TimeoutStopSec=60
+
+        [Install]
+        WantedBy=default.target
   metrics store:
     command: Prometheus 3 (~/.local/lib/pgdt/prometheus, install_user_env.sh --role svc) with conf/observability/prometheus.yml and rules.yaml, on 127.0.0.1:19090 behind the login of the host setting PGDT_PROMETHEUS_WEB_CONFIG's file, its OTLP receiver on, its data in ~/pgdt/prometheus for 35 days or 10 GB (decision 0058); written, enabled by hand
     # Native binaries, no container: neither unit needs Docker. The start links prometheus.yml and rules.yaml of the clone into the web config

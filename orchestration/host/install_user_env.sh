@@ -122,7 +122,7 @@ LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's
 # the unit files of conf/deploy/systemd/common and <role> (decision 0079).
 declare -A ROLE_UNITS=(
   [user]="pgdt-runner-scaler.service pgdt-stg-pubdb.service pgdt-stg-api.service pgdt-stg-web.service pgdt-stg-otelcol.service pgdt-dev-db.service"
-  [svc]="pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
+  [svc]="pgdt-db.service pgdt-airflow-db.service pgdt-airflow.service pgdt-mlflow-db.service pgdt-mlflow.service pgdt-mlflow-proxy.service pgdt-lake-db.service pgdt-lake-s3.service pgdt-polaris.service pgdt-prometheus.service pgdt-otelcol.service pgdt-grafana.service pgdt-alert-github.service pgdt-alertmanager.service pgdt-blackbox.service pgdt-svc-runner.service"
   [prd]="pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-otelcol.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service"
 )
 CLONE_ORIGIN=Zetrach-Solution/power-demand-digital-twin     # the one origin a clone of an ESI account has (host_tasks.py CLONE_ORIGIN_NAME; a test holds them equal)
@@ -612,7 +612,7 @@ install_units() {
   if [ "$role" = svc ]; then
     summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45), pgdt-restic-check (Sunday 05:00) and pgdt-airflow-restic-drill (the first Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores); pgdt-offsite-check (the second Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, The off-site copy check of pgdt-svc)")
     summary+=("services: pgdt-db.service written, enabled by hand once record restore has made its container (RUNBOOK, Warehouse of record on ESI)")
-    summary+=("services: pgdt-airflow-db and pgdt-airflow written, enabled by hand (RUNBOOK, The data platform on ESI); pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy written, enabled by hand (RUNBOOK, MLflow on ESI)")
+    summary+=("services: pgdt-airflow-db and pgdt-airflow written, enabled by hand (RUNBOOK, The data platform on ESI); pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy written, enabled by hand (RUNBOOK, MLflow on ESI); pgdt-lake-db, pgdt-lake-s3 and pgdt-polaris written, enabled by hand (RUNBOOK, The lake on ESI)")
     summary+=("services: pgdt-prometheus, pgdt-otelcol, pgdt-grafana and pgdt-blackbox written, enabled by hand (RUNBOOK, Observability on ESI (decision 0058))")
     return 0
   fi
