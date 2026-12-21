@@ -24,13 +24,16 @@
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
     The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below.
-    The lake target (var lake_target) is the other exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below. -#}
+    The lake target (var lake_target) is the other exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below.
+    The pub target (var pub_target) is a DuckDB session of the same kind, for the publication database's read models: pgdt_assert_pub_target below. -#}
 
 {% macro pgdt_assert_safe_target() %}
   {% if target.name in ('ci', 'ci_read') %}
     {{ pgdt_assert_ci_target() }}
   {% elif target.name == 'lake' %}
     {{ pgdt_assert_lake_target() }}
+  {% elif target.name == 'pub' %}
+    {{ pgdt_assert_pub_target() }}
   {% else %}
   {% if target.host not in ('127.0.0.1', 'localhost', '::1') %}
     {{ exceptions.raise_compiler_error("refusing to run: host '" ~ target.host ~ "' is not local (127.0.0.1 only)") }}
@@ -162,6 +165,54 @@
   {% endif %}
 {% endmacro %}
 
+{#- The pub target (#1439): dbt-duckdb with the publication database attached as its target. It builds the read models of models/pub_build/ for one
+    publication run, and nothing else:
+      1. the command is `dbt build` (var pub_target.command), with no --full-refresh: a run's rows are replaced, a table never is;
+      2. its database and schema are pgdt_pub and pub, and the run id in the environment (pub_target.run_id_var) has seal.RUN_ID's form;
+      3. when it executes, every selected resource carries the tag pub_build, and the attached database says its current_user is pub_build_w
+         (pub_target.login, db/pub/migrate_pub_202612212000_build_role.sql), whose grants are the database's line under all of it;
+      4. when the selection holds a model that writes pgdt_pub, the run is in metadata.build_info and is not sealed (the seal row of
+         metadata.build_definition, as db/pub/apply_pub.py refuse_if_sealed reads it). The stage alone (database memory) writes nothing, so the
+         Operator's parity read against a sealed run may select it. -#}
+{% macro pgdt_assert_pub_target() %}
+  {% set pub = var('pub_target') %}
+  {% set run_id = env_var(pub.run_id_var, '') %}
+  {% if flags.WHICH != pub.command or flags.FULL_REFRESH %}
+    {{ exceptions.raise_compiler_error("refusing to run: the pub target runs `dbt " ~ pub.command ~ "` alone, never --full-refresh, not `dbt " ~ flags.WHICH ~ "`" ~ (" --full-refresh" if flags.FULL_REFRESH else "")) }}
+  {% endif %}
+  {% if target.database != pub.database or target.schema != pub.schema %}
+    {{ exceptions.raise_compiler_error("refusing to run: the pub target writes only " ~ pub.database ~ "." ~ pub.schema ~ ", not " ~ target.database ~ "." ~ target.schema) }}
+  {% endif %}
+  {% if not modules.re.match(pub.run_id_pattern, run_id) %}
+    {{ exceptions.raise_compiler_error("refusing to run: " ~ pub.run_id_var ~ " is not a publication run id (seal.RUN_ID)") }}
+  {% endif %}
+  {% if execute %}
+    {% set ns = namespace(others=[], writes=false) %}
+    {% for uid in selected_resources %}
+      {% set node = graph.nodes.get(uid) %}
+      {% if node is none or pub.tag not in node.tags %}
+        {% set ns.others = ns.others + [uid] %}
+      {% elif node.resource_type == 'model' and node.database == pub.database %}
+        {% set ns.writes = true %}
+      {% endif %}
+    {% endfor %}
+    {% if ns.others %}
+      {{ exceptions.raise_compiler_error("refusing to run: the pub target builds only tag:" ~ pub.tag ~ ", not " ~ (ns.others | join(', '))) }}
+    {% endif %}
+    {% set q = "select current_user::text, (select count(*) from metadata.build_info where run_id = ''" ~ run_id ~ "''), "
+               ~ "(select count(*) from metadata.build_definition where run_id = ''" ~ run_id ~ "'' and name = ''" ~ pub.seal_name ~ "'' and value = ''" ~ run_id ~ "'')" %}
+    {% set got = run_query("select * from postgres_query('" ~ pub.database ~ "', '" ~ q ~ "')") %}
+    {% set row = got.rows[0] if (got is not none and got.rows | length == 1) else none %}
+    {% if row is none or row[0] != pub.login %}
+      {{ exceptions.raise_compiler_error("refusing to run: the pub target's " ~ pub.database ~ " session is " ~ (row[0] if row is not none else 'unknown') ~ ", not " ~ pub.login) }}
+    {% elif ns.writes and row[1] != 1 %}
+      {{ exceptions.raise_compiler_error("refusing to run: run " ~ run_id ~ " is not in metadata.build_info: load the build record first") }}
+    {% elif ns.writes and row[2] != 0 %}
+      {{ exceptions.raise_compiler_error("refusing to run: run " ~ run_id ~ " is sealed, and a sealed run does not change (seal_run.py --rollback first)") }}
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
     dbt_prod) and nowhere else, but for the views readers read under their own names (below). A test's default custom schema (dbt_test__audit,
     used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
@@ -185,6 +236,8 @@
     {{ custom_schema_name }}
   {%- elif target.name == 'lake' -%}
     {{ var('lake_target').schema }}
+  {%- elif target.name == 'pub' -%}
+    {{ var('pub_target').schema }}
   {%- elif target.name in ('ci', 'ci_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}

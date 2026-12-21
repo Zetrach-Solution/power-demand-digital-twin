@@ -53,12 +53,12 @@ def end_state(g=GRANTS):
     assert moved and set(moved) <= set(tables) and not set(moved) & set(internal) and set(g["added"]["tables"]) <= set(tables)
     for names in (tables, internal):
         assert names and len(names) == len(set(names)) and all(NAME.match(t) for t in names), names
-    assert set(g["roles"]) == {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w", "pub_scenario_runner"}, sorted(g["roles"])
+    assert set(g["roles"]) == {"pub_owner", "pub_api_ro", "pub_api_internal", "pub_log_w", "pub_log_r", "pub_scenario_w", "pub_scenario_runner", "pub_build_w"}, sorted(g["roles"])
     expand = {"pub.*": [f"pub.{t}" for t in tables], "pub_internal.*": [f"pub_internal.{t}" for t in internal]}
     out = {}
     for role, spec in g["roles"].items():
-        # column-level UPDATE is the scenario runner's alone, and only of a run's progress (migrate_pub_202612152230)
-        allowed = {"login", "usage", "select", "insert"} | ({"update"} if role == "pub_scenario_runner" else set())
+        # column-level UPDATE is the scenario runner's alone, and only of a run's progress (migrate_pub_202612152230); DELETE is the build role's alone
+        allowed = {"login", "usage", "select", "insert"} | ({"update"} if role == "pub_scenario_runner" else set()) | ({"delete"} if role == "pub_build_w" else set())
         assert not set(spec) - allowed, role
         # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's alone (migrate_pub_202612211300): the table is listed, its columns kept apart
         columns = {t: cs for rel in spec.get("select", []) if isinstance(rel, dict) for t, cs in rel.items()}
@@ -85,6 +85,9 @@ def end_state(g=GRANTS):
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
+    # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, reads the run's record and seal, nothing else
+    assert out["pub_build_w"] == {"usage": ["pub", "metadata"], "select": ["pub.key_number", "metadata.build_info", "metadata.build_definition"], "insert": ["pub.key_number"]}
+    assert g["roles"]["pub_build_w"]["delete"] == out["pub_build_w"]["insert"]
     return tables, internal, out
 
 
@@ -290,7 +293,8 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     assert apply_pub.container() == "pgdt_pub_rehearsal"
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
-                                                                      "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600"]
+                                                                      "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
+                                                                      "pub_202612212000"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -435,3 +439,25 @@ def test_006_moved_tables_carry_no_column_of_the_validation_tier_and_006_asserts
     for col in sorted(T1_DERIVED_COLUMNS):
         assert f"'{col}'" in code, col
     assert "has_schema_privilege('pub_api_ro', 'pub_internal', 'USAGE')" in code
+
+
+def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table():
+    """dbt's pub target builds pgdt_pub's read models (dbt/models/pub_build/, #1439): each model that writes pgdt_pub declares the grants of its table,
+    equal to grants.yml's (pub.* to both API roles), and grants.yml stays the one declaration of the database's privileges; the build role writes the
+    tables the models build and no other."""
+    _, _, out = end_state()
+    project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["pub_target"]
+    built = {}
+    for path in sorted((REPO / "dbt" / "models" / "pub_build").glob("*.yml")):
+        for m in yaml.safe_load(path.read_text(encoding="utf-8"))["models"]:
+            sql = (path.parent / f"{m['name']}.sql").read_text(encoding="utf-8")
+            if "database='memory'" in sql:
+                assert not (m.get("config") or {}).get("grants"), m["name"]          # a stage of the in-memory catalog reaches no database
+                continue
+            alias = re.search(r"alias='([a-z_]+)'", sql)
+            assert alias and "schema=" not in sql, m["name"]                       # the pub target's own schema, pub_target.schema
+            table = f"{project['schema']}.{alias[1]}"
+            readers = sorted(r for r, spec in out.items() if table in spec["select"] and r != project["login"])
+            assert {k: sorted(v) for k, v in m["config"]["grants"].items()} == {"select": readers}, m["name"]
+            built[table] = m["name"]
+    assert built and set(built) == set(out[project["login"]]["insert"]) == {t for t in out[project["login"]]["select"] if t.startswith("pub.")}

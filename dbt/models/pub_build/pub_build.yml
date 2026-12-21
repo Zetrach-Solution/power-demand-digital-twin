@@ -1,0 +1,35 @@
+version: 2
+
+# The publication database's read models that dbt builds (#1439, epic #1395), on the pub target alone (dbt_project.yml, models.pgdt.pub_build). The tests
+# that carry the loader's stops and the served-equals-staged check are tests/pub_build/. A model's grants are db/pub/grants.yml's for its table
+# (tests/unit/test_pub_db.py holds them equal); its catalogue row is pgdt_pub's (metadata.table_catalog), not the warehouse's.
+models:
+  - name: stg_pub__key_number
+    description: >-
+      Every leaf of docs/key_numbers.json under its dotted key, with its disclosure (published, held_back, or null for a key in neither list), its text
+      and the file's sha256 (CRLF read as LF). A view of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: key, description: "The leaf's dotted key in docs/key_numbers.json."}
+      - {name: value, description: "The leaf as text: an integer's digits, a float's shortest text that reads back, a boolean as True or False."}
+      - {name: unit, description: "The figure's unit; the file gives none."}
+      - {name: file_sha256, description: "The SHA-256 hash of docs/key_numbers.json, with CRLF read as LF."}
+      - {name: leaf_type, description: "The leaf's JSON type, as DuckDB's json_tree names it."}
+      - {name: disclosure, description: "published or held_back, by var key_number_disclosure; null for a key in neither list."}
+
+  - name: pub_key_number
+    description: >-
+      The published figures of a run: the keys of docs/key_numbers.json that the disclosure rules publish, each stored as text with the file's sha256.
+      Built by dbt (target pub) from stg_pub__key_number; nothing is computed there.
+    config:
+      materialized: incremental
+      contract: {enforced: true}
+      grants: {select: [pub_api_ro, pub_api_internal]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, data_type: varchar, description: "The run the figures were loaded for."}
+      - {name: key, data_type: varchar, description: "The figure's dotted key in docs/key_numbers.json."}
+      - {name: value, data_type: varchar, description: "The figure, as text."}
+      - {name: unit, data_type: varchar, description: "The figure's unit, where it has one."}
+      - {name: file_sha256, data_type: varchar, description: "The SHA-256 hash of docs/key_numbers.json at build time."}

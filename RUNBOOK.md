@@ -2931,6 +2931,24 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
+## Building pub.key_number with dbt (#1439)
+
+dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number` first, for one
+publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_build_role.sql`). `dbt/macros/guards.sql` refuses any command but
+`dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
+`db/pub/load_key_numbers.py` stays the fill until steps 1 to 3 have run clean. The Operator's steps, once, in this order:
+
+```bash
+# 1. Flyway applies the role's migration (Migrations through Flyway); then set pub_build_w's password out of band and write its DSN file (mode 0600)
+# 2. the stage and its tests alone, which write nothing: they read the file and may name the latest sealed run
+cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PUB_RUN_ID=<the latest sealed run> \
+  .venv/bin/dbt build --target pub --select stg_pub__key_number
+# 3. read-only: the stage's published rows against that run's pub.key_number (symmetric difference, count, and the fingerprint line of that
+#    release's expected.tsv). All must match before dbt builds an unsealed run.
+# 4. each run after that, in place of load_key_numbers.py:
+cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> .venv/bin/dbt build --target pub --select tag:pub_build
+```
+
 ## Warehouse of record on ESI (2026-12-03)
 
 The **warehouse of record on ESI** (to-do E13) is the warehouse database restored on the ESI server under the service account
