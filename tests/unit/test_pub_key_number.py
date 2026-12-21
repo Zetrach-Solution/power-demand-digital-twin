@@ -180,3 +180,19 @@ def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grant
     want = ({("CONNECT", "pgdt_pub")} | {("USAGE", s) for s in role["usage"]}
             | {(p.upper(), t) for p in ("select", "insert", "delete") for t in role[p]})
     assert held == want
+
+
+def test_the_database_itself_refuses_the_build_roles_write_into_a_sealed_run():
+    # the seal holds in the database, not only in dbt's guard: a session with pub_build_w's DSN that skips the guard cannot insert into or delete
+    # from a sealed run, nor insert into an unrecorded one; the migration asserts the trigger is present and enabled
+    code = " ".join(re.sub(r"--.*$", "", line) for line in MIGRATION.read_text(encoding="utf-8").splitlines())
+    flat = re.sub(r"\s+", " ", code)
+    function = "metadata.key_number_build_refuses_sealed_run()"
+    assert ("CREATE TRIGGER key_number_build_refuses_sealed_run BEFORE INSERT OR DELETE ON pub.key_number FOR EACH ROW "
+            f"WHEN (current_user = 'pub_build_w') EXECUTE FUNCTION {function};") in flat
+    body = flat[flat.index(f"CREATE FUNCTION {function}"):flat.index("CREATE TRIGGER key_number_build_refuses_sealed_run")]
+    assert "SECURITY DEFINER" not in body and "SET search_path = pg_catalog" in body
+    assert f"d.run_id = run AND d.name = '{seal.SEAL_NAME}' AND d.value = run" in body                       # the seal row refuse_if_sealed reads
+    assert "TG_OP = 'INSERT' AND NOT EXISTS (SELECT 1 FROM metadata.build_info i WHERE i.run_id = run)" in body
+    assert flat.index("CREATE TRIGGER key_number_build_refuses_sealed_run") < flat.index("RESET ROLE;")     # created as pub_owner, the table's owner
+    assert "tgname = 'key_number_build_refuses_sealed_run' AND tgenabled = 'O'" in flat[flat.index("RESET ROLE;"):]

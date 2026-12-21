@@ -2936,6 +2936,8 @@ stay; removing them deletes the lake and is a one-way door.
 dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number` first, for one
 publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_build_role.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
+The database holds the last two on its own: the migration's trigger `key_number_build_refuses_sealed_run` refuses `pub_build_w`'s insert or delete
+in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
 `db/pub/load_key_numbers.py` stays the fill until steps 1 to 3 have run clean. The Operator's steps, once, in this order:
 
 ```bash

@@ -94,7 +94,7 @@ roles:
     login: true        # the run's build record and seal; DELETE is this role's alone
     usage: [pub, metadata]
     select: [pub.key_number, metadata.build_info, metadata.build_definition]
-    insert: [pub.key_number]
-    delete: [pub.key_number]
+    insert: [pub.key_number]   # INSERT and DELETE stop at the seal in the database: the trigger key_number_build_refuses_sealed_run refuses
+    delete: [pub.key_number]   # this role's write into a sealed run, and its INSERT into a run missing from metadata.build_info
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database
