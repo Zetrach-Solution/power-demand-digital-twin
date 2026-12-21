@@ -24,7 +24,7 @@ ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing 
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (35 * 86400, 10 * 3600)}
-# Out of the table: retired with the Windows exit (#744), the WSL timers' checks and the seal task's; and the four availability checks,
+# Out of the table: retired with the Windows exit (#744), the WSL timers' checks (the Keycloak backup's on 2026-12-21) and the seal task's; and the four availability checks,
 # retired with the blackbox exporter (#1117), whose alerts go through Alertmanager.
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
                 "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0",

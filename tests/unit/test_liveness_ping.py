@@ -161,10 +161,10 @@ def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
 
 
 def test_the_transition_backups_keep_pinging_their_checks_until_468s_rollback_window_ends(tmp_path):
-    """The review of #1031: the WSL timers of the publication backup, the Keycloak backup and the off-site copy back up the stores the
+    """The review of #1031: the WSL timers of the publication backup and the off-site copy back up the store the
     members' site serves until the #468 cut-over plus its rollback window, so their checks are still pinged (a failed backup of the
     serving stores must alarm), outside the declared checks, and each is pinged by exactly one declared WSL unit."""
-    assert set(lp.WSL_UNTIL_EXIT) == {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"}
+    assert set(lp.WSL_UNTIL_EXIT) == {"pub-backup-wsl", "offsite-backup-wsl"}
     assert not set(lp.WSL_UNTIL_EXIT) & DECLARED
     declared = yaml.safe_load((ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8"))
     texts = [text for timer in declared["wsl_timers"].values() for unit, text in timer["units"].items() if unit.endswith(".service")]
@@ -175,9 +175,9 @@ def test_the_transition_backups_keep_pinging_their_checks_until_468s_rollback_wi
 
 
 def test_a_name_no_check_has_is_answered_failed_without_a_call(tmp_path):
-    """The retired WSL checks (the warehouse backup's and the host check t0, #744): a unit that still passed one would never reach the
+    """The retired WSL checks (the warehouse backup's and the host check t0, #744; the Keycloak backup's, 2026-12-21): a unit that still passed one would never reach the
     network, even with a URL file."""
-    for name in ("warehouse-backup-wsl", "t0", "seal-backups"):
+    for name in ("warehouse-backup-wsl", "keycloak-backup-wsl", "t0", "seal-backups"):
         assert name not in lp.NAMES
         o = opener_with()
         assert lp.ping(name, state_with(tmp_path, name, URL), opener=o, signal="start") == "failed" and o.reqs == []

@@ -766,8 +766,8 @@ host_jobs:
   # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, so they are listed in `tasks` and add nothing to the
   # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
-  # publication backups and its off-site copy ping their own -prd checks. Not drawn: the three WSL timers of the transition backups (conf/deploy/host_tasks.yaml
-  # wsl_timers), which back up the Windows host's pgdt_pub and lan Keycloak, the stores the members' site serves, until the #468 cut-over plus
+  # publication backups and its off-site copy ping their own -prd checks. Not drawn: the two WSL timers of the transition backups (conf/deploy/host_tasks.yaml
+  # wsl_timers), which back up the Windows host's pgdt_pub, the store the members' site serves, and copy it off-site, until the #468 cut-over plus
   # its rollback window; their checks are outside local.checks (liveness_ping.WSL_UNTIL_EXIT). The other WSL timers, the seal task and their
   # checks retired with the Windows exit (#744).
   backups:

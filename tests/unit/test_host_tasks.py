@@ -112,9 +112,9 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     checks = ht.check_names()
     assert {"warehouse-backup-svc", "pub-backup-prd", "alerting-svc"} <= checks and "warehouse-backup" not in checks
     assert not {"members-site", "members-api", "docker-engine", "pub-database"} & checks           # retired with the blackbox exporter (#1117)
-    assert not {"warehouse-backup-wsl", "t0", "seal-backups"} & checks                     # retired with the Windows exit (#744)
+    assert not {"warehouse-backup-wsl", "keycloak-backup-wsl", "t0", "seal-backups"} & checks   # retired with the Windows exit (#744)
     # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
-    assert not {"pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl"} & checks
+    assert not {"pub-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for f in UNIT_FILES.glob("*/*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
     assert pinged <= checks, sorted(pinged - checks)
@@ -617,15 +617,14 @@ def test_a_malformed_wsl_timer_is_refused(tmp_path, change, message):
 
 def test_the_transition_backups_are_exactly_the_backups_of_the_serving_stores_and_their_off_site_copy():
     """The review of #1031: until the #468 cut-over plus its rollback window, the WSL timers that back up the Windows host's pgdt_pub and
-    `lan` Keycloak and copy them off-site stay declared and enabled, and nothing else of the WSL runtime does (its warehouse backup and
-    liveness ping retired with #744). The retire condition is written where the section and the checks are."""
+    copy it off-site stay declared and enabled, and nothing else of the WSL runtime does (its warehouse backup and
+    liveness ping retired with #744, the `lan` Keycloak's backup on 2026-12-21). The retire condition is written where the section and the checks are."""
     d = ht.load(DECLARED)
     kept = d[ht.WSL_SECTION]
-    assert list(kept) == ["publication backup", "Keycloak backup", "off-site copy"]
+    assert list(kept) == ["publication backup", "off-site copy"]
     assert all(timer["enabled"] and timer["healthchecks"] == [] for timer in kept.values())
     assert sorted(u for timer in kept.values() for u in timer["units"]) == sorted(
-        f"pgdt-{n}-wsl.{kind}" for n in ("pub-backup", "keycloak-backup", "offsite-backup") for kind in ("service", "timer"))
-    assert "db/archive_keycloak.py lan " in kept["Keycloak backup"]["units"]["pgdt-keycloak-backup-wsl.service"]
+        f"pgdt-{n}-wsl.{kind}" for n in ("pub-backup", "offsite-backup") for kind in ("service", "timer"))
     text = DECLARED.read_text(encoding="utf-8")
     assert "Retire condition: after the #468 cut-over plus its rollback window" in text
 
