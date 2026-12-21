@@ -477,7 +477,7 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  # parked: the Airflow of pgdt-svc on ESI runs with PGDT_LINEAGE=off (RUNBOOK, "The data platform on ESI"), and Marquez runs on the Windows host.
+  # parked: the Airflow of pgdt-svc runs with PGDT_LINEAGE=off until the Lead's host steps start Marquez's units there (RUNBOOK, "Lineage on ESI (Marquez)").
   airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
                     to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
@@ -681,6 +681,14 @@ deployment:
       binds: ["127.0.0.1:18181", "127.0.0.1:18333"]
       note: decision 0060; enabled by hand
       defined_by: {outside: "the units pgdt-lake-db, pgdt-lake-s3 and pgdt-polaris of conf/deploy/host_tasks.yaml svc_host_services, storage in ~/pgdt/lake (RUNBOOK, The lake on ESI)"}
+    lineage_svc:
+      name: Lineage
+      node: esi_svc
+      containers: [marquez]
+      technology: Marquez
+      binds: ["127.0.0.1:13000", "127.0.0.1:15000", "127.0.0.1:15001"]
+      note: no sign-in; enabled by hand
+      defined_by: {outside: "the units pgdt-marquez-db, pgdt-marquez and pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services"}
     observability_svc:
       name: Observability
       node: esi_svc
@@ -730,13 +738,6 @@ deployment:
       containers: [pub_db]
       binds: ["127.0.0.1:55433"]
       defined_by: {compose: docker-compose.yml, services: [pgdt_pub]}
-    lineage:
-      name: pgdt_lineage
-      node: docker
-      containers: [marquez]
-      technology: Marquez
-      binds: ["127.0.0.1:13000", "127.0.0.1:15000", "127.0.0.1:15001"]
-      defined_by: {compose: orchestration/lineage/docker-compose.yml, services: [db, api, web]}
     otel:
       name: OTel collector
       node: docker
@@ -1035,11 +1036,9 @@ concerns:
     allow:
       - path: conf/gateway/compose.yaml
         why: "the release stack of the identities members and drill, defined in Git and started on no host yet"
-      - path: orchestration/lineage/docker-compose.yml
-        why: "the lineage view (Marquez) on loopback"
       - path: orchestration/devlake/docker-compose.yml
-        extends: orchestration/lineage/docker-compose.yml
-        why: "DORA and flow metrics (Apache DevLake, its MySQL and Grafana) on loopback, issue 581"
+        extends: docker-compose.yml
+        why: "DORA and flow metrics (Apache DevLake, its MySQL and Grafana) on loopback, issue 581: a tooling stack defined by Docker Compose like docker-compose.yml's profiles, with nothing shared"
       - path: conf/lake/compose.yaml
         decision: "0060"
         why: "the lake services of decision 0060 (SeaweedFS and Polaris) on ESI development, loopback only"
@@ -1323,7 +1322,7 @@ concerns:
       replaces: [orchestration/lineage_datasets.py]      # once Airflow assets carry the lineage (decision 0049 slice 8)
       row: "none yet"
     canonical: [orchestration/lineage_datasets.py]
-    owns: "the hand list of the datasets a DAG reads and writes; Marquez runs from orchestration/lineage/docker-compose.yml"
+    owns: "the hand list of the datasets a DAG reads and writes; Marquez runs as the units pgdt-marquez-db, pgdt-marquez and pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services, configured by orchestration/lineage/marquez.yml"
     check: manual
     allow: []
     elsewhere: []

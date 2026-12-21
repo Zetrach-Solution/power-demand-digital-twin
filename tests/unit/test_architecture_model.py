@@ -34,7 +34,7 @@ DIAGRAMS = ARCH / "diagrams"
 MODEL = yaml.safe_load((ARCH / "model.yaml").read_text(encoding="utf-8"))
 INSTANCES = MODEL["deployment"]["instances"]
 NOT_DRAWN = MODEL["deployment"]["not_drawn"]
-COMPOSE_FILES = sorted(["docker-compose.yml", "orchestration/lineage/docker-compose.yml"]
+COMPOSE_FILES = sorted(["docker-compose.yml"]
                        + [p.relative_to(ROOT).as_posix() for p in (ROOT / "conf" / "gateway").glob("compose*.yaml")])
 ENV_FILES = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "conf" / "gateway" / "env").glob("*.env"))
 

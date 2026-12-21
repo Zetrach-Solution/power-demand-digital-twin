@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import warnings
 
 import pytest
 import yaml
@@ -79,7 +80,15 @@ def test_each_concern_hook_runs_in_every_stage_and_excludes_exactly_its_concerns
     entries = _entries(SCANNED[cid])
     alts = _alternatives(h["exclude"])
     for alt in alts:
-        assert alt in FIXED or any(re.fullmatch(alt, p) for p in entries), f"{hid}: exclude {alt} is no canonical or allow entry of {cid}"
+        if alt in FIXED or any(re.fullmatch(alt, p) for p in entries):
+            continue
+        # A committed entry of this concern that left the registry with its file: the line is stale. It warns, as a stale line does in
+        # test_precommit_hooks (#962), because agents cannot edit .pre-commit-config.yaml and the Lead prunes it. Any other alternative fails,
+        # a new one and the line of a file still in the tree included.
+        gone = [p for _, reg in history(ROOT) for p in _entries((reg or {}).get(cid) or {})
+                if re.fullmatch(alt, p) and not (ROOT / p).exists()]
+        assert gone, f"{hid}: exclude {alt} is no canonical or allow entry of {cid}"
+        warnings.warn(f"{hid}: exclude {alt} names {gone[0]}, a former entry of {cid} that is gone: the Lead prunes the line", stacklevel=1)
     for p in entries:
         probe = p + "probe.py" if p.endswith("/") else p
         if re.search(h["files"], probe):

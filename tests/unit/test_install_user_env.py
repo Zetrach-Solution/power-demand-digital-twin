@@ -1131,6 +1131,57 @@ def test_the_lake_units_keep_their_storage_in_the_data_folder_publish_on_the_loo
         assert re.search(rf"^{name}=\s+#", template, re.M), name
 
 
+LINEAGE_UNITS = ("pgdt-marquez-db.service", "pgdt-marquez.service", "pgdt-marquez-web.service")
+LINEAGE_PUBLISH = {"pgdt-marquez-db.service": [], "pgdt-marquez.service": ["127.0.0.1:15000:5000", "127.0.0.1:15001:5001"],
+                   "pgdt-marquez-web.service": ["127.0.0.1:13000:3000"]}
+LINEAGE_IMAGES = {   # the pins the project lead approved on 2026-11-06, which the Windows host's Compose file carried until #1319
+    "pgdt-marquez-db.service": "postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94",
+    "pgdt-marquez.service": "marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50",
+    "pgdt-marquez-web.service": "marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b"}
+
+
+def test_the_lineage_units_pin_their_images_publish_on_the_loopback_alone_and_hold_no_secret():
+    """Marquez on pgdt-svc (RUNBOOK, "Lineage on ESI (Marquez)"; #1319): three containers after the lake's on the network pgdt-lineage. Marquez
+    has no sign-in, so the API and the UI publish on the loopback alone and the database publishes nothing; every image is name:tag@digest and
+    never pulled by a start; the one secret, db.password of PGDT_LINEAGE_SECRETS_DIR, is a password file or read into docker's environment."""
+    svc = list(SVC_UNITS)
+    assert svc[svc.index("pgdt-polaris.service") + 1:][:3] == list(LINEAGE_UNITS)
+    for unit in LINEAGE_UNITS:
+        text, run = SVC_UNITS[unit], _svc_exec(unit)
+        assert text.count("docker run ") == text.count("docker run --pull never --rm --name ") == 1, unit
+        assert "--network pgdt-lineage " in run and re.findall(r"--publish (\S+)", run) == LINEAGE_PUBLISH[unit], unit
+        assert PINNED.findall(run) == [LINEAGE_IMAGES[unit]], unit
+        # the one assignment is the shell's, from the file; no value, and no `--env NAME=value` of a password, is in the unit's text
+        assigned = re.findall(r"MARQUEZ_DB_PASSWORD=\S*", text)
+        assert assigned in ([], ['MARQUEZ_DB_PASSWORD="$$(head']) and "POSTGRES_PASSWORD=" not in text and "PGPASSWORD" not in text, unit
+        assert "network create pgdt-lineage" in text, unit
+    for unit in LINEAGE_UNITS[:2]:
+        run = _svc_exec(unit)
+        assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and 'dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"' in run, unit
+        assert "for f in db.password; do" in run and f"{unit.removesuffix('.service')}: no $$f in the folder" in run, unit
+    db, api, web = (_svc_exec(u) for u in LINEAGE_UNITS)
+    assert "ExecStartPre=%h/bin/docker volume inspect pgdt_marquez_data\n" in SVC_UNITS["pgdt-marquez-db.service"]
+    assert '--volume "$$dir/db.password":/run/secrets/marquez_db_password:ro' in db and "--env POSTGRES_PASSWORD_FILE=/run/secrets/marquez_db_password " in db
+    assert "--network-alias marquez-db " in db and '--health-cmd "pg_isready -U marquez -d marquez"' in db
+    assert 'MARQUEZ_DB_PASSWORD="$$(head -n 1 "$$dir/db.password")"' in api and " --env MARQUEZ_DB_PASSWORD " in api
+    assert "--network-alias marquez " in api and "--env POSTGRES_HOST=marquez-db " in api
+    assert "--volume %h/pgdt/repo/orchestration/lineage/marquez.yml:/etc/marquez/marquez.yml:ro " in api
+    assert "--env MARQUEZ_HOST=marquez --env MARQUEZ_PORT=5000 " in web
+    for unit in LINEAGE_UNITS[1:]:
+        assert "--cap-drop ALL --security-opt no-new-privileges " in _svc_exec(unit), unit
+    assert any(k == "ExecStartPost" and "http://127.0.0.1:15001/healthcheck" in v for k, v in _sections(SVC_UNITS["pgdt-marquez.service"])["Service"])
+    template = (REPO / "conf" / "deploy" / "host.env.template").read_text(encoding="utf-8")
+    assert re.search(r"^PGDT_LINEAGE_SECRETS_DIR=\s+#", template, re.M)
+
+
+def test_marquez_deletes_no_lineage_and_no_password_is_in_its_configuration():
+    """dbRetention deletes lineage for good, so it stays out until the project lead records approval of a retention period."""
+    cfg = yaml.safe_load((REPO / "orchestration" / "lineage" / "marquez.yml").read_text(encoding="utf-8"))
+    assert "dbRetention" not in cfg
+    assert cfg["db"]["password"] == "${MARQUEZ_DB_PASSWORD}" and cfg["db"]["url"] == "jdbc:postgresql://${POSTGRES_HOST:-db}:5432/marquez"
+    assert cfg["search"]["enabled"] is False
+
+
 def test_the_mlflow_proxy_is_the_keycloak_client_its_partial_import_declares_and_no_stack_imports_it():
     """conf/gateway/realm-pgdt.mlflow.json is the client the proxy signs people in with: its id, its one redirect on the published loopback
     port, and the client role the proxy requires. It is posted once to production's Keycloak by the Lead; no compose file mounts it."""

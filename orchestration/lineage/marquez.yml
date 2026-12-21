@@ -1,5 +1,6 @@
-# Marquez 0.51.1 configuration for the lineage view (orchestration/lineage/docker-compose.yml). It replaces the image's marquez.dev.yml,
-# which has a fixed database password and expects an OpenSearch service we do not run.
+# Marquez 0.51.1 configuration of the lineage store on the data platform account pgdt-svc: the units pgdt-marquez-db, pgdt-marquez and
+# pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services (RUNBOOK, "Lineage on ESI (Marquez)"). It replaces the image's
+# marquez.dev.yml, which has a fixed database password and expects an OpenSearch service we do not run.
 server:
   applicationConnectors:
   - type: http
@@ -16,6 +17,9 @@ db:
   password: ${MARQUEZ_DB_PASSWORD}
 
 migrateOnStartup: true
+
+# Retention: none. Without dbRetention, Marquez's retention job does not run and nothing is deleted. Turning it on deletes lineage for good,
+# a one-way door: it waits for the project lead's recorded approval of a retention period.
 
 graphql:
   enabled: true
