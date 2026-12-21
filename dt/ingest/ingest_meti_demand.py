@@ -109,8 +109,8 @@ def month_range(fy):
 
 
 def delete_sql(fy):
-    lo, hi = month_range(fy)
-    return f"DELETE FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') AND year_month>='{lo}' AND year_month<='{hi}';"
+    lo, hi = month_range(fy)  # built from int(fy) alone: no text reaches the statement
+    return f"DELETE FROM public_data.meti_demand_stats WHERE table_source IN ('6-1','6-2') AND year_month>='{lo}' AND year_month<='{hi}';"  # noqa: S608
 
 
 def load_script(fy, csv_text):
@@ -121,7 +121,9 @@ def load_script(fy, csv_text):
 def main(argv=None):
     """The load: everything this script did at import. Importing it now does none of it (Zetrach-Solution/power-grid-dt-history#979)."""
     p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year to load, April to March")
+    p.add_argument(
+        "--fiscal-year", type=int, required=True, help="the fiscal year to load, April to March"
+    )
     fy = p.parse_args(argv).fiscal_year
     lo, hi = month_range(fy)
     rows = []

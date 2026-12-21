@@ -31,7 +31,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 DECLARED = ROOT / "data" / "flow_sources.yaml"
 LEDGER = ROOT / "data" / "flow_retrievals.csv"
 LEGACY_YEAR = 2024  # the one year loaded from the loaders' own directories: its file layout, not a year to load by default
-SKIPPED = 99  # orchestration/pgdt_loaders.py SKIPPED: a recorded hold ends the task skipped, not failed
+# orchestration/pgdt_loaders.py SKIPPED: a recorded hold ends the task skipped, not failed
+SKIPPED = 99
 
 
 class Held(SystemExit):
