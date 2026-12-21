@@ -71,7 +71,7 @@ def test_the_dsn_comes_from_the_file_the_environment_names_and_not_from_dt_dsn(s
     assert client.dsn() == RO_DSN
     assert client.text("SELECT 1") == "1"
     assert session == [RO_DSN]
-    assert client.describe() == {"route": "dsn", "container": None, "role": "pgdt_ci_ro", "database": "lab_database"}
+    assert client.describe() == {"route": "dsn", "container": None, "role": "pgdt_ci_ro", "database": client.DEFAULT_DB}
 
 
 def test_spaces_around_the_variable_are_dropped(session, monkeypatch, tmp_path):
