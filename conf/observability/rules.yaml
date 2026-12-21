@@ -157,9 +157,10 @@ groups:
 
   # Every scheduled Airflow DAG (decision 0085, #1349), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml): a batch job is
   # judged by its last success. A run's end is recorded in the store while its outcome's run count has grown in the last 5 minutes, or while
-  # that series is new (the exporter keeps no history, so after its restart a run's series starts at 1); recorded here, it outlives a restart
-  # of the exporter or of Airflow. The expected set is data: one window per DAG whose schedule is daily, 24 hours plus the sum of its task
-  # time limits rounded up to the hour (tests/unit/test_observability_config.py derives both from the DAG files and pgdt_loaders):
+  # that series is new (the exporter keeps no history, so after its restart a run's series starts at 1) and the store scraped the exporter
+  # 5 minutes ago: after a gap in the scrapes (the store down, or a scrape failing) every series looks new, and none of them is a run's end,
+  # so a run that ends inside such a gap is not recorded. Recorded here, an end outlives a restart of the exporter or of Airflow. The
+  # expected set is data: one window per DAG whose schedule is daily, 24 hours plus the sum of its task time limits rounded up to the hour (tests/unit/test_observability_config.py derives both from the DAG files and pgdt_loaders):
   #   failed    the newest recorded end in 7 days is a failure; it resolves when the DAG next succeeds;
   #   stale     no recorded success within the window, a DAG never run (paused) included; quiet until the heartbeat has been seen for that
   #             window, and while the heartbeat is flat, which metrics-unseen reports once;
@@ -172,7 +173,10 @@ groups:
           max by (dag_id, status) (
             (
               increase(airflow_dagrun_duration_seconds_count{job="airflow"}[5m]) > 0
-              or (airflow_dagrun_duration_seconds_count{job="airflow"} unless airflow_dagrun_duration_seconds_count{job="airflow"} offset 5m)
+              or (
+                (airflow_dagrun_duration_seconds_count{job="airflow"} unless airflow_dagrun_duration_seconds_count{job="airflow"} offset 5m)
+                and on (job, instance) (up{job="airflow"} offset 5m == 1)
+              )
             ) * 0 + time()
           )
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_verify}}
