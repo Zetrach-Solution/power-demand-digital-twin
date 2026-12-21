@@ -10,14 +10,15 @@ import {
   id = "${var.repository}:28723514"
 }
 
+# The label `infra/drift` and the environment `terraform-drift` (#1318) were made by the code, so they are never imported.
 import {
-  for_each = local.labels
+  for_each = { for k, v in local.labels : k => v if k != "infra/drift" }
   to       = github_issue_label.this[each.key]
   id       = each.key
 }
 
 import {
-  for_each = toset(local.environments)
+  for_each = setsubtract(toset(local.environments), ["terraform-drift"])
   to       = github_repository_environment.this[each.key]
   id       = "${var.repository}:${each.key}"
 }

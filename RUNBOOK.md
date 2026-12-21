@@ -1452,10 +1452,36 @@ terraform -chdir=infra/terraform/github apply
 ```
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
-pull request, before applying. **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
+pull request, before applying ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
 approval for all external contributors", Settings, Actions, General). The GitHub provider has no resource for it (6.6.0, nor any
 release up to 6.13.0; integrations/terraform-provider-github#2108), so it stays a repository setting, checked by hand after any change
 to the repository's Actions settings.
+
+### Drift detection (Terraform)
+
+**What is in place.** The read-only path, in the code: `infra/terraform/github` declares the main-only environment `terraform-drift`
+and the label `infra/drift` (neither is live before the Lead's next apply), and `infra/terraform/readonly.tfbackend` sets the pg
+backend's three `skip_*_creation` flags, so a role that may only SELECT can initialise the backend. A read-only plan of
+`infra/terraform/github`, which never applies and, with `-lock=false`, never holds the lock a Lead apply waits for:
+
+```bash
+terraform -chdir=infra/terraform/github init -input=false -backend-config=../readonly.tfbackend
+terraform -chdir=infra/terraform/github plan -lock=false -input=false -no-color -detailed-exitcode -out=drift.tfplan
+```
+
+`-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made. Delete
+`drift.tfplan` after reading it.
+
+**A drift plan.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
+apply it ("Applying", above). No agent picks drift up on its own: which side is right is a decision.
+
+**Planned, not in the repository yet** (#1318, the Lead's pull request): a workflow `terraform_drift.yml` that runs this plan daily
+and on dispatch on the runner pool (label `esi-db`, the runners that reach the state database) and turns exit code 2 into an issue
+labelled `infra/drift`; the login role `pgdt_tfstate_ro` (connect to `pgdt_tfstate` and SELECT from `terraform_remote_state.states`,
+nothing more); a GitHub App that may only read; and the environment's secrets for both. Until it merges, the plan runs by hand.
+
+**Not covered: `infra/terraform/healthchecks`.** Its provider reads each check by its UUID, which a Healthchecks read-only key cannot do,
+so there is no read-only path; and its state holds the ping URLs.
 
 ## Runner labels (2026-11-26)
 
