@@ -18,7 +18,10 @@
 # from GitHub with the job's token, never from a host folder. A grid commit whose record carries none is refused.
 # One approval per release, GitHub's pattern: one protected environment, `production` (its required reviewer, deployment from main only), referenced by one
 # job, gate. GitHub asks for one approval per job that references a protected environment, and asks again when that job is re-run. The plan job before it
-# only checks (promote.py --check, read scopes): no tag, no record, no status. Every write comes after the approval, with a least-privilege token per job:
+# only checks (promote.py --check, read scopes): no tag, no record, no status. For a grid promotion it is also the release gate (#1414): it downloads the
+# commit's published GHCR record, verifies each image's build provenance (signed by build_images.yml on main) before anything is pulled, and scans the api
+# and web digests with grype (only findings with a fix, .grype.yaml less its expired acceptances): a critical finding with a fix ends the run before the
+# approval. Every write comes after the approval, with a least-privilege token per job:
 # gate (self-hosted; contents read, deployments write: finish's status) -> record (GitHub-hosted; contents write: the tag, then the record) -> deploy
 # (pgdt-svc; contents read, deployments write: the outcome). record and deploy need the gate, so its one approval covers them. No job on a self-hosted
 # runner holds contents: write (tests/unit/test_promote.py). The environment and the deploy runner's group `pgdt-deploy` (this repository and this workflow
@@ -103,13 +106,15 @@ jobs:
     # read GitHub's records only. A refusal ends the run here, and no approval is asked for. Its outputs choose the gate's runner.
     if: ${{ github.ref == 'refs/heads/main' && inputs.action != 'status' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20                # a grid promotion pulls two images and grype's database
     defaults:
       run:
         shell: bash
     permissions:
       contents: read
       deployments: read
+      actions: read            # a grid promotion: gh run download of build_images.yml's artifact image-digests
+      attestations: read       # a grid promotion: gh attestation verify of each GHCR digest
     outputs:
       product: ${{ steps.check.outputs.product }}
       tag: ${{ steps.check.outputs.tag }}
@@ -122,6 +127,18 @@ jobs:
           persist-credentials: false
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+      - name: the commit's published GHCR record
+        # The run of build_images.yml that the push of this commit to main started: its publish job pushed and attested the GHCR images and kept their record
+        # as the artifact image-digests. A grid promotion without that record is refused (promote.py --published).
+        if: ${{ inputs.action == 'promote' && startsWith(inputs.tag, 'grid-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROMOTE_SHA: ${{ inputs.sha }}
+        run: |
+          run_id=$(gh run list --workflow build_images.yml --commit "$PROMOTE_SHA" --branch main --event push --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run_id" ]; then echo "::error::no push run of build_images.yml on main built $PROMOTE_SHA"; exit 1; fi
+          gh run download "$run_id" -n image-digests -D "$RUNNER_TEMP/published"
       - name: check
         id: check
         # The inputs reach the script through the environment, not through the script text: a value with a quote or a dollar sign is only a value.
@@ -140,6 +157,7 @@ jobs:
           if [ "$PROMOTE_ACTION" = promote ]; then
             if [ -z "$PROMOTE_TAG" ] || [ -z "$PROMOTE_SHA" ]; then echo "::error::promote needs both tag and sha"; exit 1; fi
             a+=(--tag "$PROMOTE_TAG" --sha "$PROMOTE_SHA")
+            case "$PROMOTE_TAG" in grid-*) a+=(--published "$RUNNER_TEMP/published/image-digests.json") ;; esac
           fi
           if [ "$PROMOTE_ACTION" = finish ]; then
             if [ -z "$PROMOTE_DEPLOYMENT" ]; then echo "::error::finish needs deployment_id"; exit 1; fi
@@ -147,6 +165,58 @@ jobs:
           fi
           if [ "$PROMOTE_ACTION" = rollback ] && [ "$PROMOTE_BY_TAG" = true ]; then a+=(--by-tag); fi
           .venv/bin/python conf/deploy/promote.py "${a[@]}" --check
+      # The release gate of a grid promotion (#1414). The references are the check's outputs, read from the published record.
+      - name: the effective grype configuration (.grype.yaml less its expired acceptances)
+        if: ${{ inputs.action == 'promote' && startsWith(inputs.tag, 'grid-') }}
+        run: .venv/bin/python conf/deploy/image_digests.py grype-config --out "$RUNNER_TEMP/grype.yaml" --summary "$GITHUB_STEP_SUMMARY"
+      - name: verify each digest's build provenance before it is pulled
+        id: verify
+        # The same check as staging_deploy.py images --environment production: attested by build_images.yml, from main.
+        if: ${{ inputs.action == 'promote' && startsWith(inputs.tag, 'grid-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_REF: ${{ steps.check.outputs.api_ref }}
+          WEB_REF: ${{ steps.check.outputs.web_ref }}
+        run: |
+          for ref in "$API_REF" "$WEB_REF"; do
+            gh attestation verify "oci://$ref" --repo Zetrach-Solution/power-demand-digital-twin \
+              --signer-workflow Zetrach-Solution/power-demand-digital-twin/.github/workflows/build_images.yml --source-ref refs/heads/main
+          done
+      # Both scans run once both images are verified, also when the first refuses, so the summary counts each image.
+      - name: scan pgdt-api (a critical finding with a fix refuses the promotion)
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          image: ${{ steps.check.outputs.api_ref }}
+          config: ${{ runner.temp }}/grype.yaml
+          only-fixed: true
+          severity-cutoff: critical
+          fail-build: true
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-pgdt-api.json
+      - name: scan pgdt-web (a critical finding with a fix refuses the promotion)
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
+        with:
+          image: ${{ steps.check.outputs.web_ref }}
+          config: ${{ runner.temp }}/grype.yaml
+          only-fixed: true
+          severity-cutoff: critical
+          fail-build: true
+          output-format: json
+          output-file: ${{ runner.temp }}/grype-pgdt-web.json
+      - name: the count of critical findings with a fix, per image
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: .venv/bin/python conf/deploy/image_digests.py findings --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/grype-pgdt-api.json" "$RUNNER_TEMP/grype-pgdt-web.json"
+      - name: keep the findings as the run artifact promotion-findings
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: promotion-findings
+          path: ${{ runner.temp }}/grype-pgdt-*.json
+          if-no-files-found: warn
+          retention-days: 90
 
   gate:
     name: ${{ inputs.action }} (production approval)
@@ -217,12 +287,25 @@ jobs:
     permissions:
       contents: write          # the annotated release tag
       deployments: write       # the deployment and its status; also reads the staging deployment record of the sha
+      actions: read            # a grid promotion: gh run download of build_images.yml's artifact image-digests, checked again
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+      - name: the commit's published GHCR record
+        # The run of build_images.yml that the push of this commit to main started: its publish job pushed and attested the GHCR images and kept their record
+        # as the artifact image-digests. A grid promotion without that record is refused (promote.py --published).
+        if: ${{ inputs.action == 'promote' && startsWith(inputs.tag, 'grid-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROMOTE_SHA: ${{ inputs.sha }}
+        run: |
+          run_id=$(gh run list --workflow build_images.yml --commit "$PROMOTE_SHA" --branch main --event push --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run_id" ]; then echo "::error::no push run of build_images.yml on main built $PROMOTE_SHA"; exit 1; fi
+          gh run download "$run_id" -n image-digests -D "$RUNNER_TEMP/published"
       - name: record
         id: record
         # The inputs reach the script through the environment, not through the script text: a value with a quote or a dollar sign is only a value.
@@ -237,6 +320,7 @@ jobs:
         run: |
           a=("$PROMOTE_ACTION")
           if [ "$PROMOTE_ACTION" = promote ]; then a+=(--tag "$PROMOTE_TAG" --sha "$PROMOTE_SHA"); fi
+          case "$PROMOTE_ACTION:$PROMOTE_TAG" in promote:grid-*) a+=(--published "$RUNNER_TEMP/published/image-digests.json") ;; esac
           if [ "$PROMOTE_ACTION" = rollback ] && [ "$PROMOTE_BY_TAG" = true ]; then a+=(--by-tag); fi
           .venv/bin/python conf/deploy/promote.py "${a[@]}"
 

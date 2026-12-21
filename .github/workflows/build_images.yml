@@ -19,8 +19,10 @@
 # The retire condition of `build` and `deploy`: no job and no tool reads PGDT_IMAGE_RECORDS any more; the host's fetch of syft and grype goes with `build`.
 # The GHCR images' own supply chain, in `publish`: an SPDX JSON SBOM of each pushed digest (anchore/sbom-action, syft), attested as an SBOM attestation (actions/attest,
 # stored with this repository; pushed beside the image only when the repository variable PGDT_SBOM_PUSH_TO_REGISTRY is `true`, unset until the project lead's GO for
-# that push) and scanned by grype (anchore/scan-action), which reports only, as the host's SCAN_FAIL_ON `none` does, and never holds the record. The SBOMs and the
-# findings are the run artifact `image-supply-chain`. syft and grype are the versions the two actions pin at their pinned commits.
+# that push) and scanned by grype (anchore/scan-action) with the promotion's configuration (`image_digests.py grype-config`: findings with a fix only, cutoff
+# critical), which reports only, as the host build does, and never holds the record; the job summary counts the critical findings with a fix per image. The
+# release gate is promote.yml's scan of the same digests (#1414). The SBOMs and the findings are the run artifact `image-supply-chain`. syft and grype are the
+# versions the two actions pin at their pinned commits.
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
 # https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/497#issuecomment-7610186494; GitHub takes a new package's visibility from the repository):
 # the images carry code and metadata only, never data assets, and tests/unit/test_image_digests.py holds the three build contexts to that.
@@ -75,11 +77,7 @@ jobs:
       SYFT_SHA256: 3a01fe865076bb548352195b77e88fa4649277861ea458efe165c3a810b6dcc7
       GRYPE_VERSION: "0.121.3"
       GRYPE_SHA256: 3007a5afea25c60030a49d6c24d4e5abb6c94c0dbeed7ea303eb26df8e900c18
-      # The threshold: `none` reports only. The findings were not measured before this workflow first ran, and the base images are pinned by digest, so each
-      # carries every fix Debian published after it was pinned as a finding with a fix available; a hard stop could hold every merge from the first run, and an
-      # advisory published tomorrow would stop an unrelated merge. Set `critical` (a critical finding with a fix available stops the job, and so the staging
-      # deploy) once the first records show none for all three images, or once the base digests are moved to clear them.
-      SCAN_FAIL_ON: none
+      # No threshold: main's build reports only, so an advisory published tomorrow never stops an unrelated merge. The release gate is the promotion (#1414).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -126,11 +124,11 @@ jobs:
           $syft = Join-Path $env:RUNNER_TOOL_CACHE "pgdt-scan\syft-$env:SYFT_VERSION\bin\syft.exe"
           $grype = Join-Path $env:RUNNER_TOOL_CACHE "pgdt-scan\grype-$env:GRYPE_VERSION\bin\grype.exe"
           $out = Join-Path $env:RUNNER_TEMP "image-supply-chain"
-          .venv/Scripts/python.exe conf/deploy/image_digests.py build --sha $env:BUILD_SHA --source $env:BUILD_SOURCE --run $env:RUN_URL --summary $env:GITHUB_STEP_SUMMARY --syft $syft --grype $grype --fail-on $env:SCAN_FAIL_ON --artifacts $out
+          .venv/Scripts/python.exe conf/deploy/image_digests.py build --sha $env:BUILD_SHA --source $env:BUILD_SOURCE --run $env:RUN_URL --summary $env:GITHUB_STEP_SUMMARY --syft $syft --grype $grype --artifacts $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: keep the record, the SBOMs and the findings as a run artifact
-        # Also when the threshold stopped the job: that is when the findings are read. The host folder stays the record of truth, so a full artifact quota (shared with
+        # Also when the build step failed: that is when the findings are read. The host folder stays the record of truth, so a full artifact quota (shared with
         # GitHub Packages on the account's plan) never stops a merge, and the copy is kept seven days.
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -320,12 +318,20 @@ jobs:
           retention-days: 90
 
       # The findings report only (fail-build false), after the record, and a scan that cannot be made (grype's database unreachable) leaves the job green: a scanner
-      # outage never holds a merge's digests from a deploy. The SBOMs and the findings are kept as one artifact, also when a scan failed.
+      # outage never holds a merge's digests from a deploy. They read the promotion's configuration, so the summary shows what the release gate would count.
+      # The SBOMs and the findings are kept as one artifact, also when a scan failed.
+      - name: the effective grype configuration (.grype.yaml less its expired acceptances)
+        continue-on-error: true
+        run: .venv/bin/python conf/deploy/image_digests.py grype-config --out "$RUNNER_TEMP/grype.yaml" --summary "$GITHUB_STEP_SUMMARY"
+
       - name: scan the SBOM of pgdt-api
         continue-on-error: true
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
         with:
           sbom: ${{ runner.temp }}/sbom-pgdt-api.spdx.json
+          config: ${{ runner.temp }}/grype.yaml
+          only-fixed: true
+          severity-cutoff: critical
           fail-build: false
           output-format: json
           output-file: ${{ runner.temp }}/grype-pgdt-api.json
@@ -335,6 +341,9 @@ jobs:
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
         with:
           sbom: ${{ runner.temp }}/sbom-pgdt-web.spdx.json
+          config: ${{ runner.temp }}/grype.yaml
+          only-fixed: true
+          severity-cutoff: critical
           fail-build: false
           output-format: json
           output-file: ${{ runner.temp }}/grype-pgdt-web.json
@@ -344,9 +353,19 @@ jobs:
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6   # v7.4.3
         with:
           sbom: ${{ runner.temp }}/sbom-pgdt-substation-load.spdx.json
+          config: ${{ runner.temp }}/grype.yaml
+          only-fixed: true
+          severity-cutoff: critical
           fail-build: false
           output-format: json
           output-file: ${{ runner.temp }}/grype-pgdt-substation-load.json
+
+      - name: the count of critical findings with a fix, per image
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          .venv/bin/python conf/deploy/image_digests.py findings --summary "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/grype-pgdt-api.json" "$RUNNER_TEMP/grype-pgdt-web.json" "$RUNNER_TEMP/grype-pgdt-substation-load.json"
 
       - name: keep the SBOMs and the findings as the run artifact image-supply-chain
         if: ${{ !cancelled() }}

@@ -424,7 +424,7 @@ def test_the_workflow_fetches_the_scanners_at_an_exact_version_checked_by_sha256
     for tool in ("SYFT", "GRYPE"):
         assert re.fullmatch(r"\d+\.\d+\.\d+", env[f"{tool}_VERSION"]), tool                           # an exact release, never `latest` or a range
         assert re.fullmatch(r"[0-9a-f]{64}", env[f"{tool}_SHA256"]), tool
-    assert env["SCAN_FAIL_ON"] == "none"                                                                          # main reports only; the gate is the promotion's (#1414)
+    assert "SCAN_FAIL_ON" not in env                                                                              # main reports only; the gate is the promotion's (#1414)
     steps = job["steps"]
     names = [s.get("name", s.get("uses", "")) for s in steps]
     fetch = next(s for s in steps if "Get-FileHash" in s.get("run", ""))
@@ -436,8 +436,9 @@ def test_the_workflow_fetches_the_scanners_at_an_exact_version_checked_by_sha256
     assert "$env:SYFT_SHA256" in run and "$env:GRYPE_SHA256" in run and "-ne $t.sha256" in run and "exit 1" in run
     assert run.index("Get-FileHash -Algorithm SHA256 $zip).Hash\n") < run.index("Expand-Archive")                # checked before anything is unpacked
     assert "${{" not in run
-    for flag in ("--syft $syft", "--grype $grype", "--fail-on $env:SCAN_FAIL_ON", "--artifacts $out"):
+    for flag in ("--syft $syft", "--grype $grype", "--artifacts $out"):
         assert flag in build["run"], flag
+    assert "--fail-on" not in build["run"]
     assert build["env"]["GRYPE_CHECK_FOR_APP_UPDATE"] == "false" and build["env"]["SYFT_CHECK_FOR_APP_UPDATE"] == "false"
     assert build["env"]["GRYPE_DB_CACHE_DIR"].startswith("${{ runner.tool_cache }}/")
     assert keep["if"] == "${{ !cancelled() }}" and keep["continue-on-error"] is True                             # kept when the threshold stopped the job too
@@ -520,10 +521,18 @@ def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushe
         scan = next(s for s in steps if s.get("uses", "").startswith("anchore/scan-action@") and s["with"]["sbom"] == sbom_file)
         assert scan["with"]["fail-build"] is False and scan["continue-on-error"] is True and scan["with"]["output-format"] == "json"
         assert scan["with"]["output-file"] == "${{ runner.temp }}/grype-" + name + ".json"
+        assert scan["with"]["config"] == "${{ runner.temp }}/grype.yaml" and scan["with"]["only-fixed"] is True             # the promotion's configuration
+        assert scan["with"]["severity-cutoff"] == "critical"
         assert steps.index(sbom) < steps.index(att) < steps.index(record) < steps.index(keep) < steps.index(scan)   # a scan never holds the record
     pushed = [s["name"] for s in steps if s.get("with", {}).get("push-to-registry") is True]
     assert pushed == ["attest the build provenance of pgdt-api", "attest the build provenance of pgdt-web",
                       "attest the build provenance of pgdt-substation-load"]                                  # build provenance only; SBOMs wait for their GO
+    config = next(s for s in steps if "image_digests.py grype-config" in s.get("run", ""))
+    count = next(s for s in steps if "image_digests.py findings" in s.get("run", ""))
+    scans = [steps.index(s) for s in steps if s.get("uses", "").startswith("anchore/scan-action@")]
+    assert steps.index(keep) < steps.index(config) < min(scans) and max(scans) < steps.index(count) < len(steps) - 1
+    assert '--out "$RUNNER_TEMP/grype.yaml"' in config["run"] and config["continue-on-error"] is True
+    assert count["if"] == "${{ !cancelled() }}" and count["continue-on-error"] is True                          # reports only, never holds the job
     chain = steps[-1]
     assert chain["uses"].startswith("actions/upload-artifact@") and chain["with"]["name"] == "image-supply-chain"
     assert chain["if"] == "${{ !cancelled() }}" and chain["continue-on-error"] is True                          # kept when a scan failed; never holds the job
@@ -650,7 +659,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert sorted(p.name for p in (tmp_path / A).iterdir()) == sorted(f"{n}.{k}.json" for n in idg.NAMES for k in ("spdx", "grype"))   # no temporary file left
     assert idg.kept_digests(tmp_path) == {e["digest"] for e in rec["images"].values()}                             # the subfolder is never read as a record
     text = idg.summary(rec)
-    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is to be the promotion's scan" in text
+    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is the promotion's scan" in text
 
 
 def test_a_base_image_named_by_tag_stops_the_build_before_anything_is_built(tmp_path, checkout):
@@ -700,6 +709,16 @@ def test_grype_config_drops_an_expired_acceptance_and_refuses_a_rule_without_a_d
         with pytest.raises(idg.RecordError, match="accepted until YYYY-MM-DD"):
             idg.grype_config(_grype_yaml(tmp_path, reason), today)
     assert idg.grype_config()[0]["only-fixed"] is True                                                           # the committed file holds
+
+
+def test_findings_counts_the_critical_findings_with_a_fix_per_image_and_names_a_scan_that_did_not_finish(tmp_path, monkeypatch):
+    monkeypatch.delenv(idg.ENV_NAME, raising=False)                                                              # no record folder needed
+    api, web, summ = tmp_path / "grype-pgdt-api.json", tmp_path / "grype-pgdt-web.json", tmp_path / "summary.md"
+    api.write_text(json.dumps(grype_report(("CVE-1", "openssl", "Critical", "fixed"), ("CVE-2", "zlib", "Critical", "not-fixed"),
+                                           ("CVE-3", "curl", "High", "fixed"))), encoding="utf-8")
+    assert idg.main(["findings", "--summary", str(summ), str(api), str(web)]) == 0                               # reports; the scan step is the gate
+    text = summ.read_text(encoding="utf-8")
+    assert "| pgdt-api | 1 | 1 |" in text and "| pgdt-web | no findings: the scan did not finish" in text
 
 
 def test_grype_config_from_the_command_line_writes_the_file_and_names_what_it_dropped(tmp_path, monkeypatch):
@@ -783,7 +802,6 @@ def test_build_from_the_command_line_reports_and_exports_and_never_stops_on_a_fi
     assert idg.main(argv) == 0                                                                                       # report only: recorded, not stopped
     assert (out / f"{A}.json").is_file() and sorted(p.name for p in (out / A).iterdir()) == sorted(p.name for p in (records / A).iterdir())
     assert "Report only" in summ.read_text(encoding="utf-8")
-    assert idg.main(argv + ["--fail-on", "none"]) == 0                                                              # what build_images.yml passes until part B of #1414
     with pytest.raises(SystemExit):
-        idg.main(argv + ["--fail-on", "critical"])                                                                  # no threshold on main's build any more
+        idg.main(argv + ["--fail-on", "none"])                                                                      # no threshold on main's build any more (#1414)
     assert idg.read(records, A)["supply_chain"]["images"]["pgdt-api"]["scan"]["fixable"]["critical"] == 1            # recorded, and the run stayed green

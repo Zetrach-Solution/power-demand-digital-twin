@@ -9,6 +9,7 @@
     python conf/deploy/image_digests.py prepare --glyphs DIR [--github-output FILE]   # the build inputs beyond the checkout; no Docker, no record folder
     python conf/deploy/image_digests.py published --sha SHA --api DIGEST --web DIGEST --engine DIGEST --out FILE [--run URL] [--summary FILE]   # the GHCR record; no record folder
     python conf/deploy/image_digests.py grype-config --out FILE [--summary FILE]   # .grype.yaml less its expired rules: what the promotion's scan reads
+    python conf/deploy/image_digests.py findings [--summary FILE] grype-<image>.json ...   # the count of critical findings with a fix, per image
 
 The GHCR record (#497; decision 0051, slice 7). The workflow's hosted `publish` job pushes the PUBLISHED images to REGISTRY, tagged by the commit, attests
 their build provenance (GitHub artifact attestations) and writes `published`'s record, `image-digests.json`: the commit, and for each image its repository, its
@@ -38,9 +39,10 @@ SBOM made by syft from `docker save` of the image and grype's findings for that 
 never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
 fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
-Main's build reports only, so a new advisory never reddens main. The release gate is to be the promotion (#1414): once promote.yml's plan has its scan (part B,
-not yet wired), it scans each GHCR digest again with `grype-config`'s file and refuses a critical finding with a fix. That file is `.grype.yaml` without the rules whose `accepted until` date has passed, so an expired
-acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
+Main's build reports only, so a new advisory never reddens main. The release gate is the promotion (#1414): promote.yml's plan verifies each GHCR digest's build
+provenance, then scans it again with `grype-config`'s file and refuses a critical finding with a fix, before the approval. That file is `.grype.yaml` without the rules
+whose `accepted until` date has passed, so an expired acceptance stops ignoring by itself at the next promotion; a rule without a date is refused. `findings` prints
+the count of critical findings with a fix per image, in the promotion's summary and in the publish job's, whose scans read the same file and only report.
 """
 from __future__ import annotations
 
@@ -320,7 +322,7 @@ def summary(rec, already=False) -> str:
         else:
             c, f = e["scan"]["counts"], e["scan"]["fixable"]
             lines.append(f"| {name} | {sbom} | {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {f['critical']} | {f['high']} |")
-    lines += ["", "Report only: the release gate is to be the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414, part B)."]
+    lines += ["", "Report only: the release gate is the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414)."]
     lines += [f"The SBOMs and the findings are in the folder `{rec['commit']}/` beside the record, and in the run's artifact.", ""]
     return NL.join(lines)
 
@@ -392,6 +394,21 @@ def grype_config(source=None, today=None) -> tuple[dict, list[str]]:
             raise RecordError(f"the .grype.yaml rule {rule.get('vulnerability')} has no reason `accepted until YYYY-MM-DD (#NNNN): <why>`")
         (kept if dt.date.fromisoformat(m.group(1)) >= today else dropped).append(rule)
     return {**doc, "ignore": kept}, [f"{r['vulnerability']} {(r.get('package') or {}).get('name')} ({r['reason']})" for r in dropped]
+
+
+def findings_summary(paths) -> str:
+    """The count of critical (and high) findings with a fix, per image, from grype's JSON files named `grype-<image>.json`: the promotion's gate and the publish
+    job's report. A file that is missing or unreadable is a scan that did not finish, named as such and never counted as zero."""
+    lines = ["### Critical findings with a fix, per image", "", "| image | critical with a fix | high with a fix |", "|---|---|---|"]
+    for path in map(pathlib.Path, paths):
+        name = path.stem.removeprefix("grype-")
+        try:
+            f = findings(json.loads(path.read_text(encoding="utf-8")))["fixable"]
+        except (OSError, ValueError) as e:
+            lines.append(f"| {name} | no findings: the scan did not finish ({type(e).__name__}) | |")
+            continue
+        lines.append(f"| {name} | {f['critical']} | {f['high']} |")
+    return NL.join(lines + ["", ""])
 
 
 # ---- docker and git (injected in tests) --------------------------------------------------------------------------------------------------------------------------------------
@@ -743,7 +760,6 @@ def main(argv=None) -> int:
     b.add_argument("--summary", default="", help="a file the summary table is appended to (the job summary)")
     b.add_argument("--syft", required=True, help="the syft binary the workflow fetched and checked")
     b.add_argument("--grype", required=True, help="the grype binary the workflow fetched and checked")
-    b.add_argument("--fail-on", default="none", choices=("none",), help="report only; goes when build_images.yml stops passing it (#1414)")
     b.add_argument("--artifacts", default="", help="a folder the record, its SBOMs and its findings are copied to, for the run's artifact")
     b.add_argument("--glyph-cache", default="")
     for name in ("show", "pin"):
@@ -762,8 +778,18 @@ def main(argv=None) -> int:
     c = sub.add_parser("grype-config")
     c.add_argument("--out", required=True, help="the effective grype configuration, for anchore/scan-action's `config`")
     c.add_argument("--summary", default="", help="a file the dropped (expired) rules are appended to (the job summary)")
+    s = sub.add_parser("findings")
+    s.add_argument("files", nargs="+", help="grype's JSON findings, one file per image, named grype-<image>.json")
+    s.add_argument("--summary", default="", help="a file the table is appended to (the job summary)")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "findings":
+            text = findings_summary(a.files)
+            print(text, end="", flush=True)
+            if a.summary:
+                with open(a.summary, "a", encoding="utf-8") as f:
+                    f.write(text)
+            return 0
         if a.cmd == "grype-config":
             config, dropped = grype_config()
             pathlib.Path(a.out).write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")

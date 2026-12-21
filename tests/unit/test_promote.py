@@ -969,7 +969,7 @@ def test_least_privilege_the_self_hosted_jobs_never_write_contents_and_the_tag_i
     assert jobs["gate"]["permissions"] == deploy_svc and jobs["deploy"]["permissions"] == deploy_svc
     assert jobs["deploy"]["runs-on"] == ["self-hosted", "linux", "pgdt-svc"]
     record = jobs["record"]
-    assert record["permissions"] == {"contents": "write", "deployments": "write"}
+    assert record["permissions"] == {"contents": "write", "deployments": "write", "actions": "read"}           # actions: the published record (#1414)
     assert record["runs-on"] == "ubuntu-latest" and "environment" not in record
     assert {n for n, j in jobs.items() if j["permissions"].get("contents") == "write"} == {"record"}
 
@@ -1053,3 +1053,69 @@ def test_by_tag_reaches_the_check_and_the_record_through_the_environment():
     assert [s["id"] for s in steps] == ["check", "record"]
     for step in steps:
         assert step["env"]["PROMOTE_BY_TAG"] == "${{ inputs.by_tag }}" and "--by-tag" in step["run"], step["id"]
+
+
+# ---- the release gate of a grid promotion (#1414, part B) ----
+
+GRID = "${{ inputs.action == 'promote' && startsWith(inputs.tag, 'grid-') }}"
+PUBLISHED_ARG = '--published "$RUNNER_TEMP/published/image-digests.json"'
+
+
+def _download(steps):
+    return next(s for s in steps if "gh run download" in s.get("run", ""))
+
+
+def test_the_plan_and_the_record_job_both_download_the_commits_published_record_and_pass_it_for_a_grid_promotion():
+    """promote.py refuses a grid promotion without --published, in the plan (--check) and in the record job alike: each downloads the record of the push run
+    of build_images.yml that built the commit, with its own read-only actions scope."""
+    jobs = workflow()["jobs"]
+    for name, sid in (("plan", "check"), ("record", "record")):
+        steps = jobs[name]["steps"]
+        dl, call = _download(steps), next(s for s in steps if s.get("id") == sid)
+        assert dl["if"] == GRID and steps.index(dl) < steps.index(call), name
+        assert dl["env"]["PROMOTE_SHA"] == "${{ inputs.sha }}" and dl["env"]["GH_TOKEN"] == "${{ github.token }}", name
+        assert '--workflow build_images.yml --commit "$PROMOTE_SHA" --branch main --event push' in dl["run"], name
+        assert 'gh run download "$run_id" -n image-digests -D "$RUNNER_TEMP/published"' in dl["run"], name
+        assert PUBLISHED_ARG in call["run"] and "grid-*" in call["run"], name
+        assert jobs[name]["permissions"]["actions"] == "read", name
+    assert "promote:grid-*" in next(s for s in jobs["record"]["steps"] if s.get("id") == "record")["run"]     # a promotion's, never a rollback's
+
+
+def test_the_plan_verifies_then_scans_each_grid_digest_before_the_approval():
+    """The release gate: build provenance verified as staging_deploy.py verifies it, before grype pulls anything; a critical finding with a fix fails the plan,
+    so no approval is asked for; the count per image is printed and kept."""
+    sd_spec = importlib.util.spec_from_file_location("staging_deploy", ROOT / "conf" / "deploy" / "staging_deploy.py")
+    sd = importlib.util.module_from_spec(sd_spec)
+    sd_spec.loader.exec_module(sd)
+    plan = workflow()["jobs"]["plan"]
+    assert plan["permissions"] == {"contents": "read", "deployments": "read", "actions": "read", "attestations": "read"}
+    steps = plan["steps"]
+    check = next(s for s in steps if s.get("id") == "check")
+    config = next(s for s in steps if "image_digests.py grype-config" in s.get("run", ""))
+    verify = next(s for s in steps if s.get("id") == "verify")
+    scans = [s for s in steps if s.get("uses", "").startswith("anchore/scan-action@")]
+    count = next(s for s in steps if "image_digests.py findings" in s.get("run", ""))
+    keep = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert config["if"] == verify["if"] == GRID
+    assert steps.index(check) < steps.index(config) < steps.index(verify) < min(map(steps.index, scans))
+    assert max(map(steps.index, scans)) < steps.index(count) < steps.index(keep)
+    assert verify["env"] == {"GH_TOKEN": "${{ github.token }}", "API_REF": "${{ steps.check.outputs.api_ref }}", "WEB_REF": "${{ steps.check.outputs.web_ref }}"}
+    one = " ".join(verify["run"].replace("\\\n", " ").replace('"', "").split())
+    assert " ".join(sd.verify_command("$ref")) in one and 'for ref in "$API_REF" "$WEB_REF"' in verify["run"]
+    assert [s["with"]["image"] for s in scans] == ["${{ steps.check.outputs.api_ref }}", "${{ steps.check.outputs.web_ref }}"]
+    for s in scans:
+        assert s["if"] == "${{ !cancelled() && steps.verify.outcome == 'success' }}"                           # never an unverified digest
+        assert s["with"]["config"] == "${{ runner.temp }}/grype.yaml" and '--out "$RUNNER_TEMP/grype.yaml"' in config["run"]
+        assert s["with"]["only-fixed"] is True and s["with"]["severity-cutoff"] == "critical" and s["with"]["fail-build"] is True
+        assert "continue-on-error" not in s and s["with"]["output-format"] == "json"
+    files = [s["with"]["output-file"].replace("${{ runner.temp }}", "$RUNNER_TEMP") for s in scans]
+    assert all(f'"{f}"' in count["run"] for f in files) and "--summary \"$GITHUB_STEP_SUMMARY\"" in count["run"]
+    assert count["if"] == keep["if"] == "${{ !cancelled() && steps.verify.outcome == 'success' }}"
+    assert keep["with"]["name"] == "promotion-findings" and keep["with"]["path"] == "${{ runner.temp }}/grype-pgdt-*.json"
+
+
+def test_every_action_of_promote_yml_is_pinned_by_a_full_commit_sha():
+    for job in workflow()["jobs"].values():
+        for s in job["steps"]:
+            if "uses" in s:
+                assert s["uses"].startswith("./") or re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", s["uses"]), s["uses"]
