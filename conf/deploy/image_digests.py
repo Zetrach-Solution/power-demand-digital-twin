@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The digest record of decision 0051, slice 2: what each merge to main built, named by content digest, kept on this host until the registry of slice 7.
 
-    python conf/deploy/image_digests.py build --sha SHA --source URL --syft EXE --grype EXE [--fail-on none|critical|high] [--run URL] [--summary FILE]
+    python conf/deploy/image_digests.py build --sha SHA --source URL --syft EXE --grype EXE [--run URL] [--summary FILE]
                                               [--artifacts DIR] [--glyph-cache DIR]   # the build workflow's one step
     python conf/deploy/image_digests.py show --sha SHA       # the record of one commit, as JSON
     python conf/deploy/image_digests.py pin --sha SHA        # the env-file lines that pin a stack to that commit's images by digest
     python conf/deploy/image_digests.py keep                 # every recorded digest, one per line: what no prune may remove
     python conf/deploy/image_digests.py prepare --glyphs DIR [--github-output FILE]   # the build inputs beyond the checkout; no Docker, no record folder
     python conf/deploy/image_digests.py published --sha SHA --api DIGEST --web DIGEST --engine DIGEST --out FILE [--run URL] [--summary FILE]   # the GHCR record; no record folder
+    python conf/deploy/image_digests.py grype-config --out FILE [--summary FILE]   # .grype.yaml less its expired rules: what the promotion's scan reads
 
 The GHCR record (#497; decision 0051, slice 7). The workflow's hosted `publish` job pushes the PUBLISHED images to REGISTRY, tagged by the commit, attests
 their build provenance (GitHub artifact attestations) and writes `published`'s record, `image-digests.json`: the commit, and for each image its repository, its
@@ -37,9 +38,9 @@ SBOM made by syft from `docker save` of the image and grype's findings for that 
 never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
 fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
-The threshold, `--fail-on`: `none` reports only; `critical` stops the job when an image has a critical finding with a fix available; `high` also on a high one. Under a
-threshold, an SBOM or a scan that could not be made stops the job too (a threshold that cannot be judged is not met); under `none` the failure is recorded and reported.
-The record is written before the threshold is judged, so a rerun of the same commit builds nothing and judges the recorded findings again.
+Main's build reports only, so a new advisory never reddens main. The release gate is to be the promotion (#1414): once promote.yml's plan has its scan (part B,
+not yet wired), it scans each GHCR digest again with `grype-config`'s file and refuses a critical finding with a fix. That file is `.grype.yaml` without the rules whose `accepted until` date has passed, so an expired
+acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
 """
 from __future__ import annotations
 
@@ -78,7 +79,7 @@ NO_PIN = ("the local image store does not resolve a pin by digest ({ref}): the s
 LOCK_FILES = ("requirements_lock.txt", "dbt/uv.lock", "web/package-lock.json")
 SBOM_FORMAT = "spdx-json"
 SEVERITIES = ("critical", "high", "medium", "low", "negligible", "unknown")
-FAIL_ON = {"none": (), "critical": ("critical",), "high": ("critical", "high")}
+ACCEPTED = re.compile(r"accepted until (\d{4}-\d{2}-\d{2}) \(#\d+\): .+")   # an ignore rule's reason in .grype.yaml (tests/unit/test_grype_accepted_risks.py)
 BY_DIGEST = re.compile(r"\S+@sha256:[0-9a-f]{64}")
 # the runner's own variables (GitHub sets them in every job); read into the provenance, never a value of a person
 RUN_VARS = {"workflow": "GITHUB_WORKFLOW_REF", "run_id": "GITHUB_RUN_ID", "run_attempt": "GITHUB_RUN_ATTEMPT", "event": "GITHUB_EVENT_NAME"}
@@ -295,31 +296,7 @@ def may_remove(image, folder=None) -> bool:
         return False
 
 
-def gate(rec, fail_on) -> list[str]:
-    """Why the threshold `fail_on` stops the job for this record; empty when it does not. `none` never stops. A threshold that cannot be judged (no scan in the
-    record, or an SBOM or a scan that could not be made) stops: it is not met."""
-    if fail_on not in FAIL_ON:
-        raise RecordError(f"--fail-on {fail_on!r} is not one of {sorted(FAIL_ON)}")
-    sevs = FAIL_ON[fail_on]
-    if not sevs:
-        return []
-    sc = rec.get("supply_chain")
-    if not sc:
-        return [f"the record of {rec['commit'][:10]} has no scan (it was written before the scan existed): the threshold `{fail_on}` cannot be judged"]
-    out = []
-    for name in NAMES:
-        e = sc["images"][name]
-        for part in ("sbom", "scan"):
-            if "error" in e[part]:
-                out.append(f"{name}: the {part} could not be made, so the threshold `{fail_on}` cannot be judged ({e[part]['error']})")
-        if "error" not in e["scan"]:
-            hits = [f"{e['scan']['fixable'][s]} {s}" for s in sevs if e["scan"]["fixable"][s]]
-            if hits:
-                out.append(f"{name}: " + ", ".join(hits) + " with a fix available")
-    return out
-
-
-def summary(rec, already=False, fail_on="none") -> str:
+def summary(rec, already=False) -> str:
     head = f"### Images of {rec['commit'][:10]}" + (": recorded by an earlier run, built once and not again" if already else "")
     lines = [head, "", "| image | digest | pin for an env file | built by |", "|---|---|---|---|"]
     for name in NAMES:
@@ -343,13 +320,7 @@ def summary(rec, already=False, fail_on="none") -> str:
         else:
             c, f = e["scan"]["counts"], e["scan"]["fixable"]
             lines.append(f"| {name} | {sbom} | {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {f['critical']} | {f['high']} |")
-    stops = gate(rec, fail_on)
-    if fail_on == "none":
-        would = gate(rec, "critical")
-        lines += ["", "Threshold: `none`, report only. " + ("Under `critical` this run would stop: " + "; ".join(would) if would
-                                                           else "Under `critical` this run would not stop.")]
-    else:
-        lines += ["", f"Threshold: `{fail_on}` with a fix available. " + ("**Stopped**: " + "; ".join(stops) if stops else "Not reached.")]
+    lines += ["", "Report only: the release gate is to be the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414, part B)."]
     lines += [f"The SBOMs and the findings are in the folder `{rec['commit']}/` beside the record, and in the run's artifact.", ""]
     return NL.join(lines)
 
@@ -407,6 +378,20 @@ def published_summary(rec) -> str:
     lines += ["", f"The record is `{PUBLISHED_FILE}` in this run's artifact `{PUBLISHED_ARTIFACT}`. "
               f"`gh attestation verify oci://<reference> --repo <this repository>` checks an image's build provenance.", ""]
     return NL.join(lines)
+
+
+def grype_config(source=None, today=None) -> tuple[dict, list[str]]:
+    """`.grype.yaml` as grype reads it at a promotion: (config, the dropped rules). A rule whose `accepted until` date has passed is dropped; one without a date
+    is refused. today: the date in Japan, as tests/unit/test_grype_accepted_risks.py judges it."""
+    doc = yaml.safe_load(pathlib.Path(source or ROOT / ".grype.yaml").read_text(encoding="utf-8")) or {}
+    today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()
+    kept, dropped = [], []
+    for rule in doc.get("ignore") or []:
+        m = ACCEPTED.fullmatch(str(rule.get("reason", "")))
+        if not m:
+            raise RecordError(f"the .grype.yaml rule {rule.get('vulnerability')} has no reason `accepted until YYYY-MM-DD (#NNNN): <why>`")
+        (kept if dt.date.fromisoformat(m.group(1)) >= today else dropped).append(rule)
+    return {**doc, "ignore": kept}, [f"{r['vulnerability']} {(r.get('package') or {}).get('name')} ({r['reason']})" for r in dropped]
 
 
 # ---- docker and git (injected in tests) --------------------------------------------------------------------------------------------------------------------------------------
@@ -565,12 +550,12 @@ def findings(doc) -> dict:
     return {"counts": counts, "fixable": fixable, "db_built": str(status.get("built", "")), "db_schema": str(status.get("schemaVersion", ""))}
 
 
-def supply_chain(folder, sha, images, scanner, docker, fail_on, tools) -> dict:
-    """The SBOM and the scan of each image, written into `<folder>/<sha>/`. A part that cannot be made is recorded as an error, never skipped: `gate` judges it.
+def supply_chain(folder, sha, images, scanner, docker, tools) -> dict:
+    """The SBOM and the scan of each image, written into `<folder>/<sha>/`. A part that cannot be made is recorded as an error, never skipped.
     The image is saved by its tag `<name>:<commit>` after a check that the tag still names the recorded digest."""
     out_dir = pathlib.Path(folder) / sha
     out_dir.mkdir(parents=True, exist_ok=True)
-    section = {"tools": tools, "fail_on": fail_on, "sbom_format": SBOM_FORMAT, "images": {}}
+    section = {"tools": tools, "sbom_format": SBOM_FORMAT, "images": {}}
     for name in NAMES:
         e = images[name]
         sbom_rel, scan_rel = f"{sha}/{name}.spdx.json", f"{sha}/{name}.grype.json"
@@ -701,12 +686,9 @@ def check_compose_renders(docker, images, tag):
                 raise RecordError(f"compose.lan.yaml renders {got}, not {want}: the pin form does not hold")
 
 
-def build(sha, source, run_url, folder, glyph_cache=None, docker=None, bb=None, *, scanner, fail_on="none", environ=None) -> tuple[dict, bool]:
+def build(sha, source, run_url, folder, glyph_cache=None, docker=None, bb=None, *, scanner, environ=None) -> tuple[dict, bool]:
     """Build pgdt-api and pgdt-web of this checkout once (and pgdt-pubdb when its Dockerfile has no recorded image), check the pins, make the SBOMs and the scans,
-    write the record with its provenance. Returns (record, already): already is True when the commit had a record and nothing was built or scanned.
-    The threshold is not judged here (`gate`): the record is written first, so what was built and found is kept whatever the threshold decides."""
-    if fail_on not in FAIL_ON:
-        raise RecordError(f"--fail-on {fail_on!r} is not one of {sorted(FAIL_ON)}")
+    write the record with its provenance. Returns (record, already): already is True when the commit had a record and nothing was built or scanned."""
     docker = docker or Docker()
     if not COMMIT.fullmatch(sha or ""):
         raise RecordError(f"{sha!r} is not a full 40-character commit")
@@ -743,7 +725,7 @@ def build(sha, source, run_url, folder, glyph_cache=None, docker=None, bb=None, 
         images["pgdt-pubdb"] = carried
         log(f"pgdt-pubdb: db/Dockerfile is the one {carried['built_by'][:10]} built from; its image is carried, not built")
     check_compose_renders(docker, images, sha)
-    sc = supply_chain(folder, sha, images, scanner, docker, fail_on, tools)
+    sc = supply_chain(folder, sha, images, scanner, docker, tools)
     rec = {"schema": SCHEMA, "commit": sha, "source": source, "run": run_url, "images": images,
            "built_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "provenance": prov, "supply_chain": sc}
     path = write(folder, rec)
@@ -761,7 +743,7 @@ def main(argv=None) -> int:
     b.add_argument("--summary", default="", help="a file the summary table is appended to (the job summary)")
     b.add_argument("--syft", required=True, help="the syft binary the workflow fetched and checked")
     b.add_argument("--grype", required=True, help="the grype binary the workflow fetched and checked")
-    b.add_argument("--fail-on", default="none", choices=sorted(FAIL_ON), help="the threshold: none reports only")
+    b.add_argument("--fail-on", default="none", choices=("none",), help="report only; goes when build_images.yml stops passing it (#1414)")
     b.add_argument("--artifacts", default="", help="a folder the record, its SBOMs and its findings are copied to, for the run's artifact")
     b.add_argument("--glyph-cache", default="")
     for name in ("show", "pin"):
@@ -777,8 +759,20 @@ def main(argv=None) -> int:
     g.add_argument("--out", required=True, help=f"the file the record is written to ({PUBLISHED_FILE}, uploaded as the artifact {PUBLISHED_ARTIFACT})")
     g.add_argument("--run", default="", help="the workflow run's URL, kept in the record")
     g.add_argument("--summary", default="", help="a file the table is appended to (the job summary)")
+    c = sub.add_parser("grype-config")
+    c.add_argument("--out", required=True, help="the effective grype configuration, for anchore/scan-action's `config`")
+    c.add_argument("--summary", default="", help="a file the dropped (expired) rules are appended to (the job summary)")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "grype-config":
+            config, dropped = grype_config()
+            pathlib.Path(a.out).write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+            text = f"grype-config: {len(config['ignore'])} accepted risks kept; expired, so no longer ignored: " + ("; ".join(dropped) or "none") + NL
+            log(text.strip())
+            if a.summary:
+                with open(a.summary, "a", encoding="utf-8") as f:
+                    f.write(text)
+            return 0
         if a.cmd == "published":
             rec = published_record(a.sha, {name: getattr(a, flag) for name, flag in PUBLISHED.items()}, a.run)
             out = pathlib.Path(a.out)
@@ -798,19 +792,16 @@ def main(argv=None) -> int:
             return 0
         folder = records_dir()                                                   # every other command reads or writes the records
         if a.cmd == "build":
-            rec, already = build(a.sha, a.source, a.run, folder, a.glyph_cache or None, scanner=Scanner(a.syft, a.grype), fail_on=a.fail_on)
+            rec, already = build(a.sha, a.source, a.run, folder, a.glyph_cache or None, scanner=Scanner(a.syft, a.grype))
             if a.summary:
                 with open(a.summary, "a", encoding="utf-8") as f:
-                    f.write(summary(rec, already, a.fail_on))
+                    f.write(summary(rec, already))
             if a.artifacts:
                 export(folder, rec, a.artifacts)
             for name, e in (rec.get("supply_chain") or {}).get("images", {}).items():
                 for part in ("sbom", "scan"):
                     if "error" in e[part]:
                         print(f"::warning title={name} {part}::{e[part]['error']}", flush=True)
-            stops = gate(rec, a.fail_on)
-            if stops:
-                raise RecordError(f"the vulnerability threshold `{a.fail_on}` is reached (the record is kept): " + "; ".join(stops))
         elif a.cmd == "keep":
             print(NL.join(sorted(kept_digests(folder))))
         else:

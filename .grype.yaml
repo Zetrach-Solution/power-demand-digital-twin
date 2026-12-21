@@ -1,8 +1,11 @@
-# Grype's configuration: the accepted risks of the image vulnerability gate (#1317; RUNBOOK, "Images are built once per merge").
-# Both scans read it: the host build (conf/deploy/image_digests.py passes it with -c) and anchore/scan-action in the publish job.
+# Grype's configuration: the accepted risks of the image vulnerability gate (#1317, #1414; RUNBOOK, "Images are built once per merge").
+# The scans read it: the host build (conf/deploy/image_digests.py passes it with -c), anchore/scan-action in the publish job, and, once promote.yml has it
+# (#1414, part B), the release gate at promotion, which reads it through `image_digests.py grype-config` (the rules whose date has passed dropped).
+# The gate refuses a critical finding with a fix: `only-fixed` leaves out a finding no upgrade can remove. The ignore list starts empty.
 # Every rule is a risk acceptance by the project lead. Each names `vulnerability`, `package.name` and `package.version` (so it cannot hide
 # the same finding in another package or version) and a `reason` of the form
 #   accepted until YYYY-MM-DD (#NNNN): <why, one clause>
-# at most 92 days ahead; tests/unit/test_grype_accepted_risks.py turns the nightly suite red once a date has passed.
-# A rule is deleted, never extended, when its finding is gone.
+# where #NNNN is the issue that tracks the fix, at most 92 days ahead; tests/unit/test_grype_accepted_risks.py turns the nightly suite red once a date has
+# passed. Never a rule by severity or for a whole package. A rule is deleted, never extended, when its finding is gone.
+only-fixed: true
 ignore: []

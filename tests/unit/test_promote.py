@@ -1,5 +1,6 @@
 """conf/deploy/promote.py and .github/workflows/promote.yml (#343): the checks before a release tag, the rollback target, the finish record. No network: GitHub and the probe are injected."""
 import base64
+import hashlib
 import importlib.util
 import io
 import json
@@ -53,6 +54,15 @@ def sdep(sha, id_=70, payload=None):
 def served(*shas):
     """GitHub.staging_served over these commits' served staging records (None for any other commit)."""
     return lambda sha: sdep(sha) if sha in shas else None
+
+
+@pytest.fixture
+def published(tmp_path):
+    """The publish run's image-digests.json of commit A, which every grid promotion requires (--published, #1414)."""
+    idg = pr.load(pr.HERE / "image_digests.py")
+    rec = idg.published_record(A, {n: "sha256:" + hashlib.sha256(n.encode()).hexdigest() for n in ("pgdt-api", "pgdt-web", "pgdt-substation-load")})
+    (path := tmp_path / "image-digests.json").write_text(json.dumps(rec), encoding="utf-8")
+    return str(path)
 
 
 def plan(tag="grid-0.6.0", sha=A, **kw):
@@ -619,11 +629,11 @@ def test_a_rerun_of_the_failed_deploy_job_finishes_the_deployment_its_first_atte
     assert gh.calls == [] and "already ended as failure" in capsys.readouterr().out
 
 
-def test_promote_cuts_the_tag_then_records_the_deployment_in_progress_and_prints_the_host_steps(capsys, monkeypatch, tmp_path):
+def test_promote_cuts_the_tag_then_records_the_deployment_in_progress_and_prints_the_host_steps(capsys, monkeypatch, tmp_path, published):
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     gh = FakeGitHub()
-    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run") == 0
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=published) == 0
     assert gh.calls == [("tag", "grid-0.6.0", A), ("deployment", "promote", "grid-0.6.0", A), ("status", 42, "in_progress")]
     assert gh.bodies[0]["payload"]["images"] == digests(A)
     text = summary.read_text(encoding="utf-8")
@@ -642,10 +652,10 @@ def test_a_grid_promotion_of_a_commit_staging_never_served_by_digest_writes_noth
         assert gh.calls == []
 
 
-def test_a_promotion_reads_no_host_folder(monkeypatch):
+def test_a_promotion_reads_no_host_folder(monkeypatch, published):
     monkeypatch.delenv("PGDT_IMAGE_RECORDS", raising=False)                # the build runner's record folder (image_digests.py) is not read
     gh = FakeGitHub()
-    assert pr.cmd_promote(gh, "grid-0.6.0", A, "") == 0 and gh.bodies[0]["payload"]["images"] == digests(A)
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "", published=published) == 0 and gh.bodies[0]["payload"]["images"] == digests(A)
     assert "PGDT_IMAGE_RECORDS" not in (ROOT / "conf" / "deploy" / "promote.py").read_text(encoding="utf-8")
 
 
@@ -655,9 +665,9 @@ def test_a_data_platform_promotion_carries_no_digests():
     assert "images" not in gh.bodies[0]["payload"] and [c[0] for c in gh.calls] == ["tag", "deployment", "status"]
 
 
-def test_when_the_token_may_not_tag_nothing_is_recorded_and_the_as_app_command_is_printed(capsys):
+def test_when_the_token_may_not_tag_nothing_is_recorded_and_the_as_app_command_is_printed(capsys, published):
     gh = FakeGitHub(tag_error="POST /git/tags: HTTP 403")
-    assert pr.cmd_promote(gh, "grid-0.6.0", A, "") == 3
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "", published=published) == 3
     assert gh.calls == [("tag", "grid-0.6.0", A)]
     out = capsys.readouterr().out
     assert f"git tag -a grid-0.6.0 {A}" in out and "python -I governance/as_app.py -- git push origin refs/tags/grid-0.6.0" in out
@@ -697,9 +707,9 @@ def test_the_first_changelog_is_read_at_the_oldest_commit_that_touches_it():
     assert pr.GitHub("o/r", "t", opener=lambda req: R([])).first_file("docs/changelog/grid.md", A) is None
 
 
-def test_a_resumed_promotion_does_not_tag_again():
+def test_a_resumed_promotion_does_not_tag_again(published):
     gh = FakeGitHub(tags={**TAGS, "grid-0.6.0": A})
-    assert pr.cmd_promote(gh, "grid-0.6.0", A, "") == 0
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "", published=published) == 0
     assert [c[0] for c in gh.calls] == ["deployment", "status"]
 
 
@@ -822,6 +832,30 @@ def test_check_runs_the_checks_writes_nothing_and_hands_the_plan_its_product(tmp
                                                "product=grid\ntag=grid-0.6.0\n")
 
 
+def test_a_grid_check_hands_the_plan_the_ghcr_references_of_the_published_record_and_refuses_without_one(tmp_path, monkeypatch, published):
+    out, summ, record = tmp_path / "out", tmp_path / "summary.md", pathlib.Path(published)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summ))
+    names = ("pgdt-api", "pgdt-web", "pgdt-substation-load")
+    rec = json.loads(record.read_text(encoding="utf-8"))
+    for check in (True, False):                                                                              # the plan job and the record job alike
+        with pytest.raises(pr.Refused, match="no published GHCR record.*--published was not given"):
+            pr.cmd_promote(FakeGitHub(), "grid-0.6.0", A, RUN_URL, check=check)
+    assert not out.exists()
+    gh = FakeGitHub()
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, RUN_URL, check=True, published=str(record)) == 0 and gh.calls == []
+    refs = {flag: rec["images"][n]["ref"] for n, flag in zip(names, ("api", "web", "engine"), strict=True)}
+    assert out.read_text(encoding="utf-8") == f"product=grid\ntag=grid-0.6.0\napi_ref={refs['api']}\nweb_ref={refs['web']}\nengine_ref={refs['engine']}\n"
+    line = f"staging_deploy.py images --environment production --api {refs['api']} --web {refs['web']}"
+    assert line in summ.read_text(encoding="utf-8") and "release_up.sh lan up" in summ.read_text(encoding="utf-8")
+    with pytest.raises(pr.Refused, match="no published GHCR record.*cannot be read"):
+        pr.cmd_promote(FakeGitHub(), "grid-0.6.0", A, RUN_URL, check=True, published=str(tmp_path / "absent.json"))   # no publish run: no promotion
+    with pytest.raises(pr.Refused, match="no published GHCR record.*not bbbbbbbbbb"):
+        pr.ghcr_refs(record, B)                                                                                  # never another commit's images
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=str(record)) == 0                   # the record job prints the same line
+    assert line in summ.read_text(encoding="utf-8").rsplit("deployment_id 42", 1)[0].rsplit("Recorded deployment", 1)[1]
+
+
 def test_a_refused_check_writes_nothing_and_exits_2(monkeypatch, capsys):
     gh = FakeGitHub(tags={**TAGS, "grid-0.6.0": B})
     monkeypatch.setattr(pr, "GitHub", lambda repo, token: gh)
@@ -830,6 +864,9 @@ def test_a_refused_check_writes_nothing_and_exits_2(monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert pr.main(["promote", "--tag", "grid-0.6.0", "--sha", A, "--check"]) == 2
     assert gh.calls == [] and "immutable" in capsys.readouterr().out
+    monkeypatch.setattr(pr, "GitHub", lambda repo, token: FakeGitHub())
+    assert pr.main(["promote", "--tag", "grid-0.6.0", "--sha", A, "--check"]) == 2                   # a grid promotion names its published record
+    assert "--published was not given" in capsys.readouterr().out
 
 
 def test_a_rerun_of_the_record_job_takes_over_the_record_its_earlier_attempt_wrote(tmp_path, monkeypatch):

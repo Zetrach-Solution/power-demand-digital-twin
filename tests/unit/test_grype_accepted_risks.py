@@ -25,7 +25,8 @@ MAX_DAYS = 92
 
 def rules() -> list:
     doc = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-    assert isinstance(doc, dict) and set(doc) == {"ignore"}, "`.grype.yaml` holds only `ignore:` rules"
+    assert isinstance(doc, dict) and set(doc) == {"only-fixed", "ignore"}, "`.grype.yaml` holds `only-fixed` and the `ignore:` rules only"
+    assert doc["only-fixed"] is True                                                    # the gate is on findings with a fix (#1414)
     assert isinstance(doc["ignore"], list)
     return doc["ignore"]
 

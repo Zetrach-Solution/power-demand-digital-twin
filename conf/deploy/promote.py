@@ -55,6 +55,7 @@ PIN_VARS = {"pgdt-api": "PGDT_API_IMAGE", "pgdt-web": "PGDT_WEB_IMAGE"}
 DIGEST_PRODUCTS = ("grid",)
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 RELEASE_UP = "PGDT_ENV_DIR=<folder of secrets files> ./conf/gateway/release_up.sh lan up"
+GHCR_DEPLOY = "python conf/deploy/staging_deploy.py images --environment production --api {api} --web {web}"   # verified first (#1414); #468 makes it the deploy
 
 
 class Refused(Exception):
@@ -311,7 +312,7 @@ def deploy_steps(plan, deployment_id):
             steps = [f"Nothing is built: the images were built once when {sha[:10]} merged and are in this host's image store "
                      f"(`python conf/deploy/image_digests.py show --sha {sha}`).",
                      f"In the lan secrets file ($PGDT_ENV_DIR/lan.secrets.env), replacing any earlier values: {values}.",
-                     start]
+                     start] + ([f"Or, on ESI, the verified GHCR path (#468 retires the line above): `{GHCR_DEPLOY.format(**plan['ghcr'])}`."] if plan.get("ghcr") else [])
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
@@ -463,10 +464,23 @@ def outputs(**values):
     append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in values.items()))
 
 
-def checked(action, tag):
-    """--check: the outputs product and tag, and nothing written to GitHub."""
-    outputs(product=product_of(tag), tag=tag)
-    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the record job checks again, then writes."])
+def ghcr_refs(path, sha):
+    """The GHCR references of sha (image -> `published` flag -> ref) from the publish run's record, read by image_digests.py read_published, or Refused (also with no record given)."""
+    idg = load(HERE / "image_digests.py")
+    try:
+        if not path:
+            raise idg.RecordError("--published was not given")
+        rec = idg.read_published(path, sha)
+    except idg.RecordError as e:
+        raise Refused(f"no published GHCR record of {sha[:10]} ({e}): only images build_images.yml published and attested are promoted (#1414)") from None
+    return {flag: rec["images"][name]["ref"] for name, flag in idg.PUBLISHED.items()}
+
+
+def checked(action, tag, ghcr=None):
+    """--check: the outputs product and tag (and each GHCR reference, `<flag>_ref`, for the promotion's scan), and nothing written to GitHub."""
+    outputs(product=product_of(tag), tag=tag, **{f"{k}_ref": v for k, v in (ghcr or {}).items()})
+    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the record job checks again, then writes."]
+            + ([f"The verified GHCR path, beside `{RELEASE_UP}` until #468 retires it: `{GHCR_DEPLOY.format(**ghcr)}`"] if ghcr else []))
     return 0
 
 
@@ -495,7 +509,7 @@ def record(gh, plan, run_url):
     return deployment_id
 
 
-def cmd_promote(gh, tag, sha, run_url, check=False):
+def cmd_promote(gh, tag, sha, run_url, check=False, published=None):
     product, _ = parse_tag(tag)
     check_sha(sha)
     deployments = gh.deployments()
@@ -508,8 +522,9 @@ def cmd_promote(gh, tag, sha, run_url, check=False):
     plan = plan_promote(tag, sha, existing_tags=tags, on_main=gh.on_main(sha), changelog_text=gh.file_at(changelog, sha),
                         staging=gh.staging_served(sha), deployments=deployments,
                         first_changelog=None if tag in tags else gh.first_file(changelog, sha))
+    plan["ghcr"] = ghcr_refs(published, sha) if product in DIGEST_PRODUCTS else None   # a grid promotion without its published record is refused
     if check:
-        return checked("promote", tag)
+        return checked("promote", tag, plan.get("ghcr"))
     if plan["create_tag"]:
         message = f"{tag}: promoted to production from {sha[:10]} (#1772)"
         try:
@@ -552,6 +567,7 @@ def main(argv=None):
     p = sub.add_parser("promote")
     p.add_argument("--tag", required=True)
     p.add_argument("--sha", required=True)
+    p.add_argument("--published", default=None, help="grid, required (a grid promotion without it is refused): the publish run's image-digests.json of the commit (its GHCR references; #1414)")
     r = sub.add_parser("rollback")
     r.add_argument("--by-tag", action="store_true", help="only for a grid target recorded before digests (grid-0.6.0): redeploy it by its tag")
     f = sub.add_parser("finish")
@@ -568,7 +584,7 @@ def main(argv=None):
     run_url = os.environ.get("RUN_URL", "")
     try:
         if args.cmd == "promote":
-            return cmd_promote(gh, args.tag.strip(), args.sha.strip().lower(), run_url, check=args.check)
+            return cmd_promote(gh, args.tag.strip(), args.sha.strip().lower(), run_url, check=args.check, published=args.published)
         if args.cmd == "rollback":
             return cmd_rollback(gh, run_url, by_tag=args.by_tag, check=args.check)
         if args.cmd == "finish":
