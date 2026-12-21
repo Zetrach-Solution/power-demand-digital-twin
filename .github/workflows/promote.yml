@@ -207,7 +207,19 @@ jobs:
           output-file: ${{ runner.temp }}/grype-pgdt-web.json
       - name: the count of critical findings with a fix, per image
         if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
-        run: .venv/bin/python conf/deploy/image_digests.py findings --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/grype-pgdt-api.json" "$RUNNER_TEMP/grype-pgdt-web.json"
+        env:
+          IMAGES: pgdt-api pgdt-web
+        # jq over grype's JSON, each vulnerability once per package: a file it cannot read is a scan that did not finish, named as such and never counted as zero.
+        run: |
+          read -ra images <<< "$IMAGES"
+          { printf '### Critical findings with a fix, per image\n\n| image | critical with a fix | high with a fix |\n|---|---|---|\n'
+            for image in "${images[@]}"; do
+              jq -er --arg image "$image" '[(.matches // []) | unique_by([.vulnerability.id, .artifact.name, .artifact.version, .artifact.type]) | .[]
+                | select(.vulnerability.fix.state == "fixed") | .vulnerability.severity // "" | ascii_downcase] as $s
+                | "| \($image) | \($s | map(select(. == "critical")) | length) | \($s | map(select(. == "high")) | length) |"' "$RUNNER_TEMP/grype-$image.json" \
+                || echo "| $image | no findings: the scan did not finish | |"
+            done
+            echo; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: keep the findings as the run artifact promotion-findings
         if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
         continue-on-error: true

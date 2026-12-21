@@ -6,8 +6,11 @@ is where the pin form is proven against the host's own image store (the step sto
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -528,11 +531,12 @@ def test_publish_makes_attests_and_scans_an_sbom_of_each_pushed_digest_and_pushe
     assert pushed == ["attest the build provenance of pgdt-api", "attest the build provenance of pgdt-web",
                       "attest the build provenance of pgdt-substation-load"]                                  # build provenance only; SBOMs wait for their GO
     config = next(s for s in steps if "image_digests.py grype-config" in s.get("run", ""))
-    count = next(s for s in steps if "image_digests.py findings" in s.get("run", ""))
+    count = next(s for s in steps if s.get("name") == "the count of critical findings with a fix, per image")
     scans = [steps.index(s) for s in steps if s.get("uses", "").startswith("anchore/scan-action@")]
     assert steps.index(keep) < steps.index(config) < min(scans) and max(scans) < steps.index(count) < len(steps) - 1
     assert '--out "$RUNNER_TEMP/grype.yaml"' in config["run"] and config["continue-on-error"] is True
     assert count["if"] == "${{ !cancelled() }}" and count["continue-on-error"] is True                          # reports only, never holds the job
+    assert count["env"]["IMAGES"].split() == ["pgdt-api", "pgdt-web", "pgdt-substation-load"] and count["run"] == _promotion_count()["run"]     # one count, the promotion's
     chain = steps[-1]
     assert chain["uses"].startswith("actions/upload-artifact@") and chain["with"]["name"] == "image-supply-chain"
     assert chain["if"] == "${{ !cancelled() }}" and chain["continue-on-error"] is True                          # kept when a scan failed; never holds the job
@@ -711,14 +715,24 @@ def test_grype_config_drops_an_expired_acceptance_and_refuses_a_rule_without_a_d
     assert idg.grype_config()[0]["only-fixed"] is True                                                           # the committed file holds
 
 
-def test_findings_counts_the_critical_findings_with_a_fix_per_image_and_names_a_scan_that_did_not_finish(tmp_path, monkeypatch):
-    monkeypatch.delenv(idg.ENV_NAME, raising=False)                                                              # no record folder needed
-    api, web, summ = tmp_path / "grype-pgdt-api.json", tmp_path / "grype-pgdt-web.json", tmp_path / "summary.md"
-    api.write_text(json.dumps(grype_report(("CVE-1", "openssl", "Critical", "fixed"), ("CVE-2", "zlib", "Critical", "not-fixed"),
-                                           ("CVE-3", "curl", "High", "fixed"))), encoding="utf-8")
-    assert idg.main(["findings", "--summary", str(summ), str(api), str(web)]) == 0                               # reports; the scan step is the gate
+def _promotion_count():
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "promote.yml").read_text(encoding="utf-8"))
+    return next(s for s in wf["jobs"]["plan"]["steps"] if s.get("name") == "the count of critical findings with a fix, per image")
+
+
+@pytest.mark.skipif(not (shutil.which("jq") and shutil.which("bash")), reason="jq and bash, as on GitHub's ubuntu-latest runner")
+def test_the_count_step_counts_the_critical_findings_with_a_fix_per_image_and_names_a_scan_that_did_not_finish(tmp_path):
+    (tmp_path / "grype-pgdt-api.json").write_text(json.dumps(grype_report(
+        ("CVE-1", "openssl", "Critical", "fixed"), ("CVE-1", "openssl", "Critical", "fixed"), ("CVE-2", "zlib", "Critical", "not-fixed"),
+        ("CVE-3", "curl", "High", "fixed"))), encoding="utf-8")                                                  # a vulnerability once per package
+    (tmp_path / "grype-pgdt-web.json").write_text("", encoding="utf-8")                                          # a scan that did not finish
+    summ = tmp_path / "summary.md"
+    env = dict(os.environ, IMAGES="pgdt-api pgdt-web pgdt-substation-load", RUNNER_TEMP=str(tmp_path), GITHUB_STEP_SUMMARY=str(summ))
+    run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _promotion_count()["run"]], env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr                                                                       # reports; the scan step is the gate
     text = summ.read_text(encoding="utf-8")
-    assert "| pgdt-api | 1 | 1 |" in text and "| pgdt-web | no findings: the scan did not finish" in text
+    assert run.stdout == text and "| pgdt-api | 1 | 1 |" in text
+    assert "| pgdt-web | no findings: the scan did not finish" in text and "| pgdt-substation-load | no findings: the scan did not finish" in text
 
 
 def test_grype_config_from_the_command_line_writes_the_file_and_names_what_it_dropped(tmp_path, monkeypatch):

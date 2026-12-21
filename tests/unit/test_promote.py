@@ -1094,7 +1094,7 @@ def test_the_plan_verifies_then_scans_each_grid_digest_before_the_approval():
     config = next(s for s in steps if "image_digests.py grype-config" in s.get("run", ""))
     verify = next(s for s in steps if s.get("id") == "verify")
     scans = [s for s in steps if s.get("uses", "").startswith("anchore/scan-action@")]
-    count = next(s for s in steps if "image_digests.py findings" in s.get("run", ""))
+    count = next(s for s in steps if s.get("name") == "the count of critical findings with a fix, per image")
     keep = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert config["if"] == verify["if"] == GRID
     assert steps.index(check) < steps.index(config) < steps.index(verify) < min(map(steps.index, scans))
@@ -1109,7 +1109,8 @@ def test_the_plan_verifies_then_scans_each_grid_digest_before_the_approval():
         assert s["with"]["only-fixed"] is True and s["with"]["severity-cutoff"] == "critical" and s["with"]["fail-build"] is True
         assert "continue-on-error" not in s and s["with"]["output-format"] == "json"
     files = [s["with"]["output-file"].replace("${{ runner.temp }}", "$RUNNER_TEMP") for s in scans]
-    assert all(f'"{f}"' in count["run"] for f in files) and "--summary \"$GITHUB_STEP_SUMMARY\"" in count["run"]
+    assert files == [f"$RUNNER_TEMP/grype-{i}.json" for i in count["env"]["IMAGES"].split()] and '"$RUNNER_TEMP/grype-$image.json"' in count["run"]
+    assert 'tee -a "$GITHUB_STEP_SUMMARY"' in count["run"]                                                     # printed and in the summary; jq, no homegrown code
     assert count["if"] == keep["if"] == "${{ !cancelled() && steps.verify.outcome == 'success' }}"
     assert keep["with"]["name"] == "promotion-findings" and keep["with"]["path"] == "${{ runner.temp }}/grype-pgdt-*.json"
 
