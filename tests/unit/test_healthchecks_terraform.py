@@ -11,24 +11,25 @@ from healthchecks_tf import MAIN_TF, ROOT, TF_DIR, checks
 
 from dt.publish import check_result as cr
 
-# The table of orchestration/healthchecks_sync.py as it was retired (#886): file key -> check name. Every one must be declared, and no other.
+# The checks of local.checks: file key -> check name. Every one must be declared, and no other.
 OLD_TABLE = {
     "pub-backup-prd": "pgdt-pub-backup-prd", "keycloak-backup-prd": "pgdt-keycloak-backup-prd",
     "offsite-backup-prd": "pgdt-offsite-backup-prd", "warehouse-backup-svc": "pgdt-warehouse-backup-svc",
     "airflow-db-backup-svc": "pgdt-airflow-db-backup-svc", "offsite-backup-svc": "pgdt-offsite-backup-svc",
     "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc", "retention": "pgdt-retention",
-    "verify": "pgdt-verify", "check-results": "pgdt-check-results", "check-results-prd": "pgdt-check-results-prd",
+    "check-results-prd": "pgdt-check-results-prd",
     "alerting-svc": "pgdt-alerting-svc", "watchdog-databases": "pgdt-watchdog-databases", "watchdog-exposure": "pgdt-watchdog-exposure",
 }
+DECLARED_COUNT = 13       # the header of main.tf; with the two WSL checks held by hand, 15 of the free plan's 20
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
-LONG_GRACE = {"verify": (86400, 7200), "pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
+LONG_GRACE = {"pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (7 * 86400, 14 * 3600)}
-# Out of the table: retired with the Windows exit (#744), the WSL timers' checks (the Keycloak backup's on 2026-12-21) and the seal task's; and the four availability checks,
-# retired with the blackbox exporter (#1117), whose alerts go through Alertmanager.
+# Out of the table: retired with the Windows exit (#744), the WSL timers' checks (the Keycloak backup's on 2026-12-21) and the seal task's; the four availability checks,
+# retired with the blackbox exporter (#1117), whose alerts go through Alertmanager; and the two checks Airflow DAGs pinged, judged by the store's rules (#1349).
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
                 "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0",
-                "seal-backups", "members-site", "members-api", "docker-engine", "pub-database"}
+                "seal-backups", "members-site", "members-api", "docker-engine", "pub-database", "verify", "check-results"}
 CHECKS = checks()
 
 
@@ -44,8 +45,10 @@ def test_every_check_of_the_old_table_is_declared_and_no_other():
 
 def test_the_checks_fit_the_free_plan():
     """The table fits the free plan's slots: a new check past them means retiring one first."""
-    assert len(CHECKS) <= ACCOUNT_CHECK_LIMIT
+    assert len(CHECKS) == DECLARED_COUNT and DECLARED_COUNT + 2 <= ACCOUNT_CHECK_LIMIT          # the two WSL checks held by hand
     assert len({v[0] for v in CHECKS.values()}) == len(CHECKS)
+    header = MAIN_TF.read_text(encoding="utf-8")
+    assert f"this list uses {DECLARED_COUNT} " in header and f"{DECLARED_COUNT + 2} of {ACCOUNT_CHECK_LIMIT}" in header
 
 
 def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
@@ -59,7 +62,7 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
             continue
         interval, by = cr.ping_schedule(key, declared, dags, units)
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
-    assert cr.ping_schedule("verify", declared, dags) == ("P1D", "pgdt_verify")
+    assert cr.ping_schedule("verify", declared, dags) == (None, None)                       # no DAG pings a check (decision 0085)
     assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P7D", "pgdt-restore-drill")    # weekly, with the devdb dump (#1355)
 
 
@@ -82,11 +85,11 @@ def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():
 
 
 @pytest.mark.parametrize("key, job", [
-    ("keycloak-backup-prd", "pgdt-prd-keycloak-backup"), ("pub-backup-prd", "pgdt-prd-pub-backup"), ("verify", "pgdt_verify"),
+    ("keycloak-backup-prd", "pgdt-prd-keycloak-backup"), ("pub-backup-prd", "pgdt-prd-pub-backup"),
     ("offsite-backup-prd", "pgdt-prd-offsite-backup"), ("warehouse-backup-svc", "pgdt-warehouse-backup"),
     ("airflow-db-backup-svc", "pgdt-airflow-db-backup"), ("offsite-backup-svc", "pgdt-offsite-backup"),
     ("warehouse-pitr-check-svc", "pgdt-warehouse-pitr-check"), ("restore-drill-svc", "pgdt-restore-drill"),
-    ("check-results", "pgdt_check_results"), ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog")])
+    ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog")])
 def test_each_description_names_the_job_that_pings_it(key, job):
     assert job in CHECKS[key][3]
 

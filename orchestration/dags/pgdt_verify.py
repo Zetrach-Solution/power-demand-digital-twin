@@ -1,6 +1,6 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Five tasks. Four run in order, and a red task skips the ones after it; dbt_contracts runs beside check_contracts. They run the clone
+Four tasks. Three run in order, and a red task skips the ones after it; dbt_contracts runs beside check_contracts. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
@@ -9,15 +9,14 @@ no task moves the clone.
    `dbt_task` of orchestration/pgdt_pins.py, the one way a DAG runs dbt, in the warehouse writers' pool. It writes nothing: the session is
    read only (`default_transaction_read_only`, from PGOPTIONS), and `dbt/macros/guards.sql` admits the prod target here for `dbt test` alone,
    never storing failures, on a read-only session. It logs in as the prod target's dbt_runner with pgdt_dbt's password file
-   (`PGDT_DBT_PASSWORD_FILE`). A failed test fails the task, and ping_alive waits for it.
+   (`PGDT_DBT_PASSWORD_FILE`). A failed test fails the task, and the run.
 2. **golden_check**: `governance/golden.py --check`, which re-reads the stored state
    and compares it with the frozen golden reference.
 3. **verify**: `governance/verify.py --no-contracts`, the handover check: environment, host,
    role permissions, the unit test suite (pytest), published figures and a live engine run.
-4. **ping_alive**: `orchestration/liveness_ping.py verify`, one HTTPS GET to the outside dead-man switch (Healthchecks.io) saying the night finished. It runs only when every
-   task before it passed, dbt_contracts included, so a red night sends no ping and the missing ping is the alarm. Nothing but the request leaves the host.
-   The check is `pgdt-verify` of `infra/terraform/healthchecks`, and its URL file is the one `liveness_ping.url_file("verify")` names
-   in the pinned state folder below; the task prints whether the ping went out, never the URL.
+
+**How a night is judged.** By the run's state alone: Airflow's StatsD metrics carry it to the metrics store, whose `pgdt-airflow` rules open an
+issue for a failed run or for no success within the DAG's window (decision 0085, conf/observability/rules.yaml). The DAG sends nothing itself.
 
 The contracts run once, in the first task, where the UI shows them on their own. `verify.py` is
 called with its own `--no-contracts` flag, the one the merge gate uses for the same reason: the
@@ -26,7 +25,7 @@ passed the 30-minute limit of the verify task (and, before this, the 20-minute l
 contracts task: the 2026-11-05 run was killed by it with no contract failed).
 
 **It writes nothing.** Every script here reads the database and the files, and
-changes no data (the last task makes one outbound request, above). It runs no persist, no ingest, and no map build.
+changes no data. It runs no persist, no ingest, and no map build.
 
 **How it runs.** Each task runs in Ubuntu, in the Linux clone (`~/pgdt/repo`) and its
 Linux project environment (`.venv/bin/python`, built from `requirements_lock.txt` by
@@ -43,7 +42,7 @@ fails. Nothing reads the output text, and exit code 99 is not treated as "skippe
 
 **Which database role.** These scripts reach the database through `docker exec`. check_contracts and golden_check only read, and
 read as the read layer's login `pgdt_ops_ro` (`READ_ROLE` of orchestration/pgdt_pins.py, `DT_DB_ROLE` on their command lines alone;
-decision 0065 point 3). verify and ping_alive use dt/db's default, `pgdt_platform`. The one superuser opt-in is
+decision 0065 point 3). verify uses dt/db's default, `pgdt_platform`. The one superuser opt-in is
 `check_role_grants.py` (run by verify.py: it needs `SET ROLE` to probe each role's grants; decision 0064), and
 every such opt-in is logged to `$PGDT_STATE_DIR/logs/db_superuser.jsonl`, so a run that cannot write
 that log fails with `[FATAL]`. The project lead approved this DAG's runs on 2026-09-13.
@@ -143,12 +142,9 @@ with DAG(
     golden = step("golden_check", "governance/golden.py --check", 20, role=READ_ROLE)
     # the contracts ran in the task above
     verify = step("verify", "governance/verify.py --no-contracts", 30)
-    # the outside dead-man switch: the night finished; silence is the alarm
-    alive = step("ping_alive", "orchestration/liveness_ping.py verify", 2)
     # the contracts dbt's tests hold (#492), read only, beside the runner's; each query is bounded by dbt_runner's statement_timeout (15 min)
     dbt_contracts = BashOperator(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
     )
-    contracts >> golden >> verify >> alive
-    dbt_contracts >> alive
+    contracts >> golden >> verify
     enable(dag)

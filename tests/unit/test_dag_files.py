@@ -268,8 +268,8 @@ def _gaps(t, pins):
 # The tasks that do not yet hold every convention, and what each misses. The list only shrinks: a new task holds them all (build it with
 # pgdt_pins.task), and a task that comes to hold them leaves the list in the same change, or this test fails.
 KNOWN_GAPS = {
-    **{f"pgdt_verify.{t}": ("runs a script path",) for t in ("check_contracts", "golden_check", "verify", "ping_alive")},
-    **{f"pgdt_check_results.{t}": ("runs a script path",) for t in ("freshness", "ping_alive")},
+    **{f"pgdt_verify.{t}": ("runs a script path",) for t in ("check_contracts", "golden_check", "verify")},
+    "pgdt_check_results.freshness": ("runs a script path",),
     "pgdt_dbt.confirm_fresh": ("runs a script path",),
     **{f"pgdt_pipeline.{t}": ("runs a script path",) for t in ("estimate", "sync_canonical", "publish_capture", "monthly_blend", "key_numbers",
                                                                 "claims_accounts", "check_contracts")},

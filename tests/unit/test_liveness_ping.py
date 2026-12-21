@@ -39,7 +39,7 @@ def state_with(tmp_path, name, text):
     return tmp_path
 
 
-@pytest.mark.parametrize("name", ["retention", "verify", "check-results"])
+@pytest.mark.parametrize("name", ["retention", "pub-backup-prd", "check-results-prd"])
 def test_each_check_pings_its_own_url_file(tmp_path, name):
     o = opener_with()
     assert lp.ping(name, state_with(tmp_path, name, URL + "\n"), opener=o) == "ok" and o.seen == [(URL, 10)]
@@ -47,27 +47,27 @@ def test_each_check_pings_its_own_url_file(tmp_path, name):
 
 def test_a_missing_file_a_non_https_url_and_an_unknown_name_send_nothing(tmp_path):
     o = opener_with()
-    assert lp.ping("verify", tmp_path, opener=o) == "no url file"
-    assert lp.ping("verify", state_with(tmp_path, "verify", "http://hc-ping.com/x"), opener=o) == "no url file"
+    assert lp.ping("pub-backup-prd", tmp_path, opener=o) == "no url file"
+    assert lp.ping("pub-backup-prd", state_with(tmp_path, "pub-backup-prd", "http://hc-ping.com/x"), opener=o) == "no url file"
     assert lp.ping("other", state_with(tmp_path, "other", URL), opener=o) == "failed" and o.seen == []
 
 
 def test_a_service_error_or_a_network_failure_is_reported_and_never_raised(tmp_path):
-    st = state_with(tmp_path, "verify", URL)
-    assert lp.ping("verify", st, opener=opener_with(status=500)) == "failed"
-    assert lp.ping("verify", st, opener=opener_with(boom=OSError("dns"))) == "failed"
+    st = state_with(tmp_path, "pub-backup-prd", URL)
+    assert lp.ping("pub-backup-prd", st, opener=opener_with(status=500)) == "failed"
+    assert lp.ping("pub-backup-prd", st, opener=opener_with(boom=OSError("dns"))) == "failed"
 
 
 def test_the_exit_code_says_whether_the_ping_went_out_and_the_url_is_never_printed(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "verify", URL)))
+    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "pub-backup-prd", URL)))
     monkeypatch.setattr(lp.ping, "__defaults__", (None, opener_with(boom=OSError("down")), "", "", None))    # ping() bound urlopen as its default at definition, so patching urllib.request.urlopen reached nothing: this test sent a real request
-    assert lp.main(["verify"]) == 1
+    assert lp.main(["pub-backup-prd"]) == 1
     out = capsys.readouterr().out
-    assert out.strip() == "ping verify: failed" and "secret-uuid" not in out
+    assert out.strip() == "ping pub-backup-prd: failed" and "secret-uuid" not in out
     monkeypatch.setattr(lp.ping, "__defaults__", (None, opener_with(), "", "", None))
-    assert lp.main(["verify"]) == 0 and capsys.readouterr().out.strip() == "ping verify: ok"
+    assert lp.main(["pub-backup-prd"]) == 0 and capsys.readouterr().out.strip() == "ping pub-backup-prd: ok"
     monkeypatch.setenv("PGDT_STATE_DIR", str(tmp_path / "empty"))
-    assert lp.main(["verify"]) == 1 and capsys.readouterr().out.strip() == "ping verify: no url file"
+    assert lp.main(["pub-backup-prd"]) == 1 and capsys.readouterr().out.strip() == "ping pub-backup-prd: no url file"
 
 
 # ---- an account with no state folder (the ESI account pgdt-svc, issue #740): the URL files in the folder PGDT_HEALTHCHECKS_DIR names
@@ -83,7 +83,7 @@ def test_with_no_state_folder_the_url_is_read_from_the_accounts_folder_named_by_
     o = opener_with()
     assert lp.ping("warehouse-pitr-check-svc", opener=o, signal="start") == "ok" and o.seen == [(URL + "/start", 10)]
     # a state folder, where there is one, comes first: the Windows account keeps reading its own
-    assert lp.url_file("verify", state=tmp_path) == tmp_path / "secrets" / "healthchecks_verify.url"
+    assert lp.url_file("pub-backup-prd", state=tmp_path) == tmp_path / "secrets" / "healthchecks_pub-backup-prd.url"
     monkeypatch.setattr(lp, "_host_setting", lambda name: None)
     assert lp.url_file("warehouse-pitr-check-svc") is None
     monkeypatch.setattr(lp, "_host_setting", lambda name: (_ for _ in ()).throw(OSError("host env unreadable")))
@@ -110,17 +110,17 @@ def test_a_url_file_missing_from_the_accounts_folder_warns_in_one_line_and_exits
 def test_a_url_file_missing_from_a_state_folder_still_exits_1(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("PGDT_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(lp, "_host_setting", lambda name: str(tmp_path))   # set or not, a state folder wins and keeps its exit code
-    assert lp.main(["verify"]) == 1 and capsys.readouterr().out.strip() == "ping verify: no url file"
+    assert lp.main(["pub-backup-prd"]) == 1 and capsys.readouterr().out.strip() == "ping pub-backup-prd: no url file"
 
 
 def test_an_error_whose_text_holds_the_url_prints_no_part_of_it(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "verify", URL)))
-    for argv, said in ((["verify"], URL), (["verify", "fail"], f"{URL}/fail")):
+    monkeypatch.setenv("PGDT_STATE_DIR", str(state_with(tmp_path, "pub-backup-prd", URL)))
+    for argv, said in ((["pub-backup-prd"], URL), (["pub-backup-prd", "fail"], f"{URL}/fail")):
         monkeypatch.setattr(lp.ping, "__defaults__", (None, opener_with(boom=OSError(said)), "", "", None))
         assert lp.main(argv) == 1
         printed = capsys.readouterr()
         text = printed.out + printed.err
-        assert text.strip() == "ping verify: failed"
+        assert text.strip() == "ping pub-backup-prd: failed"
         assert not any(part in text for part in ("https", "hc-ping", "secret-uuid"))
 
 
@@ -147,16 +147,17 @@ def test_a_body_makes_the_ping_a_post_that_carries_it_cut_to_its_limit(tmp_path)
 
 
 def test_without_a_body_the_ping_is_a_get_that_carries_no_data(tmp_path):
-    st = state_with(tmp_path, "verify", URL)
+    st = state_with(tmp_path, "pub-backup-prd", URL)
     for sig in ("", "start", "fail"):
         o = opener_with()
-        assert lp.ping("verify", st, opener=o, signal=sig) == "ok"
+        assert lp.ping("pub-backup-prd", st, opener=o, signal=sig) == "ok"
         assert [(r.get_method(), r.data) for r in o.reqs] == [("GET", None)]
 
 
 def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
-    """The other way round is the night's dead-man ping: `verify` was once a name here with no check declared, so no URL file was ever
-    written and every run of pgdt_verify's last task said `no url file`."""
+    """The other way round is a ping that can never arrive: a name here with no check declared has no URL file written, so every run of its
+    caller says `no url file`. No Airflow DAG pings a check (decision 0085): `verify` and `check-results` are neither checks nor names."""
+    assert not {"verify", "check-results"} & (DECLARED | set(lp.NAMES))
     assert DECLARED | set(lp.WSL_UNTIL_EXIT) == set(lp.NAMES), sorted((DECLARED | set(lp.WSL_UNTIL_EXIT)) ^ set(lp.NAMES))
 
 
@@ -192,10 +193,10 @@ def mutant(old, new):
 
 
 @pytest.mark.parametrize("old,new", [
-    ('NAMES = ("verify", "pub-backup-prd",\n'
+    ('NAMES = ("pub-backup-prd",\n'
      '         "keycloak-backup-prd", "retention",\n'
      '         "alerting-svc", "watchdog-databases", "watchdog-exposure",\n'
-     '         "check-results", "offsite-backup-prd",\n'
+     '         "offsite-backup-prd",\n'
      '         "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",\n'
      '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")',
      'NAMES = ("retention",)'),
@@ -204,8 +205,8 @@ def mutant(old, new):
 ])
 def test_each_mutant_fails_a_test(tmp_path, old, new):
     m = mutant(old, new)
-    st = state_with(tmp_path, "verify", "http://x")
-    bad = (m.ping("verify", st, opener=opener_with()) != "no url file"
-           or m.ping("verify", state_with(tmp_path, "verify", URL), opener=opener_with(status=500)) != "failed"
-           or m.ping("verify", state_with(tmp_path, "verify", URL), opener=opener_with()) != "ok")
+    st = state_with(tmp_path, "pub-backup-prd", "http://x")
+    bad = (m.ping("pub-backup-prd", st, opener=opener_with()) != "no url file"
+           or m.ping("pub-backup-prd", state_with(tmp_path, "pub-backup-prd", URL), opener=opener_with(status=500)) != "failed"
+           or m.ping("pub-backup-prd", state_with(tmp_path, "pub-backup-prd", URL), opener=opener_with()) != "ok")
     assert bad

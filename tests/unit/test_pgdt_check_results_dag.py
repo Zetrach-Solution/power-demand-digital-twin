@@ -83,11 +83,11 @@ def dag(monkeypatch):
     return _load(monkeypatch)
 
 
-def test_the_one_producer_runs_then_the_ping(dag):
+def test_the_one_producer_is_the_one_task(dag):
     _, tasks = dag
-    assert list(tasks) == ["ping_alive", "freshness"]                 # the restore check runs in pgdt-prd, the database's own account
-    assert _Task.edges == [("freshness", "ping_alive")]               # no task moves the clone: the deploy does (#1057)
-    assert "orchestration/liveness_ping.py check-results" in tasks["ping_alive"].kw["bash_command"]
+    assert list(tasks) == ["freshness"]                               # the restore check runs in pgdt-prd, the database's own account
+    assert _Task.edges == []                                          # no ping: the run's state is the signal (decision 0085); no task moves the clone (#1057)
+    assert "liveness_ping" not in tasks["freshness"].kw["bash_command"]
 
 
 def test_the_schedule_is_daily_at_0400_and_a_missed_night_is_not_caught_up(dag):
@@ -105,9 +105,9 @@ def test_the_longest_path_ends_before_pgdt_verify_starts(dag):
     """Every task here ends before pgdt_verify starts: its limits along the longest path, summed."""
     module, tasks = dag
     limit = {t: tasks[t].kw["execution_timeout"].total_seconds() / 60 for t in tasks}
-    longest = max(limit[t] for t, _, _ in module.PRODUCERS) + limit["ping_alive"]
+    longest = max(limit[t] for t, _, _ in module.PRODUCERS)
     verify = re.search(r'^HEARTBEAT = "([^"]+)"', (DAG_FILE.parent / "pgdt_verify.py").read_text(encoding="utf-8"), re.M).group(1)
-    assert longest == 12 and _start_minute(module.SCHEDULE) + longest + 15 <= _start_minute(verify)   # 04:12 at the latest, at least 15 minutes before 05:00
+    assert longest == 10 and _start_minute(module.SCHEDULE) + longest + 15 <= _start_minute(verify)   # 04:10 at the latest, at least 15 minutes before 05:00
 
 
 def test_the_producers_are_the_ones_check_result_lists(dag):
@@ -134,7 +134,6 @@ def test_the_producer_reads_as_the_read_layers_docker_exec_login(dag):
         cmd = tasks[task_id].kw["bash_command"]
         assert cmd.count("DT_DB_ROLE=pgdt_ops_ro") == 1 and f'DT_DB_ROLE=pgdt_ops_ro "{module.PYTHON}" {script}' in cmd, task_id
         assert "ALLOW_DB_WRITE=1" not in cmd, task_id
-    assert "DT_DB_ROLE" not in tasks["ping_alive"].kw["bash_command"]
     how = module.__doc__[module.__doc__.index("**How it runs.**"):]
     assert "`DT_DB_ROLE=pgdt_ops_ro`" in how and "migrate_202612181620" in how
 

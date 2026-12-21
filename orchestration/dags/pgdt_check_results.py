@@ -1,12 +1,13 @@
 """pgdt_check_results: the freshness check-result producer, run daily at 04:00 Tokyo time, its rows left in the landing folder (decision 0049, backlog row 30).
 
-Two tasks, run from the clone at the release tag the deploy put it at (no task moves it); ping_alive runs only when the producer passed:
+One task, run from the clone at the release tag the deploy put it at (no task moves it):
 
 1. **freshness**: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility of what is loaded beside what each utility has published. It reads the
    development database (`pgdt-db`, the view `public_data.input_coverage`) as the default read-only role through dt/db. It exits 0 whatever the rows say:
    a `warn` or `fail` row is a result, not a failed run.
-2. **ping_alive**: `orchestration/liveness_ping.py check-results`, the Healthchecks check `pgdt-check-results` of infra/terraform/healthchecks: the
-   producer ran and its rows are in the landing folder. A red or missed night sends nothing, and the silence is the alarm.
+
+A red or missed night is judged by the run's state alone, which Airflow's StatsD metrics carry to the metrics store: its `pgdt-airflow` rules open an
+issue for a failed run or for no success within the DAG's window (decision 0085).
 
 **Where the rows go.** No task of this account writes the publication database: the account that owns a database is its only writer. The producer writes
 its rows to a temporary name in the landing folder (the host setting `PGDT_CHECK_LANDING_DIR`, pgdt_pins.landing_names), then renames the file to
@@ -21,8 +22,8 @@ fails the task. An unset or unwritable landing folder makes the task refuse, nam
 no other change.
 
 **Why 04:00.** After the nightly backups (01:45 to about 03:15, the warehouse backup at 02:00, its seal at 02:30, the publication backup at 02:50) and the
-Airflow database backup (03:15, its 30-minute limit ends by 03:45), and early enough to end before pgdt_verify (05:00). The longest path is the sum of
-its task limits: freshness 10, ping_alive 2, 12 minutes, so a run ends by 04:12 at the latest, before the production intake at 04:30.
+Airflow database backup (03:15, its 30-minute limit ends by 03:45), and early enough to end before pgdt_verify (05:00). The longest path is
+its one task's limit, freshness 10 minutes, so a run ends by 04:10 at the latest, before the production intake at 04:30.
 PGDT_Retention (03:40, two-hour limit) may still run at 04:00, as it could at 04:20.
 
 **How it runs.** In Ubuntu, in the Linux clone and its Linux project environment, from the checkout's root; never through WSL interop (decision 0009). The
@@ -125,9 +126,6 @@ with DAG(
     tags=["pgdt", "data-platform", "check-results"],
     doc_md=__doc__,
 ) as dag:
-    alive = _task(
-        "ping_alive", _in_repo(f'"{PYTHON}" orchestration/liveness_ping.py check-results'), 2
-    )
     for task_id, script, minutes in PRODUCERS:
-        produce_and_land(task_id, script, minutes) >> alive
+        produce_and_land(task_id, script, minutes)
     enable(dag)  # the provider sends the producer's run, its inlets and its code version to Marquez

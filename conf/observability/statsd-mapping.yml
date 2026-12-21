@@ -1,0 +1,25 @@
+# The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
+# PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
+# Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store:
+#   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
+#                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
+#   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
+#   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.
+# Read by tests/unit/test_observability_config.py; the rules that judge these series are the group pgdt-airflow of rules.yaml.
+defaults:
+  match_type: glob
+mappings:
+  - match: "airflow.dagrun.duration.*.*"
+    name: airflow_dagrun_duration_seconds
+    observer_type: histogram
+    histogram_options:
+      buckets: [60, 300, 900, 1800, 3600, 7200, 14400, 28800]
+    labels:
+      status: "$1"
+      dag_id: "$2"
+  - match: "airflow.scheduler_heartbeat"
+    name: airflow_scheduler_heartbeat_total
+  - match: "."
+    match_type: regex
+    action: drop
+    name: dropped

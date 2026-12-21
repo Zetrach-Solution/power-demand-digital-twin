@@ -1,7 +1,5 @@
 """Tell the outside dead-man switch (Healthchecks.io, free tier) that a job is alive.
 
-    python orchestration/liveness_ping.py verify    # the nightly verify finished
-    python orchestration/liveness_ping.py check-results   # the freshness producer ran and its rows are in the landing folder (the DAG pgdt_check_results)
     python orchestration/liveness_ping.py retention start      # a job began; `fail` says it ended badly (Healthchecks' /start and /fail)
 
 Each check has its own ping URL, kept in a local secret file `$PGDT_STATE_DIR/secrets/healthchecks_<name>.url` (one line). The URL is a credential: anyone who has it can
@@ -27,6 +25,7 @@ The two `watchdog-*` checks are pinged by `governance/watchdog.py`, which runs i
 `db/archive_warehouse.py offsite --healthcheck <name>`. The WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers) back up
 the stores the members' site serves today and ping the checks of WSL_UNTIL_EXIT, which the account holds by hand outside
 infra/terraform/healthchecks local.checks. A name not in NAMES is answered `failed` without a call.
+No Airflow DAG pings a check: a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0085).
 """
 import importlib.util
 import os
@@ -34,10 +33,10 @@ import pathlib
 import sys
 import urllib.request
 
-NAMES = ("verify", "pub-backup-prd",
+NAMES = ("pub-backup-prd",
          "keycloak-backup-prd", "retention",
          "alerting-svc", "watchdog-databases", "watchdog-exposure",
-         "check-results", "offsite-backup-prd",
+         "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
          "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
 # The checks of the WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers), which back up the Windows host's pgdt_pub and
