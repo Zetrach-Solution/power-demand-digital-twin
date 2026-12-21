@@ -3,7 +3,7 @@
 - Date: 2026-12-06
 - Decided by: the project lead, in the Lead session (ruling of 2026-12-06); recorded by an agent job (issue #456)
 - Status: accepted when this pull request merges; amended by 0081 (point 4, the `async_jobs` row: the Airflow REST API v2, no Celery;
-  point 7, the open item Polaris against Lakekeeper: Polaris)
+  point 7, the open item Polaris against Lakekeeper: Polaris); amended by 0085 (point 8, where the Terraform state is)
 - Amends: nothing. It extends the concern registry of `docs/architecture/model.yaml`; decisions 0049 and 0058 stand.
 
 ## Context

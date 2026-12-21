@@ -969,13 +969,14 @@ Adding a check to `local.checks` does not add the ping line to the job; until th
 has it, its check stays silent and alerts.
 
 **Applying the checks** (the project lead; CI never applies). The state lives in its
-own schema, `terraform_healthchecks`, of the state database the GitHub configuration
-uses (decision 0059), and holds the ping URLs. In a shell on the Lead's host, from the
-main checkout, with the connection string and the Healthchecks project's read-write
-API key from the Lead's secret store (neither is ever written to a file):
+own schema, `terraform_healthchecks`, of the state database `terraform_state` on `pgdt-db` (decision 0085), and
+holds the ping URLs. In a shell on `pgdt-db`'s own host, from the main checkout, with `terraform_rw`'s connection
+string and the Healthchecks project's read-write API key from the Lead's secret store (neither is ever written to a
+file). The shell reaches the state through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`,
+which `pg_hba.conf` admits `terraform_rw` on ("The state database"); no other machine reaches it as `terraform_rw`:
 
 ```bash
-export PG_CONN_STR=...                    # the state database, as for infra/terraform/github
+export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
 export TF_VAR_healthchecks_api_key=...    # the Healthchecks project's read-write API key
 terraform -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
 terraform -chdir=infra/terraform/healthchecks validate
@@ -1038,10 +1039,8 @@ the host instead (`systemctl --user --failed` as `pgdt-prd`). Nothing in
 Lead deletes by hand in Healthchecks, **before** each apply:
 
 1. **Now (#744).** Delete `pgdt-host-liveness` and `pgdt-seal-backups`, and
-   `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain;
-   take the first two out of the state if it holds them
-   (`terraform -chdir=infra/terraform/healthchecks state rm 'healthchecksio_check.this["t0"]'
-   'healthchecksio_check.this["seal-backups"]'`). Keep the `-wsl` checks. Then, in
+   `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain
+   (no state holds them: the state database was empty until the first apply). Keep the `-wsl` checks. Then, in
    the same shell, `export TF_VAR_deferred_checks='["offsite-backup-prd"]'` before
    `plan` and `apply` ("Applying the checks"): the variable `deferred_checks` leaves that
    key out of the plan (its address stays `healthchecksio_check.this["offsite-backup-prd"]`,
@@ -1053,10 +1052,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    (decision 0058)", "The members' site's probe"). Then unregister the Windows task
    (`Unregister-ScheduledTask -TaskName PGDT_LivenessPing`, which `compare` lists as
    `live only` until then), delete `pgdt-members-site`, `pgdt-members-api`,
-   `pgdt-docker-engine` and `pgdt-pub-database` in Healthchecks, take them out of the
-   state (`terraform -chdir=infra/terraform/healthchecks state rm
-   'healthchecksio_check.this["members-site"]' 'healthchecksio_check.this["members-api"]'
-   'healthchecksio_check.this["docker-engine"]' 'healthchecksio_check.this["pub-database"]'`),
+   `pgdt-docker-engine` and `pgdt-pub-database` in Healthchecks (no state holds them),
    remove their four `healthchecks_*.url` files, and run `plan` and `apply` with
    `TF_VAR_deferred_checks` as in step 1: the plan creates `pgdt-alerting-svc` and destroys nothing.
    Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s `PGDT_HEALTHCHECKS_DIR`
@@ -1497,13 +1493,39 @@ guardrails that were first set by hand on 2026-12-12:
   `Zetrach-Solution/power-demand-digital-twin/.github/workflows/promote.yml@refs/heads/main`.
 
 `imports.tf` adopts what exists, so the first apply imports rather than recreates: the environments by name, the two branch policies by
-their ids and the runner group by its id, 4. **Applying** (the project lead, from the main checkout; CI never applies). The token must
+their ids and the runner group by its id, 4.
+
+**The state database** (decision 0085). The state of both configurations is in the database `terraform_state` on `pgdt-db` of
+`pgdt-svc`, the warehouse of record's server ("The cut-over"), so pgBackRest backs it up and restores it with the rest of the cluster; one
+schema per configuration, `terraform_github` and `terraform_healthchecks`. No state is on the development database `pgdt-dev-db`, which
+#1355 replaces every week. The host step refuses any other server: it checks the record's `system_identifier`, and it checks the record's
+WAL archiving into the stanza `pgdt-warehouse`, which a physical copy such as the drill's `pgdt_wh_drill` lacks. So it runs only after
+"Point-in-time recovery of the warehouse (pgBackRest)" is applied. Two login roles
+reach it: `terraform_rw`, the apply's, and `terraform_ro`, the drift plan's, which may only SELECT the state of `infra/terraform/github` and
+whose sessions are read-only. The database and the roles are a host step, done once by the superuser, outside Flyway (Flyway reaches the
+warehouse's own database, not another one); nothing at run time needs the superuser. The passwords are typed, from the Lead's secret
+store, never into a file:
+
+```bash
+docker exec -i pgdt-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < infra/terraform/state_database.sql   # idempotent
+docker exec -it pgdt-db psql -U postgres -c '\password terraform_rw'
+docker exec -it pgdt-db psql -U postgres -c '\password terraform_ro'
+```
+
+Then `pgdt-db`'s `pg_hba.conf` admits `terraform_ro` alone to the database `terraform_state` alone (`scram-sha-256`), from the network of
+the drift workflow's runners (label `esi-db`), and those runners may reach `pgdt-db` on its Postgres port; `terraform_ro`'s connection
+string is the secret `PG_CONN_STR` of the environment `terraform-drift`. It admits `terraform_rw` alone, to `terraform_state` alone
+(`scram-sha-256`), only from the Docker network that `pgdt-db`'s published port `127.0.0.1:5432` delivers the host's own connections from
+(a connection through the published port arrives from the Docker network, not loopback), for the Lead's shell on that host that applies
+("Applying", next; "Applying the checks"). `terraform_rw`'s connection string stays in the Lead's secret store; no CI identity holds it.
+
+**Applying** (the project lead, from the main checkout, in a shell on `pgdt-db`'s own host; CI never applies). The token must
 administer the repository and the organisation's self-hosted runners (a classic token with `repo` and `admin:org`, or a fine-grained one
 with the repository's Administration and Environments and the organisation's Self-hosted runners, all write). The reviewer's id is the
 `id` field of the REST API's `users/<login>`; it is typed in the shell, never into a file:
 
 ```bash
-export PG_CONN_STR=...                          # the state database (decision 0059)
+export PG_CONN_STR=...                          # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
 export GITHUB_TOKEN=...                         # the token above, from the Lead's secret store
 export TF_VAR_production_reviewer_ids='[<id>]'  # production's required reviewer
 terraform -chdir=infra/terraform/github init
@@ -1519,26 +1541,26 @@ to the repository's Actions settings.
 
 ### Drift detection (Terraform)
 
-**What is in place.** The read-only path, in the code: `infra/terraform/github` declares the main-only environment `terraform-drift`
-and the label `infra/drift` (neither is live before the Lead's next apply), and `infra/terraform/readonly.tfbackend` sets the pg
-backend's three `skip_*_creation` flags, so a role that may only SELECT can initialise the backend. A read-only plan of
-`infra/terraform/github`, which never applies and, with `-lock=false`, never holds the lock a Lead apply waits for:
+**The read-only path.** `infra/terraform/github` declares the main-only environment `terraform-drift` and the label `infra/drift`
+(neither is live before the first apply), and `infra/terraform/readonly.tfbackend` sets the pg backend's three `skip_*_creation` flags, so
+`terraform_ro`, which may only SELECT, can initialise the backend. The job `drift` of the workflow `terraform_drift.yml` runs, daily and on
+dispatch, on the runner pool (label `esi-db`), in the environment `terraform-drift`, a plan of `infra/terraform/github` that never applies
+and, with `-lock=false`, never holds the lock an apply waits for:
 
 ```bash
 terraform -chdir=infra/terraform/github init -input=false -backend-config=../readonly.tfbackend
 terraform -chdir=infra/terraform/github plan -lock=false -input=false -no-color -detailed-exitcode -out=drift.tfplan
 ```
 
-`-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made. Delete
-`drift.tfplan` after reading it.
+`-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made; the job
+turns 2 into an issue labelled `infra/drift`. Its identities read only: `PG_CONN_STR` is `terraform_ro`'s, and `GITHUB_TOKEN` an
+installation token, minted for the run, of a GitHub App whose permissions are all read.
 
 **A drift plan.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
 apply it ("Applying", above). No agent picks drift up on its own: which side is right is a decision.
 
-**Planned, not in the repository yet** (#1318, the Lead's pull request): a workflow `terraform_drift.yml` that runs this plan daily
-and on dispatch on the runner pool (label `esi-db`, the runners that reach the state database) and turns exit code 2 into an issue
-labelled `infra/drift`; the login role `pgdt_tfstate_ro` (connect to `pgdt_tfstate` and SELECT from `terraform_remote_state.states`,
-nothing more); a GitHub App that may only read; and the environment's secrets for both. Until it merges, the plan runs by hand.
+**Until `terraform_drift.yml` is on main** (the Lead's pull request; an agent may not change `.github/`), drift shows only in the plan of
+the Lead's next apply.
 
 **Not covered: `infra/terraform/healthchecks`.** Its provider reads each check by its UUID, which a Healthchecks read-only key cannot do,
 so there is no read-only path; and its state holds the ping URLs.
