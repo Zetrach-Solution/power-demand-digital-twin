@@ -38,8 +38,8 @@ SBOM made by syft from `docker save` of the image and grype's findings for that 
 never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
 fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
-Main's build reports only, so a new advisory never reddens main. The release gate is the promotion (#1414): promote.yml's plan scans each GHCR digest again with
-`grype-config`'s file and refuses a critical finding with a fix. That file is `.grype.yaml` without the rules whose `accepted until` date has passed, so an expired
+Main's build reports only, so a new advisory never reddens main. The release gate is to be the promotion (#1414): once promote.yml's plan has its scan (part B,
+not yet wired), it scans each GHCR digest again with `grype-config`'s file and refuses a critical finding with a fix. That file is `.grype.yaml` without the rules whose `accepted until` date has passed, so an expired
 acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
 """
 from __future__ import annotations
@@ -320,7 +320,7 @@ def summary(rec, already=False) -> str:
         else:
             c, f = e["scan"]["counts"], e["scan"]["fixable"]
             lines.append(f"| {name} | {sbom} | {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {f['critical']} | {f['high']} |")
-    lines += ["", "Report only: the release gate is the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414)."]
+    lines += ["", "Report only: the release gate is to be the promotion's scan of the GHCR digests (a critical finding with a fix refuses it; #1414, part B)."]
     lines += [f"The SBOMs and the findings are in the folder `{rec['commit']}/` beside the record, and in the run's artifact.", ""]
     return NL.join(lines)
 

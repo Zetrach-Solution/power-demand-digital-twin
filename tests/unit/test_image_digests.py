@@ -650,7 +650,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert sorted(p.name for p in (tmp_path / A).iterdir()) == sorted(f"{n}.{k}.json" for n in idg.NAMES for k in ("spdx", "grype"))   # no temporary file left
     assert idg.kept_digests(tmp_path) == {e["digest"] for e in rec["images"].values()}                             # the subfolder is never read as a record
     text = idg.summary(rec)
-    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is the promotion's scan" in text
+    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is to be the promotion's scan" in text
 
 
 def test_a_base_image_named_by_tag_stops_the_build_before_anything_is_built(tmp_path, checkout):

@@ -465,9 +465,11 @@ def outputs(**values):
 
 
 def ghcr_refs(path, sha):
-    """The GHCR references of sha (image -> `published` flag -> ref) from the publish run's record, read by image_digests.py read_published, or Refused."""
+    """The GHCR references of sha (image -> `published` flag -> ref) from the publish run's record, read by image_digests.py read_published, or Refused (also with no record given)."""
     idg = load(HERE / "image_digests.py")
     try:
+        if not path:
+            raise idg.RecordError("--published was not given")
         rec = idg.read_published(path, sha)
     except idg.RecordError as e:
         raise Refused(f"no published GHCR record of {sha[:10]} ({e}): only images build_images.yml published and attested are promoted (#1414)") from None
@@ -520,8 +522,7 @@ def cmd_promote(gh, tag, sha, run_url, check=False, published=None):
     plan = plan_promote(tag, sha, existing_tags=tags, on_main=gh.on_main(sha), changelog_text=gh.file_at(changelog, sha),
                         staging=gh.staging_served(sha), deployments=deployments,
                         first_changelog=None if tag in tags else gh.first_file(changelog, sha))
-    if published and product in DIGEST_PRODUCTS:
-        plan["ghcr"] = ghcr_refs(published, sha)
+    plan["ghcr"] = ghcr_refs(published, sha) if product in DIGEST_PRODUCTS else None   # a grid promotion without its published record is refused
     if check:
         return checked("promote", tag, plan.get("ghcr"))
     if plan["create_tag"]:
@@ -566,7 +567,7 @@ def main(argv=None):
     p = sub.add_parser("promote")
     p.add_argument("--tag", required=True)
     p.add_argument("--sha", required=True)
-    p.add_argument("--published", default=None, help="grid: the publish run's image-digests.json of the commit (its GHCR references; #1414)")
+    p.add_argument("--published", default=None, help="grid, required (a grid promotion without it is refused): the publish run's image-digests.json of the commit (its GHCR references; #1414)")
     r = sub.add_parser("rollback")
     r.add_argument("--by-tag", action="store_true", help="only for a grid target recorded before digests (grid-0.6.0): redeploy it by its tag")
     f = sub.add_parser("finish")
