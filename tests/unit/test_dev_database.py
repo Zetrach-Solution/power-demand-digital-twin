@@ -645,15 +645,16 @@ def handed(tmp_path, monkeypatch, esi):
     return folder, setup, keys
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the default is an account's home, from pwd")
-def test_without_the_setting_the_handoff_is_devdb_handoff_in_the_drill_accounts_home(monkeypatch, tmp_path):
-    """#1380: the drill (as pgdt-svc) and the development account's pull find the same folder with no host env line."""
-    import pwd
-    me = pwd.getpwuid(os.getuid())
+def test_without_the_setting_the_handoff_is_the_default_folder_outside_the_drill_accounts_home(monkeypatch, tmp_path):
+    """#1380: the drill (as pgdt-svc) and the development account's pull find the same folder with no host env line; it is not in a home,
+    so the development account is never given search on pgdt-svc's."""
+    assert d.HANDOFF_DIR == "/srv/pgdt-devdb-handoff" and not d.HANDOFF_DIR.startswith("/home/")
     monkeypatch.delenv(d.HANDOFF_SETTING, raising=False)
     monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no-host.env"))
-    monkeypatch.setattr(d, "HANDOFF_ACCOUNT", me.pw_name)
-    assert d.handoff_dir() == pathlib.Path(me.pw_dir) / "devdb-handoff"
+    (tmp_path / "default").mkdir()
+    monkeypatch.setattr(d, "HANDOFF_DIR", str(tmp_path / "default"))
+    assert d.handoff_dir() == tmp_path / "default"
+    (tmp_path / "named").mkdir()
     monkeypatch.setenv(d.HANDOFF_SETTING, str(tmp_path / "named"))                  # a named folder wins
     assert d.handoff_dir() == tmp_path / "named"
 
@@ -695,7 +696,7 @@ def test_pull_stops_without_the_handoff_setting_or_a_manifest(handed, monkeypatc
     _folder, setup, _keys = handed
     monkeypatch.delenv(d.HANDOFF_SETTING)
     monkeypatch.setenv("PGDT_HOST_ENV", str(tmp_path / "no-host.env"))
-    monkeypatch.setattr(d, "HANDOFF_ACCOUNT", "pgdt-no-such-account")          # no setting and no account whose folder is the default
+    monkeypatch.setattr(d, "HANDOFF_DIR", str(tmp_path / "missing"))           # no setting and no default folder
     assert pull(setup, FakeDocker(), monkeypatch) == 1 and d.HANDOFF_SETTING in capsys.readouterr().err
     (tmp_path / "empty").mkdir()
     monkeypatch.setenv(d.HANDOFF_SETTING, str(tmp_path / "empty"))

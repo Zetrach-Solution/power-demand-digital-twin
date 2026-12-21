@@ -1380,43 +1380,48 @@ def _me():
     return pwd.getpwuid(os.getuid()).pw_name
 
 
-def _handoff(tmp_path, mode="install", reader=None, stubs=None):
-    """devdb_handoff, sourced with the role svc, in the HOME tmp_path/home whose host env file names `reader`, if any; `stubs` go first on
-    PATH. The output ends with the run's pending count, its `not done` lines and its summary."""
+def _handoff(tmp_path, mode="install", reader=None, stubs=None, folder=None):
+    """devdb_handoff, sourced with the role svc, in the HOME tmp_path/home, its default folder tmp_path/srv/pgdt-devdb-handoff; the host env
+    file names `reader` and `folder` (PGDT_DEVDB_HANDOFF_DIR), if given; `stubs` go first on PATH. The output ends with the run's pending
+    count, its `not done` lines and its summary."""
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    (home / "host.env").write_text(f"PGDT_DEVDB_READER={reader}\n" if reader else "", encoding="utf-8")
+    (tmp_path / "srv").mkdir(exist_ok=True)
+    lines = ([f"PGDT_DEVDB_READER={reader}"] if reader else []) + ([f"PGDT_DEVDB_HANDOFF_DIR={folder.as_posix()}"] if folder else [])
+    (home / "host.env").write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
     env = dict(os.environ, HOME=home.as_posix(), PGDT_HOST_ENV=(home / "host.env").as_posix())
     for name in ("PGDT_DEVDB_HANDOFF_DIR", "PGDT_DEVDB_READER"):
         env.pop(name, None)
     if stubs:
         env["PATH"] = stubs.as_posix() + os.pathsep + env["PATH"]
-    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode={mode}\nrole=svc\nstamp=T\ndevdb_handoff\n'
-              'printf "pending: %s\\n" "$pending"\nprintf "failed: %s\\n" "${failed[@]}"\nprintf "summary: %s\\n" "${summary[@]}"\n')
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode={mode}\nrole=svc\nstamp=T\nHANDOFF_DIR="{(tmp_path / "srv" / "pgdt-devdb-handoff").as_posix()}"\n'
+              'devdb_handoff\nprintf "pending: %s\\n" "$pending"\nprintf "failed: %s\\n" "${failed[@]}"\nprintf "summary: %s\\n" "${summary[@]}"\n')
     return subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=60), home
 
 
-def test_the_handoff_folders_default_is_the_development_databases():
+def test_the_handoff_folders_default_is_the_development_databases_and_outside_every_home():
     code = (REPO / "db" / "dev_database.py").read_text(encoding="utf-8")
-    assert f'HANDOFF_FOLDER = "{_setting("HANDOFF_FOLDER")}"' in code and 'HANDOFF_ACCOUNT = "pgdt-svc"' in code
+    assert f'HANDOFF_DIR = "{_setting("HANDOFF_DIR")}"' in code and _setting("HANDOFF_DIR") == "/srv/pgdt-devdb-handoff"
     assert 'if [ "$role" = svc ]; then devdb_handoff; fi' in SCRIPT                  # the role svc's alone: the reader's account needs no step
+    assert '"$HOME" "user:' not in SCRIPT                                            # no ACL entry is ever given on the account's home
 
 
 @needs_acl
 def test_the_handoff_folder_and_its_acls_are_made_once_and_a_second_run_changes_nothing(tmp_path):
     reader = _me()                                                     # setfacl needs an account the host knows
     checked, home = _handoff(tmp_path, "check", reader)
-    folder = home / "devdb-handoff"
+    folder = tmp_path / "srv" / "pgdt-devdb-handoff"
     assert checked.returncode == 0 and not folder.exists(), checked.stdout + checked.stderr
-    assert "pending: 4\n" in checked.stdout and f"+ install -d -m 0750 {folder.as_posix()}" in checked.stdout   # --check names each change
-    home_mode = home.stat().st_mode & 0o777
+    assert "pending: 3\n" in checked.stdout and f"+ install -d -m 0750 {folder.as_posix()}" in checked.stdout   # --check names each change
+    home_acl = subprocess.run(["getfacl", "-cE", str(home)], capture_output=True, text=True, timeout=30).stdout
     first, _ = _handoff(tmp_path, "install", reader)
     assert first.returncode == 0 and "failed: \n" in first.stdout, first.stdout + first.stderr
-    for entry, path in ((f"user:{reader}:--x", home), (f"user:{reader}:r-x", folder), (f"default:user:{reader}:r--", folder)):
-        assert f"+ setfacl -m {entry} {path.as_posix()}" in first.stdout, entry
-        acl = subprocess.run(["getfacl", "-cE", str(path)], capture_output=True, text=True, timeout=30).stdout.splitlines()
+    for entry in (f"user:{reader}:r-x", f"default:user:{reader}:r--"):
+        assert f"+ setfacl -m {entry} {folder.as_posix()}" in first.stdout, entry
+        acl = subprocess.run(["getfacl", "-cE", str(folder)], capture_output=True, text=True, timeout=30).stdout.splitlines()
         assert entry in acl, (entry, acl)
-    assert folder.stat().st_mode & 0o777 == 0o750 and home.stat().st_mode & 0o777 == home_mode      # no mode widened
+    assert folder.stat().st_mode & 0o777 == 0o750
+    assert subprocess.run(["getfacl", "-cE", str(home)], capture_output=True, text=True, timeout=30).stdout == home_acl   # the home untouched
     for mode in ("install", "check"):
         again, _ = _handoff(tmp_path, mode, reader)
         assert again.returncode == 0 and "+ " not in again.stdout and "pending: 0\n" in again.stdout, again.stdout + again.stderr
@@ -1430,33 +1435,62 @@ def test_without_a_reader_the_folder_is_made_with_one_warning_and_no_acl(tmp_pat
     stubs = tmp_path / "stubs"
     _stub(stubs, "setfacl", 'echo "setfacl $* was called" >&2; exit 99\n')
     r, home = _handoff(tmp_path, "install", stubs=stubs)
+    folder = tmp_path / "srv" / "pgdt-devdb-handoff"
     assert r.returncode == 0 and "was called" not in r.stderr and "failed: \n" in r.stdout, r.stdout + r.stderr
     assert [ln for ln in r.stdout.splitlines() if ln.startswith("warning:")] == [
         f"warning: PGDT_DEVDB_READER is unset in {(home / 'host.env').as_posix()}, so no ACL lets the development account read "
-        f"{(home / 'devdb-handoff').as_posix()}"]
-    assert (home / "devdb-handoff").is_dir() and "read by no one yet" in r.stdout
+        f"{folder.as_posix()}"]
+    assert folder.is_dir() and "read by no one yet" in r.stdout
 
 
 @needs_bash
-def test_a_home_with_no_acl_support_gets_no_acl_and_keeps_its_mode(tmp_path):
+def test_a_folder_with_no_acl_support_gets_no_acl_and_keeps_its_mode(tmp_path):
     stubs = tmp_path / "stubs"
     _stub(stubs, "getfacl", "echo 'getfacl: Operation not supported' >&2; exit 1\n")
     _stub(stubs, "setfacl", 'echo "setfacl $* was called" >&2; exit 99\n')
-    (tmp_path / "home").mkdir()
-    (tmp_path / "home").chmod(0o700)
-    r, home = _handoff(tmp_path, "install", "pgdt-dev", stubs)
+    r, _home = _handoff(tmp_path, "install", "pgdt-dev", stubs)
     assert r.returncode == 0 and "was called" not in r.stderr and "failed: \n" in r.stdout, r.stdout + r.stderr
     assert "warning: getfacl cannot read the ACL of " in r.stdout and "no mode is widened" in r.stdout
-    assert home.stat().st_mode & 0o777 == 0o700
+    assert (tmp_path / "srv" / "pgdt-devdb-handoff").stat().st_mode & 0o777 == 0o750
+
+
+@needs_bash
+def test_a_handoff_folder_inside_the_home_gets_no_acl_so_the_home_is_never_searchable(tmp_path):
+    stubs = tmp_path / "stubs"
+    _stub(stubs, "setfacl", 'echo "setfacl $* was called" >&2; exit 99\n')
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home").chmod(0o700)
+    folder = tmp_path / "home" / "handoff"
+    r, home = _handoff(tmp_path, "install", "pgdt-dev", stubs, folder)
+    assert r.returncode == 0 and "was called" not in r.stderr and "failed: \n" in r.stdout, r.stdout + r.stderr
+    assert f"warning: {folder.as_posix()} is in {home.as_posix()}, so no ACL is set" in r.stdout
+    assert folder.is_dir() and home.stat().st_mode & 0o777 == 0o700
+
+
+@needs_bash
+def test_a_default_folder_the_account_cannot_make_is_a_warning_with_the_administrators_command(tmp_path):
+    if os.getuid() == 0:
+        pytest.skip("root may write any folder")
+    stubs = tmp_path / "stubs"
+    _stub(stubs, "setfacl", 'echo "setfacl $* was called" >&2; exit 99\n')
+    (tmp_path / "srv").mkdir()
+    (tmp_path / "srv").chmod(0o555)                                    # root's /srv
+    try:
+        r, _home = _handoff(tmp_path, "install", "pgdt-dev", stubs)
+    finally:
+        (tmp_path / "srv").chmod(0o755)
+    folder = tmp_path / "srv" / "pgdt-devdb-handoff"
+    assert r.returncode == 0 and "+ " not in r.stdout and "failed: \n" in r.stdout, r.stdout + r.stderr
+    assert f"an administrator makes it once: sudo install -d -o {_me()} -m 0750 {folder.as_posix()}" in r.stdout and not folder.exists()
 
 
 @needs_bash
 def test_a_handoff_path_that_is_not_a_folder_is_not_done_and_left_alone(tmp_path):
-    (tmp_path / "home").mkdir()
-    (tmp_path / "home" / "devdb-handoff").write_text("a file\n", encoding="utf-8")
-    r, home = _handoff(tmp_path, "install")
+    (tmp_path / "srv").mkdir()
+    (tmp_path / "srv" / "pgdt-devdb-handoff").write_text("a file\n", encoding="utf-8")
+    r, _home = _handoff(tmp_path, "install")
     assert "+ " not in r.stdout and "is not a folder of this account's" in r.stdout
-    assert (home / "devdb-handoff").read_text(encoding="utf-8") == "a file\n"
+    assert (tmp_path / "srv" / "pgdt-devdb-handoff").read_text(encoding="utf-8") == "a file\n"
 
 
 RESTIC_TEST_VERSION = "0.17.3"     # a version for the stand-in only; the script's own pin is the Lead's

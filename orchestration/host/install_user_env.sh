@@ -93,7 +93,7 @@ SETUP_AGE=14d                     # ~/pgdt/setup, a scratch area
 LOGS_AGE=30d                      # ~/pgdt/logs
 AIRFLOW_LOGS_AGE=30d              # ~/airflow-pgdt/logs, the role svc's: Airflow's task logs
 LANDING_AGE=35d                   # ~/pgdt/landing/check_results, the role svc's: the check-result rows pgdt-prd loads (PGDT_CHECK_LANDING_DIR)
-HANDOFF_FOLDER=devdb-handoff      # the role svc's ~/devdb-handoff, unless PGDT_DEVDB_HANDOFF_DIR names another (db/dev_database.py HANDOFF_FOLDER; a test holds them equal)
+HANDOFF_DIR=/srv/pgdt-devdb-handoff   # the role svc's handoff, outside its home, unless PGDT_DEVDB_HANDOFF_DIR names another (db/dev_database.py HANDOFF_DIR; a test holds them equal)
 # Each role's services in host_tasks.yaml's order (host_tasks.py user_host_units); a test holds them to the file. Step 5 then installs
 # the unit files of conf/deploy/systemd/common and <role> (decision 0079).
 declare -A ROLE_UNITS=(
@@ -554,17 +554,17 @@ acl() {            # acl <path> <entry>: the entry, as getfacl prints it, is in 
 }
 
 devdb_handoff() {  # the role svc: the folder the restore drill hands the development database's dump over in (db/dev_database.py handoff_dir)
-  local dir reader
-  dir="$(pgdt_setting PGDT_DEVDB_HANDOFF_DIR)"; dir="${dir:-$HOME/$HANDOFF_FOLDER}"; reader="$(pgdt_setting PGDT_DEVDB_READER)"
-  if [ ! -e "$dir" ]; then run install -d -m 0750 "$dir"
+  local dir reader; dir="$(pgdt_setting PGDT_DEVDB_HANDOFF_DIR)"; dir="${dir:-$HANDOFF_DIR}"; reader="$(pgdt_setting PGDT_DEVDB_READER)"
+  if [ ! -e "$dir" ] && [ ! -w "$(dirname "$dir")" ]; then echo "warning: no $dir; an administrator makes it once: sudo install -d -o $(id -un) -m 0750 $dir"; return 0
+  elif [ ! -e "$dir" ]; then run install -d -m 0750 "$dir"
   elif [ ! -d "$dir" ] || [ ! -O "$dir" ]; then failed+=("the handoff $dir is not a folder of this account's; move it aside, then run this again"); return 0
   elif [ "$(stat -c %a "$dir")" != 750 ]; then run chmod 0750 "$dir"; else echo "ok: $dir, mode 0750"; fi
   if [ -z "$reader" ]; then
     echo "warning: PGDT_DEVDB_READER is unset in $(pgdt_host_env_file), so no ACL lets the development account read $dir"
-  elif ! getfacl -c "$HOME" > /dev/null 2>&1; then
-    echo "warning: getfacl cannot read the ACL of $HOME (no ACL support?), so no ACL is set and no mode is widened"
+  elif [ "$dir" = "$HOME" ] || [ "${dir#"$HOME"/}" != "$dir" ]; then echo "warning: $dir is in $HOME, so no ACL is set (search on the home is never granted)"
+  elif [ -e "$dir" ] && ! getfacl -c "$dir" > /dev/null 2>&1; then
+    echo "warning: getfacl cannot read the ACL of $dir (no ACL support?), so no ACL is set and no mode is widened"
   else
-    case "$dir" in "$HOME"/*) acl "$HOME" "user:$reader:--x" ;; esac     # search only: the home lists nothing to the reader
     acl "$dir" "user:$reader:r-x"
     acl "$dir" "default:user:$reader:r--"                                # each new file of the drill's, read only
   fi

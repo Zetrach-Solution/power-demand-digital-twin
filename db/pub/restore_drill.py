@@ -44,7 +44,7 @@ The warehouse of record (--pgbackrest STANZA --container NAME [--devdb-dump], de
      estimation_run, by name, the running warehouse's (migrations add policies, so the drill counts none of its own); the register's row count equal on both sides; the row count of every table on both sides, the running side in read-only sessions: a missing
      table or more rows in the copy fails, fewer rows is information (writes not yet archived, or made during the drill);
   5. print the measured RTO (restore, recovery, checks, total) and the RPO (the drill's start minus the copy's last replayed transaction, never below 0);
-  6. with --devdb-dump (refused with --rehearse-handover and --upgrade-to, and with no handoff folder: PGDT_DEVDB_HANDOFF_DIR, else ~pgdt-svc/devdb-handoff), and only when the copy came
+  6. with --devdb-dump (refused with --rehearse-handover and --upgrade-to, and with no handoff folder: PGDT_DEVDB_HANDOFF_DIR, else /srv/pgdt-devdb-handoff), and only when the copy came
      back whole: the development database's dump of the copy into that folder, db/dev_database.py's handoff (its docstring), its seconds apart from the RTO.
 With --rehearse-handover (decision 0064, #552's rehearsal; by hand, never by the timer), and only when the copy came back whole, the Flyway handover is then
 rehearsed on the copy, which keeps the warehouse of record's system_identifier, so handover_warehouse.sql and the migrations' pins accept it. On a copy
@@ -529,7 +529,7 @@ def judge_warehouse(copy, live, start, promoted, restored, live_tables):
 
 def warehouse_drill(a, step):
     stanza, live_name = a.pgbackrest, a.container
-    handoff = dd.handoff_dir() if a.devdb_dump else None    # no setting and no pgdt-svc account: the drill fails here, before anything is restored
+    handoff = dd.handoff_dir() if a.devdb_dump else None    # no handoff folder: the drill fails here, before anything is restored
     if live_name == WH_DRILL:
         sys.exit(f"--container names the drill container {WH_DRILL}: the drill compares its copy with the running warehouse")
     if a.rehearse_handover and not flyway_pinned():
