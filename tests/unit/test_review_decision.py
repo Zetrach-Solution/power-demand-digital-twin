@@ -34,9 +34,28 @@ def test_owned_and_workflow_paths_do_not_stop_the_approval(path):
     assert decide(changed_paths=[path])["approve"]      # the ruleset holds the merge for the code owner by itself
 
 
-def test_a_blocking_finding_asks_for_changes_and_is_quoted():
+def test_a_blocking_finding_is_an_advisory_comment_that_quotes_it():
     d = decide(findings={"reviewed_head": HEAD, "blocking": ["dt/foo.py:3: types a published figure"]})
-    assert not d["approve"] and d["action"] == "revise" and "types a published figure" in rd.request_body(d)
+    assert not d["approve"] and d["action"] == "revise" and d["event"] == "COMMENT"
+    body = rd.request_body(d)
+    assert body.startswith(f"Automatic review: findings at `{HEAD}` (advisory; the merge is gated by required checks and code owners).")
+    assert "- blocking: dt/foo.py:3: types a published figure" in body
+
+
+# The project lead's ruling of 2026-12-21: the AI reviewer advises and never blocks. It approves or comments; required checks and code
+# owners gate the merge.
+@pytest.mark.parametrize("over", [{}, {"findings": {"reviewed_head": HEAD, "blocking": ["x"]}}, {"findings": None},
+                                  {"findings": {"reviewed_head": OTHER, "blocking": []}}, {"changed_paths": []}])
+def test_the_review_event_is_approve_or_comment_never_a_request_for_changes(over):
+    d = decide(**over)
+    assert d["event"] == ("APPROVE" if d["approve"] else "COMMENT") and "REQUEST_CHANGES" not in json.dumps(d)
+
+
+def test_the_workflow_posts_the_decisions_event_and_never_requests_changes():
+    text = (ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8")
+    assert "REQUEST_CHANGES" not in text and "REQUEST_CHANGES" not in (ROOT / "governance" / "review_decision.py").read_text(encoding="utf-8")
+    post = next(s for s in yaml.safe_load(text)["jobs"]["review"]["steps"] if 'rest_post "pulls/${PR}/reviews"' in s.get("run", ""))
+    assert 'event="$(jq -r .event "$t/decision.json")"' in post["run"]
 
 
 def test_a_blank_blocking_entry_is_not_a_finding():
@@ -91,10 +110,12 @@ def test_cli_approves_and_writes_the_comment_the_approval_and_one_summary_line(t
     assert len((tmp_path / "summary.md").read_text().splitlines()) == 1
 
 
-def test_cli_asks_for_changes_on_a_finding(tmp_path):
+def test_cli_comments_the_findings_on_a_finding(tmp_path):
     blocked = _write(tmp_path, "r.json", {"reviewed_head": HEAD, "blocking": ["x.py:1: wrong"]})
     assert rd.main(_cli(tmp_path, blocked)) == 0
-    assert json.loads((tmp_path / "d.json").read_text())["action"] == "revise" and "x.py:1: wrong" in (tmp_path / "review.md").read_text()
+    d, review = json.loads((tmp_path / "d.json").read_text()), (tmp_path / "review.md").read_text()
+    assert d["action"] == "revise" and d["event"] == "COMMENT" and "- blocking: x.py:1: wrong" in review
+    assert review.startswith("Automatic review: findings") and "REQUEST_CHANGES" not in (tmp_path / "d.json").read_text()
     assert not (tmp_path / "summary.md").exists()
 
 
@@ -115,6 +136,7 @@ def _review(sha, state, login=rd.REVIEWER):
     ([_review(OTHER, "CHANGES_REQUESTED"), _review(OTHER, "DISMISSED"), _review(OTHER, "APPROVED")], False),   # approved earlier, branch updated
     ([_review(OTHER, "APPROVED"), _review(HEAD, "APPROVED")], True),                                          # reviewed at this head
     ([_review(HEAD, "CHANGES_REQUESTED")], True),
+    ([_review(HEAD, "COMMENTED")], True),                                                                    # the advisory findings review
     ([_review(OTHER, "APPROVED"), _review(HEAD, "DISMISSED")], False),                                        # dismissed at this head
     ([_review(HEAD, "APPROVED", login="someone")], False),                                                    # a person's review is not the App's
     ([], False), (None, False), ([None, "x"], False),
@@ -225,7 +247,7 @@ def test_the_revise_job_asks_as_the_reviewer_app_on_a_review_or_a_red_gates_run_
     steps = {s.get("id"): s for s in job["steps"]}
     read = steps["read"]["run"]
     assert "sys.exit(review_decision.revision_main())" in read and '--reason "$reason"' in read and "${{" not in read
-    assert '.state == "CHANGES_REQUESTED"' in read and "tail -n 80" in read and "/logs" in read
+    assert '.state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings"))' in read and "tail -n 80" in read and "/logs" in read
     # The App posts, so the comment starts claude.yml; the job's own token would start nothing.
     app = steps["app"]
     assert app["with"]["private-key"] == "${{ secrets.PGDT_REVIEWER_KEY_PEM }}" and app["with"]["permission-pull-requests"] == "write"
