@@ -293,7 +293,8 @@ class FakeScanner:
         self.report, self.fail, self.saved = report if report is not None else grype_report(), fail, []
 
     def tools(self):
-        return {"syft": {"version": "1.57.1", "sha256": digest_of("syft")}, "grype": {"version": "0.121.3", "sha256": digest_of("grype")}}
+        return {"syft": {"version": "1.57.1", "sha256": digest_of("syft")}, "grype": {"version": "0.121.3", "sha256": digest_of("grype")},
+                "grype_config": {"file": ".grype.yaml", "sha256": digest_of("config")}}
 
     def sbom(self, name, digest, tag, out):
         if self.fail == "sbom":
@@ -639,6 +640,7 @@ def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_i
     assert prov["lock_files"]["requirements_lock.txt"] == digest_of(f"requirements_lock.txt at {A}")              # the committed bytes, not the checkout's
     sc = rec["supply_chain"]
     assert sc["tools"]["syft"]["version"] == "1.57.1" and sc["fail_on"] == "none" and sc["sbom_format"] == "spdx-json"
+    assert sc["tools"]["grype_config"] == {"file": ".grype.yaml", "sha256": digest_of("config")}                 # the acceptances it was judged under
     assert scanner.saved == [f"{n}:{A}" for n in idg.NAMES]                                                        # saved by the tag that names the digest
     for name in idg.NAMES:
         e = sc["images"][name]
@@ -689,6 +691,15 @@ def test_the_threshold_counts_only_findings_with_a_fix_available_at_or_above_its
     assert "cannot be judged" in idg.gate(old, "critical")[0] and "before the SBOM and the scan existed" in idg.summary(old)
 
 
+def test_a_finding_an_accepted_risk_covers_does_not_reach_the_threshold(tmp_path, checkout):
+    report = grype_report(("CVE-2", "zlib", "High", "fixed"))
+    report["ignoredMatches"] = grype_report(("CVE-1", "openssl", "Critical", "fixed"))["matches"]                # grype moves a match a .grype.yaml rule covers here
+    docker = FakeDocker()
+    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(report), fail_on="critical")
+    assert idg.gate(rec, "critical") == [] and rec["supply_chain"]["images"]["pgdt-api"]["scan"]["counts"]["critical"] == 0
+    assert "would not stop" in idg.summary(rec)
+
+
 def test_a_supply_chain_section_that_does_not_hold_is_refused(tmp_path, checkout):
     docker = FakeDocker()
     rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(), environ=RUNNER_ENV)
@@ -737,8 +748,14 @@ def test_the_scanner_saves_the_image_and_runs_syft_and_grype_offline_on_the_arch
     assert syft[1:4] == ["scan", "--from", "docker-archive"] and syft[4] == save[3] and f"spdx-json={tmp_path / 'out.json'}" in syft
     sc.scan(tmp_path / "out.json", tmp_path / "found.json")
     assert calls[-1][1] == f"sbom:{tmp_path / 'out.json'}" and calls[-1][-2:] == ["--file", str(tmp_path / "found.json")]
+    config = ROOT / ".grype.yaml"                                                                                   # the checkout's, not the working directory's
+    assert calls[-1][2:4] == ["-c", str(config)] and sc.config == config
+    assert sc.tools()["grype_config"] == {"file": ".grype.yaml", "sha256": "sha256:" + hashlib.sha256(config.read_bytes()).hexdigest()}
     with pytest.raises(idg.RecordError, match="is not there"):
         idg.Scanner(tmp_path / "grype.exe", exe, run=run).tools()                                                # a missing binary: stop before any build
+    sc.config = tmp_path / ".grype.yaml"
+    with pytest.raises(idg.RecordError, match="is not there"):
+        sc.tools()                                                                                               # and so does a missing config
     fail = idg.Scanner(exe, exe, run=lambda cmd, env=None: R(rc=1))
     with pytest.raises(idg.RecordError, match="docker save"):
         fail.sbom("pgdt-api", digest_of("x"), "t", tmp_path / "o.json")

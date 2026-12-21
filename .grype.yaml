@@ -1,0 +1,8 @@
+# Grype's configuration: the accepted risks of the image vulnerability gate (#1317; RUNBOOK, "Images are built once per merge").
+# Both scans read it: the host build (conf/deploy/image_digests.py passes it with -c) and anchore/scan-action in the publish job.
+# Every rule is a risk acceptance by the project lead. Each names `vulnerability`, `package.name` and `package.version` (so it cannot hide
+# the same finding in another package or version) and a `reason` of the form
+#   accepted until YYYY-MM-DD (#NNNN): <why, one clause>
+# at most 92 days ahead; tests/unit/test_grype_accepted_risks.py turns the nightly suite red once a date has passed.
+# A rule is deleted, never extended, when its finding is gone.
+ignore: []
