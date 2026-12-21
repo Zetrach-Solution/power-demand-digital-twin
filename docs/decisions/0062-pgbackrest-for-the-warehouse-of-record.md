@@ -32,6 +32,8 @@ restore test. Decision 0055 names pgBackRest as that tool; decision 0059 puts it
    stale full, an unencrypted repository, an archive that failed after it last succeeded, or `archive_mode` not on. A monthly drill
    (`db/pub/restore_drill.py --pgbackrest`) restores to a point 15 minutes before its start into a throwaway with no network and the
    repository mounted read-only, checks it against the live warehouse, and prints the measured RTO and RPO.
+   2026-12-21 (#1355): the drill runs weekly, Sunday 06:00, and is the development database's source: with `--devdb-dump` it dumps
+   the copy it has just judged whole for the development account (RUNBOOK, "Development database on ESI").
 5. **The 7-Zip dump stays** as the off-site feed and the logical copy until E24 gives the off-site copy a physical form. The off-site
    recovery point stays one day. The dump is no longer the backup of record.
 6. **Next:** restic for the small stores (`pgdt_pub`, Keycloak, the Airflow database), in a later slice.
