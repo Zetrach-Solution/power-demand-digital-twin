@@ -21,6 +21,12 @@ YAML does not declare.
 event of the family's source asset, with the year in its `extra`. A family `on_release` is scheduled on CLOCK or that event, whichever comes first;
 `due` treats an asset-triggered run as due, and the loaders get the year as PGDT_RELEASE_FISCAL_YEAR.
 
+**One fiscal year per run** (#1418). A loader that loads a fiscal year (`fiscal_year`) is given `--fiscal-year "$FY"`, resolved once: the triggering
+event's `extra.fiscal_year`, else the DAG's Param `fiscal_year` a person sets on a manual run, else none, and with none the task exits SKIPPED:
+no loader defaults a year. A loader of named utilities (`utilities`) is given the event's `extra.utility`, else the Param `utilities`, else its own
+set; a name of another loader of the family is left to that loader, and a loader left with none is skipped. A loader after one that can skip
+also waits on `due`, so it runs when `due` was green and nothing upstream failed.
+
 **The database lock and the pool.** Every loader command first asks `dt.db.lock --status` for FREE, as pgdt_pipeline's writers do: a gate, a
 migration or another writer that holds it makes the task red. The loaders that take the lock themselves still do; the older loaders that do not
 (ingest's census, climate, economic-census, METI, MSM and register loaders) are covered by the check alone, so they run only while nothing else
@@ -78,7 +84,8 @@ TABLE = re.compile(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*")
 class Loader:
     """One loader: `run` is pgdt_pins.call's (a module that is an entry point, or pkg.mod:name), `args` what makes it write, `writes` the tables it
     replaces or adds rows to (its asset outlets; the side records metadata.raw_ingestion, source_catalog and canonical.correction_log are not
-    listed), `gated` whether its write needs ALLOW_DB_WRITE=1, `minutes` its time limit."""
+    listed), `gated` whether its write needs ALLOW_DB_WRITE=1, `minutes` its time limit. `fiscal_year`: it loads the one year
+    `--fiscal-year N` names; `utilities`: the utilities it loads, named after that (its module's REGIONS)."""
 
     task_id: str
     run: str
@@ -86,6 +93,8 @@ class Loader:
     writes: tuple[str, ...]
     args: str = ""
     gated: bool = False
+    fiscal_year: bool = False
+    utilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -107,6 +116,15 @@ class Family:
     def tables(self):
         return tuple(dict.fromkeys(t for loader in self.loaders for t in loader.writes))
 
+    @property
+    def yearly(self):
+        """Whether a loader of the family loads a named fiscal year: its DAG then has the Param `fiscal_year`."""
+        return any(loader.fiscal_year for loader in self.loaders)
+
+    @property
+    def utilities(self):
+        return tuple(u for loader in self.loaders for u in loader.utilities)
+
 
 FLOW = "public_data.flow_measured"
 FAMILIES = {
@@ -116,10 +134,32 @@ FAMILIES = {
             "flow",
             "the ten utilities' published power-flow files (data/flow_sources.yaml)",
             (
-                Loader("flow_fy2024", "dt.ingest.ingest_flow_measured_fy2024", 120, (FLOW,)),
-                Loader("flow_rest", "dt.ingest.ingest_flow_measured_rest", 120, (FLOW,)),
-                Loader("flow_tepco", "dt.ingest.ingest_flow_measured_tepco", 90, (FLOW,)),
+                Loader(
+                    "flow",
+                    "dt.ingest.ingest_flow_measured",
+                    120,
+                    (FLOW,),
+                    fiscal_year=True,
+                    utilities=("CHUGOKU", "SHIKOKU", "KYUSHU", "CHUBU"),
+                ),
+                Loader(
+                    "flow_rest",
+                    "dt.ingest.ingest_flow_measured_rest",
+                    120,
+                    (FLOW,),
+                    fiscal_year=True,
+                    utilities=("TOHOKU", "KANSAI", "HOKKAIDO", "HOKURIKU", "OKINAWA"),
+                ),
+                Loader(
+                    "flow_tepco",
+                    "dt.ingest.ingest_flow_measured_tepco",
+                    90,
+                    (FLOW,),
+                    fiscal_year=True,
+                    utilities=("TEPCO",),
+                ),
             ),
+            on_release=True,  # PR #1413 announces a utility's newer year; a year still on hold skips (data/flow_sources.yaml)
         ),
         Family(
             "jepx",
@@ -312,9 +352,10 @@ FAMILIES = {
             (
                 Loader(
                     "meti_demand",
-                    "dt.ingest.ingest_meti_fy2024",
+                    "dt.ingest.ingest_meti_demand",
                     20,
                     ("public_data.meti_demand_stats",),
+                    fiscal_year=True,
                 ),
             ),
         ),
@@ -345,7 +386,15 @@ FAMILIES = {
         Family(
             "msm",
             "JMA MSM-GPV files held from the RISH archive",
-            (Loader("msm_weather", "dt.ingest.etl_msm_gpv", 180, ("public_data.msm_weather",)),),
+            (
+                Loader(
+                    "msm_weather",
+                    "dt.ingest.etl_msm_gpv",
+                    180,
+                    ("public_data.msm_weather",),
+                    fiscal_year=True,
+                ),
+            ),
         ),
         Family(
             "registers",
@@ -595,28 +644,83 @@ def due_task(family):
     )
 
 
-def loader_task(loader, on_release=False):
-    """The keyword arguments of one loader's task: the lock must be FREE, then the loader as it runs by hand; ALLOW_DB_WRITE=1 on its command
-    alone when its write is gated by it. In a family `on_release`, PGDT_RELEASE_FISCAL_YEAR is the fiscal year of the release event that started
-    the run (its `extra`), empty in a run the clock or a person started."""
+NO_YEAR = "no fiscal year named: a clock run loads only a year an event or a person names"
+
+
+def loader_args(loader):
+    """The loader's arguments in its task: its own, then `--fiscal-year "$FY"` and the utilities `$MINE` the task resolved (resolve_year)."""
+    year = '--fiscal-year "$FY"' if loader.fiscal_year else ""
+    return " ".join(a for a in (loader.args, year, "$MINE" if loader.utilities else "") if a)
+
+
+def resolve_year(loader, family_utilities=()):
+    """The shell that resolves the run's year once (the event's, else the Param's) into FY, and the loader's utilities into MINE; it exits
+    SKIPPED with no year or no utility of this loader's, and red on a year that is not one or a utility the family does not load. Every
+    word in MINE is one of the loader's own, so it is safe unquoted."""
+    if not loader.fiscal_year:
+        return ""
+    sh = (
+        f'FY="${{{RELEASE_YEAR_ENV}:-${{{PARAM_YEAR_ENV}:-}}}}"; '
+        f'if [ -z "$FY" ]; then echo "{NO_YEAR}" >&2; exit {SKIPPED}; fi; '
+        'case "$FY" in [12][0-9][0-9][0-9]) ;; *) echo "fiscal year $FY is not a year" >&2; exit 1 ;; esac; '
+    )
+    if loader.utilities:
+        own, every = " ".join(loader.utilities), " ".join(family_utilities or loader.utilities)
+        sh += (
+            f'NAMED="${{{RELEASE_UTILITY_ENV}:-${{{PARAM_UTILITIES_ENV}:-{own}}}}}"; MINE=""; '
+            "for u in ${NAMED^^}; do "
+            f'case " {every} " in *" $u "*) ;; *) echo "$u is not a utility this family loads" >&2; exit 1 ;; esac; '
+            f'case " {own} " in *" $u "*) MINE="$MINE $u" ;; esac; done; '
+            f'if [ -z "$MINE" ]; then echo "{loader.task_id} loads none of $NAMED" >&2; exit {SKIPPED}; fi; '
+        )
+    return sh
+
+
+def loader_task(loader, on_release=False, family_utilities=()):
+    """The keyword arguments of one loader's task: its year and utilities resolved (resolve_year), the lock must be FREE, then the loader as it
+    runs by hand; ALLOW_DB_WRITE=1 on its command alone when its write is gated by it. In a family `on_release`, PGDT_RELEASE_FISCAL_YEAR is the
+    fiscal year of the release event that started the run (its `extra`), empty in a run the clock or a person started."""
     unlock = "ALLOW_DB_WRITE=1 " if loader.gated else ""
     kw = _bash(
         loader.task_id,
-        f"{CHECK_LOCK}; {unlock}{call(loader.run, loader.args)}",
+        f"{resolve_year(loader, family_utilities)}{CHECK_LOCK}; {unlock}{call(loader.run, loader_args(loader))}",
         loader.minutes,
+        skip=SKIPPED if loader.fiscal_year else None,
         pool=POOL,
     )
+    env = dict(kw["env"])
     if on_release:
-        kw["env"] = {**kw["env"], RELEASE_YEAR_ENV: RELEASE_YEAR}
+        env[RELEASE_YEAR_ENV] = RELEASE_YEAR
+    if loader.fiscal_year:
+        env[RELEASE_YEAR_ENV] = env.get(RELEASE_YEAR_ENV, "")
+        env[PARAM_YEAR_ENV] = PARAM_YEAR
+    if loader.utilities:
+        env[RELEASE_UTILITY_ENV] = RELEASE_UTILITY if on_release else ""
+        env[PARAM_UTILITIES_ENV] = PARAM_UTILITIES
+    kw["env"] = env
     return kw
 
 
-# The source asset's event that started an asset-triggered run, read by Airflow's template from the run's context (`triggering_asset_events`).
+def _release_extra(key):
+    """The `extra[key]` of the source asset's event that started an asset-triggered run, read by Airflow's template from the run's context
+    (`triggering_asset_events`); empty in a run the clock or a person started."""
+    return (
+        "{% for events in triggering_asset_events.values() %}{% if loop.first and events %}"
+        "{{ events[-1].extra.get('" + key + "', '') }}{% endif %}{% endfor %}"
+    )
+
+
 RELEASE_YEAR_ENV = "PGDT_RELEASE_FISCAL_YEAR"
-RELEASE_YEAR = (
-    "{% for events in triggering_asset_events.values() %}{% if loop.first and events %}"
-    "{{ events[-1].extra.get('fiscal_year', '') }}{% endif %}{% endfor %}"
-)
+RELEASE_YEAR = _release_extra("fiscal_year")
+RELEASE_UTILITY_ENV = "PGDT_RELEASE_UTILITY"
+RELEASE_UTILITY = _release_extra("utility")
+# The DAG's Params, which a person sets when triggering a run by hand (dag_kwargs); None renders empty.
+PARAM_YEAR_ENV = "PGDT_FISCAL_YEAR"
+PARAM_YEAR = "{{ params.fiscal_year if params.fiscal_year is not none else '' }}"
+PARAM_UTILITIES_ENV = "PGDT_UTILITIES"
+PARAM_UTILITIES = "{{ (params.utilities or []) | join(' ') }}"
+# A loader after one that can skip: it waits on `due` too, and runs when one upstream succeeded and none failed.
+AFTER_A_SKIP = "none_failed_min_one_success"
 TOKYO = "Asia/Tokyo"
 # The release watcher's alias: pgdt_release_check's `announce` adds each release as an event of a family's source asset through it.
 RELEASE_ALIAS = "source-release"
@@ -648,10 +752,40 @@ def schedule(family, sdk=None):
     )
 
 
+def params(family, sdk=None):
+    """The Params of a `yearly` family's DAG, built from `sdk` (airflow.sdk): `fiscal_year`, the year a manual run loads (none: the run's
+    loaders skip unless a release event names one), and for a family of utility loaders `utilities` (none: each loader's own)."""
+    if not family.yearly:
+        return {}
+    if sdk is None:
+        raise ValueError(
+            f"{family.dag_id} loads a named fiscal year: its DAG file passes airflow.sdk to dag_kwargs"
+        )
+    out = {
+        "fiscal_year": sdk.Param(
+            None,
+            type=["null", "integer"],
+            minimum=1000,
+            maximum=2999,
+            description="The fiscal year to load, April to March. Empty: only a year a release event names is loaded.",
+        )
+    }
+    if family.utilities:
+        out["utilities"] = sdk.Param(
+            None,
+            type=["null", "array"],
+            items={"type": "string", "enum": list(family.utilities)},
+            description="The utilities to load. Empty: every loader loads its own.",
+        )
+    return out
+
+
 def dag_kwargs(family, doc, sdk=None):
     """The DAG's own arguments; `doc` is the DAG file's docstring. start_date and the clock are Tokyo time; catchup runs a day Airflow missed, so
-    a due day is never lost, and max_active_runs 1 keeps those runs one after another. `sdk` is airflow.sdk, for a family `on_release`."""
+    a due day is never lost, and max_active_runs 1 keeps those runs one after another. `sdk` is airflow.sdk, for a family `on_release` or `yearly`."""
+    extra = {"params": params(family, sdk)} if family.yearly else {}
     return {
+        **extra,
         "dag_id": family.dag_id,
         "description": f"Load {family.source} into {', '.join(family.tables)}, on the cadence the catalogue records (metadata.table_catalog)",
         "schedule": schedule(family, sdk),
@@ -665,19 +799,19 @@ def dag_kwargs(family, doc, sdk=None):
 
 def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
-    no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets.
-    Returns the tasks in that order."""
+    no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets; a loader after
+    one that can skip also waits on due (AFTER_A_SKIP). Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
-    tasks = [operator(**due_task(family))]
-    for loader in family.loaders:
-        tasks.append(
-            operator(
-                **loader_task(loader, family.on_release),
-                inlets=[source],
-                outlets=assets(asset, *loader.writes),
-            )
-        )
-    for upstream, downstream in zip(tasks, tasks[1:], strict=False):
-        upstream >> downstream
+    due = operator(**due_task(family))
+    tasks = [due]
+    for prev, loader in zip((None, *family.loaders), family.loaders, strict=False):
+        kw = loader_task(loader, family.on_release, family.utilities)
+        if prev is not None and prev.fiscal_year:
+            kw["trigger_rule"] = AFTER_A_SKIP
+        task = operator(**kw, inlets=[source], outlets=assets(asset, *loader.writes))
+        tasks[-1] >> task
+        if "trigger_rule" in kw:
+            due >> task
+        tasks.append(task)
     return tasks

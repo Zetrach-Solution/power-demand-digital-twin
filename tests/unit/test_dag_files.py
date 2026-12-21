@@ -392,12 +392,14 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
     _load_dag_files(monkeypatch, files=())
     import pgdt_loaders
     on = [f for f in pgdt_loaders.FAMILIES.values() if f.on_release]
-    assert [f.key for f in on] == ["jepx"]
+    assert [f.key for f in on] == ["flow", "jepx"]                                             # flow from #1418
     for family in pgdt_loaders.FAMILIES.values():
         _Dag.made = []
         tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / f"{family.dag_id}.py",))
         (dag,) = _Dag.made
         schedule = dag.kw["schedule"]
+        if family.yearly:                                                                         # #1418: a manual run names its year
+            assert isinstance(dag.kw["params"]["fiscal_year"], _Param) and dag.kw["params"]["fiscal_year"].default is None
         if not family.on_release:
             assert schedule == pgdt_loaders.CLOCK, family.key
             continue
@@ -409,6 +411,8 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
             assert "triggering_asset_events" in env["PGDT_RELEASE_FISCAL_YEAR"] and "fiscal_year" in env["PGDT_RELEASE_FISCAL_YEAR"]
     with pytest.raises(ValueError):
         pgdt_loaders.dag_kwargs(on[0], "doc")                                                   # a DAG file that forgets airflow.sdk is refused
+    with pytest.raises(ValueError):
+        pgdt_loaders.dag_kwargs(pgdt_loaders.FAMILIES["meti"], "doc")                           # and so is a yearly family's, for its Param
 
 
 def test_every_dag_with_a_script_task_turns_lineage_on():

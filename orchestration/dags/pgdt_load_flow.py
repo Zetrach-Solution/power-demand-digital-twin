@@ -1,8 +1,11 @@
 """pgdt_load_flow: the ten utilities' published power-flow files, loaded into public_data.flow_measured on the cadence the catalogue records (issue #743).
 
-Loaders: dt/ingest/ingest_flow_measured_fy2024.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py, each as it runs by hand: a bare
-run loads the fiscal year each declares and replaces that year's rows; each takes the database lock itself and refuses a clone with tracked changes.
-The catalogue's cadence is `irregular` (migrate_076): a new year is the project lead's ruling, so only a manual run of this DAG loads.
+Loaders: dt/ingest/ingest_flow_measured.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py (tasks flow, flow_rest, flow_tepco), each
+as it runs by hand with `--fiscal-year N` and its utilities: each replaces one (utility, fiscal year) leaf in one transaction (flow_reload), takes the
+database lock itself and refuses a clone with tracked changes. A year on hold in data/flow_sources.yaml skips with the hold's text.
+The year is the release event's (`on_release`, #1408: pgdt_release_check announces a utility's newer year as an event of source.flow, with
+`utility` and `fiscal_year` in its `extra`), else the Param `fiscal_year` of a manual run, else none and the loaders skip (#1418). The
+catalogue's cadence is `irregular` (migrate_076), so a clock run loads nothing.
 
 The family, its loaders and their tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
@@ -14,6 +17,7 @@ import pathlib
 import sys
 
 import pendulum
+from airflow import sdk
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Asset
 
@@ -25,7 +29,7 @@ from pgdt_pins import enable  # noqa: E402
 FAMILY = pgdt_loaders.FAMILIES["flow"]
 
 with DAG(
-    **pgdt_loaders.dag_kwargs(FAMILY, __doc__),
+    **pgdt_loaders.dag_kwargs(FAMILY, __doc__, sdk),
     start_date=pendulum.datetime(2026, 12, 11, tz="Asia/Tokyo"),
 ) as dag:
     pgdt_loaders.build(FAMILY, BashOperator, Asset)
