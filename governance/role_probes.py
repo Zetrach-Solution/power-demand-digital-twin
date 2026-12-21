@@ -93,13 +93,12 @@ EXP_PRESENT_SQL = "SELECT count(*) = 1 FROM pg_catalog.pg_namespace n WHERE n.ns
 CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
 # One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
-# false. proprietary is not PGDT's (#728). migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
+# false. migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
 # exists (migrate_080). A login's probes take it with SET ROLE (check_role_grants.as_role), skipped until it exists; the engine's gate first, as the cause.
 GATES = {
     "engine": (rf'\bSET ROLE "{ENGINE}"', ENGINE_PRESENT_SQL, f"the role {ENGINE} does not exist yet: migrate_080"),
     "grid": (r"\bgrid\.", GRID_PRESENT_SQL, "the grid schema is not applied yet: migrate_026/027"),
     "exp_estimation": (r"\bexp_estimation\.", EXP_PRESENT_SQL, "the schema exp_estimation does not exist on this database"),
-    "proprietary": (r"\bproprietary\.", EXP_PRESENT_SQL.replace("exp_estimation", "proprietary"), "the schema proprietary does not exist on this database"),
     "calib": (r"\bvalidation\.(?:v_tepco_truth_key|tepco_bank_fy2024_full)\b", CALIB_PRESENT_SQL,
               "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
     "projection": (rf'\bSET ROLE "{PROJECTION}"', f"SELECT to_regrole('{PROJECTION}') IS NOT NULL", f"the role {PROJECTION} does not exist yet: migrate_202612181600"),
@@ -243,7 +242,6 @@ PROBES = {
         ("reads the TEPCO truth keys", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.v_tepco_truth_key LIMIT 1) s;"),
         ("cannot read the whole naming bridge", "denied", "SELECT 1 FROM validation.station_key_map LIMIT 1;"),
         ("cannot read the whole answer key, only TEPCO's view of it", "denied", "SELECT count(*) FROM (SELECT 1 FROM validation.flow_lt_truth LIMIT 1) s;"),
-        ("cannot read proprietary", "denied", "SELECT 1 FROM proprietary.sm_catalog LIMIT 1;"),
         # tables, not views: an insert into a view that cannot be updated fails for that reason before any privilege is checked
         ("cannot write canonical", "denied", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
         ("cannot write public_data", "denied",

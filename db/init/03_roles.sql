@@ -28,9 +28,9 @@ BEGIN
 END
 $$;
 
-COMMENT ON ROLE student_ro    IS '学生: 公開データ全部 + 研究データのうち公開済み(RLS)を読取のみ。専有層は不可視。'; -- cjk-ok: data
-COMMENT ON ROLE researcher_rw IS '研究者: 全層読取 + 研究データへ書込。専有層も読取可。'; -- cjk-ok: data
-COMMENT ON ROLE pi_admin      IS 'PI/管理者: 全層への全権限。専有データの暗号化キーを保持。'; -- cjk-ok: data
+COMMENT ON ROLE student_ro    IS '学生: 公開データ全部 + 研究データのうち公開済み(RLS)を読取のみ。'; -- cjk-ok: data
+COMMENT ON ROLE researcher_rw IS '研究者: 全層読取 + 研究データへ書込。'; -- cjk-ok: data
+COMMENT ON ROLE pi_admin      IS 'PI/管理者: 全層への全権限。'; -- cjk-ok: data
 
 -- ---------------------------------------------------------------------------
 -- Schema USAGE (the door: whether a role can see the schema at all)
