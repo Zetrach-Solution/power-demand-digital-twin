@@ -54,6 +54,13 @@ vars:
   # The ci_read target (profiles.yml, #1230): the test identity of the tests that read labelled data (tests/label_contracts/, tag label_tests). The ci
   # target's login and copy, with the read layer pgdt_read set as the session's role, so the session's current_user is pgdt_read; never pgdt_transform.
   ci_read_target: {schema: dbt_ci, login: pgdt_ci_ro, role: pgdt_read, command: test, copy_setting: pgdt.copy, copy_value: development}
+  # The lake target (profiles.yml, #1400): dbt-duckdb serving one scenario run's KPIs from the Iceberg lake into the publication database. It builds
+  # the models tagged `tag` alone (models/scenario/), with `dbt build` inside the DAG scenario_run, logged in to pgdt_pub as pub_scenario_runner
+  # (migrate_pub_202612211600), for the one run whose id the DAG puts in the environment (`run_id_var`, a UUID: the DAG's RUN_ID_PATTERN). The KPI
+  # table is read at the snapshot `kpi_snapshot_var` names when it is set (lake.KPI_SNAPSHOT_PROPERTY of the run's last hourly snapshot).
+  lake_target: {database: pgdt_pub, schema: scenario, login: pub_scenario_runner, command: build, tag: scenario_lake, dag_id: scenario_run,
+                run_id_var: PGDT_SCENARIO_RUN_ID, kpi_snapshot_var: PGDT_SCENARIO_KPI_SNAPSHOT,
+                run_id_pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
   # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or
@@ -171,6 +178,11 @@ models:
         relation: true
         columns: true
       +enabled: "{{ (target.name != 'dev') | as_bool }}"
+    # The served scenario results (#1400, decision 0081 point 2): read from the Iceberg lake and appended to the publication database by the lake target
+    # alone (var lake_target), never replaced (full_refresh false in each model). Off on every other target: none of them reaches the lake.
+    scenario:
+      +tags: ["scenario_lake"]
+      +enabled: "{{ (target.name == 'lake') | as_bool }}"
   # elementary (#1115, packages.yml): its models in a schema of their own, <target schema>_elementary (dbt_dev_elementary, dbt_prod_elementary),
   # the one custom schema macros/guards.sql admits. Off until those two schemas exist, since neither dbt login may create a schema (dbt/README.md,
   # "Where it writes"): db/migrate_202612211200_elementary_schemas.sql creates them, run once by the superuser. The elementary tests in models/ carry the same switch; tests/unit/test_dbt_project.py holds the

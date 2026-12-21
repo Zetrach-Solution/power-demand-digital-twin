@@ -23,11 +23,14 @@
     The pins are in dbt_project.yml (not secrets). A deliberate change of server edits them in a pull
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
-    The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below. -#}
+    The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below.
+    The lake target (var lake_target) is the other exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below. -#}
 
 {% macro pgdt_assert_safe_target() %}
   {% if target.name in ('ci', 'ci_read') %}
     {{ pgdt_assert_ci_target() }}
+  {% elif target.name == 'lake' %}
+    {{ pgdt_assert_lake_target() }}
   {% else %}
   {% if target.host not in ('127.0.0.1', 'localhost', '::1') %}
     {{ exceptions.raise_compiler_error("refusing to run: host '" ~ target.host ~ "' is not local (127.0.0.1 only)") }}
@@ -119,6 +122,46 @@
   {% endif %}
 {% endmacro %}
 
+{#- The lake target (#1400): dbt-duckdb, the Iceberg catalog attached read-only and the publication database attached as its target. It serves one
+    scenario run's KPIs into pgdt_pub's schema scenario, and nothing else:
+      1. the command is `dbt build` (var lake_target.command), with no --full-refresh: the served table is appended to, never replaced;
+      2. it runs only inside the Airflow DAG scenario_run (lake_target.dag_id; the same fence as the prod target's, not a lock);
+      3. its database and schema are pgdt_pub and scenario, and the run id in the environment (lake_target.run_id_var) is a UUID;
+      4. when it executes, every selected resource carries the tag scenario_lake, and the attached publication database says its current_user is
+         pub_scenario_runner (lake_target.login), whose grants and row-level security (migrate_pub_202612211600) are the database's line under all of it. -#}
+{% macro pgdt_assert_lake_target() %}
+  {% set lake = var('lake_target') %}
+  {% if flags.WHICH != lake.command or flags.FULL_REFRESH %}
+    {{ exceptions.raise_compiler_error("refusing to run: the lake target runs `dbt " ~ lake.command ~ "` alone, never --full-refresh, not `dbt " ~ flags.WHICH ~ "`" ~ (" --full-refresh" if flags.FULL_REFRESH else "")) }}
+  {% endif %}
+  {% if env_var('AIRFLOW_CTX_DAG_ID', '') != lake.dag_id %}
+    {{ exceptions.raise_compiler_error("refusing to run: the lake target runs only in the Airflow DAG " ~ lake.dag_id) }}
+  {% endif %}
+  {% if target.database != lake.database or target.schema != lake.schema %}
+    {{ exceptions.raise_compiler_error("refusing to run: the lake target writes only " ~ lake.database ~ "." ~ lake.schema ~ ", not " ~ target.database ~ "." ~ target.schema) }}
+  {% endif %}
+  {% if not modules.re.match(lake.run_id_pattern, env_var(lake.run_id_var, '')) %}
+    {{ exceptions.raise_compiler_error("refusing to run: " ~ lake.run_id_var ~ " is not a scenario run id (a UUID)") }}
+  {% endif %}
+  {% if execute %}
+    {% set ns = namespace(others=[]) %}
+    {% for uid in selected_resources %}
+      {% set node = graph.nodes.get(uid) %}
+      {% if node is none or lake.tag not in node.tags %}
+        {% set ns.others = ns.others + [uid] %}
+      {% endif %}
+    {% endfor %}
+    {% if ns.others %}
+      {{ exceptions.raise_compiler_error("refusing to run: the lake target builds only tag:" ~ lake.tag ~ ", not " ~ (ns.others | join(', '))) }}
+    {% endif %}
+    {% set who = run_query("select * from postgres_query('" ~ lake.database ~ "', 'select current_user::text')") %}
+    {% set got = who.columns[0].values()[0] if (who is not none and who.rows | length == 1) else none %}
+    {% if got != lake.login %}
+      {{ exceptions.raise_compiler_error("refusing to run: the lake target's " ~ lake.database ~ " session is " ~ got ~ ", not " ~ lake.login) }}
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
     dbt_prod) and nowhere else, but for the views readers read under their own names (below). A test's default custom schema (dbt_test__audit,
     used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
@@ -140,6 +183,8 @@
   {%- endif -%}
   {%- if is_reader_view -%}
     {{ custom_schema_name }}
+  {%- elif target.name == 'lake' -%}
+    {{ var('lake_target').schema }}
   {%- elif target.name in ('ci', 'ci_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}

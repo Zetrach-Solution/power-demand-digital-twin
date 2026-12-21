@@ -28,9 +28,9 @@ COLUMNS = ["run_id", "station_key", "load_eligible", "layer", "series_basis", "i
 def test_the_version_is_above_every_migration_on_main():
     assert apply_pub.version_of(FILE) == "pub_202612211300"
     versions = [int(v) for p in REPO.joinpath("db").rglob("*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
-    assert max(v for v in versions if v != 202612211300) < 202612211300
+    assert max(v for v in versions if v < 202612211300) == 202612211200            # the newest version on main when it was written (pub's or the warehouse's)
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    assert above.index(FILE.name) > above.index("migrate_pub_202612181611_scenario_runner_reads_base_case.sql") and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_after_the_runners_role_without_transaction_control():
@@ -61,7 +61,8 @@ def test_it_grants_the_headroom_plans_inputs_only_as_their_owner_and_grants_yml_
     assert "REVOKE" not in CODE and "POLICY" not in CODE
     _, _, roles = end_state()
     runner = roles["pub_scenario_runner"]
-    assert runner["usage"][-1] == "pub_internal" and runner["select"][-2:] == ["metadata.build_definition", "pub_internal.station_internal"]
+    # migrate_pub_202612211600 adds the served KPIs after this file's two
+    assert runner["usage"][-1] == "pub_internal" and runner["select"][-3:-1] == ["metadata.build_definition", "pub_internal.station_internal"]
     assert runner["columns"] == {"pub_internal.station_internal": COLUMNS}
 
 

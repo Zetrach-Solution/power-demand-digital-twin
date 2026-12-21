@@ -1,0 +1,38 @@
+version: 2
+
+# The scenario results the lake target serves (#1400, decision 0081 point 2). The source is the Iceberg table pddt_scenarios.lake writes, in the catalog
+# the lake target attaches as `lakehouse` (profiles.yml); it exists on that target alone, as the models of this folder do.
+sources:
+  - name: scenario_lake
+    description: "The scenario platform's Iceberg tables (pddt_scenarios.lake), in the REST catalog the lake target attaches read-only."
+    database: lakehouse
+    schema: scenario
+    config:
+      enabled: "{{ (target.name == 'lake') | as_bool }}"
+    tables:
+      - name: scenario_result_kpi
+        description: "Each station's KPIs by scenario version and run, as the run's job appended them."
+
+models:
+  - name: scenario_result_kpi
+    description: >-
+      Each station's KPIs of a scenario run, a screening delta, served to the member whose organisation submitted the run once the run has succeeded.
+      One row per run, station and KPI; read with its scenario version.
+    config:
+      meta:                    # its catalogue row is pgdt_pub's (metadata.table_catalog, written by migrate_pub_202612211600), not the warehouse's
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    columns:
+      - name: run_id
+        description: "The scenario run (scenario.scenario_run.run_id)."
+      - name: scenario_version
+        description: "The run's scenario version, the spec hash."
+      - name: station_id
+        description: "The station the KPI is of."
+      - name: kpi
+        description: "The KPI's name, as its modification type documents it."
+      - name: value
+        description: "The KPI's value."

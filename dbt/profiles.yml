@@ -17,6 +17,12 @@
 # same login and connection as ci, and the role pgdt_read set on every connection (dbt-postgres's `role`, SET ROLE), so its tests run with the
 # read layer's privileges and never the transform role's. `dbt test --target ci_read --select tag:label_tests`; no other target has those tests
 # (dbt_project.yml enables them for ci_read alone). macros/guards.sql holds it to `dbt test`, never storing failures, as pgdt_read on the copy.
+# A fifth target, lake (#1400, decision 0081 point 2), is dbt-duckdb, not Postgres: an in-memory DuckDB that attaches the Iceberg REST catalog
+# (Polaris, the catalog `pgdt`) read-only as `lakehouse`, with the endpoint and the credential of PyIceberg's own settings (the default catalog's
+# PYICEBERG_CATALOG__DEFAULT__URI and __CREDENTIAL, client_id:client_secret, which the scenario job reads too), and attaches the publication database
+# as `pgdt_pub`, its target, over pub_scenario_runner's DSN. The DAG task reads that DSN from the file PGDT_PUB_DSN_RUNNER_FILE names into
+# DBT_ENV_SECRET_PUB_DSN_RUNNER at run time, so dbt scrubs it from its logs. It builds the models tagged scenario_lake alone (models/scenario/);
+# macros/guards.sql holds it to that, to `dbt build` inside the DAG scenario_run, to pub_scenario_runner and to one run id.
 pgdt:
   target: dev
   outputs:
@@ -61,3 +67,28 @@ pgdt:
       schema: dbt_ci
       threads: 1
       retries: 5
+    lake:
+      type: duckdb
+      path: ":memory:"
+      database: pgdt_pub
+      schema: scenario
+      threads: 1
+      extensions: [iceberg, postgres]
+      secrets:
+        - type: iceberg
+          name: lake_catalog
+          client_id: "{{ env_var('PYICEBERG_CATALOG__DEFAULT__CREDENTIAL', ':').split(':')[0] }}"
+          client_secret: "{{ env_var('PYICEBERG_CATALOG__DEFAULT__CREDENTIAL', ':').split(':')[1] }}"
+          oauth2_server_uri: "{{ env_var('PYICEBERG_CATALOG__DEFAULT__URI', '') }}/v1/oauth/tokens"
+          oauth2_scope: "PRINCIPAL_ROLE:ALL"
+      attach:
+        - path: pgdt
+          alias: lakehouse
+          type: iceberg
+          read_only: true
+          options:
+            endpoint: "{{ env_var('PYICEBERG_CATALOG__DEFAULT__URI', '') }}"
+            secret: lake_catalog
+        - path: "{{ env_var('DBT_ENV_SECRET_PUB_DSN_RUNNER', '') }}"
+          alias: pgdt_pub
+          type: postgres
