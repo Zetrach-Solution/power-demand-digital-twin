@@ -29,25 +29,24 @@ def test_the_roster_input_holds_the_fallback_predicate_exactly():
 
 
 def test_the_radius_count_in_build_values_counts_distinct_meshes():
-    """build_values.sql records the long-feeder count the legend reads. The headroom loader flags with the same definition in station_long_feeder_input.sql, which is not on main yet:
-    the test that holds the two files to one definition comes back with the follow-up that lands after the headroom loader (Zetrach-Solution/power-grid-dt-history#848)."""
+    """build_values.sql records the long-feeder count the legend reads. The headroom loader flags with the radius station_roster_input.sql reads (#1372): one definition in both."""
     pieces = ("count(DISTINCT a.mesh_code) AS n", "FROM canonical.mesh_substation_allocation a", "JOIN public_data.census_mesh_1km c ON c.mesh_1km = a.mesh_code AND c.population > 0",
               "WHERE length(a.mesh_code) = 8", "threshold AS (SELECT 4::numeric AS km)", "sqrt(coalesce(i.n, 0) / pi())",
               "JOIN validation.station_key_map k ON k.kind = 'master' AND k.utility = e.utility AND k.key = e.station_id",
               "JOIN lab_data.substation_master sm ON sm.utility = e.utility AND sm.station_id = k.src_name AND sm.node_type = 'haihen'")
-    for name in ("build_values.sql",):
+    for name in ("build_values.sql", "station_roster_input.sql"):
         sql = flat(name)
-        for piece in pieces:
+        for piece in pieces if name == "build_values.sql" else [x for x in pieces if not x.startswith("threshold AS")]:
             assert piece in sql, (name, piece)
         block = sql[sql.index("inhabited AS ("):sql.index("GROUP BY 1, 2")]
         assert "count(*)" not in block, name                                                     # a row count would count an allocation twice
 
 
-EXTRACTS = ("build_values.sql", "service_area_input.sql", "station_long_feeder_input.sql", "station_primary_kv_input.sql", "station_roster_input.sql")
+EXTRACTS = ("build_values.sql", "service_area_input.sql", "station_primary_kv_input.sql", "station_roster_input.sql")
 
 
 def test_each_extract_runs_as_the_read_layers_login_never_the_superuser():
-    """#479 slice 3: the five extracts run as pgdt_ops_ro (db/migrate_202612181620) through docker exec, read-only, and none names the superuser."""
+    """#479 slice 3: the four extracts run as pgdt_ops_ro (db/migrate_202612181620) through docker exec, read-only, and none names the superuser."""
     assert sorted(p.name for p in [PUB / "build_values.sql", *PUB.glob("*_input.sql")]) == sorted(EXTRACTS)
     for name in EXTRACTS:
         text = (PUB / name).read_text(encoding="utf-8")

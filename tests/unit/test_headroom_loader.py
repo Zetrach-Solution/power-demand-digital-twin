@@ -5,12 +5,11 @@ blocks that were sent, so a fault in what the loader sends shows in the read-bac
 What each check is compared with, and the mutant that makes it fail:
   the rows built          values worked out here with a plain sorted list (not the module's code path), the member reasons and flags by hand   a percentile off by one, the wrong sign, a reason mixed up
   the roster agreement    the roster's stored reverse_eligible and load_eligible                                                                a station the two disagree on
-  the long-feeder input   the build's recorded long_feeder_radius_km and long_feeder_flagged                                                    a threshold of 3 km in the file; one station flagged too many
+  the long-feeder radius  the build's recorded long_feeder_radius_km and long_feeder_flagged                                                    a station with no radius; one station flagged too many
   no value, no reason     the Validator's rule that there are none                                                                              a station with no capacity
   the read-back           the rows the rule gives from the files, column by column (duration curves by md5)                                     a bit flipped in what is sent; a stored column or curve that differs
 """
 import hashlib
-import json
 import pathlib
 import re
 import sys
@@ -38,10 +37,6 @@ FALLBACK = {"KANSAI/k4"}            # k4 (added by the one test that needs it): 
 RADII = {"TEPCO/t1": 5.0, "TEPCO/t2": 1.0, "KANSAI/k1": 4.0, "KANSAI/k2": 0.0, "KANSAI/k3": 3.99}           # flagged at 4 km: t1 and k1
 
 
-def radii_text(radii=None, threshold=4):
-    return "".join(json.dumps({"key": k, "radius_km": r, "threshold_km": threshold}) + "\n" for k, r in (RADII if radii is None else radii).items())
-
-
 def unescape(text):
     return text.replace("\\\\", "\x00").replace("\\N", "\x01").replace("\\t", "\t").replace("\\n", "\n").replace("\x00", "\\")
 
@@ -51,10 +46,10 @@ def reason_of(key, basis, member):
 
 
 class Db:
-    def __init__(self, build="2026-10-23", roster=None, series=None, defs=None, stray=None, counts=None, tamper=None, after_commit_only=False, map_defs=None):
+    def __init__(self, build="2026-10-23", roster=None, series=None, defs=None, stray=None, counts=None, tamper=None, after_commit_only=False, map_defs=None, radii=None):
         self.build, self.tamper, self.after_commit_only = build, tamper or {}, after_commit_only
         self.map_defs = dict(map_defs or {})                    # what the run already records of the map's scale and gridlines: {name: (value, unit)}
-        self.roster = dict(ROSTER if roster is None else roster)
+        self.roster, self.radii = dict(ROSTER if roster is None else roster), dict(RADII if radii is None else radii)      # a station missing from radii has no radius
         self.series = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] if series is None else list(series)
         self.defs, self.stray, self.counts, self.scripts = dict(DEFS if defs is None else defs), stray or {}, counts or {}, []
 
@@ -78,7 +73,7 @@ class Db:
         if "FROM metadata.build_definition" in sql:
             return "".join(f"{n}\t{v}\n" for n, v in self.defs.items())
         if "i.series_basis" in sql:
-            return "".join(f"{k}\t{k.split('/')[0]}\t{'' if c is None else c}\t{'opcap_mva' if c is not None else ''}\t{m}\t{r}\t{ld}\t{layer or ''}\t{basis}\t{reason_of(k, basis, m)}\n"
+            return "".join(f"{k}\t{k.split('/')[0]}\t{'' if c is None else c}\t{'opcap_mva' if c is not None else ''}\t{m}\t{r}\t{ld}\t{layer or ''}\t{basis}\t{reason_of(k, basis, m)}\t{self.radii.get(k, '')}\n"
                            for k, (c, layer, basis, m, r, ld) in self.roster.items())
         if "SELECT station_key FROM pub.station_series" in sql:
             return "\n".join(self.series) + "\n"
@@ -126,12 +121,10 @@ def parse(script, name, columns):
     return rows
 
 
-def run(export, monkeypatch, *extra, long_feeder=None, **kwargs):  # noqa: F811
+def run(export, monkeypatch, *extra, **kwargs):  # noqa: F811
     db = Db(**kwargs)
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text() if long_feeder is None else long_feeder, encoding="utf-8")
-    return db, loader.main(export + ["--long-feeder", str(path)] + list(extra))
+    return db, loader.main(export + list(extra))
 
 
 def percentile_values(capacity, net, sign):
@@ -178,10 +171,8 @@ def test_the_own_series_decision_is_one_function_the_whole_loader_goes_through(e
     monkeypatch.setattr(headroom, "series_is_own", lambda row: row["key"] != "TEPCO/t2")                      # a rule that calls t2's series not its own
     db = Db()
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     with pytest.raises(SystemExit, match="headroom.eligibility\(\) says reverse False, load False for TEPCO/t2"):          # the roster's flags, made by the roster loader, still say eligible
-        loader.main(export + ["--long-feeder", str(path)])
+        loader.main(export)
 
 
 def test_the_member_table_carries_no_layer_basis_or_full_reason_column():
@@ -198,9 +189,8 @@ def test_the_apply_commits_each_chunk_with_the_checks_inside_the_database_and_co
     assert len(committed) == 3 and all("IS DISTINCT FROM i" in s and s.count("RAISE EXCEPTION") == 3 for s in committed)
     assert "committed 5 station rows, 1 load rows and 10 flag rows" in capsys.readouterr().out
     monkeypatch.setattr(apply_pub, "psql", Db(counts={"pub.headroom_load": 2}))
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
     with pytest.raises(SystemExit, match="COMMITTED, but the tables hold"):
-        loader.main(export + ["--long-feeder", str(path), "--chunk", "2", "--apply"])
+        loader.main(export + ["--chunk", "2", "--apply"])
 
 
 def test_the_dry_run_rehearses_the_first_and_last_chunk_and_rolls_them_back(export, monkeypatch):  # noqa: F811
@@ -217,10 +207,8 @@ def test_a_roster_the_rule_disagrees_with_stops_before_any_write(export, monkeyp
     roster = {**ROSTER, **roster_edit}
     db = Db(roster=roster)
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     with pytest.raises(SystemExit, match=message):
-        loader.main(export + ["--long-feeder", str(path)])
+        loader.main(export)
     assert not db.scripts
 
 
@@ -229,29 +217,22 @@ def test_a_station_with_no_capacity_has_no_value_and_no_member_reason_and_the_lo
     roster["KANSAI/k1"] = (None, "z1s", "own", 0, 0, 0)
     db = Db(roster=roster)
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     with pytest.raises(SystemExit, match="have no value and no member reason, first 'KANSAI/k1'"):
-        loader.main(export + ["--long-feeder", str(path)])
+        loader.main(export)
     assert not db.scripts
 
 
-@pytest.mark.parametrize("text, message", [
-    (radii_text(threshold=3), "made with threshold \\[3.0\\] km and the build records long_feeder_radius_km = 4"),
-    (radii_text({**RADII, "KANSAI/k3": 4.5}), "flags 3 stations at 4 km and the build records long_feeder_flagged = 2"),
-    (radii_text({**RADII, "KANSAI/k1": 3.99}), "flags 1 stations at 4 km"),
-    (radii_text({k: v for k, v in RADII.items() if k != "KANSAI/k2"}), "holds 4 stations and the roster 5"),
-    (radii_text({**RADII, "Z/9": 1.0}), "holds 6 stations and the roster 5"),
-    (radii_text({**RADII, "KANSAI/k3": -1.0}), "radius -1.0"),
-    (radii_text() + radii_text({"TEPCO/t1": 5.0}), "repeats 'TEPCO/t1'"),
-    ("not json\n", "line 1 is not a JSON object")])
-def test_a_long_feeder_input_that_is_not_the_builds_stops(export, monkeypatch, text, message):  # noqa: F811
-    db = Db()
+@pytest.mark.parametrize("radii, message", [
+    ({**RADII, "KANSAI/k3": 4.5}, "flag 3 stations at 4 km and the build records long_feeder_flagged = 2"),
+    ({**RADII, "KANSAI/k1": 3.99}, "flag 1 stations at 4 km"),
+    ({k: v for k, v in RADII.items() if k != "KANSAI/k2"}, "KANSAI/k2 has no radius: the roster of this run was loaded before the radius: load it again from the current station_roster_input.sql"),
+    ({**RADII, "KANSAI/k3": -1.0}, "radius -1.0"),
+    ({**RADII, "KANSAI/k3": "nan"}, "radius nan")])
+def test_a_roster_radius_that_is_missing_or_not_the_builds_stops(export, monkeypatch, radii, message):  # noqa: F811
+    db = Db(radii=radii)
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(text, encoding="utf-8")
     with pytest.raises(SystemExit, match=message):
-        loader.main(export + ["--long-feeder", str(path)])
+        loader.main(export)
     assert not db.scripts
 
 
@@ -265,9 +246,7 @@ def test_a_missing_definition_stops_and_names_it(export, monkeypatch, missing): 
 
 
 def run_loader(export):  # noqa: F811
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
-    return loader.main(export + ["--long-feeder", str(path)])
+    return loader.main(export)
 
 
 @pytest.mark.parametrize("kwargs, message", [
@@ -321,26 +300,25 @@ def test_tier_notes_other_than_the_exports_are_refused_and_the_guards_hold(expor
     other = tmp_path / "other.json"
     other.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: pytest.fail("the container was reached"))
-    lf = str(tmp_path / "lf.jsonl")
     with pytest.raises(SystemExit, match="sha256 differs"):
-        loader.main(export[:4] + ["--tier-notes", str(other), "--long-feeder", lf])
+        loader.main(export[:4] + ["--tier-notes", str(other)])
     for mode in ("--apply", "--rollback"):
         with pytest.raises(SystemExit, match="ALLOW_DB_WRITE"):
-            loader.main(export + ["--long-feeder", lf, mode])
+            loader.main(export + [mode])
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     for container in ("pgdt-db", "frozen_baseline", "other"):
         monkeypatch.setenv("DT_PUB_CONTAINER", container)
         with pytest.raises(SystemExit, match="refusing container"):
-            loader.main(export + ["--long-feeder", lf, "--apply"])
+            loader.main(export + ["--apply"])
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     for run_id in ("", "r1'; --"):
         with pytest.raises(SystemExit, match="refusing run id"):
-            loader.main(["--run-id", run_id] + export[2:] + ["--long-feeder", lf])
+            loader.main(["--run-id", run_id] + export[2:])
     for chunk in ("0", "1001"):
         with pytest.raises(SystemExit, match="--chunk"):
-            loader.main(export + ["--long-feeder", lf, "--chunk", chunk])
-    with pytest.raises(SystemExit, match="--export, --tier-notes and --long-feeder are required"):
-        loader.main(export)
+            loader.main(export + ["--chunk", chunk])
+    with pytest.raises(SystemExit, match="--export and --tier-notes are required"):
+        loader.main(export[:4])
 
 
 def test_the_rollback_removes_the_runs_rows_from_the_three_tables(monkeypatch):
@@ -429,15 +407,13 @@ def test_a_run_that_already_records_a_different_scale_stops_before_any_write_and
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     db = Db(map_defs={"headroom_map_scale_mw": ("999", "MW")})
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     with pytest.raises(SystemExit, match="already records headroom_map_scale_mw = 999"):
-        loader.main(export + ["--long-feeder", str(path), "--apply"])
+        loader.main(export + ["--apply"])
     assert not db.scripts
     first, _ = run(export, monkeypatch, "--apply")
     again = Db(map_defs=first.map_defs)
     monkeypatch.setattr(apply_pub, "psql", again)
-    assert loader.main(export + ["--long-feeder", str(path), "--apply"]) == 0
+    assert loader.main(export + ["--apply"]) == 0
     assert again.map_defs == first.map_defs and not [s for s in again.scripts if "INSERT INTO metadata.build_definition" in s]
 
 
@@ -445,10 +421,8 @@ def test_a_load_with_no_positive_reached90_stops_instead_of_recording_a_scale_of
     monkeypatch.setattr(loader, "map_values", lambda plan: ([0.0, None], []))                                    # every station at zero: the floor of reached90
     db = Db()
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     with pytest.raises(SystemExit, match="positive reached90"):
-        loader.main(export + ["--long-feeder", str(path)])
+        loader.main(export)
     assert not [s for s in db.scripts if "CREATE TEMP TABLE" in s or "build_definition" in s]
 
 
@@ -459,11 +433,9 @@ def test_the_values_are_split_by_kind_and_a_load_value_above_the_reverse_scale_s
     monkeypatch.setattr(loader, "map_values", lambda plan: ([3.0, 7.5], [50.0]))                                 # load above the reverse scale (8)
     db = Db()
     monkeypatch.setattr(apply_pub, "psql", db)
-    path = pathlib.Path(export[3]).parent / "long_feeder.jsonl"
-    path.write_text(radii_text(), encoding="utf-8")
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     with pytest.raises(SystemExit, match="load reached90 of 50 MW is above the map's scale of 8 MW"):
-        loader.main(export + ["--long-feeder", str(path), "--apply"])
+        loader.main(export + ["--apply"])
     assert not [s for s in db.scripts if "CREATE TEMP TABLE" in s or "build_definition" in s]                   # nothing was sent, nothing recorded
 
 

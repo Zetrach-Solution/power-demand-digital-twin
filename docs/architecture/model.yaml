@@ -400,7 +400,7 @@ components:
   headroom_loader:
     name: Headroom loader
     technology: db/pub/load_headroom.py
-    description: loads the indicative headroom
+    description: loads headroom with the roster's radius
     to_be: {change: retires, decisions: ["0081"]}
 
 infrastructure:

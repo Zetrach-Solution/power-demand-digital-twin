@@ -16,8 +16,8 @@ from dt.db import bind  # noqa: E402
 from dt.publish import station_roster as roster  # noqa: E402
 
 
-def fact(key, utility="A", name="n", opcap=40.0, layer="z1", neg=False, fallback=False):
-    return {"key": key, "utility": utility, "name": name, "opcap_mva": opcap, "layer": layer, "neg_gross": neg, "series_fallback": fallback}
+def fact(key, utility="A", name="n", opcap=40.0, layer="z1", neg=False, fallback=False, radius=0.9772050238058398):
+    return {"key": key, "utility": utility, "name": name, "opcap_mva": opcap, "layer": layer, "neg_gross": neg, "series_fallback": fallback, "radius_km": radius}
 
 
 def entry(series="own", tier="T3_proxy"):
@@ -25,7 +25,7 @@ def entry(series="own", tier="T3_proxy"):
 
 
 def derive(**kw):
-    return roster.derive(fact("A/1", **{k: v for k, v in kw.items() if k in ("opcap", "layer", "neg", "fallback")}), entry(kw.get("series", "own"), kw.get("tier", "T3_proxy")), kw.get("municipality"), kw.get("municipality_code"))
+    return roster.derive(fact("A/1", **{k: v for k, v in kw.items() if k in ("opcap", "layer", "neg", "fallback", "radius")}), entry(kw.get("series", "own"), kw.get("tier", "T3_proxy")), kw.get("municipality"), kw.get("municipality_code"))
 
 
 def test_a_station_with_its_own_series_no_negative_demand_and_no_measurement_is_eligible_for_both_sets():
@@ -60,9 +60,16 @@ def test_a_covariate_less_fallback_is_in_neither_set_has_no_headroom_and_its_rea
     for series in ("shared", "not_available"):
         assert derive(layer="z2", fallback=True, series=series)[1]["ineligible_reason"] == "no-own-series"                         # after the series test
     assert derive(layer="z2", fallback=False)[0]["rank_eligible_member"] is True                                                   # a z2 station with covariates is a member as before
-    for key in ("series_fallback",):
+    for key in ("series_fallback", "radius_km"):
         with pytest.raises(KeyError):
             roster.derive({k: v for k, v in fact("A/1").items() if k != key}, entry(), None, None)                                      # a facts line made before the ruling has none
+
+
+def test_the_internal_row_carries_the_radius_and_a_negative_or_nan_radius_stops():
+    assert derive()[1]["radius_km"] == 0.9772050238058398 and derive(radius=0)[1]["radius_km"] == 0.0                                 # no inhabited mesh: 0, and the station is kept
+    for bad in (-0.5, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="radius_km"):
+            derive(radius=bad)
 
 
 def test_headroom_eligibility_is_the_member_filter_plus_a_capacity_and_load_adds_layer_z1():
@@ -193,9 +200,11 @@ class Db:
         def text(value, column=None):
             if value is None:
                 return chr(92) + "N"
-            return loader.format_real(float(value)) if column == "capacity_mw" else {"t": "true", "f": "false"}.get(value, value)      # the real column prints as the shortest text that reads back
+            if column in ("capacity_mw", "radius_km"):                                         # a real or a double prints as the shortest text that reads back
+                return loader.format_real(float(value), column == "radius_km")
+            return {"t": "true", "f": "false"}.get(value, value)
         return (["station" + chr(9) + chr(9).join(text(r[c], c) for c in loader.STATION_COLUMNS) for r in block("st_in", loader.STATION_COLUMNS)]
-                + ["internal" + chr(9) + chr(9).join(text(r[c]) for c in loader.INTERNAL_COLUMNS) for r in block("si_in", loader.INTERNAL_COLUMNS)])
+                + ["internal" + chr(9) + chr(9).join(text(r[c], c) for c in loader.INTERNAL_COLUMNS) for r in block("si_in", loader.INTERNAL_COLUMNS)])
 
     def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
         sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
@@ -340,6 +349,7 @@ def test_the_rollback_removes_the_roster_but_is_refused_while_another_table_hold
 
 def test_real_values_print_as_postgresql_prints_them():
     assert [loader.format_real(v) for v in (40.0, 12.5, 5.5, 0.3, 1234.5, 66.0)] == ["40", "12.5", "5.5", "0.3", "1234.5", "66"]
+    assert [loader.format_real(v, True) for v in (0.0, 2.0, 0.9772050238058398)] == ["0", "2", "0.9772050238058398"]      # radius_km is a double: no float32 rounding
 
 
 def test_the_facts_query_is_read_only_names_the_register_basis_and_the_published_runs_and_reads_no_tier_or_voltage():
@@ -354,10 +364,11 @@ def test_the_facts_query_is_read_only_names_the_register_basis_and_the_published
 
 def test_a_facts_line_without_series_fallback_stops_the_loader_and_the_dry_run_prints_the_counts_per_area(files, tmp_path, monkeypatch, capsys):
     old = tmp_path / "old_facts.jsonl"
-    lines = [{k: v for k, v in f.items() if k != "series_fallback"} for f in FACTS]
-    old.write_text(chr(10).join(json.dumps(x) for x in lines) + chr(10), encoding="utf-8")
-    with pytest.raises(SystemExit, match="not a roster fact line"):
-        loader.main(files[:2] + ["--facts", str(old)] + files[4:])
+    for key in ("series_fallback", "radius_km"):                                              # a facts file made before the ruling, or before the radius moved into the roster
+        lines = [{k: v for k, v in f.items() if k != key} for f in FACTS]
+        old.write_text(chr(10).join(json.dumps(x) for x in lines) + chr(10), encoding="utf-8")
+        with pytest.raises(SystemExit, match="not a roster fact line"):
+            loader.main(files[:2] + ["--facts", str(old)] + files[4:])
     monkeypatch.setattr(apply_pub, "psql", Db())
     assert loader.main(files) == 0
     out = capsys.readouterr().out

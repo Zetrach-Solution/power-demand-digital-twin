@@ -92,15 +92,19 @@ def test_one_read_only_login_with_no_password_whose_one_grant_is_pgdt_read():
 
 
 def test_the_declared_relations_are_what_the_five_extracts_read():
+    """#1372 folded station_long_feeder_input.sql into station_roster_input.sql: four extracts remain, and the applied rows that name the folded one stand for the roster's read."""
     reads = _extract_reads()
-    assert len(EXTRACTS) == 5 and all(p.exists() for p in EXTRACTS)
+    assert len(EXTRACTS) == 4 and all(p.exists() for p in EXTRACTS)
     assert sorted(_declared()) == sorted(reads) == sorted(role_probes.EXTRACT_READS)
     assert not [r for r in reads if r.startswith("proprietary.")]
     # each row names its extracts: "all five" or the list, in the files' order
     code = _code(SQL)
+    five = ["build_values", "service_area_input", "station_long_feeder_input", "station_primary_kv_input", "station_roster_input"]
     for rel, names in reads.items():
-        named = "all five" if len(names) == 5 else ", ".join(names)
-        assert f"('{rel}', '{named}')" in code, rel
+        named = re.search(rf"[(]'{re.escape(rel)}', '([^']*)'[)]", code).group(1)
+        declared = five if named == "all five" else named.split(", ")
+        assert declared == [n for n in five if n in declared], rel
+        assert {"station_roster_input" if n == "station_long_feeder_input" else n for n in declared} == set(names), rel
 
 
 def test_pgdt_read_gains_select_on_a_missing_extract_relation_and_nothing_else():
