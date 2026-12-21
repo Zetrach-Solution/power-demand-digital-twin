@@ -370,7 +370,6 @@ repos:
             db/pub/grants\.yml$|
             db/pub/make_snapshot\.py$|
             db/pub/service_area_input\.sql$|
-            db/pub/station_long_feeder_input\.sql$|
             db/pub/station_primary_kv_input\.sql$|
             db/pub/station_roster_input\.sql$|
             db/rehearsal/grid_rehearsal\.sh$|
