@@ -267,6 +267,12 @@ def log_snapshots(snapshots: Mapping[str, int]) -> None:
         mlflow.log_inputs(datasets=datasets, contexts=none, tags_list=none)
 
 
+def logged_snapshots(run: Run, table: str) -> list[int]:
+    """The snapshot ids of `table` that `run` logged as inputs (`log_snapshots`), in no particular order."""
+    inputs = run.inputs.dataset_inputs if run.inputs is not None else []
+    return [int(d.dataset.digest) for d in inputs if d.dataset.name == table]
+
+
 def summary(deltas: Sequence[Delta]) -> dict[str, float]:
     """The run's summary metrics, computed from its deltas (`engine.run`, one per station):
 

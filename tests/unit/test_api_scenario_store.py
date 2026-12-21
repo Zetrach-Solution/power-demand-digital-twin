@@ -45,6 +45,8 @@ class FakeConn:
                    and r["status"] in ("queued", "running", "succeeded")][:1]
         elif sql == store.SCENARIO_READ:
             out = [r for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation()]
+        elif sql == store.SCENARIO_KPIS:
+            out = [{"station_id": "s", "kpi": "k", "value": 1.0}]
         else:
             out = [{}]
         return type("Cursor", (), {"fetchall": lambda _self: out})()
@@ -146,6 +148,26 @@ def test_the_status_of_a_run_reads_as_its_organisation_and_another_organisations
         assert r.status(ORG, bad) is None
     reads = [(s, p) for s, p, _ in conn.seen if s == store.SCENARIO_READ]
     assert len(reads) == 3 and all(isinstance(p[0], uuid.UUID) for _, p in reads)                             # the id is bound as a UUID
+
+
+def test_the_kpis_are_read_in_one_transaction_of_the_organisation_for_a_succeeded_run_only_and_rls_is_the_only_filter():
+    done, running, theirs = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    rows = [{"run_id": done, "organisation": ORG, "status": "succeeded"}, {"run_id": running, "organisation": ORG, "status": "running"},
+            {"run_id": theirs, "organisation": "org-b", "status": "succeeded"}]
+    conn = FakeConn(rows=rows)
+    r = runs(conn)
+    row, page = r.kpis(ORG, str(done), 3, ("A/1", "k"))
+    assert row["run_id"] == done and page == [{"station_id": "s", "kpi": "k", "value": 1.0}] and conn.transactions == 1
+    work = [(s, p) for s, p, in_tx in conn.seen if in_tx]
+    assert work == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_READ, (done,)), (store.SCENARIO_KPIS, (done, "A/1", "k", 3))]
+    assert r.kpis(ORG, str(running), 3) == (rows[1], [])                                                      # not succeeded: no KPI read
+    assert r.kpis(ORG, str(theirs), 3) is None and r.kpis(ORG, str(uuid.uuid4()), 3) is None                  # hidden as the status hides it
+    for bad in ("not-a-uuid", "", "1; DROP TABLE x"):
+        assert r.kpis(ORG, bad, 3) is None
+    assert [p for s, p, _ in conn.seen if s == store.SCENARIO_KPIS] == [(done, "A/1", "k", 3)]
+    sql = store.SCENARIO_KPIS
+    assert "organisation" not in sql and ORG not in sql and "%s" in sql and "ORDER BY station_id, kpi LIMIT %s" in sql   # bound; RLS filters
+    assert "(station_id, kpi) > (%s, %s)" in sql
 
 
 def test_no_organisation_is_refused_before_any_connection():

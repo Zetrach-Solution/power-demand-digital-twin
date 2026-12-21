@@ -4565,7 +4565,9 @@ It also reads `pub.station`, `pub.station_series` and `metadata.build_info` (USA
 
 The Lead's host steps, after the migration: set the role's password with `ALTER ROLE pub_scenario_runner PASSWORD ...` over stdin, as for the other
 login roles. Then write its DSN as the first line of a file outside every repository, mode 600, on the Airflow account (`pgdt-svc`), and name
-that file in the host setting `PGDT_PUB_DSN_RUNNER_FILE` (`conf/deploy/host.env.template`). The DAG passes the path into its tasks' environment.
+that file in the host setting `PGDT_PUB_DSN_RUNNER_FILE` (`conf/deploy/host.env.template`). The DAG passes the path into its tasks' environment;
+its `serve` task (dbt, target `lake`) reads the DSN from the file into `DBT_ENV_SECRET_PUB_DSN_RUNNER` and appends the run's KPIs to
+`scenario.scenario_result_kpi` while the run is still `running`, so the Airflow account also needs dbt's environment (`dbt/.venv`, with dbt-duckdb).
 Each run is also an MLflow run in the experiment `scenario-engine` (`pddt_scenarios.tracking`), so the host setting `MLFLOW_TRACKING_URI` must
 be set for Airflow ("MLflow on ESI"): a step refuses to start without it. A model version with no published build fails the run at its first area, and its row's
 `error` names the model URI.

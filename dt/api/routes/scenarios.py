@@ -1,5 +1,6 @@
 """The scenario runs (decision 0081 points 3, 5.3 and 6), the Async Request-Reply pattern: a member submits a scenario spec (POST /v1/scenarios/runs,
-202 with the status route in `Location`) and reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}).
+202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
+succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before).
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
 caller's organisation, reuses that organisation's open or succeeded run of the same spec hash or inserts a queued one, and triggers `scenario_run` in
@@ -10,14 +11,16 @@ it answers 503 and writes nothing. Only the spec model enters this API: the engi
 The organisation is the one the verified token names (dt/api/tokens.py, `organisation_from_claims`), never a header, a parameter or the path. The
 store (dt/api/store.py, `ScenarioRuns`) reads as pub_scenario_w with the organisation set for the transaction, and the database's row-level security
 is the only filter: no organisation `WHERE` is written here. So another organisation's run, an unknown run and a run id that is not a UUID read alike,
-and answer the one 404. No result is served: results are dbt models in schema pub built from the Iceberg tables (decision 0081 point 2), and this API
-reads no Iceberg.
+and answer the one 404. The KPIs are the table scenario.scenario_result_kpi, which the DAG scenario_run's dbt step serves from the Iceberg tables
+(decision 0081 point 2) before the run succeeds; this API reads no Iceberg.
 
 The store is made on the route's first request, not at start, so a deployment without PGDT_PUB_DSN_SCENARIO serves every other route as before; this
 one answers 503 until the store can be made and used.
 """
 
+import base64
 import datetime
+import json
 import logging
 import threading
 from collections.abc import Callable
@@ -49,6 +52,8 @@ NOT_FOUND = {"code": "not-found", "message": "not found"}
 UNAVAILABLE = {"code": "unavailable", "message": "unavailable"}
 INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"}
 QUOTA = {"code": "quota", "message": "the organisation has its quota of runs queued or running"}
+NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
+KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
 STATUS_ROUTE = "/api/v1/scenarios/runs/{run_id}"  # as the client sees it: the gateway strips /api
 log = logging.getLogger(__name__)
 
@@ -179,3 +184,84 @@ def add_routes(
         if row is None:
             return JSONResponse(status_code=404, content=NOT_FOUND)
         return run_answer(row)
+
+    @router.get(
+        "/v1/scenarios/runs/{run_id}/kpis",
+        **api.route("station_summary", [], organisation_reads=["scenario.scenario_result_kpi"]),
+    )  # per-station KPIs, no hourly value: the station summary grain
+    def scenario_run_kpis(
+        request: Request, run_id: str, limit: str | None = None, cursor: str | None = None
+    ) -> Any:  # limit and cursor as text: kpi_page reads them, so a bad one is the fixed 400
+        """The KPIs of one succeeded scenario run of the caller's organisation, a page at a time: run_id, spec_hash, rows of station_id, kpi and value
+        ordered by both, limit, truncated and next, the cursor of the next page. 409 `not_ready` with the status for a run that has not succeeded; the
+        status route's 403, 404 and 503; 400 for any other parameter, a repeat, a limit outside 1 to KPI_LIMIT_MAX or a cursor this route did not give."""
+        organisation = request.scope.get("organisation")
+        if not isinstance(organisation, str) or not organisation:
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        page = kpi_page(request.query_params)
+        if page is None:
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        size, after = page
+        try:
+            found = runs().kpis(
+                organisation, run_id, size + 1, after
+            )  # one more than the page: whether there is a next one
+        except (
+            Exception
+        ) as e:  # as the status route: the route is unavailable, the rest of the API is not
+            log.warning("the scenario run KPIs are unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if found is None:
+            return JSONResponse(status_code=404, content=NOT_FOUND)
+        row, rows = found
+        if (
+            row["status"] != "succeeded"
+        ):  # Async Request-Reply: the client polls the status route until the run succeeds
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
+        truncated = len(rows) > size
+        rows = rows[:size]
+        return {
+            "run_id": str(row["run_id"]),
+            "spec_hash": row["spec_hash"],
+            "rows": [
+                {"station_id": r["station_id"], "kpi": r["kpi"], "value": r["value"]} for r in rows
+            ],
+            "limit": size,
+            "truncated": truncated,
+            "next": cursor_of(rows[-1]["station_id"], rows[-1]["kpi"]) if truncated else None,
+        }
+
+
+def cursor_of(station_id: str, kpi: str) -> str:
+    """The opaque cursor naming the last row of a page: base64url of the JSON pair, unpadded."""
+    return base64.urlsafe_b64encode(json.dumps([station_id, kpi]).encode()).decode().rstrip("=")
+
+
+def kpi_page(query: Any) -> tuple[int, tuple[str, str]] | None:
+    """(limit, keyset) from the query, or None: a parameter but limit and cursor, a repeat, a limit that is not 1 to KPI_LIMIT_MAX in plain digits, or
+    a cursor that is not one `cursor_of` makes."""
+    if set(query.keys()) - {"limit", "cursor"} or any(
+        len(query.getlist(k)) > 1 for k in query.keys()
+    ):
+        return None
+    text = query.get("limit", str(KPI_LIMIT_DEFAULT))
+    if (
+        not (text.isascii() and text.isdigit() and len(text) <= 4)
+        or not 1 <= int(text) <= KPI_LIMIT_MAX
+    ):
+        return None
+    after = ("", "")
+    if "cursor" in query:
+        try:
+            raw = query["cursor"]
+            pair = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode())
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not (
+            isinstance(pair, list)
+            and len(pair) == 2
+            and all(isinstance(p, str) and p for p in pair)
+        ):
+            return None
+        after = (pair[0], pair[1])
+    return int(text), after

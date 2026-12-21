@@ -237,8 +237,9 @@ def task(task_id, run, minutes, *, args="", env=None, skip=None):
 
 # ---- dbt: the one way a DAG runs it (IWA-123) ---------------------------------------------------------------------------------------------------------
 # dbt is not in requirements_lock.txt (dbt-adapters needs protobuf<7, the engine's lock has protobuf 7): it has its own uv project in the checkout's dbt/,
-# built with `cd dbt && uv sync --frozen`, and a task calls that venv's dbt, never the engine's Python. Two DAGs run it, through dbt_task alone: pgdt_dbt
-# builds the prod target, and pgdt_verify runs the contracts' tests on it, read only. Both log in as the prod target's dbt_runner (dbt/profiles.yml).
+# built with `cd dbt && uv sync --frozen`, and a task calls that venv's dbt, never the engine's Python. Three DAGs run it, through dbt_task alone: pgdt_dbt
+# builds the prod target, and pgdt_verify runs the contracts' tests on it, read only, both as the prod target's dbt_runner (dbt/profiles.yml); scenario_run
+# builds the lake target, as pub_scenario_runner.
 
 # The one Airflow pool every writer of the warehouse runs in, one slot (orchestration/pgdt_loaders.py, "The database lock and the pool"). Every dbt task runs
 # in it too: two dbt runs at once can exceed dbt_runner's connection limit (2) and share the project's target folder.
@@ -254,7 +255,8 @@ DBT_TARGET = "prod"  # dbt/profiles.yml: schema dbt_prod; dbt/macros/guards.sql 
 # PGOPTIONS is pinned empty, so a caller's server options never reach dbt; the read-only task sets READ_ONLY there. libpq sends it with the login, and the
 # server makes every transaction of the session read only: a write, a stored failure among them, fails at the server.
 READ_ONLY = "-c default_transaction_read_only=on"
-DBT_PINNED = tuple(dict.fromkeys(("DT_DSN", "ALLOW_DB_WRITE", "DBT_PROFILES_DIR", "DBT_ENV_SECRET_PASSWORD", "PGOPTIONS") + PINNED))
+DBT_PINNED = tuple(dict.fromkeys(("DT_DSN", "ALLOW_DB_WRITE", "DBT_PROFILES_DIR", "DBT_ENV_SECRET_PASSWORD", "DBT_ENV_SECRET_PUB_DSN_RUNNER", "PGOPTIONS")
+                                 + PINNED))
 # DT_DB_CONTAINER and DT_DB_SUPERUSER are the pins of the dt/db route above: an engine task of a dbt DAG reads pgdt-db through it as the default read-only
 # role. dbt does not read them. The connection is DBT_PORT and DBT_DBNAME, each overridable from the scheduler's environment; DBT_HOST defaults to 127.0.0.1.
 DBT_ENV = {
@@ -269,10 +271,20 @@ DBT_ENV = {
     "DBT_PORT": os.environ.get("DBT_PORT") or "15432",
     "DBT_DBNAME": os.environ.get("DBT_DBNAME") or retired_names.live("pgdt_db"),
     "DBT_ENV_SECRET_PASSWORD": "",  # pinned empty: only the password file can supply it, never the scheduler's environment
+    "DBT_ENV_SECRET_PUB_DSN_RUNNER": "",  # the lake target's DSN, pinned empty the same way: only its file supplies it
     "PGOPTIONS": "",
     "PGDT_STATE_DIR": STATE_DIR,
 }
 DBT_READ_PASSWORD = read_secret_file("DBT_ENV_SECRET_PASSWORD", DBT_PASSWORD_FILE, "the dbt_runner password")
+# The lake target (dbt/profiles.yml, #1400): dbt-duckdb, which never touches the warehouse. Its one secret is pub_scenario_runner's DSN, from the file the
+# host setting PGDT_PUB_DSN_RUNNER_FILE names, never the dbt_runner password; it checks no warehouse lock.
+LAKE_TARGET = "lake"
+PUB_DSN_RUNNER_FILE = paths.setting("PGDT_PUB_DSN_RUNNER_FILE", required=False) or ""
+DBT_SECRETS = {  # target: (the host setting naming its secret's file, that file, the fragment that reads it)
+    DBT_TARGET: ("PGDT_DBT_PASSWORD_FILE", DBT_PASSWORD_FILE, DBT_READ_PASSWORD),
+    LAKE_TARGET: ("PGDT_PUB_DSN_RUNNER_FILE", PUB_DSN_RUNNER_FILE,
+                  read_secret_file("DBT_ENV_SECRET_PUB_DSN_RUNNER", PUB_DSN_RUNNER_FILE, "the pub_scenario_runner DSN")),
+}
 # A run that writes takes no part while the development database's lock is held: the merge gate, a loader or a migration is using it. dt.db.lock --status
 # exits 0 only for FREE (1 held, 2 stale, 3 unusable). Read-only work neither takes nor checks it (dt/db/lock.py).
 DBT_CHECK_LOCK = (
@@ -284,23 +296,28 @@ DBT_CHECK_LOCK = (
 RUN_KIND = 'case "${AIRFLOW_CTX_DAG_RUN_ID:-}" in manual__*) manual=1 ;; *) manual=0 ;; esac'
 
 
-def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False):
-    """The keyword arguments of one dbt task, for `BashOperator(**dbt_task(...))`: `dbt deps`, then `dbt <args> --target prod` from the dbt project's
+def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET):
+    """The keyword arguments of one dbt task, for `BashOperator(**dbt_task(...))`: `dbt deps`, then `dbt <args> --target <target>` from the dbt project's
     folder, judged by its exit code, in POOL. `scheduled`, when given, is the command a run that is not manual runs instead. `read_only` is for a command
-    that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE."""
+    that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is prod, or lake
+    (LAKE_TARGET), which reads pub_scenario_runner's DSN instead of the password and checks no warehouse lock: it never touches the warehouse."""
+    if target not in DBT_SECRETS or (target == LAKE_TARGET and (read_only or scheduled is not None)):
+        raise ValueError(f"{task_id}: target {target!r} is prod or lake, and lake is neither read only nor scheduled")
+    setting, secret_file, read_secret = DBT_SECRETS[target]
+    unset = [name for name, value in (("PGDT_DAG_STATE_DIR", STATE_DIR), (setting, secret_file)) if not value]
     if DBT_REFUSED:
         command = f'echo "refusing to run: {DBT_REFUSED}. dbt runs in its own Linux venv, never through interop (decision 0009)" >&2; exit 1'
-    elif DBT_UNSET:
-        command = (f'echo "refusing to run: the host setting {" and ".join(DBT_UNSET)} is not set, in the environment or in the '
+    elif unset:
+        command = (f'echo "refusing to run: the host setting {" and ".join(unset)} is not set, in the environment or in the '
                    f'host env file (conf/deploy/host.env.template)" >&2; exit 1')
     else:
         command = (
             f'cd "{DBT_DIR}" && '
             f'if [ ! -x "{DBT}" ]; then echo "no dbt environment at {DBT}: run  cd dbt && uv sync --frozen" >&2; exit 1; fi && '
-            + ("" if read_only else f"{DBT_CHECK_LOCK} && ")
-            + f'{DBT_READ_PASSWORD} && "{DBT}" deps && '
-            + (f'"{DBT}" {args} --target {DBT_TARGET}' if scheduled is None else
-               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {DBT_TARGET}')
+            + ("" if read_only or target == LAKE_TARGET else f"{DBT_CHECK_LOCK} && ")
+            + f'{read_secret} && "{DBT}" deps && '
+            + (f'"{DBT}" {args} --target {target}' if scheduled is None else
+               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {target}')
         )
     if not minutes > 0:
         raise ValueError(f"{task_id}: a task needs a time limit, in minutes")

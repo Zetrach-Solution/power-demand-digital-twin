@@ -1801,6 +1801,81 @@
      ]
     }
    },
+   "/v1/scenarios/runs/{run_id}/kpis": {
+    "get": {
+     "description": "The KPIs of one succeeded scenario run of the caller's organisation, a page at a time: run_id, spec_hash, rows of station_id, kpi and value\nordered by both, limit, truncated and next, the cursor of the next page. 409 `not_ready` with the status for a run that has not succeeded; the\nstatus route's 403, 404 and 503; 400 for any other parameter, a repeat, a limit outside 1 to KPI_LIMIT_MAX or a cursor this route did not give.",
+     "operationId": "scenario_run_kpis_v1_scenarios_runs__run_id__kpis_get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      },
+      {
+       "in": "query",
+       "name": "limit",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Limit"
+       }
+      },
+      {
+       "in": "query",
+       "name": "cursor",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Cursor"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Scenario Run Kpis",
+     "x-grain": "station_summary",
+     "x-reads": [],
+     "x-reads-organisation": [
+      "scenario.scenario_result_kpi"
+     ]
+    }
+   },
    "/v1/service-areas": {
     "get": {
      "description": "The geometry changes with a rebuild, so an immutable copy may only live at an address that carries the build's content hash. This path is never\ncached (the middleware's no-store) and sends the caller to the current address.",
@@ -2752,6 +2827,13 @@
     "GET"
    ],
    "scenario_run_status"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}/kpis",
+   [
+    "GET"
+   ],
+   "scenario_run_kpis"
   ]
  ]
 }

@@ -187,6 +187,27 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
     ]
 
 
+def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_without_one(
+    catalog: SqlCatalog,
+    client: MlflowClient,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(job, "_catalog", lambda: catalog)
+    store, source = MemoryRuns(), Synthetic()
+    run_id, empty = store.add(_spec()), store.add(ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024}}))
+    for a in job.plan(run_id, store=store, catalog=catalog, source=source, client=client):
+        job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
+    kpis = catalog.load_table(lake.KPI_TABLE)
+    assert len(kpis.snapshots()) == 2                                          # one append per area: the last holds both areas' KPIs
+    assert job.kpi_snapshot(run_id, catalog=catalog, client=client) == kpis.current_snapshot().snapshot_id
+    assert job.plan(empty, store=store, catalog=catalog, source=source, client=client) == []
+    assert job.kpi_snapshot(empty, catalog=catalog, client=client) is None    # no area wrote: nothing to read at
+    for rid, line in ((run_id, str(kpis.current_snapshot().snapshot_id)), (empty, "")):
+        assert job.kpi_snapshot_main(["--run-id", rid]) == 0
+        assert capsys.readouterr().out.splitlines()[-1] == line
+
+
 def test_a_run_that_is_not_queued_is_refused_at_claim_and_left_as_it_is(
     catalog: SqlCatalog, client: MlflowClient
 ):

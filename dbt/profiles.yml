@@ -22,7 +22,8 @@
 # PYICEBERG_CATALOG__DEFAULT__URI and __CREDENTIAL, client_id:client_secret, which the scenario job reads too), and attaches the publication database
 # as `pgdt_pub`, its target, over pub_scenario_runner's DSN. The DAG task reads that DSN from the file PGDT_PUB_DSN_RUNNER_FILE names into
 # DBT_ENV_SECRET_PUB_DSN_RUNNER at run time, so dbt scrubs it from its logs. It builds the models tagged scenario_lake alone (models/scenario/);
-# macros/guards.sql holds it to that, to `dbt build` inside the DAG scenario_run, to pub_scenario_runner and to one run id.
+# macros/guards.sql holds it to that, to `dbt build` inside the DAG scenario_run, to pub_scenario_runner and to one run id. dbt-duckdb stages the
+# build in a local DuckDB temporary table and appends with INSERT ... SELECT, so the runner needs its INSERT alone and creates nothing in pgdt_pub.
 pgdt:
   target: dev
   outputs:
@@ -74,6 +75,8 @@ pgdt:
       schema: scenario
       threads: 1
       extensions: [iceberg, postgres]
+      # PostgreSQL refuses COPY FROM on a table under row-level security (sql-copy.html, Notes): DuckDB's postgres extension sends INSERT ... VALUES instead
+      settings: {pg_query_mode: PLAIN_QUERY_TEXT}
       secrets:
         - type: iceberg
           name: lake_catalog

@@ -499,8 +499,9 @@ relations:
   scenario_base_case: {from: scenario_engine, to: warehouse_db, verb: Reads the base case run, protocol: SQL, status: planned}
   scenario_writes: {from: scenario_engine, to: scenario_results, verb: Writes deltas and KPIs, protocol: "PyIceberg, Iceberg REST",
                     status: planned}
-  dbt_reads_results: {from: dbt, to: scenario_results, verb: Reads results by snapshot, protocol: dbt-duckdb, status: planned}
-  dbt_serves: {from: dbt, to: pub_db, verb: "Builds KPIs, curves, headroom", protocol: SQL, status: planned}
+  # parked: built on main (scenario_run's serve step, dbt target lake; #1410), not running until the scenario platform runs
+  dbt_reads_results: {from: dbt, to: scenario_results, verb: Reads results by snapshot, protocol: dbt-duckdb, status: parked}
+  dbt_serves: {from: dbt, to: pub_db, verb: "Builds KPIs, curves, headroom", protocol: SQL, status: parked}
   api_registers: {from: api, to: scenario_registry, verb: Registers scenario versions, protocol: SQL, status: planned}
   api_sidecar: {from: api, to: scenario_sidecar, verb: "Tier 2: one station", protocol: "HTTP, loopback", status: planned}
   api_airflow: {from: api, to: airflow, verb: "Tier 3: starts scenario_run, reads its state", protocol: Airflow REST API v2,
@@ -547,7 +548,7 @@ relations:
   exports_policy: {from: api_exports, to: api_policy, verb: "Checks limits, records each file", protocol: call}
   store_builders: {from: api_store, to: api_builders, verb: Renders export rows, protocol: call}
   store_member_view: {from: api_store, to: pub_db, verb: Reads the member view, protocol: SQL as pub_api_ro}
-  store_scenario_runs: {from: api_store, to: pub_db, verb: "Reads its organisation's scenario runs", protocol: SQL as pub_scenario_w}
+  store_scenario_runs: {from: api_store, to: pub_db, verb: "Reads its organisation's scenario runs and KPIs", protocol: SQL as pub_scenario_w}
   store_internal_view: {from: api_store, to: pub_db, verb: Reads the internal view, protocol: SQL as pub_api_internal}
   store_access_log: {from: api_store, to: pub_db, verb: Inserts access log rows, protocol: SQL as pub_log_w}
   builders_files: {from: api_builders, to: export_dir, verb: Writes the dataset files, protocol: file}

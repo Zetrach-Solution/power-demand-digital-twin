@@ -1063,6 +1063,10 @@ def test_the_lake_target_is_duckdb_attaching_the_catalog_read_only_and_pgdt_pub_
     assert attach[pins["database"]]["type"] == "postgres" and "DBT_ENV_SECRET_PUB_DSN_RUNNER" in attach[pins["database"]]["path"]     # dbt scrubs it
     assert "read_only" not in attach[pins["database"]] and set(lake["extensions"]) == {"iceberg", "postgres"}
     assert "PYICEBERG_CATALOG__DEFAULT__CREDENTIAL" in lake["secrets"][0]["client_id"] and "password" not in lake
+    # INSERT ... VALUES, never COPY: the served table is under row-level security, where PostgreSQL refuses COPY FROM; a remote temp schema would need a CREATE
+    assert lake["settings"] == {"pg_query_mode": "PLAIN_QUERY_TEXT"} and "uses_remote_temp_schema" not in lake
+    others = {n: t for n, t in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items() if n != "lake"}
+    assert others and all("settings" not in t and "pg_query_mode" not in str(t) for t in others.values())
     # the DAG's own run id pattern and variable
     source = (REPO / "orchestration" / "dags" / "scenario_run.py").read_text(encoding="utf-8")
     assert f'RUN_ID_PATTERN = "{pins["run_id_pattern"]}"' in source and f'"{pins["run_id_var"]}"' in source and f'DAG_ID = "{pins["dag_id"]}"' in source

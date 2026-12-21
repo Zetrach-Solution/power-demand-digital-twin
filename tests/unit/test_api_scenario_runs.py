@@ -36,7 +36,9 @@ from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
 ORG, OTHER = "org-a", "org-b"
-MINE, THEIRS, UNKNOWN = (str(uuid.UUID(int=n)) for n in (1, 2, 3))
+MINE, THEIRS, UNKNOWN, DONE, THEIRS_DONE = (str(uuid.UUID(int=n)) for n in (1, 2, 3, 4, 5))
+KPI_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (("A/1", "curtailed_kwh", 3.5), ("A/1", "reverse_flow_hours", 12.0),
+                                                                    ("A/2", "curtailed_kwh", 0.0), ("B/1", "peak_kw", 41.25), ("B/1", "x", -1.0))]
 WHEN = datetime.datetime(2026, 12, 15, 1, 2, 3, 4, tzinfo=datetime.UTC)
 LATER = datetime.datetime(2026, 12, 15, 10, 2, 3, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))  # 01:02:03Z, written in JST
 RESOLVE = tokens.resolver(tokens.Verifier(ISSUER, key_for))
@@ -49,7 +51,11 @@ class FakeRuns:
         self.rows = {
             MINE: {"run_id": uuid.UUID(MINE), "organisation": ORG, "status": "running", "spec_hash": "h1", "created_at": WHEN, "updated_at": LATER},
             THEIRS: {"run_id": uuid.UUID(THEIRS), "organisation": OTHER, "status": "queued", "spec_hash": "h2", "created_at": WHEN, "updated_at": WHEN},
+            DONE: {"run_id": uuid.UUID(DONE), "organisation": ORG, "status": "succeeded", "spec_hash": "h3", "created_at": WHEN, "updated_at": WHEN},
+            THEIRS_DONE: {"run_id": uuid.UUID(THEIRS_DONE), "organisation": OTHER, "status": "succeeded", "spec_hash": "h4", "created_at": WHEN,
+                          "updated_at": WHEN},
         }
+        self.kpi_rows = {DONE: KPI_ROWS, THEIRS_DONE: KPI_ROWS[:1]}
         self.calls = []
 
     def status(self, organisation, run_id):
@@ -60,6 +66,16 @@ class FakeRuns:
             return None
         row = self.rows.get(key)
         return {k: v for k, v in row.items() if k != "organisation"} if row and row["organisation"] == organisation else None
+
+    def kpis(self, organisation, run_id, limit, after=("", "")):
+        """`ScenarioRuns.kpis`: the status row, and a succeeded run's rows after the keyset, in order, `limit` at most."""
+        row = self.status(organisation, run_id)
+        if row is None:
+            return None
+        if row["status"] != "succeeded":
+            return row, []
+        rows = sorted(self.kpi_rows.get(str(row["run_id"]), []), key=lambda r: (r["station_id"], r["kpi"]))
+        return row, [r for r in rows if (r["station_id"], r["kpi"]) > after][:limit]
 
 
 def make_app(runs=None, log=None, factory=None):
@@ -252,6 +268,73 @@ def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(ext
 
 def test_the_methods_stay_read_only_but_the_one_write_route():
     assert api.ALLOWED_METHODS == ("GET", "HEAD") and api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs")})
+
+
+# ---- the KPIs: GET /v1/scenarios/runs/{run_id}/kpis (#1410) --------------------------------------------------------------------------------------
+KPIS = "/v1/scenarios/runs/{run_id}/kpis"
+
+
+def kpis(app, run_id, query="", **claims):
+    got = call(app, KPIS.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+    return got["status"], json.loads(got["body"]) if got["body"] else None
+
+
+def test_a_succeeded_run_of_the_callers_answers_its_rows_in_order():
+    status, body = kpis(make_app(), DONE)
+    assert status == 200 and body == {"run_id": DONE, "spec_hash": "h3", "rows": KPI_ROWS, "limit": 1000, "truncated": False, "next": None}
+
+
+def test_pages_return_every_row_once_in_order_and_the_last_has_no_next():
+    app, seen, query = make_app(), [], "limit=2"
+    while True:
+        status, body = kpis(app, DONE, query=query)
+        assert status == 200 and body["limit"] == 2 and len(body["rows"]) <= 2
+        seen += body["rows"]
+        if not body["truncated"]:
+            assert body["next"] is None
+            break
+        query = f"limit=2&cursor={body['next']}"
+    assert seen == KPI_ROWS
+    assert kpis(app, DONE, query="limit=5")[1]["truncated"] is False and kpis(app, DONE, query="limit=4")[1]["truncated"] is True
+
+
+def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_status_routes_one_404():
+    runs = FakeRuns()
+    app = make_app(runs)
+    answers = [call(app, KPIS.format(run_id=r), headers=bearer(organization=[ORG])) for r in (THEIRS_DONE, THEIRS, UNKNOWN, "not-a-uuid")]
+    answers.append(get(app, UNKNOWN))
+    assert {a["status"] for a in answers} == {404} and len({(a["body"], tuple(sorted(a["headers"].items()))) for a in answers}) == 1
+    assert {o for o, _ in runs.calls} == {ORG}
+    assert kpis(app, THEIRS_DONE, organization=[OTHER])[0] == 200                       # there, for its own organisation
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "failed"])
+def test_a_run_that_has_not_succeeded_is_409_not_ready_with_its_status(status):
+    runs = FakeRuns()
+    runs.rows[MINE]["status"] = status
+    assert kpis(make_app(runs), MINE) == (409, {"code": "not_ready", "message": "the run has not succeeded; poll its status route", "status": status})
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=5001", "limit=x", "limit=-1", "limit=1&limit=2", "cursor=abc", "cursor=WyJhIl0",
+                                   "organisation=org-b", "cursor=" + "WyJhIiwgIiJd"])  # ["a"]; ["a", ""]
+def test_a_bad_parameter_is_the_one_fixed_400_and_the_store_is_never_asked(query):
+    runs = FakeRuns()
+    assert kpis(make_app(runs), DONE, query=query) == (400, {"code": "bad-request", "message": "invalid request"}) and runs.calls == []
+    assert kpis(make_app(runs), DONE, query="run_id=x")[0] == 400 and runs.calls == []      # the member rule on run_id answers first
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_the_kpis_need_one_organisation_and_an_unusable_store_is_503(organization):
+    runs = FakeRuns()
+    assert kpis(make_app(runs), DONE, organization=organization)[0] == 403 and runs.calls == []
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert kpis(app, DONE) == (503, {"code": "unavailable", "message": "unavailable"})
+
+
+def test_the_kpi_route_declares_its_station_grain_and_organisation_scoped_read():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == KPIS)
+    assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: [],
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
 
 
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
