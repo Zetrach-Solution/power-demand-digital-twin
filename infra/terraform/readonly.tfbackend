@@ -1,6 +1,6 @@
-# The partial backend configuration of a reader of the pg state (RUNBOOK.md, "Drift detection (Terraform)"). A drift plan passes it to
-# `terraform init -input=false -backend-config=../readonly.tfbackend`, so a SELECT-only role never needs CREATE on the state database.
-# The connection string is never here: the pg backend reads PG_CONN_STR from the environment.
+# The partial backend configuration of a reader of the pg state (RUNBOOK.md, "Drift detection (Terraform)"). The drift plan passes it to
+# `terraform init -input=false -backend-config=../readonly.tfbackend`, so terraform_ro, which may only SELECT (state_database.sql), never
+# needs CREATE on the state database. The connection string is never here: the pg backend reads PG_CONN_STR from the environment.
 skip_schema_creation = true
 skip_table_creation  = true
 skip_index_creation  = true
