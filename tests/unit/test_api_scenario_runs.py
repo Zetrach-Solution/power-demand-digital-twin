@@ -337,6 +337,67 @@ def test_the_kpi_route_declares_its_station_grain_and_organisation_scoped_read()
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
 
 
+# ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------
+BASE = "/v1/scenarios/base-case"
+
+
+class SealedStore(FixtureStore):
+    """The fixture store whose newest sealed build names `estimate_version` (None: no sealed build, as `PubStore.version` answers then)."""
+
+    def __init__(self, estimate_version="pgdt-estimate.7"):
+        self.estimate_version = estimate_version
+
+    def version(self):
+        if self.estimate_version is None:
+            return {"buildId": None, "contractVersion": "0.2.1"}
+        return {"buildId": "b1", "mainSha": "a" * 40, "estimateVersion": self.estimate_version, "builtAt": "2026-12-20T00:00:00",
+                "tierNotesSha256": "t", "contractVersion": "0.2.1"}
+
+
+def base_case(store, **claims):
+    app = api.create_app(store, resolve=RESOLVE, scenario_runs=lambda: FakeRuns())
+    got = call(app, BASE, headers=bearer(**({"organization": [ORG]} | claims)))
+    return got["status"], got["body"]
+
+
+@pytest.mark.parametrize("audience", ["partner", "authenticated", "internal"])
+def test_the_base_case_is_the_newest_sealed_builds_model_its_champion_and_the_published_year_never_its_version(audience):
+    status, body = base_case(SealedStore("pgdt-estimate.7"), audience=audience)
+    assert status == 200 and json.loads(body) == {"model_name": "pgdt-estimate", "alias": "champion", "weather_year": 2024}
+    assert b"pgdt-estimate.7" not in body and b"b1" not in body              # the version and the build never leave the server
+    ScenarioSpec.model_validate({"base_case": json.loads(body)})              # the answer is a spec's base_case as it stands
+
+
+def test_a_model_name_holding_dots_keeps_them_and_only_the_registry_version_is_cut():
+    status, body = base_case(SealedStore("grid.estimate.v1.12"))
+    assert status == 200 and json.loads(body)["model_name"] == "grid.estimate.v1" and b".12" not in body
+
+
+@pytest.mark.parametrize("version", [None, "unreleased (after estimate-0.6.5)", "pgdt-estimate", "pgdt-estimate.", ".7", "pgdt-estimate.7a"])
+def test_no_sealed_build_or_one_that_names_no_registry_version_is_503(version):
+    status, body = base_case(SealedStore(version))
+    assert status == 503 and json.loads(body) == {"code": "unavailable", "message": "unavailable"}
+
+
+def test_the_base_case_needs_an_organisation_and_a_store_that_reads():
+    status, body = base_case(SealedStore(), organization=[])
+    assert status == 403 and json.loads(body)["refusedBy"] == "organisation"
+
+    class Down(SealedStore):
+        def version(self):
+            raise OSError("no database")
+
+    assert base_case(Down())[0] == 503
+
+
+def test_model_name_of_inverts_build_version():
+    from pddt_scenarios.spec import build_version, model_name_of
+
+    for name in ("m", "pgdt-estimate", "a.b.c", "x_1.2"):
+        assert model_name_of(build_version(name, "31")) == name
+    assert model_name_of("bad name.3") is None and model_name_of("n" * 129 + ".1") is None
+
+
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
 # decision 0081 point 5.2: model code never enters the API image. The spec model and what it imports may; the engine, the lake, the job, the tracking, the
 # published base case, PyIceberg and MLflow may not.

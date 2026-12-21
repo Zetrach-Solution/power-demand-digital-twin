@@ -610,6 +610,20 @@ paths:
       parameters: [{$ref: "#/components/parameters/RunId"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/KeyNumbers"}}}}
+  /v1/scenarios/base-case:
+    get:
+      tags: [scenarios]
+      operationId: getScenarioBaseCase
+      summary: The base case a member's scenario spec names.
+      description: |
+        The `base_case` of a scenario spec, so a client never types it: the registered model of the newest sealed build under its `champion` alias,
+        and the published weather year. The build's version is read on the server and never served (ruling of 2026-10-23). A token that names no
+        organisation, or more than one, is 403 with `refusedBy` organisation; 503 when no sealed build names a registry version or the publication
+        database cannot be read. Declared grain area_hourly, the coarsest: the answer carries no station data.
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioBaseCase"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs:
     post:
       tags: [scenarios]
@@ -986,6 +1000,14 @@ components:
         builtAt: {type: string, format: date-time}
         tierNotesSha256: {type: string, description: INTERNAL ONLY. Absent from a member response.}
         contractVersion: {type: string}
+    ScenarioBaseCase:
+      type: object
+      additionalProperties: false
+      required: [model_name, alias, weather_year]
+      properties:
+        model_name: {type: string, description: "The registered estimate model of the newest sealed build; the spec's base_case.model_name."}
+        alias: {type: string, enum: [champion], description: "The one alias a member's spec names."}
+        weather_year: {type: integer, description: "The weather year of every published build; the spec's base_case.weather_year."}
     ScenarioRun:
       type: object
       additionalProperties: false

@@ -7,6 +7,7 @@ caller's organisation, reuses that organisation's open or succeeded run of the s
 Airflow for a queued run (dt/api/dag_runs.py; the DAG run id is the run's own, so a retry never starts a second one). Every submit that reaches the
 route is a line of the disclosure audit (`dt.disclosure.record_write`), refused ones included. Without a kept audit location or the Airflow settings
 it answers 503 and writes nothing. Only the spec model enters this API: the engine, the lake and the tracking never do (decision 0081 point 5.2).
+The base case a spec names comes from GET /v1/scenarios/base-case: the model of the newest sealed build, parsed by the spec module's `model_name_of`.
 
 The organisation is the one the verified token names (dt/api/tokens.py, `organisation_from_claims`), never a header, a parameter or the path. The
 store (dt/api/store.py, `ScenarioRuns`) reads as pub_scenario_w with the organisation set for the transaction, and the database's row-level security
@@ -35,9 +36,11 @@ from dt import disclosure
 from dt.api import app as api
 from dt.api.store import QuotaSpent
 from pddt_scenarios.spec import (
+    PUBLISHED_WEATHER_YEAR,
     SPEC_JSON_BYTES_MAX,
     ScenarioSpec,
     canonical_json,
+    model_name_of,
     run_cost,
     spec_hash,
 )
@@ -78,8 +81,21 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def base_case_answer(store: Any) -> dict[str, Any] | None:
+    """The base case a member's spec names: the registered model of the newest sealed build, its champion alias and the published weather year;
+    None when no sealed build names a registry version. The build's version is read here and never leaves the server (ruling of 2026-10-23)."""
+    found = store.version().get("estimateVersion")
+    name = model_name_of(found) if isinstance(found, str) else None
+    if name is None:
+        return None
+    return {"model_name": name, "alias": "champion", "weather_year": PUBLISHED_WEATHER_YEAR}
+
+
 def add_routes(
-    router: APIRouter, scenario_runs: Callable[[], Any] | None, dag_runs: Any = None
+    router: APIRouter,
+    scenario_runs: Callable[[], Any] | None,
+    dag_runs: Any = None,
+    store: Any = None,
 ) -> None:
     made: list[Any] = []
     lock = threading.Lock()
@@ -91,6 +107,25 @@ def add_routes(
                     raise RuntimeError("no scenario store is configured")
                 made.append(scenario_runs())
             return made[0]
+
+    @router.get(
+        "/v1/scenarios/base-case", **api.route("area_hourly", ["metadata.build_info"])
+    )  # a model name and a year, no station data: the coarsest grain
+    def scenario_base_case(request: Request) -> Any:
+        """The base case of a member's scenario spec: {model_name, alias, weather_year}, the registered model of the newest sealed build under its
+        champion alias, and the published weather year; never the build's version. 403 when the token names no single organisation, 503 when no
+        sealed build names a registry version or the store cannot be read."""
+        organisation = request.scope.get("organisation")
+        if not isinstance(organisation, str) or not organisation:
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        try:
+            answer = base_case_answer(store)
+        except Exception as e:  # no store, a database that cannot be reached: this route is unavailable, the rest of the API is not
+            log.warning("the scenario base case is unavailable: %s", type(e).__name__)
+            answer = None
+        if answer is None:
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return answer
 
     @router.post(
         "/v1/scenarios/runs",

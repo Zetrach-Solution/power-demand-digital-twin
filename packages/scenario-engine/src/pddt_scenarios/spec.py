@@ -13,6 +13,7 @@ modifications.
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import TYPE_CHECKING, Annotated, Any, Self, Union
 
 import rfc8785
@@ -57,6 +58,7 @@ __all__ = [
     "RUN_COST_MAX",
     "SIZE_KW_MAX",
     "SPEC_JSON_BYTES_MAX",
+    "PUBLISHED_WEATHER_YEAR",
     "STATIONS_ROUNDED_UP",
     "STATION_ID_MAX",
     "STATION_ID_PATTERN",
@@ -64,7 +66,9 @@ __all__ = [
     "BaseCaseRef",
     "Modification",
     "ScenarioSpec",
+    "build_version",
     "canonical_json",
+    "model_name_of",
     "run_cost",
     "spec_hash",
     "spec_json_schema",
@@ -101,6 +105,29 @@ class BaseCaseRef(BaseModel):
     def model_uri(self) -> str:
         """The MLflow model URI of the base case: `models:/<model_name>@<alias>`."""
         return f"models:/{self.model_name}@{self.alias}"
+
+
+# The published base case's names, here rather than in `pddt_scenarios.pub_source` (which uses them) so that the API, which may import this module
+# and no model code (decision 0081 point 5.2), serves the one composition and the one weather year.
+PUBLISHED_WEATHER_YEAR = 2024
+"""The weather year of every published build: FY2024, April 2024 to March 2025, as `base_case.HOURS`. Another year is a later modification
+type."""
+
+
+def build_version(model_name: str, version: str) -> str:
+    """A model version's `metadata.build_info.estimate_version`, `<model_name>.<version>`, as `dt/publish/build_record.py` writes it."""
+    return f"{model_name}.{version}"
+
+
+def model_name_of(estimate_version: str) -> str | None:
+    """The model name in a build's `estimate_version`, the inverse of `build_version`: all before the last dot, where what follows is an MLflow
+    registry version (digits) and what precedes is a name `BaseCaseRef` takes (a name may hold dots). None for any other form."""
+    name, sep, version = estimate_version.rpartition(".")
+    if not (sep and version.isascii() and version.isdigit()):
+        return None
+    if len(name) > MODEL_NAME_MAX or not re.fullmatch(MODEL_NAME_PATTERN, name):
+        return None
+    return name
 
 
 def _modification_union() -> Any:
