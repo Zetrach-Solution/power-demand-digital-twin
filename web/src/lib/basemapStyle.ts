@@ -1,6 +1,7 @@
 import { DARK, LIGHT, layers, type Flavor } from "@protomaps/basemaps";
 import type { FilterSpecification, StyleSpecification } from "maplibre-gl";
 import { JAPAN_OUTLINE, NORTHERN_TERRITORIES } from "./japanOutline";
+import { ABROAD_TEXT_OPACITY, type MapColours } from "./basemapStyleTokens";
 import { NATIONAL_BELOW_ZOOM } from "./placeNames";
 
 /**
@@ -18,37 +19,8 @@ export const PROTOMAPS_CREDIT = '<a href="https://protomaps.com" target="_blank"
 /** The credit shown while the vector basemap is on: both, in the order Protomaps' example shows. */
 export const BASEMAP_CREDIT = `${PROTOMAPS_CREDIT} ${OSM_CREDIT}`;
 
-/** The colours the style takes, resolved from the `--map-*` tokens of the theme on screen. */
-export interface MapColours {
-  water: string;
-  land: string;
-  park: string;
-  road: string;
-  roadCasing: string;
-  boundary: string;
-  label: string;
-  labelHalo: string;
-  labelWater: string;
-  /** The coastline, drawn in the dark theme at national scale. */
-  coast: string;
-  /** The land fill below zoom 7 (it eases to `land` by zoom 8). */
-  landNational: string;
-}
-
-/** The name of each token the colours are read from. */
-export const MAP_TOKENS: Record<keyof MapColours, string> = {
-  water: "--map-water",
-  land: "--map-land",
-  park: "--map-park",
-  road: "--map-road",
-  roadCasing: "--map-road-casing",
-  boundary: "--map-boundary",
-  label: "--map-label",
-  labelHalo: "--map-label-halo",
-  labelWater: "--map-label-water",
-  coast: "--map-coast",
-  landNational: "--map-land-national",
-};
+// The colours' token names and the labels' contrast pairs live where the end-to-end tests can import them too.
+export { ABROAD_TEXT_OPACITY, MAP_TOKENS, type MapColours } from "./basemapStyleTokens";
 
 /** The flavour: the library's own for the theme, with every colour that carries a meaning on this map replaced by a token. Nothing of the stock palette's accents is left. */
 export function flavorFor(theme: BasemapTheme, c: MapColours, font: string): Flavor {
@@ -213,9 +185,8 @@ export const COAST_MAXZOOM = 9;
 
 /** The zoom from which the place names of other countries are drawn at all. */
 export const ABROAD_MINZOOM = 7;
-/** A place label outside Japan is one size step below the Japanese labels (they are 12 to 13 px) and muted, no further than 4.5:1 on the land and the water allows (basemapStyle.test.ts). */
+/** A place label outside Japan is one size step below the Japanese labels (they are 12 to 13 px) and muted (ABROAD_TEXT_OPACITY), no further than 4.5:1 on the land and the water allows (basemapStyle.test.ts). */
 const ABROAD_TEXT_SIZE = 11;
-export const ABROAD_TEXT_OPACITY = 0.75;
 
 /** A flavour's filters are in the legacy form (`["==", "kind", "locality"]`); `within` exists only as an expression, and the two forms cannot be mixed, so the legacy ones are written as expressions first. */
 function asExpression(f: unknown): unknown {

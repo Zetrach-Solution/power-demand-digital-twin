@@ -67,6 +67,9 @@
 
 /* The dark theme's basemap colours; the rest of the dark tokens arrive with the restyle. */
 :root[data-theme="dark"] {
+  /* The page's dark ground and ink, the frame's values (control.css): the place names' halo is --bg, so a light --bg left the water names short on a dark page. */
+  --bg: 213 28% 4%; /* #070a0d  oklch(0.143 0.009 246) */
+  --ink: 211 18% 92%; /* #e7eaee  oklch(0.936 0.006 255) */
   --map-water: 215 30% 8%;
   --map-land: 215 22% 13%;
   --map-park: 160 14% 15%;

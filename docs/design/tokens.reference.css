@@ -22,6 +22,9 @@
   --map-water: 211 16% 83%;  /* #cdd3da  oklch(0.865 0.012 250) */
   --map-road: 211 8% 86%;  /* #d8dbde  oklch(0.89 0.005 250) */
   --map-park: 129 15% 90%;  /* #e1e9e2  oklch(0.925 0.012 150) */
+  --map-label: 215 32% 18%;  /* #1f2b3d  oklch(0.287 0.037 258) */
+  --map-label-halo: 216 26% 96%;  /* #f2f4f7  oklch(0.966 0.005 258) */
+  --map-label-water: 213 5% 36%;  /* #575b60  oklch(0.469 0.01 254)  lowest pair 4.54:1, on --map-water */
   --no-value: 211 6% 86%;  /* #d9dbdd  oklch(0.89 0.004 250) */
   --chip: 40 80% 92%;  /* #fbf1dc  oklch(0.96 0.03 85) */
   --chip-ink: 32 100% 23%;  /* #733d00  oklch(0.42 0.1 60) */
@@ -59,6 +62,9 @@
   --map-water: 214 37% 2%;  /* #030406  oklch(0.105 0.008 250) */
   --map-road: 211 10% 16%;  /* #25292e  oklch(0.28 0.01 250) */
   --map-park: 157 18% 8%;  /* #111815  oklch(0.2 0.012 170) */
+  --map-label: 215 20% 82%;  /* #c8d0da  oklch(0.854 0.016 254) */
+  --map-label-halo: 215 25% 10%;  /* #131820  oklch(0.208 0.018 260) */
+  --map-label-water: 213 4% 51%;  /* #7d8287  oklch(0.604 0.01 248)  lowest pair 4.59:1, on --map-label-halo */
   --no-value: 211 10% 13%;  /* #1f2225  oklch(0.25 0.008 250) */
   --chip: 39 76% 12%;  /* #362607  oklch(0.28 0.05 80) */
   --chip-ink: 41 96% 78%;  /* #fdd990  oklch(0.9 0.1 85) */
