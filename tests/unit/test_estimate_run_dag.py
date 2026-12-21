@@ -139,6 +139,25 @@ def test_the_areas_task_refuses_anything_but_a_sha256_digest(monkeypatch, digest
         _areas(module, {**PLAN, "image_digest": digest})
 
 
+def test_no_task_reaches_the_publication_database_or_a_dbt_target(monkeypatch):
+    """A shadow run is never served (decision 0034, the glossary's "challenger"): no command or environment names the publication
+    database, its DSNs or a dbt target."""
+    tasks, _ = _load(monkeypatch)
+    for name, t in tasks.items():
+        text = json.dumps({k: t.kw.get(k) for k in ("bash_command", "env", "environment", "command")}, default=str)
+        assert not re.search(r"PGDT_PUB_DSN|pgdt_pub|--target\b|DBT_ENV_SECRET", text), name
+
+
+def test_the_challenger_module_moves_no_alias():
+    """Promotion is the project lead's approved release (decision 0080 point 4): dt/validate/challenger.py calls no alias move."""
+    import ast
+
+    tree = ast.parse((ORCH.parent / "dt" / "validate" / "challenger.py").read_text(encoding="utf-8"))
+    called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+              for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    assert not called & {"promote", "rollback", "set_registered_model_alias"}
+
+
 def test_the_records_name_the_dag_as_parked():
     model = (ORCH.parent / "docs" / "architecture" / "model.yaml").read_text(encoding="utf-8")
     assert re.search(r"estimate_run:\n    name: estimate_run\n    technology: \"Airflow DAG, generic\"\n    status: parked", model)
