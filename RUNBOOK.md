@@ -1118,7 +1118,8 @@ What was checked before choosing loopback (all read-only, or on a throwaway cont
 
 ## Lineage on ESI (Marquez)
 
-Marquez, the OpenLineage backend of decisions 0049 and 0082, runs on the data platform account `pgdt-svc` (#1319) as three user units of
+Marquez, the OpenLineage backend of decisions 0049 and 0082, is defined for the data platform account `pgdt-svc` (#1319), and runs there
+once the Lead's host steps below are done, as three user units of
 `conf/deploy/host_tasks.yaml` (`svc_host_services`, lineage), each a container on the Docker network `pgdt-lineage`, its images pinned by
 tag and digest in the unit and never pulled by a start:
 
@@ -1129,8 +1130,8 @@ tag and digest in the unit and never pulled by a start:
 | `pgdt-marquez-web.service` | `pgdt-marquez-web`, the Marquez UI | `127.0.0.1:13000` |
 
 Marquez has no sign-in, so every port is on the loopback (`tests/unit/test_install_user_env.py` checks it); on a shared server a loopback
-port is open to every account of the server. Airflow on the same account sends its events to `127.0.0.1:15000` with `PGDT_LINEAGE` on
-(`conf/deploy/host.env.template`). The one secret is `db.password` (one line, the role `marquez`) in the folder the host setting
+port is open to every account of the server. Airflow on the same account runs with `PGDT_LINEAGE=off` until those steps turn it on; then it
+sends its events to `127.0.0.1:15000` (`conf/deploy/host.env.template`). The one secret is `db.password` (one line, the role `marquez`) in the folder the host setting
 `PGDT_LINEAGE_SECRETS_DIR` names (mode 0700, the file 0600, outside every repository): the database's password file, and read into the
 API's environment, never onto a command line. Owner: Control Plane.
 
@@ -3489,7 +3490,8 @@ bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh                        # A
 systemctl --user enable --now pgdt-airflow.service                           # every DAG starts paused on a new Airflow
 ```
 
-This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_DBT_PASSWORD_FILE`,
+This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_LINEAGE=off` (until "Lineage on ESI
+(Marquez)" turns it on), `PGDT_DBT_PASSWORD_FILE`,
 the full path of the file `dbt_runner` in `~/.config/pgdt/db` (the password `record restore` set), and the off-site copy's settings
 with `PGDT_OFFSITE_KINDS=warehouse,airflow` ("Off-site copy (OneDrive)", the one-time setup on ESI). `PGDT_DBT_PORT` stays empty:
 the DAG `pgdt_dbt` then connects to 15432, the port the warehouse of record publishes and dbt's `pinned_port`.

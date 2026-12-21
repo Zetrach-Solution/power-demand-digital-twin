@@ -477,8 +477,9 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  # the Airflow of pgdt-svc sends to Marquez on the same account's loopback (RUNBOOK, "Lineage on ESI (Marquez)")
-  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage}
+  # parked: the Airflow of pgdt-svc runs with PGDT_LINEAGE=off until the Lead's host steps start Marquez's units there (RUNBOOK, "Lineage on ESI (Marquez)").
+  airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
+                    to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
   airflow_dbt: {from: airflow, to: dbt, verb: Runs dbt build, protocol: CLI, to_be: {protocol: "CLI, dbt-ol"}}
   airflow_checks: {from: airflow, to: checks, verb: Runs verify daily, protocol: process,
@@ -1036,8 +1037,8 @@ concerns:
       - path: conf/gateway/compose.yaml
         why: "the release stack of the identities members and drill, defined in Git and started on no host yet"
       - path: orchestration/devlake/docker-compose.yml
-        extends: orchestration/lineage/docker-compose.yml
-        why: "DORA and flow metrics (Apache DevLake, its MySQL and Grafana) on loopback, issue 581"
+        extends: docker-compose.yml
+        why: "DORA and flow metrics (Apache DevLake, its MySQL and Grafana) on loopback, issue 581: a tooling stack defined by Docker Compose like docker-compose.yml's profiles, with nothing shared"
       - path: conf/lake/compose.yaml
         decision: "0060"
         why: "the lake services of decision 0060 (SeaweedFS and Polaris) on ESI development, loopback only"

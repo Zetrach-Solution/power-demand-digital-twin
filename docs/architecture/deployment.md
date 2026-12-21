@@ -31,8 +31,9 @@ The MLflow, lake, lineage and observability units are written by the installer a
 on ESI", "Lineage on ESI (Marquez)" and "Observability on ESI"). Marquez is the one loopback service with no login of its own (decision 0082
 point 3: it stays internal on loopback): it holds lineage metadata, no data rows.
 The API of production and of staging sends its request metrics to its account's agent collector, which forwards them over a Unix socket to
-the gateway collector of `pgdt-svc` (decision 0058 point 4). Airflow runs with `PGDT_LINEAGE` on and sends the OpenLineage events of its
-lineage-enabled DAGs to Marquez on the same account's loopback (RUNBOOK, "Lineage on ESI (Marquez)").
+the gateway collector of `pgdt-svc` (decision 0058 point 4). The lineage units are not yet started, and Airflow runs with
+`PGDT_LINEAGE=off`, so no OpenLineage event leaves it; the Lead's host steps start Marquez and turn `PGDT_LINEAGE` on, and then the
+lineage-enabled DAGs send their events to Marquez on the same account's loopback (RUNBOOK, "Lineage on ESI (Marquez)").
 
 ### Timers
 
@@ -82,7 +83,7 @@ What still runs there serves the members until the cut-over, or is its way back.
 | `pgdt_staging` | the same compose file with `env/staging.env` | staging at each merge's recorded digests on 127.0.0.1:18443, with its own Keycloak; that Keycloak is backed up only by hand before a change (RUNBOOK, "The gateway's administration") |
 | `pgdt_pub` | `docker-compose.yml`, 127.0.0.1:55433 | the publication database both gateway stacks read |
 | `pgdt-db` | `docker-compose.yml`, 127.0.0.1:5432 | the warehouse frozen at E13's T0, read-only (RUNBOOK, "Freezing the Windows warehouse"); the warehouse of record is on `pgdt-svc` |
-| `pgdt_lineage` | no longer in the repository: Marquez runs on `pgdt-svc` (#1319) | stopped by the Lead once Marquez on ESI answers; its volume stays until ESI has held 30 days of events, and deleting it is the project lead's one-way door |
+| `pgdt_lineage` | no longer in the repository: Marquez moves to the units of `pgdt-svc` (#1319) | Marquez on loopback, receiving no event; stopped by the Lead once Marquez on ESI answers; its volume stays until ESI has held 30 days of events, and deleting it is the project lead's one-way door |
 | admin tools, the OTel collector `pgdt-otel-otelcol-1` | outside this repository | pgAdmin, Metabase and Grafana, and a collector that decision 0058 retires once the collectors on ESI run (slice 3; concern `telemetry` in the model) |
 | `api_lan` | the scheduled task `PGDT_Svc_ApiLan`, 127.0.0.1:8001 | an API process from the host `.venv`, kept because a rollback of the members' site forwards `/api` to it |
 | scheduled tasks | `conf/deploy/host_tasks.yaml` `tasks` | retention at 03:40 (`PGDT_Retention`), the database watchdog every 10 minutes (`PGDT_DatabaseWatchdog`), the `PGDT_Svc_ApiLan` keep-alive and the starters at logon |
