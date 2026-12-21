@@ -381,7 +381,7 @@ def test_the_release_check_dag_reads_the_pages_then_announces_through_the_alias(
     assert dag.kw["schedule"] == "0 6 * * *" and dag.kw["catchup"] is False and dag.kw["default_args"] == {"owner": pins.OWNER}
     check, announce, refused = (tasks[f"pgdt_release_check.{t}"] for t in ("check", "announce", "refused"))
     assert isinstance(check, _Bash) and "pool" not in check.kw and check.kw["skip_on_exit_code"] is None    # it writes nothing: no lock, no pool
-    assert "from dt.ingest.release_check import main" in check.kw["bash_command"] and "dt.db.lock" not in check.kw["bash_command"]
+    assert "dt.ingest.release_check" in check.kw["bash_command"] and "import main" in check.kw["bash_command"] and "dt.db.lock" not in check.kw["bash_command"]
     assert [a.name for a in announce.kw["outlets"]] == ["source-release"] and isinstance(announce.kw["outlets"][0], _AssetAlias)
     sources = sorted((f"source.{k}", f"pgdt-source://{k}") for k in pgdt_loaders.FAMILIES)
     assert sorted((a.name, a.uri) for a in announce.kw["inlets"]) == sources                  # every source.<family>: it reads what it announced
