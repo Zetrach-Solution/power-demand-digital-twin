@@ -10,7 +10,9 @@ The steps, each a separate process under Airflow:
    reads the same model version however the alias moves; for each station of the spec in that area, `engine.run` on its base case with
    the station's own modifications; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
    to the MLflow run (`tracking.log_snapshots`);
-3. `succeed(run_id)`: the run's summary metrics, from every delta it wrote (`tracking.log_summary`), then the row becomes `succeeded`; or
+3. `kpi_snapshot(run_id)`: the KPI table's snapshot that the run's last logged hourly snapshot names, which the DAG's `serve` (dbt, target
+   lake) reads the KPIs at, while the row is still `running`;
+4. `succeed(run_id)`: the run's summary metrics, from every delta it wrote (`tracking.log_summary`), then the row becomes `succeeded`; or
    `fail(run_id)`: a row still `running` becomes `failed`.
 
 A step that raises after the claim marks the row `failed` with its error before it raises again, so the row says why; so does a claimed
@@ -19,7 +21,8 @@ step could record, a task killed at its time limit among them. A row that is not
 `fail`.
 
 Each step has a `main()`-style function for `pgdt_pins.task` (argparse over `sys.argv[1:]`, the exit code returned): `plan_main` prints
-the areas as a JSON list on its last line of output, which Airflow keeps as the task's result; `run_area_main` exits `SKIPPED` (99) for an
+the areas as a JSON list on its last line of output, which Airflow keeps as the task's result (`kpi_snapshot_main` its snapshot id, or an
+empty line); `run_area_main` exits `SKIPPED` (99) for an
 area with no station of the spec.
 
 Where things come from:
@@ -188,6 +191,21 @@ def run_area(
     except Exception as exc:
         store.finish(run_id, FAILED, _error(exc, f"area {area}"))
         raise
+
+
+def kpi_snapshot(run_id: str, *, catalog: Catalog, client: MlflowClient) -> int | None:
+    """The KPI table's snapshot that the run's last hourly snapshot names (`lake.KPI_SNAPSHOT_PROPERTY`), or None when the run wrote none. The
+    hourly snapshots are those its MLflow run logged; the last is the one of the highest sequence number, so its KPI snapshot holds every area's."""
+    logged = tracking.logged_snapshots(tracking.find_run(run_id, client), HOURLY)
+    if not logged:
+        return None
+    hourly = catalog.load_table(lake.HOURLY_TABLE)
+    snapshots = [hourly.snapshot_by_id(s) for s in logged]
+    if any(s is None for s in snapshots):
+        raise ValueError(f"run {run_id} logged an hourly snapshot the table does not hold")
+    last = max((s for s in snapshots if s is not None), key=lambda s: s.sequence_number or 0)
+    value = last.summary[lake.KPI_SNAPSHOT_PROPERTY] if last.summary else None
+    return int(value) if value else None
 
 
 def succeed(run_id: str, *, store: RunStore, catalog: Catalog, client: MlflowClient) -> None:
@@ -413,6 +431,14 @@ def run_area_main(argv: Sequence[str] | None = None) -> int:
         return _refused(exc)
     print(f"area {args.area}: {n} stations written", file=sys.stderr)
     return 0 if n else SKIPPED
+
+
+def kpi_snapshot_main(argv: Sequence[str] | None = None) -> int:
+    """`kpi_snapshot`: the snapshot id on the last line of standard output, an empty line when the run wrote none."""
+    args = _args(argv)
+    found = kpi_snapshot(args.run_id, catalog=_catalog(), client=_client())
+    print("" if found is None else found)
+    return 0
 
 
 def succeed_main(argv: Sequence[str] | None = None) -> int:

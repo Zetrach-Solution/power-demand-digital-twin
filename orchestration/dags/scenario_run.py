@@ -14,11 +14,18 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
    with no station exits 99 and is skipped. One area at a time
    (`max_active_tis_per_dagrun=1`), and one run of this DAG at a time (`max_active_runs=1`): `lake`'s read-before-write checks let two
    writers at once both pass, and concurrent appends to one Iceberg table are not tested yet.
-4. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
+4. **kpi_snapshot** (trigger rule none_failed): prints the KPI table's snapshot that the run's last hourly snapshot names, or an empty
+   line when no area wrote, as its last line of output.
+5. **serve** (trigger rule none_failed, so a run whose areas were all skipped serves zero rows): `dbt build --select tag:scenario_lake
+   --target lake` through `pgdt_pins.dbt_task`, which appends the run's KPIs, read at that snapshot, to `scenario.scenario_result_kpi` in
+   the publication database (dbt/profiles.yml, target lake). It runs while the row is still `running`: the runner may append rows of a
+   running run only, and a member reads the rows of a succeeded run only, so no member sees half a run. The run id and the snapshot reach
+   dbt as environment variables; the runner's DSN is read from its file inside the task's shell, never written in the DAG.
+6. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
    then the row becomes `succeeded`. Its outlets are the two result tables, so an asset event means a whole run's results are written.
-5. **fail** (trigger rule one_failed, downstream of plan, run_area and succeed): a row still `running` becomes `failed`. A step that
-   raised has already marked the row with its error; this covers a task of those three stopped at its time limit or by a lost worker,
-   which records nothing itself. A row succeed already marked `succeeded` is left as it is.
+7. **fail** (trigger rule one_failed, downstream of every step but areas): a row still `running` becomes `failed`. A step that raised has
+   already marked the row with its error; this covers a task stopped at its time limit or by a lost worker, which records nothing itself,
+   and kpi_snapshot and serve, which do not mark the row. A row succeed already marked `succeeded` is left as it is.
 
 The area and the run id reach the command only as environment variables, quoted in it (`"$PGDT_SCENARIO_AREA"`): no value from the row or
 the trigger is part of the shell source. The run id param must be a UUID (its JSON Schema pattern), and the job checks it again.
@@ -49,14 +56,16 @@ from airflow.sdk import DAG, Asset, Param, task
 # orchestration/pgdt_pins.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
-from pgdt_pins import OWNER, enable, paths  # noqa: E402
+from pgdt_pins import LAKE_TARGET, OWNER, dbt_task, enable, paths  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
 from pgdt_pins import task as pinned_task  # noqa: E402
 
 DAG_ID = "scenario_run"
 JOB = "pddt_scenarios.job"
 SKIPPED = 99  # pddt_scenarios.job.SKIPPED: an area with no station of the spec
-MINUTES = {"plan": 15, "areas": 2, "run_area": 60, "succeed": 5, "fail": 5}
+MINUTES = {"plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}
+SERVE = "build --select tag:scenario_lake"  # dbt/dbt_project.yml var lake_target: the one command and tag dbt/macros/guards.sql admits on the lake target
+KPI_SNAPSHOT_VAR = "PGDT_SCENARIO_KPI_SNAPSHOT"  # dbt/dbt_project.yml var lake_target.kpi_snapshot_var
 RUN_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 # The run id, the area and the DSN file's path, each a variable of the task's environment: pinned (the area empty but in run_area), and
@@ -121,10 +130,22 @@ with DAG(
         env=areas(plan.output, "{{ params.run_id }}")
     )
 
+    kpi_snapshot = BashOperator(**step("kpi_snapshot"), trigger_rule="none_failed")
+
+    serve_kw = dbt_task("serve", SERVE, MINUTES["serve"], target=LAKE_TARGET)
+    serve_env = serve_kw["env"]
+    serve_kw["env"] = {
+        **serve_env,
+        RUN_ID_VAR: "{{ params.run_id }}",
+        KPI_SNAPSHOT_VAR: "{{ ti.xcom_pull(task_ids='kpi_snapshot') or '' }}",  # rendered into the environment, never the command
+        "WSLENV": ":".join((serve_env["WSLENV"], RUN_ID_VAR, KPI_SNAPSHOT_VAR)),
+    }
+    serve = BashOperator(**serve_kw, trigger_rule="none_failed")
+
     succeed = BashOperator(**step("succeed"), trigger_rule="none_failed", outlets=OUTLETS)
     fail = BashOperator(**step("fail"), trigger_rule="one_failed")
 
-    run_area >> succeed
-    [plan, run_area, succeed] >> fail
+    run_area >> kpi_snapshot >> serve >> succeed
+    [plan, run_area, kpi_snapshot, serve, succeed] >> fail
     # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
     enable(dag)

@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 
+import pytest
 from test_dag_files import ORCH, _Bash, _gaps, _load_dag_files, _Out, _Param
 
 DAG_FILE = ORCH / "dags" / "scenario_run.py"
@@ -39,23 +40,55 @@ def test_one_triggered_dag_with_a_run_id_param_that_must_be_a_uuid(monkeypatch):
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"plan", "areas", "run_area", "succeed", "fail"}
+    assert set(tasks) == {"plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail"}
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["run_area"].upstream == ["areas"]
-    assert tasks["succeed"].upstream == ["run_area"]
+    # serve sits between run_area and succeed, after the snapshot it reads at: it appends while the row is still running
+    assert tasks["kpi_snapshot"].upstream == ["run_area"] and tasks["serve"].upstream == ["kpi_snapshot"]
+    assert tasks["succeed"].upstream == ["serve"]
     # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
-    assert sorted(tasks["fail"].upstream) == ["plan", "run_area", "succeed"]
+    assert sorted(tasks["fail"].upstream) == ["kpi_snapshot", "plan", "run_area", "serve", "succeed"]
+
+
+def test_serve_builds_the_lake_target_through_the_one_dbt_task_with_no_dsn_in_any_task(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    serve = tasks["serve"]
+    cmd, env = serve.kw["bash_command"], serve.kw["env"]
+    assert cmd.endswith(f'"{pins.DBT}" build --select tag:scenario_lake --target lake') and cmd.count("--target") == 1
+    assert {k: v for k, v in serve.kw.items() if k not in ("env", "trigger_rule")} == {
+        k: v for k, v in pins.dbt_task("serve", "build --select tag:scenario_lake", 15, target="lake").items() if k not in ("env", "task_id")}
+    assert serve.kw["trigger_rule"] == "none_failed" and serve.kw["pool"] == pins.POOL and _gaps(serve, pins) == ()
+    # the DSN is read from its file inside the task's shell, before dbt starts; the warehouse's lock and password are not the lake's
+    assert 'PWF="/srv/secrets/pub_runner.dsn"' in cmd and "export DBT_ENV_SECRET_PUB_DSN_RUNNER" in cmd and "set +x" in cmd
+    assert cmd.index("PWF=") < cmd.index('dbt" deps') and "dt.db.lock" not in cmd and "DBT_ENV_SECRET_PASSWORD" not in cmd
+    assert env["DBT_ENV_SECRET_PUB_DSN_RUNNER"] == "" and env["PGDT_SCENARIO_RUN_ID"] == "{{ params.run_id }}"
+    assert env["PGDT_SCENARIO_KPI_SNAPSHOT"] == "{{ ti.xcom_pull(task_ids='kpi_snapshot') or '' }}" and env["PGOPTIONS"] == ""
+    assert {"DBT_ENV_SECRET_PUB_DSN_RUNNER", "PGDT_SCENARIO_RUN_ID", "PGDT_SCENARIO_KPI_SNAPSHOT"} <= set(env["WSLENV"].split(":"))
+    for name, t in tasks.items():                         # no DSN in any command or environment literal: the file's path at most
+        for text in [t.kw.get("bash_command", "")] + [str(v) for v in (t.kw.get("env") or {}).values()]:
+            assert "postgresql://" not in text and "user=" not in text and "password=" not in text, name
+
+
+def test_the_dbt_task_builds_the_lake_target_and_nothing_else_and_the_prod_target_as_before(monkeypatch):
+    _, pins = _load(monkeypatch)
+    assert pins.dbt_task("t", "build", 1) == pins.dbt_task("t", "build", 1, target="prod")
+    assert "dt.db.lock" in pins.dbt_task("t", "build", 1)["bash_command"]
+    for kw in ({"target": "dev"}, {"target": "lake", "read_only": True}, {"target": "lake", "scheduled": "build"}):
+        with pytest.raises(ValueError):
+            pins.dbt_task("t", "build", 1, **kw)
+    monkeypatch.setattr(pins, "DBT_SECRETS", {**pins.DBT_SECRETS, "lake": ("PGDT_PUB_DSN_RUNNER_FILE", "", "")})
+    assert "PGDT_PUB_DSN_RUNNER_FILE is not set" in pins.dbt_task("t", "build", 1, target="lake")["bash_command"]
 
 
 def test_each_step_runs_its_function_of_the_job_with_the_run_id_from_the_environment(monkeypatch):
     tasks, pins = _load(monkeypatch)
-    for name in ("plan", "run_area", "succeed", "fail"):
+    for name in ("plan", "run_area", "kpi_snapshot", "succeed", "fail"):
         cmd = tasks[name].kw["bash_command"]
         assert f"from pddt_scenarios.job import {name}_main; sys.exit({name}_main())" in cmd, name
         assert cmd.startswith(f'cd "{pins.REPO}"') and '--run-id "$PGDT_SCENARIO_RUN_ID"' in cmd, name
         assert "{{" not in cmd, name                       # no template in the shell source: the param reaches the command as a variable only
     assert tasks["run_area"].kw["bash_command"].endswith('--run-id "$PGDT_SCENARIO_RUN_ID" --area "$PGDT_SCENARIO_AREA"')
-    for name in ("plan", "succeed", "fail"):
+    for name in ("plan", "kpi_snapshot", "succeed", "fail"):
         env = tasks[name].kw["env"]
         assert env["PGDT_SCENARIO_RUN_ID"] == "{{ params.run_id }}" and env["PGDT_SCENARIO_AREA"] == ""
         assert env["PGDT_PUB_DSN_RUNNER_FILE"] == "/srv/secrets/pub_runner.dsn"     # the path from the host setting, never a DSN
@@ -109,7 +142,7 @@ def test_succeed_declares_the_two_result_tables_and_runs_when_no_area_failed(mon
 
 def test_fail_runs_when_any_step_failed(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert tasks["fail"].kw["trigger_rule"] == "one_failed"
+    assert tasks["fail"].kw["trigger_rule"] == "one_failed" and tasks["kpi_snapshot"].kw["trigger_rule"] == "none_failed"
     assert "trigger_rule" not in tasks["plan"].kw and "trigger_rule" not in tasks["run_area"].kw
 
 
@@ -117,7 +150,7 @@ def test_every_task_has_its_time_limit(monkeypatch):
     tasks, _ = _load(monkeypatch)
     minutes = {name: t.kw["execution_timeout"] for name, t in tasks.items()}
     assert minutes == {name: datetime.timedelta(minutes=m) for name, m in
-                       {"plan": 15, "areas": 2, "run_area": 60, "succeed": 5, "fail": 5}.items()}
+                       {"plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}.items()}
 
 
 def test_the_readme_lists_the_dag():
