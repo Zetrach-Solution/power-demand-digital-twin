@@ -2932,7 +2932,11 @@ The database holds the last two on its own: each table's trigger `<table>_build_
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
 It is the only fill of the five tables: their Python loaders are retired, and `load_build_record.py` writes `metadata.build_info` and
 `metadata.build_definition` alone. The areas' stage, `stg_pub__area`, is a Python model over `dt/publish/area_lines.py` (`area_rows`);
-`pub_area` merges the ten areas into the run's rows, deleting none, and the roster's stops test reads that model. The copy's stage, `stg_pub__product_text`, is a Python
+`pub_area` merges the ten areas into the run's rows, deleting none, and the roster's stops test reads that model. `pub_build_w` holds no
+DELETE on `pub.area`, so an area of the run that the stage does not hold (a stray: `stg_pub__area_stops` stops the build) is removed by the
+run's rollback alone, by the Operator in an Operator slot (`ALLOW_DB_WRITE=1`) and only for an unsealed run: the other tables' rollbacks in
+the reverse of the load order, then `ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id <run> --rollback`, which deletes the run's
+`pub.area` rows in one transaction with `metadata.build_info` and `metadata.build_definition`; then the record is loaded again (`--apply`) and the run built by step 4. The copy's stage, `stg_pub__product_text`, is a Python
 model over the one reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on
 `origin/main` with `docs/product/copy` committed. The roster's stage, `stg_pub__station_roster`, is a Python model over
 `dt/publish/station_roster.py` and `register_municipality.py`; it reads the facts export of `db/pub/station_roster_input.sql`
