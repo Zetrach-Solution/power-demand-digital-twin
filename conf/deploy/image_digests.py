@@ -24,22 +24,21 @@ the image named in its repository, and the commit that built it. pgdt-pubdb is b
 recorded); otherwise the record carries that one forward, so every record names all three.
 
 The pin. A stack names an image by digest as `<name>@sha256:<hex>` (PGDT_API_IMAGE, PGDT_WEB_IMAGE, PGDT_PUBDB_IMAGE in its env file; the compose files fall back to
-`<name>:${PGDT_IMAGE_TAG}` when a pin is unset). This host's Docker keeps images in the containerd image store: an image pulled by digest has that digest as its ID (the
-RELEASE.txt of grid-0.6.0 shows it for postgres and Keycloak). There a local build's ID is its manifest digest, and `<name>@<digest>` resolves in the local store while an
-image of that repository holds the digest, which the `<name>:<commit>` tag guarantees. A bare image ID (`sha256:...`) is not used: it names no image, so neither a reader
-nor `docker compose config` can tell which image a service runs, and slice 7 pulls `<registry>/<name>@<digest>` with the same digest. `build` checks the form on the runner
-each time: the pin resolves to the same ID, and compose renders the committed `image:` lines of compose.lan.yaml to the pins (and to the tag when no pin is set).
+`<name>:${PGDT_IMAGE_TAG}` when a pin is unset). This host's Docker keeps images in the containerd image store, where a local build's ID is its manifest digest and
+`<name>@<digest>` resolves while an image of that repository holds the digest, which the `<name>:<commit>` tag guarantees. A bare image ID (`sha256:...`) names no image,
+so neither a reader nor `docker compose config` could tell which image a service runs: it is not used. `build` checks the form on the runner each time: the pin resolves
+to the same ID, and compose renders the committed `image:` lines of compose.lan.yaml to the pins (and to the tag when no pin is set).
 
 Supply chain. The same record carries two more sections, added so that every older reader ignores them (schema 1 is unchanged; a record written before them still holds).
 `provenance` says how the images were made: the commit, the workflow, its run id, attempt and URL, the runner, the base images each Dockerfile names (each pinned by
-digest: `build` refuses a FROM that is not) and the sha256 of each lock file as committed. The host build is not attested; the GHCR images are (above).
-`supply_chain` holds, for each image of the record, an SPDX JSON
-SBOM made by syft from `docker save` of the image and grype's findings for that SBOM, both in the folder `<commit>/` beside `<commit>.json` (a subfolder, so `read_all`
-never takes them for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries the workflow
-fetches at an exact version and checks against a pinned sha256. grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
+digest: `build` refuses a FROM that is not) and the sha256 of each lock file as committed. The host build is not attested; the GHCR images are (above). `supply_chain`
+holds, for each image, an SPDX JSON SBOM made by syft from `docker save` of the image and grype's findings for it, both in the folder `<commit>/` beside `<commit>.json`
+(which `read_all` never takes for records), each named with its sha256, and the counts by severity, all and with a fix available. syft and grype are release binaries
+fetched at an exact version and checked against a pinned sha256; grype reads the accepted risks of `.grype.yaml` (#1317), whose sha256 the section's `tools` carries.
 
 Main's build reports only, so a new advisory never reddens main. The release gate is the promotion (#1414): promote.yml's plan verifies each GHCR digest's build
-provenance, then scans it again with `grype-config`'s file and refuses a critical finding with a fix, before the approval. That file is `.grype.yaml` without the rules
+provenance, then scans it again with `grype-config`'s file and refuses a critical finding with a fix, before the approval; production serves only the references it
+passed (the production record's `ghcr`, read by staging_deploy.py `images --release`). That file is `.grype.yaml` without the rules
 whose `accepted until` date has passed, so an expired acceptance stops ignoring by itself at the next promotion; a rule without a date is refused.
 """
 from __future__ import annotations

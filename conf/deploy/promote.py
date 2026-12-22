@@ -8,13 +8,12 @@
     python conf/deploy/promote.py status                                            # the recorded production deployments, newest first (read-only)
     python conf/deploy/promote.py promote|rollback|finish ... --check               # the same checks, and the step outputs product and tag; writes nothing
 
-Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY); it talks to the GitHub REST API only. The plan job runs the
-command with `--check` before the approval and writes nothing; after the gate's approval the record job (finish: the gate) runs it and writes, and a
-re-run of that job takes over the record its earlier attempt wrote (taken_over). This script never changes the members' site (8443), the stack started by
-`conf/gateway/release_up.sh lan up` (decision 0051, slice 1) with the operator's secrets file, which no job holds: it records the promotion and prints the
-host steps, the Lead's for grid; the deploy job runs a data-platform release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer
-the RUNBOOK's availability probe. The digests (decision 0051, slice 5): a grid record carries those staging served of its commit, read from GitHub's records,
-never typed; a rollback copies its target's; a data-platform record carries none. The checks are plan_promote's, plan_rollback's and plan_finish's.
+Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY); it talks to the GitHub REST API only. The plan job runs the command with
+`--check` before the approval and writes nothing; after the approval the record job runs it and writes, and a re-run of that job takes over its earlier attempt's record
+(taken_over). It never changes the members' site (8443): it records the promotion and prints the host steps, the Lead's for grid; the deploy job runs a data-platform
+release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer the RUNBOOK's availability probe. A grid record carries the digests staging served
+of its commit (decision 0051, slice 5) and `ghcr`, the GHCR references the release gate verified and scanned (#1414), which production's `staging_deploy.py images
+--release` alone admits (ghcr_of); a rollback copies its target's; a data-platform record carries none. The checks are plan_promote's, plan_rollback's and plan_finish's.
 """
 import argparse
 import base64
@@ -55,7 +54,8 @@ PIN_VARS = {"pgdt-api": "PGDT_API_IMAGE", "pgdt-web": "PGDT_WEB_IMAGE"}
 DIGEST_PRODUCTS = ("grid",)
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 RELEASE_UP = "PGDT_ENV_DIR=<folder of secrets files> ./conf/gateway/release_up.sh lan up"
-GHCR_DEPLOY = "python conf/deploy/staging_deploy.py images --environment production --api {api} --web {web}"   # verified first (#1414); #468 makes it the deploy
+GHCR_DEPLOY = "python conf/deploy/staging_deploy.py images --environment production --release {tag}"   # the record's `ghcr`, verified first (#1414); #468 makes it the deploy
+GHCR_REF = re.compile(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}")   # a GHCR image by digest, never a tag
 
 
 class Refused(Exception):
@@ -134,6 +134,14 @@ def images_of(deployment):
     if not isinstance(images, dict) or set(images) != set(IMAGES) or not all(DIGEST.fullmatch(str(images[n])) for n in IMAGES):
         raise Refused(f"deployment {deployment.get('id')} ({deployment.get('ref')}) names its images as {images!r}, not as pgdt-api and pgdt-web sha256 digests")
     return dict(images)
+
+
+def ghcr_of(deployment):
+    """The GHCR references (`api`, `web`, `engine`) the release gate passed that a grid record carries, or None; Refused when `api` or `web` is not one by digest."""
+    ghcr = (deployment.get("payload") or {}).get("ghcr")
+    if ghcr is not None and not (isinstance(ghcr, dict) and all(GHCR_REF.fullmatch(str(ghcr.get(k))) for k in ("api", "web"))):
+        raise Refused(f"deployment {deployment.get('id')} ({deployment.get('ref')}) names its GHCR references as {ghcr!r}, not as ghcr.io api and web pinned by @sha256:")
+    return None if ghcr is None else dict(ghcr)
 
 
 def pins(images):
@@ -253,7 +261,7 @@ def plan_rollback(deployments, served=None, by_tag=False):
         for n in IMAGES:
             if named[n] != images[n]:
                 raise Refused(f"{n} {images[n]} of deployment {target['id']} is not what staging served: the staging record of {target['sha'][:10]} names {named[n]}")
-    plan["images"] = images
+    plan["images"], plan["ghcr"] = images, ghcr_of(target)      # the target's GHCR references, when its record carries them
     return plan
 
 
@@ -312,7 +320,7 @@ def deploy_steps(plan, deployment_id):
             steps = [f"Nothing is built: the images were built once when {sha[:10]} merged and are in this host's image store "
                      f"(`python conf/deploy/image_digests.py show --sha {sha}`).",
                      f"In the lan secrets file ($PGDT_ENV_DIR/lan.secrets.env), replacing any earlier values: {values}.",
-                     start] + ([f"Or, on ESI, the verified GHCR path (#468 retires the line above): `{GHCR_DEPLOY.format(**plan['ghcr'])}`."] if plan.get("ghcr") else [])
+                     start] + ([f"Or, on ESI, the verified GHCR path (#468 retires the line above): `{GHCR_DEPLOY.format(tag=tag)}`."] if plan.get("ghcr") else [])
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
@@ -322,8 +330,8 @@ def deploy_steps(plan, deployment_id):
 
 
 def deployment_body(plan, run_url):
-    """The production record as GitHub stores it. The payload carries the digests (grid), or by_tag for the fallback, so a later rollback reads them back."""
-    payload = {k: plan[k] for k in ("tag", "sha", "product", "images", "by_tag", "rolled_back_from", "rolled_back_from_tag", "target_deployment") if k in plan}
+    """The production record as GitHub stores it. The payload carries the digests and the gate's GHCR references (grid), or by_tag, for a rollback and `images --release`."""
+    payload = {k: plan[k] for k in ("tag", "sha", "product", "images", "ghcr", "by_tag", "rolled_back_from", "rolled_back_from_tag", "target_deployment") if plan.get(k) is not None}
     payload["run_url"] = run_url
     how = " by digest" if plan.get("images") else (" by tag" if plan.get("by_tag") else "")
     return {"ref": plan["tag"], "task": plan["action"], "environment": ENVIRONMENT, "production_environment": True,
@@ -334,15 +342,14 @@ def deployment_body(plan, run_url):
 # ---- GitHub (the job's token) ----
 
 class GitHub:
-    def __init__(self, repo, token, opener=None):
-        self.repo, self.token = repo, token
-        self.opener = opener or urllib.request.urlopen
+    def __init__(self, repo, token=None, opener=None):      # no token: no Authorization header, so a host reads a public repository's records with no credential
+        self.repo, self.token, self.opener = repo, token, opener or urllib.request.urlopen
 
     def call(self, method, path, body=None, ok_missing=False):
         url = path if path.startswith("http") else f"{API}/repos/{self.repo}{path}"
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
+            **({"Authorization": f"Bearer {self.token}"} if self.token else {}), "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "pgdt-promote"})
         try:
             with self.opener(req) as r:
@@ -477,10 +484,9 @@ def ghcr_refs(path, sha):
 
 
 def checked(action, tag, ghcr=None):
-    """--check: the outputs product and tag (and each GHCR reference, `<flag>_ref`, for the promotion's scan), and nothing written to GitHub."""
+    """--check: the outputs product and tag (and each GHCR reference, `<flag>_ref`, for the promotion's scan), nothing written; GHCR_DEPLOY is the record job's."""
     outputs(product=product_of(tag), tag=tag, **{f"{k}_ref": v for k, v in (ghcr or {}).items()})
-    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the record job checks again, then writes."]
-            + ([f"The verified GHCR path, beside `{RELEASE_UP}` until #468 retires it: `{GHCR_DEPLOY.format(**ghcr)}`"] if ghcr else []))
+    summary([f"Checked: {action} of {tag}. Nothing is written before the approval; the record job checks again, then writes."])
     return 0
 
 

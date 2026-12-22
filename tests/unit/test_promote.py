@@ -749,6 +749,50 @@ def test_rollback_records_a_redeploy_of_the_targets_digests_and_prints_the_pins(
     assert "./conf/gateway/release_up.sh lan up" in out and "clean checkout of grid-0.6.0" in out
 
 
+GHCR = {"api": "ghcr.io/zetrach-solution/pgdt-api@sha256:" + "1" * 64, "web": "ghcr.io/zetrach-solution/pgdt-web@sha256:" + "2" * 64,
+        "engine": "ghcr.io/zetrach-solution/pgdt-substation-load@sha256:" + "3" * 64}
+
+
+def test_a_rollback_copies_its_targets_ghcr_references_and_names_the_release_command(capsys):
+    ds = history()
+    ds[2]["payload"]["ghcr"] = dict(GHCR)                                                   # grid-0.6.0, the target, went through the release gate
+    gh = FakeGitHub(deployments=ds)
+    assert pr.cmd_rollback(gh, "") == 0
+    assert gh.bodies[0]["payload"]["ghcr"] == GHCR
+    assert "staging_deploy.py images --environment production --release grid-0.6.0" in capsys.readouterr().out
+    assert "ghcr" not in pr.deployment_body(pr.plan_rollback(history()), "")["payload"]      # a target recorded before the gate carries none, and gets none
+
+
+@pytest.mark.parametrize("ghcr", [{"api": GHCR["api"]}, {**GHCR, "web": "ghcr.io/zetrach-solution/pgdt-web:latest"},
+                                  {**GHCR, "api": "docker.io/x/pgdt-api@sha256:" + "1" * 64}, [GHCR["api"], GHCR["web"]], "x"])
+def test_ghcr_of_refuses_a_record_whose_references_are_not_ghcr_digests(ghcr):
+    assert pr.ghcr_of(dep(1, "grid-0.6.0", A, "t", payload={"ghcr": GHCR})) == GHCR
+    assert pr.ghcr_of(dep(1, "grid-0.6.0", A, "t")) is None
+    with pytest.raises(pr.Refused, match="names its GHCR references as"):
+        pr.ghcr_of(dep(1, "grid-0.6.0", A, "t", payload={"ghcr": ghcr}))
+
+
+def test_github_without_a_token_sends_no_authorization_header():
+    seen = []
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"[]"
+
+    def opener(req):
+        seen.append(dict(req.header_items()))
+        return R()
+    pr.GitHub("o/r", opener=opener).deployments()
+    pr.GitHub("o/r", "t", opener=opener).deployments()
+    assert "Authorization" not in seen[0] and seen[1]["Authorization"] == "Bearer t"
+
+
 def test_a_refused_rollback_records_nothing():
     gh = FakeGitHub(deployments=history(), staging={C: None})          # the target's commit has no served staging record
     with pytest.raises(pr.Refused, match="staging has no successful deployment record of cccccccccc"):
@@ -846,14 +890,16 @@ def test_a_grid_check_hands_the_plan_the_ghcr_references_of_the_published_record
     assert pr.cmd_promote(gh, "grid-0.6.0", A, RUN_URL, check=True, published=str(record)) == 0 and gh.calls == []
     refs = {flag: rec["images"][n]["ref"] for n, flag in zip(names, ("api", "web", "engine"), strict=True)}
     assert out.read_text(encoding="utf-8") == f"product=grid\ntag=grid-0.6.0\napi_ref={refs['api']}\nweb_ref={refs['web']}\nengine_ref={refs['engine']}\n"
-    line = f"staging_deploy.py images --environment production --api {refs['api']} --web {refs['web']}"
-    assert line in summ.read_text(encoding="utf-8") and "release_up.sh lan up" in summ.read_text(encoding="utf-8")
+    line = "staging_deploy.py images --environment production --release grid-0.6.0"
+    assert "staging_deploy.py images" not in summ.read_text(encoding="utf-8")                             # the check records nothing, so it names no command
     with pytest.raises(pr.Refused, match="no published GHCR record.*cannot be read"):
         pr.cmd_promote(FakeGitHub(), "grid-0.6.0", A, RUN_URL, check=True, published=str(tmp_path / "absent.json"))   # no publish run: no promotion
     with pytest.raises(pr.Refused, match="no published GHCR record.*not bbbbbbbbbb"):
         pr.ghcr_refs(record, B)                                                                                  # never another commit's images
-    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=str(record)) == 0                   # the record job prints the same line
+    assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=str(record)) == 0                   # the record job prints the --release line
     assert line in summ.read_text(encoding="utf-8").rsplit("deployment_id 42", 1)[0].rsplit("Recorded deployment", 1)[1]
+    assert "--api" not in summ.read_text(encoding="utf-8") and "release_up.sh lan up" in summ.read_text(encoding="utf-8")
+    assert gh.bodies[0]["payload"]["ghcr"] == refs and pr.ghcr_of(gh.bodies[0]) == refs                    # the record carries what the gate passed
 
 
 def test_a_refused_check_writes_nothing_and_exits_2(monkeypatch, capsys):

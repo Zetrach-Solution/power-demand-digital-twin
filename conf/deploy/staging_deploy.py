@@ -9,7 +9,7 @@ the members' site's own compose file, then probed and recorded.
     python conf/deploy/staging_deploy.py rebuild                          # ... the served release's database volume made again from its bundle; the old one is kept in quarantine
     python conf/deploy/staging_deploy.py expire [--apply]                 # ... the quarantine volumes 14 days old or more removed (a dry run without --apply)
     python conf/deploy/staging_deploy.py images --api REF@sha256:D --web REF@sha256:D   # ... the API and web images from GHCR by digest, provenance verified first
-    python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same for production on ESI (PROFILES), `images` too
+    python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same for production on ESI (PROFILES); its `images` takes --release TAG
 
 Run by the `deploy` job of .github/workflows/build_images.yml after its `build` job, on every push to main, with `--record`. Run by hand from a clean checkout of an
 earlier recorded commit to put that commit's images back on staging (the rollback: a redeploy of a recorded digest, never a build).
@@ -18,65 +18,41 @@ What it does, in order; any check that fails stops it before anything is started
   1. the checkout is the commit (the compose file and the identity file come from the same commit as the images);
   2. the record of that commit (conf/deploy/image_digests.py, the folder PGDT_IMAGE_RECORDS names) exists, and its pgdt-api and pgdt-web pins resolve in the local store;
   3. conf/gateway/env/staging.env names the compose file env/lan.env names, binds 127.0.0.1 and port 18443;
-  4. no container of another compose project publishes 18443 (until the Operator has retired it, the old stack `pgdt_gateway_dryrun` does), and the staging Keycloak
-     volume exists (the Operator makes it once: RUNBOOK, "Retire the dryrun staging stack"), so a first run never starts Keycloak on an empty store by accident;
+  4. no container of another compose project publishes 18443, and the staging Keycloak volume exists (the Operator makes it once: RUNBOOK, "Retire the dryrun staging stack");
   5. with --record: a GitHub Deployment in the environment `staging`, task `deploy:images`, ref the commit, both digests in its payload, status in_progress;
-  6. `conf/gateway/release_up.sh staging up` with PGDT_API_IMAGE and PGDT_WEB_IMAGE set to the pins and PGDT_IMAGE_TAG to the commit (the record's tag `<name>:<commit>`
-     names the same two images). Compose takes these from the environment before any env file, and env_check.py refuses them in the staging secrets file;
+  6. `conf/gateway/release_up.sh staging up` with PGDT_API_IMAGE and PGDT_WEB_IMAGE set to the pins and PGDT_IMAGE_TAG to the commit (env_check.py refuses them in the
+     staging secrets file: compose takes them from the environment);
   7. the availability probe of RUNBOOK "Service levels" against https://localhost:18443, retried while the proxy starts; then the status success, or failure.
 
-A failed deploy is not rolled back by itself: the stack is left as compose left it, the record says failure, and the run fails. The way back is this command for the
-previous recorded commit (RUNBOOK, "Staging deploys itself"). It holds no secret: the secrets file is
-the operator's, named by PGDT_ENV_DIR in the runner's environment, and release_up.sh reads it.
+A failed deploy is not rolled back by itself (the record says failure, the run fails): the way back is this command for the previous recorded commit (RUNBOOK, "Staging
+deploys itself"). It holds no secret: release_up.sh reads the operator's secrets file, named by PGDT_ENV_DIR in the runner's environment.
 
-Staging on a user-space host (RUNBOOK, "Staging on ESI"): `bundle`, `rollback` and `show`, run by the Lead as the staging account of the ESI server. There staging is three
-user units of conf/deploy/host_tasks.yaml (stg_host_services, `staging`): the publication database, the API and the proxy, each a container of one release pinned by
-digest, on rootless Docker, with only the proxy published, on 127.0.0.1:18443, which the Lead reaches with `ssh -L`. The units read what they run from the served file
-(~/pgdt/staging/current.env: the tag, the three pins, the database volume and the basemap volume) and nothing else; this script is the only writer of that file.
+Staging on a user-space host (RUNBOOK, "Staging on ESI"), run by the Lead as the staging account of the ESI server: three user units of conf/deploy/host_tasks.yaml
+(stg_host_services, `staging`), the publication database, the API and the proxy, each a container of one release pinned by digest on rootless Docker, only the proxy
+published, on 127.0.0.1:18443. The units read what they run from the served file (~/pgdt/staging/current.env), which this script alone writes.
   bundle    takes a release bundle (conf/deploy/build_bundle.py, copied to the host), refused while group or other may read any part of it: every file against
-            MANIFEST.sha256; the tag, the commit, the run and the three digests
-            from RELEASE.txt; `docker load` of pgdt-api, pgdt-web and pgdt-pubdb, and each pin must then resolve to its digest in the local store (Docker's containerd
-            image store). Then the bundle's snapshot is restored into volumes of the release's own, pgdt-stg-pub-<tag> (the database) and
-            pgdt-stg-basemap-<tag> (the basemap files), by the snapshot's own pub-restore.sh on a throwaway database container on an internal network: only the
-            publication surface (the schemas pub, pub_internal, metadata and tenancy of one sealed run; nothing of the warehouse), proved
-            against the source's own counts and checksums ("restored and verified"); a volume this run made and could not fill is removed again. Then the served
-            file is written, the three units are restarted, and the availability probe asks https://localhost:18443 for the public copy (the API and the database)
-            and the web shell. A deploy whose probe fails puts the previous release back; a failed first deploy, with none to put back, stops the three units.
-  rollback  serves the release that was served before the current one, read from the deploy log (~/pgdt/staging/deploys.jsonl), never typed: its pins and its
-            two volumes, which a deploy never removes. A second rollback goes one release further back. It builds, loads and restores nothing.
-  rebuild   restores the served release's database volume from the bundle folder its deploy log entry names (checked against MANIFEST.sha256): the units are
-            stopped and no container may mount the volume; it is copied to <volume>-quarantine-<UTC stamp> by a throwaway container of the release's pubdb image
-            and the copy proved (files, bytes, sorted sha256 list), else nothing changes; the volume is removed and restored from the snapshot (the basemap volume
-            is only verified); the units are started and probed. A failed restore or probe puts the quarantine copy back into a fresh volume of the original
-            name. The log gets action `rebuild` with `quarantine` and, as `previous`, the served entry; a rollback still goes to the release before the tag.
-  expire    removes the quarantine volumes under the profile's database prefix that are at least QUARANTINE_KEEP_DAYS (14) old by the stamp in their name (decision
-            0055): a dry run unless --apply. Never the served entry's volumes, the rollback target's, a volume any container mounts, or a name whose stamp does not
-            parse. More than QUARANTINE_EXPIRE_MAX (2) selected: none is removed, they are named, exit 1. Each removal is `docker volume rm` and one `expire` line
-            of the deploy log (no tag: served_entry, rollback_target and show skip it). The timer pgdt-prd-quarantine-expiry of host_tasks.yaml runs it.
-  images    (#497, slice 3) takes two ghcr.io references pinned by @sha256: (a tag is refused), verifies each digest's build provenance
-            (verify_command: `gh attestation verify`, signed by build_images.yml of this repository on main; #1414) and refuses on a failure before
-            anything is pulled, pulls both by digest (each must then carry that digest in its RepoDigests, as in_store checks; the image
-            Id is the config digest), then serves them in place of the served release's API and web pins: the database pin and both volumes stay as
-            served. The probe asks /healthz for 200 with a body and the public copy for 200; a failed one serves the previous
-            pins again (switch). The log line is action `images`, its tag `img-<hash of the two digests>`, `replaced` the tag it was served over.
+            MANIFEST.sha256, RELEASE.txt read (read_release), the three images loaded and each pin resolved in the local store (ensure_images). The snapshot is restored
+            into the release's own volumes pgdt-stg-pub-<tag> and pgdt-stg-basemap-<tag> by its pub-restore.sh on a throwaway database container (restore_pub: only the
+            publication surface of one sealed run, "restored and verified"). Then the served file is written, the three units restarted and probed (switch): a failed
+            probe puts the previous release back; a failed first deploy, with none to put back, stops the three units.
+  rollback  serves the release that was served before the current one, read from the deploy log (~/pgdt/staging/deploys.jsonl), never typed: its pins and its two volumes,
+            which a deploy never removes. A second rollback goes one release further back. It builds, loads and restores nothing.
+  rebuild   restores the served release's database volume from the bundle folder its deploy log entry names (checked against MANIFEST.sha256), the units stopped
+            and no container mounting it: it is copied to <volume>-quarantine-<UTC stamp> and the copy proved (copy_volume), else nothing changes; then it is restored
+            and probed, and a failure puts the quarantine copy back. The log gets action `rebuild` with `quarantine`; a rollback still goes to the release before the tag.
+  expire    removes the quarantine volumes old enough by their name's stamp (decision 0055; user_expire), a dry run unless --apply; pgdt-prd-quarantine-expiry runs it.
+  images    (#497, slice 3) serves the API and web images from GHCR by digest in place of the served release's (user_images): staging's two typed by --api and
+            --web; production's, by --release TAG, the two the newest grid production record names (release_refs; the gate verified and scanned them, #1414). Each
+            digest's build provenance is verified (verify_command) before anything is pulled; a failed probe serves the previous pins again (switch).
   show      prints the served release (or that none is, and why), the rollback target and the staging volumes that neither of them uses; it changes nothing.
-Each `bundle` and `rollback` appends one line to the deploy log: the time, the action, the outcome, the release's tag, commit, run, pins and volumes, and the
-line it would roll back to. The passwords never reach this script: the database steps run under `sops exec-env` (the encrypted ~/.config/pgdt/staging.sops.env,
-the age key ~/.config/sops/age/keys.txt), and `docker run --env NAME` passes each by name. Docker itself keeps a running container's environment in clear
-(`docker inspect`, its config.v2.json), which only this account and root may read. It refuses a secrets file that holds a value in clear, and a key or a
-secrets file that another account may read. Every `docker run` of a pinned image has `--pull never`: an image that is not in the local store is an error, never a
-download.
+Each of these appends one line to the deploy log: the time, the action, the outcome, the release's tag, commit, run, pins and volumes, and the line it would roll back
+to. The passwords never reach this script: the database steps run under `sops exec-env` (secrets_problems: the secrets file and the age key, encrypted and this
+account's alone), and `docker run --env NAME` passes each by name. Every `docker run` of a pinned image has `--pull never`: an image not in the local store is an error.
 
-Production on ESI (RUNBOOK, "Production on ESI") is the same mechanism under another profile: `--environment production` on `bundle`, `rollback`, `show` and `images`
-(PROFILES; staging is the default, so every staging command is unchanged). Run as the production account pgdt-prd, it reads and writes ~/pgdt/production,
-restarts the units pgdt-prd-pubdb, pgdt-prd-api and pgdt-prd-web of host_tasks.yaml prd_host_services (never pgdt-prd-kcdb or pgdt-prd-keycloak: a deploy does
-not touch the accounts), decrypts ~/.config/pgdt/production.sops.env, which must also hold the Keycloak names, and names its volumes pgdt-prd-pub-<tag> and
-pgdt-prd-basemap-<tag>. Its probe asks the members' origin for the public copy, the Keycloak sign-in page and the web shell. The served values that are the
-host's come from the account's host env file at each switch, never from the deploy log and never from this repository: the origin PGDT_MEMBERS_SITE_ORIGIN
-(https://<host>:8443, no path; the units take it and its host name from the served file), the bind address PGDT_MEMBERS_SITE_ADDRESS, which
-conf/gateway/preflight.py must admit (a plain IPv4 address of this host, never the loopback), and the paths of the site's certificate and key,
-PGDT_MEMBERS_SITE_CERT and PGDT_MEMBERS_SITE_KEY, each a file that exists, the key readable by this account alone. A missing or refused one stops the run
-before anything is loaded or restarted.
+Production on ESI (RUNBOOK, "Production on ESI") is the same mechanism under the profile PRODUCTION, `--environment production` (staging is the default, so every staging
+command is unchanged), run as the account pgdt-prd: its own folder, units (never the two Keycloak units: a deploy does not touch the accounts), secrets file, volumes and
+probe. The served values that are the host's (the origin, the bind address, the site's certificate and key) come from the account's host env file at each switch, never
+from the deploy log or this repository, each checked by host_served.
 """
 from __future__ import annotations
 
@@ -103,8 +79,6 @@ ROOT = HERE.parents[1]
 GW = ROOT / "conf" / "gateway"
 NL = chr(10)
 
-ENVIRONMENT = "staging"
-TASK = "deploy:images"                 # GitHub's `deploy:<what>` form; Actions' own deployment of a job's environment is task `deploy`
 PORT = "18443"
 BIND = "127.0.0.1"
 ORIGIN = f"https://localhost:{PORT}"
@@ -117,8 +91,8 @@ class Stop(Exception):
     """A check said no, or a step failed. The message names no secret."""
 
 
-def log(msg, env=ENVIRONMENT):
-    print(f"[{env}] {msg}", flush=True)
+def log(msg, env=None):
+    print(f"[{env or ENVIRONMENT}] {msg}", flush=True)
 
 
 def load(name, path):
@@ -132,6 +106,7 @@ def load(name, path):
 
 digests = load("image_digests", HERE / "image_digests.py")
 promote = load("promote", HERE / "promote.py")
+ENVIRONMENT, TASK = promote.STAGING_ENVIRONMENT, promote.STAGING_TASK   # the staging deployment record, the one promote.py reads (GitHub's `deploy:<what>` form)
 env_check = load("env_check", GW / "env_check.py")
 gateway_preflight = load("gateway_preflight", GW / "preflight.py")   # the bind rule (bind_ok, members_site_problem): production's bind address
 host_paths = load("pgdt_host_paths", ROOT / "dt" / "paths.py")      # host settings: the environment, else the account's host env file
@@ -346,7 +321,7 @@ FINGERPRINT = ('cd /v && echo "files $(find . -type f | wc -l)" && echo "bytes $
 PLAIN = re.compile(r"[A-Za-z0-9@:._-]+")                          # a served value the units expand in a shell: name characters only
 PLAIN_PATH = re.compile(r"/[A-Za-z0-9@:._/-]+")                   # a served path (a file of Profile.host_values): an absolute path of the same characters
 PLAIN_PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*@sha256:[0-9a-f]{64}")   # a served pin: a local name or a registry path (`images`), always by digest
-REGISTRY_REF = re.compile(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}")   # what `images` takes: a GHCR image by digest, never a tag
+REGISTRY_REF = promote.GHCR_REF                                    # what `images` takes: a GHCR image by digest, never a tag
 ATTESTATION_REPO = "Zetrach-Solution/power-demand-digital-twin"     # the repository whose build workflow attests the images (decision 0051)
 HEALTHZ = "/healthz"
 SITE_ORIGIN = re.compile(r"https://([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*):(8443)")   # the proxy publishes 8443
@@ -793,15 +768,18 @@ def ensure_images(host, bundle, release) -> dict:
     return pins
 
 
+def secrets_ready(host, profile) -> None:
+    """Stop unless the profile's secrets file and the age key pass secrets_problems and sops is installed: before a step that decrypts anything."""
+    bad = secrets_problems(host.secrets, host.key, names=profile.secret_names) or ([] if pathlib.Path(host.sops).is_file() else [f"no sops at {host.sops}: run orchestration/host/install_user_env.sh"])
+    if bad:
+        raise Stop("; ".join(bad))
+
+
 def user_deploy(bundle, stage, host, prober=None, now=_now, profile=STAGING, values=None, reuse_volume=False) -> dict:
     """`bundle`: the profile's environment on the user-space host switched to a release bundle's digests and its data (see the module's docstring).
     `values`: the profile's host values; read and checked by host_served when None."""
     bundle, stage = pathlib.Path(bundle).resolve(), pathlib.Path(stage)
-    bad = secrets_problems(host.secrets, host.key, names=profile.secret_names)
-    if bad:
-        raise Stop("; ".join(bad))
-    if not pathlib.Path(host.sops).is_file():
-        raise Stop(f"no sops at {host.sops}: run orchestration/host/install_user_env.sh")
+    secrets_ready(host, profile)
     values = host_served(profile) if values is None else values
     prober = prober or (lambda: probe(profile.probe_urls(values), attempts=18, connect=profile.probe_connect(values)))
     entries = read_log(stage / DEPLOY_LOG)
@@ -870,11 +848,7 @@ def user_rebuild(stage, host, prober=None, now=_now, profile=STAGING, values=Non
     """`rebuild`: the served release's database volume made again from its bundle, the old one kept as a quarantine copy (see the module's docstring). The
     site is never left without a database: a failed restore or probe puts the quarantine copy back into a fresh volume of the original name."""
     stage = pathlib.Path(stage)
-    bad = secrets_problems(host.secrets, host.key, names=profile.secret_names)
-    if bad:
-        raise Stop("; ".join(bad))
-    if not pathlib.Path(host.sops).is_file():
-        raise Stop(f"no sops at {host.sops}: run orchestration/host/install_user_env.sh")
+    secrets_ready(host, profile)
     entries = read_log(stage / DEPLOY_LOG)
     current = served_entry(entries)
     if current is None:
@@ -1025,11 +999,31 @@ def in_store(host, ref) -> bool:
     return host.image_id(ref) == ref.split("@", 1)[1]
 
 
-def user_images(stage, host, api, web, prober=None, now=_now, profile=STAGING) -> dict:
-    """`images`: the API and web images of the served release swapped for registry images pinned by digest, each verified for its build provenance
-    before anything is pulled; the database, its pin and its volumes stay as served. On a failed probe the previous pins are served again (switch)."""
+def release_refs(tag, gh) -> dict:
+    """What production admits for `tag`, by promote.py's reader: the newest grid production record must be `tag`'s, not failed, and name both references (ghcr_of)."""
+    try:
+        newest = next((d for d in promote.recorded(gh.deployments()) if promote.product_of(d["ref"]) == "grid"), None)
+        ghcr = newest and promote.ghcr_of(newest)
+    except promote.Refused as e:
+        raise Stop(str(e)) from None
+    if newest is None or newest["ref"] != tag:
+        raise Stop(f"{tag} is not the newest grid production record ({newest['ref'] if newest else 'there is none'}): production serves only that release's references")
+    if promote.outcome(newest) == "failure":
+        raise Stop(f"the production record {newest['id']} of {tag} ended in failure: promote again or roll back (promote.yml) first")
+    if not ghcr:
+        raise Stop(f"the production record {newest['id']} of {tag} carries no GHCR references (`ghcr`): only a promotion through the release gate (#1414) names them")
+    run = promote.run_of((newest.get("payload") or {}).get("run_url"))
+    return {"api": ghcr["api"], "web": ghcr["web"], "commit": newest["sha"], "deployment": newest["id"], "run_id": str(run[0]) if run else ""}
+
+
+def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=STAGING, release=None, gh=None) -> dict:
+    """`images`: the served API and web pins swapped for ghcr.io images by digest, staging's `api` and `web`, production's those its record of `release` names (release_refs;
+    `gh` reads the records). Provenance is verified before any pull, a pull must carry its digest in RepoDigests (in_store), the database stays; healthz_check probes."""
     stage = pathlib.Path(stage)
-    refs = {"pgdt-api": api, "pgdt-web": web}
+    if (profile.name == "production") != bool(release) or (release and (api or web)):
+        raise Stop("production takes --release TAG alone (the references its release record names), never --api or --web; staging takes --api and --web, never --release")
+    rec = release_refs(release, gh or promote.GitHub(ATTESTATION_REPO, os.environ.get("GITHUB_TOKEN"))) if release else {"commit": "", "run_id": ""}
+    refs = {"pgdt-api": rec.get("api", api), "pgdt-web": rec.get("web", web)}
     bad = [f"--{n[5:]} {r!r}" for n, r in refs.items() if not REGISTRY_REF.fullmatch(r or "")]
     if bad:
         raise Stop(f"{', '.join(bad)} is not a ghcr.io image pinned by @sha256:<digest>: a tag is never deployed")
@@ -1051,9 +1045,9 @@ def user_images(stage, host, api, web, prober=None, now=_now, profile=STAGING) -
             raise Stop(f"docker pull {ref} failed: nothing was switched")
         if not in_store(host, ref):
             raise Stop(f"after docker pull, no RepoDigests entry of {ref} ends with @{ref.split('@', 1)[1]}: nothing was switched")
-    entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "images", "tag": images_tag(api, web), "commit": "",
-             "run_id": "", "images": {**current["images"], **refs}, "volume": current["volume"], "basemap": current["basemap"],
-             "bundle": current.get("bundle", ""), "previous": current["id"], "replaced": current["tag"]}
+    entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "images", "tag": images_tag(*refs.values()), "commit": rec["commit"],
+             "run_id": rec["run_id"], "images": {**current["images"], **refs}, "volume": current["volume"], "basemap": current["basemap"],
+             "bundle": current.get("bundle", ""), "previous": current["id"], "replaced": current["tag"], **({"release": release, "deployment": rec["deployment"]} if release else {})}
     return switch(stage, host, entry, current, prober, profile, values)
 
 
@@ -1068,7 +1062,7 @@ def user_show(stage, host, profile=STAGING) -> list[str]:
         if failed:
             return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed", *failed]
         return ["served: nothing yet"]
-    lines = [f"served: {now_served['tag']} ({now_served['commit'][:10]}, run {now_served['run_id']}), {now_served['action']} at {now_served['at']}, "
+    lines = [f"served: {now_served['tag']}{' of release ' + now_served['release'] if now_served.get('release') else ''} ({now_served['commit'][:10]}, run {now_served['run_id']}), {now_served['action']} at {now_served['at']}, "
              f"volumes {now_served['volume']} and {now_served['basemap']}", *failed]
     lines += [f"  {n}: {ref}" for n, ref in now_served["images"].items()]
     keep = {now_served["volume"], now_served["basemap"]}
@@ -1174,8 +1168,9 @@ def main(argv=None) -> int:
     ex = sub.add_parser("expire", help=f"an environment on a user-space host: remove the quarantine volumes at least {QUARANTINE_KEEP_DAYS} days old (a dry run unless --apply)")
     ex.add_argument("--apply", action="store_true", help=f"remove them (at most {QUARANTINE_EXPIRE_MAX}), each with a line in the deploy log; without it nothing is changed")
     im = sub.add_parser("images", help="an environment on a user-space host: serve the API and web images by registry digest, each verified for its build provenance first")
-    im.add_argument("--api", required=True, help="ghcr.io/<owner>/<name>@sha256:<digest> of the API image")
-    im.add_argument("--web", required=True, help="ghcr.io/<owner>/<name>@sha256:<digest> of the web image")
+    im.add_argument("--api", help="staging: ghcr.io/<owner>/<name>@sha256:<digest> of the API image")
+    im.add_argument("--web", help="staging: ghcr.io/<owner>/<name>@sha256:<digest> of the web image")
+    im.add_argument("--release", help="production, alone: grid-X.Y.Z, whose newest production record names the references served")
     for p in (b, r, s, rb, ex, im):
         p.add_argument("--environment", choices=sorted(PROFILES), default=ENVIRONMENT,
                        help=f"the environment of this account (PROFILES; default {ENVIRONMENT}): its folder, units, secrets file, volumes and probe")
@@ -1194,7 +1189,7 @@ def main(argv=None) -> int:
             elif a.cmd == "rebuild":
                 user_rebuild(stage, host, profile=profile)
             elif a.cmd == "images":
-                user_images(stage, host, a.api, a.web, profile=profile)
+                user_images(stage, host, a.api, a.web, profile=profile, release=a.release)
             elif a.cmd == "expire":
                 if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
                     return 1
