@@ -16,12 +16,30 @@ import {
   boundOf,
   compareRows,
   outOfRange,
+  projectOf,
   refusalRow,
   specOf,
   type Values,
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
+
+describe("a listed run's project", () => {
+  it("names the kind, the station and the size the form took for that kind: a store's power", () => {
+    const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
+    const named = KINDS.map((k) => projectOf(specOf(base, "AREA_A/S01", k, values, "flat").modifications![0]!));
+    expect(named).toEqual([
+      { kind: "add_load", station: "AREA_A/S01", size: 5000 },
+      { kind: "add_storage", station: "AREA_A/S01", size: 2000 },
+      { kind: "add_pv", station: "AREA_A/S01", size: 5000 },
+    ]);
+  });
+  it("has a copy row for the list's heading, project, more and none in both languages", () => {
+    for (const lang of ["en", "ja"] as const)
+      for (const row of ["", ", project", ", more", ", none"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, my scenarios${row}`], `${lang} ${row}`).toBeTruthy();
+  });
+});
 
 describe("the What-if form's bounds", () => {
   it("are the API's, from the generated file, for every field the form draws", () => {

@@ -54,6 +54,12 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         headers: { Location: `/api/v1/scenarios/runs/${a.run_id}` },
       });
     }),
+    // The member's own runs, newest first, a page at a time.
+    http.get(url("/v1/scenarios/runs"), async ({ request }) =>
+      data
+        .listScenarioRuns(q(request).get("page_token") ?? undefined)
+        .then((p) => HttpResponse.json(p satisfies S["ScenarioRunList"]), refusal),
+    ),
     http.get(url("/v1/scenarios/runs/:runId"), async ({ params }) =>
       data.getScenarioRun(String(params.runId)).then((r) => HttpResponse.json(r satisfies S["ScenarioRun"]), refusal),
     ),

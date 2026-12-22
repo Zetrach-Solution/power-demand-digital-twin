@@ -1,9 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useHeadroom, useScenarioRun } from "@/data/hooks";
+import { useHeadroom, useMyScenarioRuns, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
-import type { HeadroomKind, Lang, ScenarioSpec, StationExportFormat } from "@/data/types";
+import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
 import { nf } from "@/lib/time";
@@ -18,6 +18,7 @@ import {
   boundOf,
   compareRows,
   outOfRange,
+  projectOf,
   refusalRow,
   sizeKw,
   specOf,
@@ -62,7 +63,7 @@ export function WhatIfTab() {
   const { t, i18n } = useTranslation("headroom");
   const lang = i18n.language as Lang;
   const id = useId();
-  const { focus } = useGrid();
+  const { focus, select } = useGrid();
   const base = useQuery({
     queryKey: ["scenario-base-case"],
     queryFn: () => gridData.getScenarioBaseCase(),
@@ -75,21 +76,38 @@ export function WhatIfTab() {
   const [runId, setRunId] = useState(() => scenarioRunOf(new URLSearchParams(window.location.search)));
   const [submitted, setSubmitted] = useState<{ kind: Kind; size: number } | null>(null);
   const [again, setAgain] = useState(false);
+  const queries = useQueryClient();
   const submit = useMutation({
     mutationFn: (spec: ScenarioSpec) => gridData.submitScenario(spec),
     onSuccess: (a) => {
       setRunId(a.run_id);
       setAgain(alreadyRun(a));
       writeRun(a.run_id);
+      void queries.invalidateQueries({ queryKey: ["scenario-runs"] });
     },
   });
   const { run, kpis } = useScenarioRun(runId);
+  // A listed run is re-opened as a reload resumes it: its station selected, its id on the address.
+  const reopen = (r: ScenarioRunListed) => {
+    const first = r.modifications?.[0];
+    if (first) {
+      const p = projectOf(first);
+      if (p.kind) setSubmitted({ kind: p.kind, size: p.size });
+      if (p.station !== focus) select(p.station);
+    }
+    setAgain(false);
+    setRunId(r.run_id);
+    writeRun(r.run_id);
+  };
 
   if (!focus)
     return (
-      <p className="p-3 text-sm text-mute" data-testid="whatif-none">
-        {t("Panel, nothing selected, headroom")}
-      </p>
+      <div className="space-y-3 p-3 text-sm" data-testid="whatif">
+        <p className="text-mute" data-testid="whatif-none">
+          {t("Panel, nothing selected, headroom")}
+        </p>
+        <MyScenarios onOpen={reopen} lang={lang} />
+      </div>
     );
 
   const problems = FIELDS[kind].map((f) => [f, outOfRange(values[f], boundOf(kind, f))] as const);
@@ -201,8 +219,76 @@ export function WhatIfTab() {
       {status === "succeeded" && (
         <Headroom station={focus} kinds={HEADROOM_KINDS[submitted?.kind ?? kind]} size={submitted?.size} />
       )}
+      <MyScenarios onOpen={reopen} lang={lang} />
       <p className="text-xs text-mute">{t("What-if, caveat")}</p>
     </div>
+  );
+}
+
+/** The member's own runs, newest first (#1478): each row its date, its status and its project, a button that re-opens the run. */
+function MyScenarios({ onOpen, lang }: { onOpen: (r: ScenarioRunListed) => void; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const list = useMyScenarioRuns();
+  const heading = useId();
+  const runs = list.data?.pages.flatMap((p) => p.runs) ?? [];
+  const when = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const project = (m: NonNullable<ScenarioRunListed["modifications"]>[number]) => {
+    const p = projectOf(m);
+    return t("What-if, my scenarios, project", {
+      kind: p.kind ? t(KIND_ROW[p.kind]) : "",
+      station: p.station,
+      size: nf(p.size, lang, 0),
+      unit: t("What-if, unit, power"),
+    });
+  };
+  return (
+    <section className="space-y-1" data-testid="whatif-runs" aria-labelledby={heading}>
+      <h3 id={heading} className="font-semibold">
+        {t("What-if, my scenarios")}
+      </h3>
+      {list.error != null && (
+        <p role="alert" data-testid="whatif-runs-refused">
+          {t(refusalRow(list.error))}
+        </p>
+      )}
+      {list.isSuccess && runs.length === 0 && <p data-testid="whatif-runs-none">{t("What-if, my scenarios, none")}</p>}
+      {runs.length > 0 && (
+        <ul className="space-y-1">
+          {runs.map((r) => (
+            <li key={r.run_id}>
+              <button
+                type="button"
+                className="w-full rounded-ctl border border-line px-2 py-1 text-left hover:bg-surface max-desk:min-h-11"
+                onClick={() => onOpen(r)}
+                data-testid="whatif-run"
+                data-run={r.run_id}
+                data-status={r.status}
+              >
+                <span className="block text-xs text-mute">
+                  {when.format(new Date(r.created_at))} · {t(`What-if, status, ${r.status}`)}
+                </span>
+                {(r.modifications ?? []).map((m, i) => (
+                  <span key={i} className="block">
+                    {project(m)}
+                  </span>
+                ))}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.hasNextPage && (
+        <button
+          type="button"
+          className={button()}
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+          data-testid="whatif-runs-more"
+        >
+          {t("What-if, my scenarios, more")}
+        </button>
+      )}
+    </section>
   );
 }
 

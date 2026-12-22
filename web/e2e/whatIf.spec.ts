@@ -96,9 +96,10 @@ for (const lang of ["en", "ja"] as const)
 
 // A run is found again without its address (#1478): a reload without ?run= lists the member's runs, and a row re-opens the run's compare view.
 for (const lang of ["en", "ja"] as const)
-  test(`a member's run is listed under my scenarios after a reload and a row re-opens it: ${lang}`, async ({ page }) => {
+  test(`a member's run is listed under my scenarios after a reload and a row re-opens it: ${lang}`, async ({
+    page,
+  }) => {
     test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
-    test.fail(true, "#1478: the What-if tab lists no runs yet");
     const rows = SERVED_COPY.headroom![lang]!;
     const at = `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`;
     await open(page, at);
