@@ -786,7 +786,6 @@ repos:
             governance/check_flow_sources\.py$|
             governance/check_role_grants\.py$|
             governance/contract_scope\.py$|
-            governance/contracts_lock\.py$|
             governance/data_manifest\.py$|
             governance/empty_keys\.py$|
             governance/engine_equivalence\.py$|
