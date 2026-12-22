@@ -202,10 +202,10 @@ models:
 
   - name: pub_build_definition
     description: >-
-      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, stg_pub__service_area_definition
-      and stg_pub__frames_definition, merged on (run_id, name). A
+      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, stg_pub__service_area_definition,
+      stg_pub__frames_definition and stg_pub__lens_definition, merged on (run_id, name). A
       definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after the
-      run's series are loaded (tag pub_after_series); the table's other writers are the build record's, the lens loader's and the seal's.
+      run's series are loaded (tag pub_after_series); the table's other writers are the build record's and the seal's.
     config:
       schema: metadata
       tags: [pub_after_series]
@@ -470,6 +470,103 @@ models:
       - {name: run_id, description: "The run the findings were built for."}
       - {name: key, description: "Which finding the body is."}
 
+  - name: stg_pub__lens
+    description: >-
+      The run's municipality and prefecture lens units: dt/publish/lens.py (prepare), loaded by file path with the modules it imports, applied to the
+      two lens input files (sources pub_inputs.lens_inputs and lens_geometry, read as bytes), the run's pub.station as the register and the float16
+      gross, pv and net of pub.station_series, read in key order. A Python model: the run not in metadata.build_info, a series of a station not in the
+      run's pub.station, and every stop of the rule (a prefecture code with no name among them) fail the build here. It reads the series, so it runs
+      after they are loaded (tag pub_after_series). It also leaves the six frames for stg_pub__lens_frame and the build definitions, lens_inputs_sha256
+      among them, for stg_pub__lens_definition. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      service_areas_file: "{{ var('pub_target').service_areas_file }}"
+      lens_geometry_file: "{{ var('pub_target').lens_geometry_file }}"
+      lens_file: "{{ var('pub_target').lens_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: lens, description: "The lens: municipality or prefecture."}
+      - {name: unit_index, description: "The unit's column in every frame of the lens, 0 to n-1."}
+      - {name: unit_key, description: "The unit's key: the municipality key of the inputs file, or the two-digit prefecture code."}
+      - {name: name_ja, description: "The unit's public name, in Japanese."}
+      - {name: parent, description: "The prefecture code of a municipality; null for a prefecture."}
+      - {name: grain, description: "hourly where a station with a series contributes to the unit; null for a blank unit."}
+      - {name: coverage_demand, description: "The share of the unit's allocated demand weight on stations with a series; null where it has none."}
+      - {name: coverage_pv, description: "The share of the unit's allocated PV weight on stations with a series; null where it has none."}
+      - {name: centre_lon, description: "The label point's longitude, or null."}
+      - {name: centre_lat, description: "The label point's latitude, or null."}
+      - {name: geometry, description: "The unit's polygon as GeoJSON text, each object's keys in jsonb's order, or null where the geometry file has none."}
+
+  - name: stg_pub__lens_frame
+    description: >-
+      The run's six lens frames, municipality and prefecture by net, pv and demand, as dt/publish/lens.py's prepare builds them with the units of
+      stg_pub__lens. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_lens_frame merges them.
+    config:
+      tags: [pub_after_series]
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: lens, description: "The lens: municipality or prefecture."}
+      - {name: variable, description: "Which series the frame holds: net, pv or demand."}
+      - {name: frame, description: "The frame: float16 values, hour-major, one column per unit in unit_index order, NaN where a unit is blank."}
+
+  - name: stg_pub__lens_definition
+    description: >-
+      The run's lens build definitions (lens_*), as dt/publish/lens.py's prepare returns them with the units of stg_pub__lens, and lens_inputs_sha256,
+      the sha256 of the inputs file's bytes. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_build_definition
+      records them.
+    config:
+      tags: [pub_after_series]
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name."}
+      - {name: value, description: "The definition's value, as text."}
+      - {name: unit, description: "The definition's unit."}
+
+  - name: pub_lens_unit
+    description: >-
+      A run's lens units in pub.lens_unit: the rows of stg_pub__lens, merged on (run_id, lens, unit_index). A matched unit takes the stage's eight
+      value columns (never unit_key), a new one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded (tag
+      pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {name_ja: DBT_INTERNAL_SOURCE.name_ja, parent: DBT_INTERNAL_SOURCE.parent, grain: DBT_INTERNAL_SOURCE.grain,
+                     coverage_demand: DBT_INTERNAL_SOURCE.coverage_demand, coverage_pv: DBT_INTERNAL_SOURCE.coverage_pv,
+                     centre_lon: DBT_INTERNAL_SOURCE.centre_lon, centre_lat: DBT_INTERNAL_SOURCE.centre_lat, geometry: DBT_INTERNAL_SOURCE.geometry}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.lens_unit: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the lens was built for."}
+      - {name: lens, description: "The lens: municipality or prefecture."}
+      - {name: unit_index, description: "The unit's column in every frame of the lens."}
+
+  - name: pub_lens_frame
+    description: >-
+      A run's lens frames in pub.lens_frame: the rows of stg_pub__lens_frame, merged on (run_id, lens, variable). A matched frame takes the stage's, a
+      new one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {frame: DBT_INTERNAL_SOURCE.frame}}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.lens_frame: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the frames were built for."}
+      - {name: lens, description: "The lens: municipality or prefecture."}
+      - {name: variable, description: "Which series the frame holds: net, pv or demand."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."
@@ -524,3 +621,22 @@ sources:
             external_location: "read_text('{{ env_var('PGDT_PUB_MUNICIPALITY', '') }}')"
         columns:
           - {name: filename, description: "The file's path, as the environment names it."}
+      - name: lens_inputs
+        description: >-
+          The lens inputs file of the run (lens_inputs.json, written by dt/publish/lens_inputs.py): the units, the prefectures and their names, and
+          each station's allocation to units with its public weights. The file is PGDT_PUB_LENS_INPUTS, read whole as bytes, so the stage records the
+          sha256 of the file itself (lens_inputs_sha256).
+        config:
+          meta:
+            external_location: "read_blob('{{ env_var('PGDT_PUB_LENS_INPUTS', '') }}')"
+        columns:
+          - {name: content, description: "The file's bytes."}
+      - name: lens_geometry
+        description: >-
+          The lens geometry file of the run (lens_geometry.json, the --geometry-out of dt/publish/lens_inputs.py): the municipality and prefecture
+          polygons. The file is PGDT_PUB_LENS_GEOMETRY, read whole as bytes.
+        config:
+          meta:
+            external_location: "read_blob('{{ env_var('PGDT_PUB_LENS_GEOMETRY', '') }}')"
+        columns:
+          - {name: content, description: "The file's bytes."}
