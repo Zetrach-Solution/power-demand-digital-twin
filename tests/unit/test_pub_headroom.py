@@ -519,9 +519,10 @@ HEADROOM = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612231301" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612231500 (#1704) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612231301" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612231500"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert [n for n in above if n < "migrate_pub_202612231500"][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(n for p in (REPO / "db").glob("migrate_*.sql") if (n := int(re.match(r"migrate_(\d+)_", p.name)[1])) < 202612231400) < 202612231301  # migrate_202612231400 (#1684) came after it
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]

@@ -60,6 +60,8 @@ KPI_SNAPSHOT_PROPERTY = "pddt.kpi-snapshot-id"
 """The hourly snapshot's summary property that names the KPI table's snapshot written with it."""
 
 _SERIES = ("net_flow_kw", "demand_kw", "pv_kw")
+_CURTAILED = ("pv_curtailed_kw", "load_curtailed_kw")
+"""The curtailment profiles: optional columns, added to a live table by `ensure_tables`, null in the rows written before them."""
 
 VERSION_SCHEMA = Schema(
     NestedField(
@@ -89,6 +91,20 @@ HOURLY_SCHEMA = Schema(
     NestedField(5, "net_flow_kw", DoubleType(), required=True, doc="Change of net flow, kW"),
     NestedField(6, "demand_kw", DoubleType(), required=True, doc="Change of demand, kW"),
     NestedField(7, "pv_kw", DoubleType(), required=True, doc="Change of PV, kW"),
+    NestedField(
+        8,
+        "pv_curtailed_kw",
+        DoubleType(),
+        required=False,
+        doc="Added PV curtailed, kW; null for a run written before the column",
+    ),
+    NestedField(
+        9,
+        "load_curtailed_kw",
+        DoubleType(),
+        required=False,
+        doc="Flexible added load curtailed, kW; null for a run written before the column",
+    ),
     identifier_field_ids=[1, 2, 3, 4],
 )
 
@@ -209,16 +225,22 @@ _TABLES = {
 
 
 def ensure_tables(catalog: Catalog) -> None:
-    """Create the namespace `scenario` and its four tables where they do not exist yet. Existing tables are left as they are."""
+    """Create the namespace `scenario` and its four tables where they do not exist yet. An existing table that lacks a field of its schema
+    here gains it by Iceberg schema evolution (`union_by_name`), as an optional column its earlier rows read as null; a field is never
+    dropped or retyped, and a table that has every field is left as it is."""
     catalog.create_namespace_if_not_exists(NAMESPACE)
     for identifier, (schema, partition_spec, sort_order, note) in _TABLES.items():
-        catalog.create_table_if_not_exists(
+        table = catalog.create_table_if_not_exists(
             identifier,
             schema=schema,
             partition_spec=partition_spec,
             sort_order=sort_order,
             properties={"comment": f"{note} (decision 0081)"},
         )
+        have = {f.name for f in table.schema().fields}
+        if any(f.name not in have for f in schema.fields):
+            with table.update_schema() as update:
+                update.union_by_name(schema)
 
 
 def _exists(table: Table, row_filter: BooleanExpression) -> bool:
@@ -338,7 +360,7 @@ def write_result(catalog: Catalog, version: str, run: str, deltas: Sequence[Delt
         "station_id": [s for s in stations for _ in range(HOURS)],
         "hour": pa.array(np.tile(np.arange(HOURS, dtype=np.int32), len(deltas))),
     }
-    for s in _SERIES:
+    for s in (*_SERIES, *_CURTAILED):
         columns[s] = pa.array(np.concatenate([getattr(d, s) for d in deltas]))
     properties = (
         {} if kpi_snapshot is None else {KPI_SNAPSHOT_PROPERTY: str(kpi_snapshot.snapshot_id)}
@@ -382,6 +404,13 @@ def read_result(
     station = rows.column("station_id").to_numpy(zero_copy_only=False)
     hour = rows.column("hour").to_numpy()
     series = {s: rows.column(s).to_numpy() for s in _SERIES}
+    # a run written before the curtailment profiles reads them as null, or without the column at its own snapshot: zero, as Delta's default
+    series |= {
+        s: rows.column(s).fill_null(0.0).to_numpy()
+        if s in rows.column_names
+        else np.zeros(rows.num_rows)
+        for s in _CURTAILED
+    }
     deltas = []
     for name, start, count in zip(
         *np.unique(station, return_index=True, return_counts=True), strict=True
@@ -398,6 +427,8 @@ def read_result(
                 demand_kw=series["demand_kw"][at],
                 pv_kw=series["pv_kw"][at],
                 kpis=kpis.get(str(name), {}),
+                pv_curtailed_kw=series["pv_curtailed_kw"][at],
+                load_curtailed_kw=series["load_curtailed_kw"][at],
             )
         )
     return deltas
