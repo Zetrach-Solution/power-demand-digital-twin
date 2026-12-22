@@ -1,0 +1,112 @@
+version: 2
+
+# FIT PV capacity for every fiscal year (#1548, epic #1397): a slice of the strangler cutover of the hand-built size bands. The model derives what
+# dt/foundation/build_fit_regional.py derived once, for the quarter ending 2024-09-30, for every 30 September snapshot the loader holds.
+# tests/fit_pv_installed_capacity_reconciles_with_the_fy2024_seed.sql holds its FY2024 sums equal to the seed the engine reads today. No model reads it
+# yet: the size-band input moves to it once that test is green on the warehouse. Names in the fixtures below are YAML Unicode escapes (the language
+# rule): the prefecture Shizuoka, its Sunto district's Shimizu town (a TEPCO exception), the city Hamamatsu (Chubu, the default) and the total row.
+models:
+  - name: fit_pv_installed_capacity
+    description: "FIT PV capacity in operation (installed new plus installed transferred) by fiscal year and Table B municipality label, AC, in kW, in four size bands, with the utility area of the municipality. Fiscal year N is ANRE's Table B snapshot of N-09-30; a year without one has no row. Internal; no consumer reads it yet."
+    config:
+      contract:
+        enforced: true
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fiscal_year, area_label_ja]
+          description: "A fiscal year and a Table B label are the key; any row returned is a key held by more than one row."
+    columns:
+      - name: fiscal_year
+        description: "The fiscal year, April to March, whose 30 September snapshot the row is read from."
+        data_type: integer
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: area_label_ja
+        description: "The Table B row label as published, in Japanese: the municipality with its prefecture and, for a town or village, its district."
+        data_type: text
+        data_tests: [not_null]
+      - name: prefecture_ja
+        description: "The prefecture the label belongs to, as the loader derived it from Table A."
+        data_type: text
+      - name: utility
+        description: "The utility area of the municipality, as an upper-case code: the seed utility_area_of_place's exception for it, else its prefecture's default."
+        data_type: text
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [HOKKAIDO, TOHOKU, TEPCO, CHUBU, HOKURIKU, KANSAI, CHUGOKU, SHIKOKU, KYUSHU, OKINAWA]
+      - name: lt10_kw
+        description: "PV capacity in operation below 10 kW, AC, in kW: Table B's lt10kw band, the on-site generation subset never added."
+        data_type: double precision
+        data_tests: &not_negative
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+              description: "A capacity is zero or above; any row returned is one below zero."
+      - name: from_10_to_50_kw
+        description: "PV capacity in operation from 10 kW to below 50 kW, AC, in kW: Table B's ge10kw_lt50kw band."
+        data_type: double precision
+        data_tests: *not_negative
+      - name: from_50_to_2000_kw
+        description: "PV capacity in operation from 50 kW to below 2 MW, AC, in kW: Table B's three bands from 50 kW to 2 MW, summed."
+        data_type: double precision
+        data_tests: *not_negative
+      - name: from_2000_kw
+        description: "PV capacity in operation of 2 MW and over, AC, in kW: Table B's ge2000kw band."
+        data_type: double precision
+        data_tests: *not_negative
+
+unit_tests:
+  - name: fit_pv_installed_capacity_maps_a_district_prefixed_exception_and_sums_new_transferred_and_the_middle_bands
+    description: "A Shizuoka town under a district-prefixed label is TEPCO's by the exception; another Shizuoka city takes the prefecture's default. Installed new and transferred are summed, the three bands from 50 kW to 2 MW are summed, and the on-site generation subset, the 10 kW-and-over total, the certified capacity, a count and the total row are left out."
+    model: fit_pv_installed_capacity
+    given:
+      - input: source('public_data', 'fit_area_pv')
+        rows:
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 3}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_transferred, quantity: capacity_kw, size_band: lt10kw, value: 4}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw_with_onsite_generation, value: 100}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: ge10kw, value: 900}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: ge10kw_lt50kw, value: 5}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: ge50kw_lt500kw, value: 1}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_transferred, quantity: capacity_kw, size_band: ge500kw_lt1000kw, value: 2}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: ge1000kw_lt2000kw, value: 3}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: ge2000kw, value: 7}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: certified_new, quantity: capacity_kw, size_band: lt10kw, value: 50}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: count, size_band: lt10kw, value: 9}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 11}
+          - {snapshot_end: "2024-09-30", table_code: B, area_label_ja: "\U00005408\U00008a08", prefecture_ja: "\U00005408\U00008a08", is_total: true, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 1000}
+          - {snapshot_end: "2024-09-30", table_code: A, area_label_ja: "\U00009759\U00005ca1\U0000770c", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 14}
+      - input: ref('utility_area_of_place')
+        rows:
+          - {prefecture_ja: "\U00009759\U00005ca1\U0000770c", municipality_ja: null, utility: CHUBU}
+          - {prefecture_ja: "\U00009759\U00005ca1\U0000770c", municipality_ja: "\U00006e05\U00006c34\U0000753a", utility: TEPCO}
+    expect:
+      rows:
+        - {fiscal_year: 2024, area_label_ja: "\U00009759\U00005ca1\U0000770c\U000099ff\U00006771\U000090e1\U00006e05\U00006c34\U0000753a", prefecture_ja: "\U00009759\U00005ca1\U0000770c", utility: TEPCO, lt10_kw: 7, from_10_to_50_kw: 5, from_50_to_2000_kw: 6, from_2000_kw: 7}
+        - {fiscal_year: 2024, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", utility: CHUBU, lt10_kw: 11, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
+
+  - name: fit_pv_installed_capacity_reads_the_30_september_snapshot_of_each_fiscal_year_alone
+    description: "Fiscal year N is the snapshot of N-09-30: 2025-09-30 gives FY2025, and the June and December snapshots give no row."
+    model: fit_pv_installed_capacity
+    given:
+      - input: source('public_data', 'fit_area_pv')
+        rows:
+          - {snapshot_end: "2025-06-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 1}
+          - {snapshot_end: "2025-09-30", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 2}
+          - {snapshot_end: "2025-12-31", table_code: B, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", is_total: false, measure: installed_new, quantity: capacity_kw, size_band: lt10kw, value: 3}
+      - input: ref('utility_area_of_place')
+        rows:
+          - {prefecture_ja: "\U00009759\U00005ca1\U0000770c", municipality_ja: null, utility: CHUBU}
+    expect:
+      rows:
+        - {fiscal_year: 2025, area_label_ja: "\U00009759\U00005ca1\U0000770c\U00006d5c\U0000677e\U00005e02", prefecture_ja: "\U00009759\U00005ca1\U0000770c", utility: CHUBU, lt10_kw: 2, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
