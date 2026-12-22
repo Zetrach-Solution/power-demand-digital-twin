@@ -2927,7 +2927,7 @@ dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read m
 `pub.product_copy`, `pub.station`, `pub_internal.station_internal` and `pub.area`, for one publication run, logged in as `pub_build_w`
 (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to `pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`,
 to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql`, to the roster by
-`migrate_pub_202612222000_station_roster_build.sql` and to the areas by `migrate_pub_202612222200_area_build.sql`). `dbt/macros/guards.sql` refuses any command but
+`migrate_pub_202612222000_station_roster_build.sql` and to the areas by `migrate_pub_202612222201_area_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
