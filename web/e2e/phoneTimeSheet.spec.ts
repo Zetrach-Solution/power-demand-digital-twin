@@ -32,9 +32,10 @@ for (const lang of ["en", "ja"] as const) {
     // And keeps the rest: the window is still named under the month bar.
     await expect(panel.getByTestId("window-label")).toBeVisible();
     await expect(panel.getByTestId("cursor-slider")).toBeAttached();
-    // The month bar is the row's, once; the panel under it does not draw a second.
-    await expect(page.getByTestId("phone-time-row").getByTestId("window-track-bed")).toBeVisible();
-    await expect(panel.getByTestId("window-track-bed")).toHaveCount(0);
+    // The brushable track is the panel's, once; the row above draws a read-only indicator of the year (#1461).
+    await expect(page.getByTestId("phone-time-row").getByTestId("phone-year-indicator")).toBeVisible();
+    await expect(page.getByTestId("window-track-bed")).toHaveCount(1);
+    await expect(panel.getByTestId("window-track-bed")).toBeAttached();
     // One play control on the screen in all.
     await expect(page.getByRole("button", { name: row(lang, "Playback button"), exact: true })).toHaveCount(1);
   });
@@ -59,7 +60,6 @@ for (const lang of ["en", "ja"] as const) {
     page,
   }, info) => {
     test.skip(info.project.name !== "phone", "the phone project's 375 x 812");
-    test.fail();
     await open(page, `/map?lang=${lang}&window=1000,1200`);
     await show(page, "time");
     const panel = page.getByTestId("time-region");

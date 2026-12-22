@@ -253,7 +253,7 @@ function DockHeader({ count }: { count: number }) {
  * The time dock under the net-flow map (#349, slices 1 and 2): the global cursor (play, the time, the grain, the slider), and the month bar under it, where a drag sets the time window and the
  * handles move its ends; Escape and a double-click on the bar go back to the whole year. Closed while nothing is selected, it is that time bar alone, and its track says where the year will
  * appear. The first selection opens it: a header with the variable, the chart of every selected station over the window, a line of the highlighted station's year in the track, so the
- * window is never set blind, and under the track the derived views over the same window (heat map, duration curve, daily profile). The map reads the cursor, never the window. On a phone the sheet's time row carries the bar, and the full panel opened under it is this time bar.
+ * window is never set blind, and under the track the derived views over the same window (heat map, duration curve, daily profile). The map reads the cursor, never the window. On a phone the sheet's time row draws the year as an indicator, and the full panel opened under it is this time bar, with the brushable track.
  */
 export function TimeRegion({ showCursor = true }: { showCursor?: boolean }) {
   const { t } = useTranslation("workbench-controls");
@@ -289,8 +289,10 @@ export function TimeRegion({ showCursor = true }: { showCursor?: boolean }) {
           <TimeDockChart height={chartHeight} />
         </div>
       )}
-      {/* In the phone's sheet the row above carries the month bar. */}
-      {!inSheet && (
+      {/* In the phone's sheet the row above draws a read-only indicator, and the window is brushed here, at full width (#1461). */}
+      {inSheet ? (
+        <MonthBar every={3} marker />
+      ) : (
         <MonthBar
           marker={open}
           spark={open && spark && lit ? { values: spark, token: stationToken(lit.place) } : undefined}

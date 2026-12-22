@@ -107,7 +107,10 @@ export const timeOnPhone = async (page: Page) => {
   if (page.viewportSize()!.width < 640) await show(page, "time");
 };
 
-/** The month bar's track, once it is on the screen: a drag across it sets the time window. On a phone it lies in the sheet's scrolling time panel, below the fold. */
+/**
+ * The month bar's track, once it is on the screen: a drag across it sets the time window. On a phone it lies in the sheet's time panel, opened here, at full width and below the fold;
+ * the sheet's time row draws only a read-only indicator (#1461).
+ */
 export const monthBarBox = async (page: Page) => {
   await timeOnPhone(page);
   await page.getByTestId("window-track-bed").scrollIntoViewIfNeeded();
@@ -121,25 +124,19 @@ const handleBoxes = async (page: Page): Promise<Box[]> =>
   Promise.all(["window-start", "window-end"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
 
 /**
- * Drags across the month bar from one fraction of the year to another and sets the window to that span. A brush covers the span between its ends whichever way it is dragged, so the drag
- * starts at the end that is clear of the handles' targets (on a phone's bar they cover the outer 22 px at each end at the whole year). `hold` leaves the button down, for a test of what
- * is drawn during the drag. It fails where both ends lie on a handle, as they did on the phone's bar once a window narrowed it (#1409).
+ * Drags across the month bar from one fraction of the year to another and sets the window to that span; the press at `a` lies clear of the handles' targets. `hold` leaves the button
+ * down, for a test of what is drawn during the drag.
  */
 export const brushYear = async (page: Page, a: number, b: number, { hold = false } = {}) => {
   const box = await monthBarBox(page);
   const y = box.y + box.height / 2;
-  const handles = await handleBoxes(page);
-  const clear = (x: number) => handles.every((h) => x < h.x || x > h.x + h.width);
-  const [from, to] = [box.x + box.width * a, box.x + box.width * b];
-  const ends = clear(from) ? [from, to] : clear(to) ? [to, from] : null;
-  if (!ends) throw new Error(`both ends of a brush from ${a} to ${b} lie on a handle of the ${box.width} px bar`);
-  await page.mouse.move(ends[0]!, y);
+  await page.mouse.move(box.x + box.width * a, y);
   await page.mouse.down();
-  await page.mouse.move(ends[1]!, y, { steps: 8 });
+  await page.mouse.move(box.x + box.width * b, y, { steps: 8 });
   if (!hold) await page.mouse.up();
 };
 
-/** A double-click on the month bar, at the middle of its widest stretch clear of the handles' targets: it returns the window to the whole year. */
+/** A double-click on the month bar, at the middle of its widest stretch clear of the handles' targets (44 px below 1100 px): it returns the window to the whole year. */
 export const resetByDoubleClick = async (page: Page) => {
   const bed = await monthBarBox(page);
   const [start, end] = await handleBoxes(page);
