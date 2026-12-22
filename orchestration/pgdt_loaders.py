@@ -18,7 +18,8 @@ YAML does not declare.
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
 3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet);
    `audit` runs dbt's tests of it, read only; `publish` (dt/ingest/flow_publish.py) alone has the family's tables as outlets, so pgdt_dbt starts
-   only after a green audit and a publish that wrote a year. A red audit leaves publish not run; a held year makes publish skip.
+   only after a green audit and a publish that wrote a year. `audit` runs unless a loader failed, so a run whose loaders all skipped publishes
+   what an earlier run staged. A red audit leaves publish not run; a held year, or nothing staged, makes publish skip.
 
 **A release.** pgdt_release_check reads each publisher's page every morning (dt/ingest/release_check.py) and records a newer fiscal year as an
 event of the family's source asset, with the year in its `extra`. A family `on_release` is scheduled on CLOCK or that event, whichever comes first;
@@ -817,12 +818,17 @@ PUBLISH = "dt.ingest.flow_publish:main"
 PUBLISH_MINUTES = 120
 
 
+# `audit` runs when no loader failed, every one skipped included (#1473): a clock run that loads nothing still audits and publishes what an
+# earlier run staged, so a staged batch drains on the next run. A red loader stops both.
+DRAIN = "none_failed"
+
+
 def audit_task():
-    """The keyword arguments of `audit`: dbt's tests of the staged rows (the source's tests and tests/audit/), read only; after the loaders, of
-    which one may have skipped (AFTER_A_SKIP)."""
+    """The keyword arguments of `audit`: dbt's tests of the staged rows (the source's tests and tests/audit/), read only; after the loaders,
+    whether they staged or skipped (DRAIN)."""
     return {
         **dbt_task("audit", AUDIT_TESTS, AUDIT_MINUTES, read_only=True),
-        "trigger_rule": AFTER_A_SKIP,
+        "trigger_rule": DRAIN,
     }
 
 
@@ -838,7 +844,7 @@ def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
     no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets; a loader after
     one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead, every loader is
-    followed by `audit` (so one loader that staged is audited when the others skipped), and `audit` by `publish`, whose outlets are the family's
+    followed by `audit` (DRAIN: it runs when every loader staged or skipped), and `audit` by `publish`, whose outlets are the family's
     tables. Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
