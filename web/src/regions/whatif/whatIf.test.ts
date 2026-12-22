@@ -42,6 +42,8 @@ import {
   DISPATCHES,
   CONNECTIONS,
   LOAD_CURTAILED,
+  connectionKpis,
+  connectionRowsOf,
   loadConnectionsOf,
   type Connection,
   type Dispatch,
@@ -568,7 +570,15 @@ describe("the compare view's rows", () => {
   const { cases } = JSON.parse(
     readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
   ) as {
-    cases: { name: string; station: string; rows: [string, string, number][]; want: CompareRow[]; parts: PartRow[] }[];
+    cases: {
+      name: string;
+      station: string;
+      rows: [string, string, number][];
+      want: CompareRow[];
+      parts: PartRow[];
+      modifications?: Modification[];
+      connections?: { position: number; connection: string; kpi: string; scenario: number }[];
+    }[];
   };
   const rowsOf = (c: (typeof cases)[number]): ScenarioKpiRow[] =>
     c.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value }));
@@ -577,6 +587,20 @@ describe("the compare view's rows", () => {
     for (const c of cases) {
       expect(compareRows(rowsOf(c), c.station), c.name).toEqual(c.want);
       expect(partRows(rowsOf(c), c.station), c.name).toEqual(c.parts);
+    }
+  });
+  it("read each added load's connection rows as the result file's connection_rows does (#1694)", () => {
+    expect(cases.filter((c) => (c.connections ?? []).length > 0).length).toBeGreaterThan(2);
+    for (const c of cases) {
+      const got = loadConnectionsOf(rowsOf(c), c.station, c.modifications ?? []).flatMap((l) =>
+        connectionKpis(l).map(({ kpi, value }) => ({
+          position: l.position,
+          connection: l.connection,
+          kpi,
+          scenario: value,
+        })),
+      );
+      expect(got, c.name).toEqual(c.connections ?? []);
     }
   });
   it("leave a run of one part's rows as they were, and show each part's own KPIs for two parts", () => {
@@ -1013,6 +1037,25 @@ describe("the scenario report (#1667)", () => {
     expect(labels).toContain("Scenario spec hash");
     expect(labels).not.toContain("Weather year");
     expect(labels).not.toContain("Note");
+  });
+  it("formats an added load's firm size and curtailment once, as the tab prints them, and a firm load's firm size alone (#1694)", () => {
+    const t = createI18n(SERVED_COPY, {}, "en").getFixedT("en", "headroom");
+    const own = [
+      kpi("0.add_load.firm_size_kw", 1500),
+      kpi("0.add_load.load_curtailed_hours", 12),
+      kpi("0.add_load.load_curtailed_energy_kwh", 4000),
+      kpi("0.add_load.load_curtailed_share", 0.25),
+    ];
+    const [flexible] = loadConnectionsOf([...single, ...own], "A/1", [{ ...load, connection: "flexible" }]);
+    expect(connectionRowsOf(flexible!, t, "en").map((r) => [r.label, r.value])).toEqual([
+      [t("What-if, flexible, firm size"), "1,500 kW"],
+      [t("What-if, flexible, hours"), `12 ${t("What-if, unit, hours")}`],
+      [t("What-if, flexible, energy"), `4,000 ${t("What-if, unit, energy")}`],
+      [t("What-if, flexible, share"), "25%"],
+    ]);
+    const [firm] = loadConnectionsOf([...single, ...own], "A/1", [load]);
+    expect(connectionKpis(firm!)).toEqual([{ kpi: "firm_size_kw", value: 1500 }]);
+    expect(loadConnectionsOf(single, "A/1", [load])).toEqual([]);
   });
   it("words no order and no verdict, and names no model, in either language", async () => {
     for (const lang of ["en", "ja"] as const) {

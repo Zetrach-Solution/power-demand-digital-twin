@@ -1,4 +1,13 @@
-import { LOAD_CURTAILED, SWEEP_KPIS, SWEEP_PERCENT, compareRows, sameBaseCase } from "../regions/whatif/compare";
+import {
+  CONNECTION_KPI_ROW,
+  LOAD_CURTAILED,
+  SWEEP_KPIS,
+  SWEEP_PERCENT,
+  compareRows,
+  connectionKpis,
+  loadConnectionsOf,
+  sameBaseCase,
+} from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
@@ -726,13 +735,23 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
       const copy = SERVED_COPY["headroom"]![lang]!;
       const title = copy["What-if, file, title"]!.replace("{built}", day);
-      const lines = stations.flatMap((s) =>
-        compareRows(rows, s).map((c) => {
-          const u = units[at(s)]!;
+      // Each station's compare rows, then each added load's connection rows (#1694) as `part<n>.<kpi>`, with_project alone, as the data side's file has them.
+      const lines = stations.flatMap((s) => {
+        const u = units[at(s)]!;
+        const compared = compareRows(rows, s).map((c) => {
           const change = c.base === null ? null : c.scenario - c.base;
           return [s, u.name, u.area, c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c.scenario, change];
-        }),
-      );
+        });
+        const connected = loadConnectionsOf(rows, s, r.spec.modifications ?? []).flatMap((l) =>
+          connectionKpis(l).map(({ kpi, value }) => {
+            const label = copy["What-if, file, part"]!.replace("{n}", String(l.position + 1))
+              .replace("{kind}", copy["What-if, kind, demand"]!)
+              .replace("{kpi}", copy[CONNECTION_KPI_ROW[kpi]]!);
+            return [s, u.name, u.area, `part${l.position + 1}.${kpi}`, label, null, value, null];
+          }),
+        );
+        return [...compared, ...connected];
+      });
       if (format === "geojson")
         return {
           filename,
@@ -747,11 +766,15 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
                 ...Object.fromEntries(
                   lines
                     .filter((l) => l[0] === s)
-                    .flatMap((l) => [
-                      [`${l[3]}.without_project`, l[5]],
-                      [`${l[3]}.with_project`, l[6]],
-                      [`${l[3]}.change`, l[7]],
-                    ]),
+                    .flatMap((l) =>
+                      String(l[3]).startsWith("part")
+                        ? [[l[3], l[6]]]
+                        : [
+                            [`${l[3]}.without_project`, l[5]],
+                            [`${l[3]}.with_project`, l[6]],
+                            [`${l[3]}.change`, l[7]],
+                          ],
+                    ),
                 ),
               },
             })),
