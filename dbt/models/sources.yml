@@ -101,6 +101,7 @@ sources:
             description: "The number of commercial-PV 1 km meshes allocated to the station."
   - name: public_data
     schema: public_data
+    description: "The tables after pv_com_mesh_1km carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
     tables:
       - name: flow_estimation_input
         # catalogue-facts:begin public_data.flow_estimation_input
@@ -253,6 +254,98 @@ sources:
             description: "The number of facilities placed in the mesh."
           - name: source
             description: "How the mesh value was made, as text."
+      - name: area_demand_by_voltage
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028", catalogue_only: true}
+        description: "EGC area demand by voltage (examiner statistics)."
+      - name: chugoku_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "registers",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.energia.co.jp/nw/service/retailer/keitou/access/",
+                                     release: {none: "the lists are revised in place with an update date, not by fiscal year"}},
+                 ingested_by: "pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster",
+                 held: "CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Chugoku's published available-capacity list, every winding"
+      - name: fit_area_pv
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary",
+                                     release: {none: "published by quarter-end, not by fiscal year"}},
+                 ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
+      - name: fit_setsubi_pv
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo",
+                                     release: {none: "the current certifications, revised in place, not by fiscal year"}},
+                 ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
+                 held: "file saved 9 June 2026, downloaded 10 July 2026", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "FIT business-plan certifications, one row per facility"
+      - name: haihen_capacity
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}
+        description: "Distribution-substation operating capacity"
+      - name: jepx_spot
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076", inventory: "jepx",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/",
+                                     release: {pattern: 'spot_summary_(\d{4})\.csv', era: "western"}},
+                 ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
+      - name: landuse_mesh_1km
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_032", catalogue_only: true}
+        description: "KSJ L03-b-16 land use on a 1 km mesh: the number of 100 m cells of each class (n100 at most 100). Rebuilt from the raw files by dt/grid/rebuild_mesh_1km.py (D28, IWA-154) after the first load had doubled every count."
+      - name: mesh_economic
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Economic Census", catalogue_only: true}
+        description: "The economic census on the 500 m mesh (the 2016 census). Superseded by the dbt source estat_econ_census_2021 (#1219)."
+      - name: mesh_population
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Population Census", catalogue_only: true}
+        description: "Population and households on the 500 m mesh."
+      - name: meti_demand_stats
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
+                 notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded",
+                                                                        release: {none: "the page is not recorded"}},
+                 ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Demand and PV reverse flow by municipality."
+      - name: msm_weather
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "msm",
+                 published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original",
+                                     release: {none: "an archive folder grown by the day, not released by fiscal year"}},
+                 ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "JMA MSM-GPV weather at the held sites"
+      - name: national_holiday
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "yearly in March", source: "migrate_042", inventory: "holidays",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
+                                     release: {none: "the list grows by calendar year (a year added each February), not by fiscal year"}},
+                 ingested_by: "pgdt_load_holidays: dt.ingest.national_holidays", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Japanese national holidays (Cabinet Office syukujitsu.csv, PDL 1.0 / CC BY 4.0, attribution required), replaced whole on each load. A calendar fact; no engine reads it."
+      - name: occto_supply_demand
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "OCCTO", catalogue_only: true}
+        description: "Area supply and demand actuals."
+      - name: official_haihen_roster
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}
+        description: "Kansai's published available-capacity roster"
+      - name: pv_curtailment_fy2024
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "the utilities' electricity forecast pages",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py.", catalogue_only: true}
+        description: "Each utility's PV output curtailment, from its electricity forecast page."
+      - name: tepco_yosochoryu_line
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}
+        description: "TEPCO's published expected-flow list, lines"
+      - name: tepco_yosochoryu_ss
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}
+        description: "TEPCO's published expected-flow list, substations"
   # The grid layer (decision 0019 section 5.2). Granted by migration 034, applied in window 2 after 031 to 033; until then
   # these are declared and NOT YET LOADED for dbt_runner. Public tables only: grid.pv_station_weight, grid.pv_weight_report and
   # grid.v_pv_generation_station carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue; they are declared, for the

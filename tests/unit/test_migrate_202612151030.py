@@ -210,7 +210,7 @@ def test_the_sources_ride_this_version_and_the_engine_input_models_read_them():
 def test_the_declared_tables_leave_the_undeclared_list_and_the_tables_behind_the_views_stay_on_it():
     """A table behind a view stays on the list or is declared for the catalogue alone (a catalogue_only source, #1172): never by a source dbt reads."""
     listed = {rel.split(".", 1)[1] for rel in c43.baseline()}
-    inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
-    catalogued = {f"{s['schema']}.{t['name']}" for s in inputs for t in s["tables"] if cf.catalogue_only(s, t)}
+    inputs = [s for name in ("sources.yml", "sources_inputs.yml") for s in yaml.safe_load((REPO / "dbt" / "models" / name).read_text(encoding="utf-8"))["sources"]]
+    catalogued = {f"{s['schema']}.{t['name']}" for s in inputs for t in s["tables"] if cf.catalogue_only(s, t)}      # either file (#1500)
     assert not set(TABLES) & listed
     assert {spec["from"] for spec in VIEWS.values()} <= listed | catalogued

@@ -229,9 +229,12 @@ def test_the_sources_meta_names_the_licence_the_attribution_and_the_superseded_t
     )
     (old,) = [t for s in INPUTS for t in s["tables"] if t["name"] == "econ_census_mesh_1km"]
     assert "Superseded by the source estat_econ_census_2021" in old["description"]
-    (superseded,) = [
+    catalogue = yaml.safe_load(
+        (REPO / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8")
+    )["sources"]
+    (superseded,) = [  # a catalogue-only table of public_data in sources.yml since #1500
         t
-        for s in INPUTS
+        for s in INPUTS + catalogue
         if s["schema"] == "public_data"
         for t in s["tables"]
         if t["name"] == "mesh_economic"

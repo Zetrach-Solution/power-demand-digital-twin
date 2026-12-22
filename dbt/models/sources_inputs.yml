@@ -7,8 +7,8 @@ version: 2
 #
 # Every check that reads sources.yml reads this file too (C43, the grants test, the catalogue tests' scan): a check that read only one
 # of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml), but for the sources at the
-# end whose meta says catalogue_only, and the tables of estimates whose config meta says it: catalogued relations dbt does not read, declared for C43
-# and the generated catalogue, with no grant (#1172, #1489).
+# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates and public_data_audit here, of public_data in
+# sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172, #1489, #1500).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
@@ -1816,7 +1816,7 @@ sources:
   # all of it. No model may select from it.
   - name: public_data_audit
     schema: public_data
-    description: "Read only. dbt never writes this schema. The flow loaders' staged years, before the audit lets them be published into the measured flow table."
+    description: "Read only. dbt never writes this schema. The flow loaders' staged years, before the audit lets them be published into the measured flow table. The two tables after it, the measured flow table and its hold list, are declared for the catalogue and contract C43 alone, each with catalogue_only in its own config meta: dbt holds no grant on them and reads neither."
     meta: {grant_migration: "202612221200"}
     tables:
       - name: flow_measured_audit
@@ -1884,6 +1884,15 @@ sources:
             description: "The one fiscal year the staged load replaces when published."
           - name: staged_at
             description: "When the stage wrote the row."
+      - name: flow_input_hold
+        config:
+          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_029", catalogue_only: true}
+        description: "The hold list of equipment kept out of the estimation input until its classification is settled, on the safe side. It is not an answer key."
+      - name: flow_measured
+        config:
+          meta: {sensitivity: "public", usage: "source", owner: "PI", update_freq: "irregular", source: "utilities' grid information disclosure, past records",
+                 notes: "The single canonical table of power flows, unified on 2026-07-16. Parsing the raw files by column position removed the former utility_flow table's identification defect (stations of the same name colliding, with differing values); no primary key is duplicated. Checked area by area against the former table; its provenance is complete.", catalogue_only: true}
+        description: "The canonical table of the transmission and distribution operators' measured power flows: measured values, partitioned by list on utility and then by range on fiscal_year, with FY2024 complete for the ten utility areas."
   # The catalogued relations dbt does not read (#1172, slice 2b; #1345): every relation that has a row in metadata.table_catalog, validation's
   # included, and no other declaration here, declared so the declared-table contract (C43) and the generated catalogue
   # (models/catalogue/table_catalog.sql) know it. Each carries the catalogue's five facts in config meta, and its notes where the catalogue has
@@ -1891,7 +1900,9 @@ sources:
   # writes it leaves it, read from the migration files; any other row as the development database's metadata.table_catalog held it (read as
   # pgdt_ci_ro, 2026-12-18 and 2026-12-21), in English: a fact the catalogue holds in Japanese is composed in English here, and a count or measured
   # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
-  # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds.
+  # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds. public_data's catalogued relations are no
+  # source of their own: they are tables of public_data in sources.yml and, the two the served catalogue never names, of public_data_audit above,
+  # each with catalogue_only in its config meta (#1500).
   # canonical_catalogued and grid_catalogued stay here, not folded into canonical and grid of sources.yml, until stage 3 renames the retired
   # stored value of sensitivity some of their rows hold (docs/architecture/model.yaml, names, retired): the retired-names hook of
   # .pre-commit-config.yaml reads sources.yml, this file is on its exclude list, and that list may only shrink (#1494).
@@ -2010,112 +2021,6 @@ sources:
         config:
           meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
         description: "The data dictionary, one entry per table."
-  - name: public_data_catalogued
-    schema: public_data
-    description: "Catalogued relations of public_data that dbt does not read: declared for the catalogue and contract C43 alone (an evaluation_only or source relation, which C43 leaves out, for the catalogue alone)."
-    meta: {catalogue_only: true}
-    tables:
-      - name: area_demand_by_voltage
-        config:
-          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028"}
-        description: "EGC area demand by voltage (examiner statistics)."
-      - name: chugoku_syscapa
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "registers",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.energia.co.jp/nw/service/retailer/keitou/access/",
-                                     release: {none: "the lists are revised in place with an update date, not by fiscal year"}},
-                 ingested_by: "pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster",
-                 held: "CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026", no_freshness: "catalogue_only: needs a grant"}
-        description: "Chugoku's published available-capacity list, every winding"
-      - name: fit_area_pv
-        config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary",
-                                     release: {none: "published by quarter-end, not by fiscal year"}},
-                 ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
-        description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
-      - name: fit_setsubi_pv
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo",
-                                     release: {none: "the current certifications, revised in place, not by fiscal year"}},
-                 ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
-                 held: "file saved 9 June 2026, downloaded 10 July 2026", no_freshness: "catalogue_only: needs a grant"}
-        description: "FIT business-plan certifications, one row per facility"
-      - name: flow_input_hold
-        config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_029"}
-        description: "The hold list of equipment kept out of the estimation input until its classification is settled, on the safe side. It is not an answer key."
-      - name: flow_measured
-        config:
-          meta: {sensitivity: "public", usage: "source", owner: "PI", update_freq: "irregular", source: "utilities' grid information disclosure, past records",
-                 notes: "The single canonical table of power flows, unified on 2026-07-16. Parsing the raw files by column position removed the former utility_flow table's identification defect (stations of the same name colliding, with differing values); no primary key is duplicated. Checked area by area against the former table; its provenance is complete."}
-        description: "The canonical table of the transmission and distribution operators' measured power flows: measured values, partitioned by list on utility and then by range on fiscal_year, with FY2024 complete for the ten utility areas."
-      - name: haihen_capacity
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
-        description: "Distribution-substation operating capacity"
-      - name: jepx_spot
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076", inventory: "jepx",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/",
-                                     release: {pattern: 'spot_summary_(\d{4})\.csv', era: "western"}},
-                 ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
-        description: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
-      - name: landuse_mesh_1km
-        config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_032"}
-        description: "KSJ L03-b-16 land use on a 1 km mesh: the number of 100 m cells of each class (n100 at most 100). Rebuilt from the raw files by dt/grid/rebuild_mesh_1km.py (D28, IWA-154) after the first load had doubled every count."
-      - name: mesh_economic
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Economic Census"}
-        description: "The economic census on the 500 m mesh (the 2016 census). Superseded by the dbt source estat_econ_census_2021 (#1219)."
-      - name: mesh_population
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "every five years", source: "e-Stat, Population Census"}
-        description: "Population and households on the 500 m mesh."
-      - name: meti_demand_stats
-        config:
-          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
-                 notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded",
-                                                                        release: {none: "the page is not recorded"}},
-                 ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant"}
-        description: "Demand and PV reverse flow by municipality."
-      - name: msm_weather
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "msm",
-                 published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original",
-                                     release: {none: "an archive folder grown by the day, not released by fiscal year"}},
-                 ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
-        description: "JMA MSM-GPV weather at the held sites"
-      - name: national_holiday
-        config:
-          meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "yearly in March", source: "migrate_042", inventory: "holidays",
-                 published_through: {fiscal_year: null, checked: null, page: "https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html",
-                                     release: {none: "the list grows by calendar year (a year added each February), not by fiscal year"}},
-                 ingested_by: "pgdt_load_holidays: dt.ingest.national_holidays", held: "not recorded", no_freshness: "catalogue_only: needs a grant"}
-        description: "Japanese national holidays (Cabinet Office syukujitsu.csv, PDL 1.0 / CC BY 4.0, attribution required), replaced whole on each load. A calendar fact; no engine reads it."
-      - name: occto_supply_demand
-        config:
-          meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "OCCTO"}
-        description: "Area supply and demand actuals."
-      - name: official_haihen_roster
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
-        description: "Kansai's published available-capacity roster"
-      - name: pv_curtailment_fy2024
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "the utilities' electricity forecast pages",
-                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py."}
-        description: "Each utility's PV output curtailment, from its electricity forecast page."
-      - name: tepco_yosochoryu_line
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
-        description: "TEPCO's published expected-flow list, lines"
-      - name: tepco_yosochoryu_ss
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076"}
-        description: "TEPCO's published expected-flow list, substations"
   - name: raw_data_catalogued
     schema: raw_data
     description: "Catalogued relations of raw_data that dbt does not read: the one the catalogue has a row for, an evaluation_only relation, declared for the catalogue alone. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
