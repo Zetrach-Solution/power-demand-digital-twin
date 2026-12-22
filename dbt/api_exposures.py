@@ -164,7 +164,8 @@ IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)
 NAMED_IMPORT = re.compile(r"""\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']""")
 COMMENT = re.compile(r"/\*.*?\*/|^\s*//[^\n]*", re.S | re.M)
 CLIENT_CALL = re.compile(r'client\.GET\(\s*"([^"]+)"|\braw\(\s*baseUrl,\s*fetchImpl,\s*"([^"]+)"')
-METHOD = re.compile(r"^    (get\w+): async(.*?)(?=^    get\w+: async|^  \};)", re.M | re.S)
+# Every method of the client, a write too: `submitScenario` posts a run and reads no route, so it is a known method with no GET route, never an unknown one.
+METHOD = re.compile(r"^    (\w+): async(.*?)(?=^    \w+: async|^  \};)", re.M | re.S)
 
 
 def _code(path):
