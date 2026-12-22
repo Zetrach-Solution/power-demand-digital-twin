@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test:scale": "playwright test -c playwright.scale.config.ts",
-    "gen:api": "openapi-typescript ../dt/api/openapi.yaml -o src/data/schema.d.ts",
+    "gen:api": "openapi-typescript ../dt/api/openapi.yaml -o src/data/schema.d.ts && node scripts/scenario-bounds.mjs",
     "dev": "vite --host 127.0.0.1 --port 18950 --strictPort",
     "fetch:glyphs": "node scripts/fetch-glyphs.mjs",
     "build": "node scripts/fetch-glyphs.mjs && tsc --noEmit && vite build",
@@ -22,7 +22,7 @@
     "e2e": "playwright test",
     "screens": "playwright test e2e/screens.spec.ts",
     "check:build": "node scripts/check-build.mjs",
-    "check:schema": "node scripts/check-schema.mjs",
+    "check:schema": "node scripts/check-schema.mjs && node scripts/scenario-bounds.mjs --check",
     "gen:copy": "node scripts/strings-from-docs.mjs",
     "check:copy": "node scripts/strings-from-docs.mjs --check",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run check:schema && npm run check:build"
