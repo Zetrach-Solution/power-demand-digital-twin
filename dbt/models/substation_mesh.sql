@@ -19,7 +19,7 @@ from (
                         select utility, station_id, floor(lat60 / 40.0) as p, lat60 - floor(lat60 / 40.0) * 40.0 as a,
                                floor(lon - 100) as u, (lon - 100 - floor(lon - 100)) * 60.0 as fmin
                         from (select utility, station_id, lat::float8 * 60.0 as lat60, lon::float8 as lon
-                              from {{ source('lab_data', 'substation_master') }}
+                              from {{ source('estimates', 'substation_master') }}
                               where node_type = 'haihen' and lon is not null) s0
                     ) s1
                 ) s2

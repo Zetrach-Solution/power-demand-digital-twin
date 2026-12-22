@@ -88,7 +88,7 @@ connects, so set the dev connection as for a manual run; they prove the target f
 **To add a model**, declare what it reads if it is not declared yet (below), then:
 
 ```bash
-dbt run-operation scaffold_model --args "{name: station_peak, description: 'The highest net flow of each station.', source: [lab_data, estimated_demand_fy2024], key: [utility, station_id], columns: [{name: utility, description: '...'}, {name: station_id, description: '...'}, {name: peak_mw, description: '...'}]}"
+dbt run-operation scaffold_model --args "{name: station_peak, description: 'The highest net flow of each station.', source: [estimates, estimated_demand_fy2024], key: [utility, station_id], columns: [{name: utility, description: '...'}, {name: station_id, description: '...'}, {name: peak_mw, description: '...'}]}"
 ```
 
 Paste each printed block into the file its `==> file <==` header names: `models/<name>.sql` (then write the query), its entry under

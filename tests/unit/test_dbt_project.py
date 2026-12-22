@@ -1264,10 +1264,10 @@ _COLS = "[{'name': 'utility', 'description': 'The utility area.'}, {'name': 'sta
 
 
 def test_the_scaffold_prints_a_model_its_entry_and_its_key_tests_as_the_project_writes_them():
-    out = _scaffold(f"scaffold_model('station_peak', 'The peak of each station.', ['lab_data', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])")
+    out = _scaffold(f"scaffold_model('station_peak', 'The peak of each station.', ['estimates', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])")
     assert set(out) == {"models/station_peak.sql", "models/schema.yml"}                                   # no test file: the tests are in the entry
     sql = out["models/station_peak.sql"]
-    assert "{{ source('lab_data', 'estimated_demand_fy2024') }}" in sql                                  # the rules a model is held to
+    assert "{{ source('estimates', 'estimated_demand_fy2024') }}" in sql                                 # the rules a model is held to
     assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", re.sub(r"--[^\n]*", "", sql), re.I) and "schema=" not in sql
     entry = yaml.safe_load("models:\n" + out["models/schema.yml"])["models"]
     assert [m["name"] for m in entry] == ["station_peak"] and entry[0]["description"] == "The peak of each station."
