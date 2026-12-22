@@ -29,9 +29,10 @@ info:
     **Nothing is computed in the client.** Every value the screens show (reached90, legend scale, typical days, caps) is a build value.
     **No maximum and no merit rank of headroom is served anywhere.**
 
-    **Capacity.** `capacity` (MW) and `capacitySource` (the register field it was read from) are parameters of the record, not part of the shape:
-    the Validator is choosing one basis C for every station, and whichever is chosen changes nothing here. Until then no consumer may assume a unit
-    beyond MW, or a source beyond the name given in the record.
+    **Operating capacity.** `operatingCapacityMw` is the station's operating capacity in MW, the conformed name of `operating_capacity_mw` in the
+    published files and in dbt_prod.dim_substation; `operatingCapacitySource` is the register field it was read from. Both are parameters of the record,
+    not part of the shape. `capacity` and `capacitySource` carry the same values under the old names: they are deprecated and removed after their
+    Sunset date, 2026-12-29. A response whose schema still carries them says so in its `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers.
   license:
     name: Proprietary, internal draft
     identifier: LicenseRef-PGDT-internal
@@ -125,7 +126,12 @@ paths:
         opening finding is the internal view's.
       parameters: [{$ref: "#/components/parameters/RunId"}]
       responses:
-        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Bundle"}}}}
+        "200":
+          description: ok
+          headers:
+            Deprecation: {description: "RFC 9745: the response carries deprecated fields (Unit.capacity, Unit.capacitySource) since this date.", schema: {type: string, examples: ["@1797897600"]}}
+            Sunset: {description: "RFC 8594: the deprecated fields are removed after this date.", schema: {type: string, examples: ["Tue, 29 Dec 2026 00:00:00 GMT"]}}
+          content: {application/json: {schema: {$ref: "#/components/schemas/Bundle"}}}
         default: {$ref: "#/components/responses/Error"}
   /v1/service-areas:
     get:
@@ -557,7 +563,12 @@ paths:
         - {$ref: "#/components/parameters/RunId"}
         - {name: kind, in: query, required: true, schema: {$ref: "#/components/schemas/HeadroomKind"}}
       responses:
-        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Headroom"}}}}
+        "200":
+          description: ok
+          headers:
+            Deprecation: {description: "RFC 9745: the response carries deprecated fields (capacity, capacitySource) since this date.", schema: {type: string, examples: ["@1797897600"]}}
+            Sunset: {description: "RFC 8594: the deprecated fields are removed after this date.", schema: {type: string, examples: ["Tue, 29 Dec 2026 00:00:00 GMT"]}}
+          content: {application/json: {schema: {$ref: "#/components/schemas/Headroom"}}}
         "404": {$ref: "#/components/responses/Error"}
   /v1/stations/{key}/headroom/series:
     get:
@@ -1057,7 +1068,7 @@ components:
         spec_hash: {type: string, description: "The SHA-256 of the spec's RFC 8785 canonical JSON, defaults included."}
     Unit:
       type: object
-      required: [key, name, area, municipality, municipalityCode, centre, hasSeries, rankingEligible, loadHeadroomEligible, reverseHeadroomEligible, capacity]
+      required: [key, name, area, municipality, municipalityCode, centre, hasSeries, rankingEligible, loadHeadroomEligible, reverseHeadroomEligible, operatingCapacityMw, capacity]
       properties:
         key: {type: string, examples: ["AREA_A/S01"]}
         name: {type: string}
@@ -1074,8 +1085,10 @@ components:
         loadHeadroomEligible: {type: boolean, description: "Layer z1 only, with a capacity. The same for both audiences."}
         reverseHeadroomEligible: {type: boolean, description: "Layers z1, z1s and z2, with a capacity."}
         flagReason: {type: string, description: Why the unit is flagged. Served to both audiences (decision 0038).}
-        capacity: {type: [number, "null"], description: Capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station.}
-        capacitySource: {type: [string, "null"], description: "The register field C was read from. A parameter of the record, not part of the shape."}
+        operatingCapacityMw: {type: [number, "null"], description: "The operating capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station."}
+        operatingCapacitySource: {type: [string, "null"], description: "The register field C was read from. A parameter of the record, not part of the shape."}
+        capacity: {type: [number, "null"], deprecated: true, description: "Deprecated: use operatingCapacityMw. Removed after 2026-12-29."}
+        capacitySource: {type: [string, "null"], deprecated: true, description: "Deprecated: use operatingCapacitySource. Removed after 2026-12-29."}
         layer: {allOf: [{$ref: "#/components/schemas/Layer"}], description: "INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28)."}
         basis: {type: string, description: "The basis marker (published flow, or model estimate). Served to both audiences (decision 0038)."}
     Bundle:
@@ -1257,13 +1270,15 @@ components:
       description: |
         The record of one station and one kind, exactly the Product Engineer's `Headroom`. There is no maximum field and no rank. `basis` is served to both
         audiences (decision 0038); `layer` is internal only.
-      required: [unitKey, kind, capacity, reached90, aboveCapacity, exceedsCapacity, longFeederLikely, median, hoursAbove, lowest, duration, gridlines, asOf, claimId]
+      required: [unitKey, kind, operatingCapacityMw, operatingCapacitySource, capacity, reached90, aboveCapacity, exceedsCapacity, longFeederLikely, median, hoursAbove, lowest, duration, gridlines, asOf, claimId]
       properties:
         unitKey: {type: string}
         kind: {$ref: "#/components/schemas/HeadroomKind"}
         layer: {allOf: [{$ref: "#/components/schemas/Layer"}], description: "INTERNAL ONLY. Absent from a member response."}
-        capacity: {type: number, description: C in MW.}
-        capacitySource: {type: string, description: The register field C was read from.}
+        operatingCapacityMw: {type: number, description: The operating capacity C in MW.}
+        operatingCapacitySource: {type: string, description: The register field C was read from.}
+        capacity: {type: number, deprecated: true, description: "Deprecated: use operatingCapacityMw. Removed after 2026-12-29."}
+        capacitySource: {type: string, deprecated: true, description: "Deprecated: use operatingCapacitySource. Removed after 2026-12-29."}
         reached90: {type: number, description: "The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour."}
         aboveCapacity: {type: [boolean, "null"], description: 'True when reached90 is above the capacity (existing flow runs the other way and offsets the new one); null when the station has no capacity.'}
         exceedsCapacity: {type: [boolean, "null"], description: 'True when the unfloored value was below zero ("estimated flow exceeds registered capacity"); null when unknown.'}

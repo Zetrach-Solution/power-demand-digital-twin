@@ -433,7 +433,7 @@ def key_number_value(text: str) -> bool | int | float:
 
 BUNDLE_ORDER_BY = 'ORDER BY a.frame_col NULLS LAST, s.utility COLLATE "C", s.station_key COLLATE "C"'  # the order of the bundle's units; the year statistics are in the same order
 BUNDLE_UNITS = (
-    "SELECT s.station_key, s.utility, s.name, s.municipality, (to_jsonb(s) ->> 'municipality_code') AS municipality_code, s.capacity_mw, s.capacity_source, s.rank_eligible_member, s.reverse_eligible, "  # noqa: S608 (constant: BUNDLE_ORDER_BY)
+    "SELECT s.station_key, s.utility, s.name, s.municipality, (to_jsonb(s) ->> 'municipality_code') AS municipality_code, s.operating_capacity_mw, s.operating_capacity_source, s.rank_eligible_member, s.reverse_eligible, "  # noqa: S608 (constant: BUNDLE_ORDER_BY)
     "EXISTS (SELECT 1 FROM pub.station_series q WHERE q.run_id = s.run_id AND q.station_key = s.station_key) AS has_series, "
     "EXISTS (SELECT 1 FROM pub.headroom_load l WHERE l.run_id = s.run_id AND l.station_key = s.station_key AND l.reached90 IS NOT NULL) AS load_eligible, "
     "a.frame_col, a.label_lon, a.label_lat, (a.geometry IS NOT NULL AND a.geometry <> 'null'::jsonb) AS placed, f.reason AS flag_reason, f.basis "
@@ -565,12 +565,12 @@ class PubStore:
             return None
         if kind == "reverse":
             sql = (
-                "SELECT h.*, s.capacity_mw AS station_capacity FROM pub.station_headroom h JOIN pub.station s USING (run_id, station_key) "
+                "SELECT h.* FROM pub.station_headroom h JOIN pub.station s USING (run_id, station_key) "
                 "WHERE h.run_id = %s AND h.station_key = %s AND h.kind = 'reverse'"
             )
         elif kind == "load":
             sql = (
-                "SELECT h.*, s.capacity_mw AS station_capacity FROM pub.headroom_load h JOIN pub.station s USING (run_id, station_key) "
+                "SELECT h.* FROM pub.headroom_load h JOIN pub.station s USING (run_id, station_key) "
                 "WHERE h.run_id = %s AND h.station_key = %s"
             )
         else:
@@ -582,12 +582,14 @@ class PubStore:
         record = {
             "unitKey": key,
             "kind": kind,
-            "capacity": h["capacity_mw"],
-            "capacitySource": h["capacity_source"],
+            "operatingCapacityMw": h["operating_capacity_mw"],
+            "operatingCapacitySource": h["operating_capacity_source"],
+            "capacity": h["operating_capacity_mw"],  # deprecated: the same value (openapi.yaml, Sunset)
+            "capacitySource": h["operating_capacity_source"],  # deprecated
             "reached90": h["reached90"],
             "aboveCapacity": None
-            if h["capacity_mw"] is None
-            else h["reached90"] > h["capacity_mw"],
+            if h["operating_capacity_mw"] is None
+            else h["reached90"] > h["operating_capacity_mw"],
             "exceedsCapacity": h["exceeds_capacity"],
             "longFeederLikely": h["long_feeder_likely"],
             "median": h["median"],
@@ -1153,15 +1155,15 @@ class PubStore:
         extra = flags + " " if flags else ""
         rows = self.query(
             view,
-            f"SELECT h.capacity_mw, h.reached90, q.net FROM {table} h JOIN pub.station_series q ON q.run_id = h.run_id AND q.station_key = h.station_key "  # noqa: S608 (table and filter from HEADROOM_SQL)
+            f"SELECT h.operating_capacity_mw, h.reached90, q.net FROM {table} h JOIN pub.station_series q ON q.run_id = h.run_id AND q.station_key = h.station_key "  # noqa: S608 (table and filter from HEADROOM_SQL)
             f"WHERE h.run_id = %s AND h.station_key = %s {extra}",
             (run, key),
         )
-        if not rows or rows[0]["reached90"] is None or rows[0]["capacity_mw"] is None:
+        if not rows or rows[0]["reached90"] is None or rows[0]["operating_capacity_mw"] is None:
             return None
         net = np.frombuffer(bytes(rows[0]["net"]), dtype="<f2").astype(np.float32)
         return run, [
-            round(float(v), 4) for v in headroom_rules.hourly(rows[0]["capacity_mw"], net, kind)
+            round(float(v), 4) for v in headroom_rules.hourly(rows[0]["operating_capacity_mw"], net, kind)
         ]
 
     def typical_days(
@@ -1276,8 +1278,10 @@ class PubStore:
                 "rankingEligible": r["rank_eligible_member"],
                 "loadHeadroomEligible": r["load_eligible"],
                 "reverseHeadroomEligible": r["reverse_eligible"],
-                "capacity": r["capacity_mw"],
-                "capacitySource": r["capacity_source"],
+                "operatingCapacityMw": r["operating_capacity_mw"],
+                "operatingCapacitySource": r["operating_capacity_source"],
+                "capacity": r["operating_capacity_mw"],  # deprecated: the same value (openapi.yaml, Sunset)
+                "capacitySource": r["operating_capacity_source"],  # deprecated
             }
             if r["flag_reason"]:
                 unit["flagReason"] = r["flag_reason"]
@@ -1377,7 +1381,7 @@ class PubStore:
         table, flags = HEADROOM_SQL[kind]
         rows = self.query(
             view,
-            f"SELECT s.station_key, s.utility, s.name, h.capacity_mw, h.capacity_source, h.reached90, h.long_feeder_likely, h.as_of, h.claim_id, f.basis "  # noqa: S608 (table and filter from HEADROOM_SQL)
+            f"SELECT s.station_key, s.utility, s.name, h.operating_capacity_mw, h.operating_capacity_source, h.reached90, h.long_feeder_likely, h.as_of, h.claim_id, f.basis "  # noqa: S608 (table and filter from HEADROOM_SQL)
             f"FROM pub.station s JOIN {table} h ON h.run_id = s.run_id AND h.station_key = s.station_key {flags} "
             f"LEFT JOIN pub.headroom_flags f ON f.run_id = s.run_id AND f.station_key = s.station_key AND f.kind = %s "
             f'WHERE s.run_id = %s AND h.reached90 IS NOT NULL ORDER BY s.utility COLLATE "C", s.station_key COLLATE "C"',
@@ -1433,7 +1437,7 @@ class PubStore:
         where = SERIES_SCOPE_WHERE[scope]
         rows = self.query(
             view,
-            "SELECT s.station_key, s.capacity_mw, (q.station_key IS NOT NULL) AS has_series, f.basis "  # noqa: S608 (filter from SERIES_SCOPE_WHERE)
+            "SELECT s.station_key, s.operating_capacity_mw, (q.station_key IS NOT NULL) AS has_series, f.basis "  # noqa: S608 (filter from SERIES_SCOPE_WHERE)
             "FROM pub.station s LEFT JOIN pub.station_series q ON q.run_id = s.run_id AND q.station_key = s.station_key "
             "LEFT JOIN (SELECT DISTINCT ON (station_key) station_key, basis FROM pub.headroom_flags WHERE run_id = %s ORDER BY station_key, kind) f "
             f'ON f.station_key = s.station_key WHERE s.run_id = %s AND {where} ORDER BY s.station_key COLLATE "C"',
@@ -1571,7 +1575,7 @@ class PubStore:
         extra = ", g.geometry, g.label_lon, g.label_lat" if geometry else ""
         rows = self.query(
             view,
-            "SELECT s.station_key, s.utility, s.name, s.municipality, s.capacity_mw, lo.reached90 AS load_mw, re.reached90 AS generation_mw, "  # noqa: S608 (filter from the scope dict; geometry columns are a literal)
+            "SELECT s.station_key, s.utility, s.name, s.municipality, s.operating_capacity_mw, lo.reached90 AS load_mw, re.reached90 AS generation_mw, "  # noqa: S608 (filter from the scope dict; geometry columns are a literal)
             f"re.member_reason, f.reason AS flag_reason{extra} "
             "FROM pub.station s JOIN pub.area ar ON ar.run_id = s.run_id AND ar.utility = s.utility "
             "LEFT JOIN pub.service_area g ON g.run_id = s.run_id AND g.station_key = s.station_key "

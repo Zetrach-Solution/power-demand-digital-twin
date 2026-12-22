@@ -22,7 +22,7 @@ from dt.api import store as pubstore  # noqa: E402
 
 DAY = datetime.date(2026, 10, 22)
 CURVE = np.linspace(20, 0, 8760).astype("<f2").tobytes()
-HEAD = {"capacity_mw": 40.0, "capacity_source": "opcap_mva", "reached90": 12.5, "exceeds_capacity": False, "long_feeder_likely": True, "median": 20.0,
+HEAD = {"operating_capacity_mw": 40.0, "operating_capacity_source": "opcap_mva", "reached90": 12.5, "exceeds_capacity": False, "long_feeder_likely": True, "median": 20.0,
         "hours_above": 0, "lowest_hour": 5, "lowest_value": 1.0, "duration_curve": CURVE, "as_of": DAY, "claim_id": "c1", "member_reason": None}
 KEYS = ("A/1", "A/2")
 
@@ -40,9 +40,9 @@ class FakeDB:
             return [{"run_id": "r1", "main_sha": "abc", "estimate_version": "unreleased (after estimate-0.6.5)", "built_at": datetime.datetime(2026, 10, 22, 1, 2, 3),
                      "tier_notes_sha256": "t"}]
         if "h.claim_id, f.basis" in sql:
-            return [{"station_key": "A/1", "utility": "A", "name": "Alpha", "capacity_mw": 40.0, "capacity_source": "opcap_mva", "reached90": 12.5, "long_feeder_likely": True,
+            return [{"station_key": "A/1", "utility": "A", "name": "Alpha", "operating_capacity_mw": 40.0, "operating_capacity_source": "opcap_mva", "reached90": 12.5, "long_feeder_likely": True,
                      "as_of": DAY, "claim_id": "c1", "basis": "model estimate"},
-                    {"station_key": "B/7", "utility": "B", "name": "=cmd|' /c calc'!A1", "capacity_mw": 25.0, "capacity_source": "opcap_mva", "reached90": 3.0,
+                    {"station_key": "B/7", "utility": "B", "name": "=cmd|' /c calc'!A1", "operating_capacity_mw": 25.0, "operating_capacity_source": "opcap_mva", "reached90": 3.0,
                      "long_feeder_likely": None, "as_of": DAY, "claim_id": "c2", "basis": "built on a published flow"}]
         if "(built_at AT TIME ZONE" in sql:
             return [{"built": datetime.date(2026, 10, 22)}]
@@ -54,10 +54,10 @@ class FakeDB:
         if "FROM metadata.build_definition" in sql:
             return [{"value": {"headroom_map_scale_mw": "30", "legend_scale_mw": "11.5", "service_area_content_hash": "3f9c2a1b4d5e"}.get(params[1], "10,20")}]
         if sql.startswith("SELECT s.station_key, s.utility, s.name, s.municipality"):
-            base = {"municipality": "M", "capacity_source": "opcap_mva", "rank_eligible_member": True, "reverse_eligible": True, "has_series": True, "load_eligible": False,
+            base = {"municipality": "M", "operating_capacity_source": "opcap_mva", "rank_eligible_member": True, "reverse_eligible": True, "has_series": True, "load_eligible": False,
                     "flag_reason": None, "basis": "model estimate", "placed": True}
-            return [dict(base, station_key="A/1", utility="A", name="Alpha", capacity_mw=40.0, frame_col=0, label_lon=139.5, label_lat=35.5, load_eligible=True, municipality_code="20213"),
-                    dict(base, station_key="A/2", utility="A", name="Beta", capacity_mw=None, frame_col=1, label_lon=None, label_lat=None, rank_eligible_member=False,
+            return [dict(base, station_key="A/1", utility="A", name="Alpha", operating_capacity_mw=40.0, frame_col=0, label_lon=139.5, label_lat=35.5, load_eligible=True, municipality_code="20213"),
+                    dict(base, station_key="A/2", utility="A", name="Beta", operating_capacity_mw=None, frame_col=1, label_lon=None, label_lat=None, rank_eligible_member=False,
                          reverse_eligible=False, has_series=False, flag_reason="no-capacity", basis=None)]
         if sql.startswith("SELECT station_key, layer FROM pub_internal.station_internal"):
             return [{"station_key": "A/1", "layer": "z1"}]
@@ -267,7 +267,7 @@ def test_a_record_with_no_capacity_is_not_a_500_and_above_capacity_is_not_availa
         def __call__(self, view, sql, params=()):
             rows = super().__call__(view, sql, params)
             if "FROM pub.station_headroom h JOIN pub.station" in sql:
-                return [dict(rows[0], capacity_mw=None)]
+                return [dict(rows[0], operating_capacity_mw=None)]
             return rows
 
     record = pubstore.PubStore(NoCap(), "0.4.1").headroom("A/1", "reverse", None, "member")

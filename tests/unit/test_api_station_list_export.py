@@ -31,13 +31,13 @@ HASH = "abcdef012345"
 POLY = {"type": "MultiPolygon", "coordinates": [[[[139.0, 35.0], [139.1, 35.0], [139.1, 35.1], [139.0, 35.0]]]]}
 # frame_col order is the bundle's order; the file's order is the area's place (north_south), then the key
 STATIONS = [
-    dict(frame_col=0, station_key="B/1", utility="B", name="Bee", municipality="Mb", capacity_mw=30.0, load_mw=12.5, generation_mw=7.0, member_reason=None, flag_reason=None,
+    dict(frame_col=0, station_key="B/1", utility="B", name="Bee", municipality="Mb", operating_capacity_mw=30.0, load_mw=12.5, generation_mw=7.0, member_reason=None, flag_reason=None,
          geometry=POLY, label_lon=139.0, label_lat=35.0),
-    dict(frame_col=1, station_key="A/2", utility="A", name="=Aye", municipality="Ma", capacity_mw=45.0, load_mw=None, generation_mw=None, member_reason="negativeDemand", flag_reason="negative-demand",
+    dict(frame_col=1, station_key="A/2", utility="A", name="=Aye", municipality="Ma", operating_capacity_mw=45.0, load_mw=None, generation_mw=None, member_reason="negativeDemand", flag_reason="negative-demand",
          geometry=None, label_lon=140.0, label_lat=36.0),
-    dict(frame_col=2, station_key="A/1", utility="A", name="Alpha", municipality="Ma", capacity_mw=20.0, load_mw=3.0, generation_mw=None, member_reason=None, flag_reason="held-back",
+    dict(frame_col=2, station_key="A/1", utility="A", name="Alpha", municipality="Ma", operating_capacity_mw=20.0, load_mw=3.0, generation_mw=None, member_reason=None, flag_reason="held-back",
          geometry={"type": "Point", "coordinates": [141.0, 37.0]}, label_lon=141.0, label_lat=37.0),
-    dict(frame_col=3, station_key="A/3", utility="A", name="Unplaced", municipality=None, capacity_mw=None, load_mw=None, generation_mw=None, member_reason=None, flag_reason="no-covariates",
+    dict(frame_col=3, station_key="A/3", utility="A", name="Unplaced", municipality=None, operating_capacity_mw=None, load_mw=None, generation_mw=None, member_reason=None, flag_reason="no-covariates",
          geometry=None, label_lon=None, label_lat=None),
 ]
 AREA_ORDER = {"B": 0, "A": 1}

@@ -52,7 +52,7 @@ class SeriesDB:
             key = params[1]
             if key not in ("A/1", "A/2", "N/1"):
                 return []
-            return [{"capacity_mw": CAPACITY.get(key, 40.0), "reached90": None if key == "N/1" else 5.0, "net": RAMP.tobytes()}]
+            return [{"operating_capacity_mw": CAPACITY.get(key, 40.0), "reached90": None if key == "N/1" else 5.0, "net": RAMP.tobytes()}]
         if "AS v FROM pub.station s" in sql:                                                     # the year statistics: one column of every register station in bundle order
             column = sql.split("SELECT ss.")[1].split(" ")[0]
             data = {"net": RAMP, "gross": GROSS, "pv": PV}[column]
@@ -66,8 +66,8 @@ class SeriesDB:
             if rows is None:
                 rows = [{"month": m, "daytype": d, "net": [m * 100 + (1 if d == "weekend" else 0) * 50 + h for h in range(24)]} for m in range(1, 13) for d in ("weekday", "weekend")]
             return rows
-        if "SELECT capacity_mw FROM pub.station" in sql:
-            return [{"capacity_mw": CAPACITY[params[1]]}] if params[1] in CAPACITY else []
+        if "SELECT operating_capacity_mw FROM pub.station" in sql:
+            return [{"operating_capacity_mw": CAPACITY[params[1]]}] if params[1] in CAPACITY else []
         if "length(frame) AS size" in sql:
             return [{"column_order": COLUMNS, "size": len(FRAME)}]
         if "FROM metadata.build_definition" in sql:

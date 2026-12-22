@@ -4,7 +4,7 @@ The row carries what docs/product/copy/headroom.md asks of every export row: the
 claim id, the caveat and the basis marker. A member file has no run id (decision 0033: a member is never shown one); an internal file adds it. There is no validation tier, no
 engine layer, no reason code and no answer-key field in either, because the rows are built from the member-readable tables (schema pub) and these columns only.
 
-`operating_capacity_mw` holds the same value as `capacity_mw` under the conformed name of `dbt_prod.dim_substation`; `capacity_mw` is deprecated
+`operating_capacity_mw` is the conformed name of `dbt_prod.dim_substation` and of pub's tables; `capacity_mw` holds the same value, is deprecated
 (dbt/models/published/indicative_headroom.yml) and leaves the file in the next data-platform release.
 
 The column names are the same in every language. A Japanese file says its `area`, `kind` and `basis` values in Japanese, each from the copy row the page shows for that
@@ -119,9 +119,9 @@ def render(found: dict[str, Any], internal: bool) -> bytes:
             say("area", r["utility"]),
             say("kind", found["kind"]),
             r["reached90"],
-            r["capacity_mw"],
-            r["capacity_mw"],  # operating_capacity_mw: the same value under the conformed name
-            r["capacity_source"],
+            r["operating_capacity_mw"],  # capacity_mw, deprecated: the same value under the old name
+            r["operating_capacity_mw"],
+            r["operating_capacity_source"],
             r["long_feeder_likely"],
             found["built"],
             r["as_of"].isoformat(),

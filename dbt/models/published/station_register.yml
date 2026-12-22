@@ -52,11 +52,11 @@ sources:
           - name: operating_capacity_mw
             description: "The substation's operating capacity, filed in MVA and read as MW: the capacity indicative headroom rests on. Empty where none is filed. The authoritative column is dim_substation's operating_capacity_mw."
             data_type: real
-            meta: {from: capacity_mw, unit: MW, authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}
+            meta: {from: operating_capacity_mw, unit: MW, authoritative_column: dbt_prod.dim_substation.operating_capacity_mw}
           - name: capacity_field
             description: "The register field the capacity was read from."
             data_type: text
-            meta: {from: capacity_source}
+            meta: {from: operating_capacity_source}
           - name: primary_voltage_kv
             description: "The voltage the substation takes in on its primary side, in kV. Empty where the register does not record it."
             data_type: integer

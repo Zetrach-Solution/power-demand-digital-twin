@@ -31,11 +31,11 @@ PV = np.linspace(0, 3, HOURS).astype("<f2")
 NAN_NET = NET.copy()
 NAN_NET[[3, 4]] = np.nan                      # two hours with no value in the net series of A/4
 STATIONS = {
-    "A/1": {"capacity_mw": 40.0, "has_series": True, "basis": "model estimate", "net": NET, "gross": GROSS, "pv": PV},
-    "A/2": {"capacity_mw": 5.0, "has_series": True, "basis": "built on a published flow", "net": NET, "gross": GROSS, "pv": PV},         # a small station
-    "A/3": {"capacity_mw": 25.0, "has_series": False, "basis": None},                                                                   # no series
-    "A/4": {"capacity_mw": 30.0, "has_series": True, "basis": "built on a published flow", "net": NAN_NET, "gross": GROSS, "pv": PV},
-    "A/5": {"capacity_mw": None, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV},                              # no filed capacity
+    "A/1": {"operating_capacity_mw": 40.0, "has_series": True, "basis": "model estimate", "net": NET, "gross": GROSS, "pv": PV},
+    "A/2": {"operating_capacity_mw": 5.0, "has_series": True, "basis": "built on a published flow", "net": NET, "gross": GROSS, "pv": PV},         # a small station
+    "A/3": {"operating_capacity_mw": 25.0, "has_series": False, "basis": None},                                                                   # no series
+    "A/4": {"operating_capacity_mw": 30.0, "has_series": True, "basis": "built on a published flow", "net": NAN_NET, "gross": GROSS, "pv": PV},
+    "A/5": {"operating_capacity_mw": None, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV},                              # no filed capacity
 }
 COPY = {"Series export, title": "Estimated hourly values, built {built}.", "Series export, columns": "One row for each substation and hour.",
         "Series export, sign": "A negative net flow is reverse flow.", "Series export, empty hours": "Empty cells: net flow {net}, total demand {demand}, PV {pv}.",
@@ -58,7 +58,7 @@ class Fake:
             return [{"run_id": "r1"}]
         if "FROM pub.station s LEFT JOIN pub.station_series" in sql:
             scope_key = params[2]
-            rows = [dict(station_key=k, capacity_mw=v["capacity_mw"], has_series=v["has_series"], basis=v["basis"]) for k, v in sorted(STATIONS.items())
+            rows = [dict(station_key=k, operating_capacity_mw=v["operating_capacity_mw"], has_series=v["has_series"], basis=v["basis"]) for k, v in sorted(STATIONS.items())
                     if k == scope_key or k.split("/")[0] == scope_key]
             return rows
         if "FROM pub.station_series WHERE run_id = %s AND station_key = ANY" in sql:
@@ -101,11 +101,11 @@ def test_the_bundles_per_area_count_is_what_the_route_writes_for_an_area_under_t
     selection: every station that has a series, whatever its size or its filed capacity."""
     stations = dict(STATIONS)
     for i in range(1, 13):
-        stations[f"T/{i}"] = {"capacity_mw": 30.0, "has_series": True, "basis": "model estimate", "net": NET, "gross": GROSS, "pv": PV}
-    stations["T/13"] = {"capacity_mw": 5.0, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}                  # a small station
-    stations["T/14"] = {"capacity_mw": 25.0, "has_series": False, "basis": None}                                                         # no series
-    stations["T/15"] = {"capacity_mw": None, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}                   # no filed capacity
-    stations["T/16"] = {"capacity_mw": 19.99, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}
+        stations[f"T/{i}"] = {"operating_capacity_mw": 30.0, "has_series": True, "basis": "model estimate", "net": NET, "gross": GROSS, "pv": PV}
+    stations["T/13"] = {"operating_capacity_mw": 5.0, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}                  # a small station
+    stations["T/14"] = {"operating_capacity_mw": 25.0, "has_series": False, "basis": None}                                                         # no series
+    stations["T/15"] = {"operating_capacity_mw": None, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}                   # no filed capacity
+    stations["T/16"] = {"operating_capacity_mw": 19.99, "has_series": True, "basis": None, "net": NET, "gross": GROSS, "pv": PV}
     monkeypatch.setattr(sys.modules[__name__], "STATIONS", stations)
     found = {"areas": ["A", "T"], "units": [{"area": k.split("/")[0], "hasSeries": v["has_series"]} for k, v in sorted(stations.items())]}
     counted = api.bundle_with_export(found)["seriesExportableByArea"]

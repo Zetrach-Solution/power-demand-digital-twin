@@ -1450,7 +1450,7 @@ AUTHORITATIVE_COPIES = {
     "indicative_headroom.capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
     "indicative_headroom.operating_capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
     "station_register.operating_capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
-    "headroom_load.capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
+    "headroom_load.operating_capacity_mw": "dbt_prod.dim_substation.operating_capacity_mw",
     "substation_load_substation_locations.opcap_mva": "dbt_prod.dim_substation.operating_capacity_mw",
     "substation_load_capacity_tables.opcap_mw": "dbt_prod.dim_substation.operating_capacity_mw",
     "substation_load_capacity_tables.equip_mw": "dbt_prod.dim_substation.equipment_capacity_mw",
