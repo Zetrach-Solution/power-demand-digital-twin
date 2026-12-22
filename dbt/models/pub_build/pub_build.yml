@@ -377,7 +377,7 @@ models:
     columns:
       - {name: rank_set, description: "Which set the rank is among: member (pub.station_rank) or strict (pub_internal.station_rank_strict)."}
       - {name: station_key, description: "The station's register key."}
-      - {name: rank, description: "8,760 little-endian uint16 ranks, hour 0 first: 1 is the lowest net flow of the set in the area, 0 an hour with no finite value."}
+      - {name: rank, description: "One little-endian uint16 rank per hour of the year, hour 0 first: 1 is the lowest net flow of the set in the area, 0 an hour with no finite value."}
 
   - name: pub_station_rank
     description: >-
@@ -400,7 +400,8 @@ models:
   - name: pub_station_rank_strict
     description: >-
       A run's strict ranks in pub_internal.station_rank_strict: the strict rows of stg_pub__station_rank, merged on (run_id, station_key) as
-      pub_station_rank is. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series).
+      pub_station_rank is. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series). It declares no grants, as
+      pub_station_internal does not: the table's one reader, pub_api_internal, holds it by the schema-wide grant of its migrations (pub_internal.*).
     config:
       schema: pub_internal
       tags: [pub_after_series]
@@ -409,8 +410,6 @@ models:
           - {action: update, mode: explicit, update: {rank: DBT_INTERNAL_SOURCE.rank}}
         when_not_matched:
           - {action: insert, mode: by_name}
-      # every reader grants.yml gives pub_internal.station_rank_strict: a grant left out here would be revoked
-      grants: {select: [pub_api_internal]}
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
       - {name: run_id, description: "The run the ranks were built for."}

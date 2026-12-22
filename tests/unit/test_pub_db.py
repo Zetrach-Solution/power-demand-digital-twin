@@ -91,20 +91,22 @@ def end_state(g=GRANTS):
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
     # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100), service areas (202612230300) and
-    # frames (202612230400), reads the run's record and seal, nothing else; the roster, the areas, the typical days, the service areas and the frames are never deleted,
-    # nor their keys updated, and a build definition is never updated or deleted
+    # frames (202612230400) and both sets' ranks (202612230500), reads the run's record and seal, nothing else; the roster, the areas, the typical days, the service
+    # areas, the frames and the ranks are never deleted, nor their keys updated, and a build definition is never updated or deleted
+    ranks = ["pub.station_rank", "pub_internal.station_rank_strict"]
     assert out["pub_build_w"] == {"usage": ["pub", "metadata", "pub_internal"],
                                   "select": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area", "metadata.build_info",
-                                             "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area", "pub.frames"],
+                                             "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area", "pub.frames", *ranks],
                                   "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area",
-                                             "metadata.build_definition", "pub.station_typical", "pub.service_area", "pub.frames"]}
+                                             "metadata.build_definition", "pub.station_typical", "pub.service_area", "pub.frames", *ranks]}
     assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy"]
     assert g["roles"]["pub_build_w"]["update"] == {
         "pub.station": ["utility", "name", "municipality", "municipality_code", "operating_capacity_mw", "operating_capacity_source", "rank_eligible_member",
                         "reverse_eligible", "primary_kv"],
         "pub_internal.station_internal": ["validation_tier", "layer", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible", "radius_km"],
         "pub.area": ["name_en", "name_ja", "north_south"], "pub.station_typical": ["net", "gross", "pv"],
-        "pub.service_area": ["geometry", "label_lon", "label_lat", "frame_col"], "pub.frames": ["frame", "column_order"]}
+        "pub.service_area": ["geometry", "label_lon", "label_lat", "frame_col"], "pub.frames": ["frame", "column_order"],
+        "pub.station_rank": ["rank"], "pub_internal.station_rank_strict": ["rank"]}
     return tables, internal, out
 
 
@@ -313,7 +315,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
-                                                                      "pub_202612230300", "pub_202612230400"]
+                                                                      "pub_202612230300", "pub_202612230400", "pub_202612230500"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -464,7 +466,8 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
     """dbt's pub target builds pgdt_pub's read models (dbt/models/pub_build/, #1439): each model that writes pgdt_pub declares the grants of its table,
     equal to grants.yml's (pub.* to both API roles), and grants.yml stays the one declaration of the database's privileges; the build role writes the
     tables the models build and no other, and reads one table more, the series (the legend scale's stage). A model of pub_internal
-    (pub_target.internal_schema) declares none: the scenario runner reads its table by column (grants.yml), which a model's grants cannot express."""
+    (pub_target.internal_schema) declares none: the scenario runner reads its table by column (grants.yml), which a model's grants cannot express, or
+    the internal API role alone reads it by the schema-wide grant of the migrations."""
     _, _, out = end_state()
     project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["pub_target"]
     built = {}
@@ -480,7 +483,8 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
             table = f"{config.get('schema', project['schema'])}.{alias[1]}"
             readers = sorted(r for r, spec in out.items() if table in spec["select"] and r != project["login"])
             if config.get("schema") == project["internal_schema"]:
-                assert "grants" not in config and "pub_scenario_runner" in readers and table in out["pub_scenario_runner"]["columns"], m["name"]
+                assert "grants" not in config and (("pub_scenario_runner" in readers and table in out["pub_scenario_runner"]["columns"])
+                                                   or readers == ["pub_api_internal"]), m["name"]   # pub_internal.*: station_rank_strict (#1598)
             else:
                 assert {k: sorted(v) for k, v in config["grants"].items()} == {"select": readers}, m["name"]
             built[table] = m["name"]

@@ -378,7 +378,7 @@ def test_the_models_merge_on_the_station_after_the_series_and_never_create_their
         with pytest.raises(CompilerError, match="not a publication run id"):
             compiled(MODELS[rank_set], REFS, run="r1'; drop")
     assert model_config("member")["grants"] == {"select": ["pub_api_internal", "pub_api_ro"]}
-    assert model_config("strict")["grants"] == {"select": ["pub_api_internal"]}                       # the strict side stays internal
+    assert "grants" not in model_config("strict")                                                     # pub_internal.*: the migrations' grant stays
     for test in (STOPS, SERVED):
         assert "config(tags=['pub_after_series'])" in test.read_text(encoding="utf-8"), test.name
 

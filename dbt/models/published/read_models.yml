@@ -62,7 +62,7 @@ sources:
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the ranks were built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
-          - {name: rank, data_type: bytea, description: "8,760 unsigned 16-bit ranks, little endian, hour 0 first."}
+          - {name: rank, data_type: bytea, description: "One unsigned 16-bit rank per hour of the year, little endian, hour 0 first."}
       - name: station_typical
         description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Written by dbt's pub_station_typical (target pub) from the run's pub.station_series, after the series are loaded."
         columns:

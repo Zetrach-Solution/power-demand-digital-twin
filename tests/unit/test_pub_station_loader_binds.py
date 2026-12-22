@@ -4,9 +4,9 @@ the plan's proof, as tests/unit/test_pub_loader_binds.py is for the first part.
 For every statement the second part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by interpolation, for
 recorded-looking run ids and station keys. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
 the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the findings' keys and definitions, the headroom map's definition names, the
-station keys of the headroom, rank and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
-level-2 and level-3 proof. The series' rollback also deletes the run's typical days since dbt writes them (#1569); the service areas (#1580) and the frames (#1591)
-are dbt's. No database."""
+station keys of the headroom and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
+level-2 and level-3 proof. The series' rollback also deletes the run's ranks and typical days since dbt writes them (#1598, #1569); the service areas (#1580)
+and the frames (#1591) are dbt's. No database."""
 import hashlib
 import json
 import pathlib
@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import load_findings as lf  # noqa: E402
 import load_headroom as lh  # noqa: E402
-import load_station_rank as lrk  # noqa: E402
 import load_station_series as lse  # noqa: E402
 from test_pub_loader_binds import PUB_RUNS, Pub, any_of, in_list  # noqa: E402
 
@@ -211,46 +210,6 @@ def test_the_headroom_reads_are_the_old_text_with_the_definitions_as_an_array(ru
     assert lh.TABLES == ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")      # the tables the old code named inline, in its order
 
 
-# ---- db/pub/load_station_rank.py -----------------------------------------------------------------------------------------------------------------
-def old_rank_script(run_id, table, rows, commit):
-    block = "".join(key + "\t" + lrk.hex_field(rank) + "\t" + hashlib.md5(rank).hexdigest() + "\n" for key, rank in rows)
-    quoted = ", ".join("'" + k.replace("'", "''") + "'" for k, _ in rows)
-    stored = ("SELECT 'stored' || chr(9) || station_key || chr(9) || md5(rank) || chr(9) || length(rank)\n"
-              f" FROM {table} WHERE run_id = '{run_id}' AND station_key IN ({quoted}) ORDER BY station_key COLLATE \"C\";\n")
-    return (
-        "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-        "CREATE TEMP TABLE rk_in (station_key text PRIMARY KEY, rank bytea, md5 text) ON COMMIT DROP;\n"
-        "COPY rk_in (station_key, rank, md5) FROM STDIN;\n" + block + "\\.\n"
-        f"INSERT INTO {table} (run_id, station_key, rank) SELECT '{run_id}', station_key, rank FROM rk_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET rank = EXCLUDED.rank;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM rk_in i\n"
-        f"   LEFT JOIN {table} t ON t.run_id = '{run_id}' AND t.station_key = i.station_key\n"
-        "   WHERE t.station_key IS NULL OR md5(t.rank) <> i.md5;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %', left(bad, 400); END IF;\n"
-        "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM rk_in;\n" + stored + ending(commit))
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_rank_statements_are_the_old_text_with_the_station_keys_as_an_array(run, db, export, monkeypatch):
-    rows = [(k, bytes([i, 1, 2, 3])) for i, k in enumerate(KEYS)]
-    for _, table in lrk.TABLES:
-        for commit in (False, True):
-            assert lrk.chunk_script(run, table, rows, commit) == old_rank_script(run, table, rows, commit).replace(in_list(KEYS), any_of(KEYS))
-    p = db()
-    lrk.main(["--run-id", run, "--rollback"])
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\nCOMMIT;\n"]
-    monkeypatch.setattr(lrk.sc, "load_notes", lambda path: {"stations": {"K/1": {}}})
-    monkeypatch.setattr(lrk.station_series, "plan", lambda notes, files, read: [{"key": "K/1", "net": b""}])
-    monkeypatch.setattr(lrk.station_rank, "plan", lambda stations: ({}, {}, {"areas": {}}))
-    p = db(["1", "K/1\tTEPCO\t0\t0", "K/1", "", "", "0", "0"])
-    assert lrk.main(["--run-id", run, "--apply"] + export) == 0
-    tables = [t for _, t in lrk.TABLES]
-    assert p.sql == ([build_info(run), roster_join(run), f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"]
-                     + [f"SELECT station_key FROM {t} WHERE run_id = '{run}'" for t in tables] + [f"SELECT count(*) FROM {t} WHERE run_id = '{run}'" for t in tables])
-
-
 # ---- db/pub/load_station_series.py ---------------------------------------------------------------------------------------------------------------
 def old_series_script(run_id, rows, commit):
     block = "".join("\t".join((r["key"], lse.hex_field(r["net"]), lse.hex_field(r["gross"]), lse.hex_field(r["pv"]), r["md5"],
@@ -284,8 +243,9 @@ def test_the_series_statements_are_the_old_text_with_the_station_keys_as_an_arra
     p = db(["0"] * len(lse.LATER))
     lse.main(["--run-id", run, "--rollback"])
     assert p.sql == [f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'" for s, t in lse.LATER]
-    assert ("pub", "station_typical") not in lse.LATER                     # dbt's pub_station_typical has no DELETE: the series' rollback removes the typical days first
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_typical WHERE run_id = '{run}';\nDELETE FROM pub.station_mean WHERE run_id = '{run}';\n"
+    assert not {("pub", "station_typical"), ("pub", "station_rank"), ("pub_internal", "station_rank_strict")} & set(lse.LATER)   # dbt's (#1569, #1598), no DELETE:
+    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"  # the series'
+                      f"DELETE FROM pub.station_typical WHERE run_id = '{run}';\nDELETE FROM pub.station_mean WHERE run_id = '{run}';\n"           # rollback goes first
                       f"DELETE FROM pub.station_series WHERE run_id = '{run}';\nCOMMIT;\n"]
     monkeypatch.setattr(lse.sc, "load_notes", lambda path: {"stations": {}})
     monkeypatch.setattr(lse.station_series, "plan", lambda notes, files, read: [])
