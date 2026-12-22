@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./base";
 import { createFixtureData } from "../src/data/fixture";
+import { SERVED_COPY } from "../src/data/strings.served";
 import { open, show, signInWithOrganisation } from "./helpers";
 
 // The What-if form marks text the browser cannot read as a number as typed (#1710, under #1398): such text in a number field stays on screen while the
@@ -39,6 +40,14 @@ for (const lang of ["en", "ja"] as const)
       await expect(page.getByTestId("whatif-range")).toBeVisible();
       await expect(page.getByTestId("whatif-submit")).toBeDisabled();
       await expect(page.getByTestId("whatif-submit-reason")).toBeVisible();
+      await expect(page.getByTestId("whatif-range")).toHaveText(SERVED_COPY.headroom![lang]!["What-if, not a number"]!);
+      // A second unreadable keystroke keeps the mark; a number clears it.
+      await size.press("-");
+      await expect(size).toHaveAttribute("aria-invalid", "true");
+      await size.press("Backspace");
+      await size.press("Backspace");
+      await expect(size).toHaveAttribute("aria-invalid", "false");
+      await expect(page.getByTestId("whatif-range")).toHaveCount(0);
     });
 
     test("axe finds nothing serious with the message shown", async ({ page }) => {
