@@ -51,8 +51,8 @@ COMMENT ON TABLE metadata.column_catalog IS '列単位のデータ辞書。意�
 -- ---------------------------------------------------------------------------
 INSERT INTO metadata.table_catalog (schema_name, table_name, description, source, sensitivity, update_freq, owner)
 VALUES
-  ('metadata','table_catalog','テーブル単位のデータ辞書','lab','public','随時','PI'), -- cjk-ok: data
-  ('metadata','column_catalog','列単位のデータ辞書','lab','public','随時','PI') -- cjk-ok: data
+  ('metadata','table_catalog','テーブル単位のデータ辞書','platform','public','随時','PI'), -- cjk-ok: data
+  ('metadata','column_catalog','列単位のデータ辞書','platform','public','随時','PI') -- cjk-ok: data
 ON CONFLICT (schema_name, table_name) DO NOTHING;
 
 INSERT INTO metadata.column_catalog (schema_name, table_name, column_name, description, unit, example_value, notes)

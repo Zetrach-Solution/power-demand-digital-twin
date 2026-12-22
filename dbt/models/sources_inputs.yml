@@ -523,7 +523,7 @@ sources:
         description: "The grid topology as a property graph of edges, per utility: from_node to to_node, with voltage_kv, yoso_mw (the forecast flow), kuyo_mw (the operating capacity) and cap_mva. CHUBU's edges come from the KML's flow directions and line attributes. The published flow directions mostly describe local connections, so the graph splits into many connected components and its backbone is sparse. A recursive CTE can search it."
       - name: method_catalog
         config:
-          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "PI", update_freq: "as needed", source: "laboratory"}
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
         description: "The registry of estimation methods, one method per plugin; estimation_run refers to it."
       - name: pv1_accuracy
         config:
@@ -1916,19 +1916,19 @@ sources:
     tables:
       - name: column_catalog
         config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
         description: "The data dictionary, one entry per column."
       - name: raw_ingestion
         config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
         description: "The raw data intake log: a record of the range of each original file taken into the bronze layer."
       - name: source_catalog
         config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
         description: "The data provenance ledger: each raw dataset's provider, address, specification and checksum."
       - name: table_catalog
         config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "lab"}
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
         description: "The data dictionary, one entry per table."
   - name: raw_data_catalogued
     schema: raw_data

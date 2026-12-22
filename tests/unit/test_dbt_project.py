@@ -555,6 +555,25 @@ def retired_sensitivity():
     return re.match(r"'(\w+)'", row["name"])[1]
 
 
+def retired_sources():
+    """The stored values of metadata.table_catalog.source the naming registry retires, and their target (docs/architecture/model.yaml; #1542)."""
+    names = yaml.safe_load((REPO / "docs" / "architecture" / "model.yaml").read_text(encoding="utf-8"))["names"]["retired"]
+    (row,) = [r for r in names if r["kind"] == "stored value" and "metadata.table_catalog.source" in r["name"]]
+    values = re.findall(r"'(\w+)'", row["name"])
+    assert len(values) == 2 and row["target"] == "platform"
+    return values, row["target"]
+
+
+def test_no_declared_table_carries_a_retired_catalogue_source():
+    """The catalogue's provenance word for the platform's own bookkeeping is platform (#1542): a declaration that says a retired one fails, as one
+    with the retired sensitivity does."""
+    retired, target = retired_sources()
+    facts = _catalogue_facts()
+    bad = {k: m["source"] for k, m in facts.items() if m.get("source") in retired}
+    assert not bad, bad
+    assert [m["source"] for k, m in facts.items() if k.startswith("source ") and k.endswith(".table_catalog")] == [target]   # the catalogue's own row
+
+
 def _sensitivity_check():
     """The values the sensitivity CHECK of metadata.table_catalog allows on the warehouse of record: db/init/04_metadata_catalog.sql's, as the
     newest migration that replaces it leaves it (migrate_202612221800, #1502). Until the contract step of #1320 that is the retired value beside its
