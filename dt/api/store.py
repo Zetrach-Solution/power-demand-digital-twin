@@ -83,10 +83,11 @@ SCENARIO_SAME_SPEC = (
 SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
-# the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications.
+# the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications, and the base case it was
+# screened on is the spec's base_case, so two runs are compared only on one (#1488).
 SCENARIO_LIST_COLUMNS = (
-    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications "
-    "FROM scenario.scenario_run WHERE subject = %s"
+    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
+    "spec_json->'base_case' AS base_case FROM scenario.scenario_run WHERE subject = %s"
 )
 SCENARIO_LIST_ORDER = " ORDER BY created_at DESC, run_id DESC LIMIT %s"
 SCENARIO_LIST_FIRST = SCENARIO_LIST_COLUMNS + SCENARIO_LIST_ORDER
@@ -349,7 +350,7 @@ class ScenarioRuns:
         after: tuple[datetime.datetime, uuid.UUID] | None = None,
     ) -> list[Row]:
         """Up to `limit` of the subject's runs, newest first (created_at, then run_id, both descending), after the keyset `after` of the previous
-        page's last row; read only, in the organisation's transaction. A row is run_id, status, spec_hash, created_at, updated_at and modifications."""
+        page's last row; read only, in the organisation's transaction. A row is run_id, status, spec_hash, created_at, updated_at, modifications and base_case."""
         if not isinstance(subject, str) or not subject:
             raise ValueError("a subject is required")
         sql, params = (

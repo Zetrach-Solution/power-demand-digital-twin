@@ -1760,7 +1760,7 @@
    },
    "/v1/scenarios/runs": {
     "get": {
-     "description": "The caller's own runs (the token's subject, within its organisation), newest first, a page at a time: runs, each the status route's five\nfields and the spec's modifications, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other\nparameter, a repeat, a page_size outside 1 to RUNS_PAGE_MAX or a page_token this route did not give.",
+     "description": "The caller's own runs (the token's subject, within its organisation), newest first, a page at a time: runs, each the status route's five\nfields, the spec's modifications and its base_case, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other\nparameter, a repeat, a page_size outside 1 to RUNS_PAGE_MAX or a page_token this route did not give.",
      "operationId": "list_scenario_runs_v1_scenarios_runs_get",
      "parameters": [
       {

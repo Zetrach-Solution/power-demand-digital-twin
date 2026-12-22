@@ -101,7 +101,8 @@ class FakeRuns:
                       key=lambda r: (r["created_at"], r["run_id"]), reverse=True)
         rows = [r for r in rows if after is None or (r["created_at"], r["run_id"]) < after][:limit]
         return [{**r, "subject": subject, "dag_run_id": "scenario__x", "error": "boom",
-                 "modifications": (self.specs.get(str(r["run_id"])) or {}).get("modifications")} for r in rows]
+                 "modifications": (self.specs.get(str(r["run_id"])) or {}).get("modifications"),
+                 "base_case": (self.specs.get(str(r["run_id"])) or {}).get("base_case")} for r in rows]
 
 
 def make_app(runs=None, log=None, factory=None):
@@ -385,10 +386,25 @@ def test_a_member_lists_their_own_runs_newest_first_with_the_project_and_nothing
     assert status == 200 and body["next_page_token"] is None
     assert [r["run_id"] for r in body["runs"]] == [DONE, MINE]                                # the same created_at: run_id descending
     assert body["runs"][0] == {"run_id": DONE, "status": "succeeded", "spec_hash": "h3", "created_at": "2026-12-15T01:02:03.000004Z",
-                               "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"]}
-    assert body["runs"][1]["modifications"] == []                                            # no spec held: no project, never an error
+                               "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"],
+                               "base_case": EXPORT_SPEC["base_case"]}
+    assert body["runs"][1]["modifications"] == [] and body["runs"][1]["base_case"] is None   # no spec held: no project, no base case, never an error
     for run in body["runs"]:
-        assert not {"subject", "organisation", "dag_run_id", "error"} & set(run)
+        assert "base_case" in run and not {"subject", "organisation", "dag_run_id", "error"} & set(run)
+
+
+def test_every_listed_row_carries_its_base_case_whether_the_store_gives_it_as_json_text_or_an_object():
+    runs = many_runs()
+    texts = {str(uuid.UUID(int=n)): json.dumps(EXPORT_SPEC) for n in (10, 11)}
+    runs.specs.update({k: json.loads(v) for k, v in texts.items()})
+    listing = runs.list
+    runs.list = lambda *a: [{**r, "base_case": json.dumps(r["base_case"])} if str(r["run_id"]) in texts else r for r in listing(*a)]
+    body = listed(make_app(runs), "page_size=100")[1]
+    assert len(body["runs"]) == 9
+    for run in body["runs"]:
+        want = EXPORT_SPEC["base_case"] if run["run_id"] in texts or run["run_id"] == DONE else None
+        assert run["base_case"] == want, run["run_id"]
+    assert scenarios.base_case_of({"base_case": "[]"}) is None and scenarios.base_case_of({}) is None   # not an object: null, never an error
 
 
 def test_pages_list_every_run_once_in_order_when_runs_share_a_created_at_and_the_last_page_has_no_token():
