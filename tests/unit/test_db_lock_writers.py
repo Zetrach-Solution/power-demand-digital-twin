@@ -30,7 +30,7 @@ WRITERS = {
     "grid_features": ("dt/grid/features.py", "rc, out = writer(script)"),
     "rebuild_mesh_1km": ("dt/grid/rebuild_mesh_1km.py", "rc, out = writer(script)"),
     "build_canonical_roster": ("dt/foundation/build_canonical_roster.py", "return psql(sql)"),
-    "compute_pv_regional_fy2024": ("dt/foundation/compute_pv_regional_fy2024.py", "input=sql.encode(\"utf-8\"), strict=True"),
+    "pv_potential": ("dt/foundation/pv_potential.py", "_db.copy_from_csv(target, path)"),
     "persist_stage2_fy2024": ("pipelines/persist_stage2_fy2024.py", "row = write_rows(u, run_id, r, table, db, scratch, record=record)"),
 }
 

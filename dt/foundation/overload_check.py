@@ -2,7 +2,7 @@
 """Whether the DC/AC overload ratios typed into the PV generator match their source file
 (IWA-119 row 8, option (a)).
 
-`dt/foundation/compute_pv_regional_fy2024.py` types one DC/AC overload ratio per FIT size
+`dt/foundation/pv_potential.py` types one DC/AC overload ratio per FIT size
 band (`OVERLOAD`). Its comment names the source: `capacity_summary_wide.csv`, the capacity
 summary of the PV-estimation pipeline for 1,430 TEPCO-area substations. That file sat only in
 the pre-migration archive, outside this repository. It belongs at
@@ -40,7 +40,7 @@ _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
     _R = _R.parent
 ROOT = _R
-from dt.foundation.compute_pv_regional_fy2024 import OVERLOAD  # noqa: E402  the typed ratios
+from dt.foundation.pv_potential import OVERLOAD  # noqa: E402  the typed ratios
 
 SOURCE = pathlib.Path(ROOT) / "data" / "PV" / "capacity_summary_wide.csv"
 SOURCE_SHA256 = "98da09ce3f721f82f8c7e01a2fa2f6706f5cdb5bd6a7473b9656355b423a9c46"

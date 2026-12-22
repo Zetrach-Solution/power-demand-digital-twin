@@ -1,7 +1,7 @@
 # The FY2024 parity fixture of the potential-PV builder
 
-Synthetic, small inputs to the potential-PV builder (`dt/foundation/pv_potential.py`) and the canonical CSV that the builder's
-predecessor, `dt/foundation/compute_pv_regional_fy2024.py` at commit 0f7ba61d, produced from them. The output was recorded with
+Synthetic, small inputs to the potential-PV builder (`dt/foundation/pv_potential.py`) and the canonical CSV that the builder,
+with FY2024 typed in it, produced from them at commit 0f7ba61d. The output was recorded with
 that file's own `rebuild()` and `canonical_csv()`, with its database reader replaced by one that served these files, before any
 code changed (#1522, step 1). `tests/unit/test_compute_pv_regional.py` builds FY2024 from the same inputs and requires the
 same bytes.

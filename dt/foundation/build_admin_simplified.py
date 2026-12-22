@@ -6,7 +6,7 @@ Problem:  ST_Simplify on each polygon alone simplifies a shared border twice, di
           ST_SnapToGrid leaves no gaps, but quantising to a grid turns diagonal edges into staircases.
 Solution: mapshaper finds the shared arcs and simplifies each once for both sides: no seams, and the diagonals keep their shape.
 Output:   canonical.admin_city_simplified(pref_name,city_name,geom) / admin_pref_simplified(pref_name,geom).
-          Readers: dt/publish/lens_inputs.py and dt/foundation/compute_pv_regional_fy2024.py.
+          Readers: dt/publish/lens_inputs.py and dt/foundation/pv_potential.py.
 """
 
 import pathlib as _pl

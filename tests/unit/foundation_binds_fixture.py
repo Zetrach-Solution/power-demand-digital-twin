@@ -420,7 +420,7 @@ def without_timestamp(text):
     return re.sub(r"'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d'", "'<TS>'", text)
 
 
-# ── dt/foundation/compute_pv_regional_fy2024.py ───────────────────────────────────────────────────────────────────────────────────────────────
+# ── dt/foundation/pv_potential.py ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 PV_MUNIS = [
     ("Akita-shi", "TOHOKU", 39.7, 140.1),
     ("Sendai-shi", "TOHOKU", 38.3, 140.9),

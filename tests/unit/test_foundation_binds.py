@@ -7,7 +7,7 @@ interpolation, for the values production passes: the ten utility codes, FY2024, 
 builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names the change:
 
 - a hand-joined `IN (...)` list is now one array, `= ANY('{...}')`: the station keys of dd_monthly_factor and keitozu_integrate, the areas of
-  build_canonical_roster's DELETE, and compute_pv_regional_fy2024's weather points (integers: psycopg types the array, `'{...}'::int2[]`);
+  build_canonical_roster's DELETE, and the potential-PV builder's weather points (integers: psycopg types the array, `'{...}'::int2[]`);
 - a value with a backslash is written by psycopg as an E-string (` E'a\\\\b'`), the same value: a station name of p4_hokuriku_repair or of
   build_canonical_roster's TEPCO fill;
 - an identifier composed with psycopg.sql is quoted: pv1_haihen_alloc's VALUE_COLS (`"ac_lt10_mw"::text`, `sum("ac_lt10_mw")::text`) and
@@ -57,7 +57,6 @@ PINS = {
     "keitozu_adjudication": "2a9fee2b7584335ad001085ec2eb455ab663798d5d42e7402462cf3bf5feb532",
     "v5r_statements": "cfd299c0936c1ca52ff79585234b64917e1bc0e2eabeb8e68fa88936ce50f873",
     "pv_rows": "e83d4ec7111df0203311357a28558a6ab0e5708b1f64b607280b572563d3df73",
-    "pv_apply": "885991f6754c284cfa0ebca6a0f47339664d0ae6e97cc90aa1e70d9bd3bdcd41",
     "pv1_csv": "1d10c0b08b32596183f0ffa0ac96cab4b74b1fcc843854ffd1996680f41d55fc",
     "pv1_problems": "f10e3499cfecc8a52baceaa90a27b0a081e1900945c243091d334ea380f4ffc2",
     "p4_statements": "af7fac3574ecfce1a0e3c82783dd9bdc5e1545a8119ce147bca6747f13dbd2b0",
@@ -337,7 +336,7 @@ def test_v5r_factor_rows_bind_with_the_same_text():
     assert bind("VALUES (%s::jsonb)", [json.dumps({"method": APOSTROPHE})]) == "VALUES ('" + json.dumps({"method": APOSTROPHE}).replace("'", "''") + "'::jsonb)"
 
 
-# ── dt/foundation/compute_pv_regional_fy2024.py ───────────────────────────────────────────────────────────────────────────────────────────────
+# ── dt/foundation/pv_potential.py ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def old_pv_weather(y, m, cites):
     nxt = f"{y + 1}-01-01" if m == 12 else f"{y}-{m + 1:02d}-01"
     need = ",".join(str(c) for c in cites)
@@ -356,39 +355,30 @@ def old_pv_table(table, fy):
     )
 
 
-def old_pv_apply(rows, table, fy):
-    body = "".join(f"{u},{ts},{v:.1f},{fy}\n" for u, ts, v in sorted(rows, key=lambda r: (r[0], r[1])))
-    return (
-        f"BEGIN;\nDELETE FROM {E}.pv_regional_gen WHERE fy='{fy}';\n"
-        f"COPY {E}.pv_regional_gen(utility, ts, pv_potential_mw, fy) FROM STDIN WITH (FORMAT csv);\n"
-        + body
-        + "\\.\n"
-        f"INSERT INTO canonical.correction_log(actor, target, action, reason) VALUES "
-        f"('compute_pv_regional_fy2024.py', '{table}', 'rebuilt {len(rows)} values ({fy})', "
-        f"'zero-fit JIS PV from FIT municipal capacity and MSM weather (IWA-83)');\nCOMMIT;\n"
-    )
+def test_pv_potential_on_the_fixture_gives_what_main_gave(monkeypatch):
+    # the builder reads through dt.db.frame since it took the year as a parameter (#1522); its write is tests/unit/test_compute_pv_regional.py's
+    from dt.foundation import pv_potential as P
 
+    class db:  # pv_serve answers in CSV text, as psql did: the builder's injected read parses it as dt.db.frame would (all text)
+        sent = []
 
-def test_compute_pv_regional_on_the_fixture_gives_what_main_gave(monkeypatch):
-    from dt.db import lock
-    from dt.foundation import compute_pv_regional_fy2024 as P
+        @staticmethod
+        def read(sql, names, params=None):
+            db.sent.append(bind(sql, params))
+            return pd.read_csv(io.StringIO(F.pv_serve(db.sent[-1]) or ""), names=list(names), dtype=str)
 
-    db = F.FakeDB(F.pv_serve).install(monkeypatch)
-    rows = P.rebuild()
+    rows, _facts = P.build(FY, read=db.read, log=lambda s: None)
     assert F.sha(P.canonical_csv(rows)) == PINS["pv_rows"]
     cites = sorted(c for c, *_r in F.PV_SITES)
     # the one change: the weather points are one integer array, typed by psycopg, = ANY('{...}'::int2[])
     in_list = "cite IN (" + ",".join(map(str, cites)) + ")"
     any_ints = "cite = ANY('{" + ",".join(map(str, cites)) + "}'::int2[])"
-    assert db.sent[3:] == [old_pv_weather(y, m, cites).replace(in_list, any_ints) for y, m in P.MONTHS]
-    P.table_csv()
-    assert db.sent[-1] == old_pv_table(P.TABLE, P.FY)  # TABLE spelled out, FY bound: the same text
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    monkeypatch.setattr(lock, "acquire_for_process", lambda tool: None)
-    P.apply(rows)
-    assert db.inputs[-1] == old_pv_apply(rows, P.TABLE, P.FY)
-    assert F.sha(db.inputs[-1]) == PINS["pv_apply"]
-    assert P.TABLE == f"{E}.pv_regional_gen" and P.FY == "FY2024"
+    weather = [s.removeprefix("COPY (").removesuffix(") TO STDOUT WITH CSV") for s in (old_pv_weather(y, m, cites) for y, m in P.months(FY))]
+    assert db.sent[3:] == [w.replace(in_list, any_ints) for w in weather]
+    P.stored_csv(FY, read=db.read)
+    old = old_pv_table(P.TABLE, f"FY{FY}").removeprefix("COPY (").removesuffix(") TO STDOUT WITH CSV")
+    assert db.sent[-1] == old.replace(P.TABLE, f'"{E}"."pv_regional_gen"')  # the table composed as an identifier, FY bound
+    assert P.TABLE == f"{E}.pv_regional_gen"
 
 
 # ── dt/foundation/pv1_haihen_alloc.py ─────────────────────────────────────────────────────────────────────────────────────────────────────────
