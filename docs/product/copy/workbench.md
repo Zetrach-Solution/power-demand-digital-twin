@@ -1021,6 +1021,8 @@ below.
 - **The tab labels** are short nouns. In JA the Headroom tab drops the glossary's "indicative" word, which the
   cell's own label keeps. Only the headroom page has tabs: the net-flow page's panel holds the selection only, with
   no tab row ([#349](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/349), slice 3), so the Profile tab's row is gone.
+  The What-if tab is drawn only for an account whose token names one organisation; its rows are `headroom.md`'s
+  "What-if" section.
 
 | Key | EN |
 |---|---|
@@ -1031,6 +1033,7 @@ below.
 | Inspector, tab, headroom | Headroom |
 | Inspector, tab, data | Data |
 | Inspector, tab, method | Method |
+| Inspector, tab, whatif | What-if |
 | Inspector, tab, empty | Nothing to show in this tab at this scope. |
 | Inspector, range, year | Year |
 | Inspector, profile, block label | {series} · {basis} |
@@ -1059,6 +1062,7 @@ JA UI copy:
 | Inspector, tab, headroom | 接続余地 |
 | Inspector, tab, data | データ |
 | Inspector, tab, method | 推計方法 |
+| Inspector, tab, whatif | 試算 |
 | Inspector, tab, empty | この範囲では、このタブに示すものはありません。 |
 | Inspector, range, year | 年 |
 | Inspector, profile, block label | {series}・{basis} |

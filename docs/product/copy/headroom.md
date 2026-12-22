@@ -485,6 +485,121 @@ JA UI copy:
 | Inspector, head, with a value, short | {m}か所中{n}か所に値あり |
 ```
 
+## What-if
+
+The headroom page's What-if tab ([#1440](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1440), parent [#1123](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1123)): a member whose account names one
+organisation enters a project at the selected substation (added load, storage or added PV), runs it on the served
+base case, and reads the year without the project beside the year with it, next to the substation's indicative
+headroom. The terms (overload hours, overload energy, curtailed energy, reverse-flow hours) are in `docs/GLOSSARY.md`
+first. The rows live here, not in a file of their own, because the tab is part of the headroom page.
+
+- **No verdict.** No row says fits, OK, can connect, available, suitable, passes or recommended (decision 0044 and the
+  glossary row "indicative headroom"). "What-if, share" states the project's size as a share of the headroom value
+  and nothing more. On screen the value is "indicative headroom", never the external term.
+- **No figure is typed.** `{min}` and `{max}` are the API's own bounds (`dt/api/openapi.yaml`, through `gen:api`);
+  `{share}` is computed from the member's entry and the served headroom value.
+- **A refusal is a row, never the API's text**: one row per answer the routes give (403 no organisation, 422, 429,
+  409, 503) and one for anything else.
+- **The same project twice** answers the organisation's earlier run; the tab says so with "What-if, already run",
+  not as an error.
+- **Net flow below zero** names the reverse-flow hours, as the Method tab words it.
+
+| Key | EN |
+|---|---|
+| What-if, heading | Screen a project at this substation |
+| What-if, intro | Enter a project and run it on this project's published estimate. The result sets the year without the project beside the year with it, next to this substation's indicative headroom. |
+| What-if, caveat | A screening result on an estimate. It is not a connection study, and it does not say whether a project can connect. |
+| What-if, kind | Project |
+| What-if, kind, demand | Added load |
+| What-if, kind, storage | Storage |
+| What-if, kind, pv | Added PV |
+| What-if, size | Size (kW, highest hour of the year) |
+| What-if, profile | Shape over the year |
+| What-if, profile, flat | The same in every hour, as a data centre |
+| What-if, profile, demand | Shaped like this substation's demand |
+| What-if, power | Power (kW) |
+| What-if, duration | Hours at full power (h) |
+| What-if, efficiency | Round-trip efficiency |
+| What-if, range | Enter a number from {min} to {max}. |
+| What-if, range, above | Enter a number above {min} and at most {max}. |
+| What-if, submit | Run |
+| What-if, status, queued | Waiting to start |
+| What-if, status, running | Running |
+| What-if, status, succeeded | Done |
+| What-if, status, failed | The run did not finish. Try again later. |
+| What-if, already run | Your organisation has run this project before; that run is shown. |
+| What-if, refused, organisation | Your account is not linked to one organisation, so it cannot run a project. Contact the person who invited you. |
+| What-if, refused, invalid | The project was not accepted. Check its values and try again. |
+| What-if, refused, quota | Your organisation has as many runs waiting or running as it may. Try again when one has finished. |
+| What-if, refused, not ready | The result is not ready yet. It is shown when the run is done. |
+| What-if, refused, unavailable | Running a project is not available right now. Try again later. |
+| What-if, refused, other | The run could not be started. Try again later. |
+| What-if, column, base | Without the project |
+| What-if, column, scenario | With the project |
+| What-if, column, change | Change |
+| What-if, kpi, reverse_flow_hours | Hours of net flow below zero |
+| What-if, kpi, overload_hours | Overload hours |
+| What-if, kpi, overload_energy_kwh | Overload energy |
+| What-if, kpi, added_energy_kwh | Energy added by the project |
+| What-if, kpi, curtailed_energy_kwh | Curtailed energy |
+| What-if, kpi, charged_energy_kwh | Energy charged |
+| What-if, kpi, discharged_energy_kwh | Energy discharged |
+| What-if, unit, hours | h |
+| What-if, unit, energy | kWh |
+| What-if, headroom, added generation | Indicative headroom, added generation |
+| What-if, headroom, added demand | Indicative headroom, added load |
+| What-if, headroom, none | No value on this side |
+| What-if, share | The project's size is {share} of this value. |
+
+JA UI copy:
+
+```text
+| What-if, heading | この配変で事業を試算する |
+| What-if, intro | 事業の内容を入力すると、本プロジェクトが公開している推計をもとに試算します。事業がない場合とある場合の1年間を、この配変の接続余地の目安と並べて示します。 |
+| What-if, caveat | 推計にもとづくスクリーニングの結果です。接続検討ではなく、事業が接続できるかどうかを示すものでもありません。 |
+| What-if, kind | 事業の種類 |
+| What-if, kind, demand | 需要の追加 |
+| What-if, kind, storage | 蓄電池 |
+| What-if, kind, pv | 太陽光発電の追加 |
+| What-if, size | 規模(kW、年間で最も大きい時間の値) |
+| What-if, profile | 1年間の形 |
+| What-if, profile, flat | 毎時同じ(データセンターなど) |
+| What-if, profile, demand | この配変の需要と同じ形 |
+| What-if, power | 出力(kW) |
+| What-if, duration | 最大出力で続く時間(時間) |
+| What-if, efficiency | 往復効率 |
+| What-if, range | {min}から{max}までの数値を入力してください。 |
+| What-if, range, above | {min}より大きく{max}以下の数値を入力してください。 |
+| What-if, submit | 試算する |
+| What-if, status, queued | 開始待ち |
+| What-if, status, running | 試算中 |
+| What-if, status, succeeded | 完了 |
+| What-if, status, failed | 試算が完了しませんでした。しばらくしてからもう一度お試しください。 |
+| What-if, already run | 所属組織でこの事業を試算済みのため、その結果を示します。 |
+| What-if, refused, organisation | このアカウントは1つの組織に結び付いていないため、試算できません。招待した担当者にお問い合わせください。 |
+| What-if, refused, invalid | 事業の内容を受け付けられませんでした。値を確かめて、もう一度お試しください。 |
+| What-if, refused, quota | 所属組織の試算が、待機中・実行中の上限に達しています。どれかが完了してから、もう一度お試しください。 |
+| What-if, refused, not ready | 結果はまだ準備できていません。試算が完了すると表示します。 |
+| What-if, refused, unavailable | 現在、試算は利用できません。しばらくしてからもう一度お試しください。 |
+| What-if, refused, other | 試算を開始できませんでした。しばらくしてからもう一度お試しください。 |
+| What-if, column, base | 事業なし |
+| What-if, column, scenario | 事業あり |
+| What-if, column, change | 差 |
+| What-if, kpi, reverse_flow_hours | ネット潮流が負の時間 |
+| What-if, kpi, overload_hours | 過負荷の時間 |
+| What-if, kpi, overload_energy_kwh | 過負荷の電力量 |
+| What-if, kpi, added_energy_kwh | 事業で加わる電力量 |
+| What-if, kpi, curtailed_energy_kwh | 出力抑制の電力量 |
+| What-if, kpi, charged_energy_kwh | 充電した電力量 |
+| What-if, kpi, discharged_energy_kwh | 放電した電力量 |
+| What-if, unit, hours | 時間 |
+| What-if, unit, energy | kWh |
+| What-if, headroom, added generation | 接続余地の目安(発電の追加) |
+| What-if, headroom, added demand | 接続余地の目安(需要の追加) |
+| What-if, headroom, none | この側の値なし |
+| What-if, share | 事業の規模は、この値の{share}に当たります。 |
+```
+
 ## Open before it ships
 
 - **The caveat** (Validator). The EN row is the Validator's required text, word for word; the JA row is composed from
