@@ -553,7 +553,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
   under the limiting hour, "What-if, monthhour" (`{side}`, "What-if, monthhour, forward" or "reverse") captions a 12 × 24
   table of the least headroom with the project, months from April, "What-if, monthhour, intro" before it. Its switch
   is labelled "What-if, limiting, side" and starts on the limiting hour's side. A cell with days past the margin adds
-  "What-if, monthhour, past", read as "What-if, monthhour, past, read". One substation's year: no best hour, no order.
+  "What-if, monthhour, past", read as "What-if, monthhour, past, read". A cell with no hour of value is empty, never
+  zero. One substation's year: no best hour, no order.
 
 | Key | EN |
 |---|---|
