@@ -6,7 +6,8 @@ a real FAIL, on every host.
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
+REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "governance"))
 import verify as v  # noqa: E402
 
 NA_OUTPUT = ["=== something ===", "  N/A   this check reads the Windows firewall; not applicable on this host"]
@@ -180,3 +181,9 @@ def test_the_check_is_in_stage_0_and_reads_the_host_settings_through_dt_paths():
     assert "check_container_names(report)" in stage0
     assert "resolve or _retired.host_setting" in src                                                  # dt/paths.py, through retired_names
     assert start < src.index('if "--handover" in sys.argv')                                           # --handover runs stage 0 too
+
+
+def test_verify_never_reports_an_empty_tail_for_a_contracts_child_without_a_result():
+    src = (REPO / "governance" / "verify.py").read_text(encoding="utf-8")
+    assert "the contracts child ended with exit code {r.returncode} and no result line" in src and "printed nothing at all" in src
+    assert '"PYTHONUNBUFFERED": "1"' in src

@@ -51,8 +51,8 @@ def test_a_section_that_a_kept_section_reads_from_is_kept_too_so_no_name_is_unde
     assert cs.plan(src2, ["web/a.ts"])[0] == ["C14"]
 
 
-def test_the_launcher_is_in_front_of_the_lock_and_runs_the_cut_source_once():
-    head = SRC.split("# Contracts lock, two slots", 1)[0]
+def test_the_launcher_is_in_front_of_the_first_check_and_runs_the_cut_source_once():
+    head = SRC.split("# The container the contracts read", 1)[0]
     assert '("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
 
 
@@ -98,7 +98,7 @@ def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
 
 
 def test_the_runner_turns_the_state_cut_on_for_a_pull_request_in_ci_and_on_request():
-    head = SRC.split("# Contracts lock, two slots", 1)[0]
+    head = SRC.split("# The container the contracts read", 1)[0]
     assert "_cs0.state_off(sys.argv, _ev)" in head and "_cs.run_plan(_src, sys.argv, _ev," in head      # run_plan asks state_off itself, with the same argv and environment
     assert "git" not in head.split("_cs.run_plan(", 1)[0].split("import contract_scope as _cs\n", 1)[1]  # the change is listed in contract_scope, never by a copy here
 
@@ -169,7 +169,7 @@ def test_a_push_that_asks_for_the_state_cut_runs_the_state_contracts_when_its_me
 
 
 def test_the_runner_lists_the_change_through_change_base_and_names_a_push_cut_as_such():
-    head = SRC.split("# Contracts lock, two slots", 1)[0]
+    head = SRC.split("# The container the contracts read", 1)[0]
     assert "_cs.run_plan(" in head and "not run for a merge to main that touches none of its inputs" in head
 
 
@@ -233,7 +233,7 @@ def test_verify_sets_the_flag_for_the_contracts_it_runs():
 
 
 def test_the_marker_the_launcher_tests_split_the_runner_at_exists_so_the_split_cannot_silently_cover_the_whole_file():
-    assert SRC.count("# Contracts lock, two slots") == 1
+    assert SRC.count("# The container the contracts read") == 1
 
 
 def test_conf_is_narrowed_to_the_gateway_and_the_tally_names_the_skipped():

@@ -387,22 +387,6 @@ both pass. Tools that take the lock: the flow loaders and `ingest_official_sysca
 the lock by hand first. A scan in `tests/unit/test_db_lock_writers.py` fails if any other script guards a
 write with `ALLOW_DB_WRITE` and does not take the lock.
 
-### Contract runs: two slots (2026-11-04)
-
-`governance/contracts_lock.py` allows two contract runs at once on this host (the files `locks/contracts.lock` and `locks/contracts.1.lock`
-in the state directory); a third waits and says who holds the slots. `python governance/contracts_lock.py --status` shows them.
-`PGDT_CONTRACTS_SLOTS=1` puts back one at a time without a change to the code.
-
-Why it is safe. On 2026-11-02 (09:59 JST) one of two simultaneous runs returned no output at all. On 2026-11-04 two full runs were started
-together, each in its own worktree and its own state directory, while the merge gate and a CI contracts job were running their own: all
-four finished, and both of mine printed 41 of 41 passing with full output. Nothing the runs share could be found: each keeps its scratch space
-in a per-run temp directory, the tests that touch the database use per-process names inside a transaction they roll back, and the
-checks' own queries are now read-only by session (`default_transaction_read_only=on` in check_contracts.py `q()`). The 11-02 case did not
-reproduce; the cause is not established. A cap of two bounds whatever load it was. If a run again returns nothing, keep its stderr and the host's load at that time before rerunning.
-
-A CI contracts job and a local run each take a slot; the one runner labelled `contracts` runs one database job at a
-time, so two workflow runs never hold both slots. Under four-way load each run took 26 minutes (1,579 s in the contracts alone), so the cap is two, not more.
-
 ## Taking a restore point
 
 ```bash
@@ -419,6 +403,7 @@ a file you hope is a backup.
 ## Where database drift is caught for a web or docs change
 
 A pull request that changes only `web/`, `docs/` (not `docs/key_numbers.json`), `orchestration/`, `tests/`, `.github/`, `conf/gateway/` or a few governance files skips the 19 database contracts (`governance/contract_scope.py`; `check_contracts.py --changed-from BASE`). They run in full nightly (the `pgdt_verify` DAG gives no base) and before a release. The final line of a fast-tier run says how many of the green results were skipped, not run.
+How many contract runs go at once is bounded by products: the gates workflow's concurrency group, the `esi-db` runner pool's limit, and `max_active_runs=1` on `pgdt_pipeline` and `pgdt_verify`.
 
 ## The nightly backup
 
