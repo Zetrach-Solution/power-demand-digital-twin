@@ -363,7 +363,8 @@ def _exists_guard(name):
 
 def unguarded_schema_names(sql: str) -> list[str]:
     """What `sql` asks of a schema that may not exist without a guard: has_schema_privilege on the literal proprietary or on a column of an inline
-    VALUES list, a statement naming 'proprietary' with no pg_namespace or to_regnamespace, or a GRANT or REVOKE on proprietary outside IF EXISTS."""
+    VALUES list, a statement naming 'proprietary' with no pg_namespace or to_regnamespace (outside the value list of a sensitivity CHECK, where it is
+    the data classification label), or a GRANT or REVOKE on proprietary outside IF EXISTS."""
     code = _LINE_COMMENT.sub("", _BLOCK_COMMENT.sub(" ", sql))
     out = []
     for stmt in code.split(";"):
@@ -382,7 +383,8 @@ def unguarded_schema_names(sql: str) -> list[str]:
             regns = re.search(r"\bIF\s+to_regnamespace\(\s*" + re.escape(name) + r"\s*\)\s+IS\s+NOT\s+NULL\s+THEN\b", stmt, re.I)
             if not any(g and g.start() < m.start() for g in (case, exists, regns)):
                 out.append(f"has_schema_privilege({m.group(1)}, {name}, ...) with no guard")
-        if f"'{ARCHIVED_SCHEMA}'" in stmt and not re.search(r"\bpg_namespace\b|\bto_regnamespace\(", stmt, re.I):
+        bare = re.sub(r"\bCHECK\s*\(\s*sensitivity\s+IN\s*\([^)]*\)\s*\)", "", stmt, flags=re.I)   # a data classification label, not a schema (#1502)
+        if f"'{ARCHIVED_SCHEMA}'" in bare and not re.search(r"\bpg_namespace\b|\bto_regnamespace\(", stmt, re.I):
             out.append(f"a statement naming '{ARCHIVED_SCHEMA}' with no pg_namespace or to_regnamespace")
     for m in _SCHEMA_GRANT.finditer(code):
         block = code[code.rfind("DO $$", 0, m.start()) if "DO $$" in code[: m.start()] else 0 : m.start()]
@@ -410,6 +412,7 @@ def test_every_migration_above_the_warehouse_baseline_guards_a_schema_that_may_n
      " WHERE to_regnamespace(s.nsp) IS NOT NULL AND (has_schema_privilege('r', s.nsp, 'USAGE'));", 1),
     ("SELECT has_schema_privilege('r', 'proprietary', 'USAGE');", 2),
     ("SELECT 1 FROM pg_class WHERE relname = 'proprietary';", 1),
+    ("ALTER TABLE metadata.table_catalog ADD CONSTRAINT c CHECK (sensitivity IN ('public','proprietary')) WHERE 'proprietary' = 'x';", 1),
     ("GRANT USAGE ON SCHEMA proprietary TO r;", 1),
     ("REVOKE ALL ON ALL TABLES IN SCHEMA proprietary FROM r;", 1),
     # the guarded forms
@@ -425,7 +428,8 @@ def test_every_migration_above_the_warehouse_baseline_guards_a_schema_that_may_n
      "    IF has_schema_privilege('r', 'proprietary', 'USAGE') THEN RAISE EXCEPTION 'x'; END IF;\n  END IF;\nEND $$;", 0),
     # a call before that IF is not guarded by it
     ("SELECT 1 WHERE has_schema_privilege('r', 'proprietary', 'USAGE') AND to_regnamespace('proprietary') IS NOT NULL;", 1),
-    # what needs no guard: a schema the migration requires, a declared view's column, the name in a comment or a message
+    # what needs no guard: a schema the migration requires, a declared view's column, the name in a comment or a message, the sensitivity label
+    ("ALTER TABLE metadata.table_catalog ADD CONSTRAINT c CHECK (sensitivity IN ('public','internal','proprietary'));", 0),
     ("SELECT has_schema_privilege('dbt_runner', 'grid', 'USAGE');", 0),
     ("SELECT string_agg(d.nsp, ', ') FROM m079_declared_usage d WHERE NOT has_schema_privilege('dbt_runner', d.nsp, 'USAGE');", 0),
     ("-- nothing on proprietary: has_schema_privilege('r', 'proprietary', 'USAGE')\nCOMMENT ON ROLE r IS 'reads every schema but proprietary';", 0),

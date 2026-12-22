@@ -16,6 +16,7 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
+from test_dbt_project import retired_sensitivity  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
 
@@ -153,7 +154,8 @@ def test_the_catalogue_row_is_evaluation_only_and_agrees_with_the_source():
     assert "('canonical', 'v_pv_weight_check'," in row and "ON CONFLICT (schema_name, table_name) DO NOTHING" in row
     (sensitivity,) = re.findall(rf"'migrate_{ID}', '(\w+)', 'platform', 'evaluation_only'\)", row)
     _, (table,) = _source_table()
-    assert sensitivity != "public" and table["config"]["meta"]["sensitivity"] == sensitivity           # fitted inputs: never public
+    # fitted inputs: never public. The row is written with the retired value, which migrate_202612221800 rewrites to internal, the declared one (#1502)
+    assert sensitivity == retired_sensitivity() and table["config"]["meta"]["sensitivity"] == "internal"
 
 
 def test_the_reset_role_closes_the_file_and_nothing_after_it_depends_on_the_running_role():

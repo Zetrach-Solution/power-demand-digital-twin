@@ -32,7 +32,7 @@ def test_a_catalogue_only_table_has_no_register_entry_no_block_and_no_doc_call_a
     text = cf.SOURCES.read_text(encoding="utf-8")
     marked = {m["table"] for m in (cf.BEGIN.match(l) for l in text.split("\n")) if m}
     only = _declared(catalogue_only=True)
-    assert "public_data.jepx_spot" in only
+    assert "public_data.jepx_spot" in only and "grid.pv_station_weight" in only
     for name, t in only.items():
         assert name not in reg["tables"] and name not in marked and "meta" not in t and "{{ doc(" not in t.get("description", ""), name
     for name in _declared():

@@ -19,8 +19,9 @@ CREATE TABLE IF NOT EXISTS metadata.table_catalog (
   table_name    TEXT NOT NULL,
   description   TEXT,            -- what the table is
   source        TEXT,            -- where the data comes from (e-Stat / METI / supplied by Kyushu / own estimate, ...)
-  sensitivity   TEXT NOT NULL    -- public / lab / proprietary
-                  CHECK (sensitivity IN ('public','lab','proprietary')),
+  sensitivity   TEXT NOT NULL    -- public / internal / proprietary; lab is the retired name of internal, accepted until the contract step of
+                                 -- #1320 (the older migrations still write it on an empty volume; migrate_202612221800 rewrites it)
+                  CHECK (sensitivity IN ('public','internal','lab','proprietary')),
   update_freq   TEXT,            -- update frequency (yearly by FY / monthly / once, ...)
   owner         TEXT,            -- who is responsible and answers questions
   notes         TEXT,

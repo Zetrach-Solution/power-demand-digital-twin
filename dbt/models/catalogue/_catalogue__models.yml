@@ -49,7 +49,7 @@ models:
         description: "Where the data comes from, as the catalogue fact source of the declaration's config meta."
         data_type: text
       - name: sensitivity
-        description: "Who may see the relation, one of the three values metadata.table_catalog's CHECK allows: the catalogue fact sensitivity of the declaration's config meta. The value comes from the declarations alone, and tests/unit/test_dbt_project.py holds every declaration's value to that CHECK's set before any build."
+        description: "Who may see the relation, one of the values metadata.table_catalog's CHECK allows: the catalogue fact sensitivity of the declaration's config meta. The value comes from the declarations alone, and tests/unit/test_dbt_project.py holds every declaration's value to that CHECK's set before any build."
         data_type: text
         constraints:
           - type: not_null
