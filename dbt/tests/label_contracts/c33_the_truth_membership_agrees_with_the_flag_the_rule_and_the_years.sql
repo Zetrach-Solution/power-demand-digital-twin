@@ -5,8 +5,8 @@
 -- It reads labelled data, so it runs as the read layer pgdt_read alone (the target ci_read, tag label_tests), never as pgdt_transform.
 -- The measured devices are read once, through canonical.v_flow_measured_device (migrate_202612162300: one row per utility, year as the views give it,
 -- device and scope, with the flag of any of its rows), which pgdt_read alone may read.
--- A device is (utility, fiscal_year, equipment_id). The years: a loaded year is one the measured rows hold; each must be declared, a year with members
--- must be declared, a year declared empty has no member, a year declared derived or explicit_list that is loaded has members, every kind is one of the
+-- A device is (utility, fiscal_year, equipment_id). The years: a loaded year is one the measured rows hold; a loaded year need not be declared (C1 keeps
+-- an undeclared year out of the estimation input, #1511), a year with members must be declared, a year declared empty has no member, a year declared derived or explicit_list that is loaded has members, every kind is one of the
 -- four, and each declaration's kind is its rule's (the names are governance/flow_year.py's, which the runner's C33 uses).
 -- Returns one row per disagreement, and one when the view shows no measured device (the test would be looking at nothing).
 with measured as materialized (
@@ -70,10 +70,6 @@ where not exists (
     select 1 from validation.flow_truth_rule r
     where r.utility = m.utility and r.rule = m.rule and r.rule_version = m.rule_version
 )
-union all
-select 'a loaded year is not declared (loaded_undeclared)', l.utility, l.fiscal_year::integer, null
-from loaded l
-where not exists (select 1 from declared d where d.utility = l.utility and d.fiscal_year = l.fiscal_year)
 union all
 select 'a year with members is not declared (members_undeclared)', y.utility, y.fiscal_year::integer, null
 from member_year y

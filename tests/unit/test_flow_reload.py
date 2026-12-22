@@ -13,6 +13,7 @@ The database tests run inside one transaction that is rolled back, in a throwawa
 persist nothing wherever DT_DB_CONTAINER points; they skip when no database is reachable.
 """
 import ast
+import inspect
 import pathlib
 import re
 import sys
@@ -173,35 +174,26 @@ def test_run_reload_carries_the_database_flags_into_the_script_and_reports_failu
             f"(('f', '{H1}'));") in d.script
 
 
-# ---- a year other than FY2024 waits for the Validator's declaration (the Validator on Zetrach-Solution/power-grid-dt-history#870) ------
-def test_a_year_other_than_fy2024_is_refused_first_unless_the_validator_declared_it():
-    script = fr.build_script("TOHOKU", 2025, "x\n", {2024: [("f.csv", H1)]})
-    g = script.index("DO $declared$")
-    assert g < script.index("DO $require$") < script.index("CREATE TEMP TABLE _others_before")   # before anything else
-    assert "TRUNCATE" not in script                                                          # only its own rows go (own_year_sql)
-    guard = script[g:script.index("END $declared$;")]
-    assert "to_regclass('validation.flow_truth_year') IS NULL" in guard and "RAISE EXCEPTION" in guard
-    assert "unnest(ARRAY[2025])" in guard and "d.utility = 'TOHOKU' AND d.fiscal_year = y" in guard   # the FY2024 spill needs none
-    assert "unnest(ARRAY[2023])" in fr.build_script("TEPCO", 2023, "x\n", {2024: [("f.csv", H1)]})
-    other = fr.build_script("TOHOKU", 2025, "x\n", declaration="fr_test.flow_truth_year")
-    assert "to_regclass('fr_test.flow_truth_year')" in other and "FROM fr_test.flow_truth_year d" in other
-    assert "validation." not in other
-    with pytest.raises(ValueError):
-        fr.build_script("TOHOKU", 2025, "x\n", declaration="validation.t; DROP")
+# ---- availability is not usage (#1511): a load reads no Validator declaration --------------------------------------------------------------
+def test_a_year_other_than_fy2024_loads_with_no_declaration_check():
+    """The Lead's ruling of 2026-12-22: a released year publishes into flow_measured after its audit, declared or not. The estimation input
+    returns declared years alone (migrate_041, C1), so the reload asks nothing of validation.flow_truth_year."""
+    for util, fy, spill in (("TOHOKU", 2025, {2024: [("f.csv", H1)]}), ("TEPCO", 2023, {2024: [("f.csv", H1)]}),
+                            ("CHUBU", 2025, None), ("KYUSHU", 2024, {2023: [("a.csv", H1)]})):
+        script = fr.build_script(util, fy, "x\n", spill)
+        assert script.startswith("BEGIN;\nDO $require$"), (util, fy)                             # the partitions are checked first
+        assert "$declared$" not in script and "flow_truth_year" not in script and "validation." not in script, (util, fy)
+    assert "TRUNCATE" not in fr.build_script("TOHOKU", 2025, "x\n")                               # only its own rows go (own_year_sql)
+    assert "declaration" not in inspect.signature(fr.build_script).parameters
+    assert "declaration" not in inspect.signature(fr.run_reload).parameters
 
 
-def test_fy2024_keeps_its_script_without_the_declaration_check():
-    for spill in (None, {2023: [("a.csv", H1)]}, {2025: [("a.csv", H1)]}):
-        assert "flow_truth_year" not in fr.build_script("KYUSHU", 2024, "x\n", spill)
-        assert "$declared$" not in fr.build_script("KYUSHU", 2024, "x\n", spill)
-
-
-def test_run_reload_checks_the_declaration_and_no_loader_can_name_another_table():
+def test_run_reload_reads_no_declaration_and_no_loader_names_one():
     row = ("T", 2025, "line", "a#1", "2025-04-01 00:00:00", "1.0", "n", "m", "", "", "", "s", "f", "t", H1, 1)
     d = _FakeDb([])
     fr.run_reload(d, "TOHOKU", [row], 2025)
-    assert "to_regclass('validation.flow_truth_year') IS NULL" in d.script
-    for name in LOADERS:
+    assert "flow_truth_year" not in d.script and "COPY public_data.flow_measured (" in d.script
+    for name in [*LOADERS, "flow_publish.py"]:
         assert not re.search(r"declaration\s*=", _src(name)) and "flow_truth_year" not in _src(name), name
 
 
@@ -318,7 +310,7 @@ def _run(statements, expect_error=False):
 
 def _reload_stmts(util, rows, flagged, label, fy=2024):
     body = fr.build_script(util, fy, fr.rows_to_csv(rows, flagged), fr.spill_plan(fy, rows), schema="fr_test",
-                           transaction=False, declaration="fr_test.flow_truth_year", meta_schema="fr_test")
+                           transaction=False, meta_schema="fr_test")
     return [f"SAVEPOINT {label};", body, ]
 
 
@@ -448,35 +440,23 @@ def test_a_spill_row_that_collides_with_another_files_row_stops_the_load(live_db
     assert f["fy25_own"] == "2" and f["fy24_old"] == "2", (out, err)
 
 
-def test_a_year_loads_only_once_the_validator_has_declared_it(live_db):
-    # FY2025 of Chugoku, three times: with no declaration table, with the table but no row for the year,
-    # and with the row. Only the last loads; the first two raise before a row is touched.
+def test_a_year_loads_with_no_declaration_table_at_all(live_db):
+    # #1511: FY2025 of Chugoku, with no flow_truth_year anywhere in the schema, replaces its own earlier rows and loads
     plant = [*OWN_BATCHES, _plant("CHUGOKU", 2025, "c#1", False, src="old.csv", start="2025-04-01", batch=5)]
     rows = [_row("CHUGOKU", 2025, "c#1", i, src="fy2025.csv", day="2025-05-01") for i in (1, 2, 3)]
     count = "SELECT count(*) FROM fr_test.flow_measured WHERE utility='CHUGOKU' AND fiscal_year=2025"
     out, err = _run(plant + _reload_stmts("CHUGOKU", rows, set(), "s7", fy=2025) + [
-        "ROLLBACK TO SAVEPOINT s7;", _q("absent", count),
-        "CREATE TABLE fr_test.flow_truth_year (utility text, fiscal_year int, rule text, kind text);",
-        "INSERT INTO fr_test.flow_truth_year VALUES ('CHUGOKU', 2024, 'r', 'explicit_list'), ('TOHOKU', 2025, 'r', 'explicit_list');",
-    ] + _reload_stmts("CHUGOKU", rows, set(), "s8", fy=2025) + [
-        "ROLLBACK TO SAVEPOINT s8;", _q("no_row", count),
-        "INSERT INTO fr_test.flow_truth_year VALUES ('CHUGOKU', 2025, 'r', 'explicit_list');",
-    ] + _reload_stmts("CHUGOKU", rows, set(), "s9", fy=2025) + [
-        _q("declared", count),
-        _q("declared_new", count + " AND source_file='fy2025.csv'"),
+        _q("loaded", count), _q("loaded_new", count + " AND source_file='fy2025.csv'"),
+        _q("declaration", "SELECT count(*) FROM pg_tables WHERE schemaname = 'fr_test' AND tablename = 'flow_truth_year'"),
     ])
-    assert "flow_truth_year does not exist" in err and "fiscal year 2025 has no row" in err, err
     f = _facts(out)
-    assert f["absent"] == "2" and f["no_row"] == "2" and f["declared"] == "3" and f["declared_new"] == "3", (out, err)
+    assert f["loaded"] == "3" and f["loaded_new"] == "3" and f["declaration"] == "0", (out, err)
+    assert "ERROR" not in err, err
 
 
 # ---- a year other than FY2024 replaces only its own earlier rows (own_year_sql; the Validator, 2026-10-30) -------
-DECLARED_2025 = ("CREATE TABLE fr_test.flow_truth_year (utility text, fiscal_year int, rule text, kind text);",
-                 "INSERT INTO fr_test.flow_truth_year VALUES ('CHUGOKU', 2025, 'r', 'held');")
-
-
 def test_a_fy2025_reload_keeps_the_fy2024_spill_and_any_other_load_and_replaces_its_own(live_db):
-    plant = [*OWN_BATCHES, *DECLARED_2025, _spill_row(),
+    plant = [*OWN_BATCHES, _spill_row(),
              _plant("CHUGOKU", 2025, "c#1", False, n=3, src="old.csv", start="2025-05-01", batch=5),
              _plant("CHUGOKU", 2025, "x#1", False, n=2, src="unbatched.csv", start="2025-06-01")]
     rows = [_row("CHUGOKU", 2025, "c#1", i, src="fy2025.csv", day="2025-05-01") for i in (1, 2)]
@@ -493,7 +473,7 @@ def test_a_fy2025_reload_keeps_the_fy2024_spill_and_any_other_load_and_replaces_
 
 
 def test_a_new_row_on_the_fy2024_spill_hour_stops_the_load_and_keeps_the_spill(live_db):
-    plant = [*OWN_BATCHES, *DECLARED_2025, _spill_row()]
+    plant = [*OWN_BATCHES, _spill_row()]
     rows = [_row("CHUGOKU", 2025, "c#1", 0, src="fy2025.csv", day="2025-04-01")]                         # 04-01 00:00 again
     out, err = _run(plant + _reload_stmts("CHUGOKU", rows, set(), "o2", fy=2025) + [
         "ROLLBACK TO SAVEPOINT o2;",
@@ -524,27 +504,6 @@ def test_own_year_sql_names_its_own_source_and_refuses_a_schema_that_is_not_a_pl
         fr.own_year_sql("TOHOKU", 2025, meta_schema="metadata; DROP")
 
 
-# ---- the follow-up the Validator asked for on Zetrach-Solution/power-grid-dt-history#870 (load_plan.md, section 5 (f)) -----------------------
-# migrate_041's declaration table with its real columns (Platform's Zetrach-Solution/power-grid-dt-history#874), and the rule table it references (migrate_028's
-# columns, the kind check widened to held and the unique key the foreign key needs).
-TRUTH_TABLES_041 = """
-CREATE TABLE fr_test.flow_truth_rule (utility text NOT NULL, rule text NOT NULL, rule_version integer NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('derived', 'explicit_list', 'empty', 'held')), description text NOT NULL, caveat text,
-  PRIMARY KEY (utility, rule), UNIQUE (utility, rule, kind));
-CREATE TABLE fr_test.flow_truth_year (utility text NOT NULL, fiscal_year integer NOT NULL, rule text NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('derived', 'explicit_list', 'empty', 'held')), declared_by text NOT NULL,
-  declared_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (utility, fiscal_year),
-  FOREIGN KEY (utility, rule, kind) REFERENCES fr_test.flow_truth_rule (utility, rule, kind));
-"""
-
-
-def test_the_year_guard_asks_only_whether_a_row_exists_never_its_kind():
-    sql = fr.declared_year_sql("CHUGOKU", [2025, 2023])
-    probe = sql.split("WHERE NOT EXISTS", 1)[1]
-    assert probe.strip().startswith("(SELECT 1 FROM validation.flow_truth_year d WHERE d.utility = 'CHUGOKU' AND d.fiscal_year = y)")
-    assert "kind" not in sql and "rule" not in probe
-
-
 def test_require_names_the_needed_partitions_and_issues_no_ddl():
     sql = fr.require_sql("TOHOKU", [2024, 2023], "fr_test")
     assert sql.startswith("DO $require$") and sql.rstrip().endswith("END $require$;")
@@ -555,26 +514,6 @@ def test_require_names_the_needed_partitions_and_issues_no_ddl():
     assert not re.search(r"\b(CREATE|ALTER|DROP|EXECUTE|TRUNCATE|INSERT|DELETE|UPDATE)\b", sql)
     with pytest.raises(ValueError):
         fr.require_sql("TOHOKU", [2030])                          # a year outside LEAF_YEARS is refused
-
-
-def test_a_held_year_loads_and_so_does_every_other_declared_kind(live_db):
-    # With migrate_041's real columns: a row of any kind, held included, declares the year for the loader. Whether a
-    # held year reaches the estimation input is the view's business (migrate_041), not the loader's.
-    rows = [_row("CHUGOKU", 2025, "c#1", i, src="fy2025.csv", day="2025-05-01") for i in (1, 2, 3)]
-    count = "SELECT count(*) FROM fr_test.flow_measured WHERE utility='CHUGOKU' AND fiscal_year=2025"
-    stmts = [TRUTH_TABLES_041, *OWN_BATCHES]
-    for i, kind in enumerate(("held", "derived", "explicit_list", "empty")):
-        stmts += [f"SAVEPOINT k{i};",
-                  f"INSERT INTO fr_test.flow_truth_rule VALUES ('CHUGOKU', 'r_{kind}', 1, '{kind}', 'test rule', NULL);",
-                  f"INSERT INTO fr_test.flow_truth_year (utility, fiscal_year, rule, kind, declared_by) "
-                  f"VALUES ('CHUGOKU', 2025, 'r_{kind}', '{kind}', 'validator');"]
-        stmts += _reload_stmts("CHUGOKU", rows, set(), f"l{i}", fy=2025)
-        stmts += [_q(f"loaded_{kind}", count), f"ROLLBACK TO SAVEPOINT k{i};"]
-    out, err = _run(stmts)
-    f = _facts(out)
-    assert {k: f.get(f"loaded_{k}") for k in ("held", "derived", "explicit_list", "empty")} == dict.fromkeys(
-        ("held", "derived", "explicit_list", "empty"), "3"), (out, err)
-    assert "ERROR" not in err, err
 
 
 def test_a_reload_into_existing_partitions_needs_no_create_privilege(live_db):
@@ -879,12 +818,16 @@ class _PublishDb:
         return P()
 
 
-def test_a_held_chubu_fy2025_is_staged_and_its_publish_skips_with_the_hold_text_and_writes_nothing(capsys):
+def test_a_held_year_is_staged_and_its_publish_skips_with_the_hold_text_and_writes_nothing(capsys):
+    # no year of data/flow_sources.yaml is held since #1511 (test_flow_publish.py publishes CHUBU FY2025); a hold
+    # recorded on a year still stops its publish
     from dt.ingest import flow_declaration as fd
     from dt.ingest import flow_publish as fp
+    declared = fd.load()
+    fd.source(declared, "CHUBU", 2025)["hold"] = "waiting on a ruling"
     d = _PublishDb([("CHUBU", "2025", "7", "tso_flow_chubu_fy2025", "x")])
-    assert fp.publish(d, fd.load()) == fd.SKIPPED == 99
-    assert "CHUBU FY2025: declared for collection and held from load" in capsys.readouterr().err
+    assert fp.publish(d, declared) == fd.SKIPPED == 99
+    assert "CHUBU FY2025: declared for collection and held from load: waiting on a ruling" in capsys.readouterr().err
     assert d.scripts == []                                                                       # nothing read back, nothing written
     assert fp.publish(_PublishDb([]), fd.load()) == 99                                           # nothing staged: no event either
 
@@ -899,7 +842,7 @@ def test_the_publish_checks_the_digest_then_reloads_through_run_reload_and_unsta
     assert fp.publish(d, declared) == 0
     read, reload = d.scripts
     assert read.startswith("COPY (SELECT") and "declared_fiscal_year = 2025" in read
-    assert reload.startswith("BEGIN;") and "COPY public_data.flow_measured (" in reload and "$declared$" in reload
+    assert reload.startswith("BEGIN;") and "COPY public_data.flow_measured (" in reload and "$declared$" not in reload
     assert reload.index("END $verify$;") < reload.index("status = 'success'") \
         < reload.index("DELETE FROM public_data.flow_measured_audit WHERE utility = 'CHUGOKU' AND declared_fiscal_year = 2025;") < reload.index("COMMIT;")
     bad = _PublishDb([("CHUGOKU", "2025", "7", "tso_flow_chugoku_fy2025", "0" * 64)], back)
@@ -917,14 +860,13 @@ def _letters(n=8):
 
 
 def _wap_schema(schema):
-    """flow_measured, its CHUGOKU partitions, the batches, the declaration and the audit table (as migrate_202612221200 makes it), in `schema`."""
+    """flow_measured, its CHUGOKU partitions, the batches and the audit table (as migrate_202612221200 makes it), in `schema`; no declaration
+    table (#1511: the publish reads none)."""
     return "\n".join([
         SETUP.replace("fr_test", schema), _partitions("CHUGOKU", schema),
         f"CREATE TABLE {schema}.raw_ingestion (ingestion_id bigint PRIMARY KEY, source_id text NOT NULL, status text, rows_loaded bigint, load_spec jsonb);",
         f"INSERT INTO {schema}.raw_ingestion (ingestion_id, source_id, status) VALUES (5, 'tso_flow_chugoku_fy2025', 'success'), "
         "(1, 'tso_flow_chugoku_fy2025', 'partial');",
-        f"CREATE TABLE {schema}.flow_truth_year (utility text, fiscal_year int, rule text, kind text);",
-        f"INSERT INTO {schema}.flow_truth_year VALUES ('CHUGOKU', 2025, 'r', 'explicit_list');",
         f"CREATE TABLE {schema}.flow_measured_audit (LIKE {schema}.flow_measured INCLUDING DEFAULTS, "
         "declared_fiscal_year int NOT NULL, staged_at timestamptz NOT NULL DEFAULT now());",
         _plant("CHUGOKU", 2025, "c#1", True, n=3, src="old.csv", start="2025-05-01", batch=5).replace("fr_test", schema),
@@ -945,15 +887,14 @@ def test_stage_then_publish_leaves_flow_measured_and_the_flags_as_a_direct_reloa
             assert p.returncode == 0, p.stderr.decode("utf-8", "replace")
         sid = "tso_flow_chugoku_fy2025"
         fr.run_reload(db, "CHUGOKU", rows, 2025, schema=direct, after_sql=fr.finish_sql(sid, 1, "CHUGOKU", direct, direct),
-                      declaration=f"{direct}.flow_truth_year", meta_schema=direct)
+                      meta_schema=direct)
         fr.run_reload(db, "CHUGOKU", rows, 2025, schema=staged, meta_schema=staged, stage=True)
         before = "SELECT count(*) || ':' || string_agg(DISTINCT source_file, ',') FROM {s}.flow_measured"
         assert db.text(before.format(s=staged)) == "3:old.csv"                                     # the stage wrote nothing there
         assert db.text(f"SELECT count(*) FROM {staged}.flow_measured_audit WHERE declared_fiscal_year = 2025 AND NOT is_lt_truth") == "8"
         ((batch, source_id, digest),) = fp.batches(db, staged, staged).values()
         assert (batch, source_id, digest) == (1, sid, fr.staged_digest(rows))
-        fp.publish_one(db, "CHUGOKU", 2025, batch, source_id, digest, schema=staged, meta_schema=staged,
-                       declaration=f"{staged}.flow_truth_year")
+        fp.publish_one(db, "CHUGOKU", 2025, batch, source_id, digest, schema=staged, meta_schema=staged)
         assert db.rows(snapshot.format(s=staged)) == db.rows(snapshot.format(s=direct))
         assert db.rows(flags.format(s=staged)) == db.rows(flags.format(s=direct)) == [["2025", "c#1"]]
         assert db.text(f"SELECT count(*) FROM {staged}.flow_measured_audit") == "0"

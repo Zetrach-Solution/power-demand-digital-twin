@@ -49,21 +49,15 @@ def test_a_year_that_is_not_loaded_is_nothing_even_without_a_declaration():
     assert ("TEPCO", 2025) not in s["loaded"] and judged(s)[2] == []
 
 
-def test_a_loaded_year_with_no_declaration_fails_c33():
+def test_a_loaded_year_with_no_declaration_passes_both_contracts_while_it_stays_out_of_the_input():
+    # #1511 (the Lead's ruling of 2026-12-22): a released year publishes into flow_measured after its audit; whether it is used is the
+    # consumer's job. C33 judges declared years; C1 fails only when an undeclared year reaches the estimation input.
     s = sound()
     s["loaded"].add(("TOHOKU", 2025))
-    _p, _c1, c33 = judged(s)
-    assert ("loaded_undeclared", [("TOHOKU", 2025)]) in c33
-
-
-def test_a_year_that_holds_only_spill_rows_is_loaded_and_fails_c33_without_a_declaration():
-    # Kyushu's January-March rows sit in the FY2023 partition; the views give them as 2024. If 2024 is the only place they appear, the year is
-    # loaded by spill rows alone, and it is still a loaded year.
-    s = sound()
-    s["loaded"] = {("KYUSHU", 2024)}
-    del s["declared"][("KYUSHU", 2024)]
-    _p, _c1, c33 = judged(s)
-    assert ("loaded_undeclared", [("KYUSHU", 2024)]) in c33
+    p, c1, c33 = judged(s)
+    assert c1 == [] and c33 == [] and all(v == [] for v in p.values()), p
+    s["input_years"].add(("TOHOKU", 2025))
+    assert judged(s)[1] == [("input_undeclared", [("TOHOKU", 2025)])]
 
 
 def test_an_undeclared_year_in_the_estimation_input_fails_c1():
@@ -114,9 +108,9 @@ def test_each_planted_year_is_caught_by_the_contract_that_owns_it_and_a_mutant_t
     owned = set(fy.C1_NAMES) | set(fy.C33_NAMES)
     assert owned == set(fy.judge(**sound()))
     s = sound()
-    s["loaded"].add(("TOHOKU", 2025))
+    s["member_count"][("TOHOKU", 2025)] = 12
     p = fy.judge(**s)
-    assert fy.bad(p, fy.C33_NAMES) and not fy.bad(p, tuple(n for n in fy.C33_NAMES if n != "loaded_undeclared"))
+    assert fy.bad(p, fy.C33_NAMES) and not fy.bad(p, tuple(n for n in fy.C33_NAMES if n != "members_undeclared"))
 
 
 def test_c1_and_c33_use_this_judgement_and_fail_on_it():
@@ -238,7 +232,9 @@ def test_the_same_year_declared_empty_derived_or_undeclared_fails():
         assert kind == "empty" or ("nonempty_without_members", [("CHUGOKU", 2025)]) in c33           # empty here would be a false claim of no answer key
     s = spill_only()
     del s["declared"][("CHUGOKU", 2025)]
-    assert ("loaded_undeclared", [("CHUGOKU", 2025)]) in judged(s)[2]
+    assert judged(s)[2] == []                                                         # undeclared: C33 is silent (#1511)
+    s["input_years"].add(("CHUGOKU", 2025))
+    assert judged(s)[1] == [("input_undeclared", [("CHUGOKU", 2025)])]               # C1 is not, once it reaches the input
 
 
 def test_a_held_year_in_the_estimation_input_fails_c1():

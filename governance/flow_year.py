@@ -28,7 +28,6 @@ def judge(loaded, declared, member_count, input_years, rule_kind=None):
     rule_kind     optional dict (utility, rule) -> kind from validation.flow_truth_rule; when given, a declaration must agree with it
     """
     out = {
-        "loaded_undeclared": sorted(set(loaded) - set(declared)),
         "input_undeclared": sorted(set(input_years) - set(declared)),
         "members_undeclared": sorted(k for k, n in member_count.items() if n and k not in declared),
         "empty_with_members": sorted(k for k, (_r, kind) in declared.items() if kind == "empty" and member_count.get(k, 0)),
@@ -51,11 +50,11 @@ def bad(problems, names):
 def describe(problems, names):
     found = bad(problems, names)
     if not found:
-        return "every loaded year is declared; no empty year has members; every non-empty year loaded has members"
+        return "every year with members is declared; no empty year has members; every non-empty year loaded has members"
     return "; ".join(f"{n}: {[f'{u} {y}' for u, y in items]}" for n, items in found)
 
 
-# which problems each contract answers for
+# which problems each contract answers for. A loaded year with no declaration is no fault: C1 keeps it out of the estimation input (#1511)
 C1_NAMES = ("input_undeclared", "held_in_input")
-C33_NAMES = ("loaded_undeclared", "members_undeclared", "empty_with_members", "nonempty_without_members", "unknown_kind",
+C33_NAMES = ("members_undeclared", "empty_with_members", "nonempty_without_members", "unknown_kind",
              "kind_disagrees_with_rule")

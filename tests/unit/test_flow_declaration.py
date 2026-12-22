@@ -182,10 +182,10 @@ def test_the_stage_flag_is_read_and_is_not_a_utility_name():
     assert fd.fiscal_year_arg(["--stage", "--fiscal-year", "2025"]) == 2025
 
 
-def test_chubu_fy2025_is_held_in_the_declaration_so_it_stages_but_does_not_publish():
+def test_chubu_fy2025_is_held_by_nothing_so_it_stages_and_publishes():
+    # #1511: the year holds are gone; whether a published year is used is the estimation input's question (C1)
     declared = fd.load()
-    assert fd.hold_text(declared, "CHUBU", 2025).startswith("CHUBU FY2025: declared for collection and held from load: ")
-    assert fd.hold_text(declared, "CHUBU", 2025, stage=True) is None
+    assert fd.hold_text(declared, "CHUBU", 2025) is None and fd.hold_text(declared, "CHUBU", 2025, stage=True) is None
 
 
 @pytest.mark.parametrize("name", ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"])
@@ -203,26 +203,21 @@ LOAD_LIFTED = {**{(u, 2025): "673962ee" for u in ("HOKURIKU", "SHIKOKU", "OKINAW
                **{("KYUSHU", y): "66e1a2c0" for y in (2021, 2022, 2023)}}
 
 
-def test_every_declared_year_but_fy2024_is_held_from_load_unless_its_load_authority_is_named_and_no_held_utility_declares_one():
-    """Charter section 3: a new fiscal year enters a shared table only after every consumer filters on it. Until a
-    pull request lifts a year's hold, the declaration carries the year for collection and provenance only; a lifted
-    year names its authority in `load_authority`, and the set of lifted years is pinned here, so a lift is never silent."""
+def test_no_declared_year_is_held_and_the_years_loaded_before_1511_keep_their_load_authority():
+    """Every reader of public_data.flow_measured scopes by fiscal_year (#1477), so a released year is loaded, audited and
+    published with no year hold (#1511); the estimation input returns only the years the Validator declared. The years a
+    pull request's GO loaded before then still name it in `load_authority`, pinned here."""
     declared = fd.load()
     lifted = set()
     for s in declared["sources"]:
         tag = f"{s['utility']} FY{s['fiscal_year']}"
-        if s["fiscal_year"] == fd.LEGACY_YEAR:
-            assert not s.get("hold") and not s.get("load_authority"), tag
-            continue
+        assert not s.get("hold"), tag
         assert not fd.collection(declared, s["utility"]).get("hold"), tag
         assert fd.collection(declared, s["utility"])["status"] == "allowed", tag
         if s.get("load_authority"):
-            assert not s.get("hold"), tag
             key = (s["utility"], s["fiscal_year"])
-            assert LOAD_LIFTED.get(key, "-") in s["load_authority"] and "held" in s["load_authority"], tag
+            assert LOAD_LIFTED.get(key, "-") in s["load_authority"], tag
             lifted.add(key)
-        else:
-            assert "charter section 3" in s.get("hold", ""), tag
     assert lifted == set(LOAD_LIFTED)
 
 
@@ -387,8 +382,8 @@ def test_shikokus_fy2022_declares_its_five_misdated_files_and_994824_rows_with_t
         "line_chouryu_ehime_2022.csv": accepted, "line_chouryu_kochi_2022.csv": accepted,
         "line_chouryu_tokushima_202212-03.csv": accepted, "tr_chouryu_ehime_2022.csv": on_structure,
         "tr_chouryu_kochi_2022.csv": on_structure}
-    fd.require_corrections_ruled(s)                                      # ruled; the year's own hold still stands
-    assert s.get("hold")
+    fd.require_corrections_ruled(s)                                      # ruled, so files_for lets the load run (no year hold, #1511)
+    assert not s.get("hold")
     # no other block declares a correction but Kyushu FY2023's (below)
     assert [(x["utility"], x["fiscal_year"]) for x in fd.load()["sources"] if x.get("date_corrections")] == [
         ("SHIKOKU", 2022), ("KYUSHU", 2023)]
