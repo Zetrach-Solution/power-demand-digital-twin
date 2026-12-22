@@ -181,14 +181,19 @@ test("over the vector basemap each ward and municipality is named exactly once: 
     [ward, "basemap"],
     [shikotan, "names"],
   ] as const) {
-    // Look at the place (again, if a fit of the page's own moved the map away), then read what both maps have placed.
+    // Look at the place (again, if a fit of the page's own moved the map away), then read what both maps have placed. Being on the screen is not enough: the page opens on the
+    // national frame, which holds both places at a zoom where neither map names a municipality, so the map is also flown in until it rests at the place's zoom.
     const placed = () =>
-      page.evaluate((c) => {
-        const m = window.__pgdtMap!;
-        const [w, s, e, n] = m.bounds();
-        if (!(w < c[0] && c[0] < e && s < c[1] && c[1] < n)) m.flyTo(c);
-        return m.placedNames();
-      }, p.at);
+      page.evaluate(
+        ([c, z]) => {
+          const m = window.__pgdtMap!;
+          const [w, s, e, n] = m.bounds();
+          const zoom = Number(document.querySelector<HTMLElement>("[data-testid='map']")?.dataset.zoom);
+          if (!(w < c[0] && c[0] < e && s < c[1] && c[1] < n) || !(zoom >= z)) m.flyTo(c);
+          return m.placedNames();
+        },
+        [p.at, Z] as const,
+      );
     await expect.poll(placed, { timeout: 20_000 }).toEqual([{ source, text: p.name }]);
     // Still once after both maps have had time to place anything late.
     await page.waitForTimeout(1500);
