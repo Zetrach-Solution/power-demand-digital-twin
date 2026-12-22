@@ -140,7 +140,7 @@ snapshot in the warehouse (a static dimension keyed by snapshot version), with c
 - `db/migrate_202612221700_tokyo_circuit_snapshot.sql`, which Flyway applies: three empty tables, `public_data.tokyo_circuit_members`,
   `tokyo_circuit_grades` and `tokyo_circuit_connections`, each with its engine file's columns as `substation_load.schemas` declares them, then
   `snapshot_version` (beginning with the ISO date of the freeze, so the greatest in byte order is the latest) and `manifest_sha256` (the
-  handover manifest's). SELECT for `pgdt_transform` alone; catalogue rows `lab`. They are in `public_data`, not in a schema of their own,
+  handover manifest's). SELECT for `pgdt_transform` alone; catalogue rows that are not public. They are in `public_data`, not in a schema of their own,
   because `pgdt_migrator` cannot create a schema (#1453); dbt declares them as the source `reference`, whose description records the
   snapshot's known limits.
 - Three models by the folder's rules, each the latest snapshot's rows with its engine file's columns. Keys: `(busbar, circuit, substation)`,

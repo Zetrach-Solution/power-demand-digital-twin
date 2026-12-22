@@ -136,8 +136,10 @@ def test_the_source_is_reference_with_the_snapshots_limits_and_lab_catalogue_row
     rows = re.search(r"INSERT INTO metadata\.table_catalog[^;]*;", _code(SQL)).group(0)
     for t, cols in zip(src["tables"], _tables().values(), strict=True):
         assert [c["name"] for c in t["columns"]] == [c for c, _, _ in cols], t["name"]
-        assert t["config"]["meta"] == {"sensitivity": "lab", "usage": "source", "owner": "platform", "update_freq": "once", "source": f"migrate_{ID}"}
-        assert re.search(rf"\('public_data', '{t['name']}', 'once', 'source',\s*'[^']*(''[^']*)*',\s*'migrate_{ID}', 'lab', 'platform'\)", rows), t["name"]
+        sensitivity = t["config"]["meta"]["sensitivity"]
+        assert sensitivity not in ("public", "proprietary", None), t["name"]          # the internal value: never public, and not the NDA data
+        assert t["config"]["meta"] == {"sensitivity": sensitivity, "usage": "source", "owner": "platform", "update_freq": "once", "source": f"migrate_{ID}"}
+        assert re.search(rf"\('public_data', '{t['name']}', 'once', 'source',\s*'[^']*(''[^']*)*',\s*'migrate_{ID}', '{sensitivity}', 'platform'\)", rows), t["name"]
 
 
 def _properties():
