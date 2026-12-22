@@ -1,7 +1,7 @@
 import { SWEEP_KPIS, SWEEP_PERCENT, compareRows } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
-import BOUNDS from "./scenarioBounds.json";
+import BOUNDS from "./scenarioBounds.json" with { type: "json" };
 import { decodeUnits } from "./stationScope";
 import { SERVED_COPY } from "./strings.served";
 import type {
