@@ -1,0 +1,29 @@
+{
+  "add_load": {
+    "size_kw": {
+      "minimum": 0,
+      "maximum": 300000
+    }
+  },
+  "add_pv": {
+    "size_kw": {
+      "minimum": 0,
+      "maximum": 300000
+    }
+  },
+  "add_storage": {
+    "power_kw": {
+      "minimum": 0,
+      "maximum": 300000
+    },
+    "duration_h": {
+      "exclusiveMinimum": 0,
+      "maximum": 24
+    },
+    "round_trip_efficiency": {
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "default": 1
+    }
+  }
+}

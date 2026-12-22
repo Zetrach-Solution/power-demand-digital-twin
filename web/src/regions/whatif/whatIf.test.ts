@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { ApiError } from "@/data/api";
+import { createFixtureData } from "@/data/fixture";
+import { SERVED_COPY } from "@/data/strings.served";
+import { createI18n } from "@/i18n";
+import {
+  FIELDS,
+  HEADROOM_KINDS,
+  KINDS,
+  KPIS,
+  alreadyRun,
+  boundOf,
+  compareRows,
+  outOfRange,
+  refusalRow,
+  specOf,
+  type Values,
+} from "./whatIf";
+
+const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
+
+describe("the What-if form's bounds", () => {
+  it("are the API's, from the generated file, for every field the form draws", () => {
+    for (const kind of KINDS)
+      for (const f of FIELDS[kind]) expect(boundOf(kind, f).maximum, `${kind}.${f}`).toBeGreaterThan(0);
+    expect(boundOf("add_storage", "round_trip_efficiency").exclusiveMinimum).toBe(0);
+  });
+  it("accept a number in range and refuse an empty, a non-number, one below and one above, saying the range", () => {
+    const size = boundOf("add_load", "size_kw");
+    expect(outOfRange("0", size)).toBeNull();
+    expect(outOfRange(String(size.maximum), size)).toBeNull();
+    for (const bad of ["", " ", "abc", "-1", String(size.maximum! + 1)])
+      expect(outOfRange(bad, size)).toEqual({ row: "What-if, range", min: size.minimum, max: size.maximum });
+  });
+  it("refuse the exclusive minimum itself and say 'above'", () => {
+    const eff = boundOf("add_storage", "round_trip_efficiency");
+    expect(outOfRange("0", eff)?.row).toBe("What-if, range, above");
+    expect(outOfRange("0.5", eff)).toBeNull();
+  });
+});
+
+describe("the spec the tab submits", () => {
+  it("names the served base case, the selected station and one modification of the chosen kind", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    expect(specOf(base, "A/1", "add_load", values, "flat")).toEqual({
+      base_case: base,
+      modifications: [{ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat" }],
+    });
+    expect(specOf(base, "A/1", "add_storage", values, "flat").modifications).toEqual([
+      { type: "add_storage", station_id: "A/1", power_kw: 2000, duration_h: 4, round_trip_efficiency: 0.9 },
+    ]);
+    expect(specOf(base, "A/1", "add_pv", values, "demand").modifications).toEqual([
+      { type: "add_pv", station_id: "A/1", size_kw: 5000 },
+    ]);
+  });
+  it("reads each kind against the headroom it bears on", () => {
+    expect(HEADROOM_KINDS).toEqual({ add_load: ["load"], add_storage: ["load", "reverse"], add_pv: ["reverse"] });
+  });
+});
+
+describe("a refusal and a repeat", () => {
+  it("each refusal is a copy row served in both languages, never the API's text", () => {
+    const want: [number, string][] = [
+      [403, "What-if, refused, organisation"],
+      [422, "What-if, refused, invalid"],
+      [429, "What-if, refused, quota"],
+      [409, "What-if, refused, not ready"],
+      [503, "What-if, refused, unavailable"],
+      [500, "What-if, refused, other"],
+    ];
+    for (const [status, row] of want) {
+      expect(refusalRow(new ApiError(status, { message: "the API's own words" }))).toBe(row);
+      for (const lang of ["en", "ja"] as const)
+        expect(SERVED_COPY.headroom![lang]![row], `${row} ${lang}`).toBeTruthy();
+    }
+    expect(refusalRow(new TypeError("Failed to fetch"))).toBe("What-if, refused, other");
+  });
+  it("the same spec again answers the same run, which the tab shows as already run, not as an error", async () => {
+    const data = createFixtureData("member");
+    const spec = specOf(await data.getScenarioBaseCase(), "A/1", "add_load", values, "flat");
+    const first = await data.submitScenario(spec);
+    expect(alreadyRun(first)).toBe(false);
+    await data.getScenarioRun(first.run_id);
+    await data.getScenarioRun(first.run_id); // the fixture moves the run on: queued, then running
+    const second = await data.submitScenario(spec);
+    expect(second.run_id).toBe(first.run_id);
+    expect(alreadyRun(second)).toBe(true);
+  });
+});
+
+describe("the compare view's rows", () => {
+  const rows = [
+    { station_id: "A/1", kpi: "overload_hours_base", value: 2 },
+    { station_id: "A/1", kpi: "overload_hours", value: 5 },
+    { station_id: "A/1", kpi: "curtailed_energy_kwh", value: 0 },
+    { station_id: "A/1", kpi: "0.add_load.added_energy_kwh", value: 100 },
+    { station_id: "A/1", kpi: "0.add_load.curtailed_energy_kwh", value: 9 },
+    { station_id: "A/1", kpi: "0.add_storage.energy_capacity_kwh", value: 4 },
+    { station_id: "B/2", kpi: "overload_hours", value: 7 },
+  ];
+  it("pair a KPI with its base, show one without a base alone, read a modification's own KPI by its name, and keep the station's rows only", () => {
+    expect(compareRows(rows, "A/1")).toEqual([
+      { kpi: "overload_hours", base: 2, scenario: 5 },
+      { kpi: "added_energy_kwh", base: null, scenario: 100 },
+      { kpi: "curtailed_energy_kwh", base: null, scenario: 0 },
+    ]);
+  });
+  it("label and unit every KPI from a copy row in both languages", () => {
+    for (const lang of ["en", "ja"] as const) {
+      const i18n = createI18n(SERVED_COPY, {}, lang);
+      for (const key of [
+        ...KPIS.map((k) => `What-if, kpi, ${k}`),
+        "What-if, unit, hours",
+        "What-if, unit, energy",
+        "What-if, column, base",
+        "What-if, column, scenario",
+        "What-if, column, change",
+      ])
+        expect(i18n.exists(key, { ns: "headroom" }), `${key} ${lang}`).toBe(true);
+      expect(i18n.exists("Inspector, tab, whatif", { ns: "workbench" })).toBe(true);
+    }
+  });
+  it("no row the tab draws names a verdict or the external term", () => {
+    const text = Object.entries(SERVED_COPY.headroom!.en!)
+      .filter(([k]) => k.startsWith("What-if"))
+      .map(([, v]) => v)
+      .join(" ");
+    expect(text).not.toMatch(/\b(fits|OK|recommended|suitable|passes)\b|hosting capacity/i);
+  });
+});

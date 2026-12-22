@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiData, setTokenProvider } from "@/data/api";
 import { leakedIdentifier } from "@/data/identifierGuard";
 import { mockHandlers } from "@/data/mockApi";
-import { audienceOfToken, authSettings, claimsOf, signinArgs } from "./session";
+import { audienceOfToken, authSettings, claimsOf, organisationOf, signinArgs } from "./session";
 
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const token = (claims: object) => `${b64({ alg: "none" })}.${b64(claims)}.sig`;
@@ -20,6 +20,16 @@ describe("reading the token", () => {
     expect(audienceOfToken(token({ audience: ["internal", "partner"] }))).toBeNull(); // one value only
     expect(audienceOfToken("not-a-token")).toBeNull();
     expect(claimsOf("a.%%%.c")).toEqual({});
+  });
+  it("reads one organisation from the organization claim, as the API does, and none from any other shape", () => {
+    expect(organisationOf(token({ organization: ["acme"] }))).toBe("acme");
+    expect(organisationOf(token({ organization: { acme: { id: "1" } } }))).toBe("acme");
+    expect(organisationOf(token({ organization: ["acme", "other"] }))).toBeNull(); // several
+    expect(organisationOf(token({ organization: [] }))).toBeNull();
+    expect(organisationOf(token({ organization: "acme" }))).toBeNull(); // a string is not the mapper's shape
+    expect(organisationOf(token({ organization: [" acme"] }))).toBeNull(); // padded
+    expect(organisationOf(token({ organisation: ["acme"] }))).toBeNull(); // the claim is Keycloak's spelling
+    expect(organisationOf(partner)).toBeNull();
   });
 });
 

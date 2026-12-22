@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { StationSwatch } from "@/components/TimeDockChart";
@@ -9,7 +9,9 @@ import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { useBand } from "@/shell/band";
 import { cn } from "@/lib/utils";
-import { INSPECTOR_TABS, useGrid, type InspectorTab } from "@/state/store";
+import { INSPECTOR_TABS, NO_ORGANISATION_TABS, useGrid, type InspectorTab } from "@/state/store";
+import { getSignedIn, subscribeSignedIn } from "@/auth/session";
+import { WhatIfTab } from "@/regions/whatif/WhatIfTab";
 
 /**
  * The inspector's one frame at every scope (docs/design/spec-inspector-structure.md): a fixed header (the scope type and its parent, the name, one close button) and under it the body.
@@ -87,8 +89,11 @@ function HeadroomTabs({ controls }: { controls: ReactNode }) {
   const { t: tc } = useTranslation("workbench-controls");
   const phone = useBand() === "phone";
   const bundle = useBundle().data;
-  const { focus, stations, tab, setTab, select, setFocus } = useGrid();
-  const tabs = INSPECTOR_TABS;
+  const { focus, stations, tab: chosen, setTab, select, setFocus } = useGrid();
+  // What-if is drawn only for an account whose token names one organisation; an address naming it for any other opens on Headroom.
+  const organisation = useSyncExternalStore(subscribeSignedIn, getSignedIn)?.organisation;
+  const tabs = organisation ? INSPECTOR_TABS : NO_ORGANISATION_TABS;
+  const tab = tabs.includes(chosen) ? chosen : "headroom";
   const outline = useOutline(focus);
 
   // The headroom page opens on the Headroom tab unless the address names a tab (the store outlives the page, so a tab chosen on an earlier visit is not kept).
@@ -226,6 +231,7 @@ function TabBody({ tab, controls }: { tab: InspectorTab; controls: ReactNode }) 
   const { t, i18n } = useTranslation("workbench");
   if (tab === "headroom") return <HeadroomDisplayRegion />;
   if (tab === "data") return <>{controls}</>;
+  if (tab === "whatif") return <WhatIfTab />;
   return (
     <p className="p-3 text-sm text-mute" data-testid="inspector-empty">
       {i18n.exists("Inspector, tab, empty", { ns: "workbench" }) ? t("Inspector, tab, empty") : ""}
