@@ -623,8 +623,8 @@ def unit_env(unit):
 
 def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
     """`caddy adapt` parses the committed Caddyfile with the template's settings and with exactly each ESI unit's, and the zones it makes are the three named here with the
-    Caddyfile's defaults. Then a flood is cut at the edge: Caddy runs with the production unit's settings plus GATEWAY_RATE_PUBLIC_EVENTS=5 (the TLS and host are the staging
-    unit's, as the production certificate is a file of the host) and a dead upstream; five GETs of a public document pass the limiter to a 502, the sixth is refused 429 with
+    Caddyfile's defaults. Then a flood is cut at the edge: Caddy runs with the production unit's settings plus GATEWAY_RATE_PUBLIC_EVENTS=5 (TLS internal, as the staging
+    unit's, since the production certificate is a file of the host; the host 127.0.0.1, the address requested) and a dead upstream; five GETs of a public document pass the limiter to a 502, the sixth is refused 429 with
     Retry-After. It needs a caddy on PATH built like the image (xcaddy with caddy-ratelimit and caddy-jwt, Dockerfile.web), or PGDT_WEB_IMAGE and docker; else it skips."""
     import os
     import shutil
@@ -650,7 +650,8 @@ def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         dead = s.getsockname()[1]
-    env = unit_env("pgdt-prd-web") | {"GATEWAY_HOST": "localhost", "GATEWAY_TLS": "internal", "GATEWAY_API_UPSTREAM": f"127.0.0.1:{dead}", "GATEWAY_RATE_PUBLIC_EVENTS": "5"}
+    # The site is the address the requests go to: they carry no SNI and Host 127.0.0.1, which a `localhost` site would not match; the internal issuer covers an IP.
+    env = unit_env("pgdt-prd-web") | {"GATEWAY_HOST": "127.0.0.1", "GATEWAY_TLS": "internal", "GATEWAY_API_UPSTREAM": f"127.0.0.1:{dead}", "GATEWAY_RATE_PUBLIC_EVENTS": "5"}
     _, _, _, running = _caddy(env, ["run"], publish=True)
     try:
         port = "8443" if not isinstance(running, str) else subprocess.run(["docker", "port", running, "8443/tcp"], capture_output=True, text=True, check=True, timeout=30).stdout.split()[0].rsplit(":", 1)[1]
