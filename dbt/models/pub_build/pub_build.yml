@@ -514,7 +514,7 @@ models:
   - name: stg_pub__lens_definition
     description: >-
       The run's lens build definitions (lens_*), as dt/publish/lens.py's prepare returns them with the units of stg_pub__lens, and lens_inputs_sha256,
-      the sha256 of the inputs file's bytes. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_build_definition
+      the SHA-256 hash of the inputs file's bytes. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_build_definition
       records them.
     config:
       tags: [pub_after_series]
@@ -625,7 +625,7 @@ sources:
         description: >-
           The lens inputs file of the run (lens_inputs.json, written by dt/publish/lens_inputs.py): the units, the prefectures and their names, and
           each station's allocation to units with its public weights. The file is PGDT_PUB_LENS_INPUTS, read whole as bytes, so the stage records the
-          sha256 of the file itself (lens_inputs_sha256).
+          SHA-256 hash of the file itself (lens_inputs_sha256).
         config:
           meta:
             external_location: "read_blob('{{ env_var('PGDT_PUB_LENS_INPUTS', '') }}')"
