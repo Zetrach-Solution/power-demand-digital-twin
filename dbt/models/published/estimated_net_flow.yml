@@ -1,13 +1,13 @@
 # A published dataset: the single source of its definition (decision 0049, row "Dataset definition"). The table is built by a script
-# (db/pub/load_station_series.py), so it is a source, not a model. Only the pub target reaches pgdt_pub, where the legend scale's stage reads the
-# table (#1557), so the source carries no data test here: tests/unit/test_api_datasets.py holds the file's columns to the ones declared below.
+# (db/pub/load_station_series.py), so it is a source, not a model. Only the pub target reaches pgdt_pub, where the legend scale's and the typical days'
+# stages read the table (#1557, #1569), so the source carries no data test here: tests/unit/test_api_datasets.py holds the file's columns to the ones declared below.
 # `meta.dataset` is read from dbt's manifest by dt/api/datasets.py; the title and the one line are copy rows (docs/product/copy/workbench.md).
 version: 2
 
 sources:
   - name: pgdt_pub
     schema: pub
-    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads. One dbt model reads it: stg_pub__legend_scale, on the pub target, reads estimated_net_flow."
+    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads. Two dbt models read it, on the pub target: stg_pub__legend_scale and stg_pub__station_typical read estimated_net_flow."
     meta:
       served_from: pgdt_pub
     tables:
