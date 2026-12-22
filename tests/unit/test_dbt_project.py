@@ -1234,6 +1234,17 @@ def test_the_pub_target_is_duckdb_attaching_the_lake_read_only_and_pgdt_pub_and_
         "+tags": ["pub_build"], "+enabled": "{{ (target.name == 'pub') | as_bool }}"}
 
 
+def test_every_runbook_build_on_the_pub_target_sets_the_lake_settings_its_every_connection_attaches():
+    # the pub target creates the lake's secret and attaches `lakehouse` on every connection, so a step that reads no lake opens it too
+    lines = (REPO / "RUNBOOK.md").read_text(encoding="utf-8").splitlines()
+    builds = [i for i, line in enumerate(lines) if "dbt build --target pub" in line]
+    assert len(builds) >= 4                                                                     # steps 2, 4, 5 and 6 of the publication fill
+    for i in builds:
+        start = max(j for j in range(i + 1) if lines[j].lstrip().startswith("cd dbt && "))
+        command = "\n".join(lines[start:i + 1])
+        assert "PYICEBERG_CATALOG__DEFAULT__URI=" in command and "PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=" in command, lines[i]
+
+
 @pytest.mark.parametrize("kw, refusal", [
     ({"which": "run"}, "the pub target runs `dbt build` alone"), ({"full_refresh": True}, "never --full-refresh"),
     ({"run": "x'; drop table pub.key_number; --"}, "is not a publication run id"), ({"run": ""}, "is not a publication run id"),

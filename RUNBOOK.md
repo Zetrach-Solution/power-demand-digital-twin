@@ -3049,6 +3049,7 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
   PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<the run's register_municipality.json> \
   PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> PGDT_PUB_EXPORT=<the run's hourly export folder> \
+  PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
   .venv/bin/dbt build --target pub --select tag:pub_build --exclude tag:pub_after_series tag:pub_after_headroom
 # 5. each run, after step 4 (which builds the series) and before the seal: the run's legend scale, typical days, frames (stg_pub__frames, pub_frames),
 #    ranks (stg_pub__station_rank, pub_station_rank, pub_station_rank_strict), findings (stg_pub__finding, pub_finding, pub_finding_internal)
@@ -3056,6 +3057,7 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
 #    areas' stages are in memory, so step 5 builds them again from the same export)
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> \
+  PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
   .venv/bin/dbt build --target pub --select tag:pub_after_series stg_pub__key_number stg_pub__service_area stg_pub__service_area_definition \
   --exclude tag:pub_after_headroom
 # 6. each run, after step 5, after `scenario_run` with base_run has written the run's headroom to the lake ("The headroom of a build"), and before

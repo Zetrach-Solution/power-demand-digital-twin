@@ -101,7 +101,8 @@ pgdt:
           type: postgres
     # The sixth target, pub (#1439, epic #1395), is lake's sibling for the publication database's read models (models/pub_build/): an in-memory DuckDB that
     # attaches the Iceberg REST catalog read-only as `lakehouse`, as the lake target does and from the same settings, for the base case's headroom
-    # (source scenario_lake.base_case_headroom, #1671), and pgdt_pub as its target, over pub_build_w's DSN from DBT_ENV_SECRET_PUB_DSN_BUILD, which dbt
+    # (source scenario_lake.base_case_headroom, #1671): every connection makes the secret and the attach, so every step of the fill sets PyIceberg's two
+    # settings, the steps that read no lake too; and pgdt_pub as its target, over pub_build_w's DSN from DBT_ENV_SECRET_PUB_DSN_BUILD, which dbt
     # scrubs from its logs. Its stages are views of the in-memory catalog (database memory) and never reach pgdt_pub. macros/guards.sql holds it to
     # `dbt build` of tag:pub_build, as pub_build_w, for one unsealed run (var pub_target). Run from dbt/: `dbt build --target pub --select tag:pub_build`
     # (RUNBOOK.md, publication fill).
