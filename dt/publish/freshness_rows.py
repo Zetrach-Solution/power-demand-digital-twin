@@ -19,6 +19,7 @@ freshness on input_coverage (`pgdt_verify`, task source_freshness, daily); a new
 
 import datetime
 import pathlib
+import sys
 
 import yaml
 
@@ -248,7 +249,8 @@ def load(catalogue=CATALOGUE):
 
 def main(argv=None):
     """`python dt/publish/freshness_rows.py --results-jsonl PATH [--run-id R]`: the freshness rows as check-result rows (dt/publish/check_result.py), one per utility, written to a
-    JSON lines file that db/pub/load_check_results.py appends to the check-result table. Reads the database as the default read-only role and writes the one file; nothing else."""
+    JSON lines file that db/pub/load_check_results.py appends to the check-result table. Reads the database as the default read-only role and writes the one file; nothing else.
+    It writes every row first, then names each `fail` row's area and detail on stderr and returns check_result.exit_code(): 1 when a row is `fail`, so the run is red."""
     import argparse
 
     from dt.publish import check_result
@@ -267,7 +269,10 @@ def main(argv=None):
         check_result.dumps(results), encoding="utf-8", newline="\n"
     )
     print(f"{len(results)} freshness rows written to {args.results_jsonl}")
-    return 0
+    for row in results:
+        if row["status"] == "fail":
+            print(f"fail: {row['scope'].get('area')}: {row['detail']}", file=sys.stderr)
+    return check_result.exit_code(results)
 
 
 if __name__ == "__main__":

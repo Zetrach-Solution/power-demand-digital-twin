@@ -3,11 +3,12 @@
 One task, run from the clone at the release tag the deploy put it at (no task moves it):
 
 1. **freshness**: `dt/publish/freshness_rows.py --results-jsonl`, one row per utility of what is loaded beside what each utility has published. It reads the
-   development database (`pgdt-db`, the view `public_data.input_coverage`) as the default read-only role through dt/db. It exits 0 whatever the rows say:
-   a `warn` or `fail` row is a result, not a failed run.
+   development database (`pgdt-db`, the view `public_data.input_coverage`) as the default read-only role through dt/db. It writes every row, then exits 1 if any
+   row is `fail` (dt/publish/check_result.py `exit_code()`), naming the utility on stderr; a `warn` row exits 0.
 
 A red or missed night is judged by the run's state alone, which Airflow's StatsD metrics carry to the metrics store: its `pgdt-airflow` rules open an
-issue for a failed run or for no success within the DAG's window (decision 0086).
+issue for a failed run or for no success within the DAG's window (decision 0086). A red run means the producer failed, or a row it wrote is `fail`;
+the task log names the utility.
 
 **Where the rows go.** No task of this account writes the publication database: the account that owns a database is its only writer. The producer writes
 its rows to a temporary name in the landing folder (the host setting `PGDT_CHECK_LANDING_DIR`, pgdt_pins.landing_names), then renames the file to
