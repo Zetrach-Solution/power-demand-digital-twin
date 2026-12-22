@@ -36,7 +36,7 @@ MODEL = DBT / "models" / "pub_build" / "pub_area.sql"
 PROPS = DBT / "models" / "pub_build" / "pub_build.yml"
 STOPS = DBT / "tests" / "pub_build" / "stg_pub__area_stops.sql"
 SERVED = DBT / "tests" / "pub_build" / "pub_area_is_the_stage.sql"
-MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612222200_area_build.sql"
+MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612222201_area_build.sql"
 PUB = yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["pub_target"]
 BASE = "b48b256c61119a43b8dfadd092f04ba4ffa4c9fe"                              # main before #1549 moved the areas to dbt
 RULE = DBT / PUB["area_lines_file"]
@@ -232,7 +232,7 @@ FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
 
 
 def test_the_migration_is_the_newest_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612222200" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    assert apply_pub.version_of(MIGRATION) == "pub_202612222201" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
     assert [p.name for p in migrate.files_above_baseline("pub")][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
@@ -243,9 +243,9 @@ def test_it_grants_insert_and_the_three_names_never_delete_and_adds_the_trigger_
     assert re.findall(r"(?m)^GRANT .*$", CODE) == ["GRANT INSERT ON pub.area TO pub_build_w;",
                                                     "GRANT UPDATE (name_en, name_ja, north_south) ON pub.area TO pub_build_w;"]
     assert "DELETE ON" not in FLAT and "FUNCTION metadata" not in FLAT.replace(f"EXECUTE FUNCTION {FUNCTION}", "") and "CREATE ROLE" not in FLAT
-    assert ("CREATE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area FOR EACH ROW "
+    assert ("CREATE OR REPLACE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area FOR EACH ROW "
             f"WHEN (current_user = 'pub_build_w') EXECUTE FUNCTION {FUNCTION};") in FLAT
-    assert FLAT.index("SET ROLE pub_owner;") < FLAT.index("GRANT") < FLAT.index("CREATE TRIGGER") < FLAT.index("RESET ROLE;")
+    assert FLAT.index("SET ROLE pub_owner;") < FLAT.index("GRANT") < FLAT.index("CREATE OR REPLACE TRIGGER") < FLAT.index("RESET ROLE;")
     assert "COMMENT ON ROLE pub_build_w IS" in FLAT
 
 

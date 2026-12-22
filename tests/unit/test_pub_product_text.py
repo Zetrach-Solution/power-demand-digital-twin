@@ -293,7 +293,7 @@ def test_the_closing_assertions_read_the_roles_exact_holdings_and_both_triggers_
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
     held = {(t, p.upper()) for p in ("select", "insert", "delete") for t in role[p]} - {("pub.station", "SELECT")} - {   # pub.station: migrate_pub_202612221500
         ("pub.station", "INSERT"), ("pub_internal.station_internal", "SELECT"), ("pub_internal.station_internal", "INSERT"), ("pub.area", "SELECT")} - {  # 202612222000
-        ("pub.area", "INSERT")}                                                                                                          # 202612222200
+        ("pub.area", "INSERT")}                                                                                                          # 202612222201
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     assert "unnest(ARRAY['key_number', 'product_copy'])" in tail and "tgname = t || '_build_refuses_sealed_run' AND tgenabled = 'O'" in tail
     reversal = MIGRATION.read_text(encoding="utf-8").split("Reversal", 1)[1].split("\n\n", 1)[0]

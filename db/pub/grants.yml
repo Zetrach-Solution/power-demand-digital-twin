@@ -90,7 +90,7 @@ roles:
              scenario.scenario_result_kpi]
     insert: [scenario.scenario_result_kpi]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE, and only these four
-  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000 and 202612222200): replaces
+  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000 and 202612222201): replaces
     login: true        # one unsealed run's rows of the tables it builds, merges the run's station roster and areas, and reads the run's build record and seal;
                        # DELETE is this role's alone
     usage: [pub, metadata, pub_internal]

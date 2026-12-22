@@ -2927,7 +2927,7 @@ dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read m
 `pub.product_copy`, `pub.station`, `pub_internal.station_internal` and `pub.area`, for one publication run, logged in as `pub_build_w`
 (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to `pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`,
 to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql`, to the roster by
-`migrate_pub_202612222000_station_roster_build.sql` and to the areas by `migrate_pub_202612222200_area_build.sql`). `dbt/macros/guards.sql` refuses any command but
+`migrate_pub_202612222000_station_roster_build.sql` and to the areas by `migrate_pub_202612222201_area_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
@@ -4495,6 +4495,9 @@ the setting stays unset there, and the release step migrates the warehouse alone
 - **A failed `validate`** means an applied file and its recorded checksum or name no longer agree, an applied version is missing
   from `db/`, or the history records a version newer than any file in the release. `migrate` was not run. Do not run `repair` from the release: find the commit that changed or removed the applied file
   (`git log -- db/<file>`) and revert it in a pull request (a change to the schema is a new migration), then release again.
+  One exception: an unapplied file renumbered as above that a host had applied by hand under its old version (no release does).
+  There the operator, not the release, deletes that one row from the target's `metadata.flyway_schema_history` (what `flyway repair`
+  does), and the next release applies the new version, which a renumbered file must allow to run twice (`migrate_pub_202612222201`).
 
 The operator calls the same file by hand:
 
