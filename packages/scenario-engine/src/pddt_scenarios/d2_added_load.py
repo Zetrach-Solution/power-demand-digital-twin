@@ -43,8 +43,7 @@ from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTER
 
 
 class AddLoad(BaseModel):
-    """Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand, firm or
-    flexible."""
+    """Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
