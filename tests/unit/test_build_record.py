@@ -99,8 +99,8 @@ class Db:
         if "FROM metadata.build_info WHERE" in sql:
             return (self.existing or "") + "\n"
         if "information_schema.columns" in sql:
-            area = "" if "AND table_name <> 'area'" in sql else "pub\tarea\n"      # the rollback deletes the run's areas itself (#1549), so it does not count them
-            return area + "pub\tstation\npub\tstation_series\n"
+            own = "" if "AND table_name NOT IN ('area', 'service_area')" in sql else "pub\tarea\npub\tservice_area\n"   # the rollback deletes these itself (#1549, #1580)
+            return own + "pub\tframes\npub\tstation\npub\tstation_series\n"
         if sql.startswith("SELECT count(*)"):
             return ("1" if any('"' + b.replace(".", '"."') + '"' in sql for b in self.busy) else "0") + "\n"      # the table as a quoted identifier
         raise AssertionError(sql)
@@ -200,15 +200,20 @@ def test_the_rollback_is_refused_while_any_other_table_of_the_run_holds_rows(mon
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     busy = Db([], busy=["pub.station_series"])
     monkeypatch.setattr(apply_pub, "psql", busy)
-    with pytest.raises(SystemExit, match=r"pub\.station_series.*removes the record and the run's areas"):
+    with pytest.raises(SystemExit, match=r"pub\.station_series.*removes the record, the run's areas \(pub\.area\) and its service areas"):
         loader.main(["--run-id", "r1", "--rollback"])
     assert not busy.scripts
-    free = Db([], busy=["pub.area"])                                                # the run's areas are not busy: pub_build_w deletes none, so this rollback removes them (#1549)
+    frames = Db([], busy=["pub.frames"])                                            # the frames are built on the service areas' unit order: they go first
+    monkeypatch.setattr(apply_pub, "psql", frames)
+    with pytest.raises(SystemExit, match=r"\(pub\.frames\)"):
+        loader.main(["--run-id", "r1", "--rollback"])
+    assert not frames.scripts
+    free = Db([], busy=["pub.area", "pub.service_area"])                            # not busy: pub_build_w deletes neither, so this rollback removes them (#1549, #1580)
     monkeypatch.setattr(apply_pub, "psql", free)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = free.scripts
     assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and "DELETE FROM metadata.build_info WHERE run_id = 'r1'" in script
-    assert script.index("DELETE FROM pub.area WHERE run_id = 'r1'") < script.index("DELETE FROM metadata.build_info")
+    assert script.index("DELETE FROM pub.service_area WHERE run_id = 'r1'") < script.index("DELETE FROM pub.area WHERE run_id = 'r1'") < script.index("DELETE FROM metadata.build_info")
 
 
 def test_a_re_run_that_would_leave_a_definition_the_new_values_lack_or_change_another_stops(files, monkeypatch):

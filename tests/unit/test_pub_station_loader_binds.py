@@ -5,7 +5,7 @@ For every statement the second part converted, the text sent (dt.db.bind, as app
 recorded-looking run ids and station keys. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
 the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the findings' keys and definitions, the frames' and the headroom map's definition
 names, the station keys of the headroom, rank and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists
-for the Lead's level-2 and level-3 proof. The series' rollback also deletes the run's typical days since dbt writes them (#1569). No database."""
+for the Lead's level-2 and level-3 proof. The series' rollback also deletes the run's typical days since dbt writes them (#1569); the service areas are dbt's (#1580). No database."""
 import hashlib
 import json
 import pathlib
@@ -21,7 +21,6 @@ import apply_pub  # noqa: E402
 import load_findings as lf  # noqa: E402
 import load_frames as lfr  # noqa: E402
 import load_headroom as lh  # noqa: E402
-import load_service_areas as lsa  # noqa: E402
 import load_station_rank as lrk  # noqa: E402
 import load_station_series as lse  # noqa: E402
 from test_pub_loader_binds import PUB_RUNS, Pub, any_of, in_list  # noqa: E402
@@ -282,63 +281,6 @@ def test_the_headroom_reads_are_the_old_text_with_the_definitions_as_an_array(ru
                          f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name {any_of(lh.DEFINITIONS)}"]
     assert p.sql[3:] == [f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"] + [f"SELECT station_key FROM {t} WHERE run_id = '{run}'" for t in lh.TABLES]
     assert lh.TABLES == ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")      # the tables the old code named inline, in its order
-
-
-# ---- db/pub/load_service_areas.py ----------------------------------------------------------------------------------------------------------------
-def old_service_area_script(run_id, rows, definitions, commit):
-    areas = [{**r, "geometry": json.dumps(r["geometry"], separators=(",", ":"))} for r in rows]
-    defs = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(definitions.items())]
-    columns = ", ".join(lsa.AREA_COLUMNS)
-    return (
-        "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-        "CREATE TEMP TABLE sa_in (station_key text PRIMARY KEY, geometry jsonb NOT NULL, label_lon double precision, label_lat double precision,"
-        " frame_col integer NOT NULL) ON COMMIT DROP;\n"
-        "CREATE TEMP TABLE sd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        f"COPY sa_in ({columns}) FROM STDIN;\n" + apply_pub.copy_block(areas, lsa.AREA_COLUMNS) + "\\.\n"
-        "COPY sd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
-        f"INSERT INTO pub.service_area (run_id, {columns}) SELECT '{run_id}', {columns} FROM sa_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET geometry = EXCLUDED.geometry, label_lon = EXCLUDED.label_lon,"
-        " label_lat = EXCLUDED.label_lat, frame_col = EXCLUDED.frame_col;\n"
-        f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM sd_in\n"
-        " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        "DO $check$ DECLARE bad text; n integer; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM sa_in i\n"
-        f"   LEFT JOIN pub.service_area s ON s.run_id = '{run_id}' AND s.station_key = i.station_key\n"
-        "   WHERE s.station_key IS NULL OR s.geometry <> i.geometry OR s.frame_col IS DISTINCT FROM i.frame_col\n"
-        "      OR s.label_lon IS DISTINCT FROM i.label_lon OR s.label_lat IS DISTINCT FROM i.label_lat;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'read-back differs from the build for: %', left(bad, 400); END IF;\n"
-        f"  SELECT count(*) INTO n FROM sd_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value"
-        " AND d.unit IS NOT DISTINCT FROM i.unit;\n"
-        "  IF n <> (SELECT count(*) FROM sd_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
-        "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || (SELECT count(*) FROM sa_in) || chr(9) || (SELECT count(*) FROM sd_in);\n" + ending(commit))
-
-
-SERVICE_DEFS = {"service_area_unplaced": ("1", "units"), "service_area_polygons": ("0", "polygons"), "service_area_points": ("0", "points"), "service_area_content_hash": ("h", "sha256")}
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_service_area_statements_are_the_old_text(run, db, monkeypatch, tmp_path):
-    rows = [{"station_key": "K/1", "geometry": {"type": "Point", "coordinates": [135.5, 34.7]}, "label_lon": 135.5, "label_lat": 34.7, "frame_col": 0},
-            {"station_key": "K/2", "geometry": None, "label_lon": None, "label_lat": None, "frame_col": 1}]
-    for commit in (False, True):
-        assert lsa.script(run, rows, SERVICE_DEFS, commit) == old_service_area_script(run, rows, SERVICE_DEFS, commit)
-    like = f"name LIKE 'service{chr(92)}_area{chr(92)}_%'"
-    p = db(["0"])
-    lsa.main(["--run-id", run, "--rollback"])
-    assert p.sql == [f"SELECT count(*) FROM pub.frames WHERE run_id = '{run}'"]
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.service_area WHERE run_id = '{run}';\nDELETE FROM metadata.build_definition WHERE run_id = '{run}' AND {like};\nCOMMIT;\n"]
-    monkeypatch.setattr(lsa.service_areas, "parse_input", lambda lines: (None, [{"key": "K/1"}]))
-    monkeypatch.setattr(lsa.service_areas, "build", lambda geo, units, tolerance: ([{**rows[1], "station_key": "K/1", "frame_col": 0}], SERVICE_DEFS))
-    monkeypatch.setattr(lsa.service_areas, "collection", lambda rows, defs: {})
-    monkeypatch.setattr(lsa.service_areas, "content_hash", lambda body: "h")
-    (tmp_path / "in.jsonl").write_text("", encoding="utf-8")
-    p = db(["1", "K/1", "", "1", "4", "K/1\t0\tnull", "service_area_content_hash\th"], scripts=["loaded\t1\t4", "loaded\t1\t4"])
-    assert lsa.main(["--run-id", run, "--input", str(tmp_path / "in.jsonl"), "--apply"]) == 0
-    assert p.sql == [build_info(run), f"SELECT station_key FROM pub.station WHERE run_id = '{run}'", f"SELECT station_key FROM pub.service_area WHERE run_id = '{run}'",
-                     f"SELECT count(*) FROM pub.service_area WHERE run_id = '{run}'", f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND {like}",
-                     f"SELECT station_key || chr(9) || frame_col || chr(9) || geometry::text FROM pub.service_area WHERE run_id = '{run}' ORDER BY frame_col",
-                     f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND {like}"]
 
 
 # ---- db/pub/load_station_rank.py -----------------------------------------------------------------------------------------------------------------
