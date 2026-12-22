@@ -4608,9 +4608,19 @@ release step's own sequence with its own flags (`release_flags`): `validate`, `m
 view that keeps its old rows and shows the new versions. It prints what `pgdt_migrator` owns per schema, the versions applied and the
 seconds per step. Any failure is a `FAIL:` line naming the step, and the copy is removed either way. The drill's timer never passes
 the flag. Run #552 on production only after a clean rehearsal from the same checkout. The record was handed over on 2026-12-10, so a copy
-restored today already holds Flyway's history: on such a copy the same command runs neither `handover_warehouse.sql` nor `baseline`, checks
-that the history starts with the one baseline row at the toml's baseline, and rehearses the release's Flyway step alone (`validate`,
-`migrate`, `info`, a second `migrate`), which must apply exactly the pending files. Run it before every release that carries migrations.
+restored today already holds Flyway's history: on such a copy the same command runs no `baseline` and checks that the history starts with
+the one baseline row at the toml's baseline. It applies `handover_warehouse.sql` in one transaction and prints what moved per schema, then
+applies it a second time, which must move nothing (#1608). It then rehearses the release's Flyway step (`validate`, `migrate`, `info`, a
+second `migrate`), which must apply exactly the pending files. Run it before every release that carries migrations.
+
+**Re-apply the handover.** `handover_warehouse.sql` is re-run on the record whenever a schema joins its list or a superuser-owned object
+turns up in one of its schemas; a re-run moves only what a superuser still owns. This is the Lead's break-glass step (decision 0064), never a
+pipeline's. Run it as `pgdt-svc` on ESI while no load, estimate or dbt run is in progress: (a) `python db/pub/restore_drill.py --pgbackrest
+pgdt-warehouse --container pgdt-db --rehearse-handover`, which must end `clean`, its second apply moving nothing; (b) the file through dt/db's
+logged superuser route, as for migrate_082 (`DT_DB_SUPERUSER=1`, `psql -1 -v ON_ERROR_STOP=1 -f db/flyway/handover_warehouse.sql`);
+(c) read back, as `pgdt_ci_ro`, `SELECT c.oid::regclass, pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid IN
+('canonical.v_flow_canon'::regclass, 'digital_twin.v_latest_demand'::regclass, 'digital_twin.v_station_summary'::regclass)`: each is
+`pgdt_migrator`'s.
 
 **Rehearse pgdt_pub's handover.** Before the operator baselines pgdt_pub on a host, rehearse it there by hand, on the newest archive, as
 the account that takes that host's pgdt_pub backups: `python db/pub/restore_drill.py --rehearse-handover`. After the publication

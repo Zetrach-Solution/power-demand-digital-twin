@@ -156,7 +156,7 @@ The schemas, each projecting the one below it upward. Every number an artefact d
 | `grid` | the grid registry and its crosswalks (`migrate_026`) |
 | `dbt_prod`, `dbt_dev` | dbt's builds, owned by `dbt_runner` (`migrate_061`, `migrate_030`); the names readers use are views over `dbt_prod` |
 | `raw_data`, `staging`, `release`, `metadata`, `public` | ingest scratch space, frozen snapshots, dictionaries and the migration ledger |
-| `digital_twin`, `archive`, `exp_estimation` | created by `db/init/02_schemas.sql`, `migrate_013` and `migrate_018`: the early serving tier for a front end, a schema `migrate_014` emptied of database assets, and the estimation agent's experiment tables |
+| `digital_twin`, `archive`, `exp_estimation` | created by `db/init/02_schemas.sql`, `migrate_013` and `migrate_018`: the early serving tier for a front end (handed over to `pgdt_migrator` by `db/flyway/handover_warehouse.sql`, so Flyway can drop its two views; #1608), a schema `migrate_014` emptied of database assets, and the estimation agent's experiment tables |
 
 Which run counts as current for an area is **`lab_data.champion`** (append-only; changed only through `dt/registry/runs.promote()`); the consumers that build what people look at read the champion, not a literal run id (`pipelines/sync_canonical.py` reads `dt/registry/runs.champions()`). Station counts are published on one basis (5,968), described in `docs/DATA_CONTRACT.md` §2; do not compute on the engine's own ids.
 
