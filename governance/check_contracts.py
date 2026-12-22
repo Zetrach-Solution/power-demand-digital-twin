@@ -60,15 +60,6 @@ if ("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals(
                        if _ev.get("GITHUB_EVENT_NAME") == "push" else "database state, not run on a pull request: it runs when the database is written and daily on main")
         exec(compile(_cs.cut(_src, _skip, state_ids=_tier_ids, state_label=_tier_label), __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "_FAST_TIER": _skip})
         sys.exit(0)
-# Contracts lock, two slots (governance/contracts_lock.py): at most two runs at once on this machine. A run that finds both taken waits, says who holds them, and a crashed
-# holder frees its slot by itself. Held for the life of this process.
-sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
-import contracts_lock as _cl
-
-try:
-    _RUN_LOCK = _cl.acquire(wait_s=_cl.default_wait())
-except _cl.Held as _e:
-    sys.exit(f"[contracts] not started: {_e}")
 
 # The container the contracts read: dt.db's one resolver (a frozen bundle names it or stops; a pgdt name is given as the name it
 # carries today).

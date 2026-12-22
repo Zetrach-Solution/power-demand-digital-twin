@@ -21,7 +21,7 @@ import tomllib
 DB_CONTRACTS = frozenset({"C1", "C14", "C33", "C34", "C42"})
 # A change confined to these cannot change a database contract.
 SKIP_DB_PREFIXES = ("web/", "docs/", "orchestration/", "tests/", ".github/", "conf/gateway/")      # not conf/: conf/model and conf/run are the engine's own configuration
-SKIP_DB_FILES = frozenset({"governance/as_app.py", "governance/verify.py", "governance/contract_scope.py", "governance/contracts_lock.py"})
+SKIP_DB_FILES = frozenset({"governance/as_app.py", "governance/verify.py", "governance/contract_scope.py"})
 # The files that pin the libraries every contract and every engine run on. A change to one can change any contract's answer, so it runs the database contracts, and so the
 # database job, whatever else it touches, even if a safe place above listed it. tests/unit/test_lock_change_gates.py drops each from this rule and checks that is caught.
 DEPENDENCY_FILES = frozenset({"requirements_lock.txt", "pyproject.toml"})
