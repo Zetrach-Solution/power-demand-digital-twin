@@ -163,7 +163,7 @@ MARKED = {
     "dt/ingest/ingest_climate_mesh_national.py": 13,
     "dt/ingest/ingest_dwelling_mesh.py": 46,
     "dt/ingest/ingest_econ_mesh_national.py": 24,
-    "dt/ingest/ingest_egc_voltage.py": 33,
+    "dt/ingest/ingest_egc_voltage.py": 28,
     "dt/ingest/ingest_fit_setsubi_national.py": 16,
     "dt/ingest/ingest_flow_measured_fy2024.py": 67,
     "dt/ingest/ingest_flow_measured_rest.py": 94,

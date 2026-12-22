@@ -47,7 +47,7 @@ loaders whose write is gated by it (`gated`), and of no other.
   both scheduled, the order of the two would decide the rows. Which one holds them is the data engineer's call.
 - dt/ingest/ingest_landuse_mesh_national.py and ingest_dwelling_mesh.py: superseded by dt/grid/rebuild_mesh_1km.py; the land-use loader's own
   docstring says it must not run again (it would double the counts).
-- dt/ingest/ingest_area_jukyu.py, ingest_egc_voltage.py and ingest_matsuo_capacity.py: a person names the file, and the area or month, on each run.
+- dt/ingest/ingest_area_jukyu.py and ingest_matsuo_capacity.py: a person names the file, and the area, on each run.
 - The fetchers (fetch_flow_sources.py, fetch_flow_fy2024.py) write files, not the warehouse; db/flyway/migrate.py, db/e13_freeze.py,
   db/tuning.py and db/dev_database.py change the server, not public data; db/pub/ writes the publication database.
 """
@@ -365,6 +365,22 @@ FAMILIES = {
                 ),
             ),
             on_release=True,  # its `held` rule: a year whose two workbooks are held (dt/ingest/ingest_meti_fy2024.py held_years)
+        ),
+        Family(
+            "egc",
+            "the EGC's monthly electricity trading report, sales by voltage class and utility area",
+            (
+                Loader(
+                    "egc_sales",
+                    "dt.ingest.ingest_egc_voltage",
+                    20,
+                    ("public_data.area_demand_by_voltage",),
+                    args="--load",
+                    gated=True,
+                    fiscal_year=True,
+                ),
+            ),
+            on_release=True,  # its `held` rule: a year whose twelve monthly workbooks are held (dt/ingest/ingest_egc_voltage.py held_years)
         ),
         Family(
             "mesh",
