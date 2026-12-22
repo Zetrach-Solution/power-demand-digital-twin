@@ -1,167 +1,248 @@
 #!/usr/bin/env python3
-"""National FIT business-plan certifications, one row per facility: the base for method C, geocoding
-business PV by street address (2026-07-10).
+"""Load one fiscal year of ANRE's FIT per-facility certifications (solar) into public_data.fit_setsubi_pv, from the held year-end edition of
+the list. `--fiscal-year N` names the year and is required (#1418). The base for method C, commercial PV geocoded by street address.
 
-Source: fit-portal.go.jp/publicinfo (METI, on Salesforce Sites), one XLSX per prefecture, 47 in all,
-fetched directly (a Referer header is required). Columns of the certified-facility sheet, as checked:
-[1] facility ID, [6] generation type, [7] output kW, [8] representative address, [10] total PV module kW,
-[11] first certification date.
-Scope: solar rows only. The portal's list leaves out solar under 20 kW (its own words, checked
-2026-10-25), so small rooftop systems are absent and the table is in practice business PV. This
-docstring said under 10 kW until 2026-10-25, which was wrong.
-Stored: data/fit_setsubi/{pref_seq}.xlsx (idempotent). Loaded: public_data.fit_setsubi_pv, with the
-street address, geocoded in the next stage.
+Source: fit-portal.go.jp/publicinfo, one workbook per prefecture, 47 in all. The list carries no year: it is revised in place. A person
+fetches each edition and pins it; this loader reads no web page.
 
-Importing this module does nothing: the work is in main() (IWA-91, 2026-09-11).
-It used to run at module level, so importing it created the table, fetched
-fit-portal.go.jp and loaded all 47 prefectures.
+Editions. An edition is the 47 workbooks 00.xlsx to 46.xlsx (Hokkaido to Okinawa) in one folder: FOLDER itself or one subfolder of it.
+Its date is the newest `dcterms:modified` of the 47 workbooks' core properties (docProps/core.xml, read by `saved`), taken in Tokyo time.
+FY N's edition is the year-end one: the earliest complete edition whose date falls in FY N+1 (1 April N+1 to 31 March N+2). `held_years`
+is the release watcher's `held` rule (dt/ingest/release_check.py).
+
+Columns of the certified-facility sheet: [1] facility ID, [6] generation type, [7] output kW, [8] representative address, [10] total PV
+module kW, [11] first certification date. Solar rows with an address only. The portal's list leaves out solar under 20 kW (its own words,
+checked 2026-10-25), so the table is in practice business PV. Refused, by name: a workbook with no such sheet or header, an edition missing
+a workbook, two workbooks with the same bytes, and a facility id repeated with different values (an identical repeat is kept once).
+
+Check mode is the default: it resolves the edition, parses it, prints rows and kW by prefecture, compares them with the year's stored rows,
+and writes nothing. `--load` writes, and is refused without ALLOW_DB_WRITE=1: one psql script in one transaction (`load_script`) deletes the
+year's rows and the rows stored before the table had a year (fiscal_year NULL), copies the edition's rows with their year and edition date,
+and records the load in canonical.correction_log.
 """
 
+import argparse
+import datetime as dt
+import hashlib
+import os
 import pathlib
 import re
 import sys
-import time
+import zipfile
+from zoneinfo import ZoneInfo
 
-import requests
-
-
-def _repo_root(_p=__file__):
-    _d = pathlib.Path(_p).resolve()
-    while not (_d / "pyproject.toml").exists():
-        if _d.parent == _d:  # at the filesystem root: fail, do not spin (IWA-66)
-            raise RuntimeError("repository root (pyproject.toml) not found above " + __file__)
-        _d = _d.parent
-    return _d
-
-
-sys.path.insert(0, str(_repo_root()))
 import openpyxl
 
 from dt import db as _db
 
-ROOT = _repo_root()
-RAW = ROOT / "data/fit_setsubi"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+FOLDER = ROOT / "data" / "fit_setsubi"
+WORKBOOKS = tuple(f"{seq:02d}.xlsx" for seq in range(47))
+SHEET = "\u8a8d\u5b9a\u8a2d\u5099"  # the certified-facility sheet, "certified facilities"
+HEADER = "\u8a2d\u5099ID"  # the header cell, "facility ID"
+SOLAR = "\u592a\u967d\u5149"  # the generation type, "solar"
+TOKYO = ZoneInfo("Asia/Tokyo")
+MODIFIED = re.compile(rb"<dcterms:modified[^>]*>([^<]+)</dcterms:modified>")
+COPY_SQL = (
+    "COPY public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date,fiscal_year,edition) "
+    "FROM STDIN WITH (FORMAT csv)"
+)
+STORED_SQL = (
+    "SELECT pref_seq, count(*), coalesce(sum(output_kw),0) FROM public_data.fit_setsubi_pv "
+    "WHERE fiscal_year = %s OR fiscal_year IS NULL GROUP BY 1 ORDER BY 1"
+)
+CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
+('ingest_fit_setsubi_national.py','public_data.fit_setsubi_pv',%s,
+ 'fit-portal.go.jp/publicinfo, 47 prefectures, the year-end edition of the list: street address and output kW. The base for method C');"""
 
 
-def pexec(sql, tag=""):
-    r = _db.psql(
-        ["-v", "ON_ERROR_STOP=1"], input=sql.encode("utf-8"), strict=True, capture_output=True
-    )
-    e = r.stderr.decode("utf-8", "replace")
-    if "ERROR" in e:
-        print(f"[DB ERR {tag}]", e[:400])
-        sys.exit(1)
+class Refused(ValueError):
+    """An edition, a workbook or a pair of them the loader will not load; the message names the files."""
 
 
-def q(sql):
-    r = _db.psql(["-AF", "\t", "-tc", sql], strict=True, capture_output=True)
-    return [ln.split("\t") for ln in r.stdout.decode("utf-8").strip().split("\n") if ln]
+def saved(path):
+    """The date the workbook was last saved: its core properties' `dcterms:modified`, in Tokyo time."""
+    with zipfile.ZipFile(path) as z:
+        m = MODIFIED.search(z.read("docProps/core.xml"))
+    if m is None:
+        raise Refused(f"{pathlib.Path(path).name}: no dcterms:modified in its core properties")
+    when = dt.datetime.fromisoformat(m.group(1).decode().strip().replace("Z", "+00:00"))
+    return (when.astimezone(TOKYO) if when.tzinfo else when).date()
+
+
+def _list(folder):
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def editions(folder=FOLDER, listing=None, saved=saved):
+    """{edition folder: its date} of every complete edition: `folder` itself or one subfolder holding all 47 workbooks."""
+    folder = pathlib.Path(folder)
+    listing = listing or _list
+    entries = [pathlib.Path(p) for p in listing(folder)]
+    out = {}
+    for where, files in [
+        (folder, entries),
+        *((p, [pathlib.Path(f) for f in listing(p)]) for p in entries if p.is_dir()),
+    ]:
+        names = {f.name: f for f in files}
+        if all(n in names for n in WORKBOOKS):
+            out[where] = max(saved(names[n]) for n in WORKBOOKS)
+    return out
+
+
+def fiscal_year_of(day):
+    """The fiscal year, April to March, a date falls in."""
+    return day.year if day.month >= 4 else day.year - 1
+
+
+def year_end_editions(folder=FOLDER, listing=None, saved=saved):
+    """{N: (edition folder, its date)}: FY N's edition is the earliest complete one whose date falls in FY N+1."""
+    out: dict[int, tuple[pathlib.Path, dt.date]] = {}
+    for where, day in sorted(editions(folder, listing, saved).items(), key=lambda e: e[1]):
+        out.setdefault(fiscal_year_of(day) - 1, (where, day))
+    return out
+
+
+def held_years(folder=FOLDER, listing=None, saved=saved):
+    """The fiscal years N, ascending, whose year-end edition is held: the release watcher's `held` rule for the FIT facility list.
+    `listing(folder)` lists a folder's entries and `saved(path)` reads a workbook's date (the tests pass their own)."""
+    return sorted(year_end_editions(folder, listing, saved))
 
 
 def cell(row, i):
     return row[i] if i < len(row) else None
 
 
-def insert_sql(rows):
-    """One INSERT of up to 1,000 facilities, each a VALUES tuple already bound by dt.db.bind."""
-    return (
-        _db.sql.SQL(
-            "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES {rows} "
-            "ON CONFLICT (setsubi_id) DO NOTHING;"
-        )
-        .format(rows=_db.sql.SQL(",").join(_db.sql.SQL(v) for v in rows))
-        .as_string()
-    )
+def _kw(v):
+    try:
+        return float(str(v).replace(",", "")) if v not in (None, "", "-") else None
+    except ValueError:
+        return None
 
 
-CORRECTION_SQL = """INSERT INTO canonical.correction_log(actor,target,action,reason) VALUES
-('ingest_fit_setsubi_national.py','public_data.fit_setsubi_pv',%s,
- 'fit-portal.go.jp/publicinfo, 47 prefectures, street address and output kW. The base for method C, commercial PV geocoded by street address (2026-07-10)');"""
-
-
-def main():
-    RAW.mkdir(parents=True, exist_ok=True)
-    # cjk-ok-begin: data
-    pexec("""CREATE TABLE IF NOT EXISTS public_data.fit_setsubi_pv(
-  setsubi_id text PRIMARY KEY, pref_seq int, output_kw numeric, pv_total_kw numeric,
-  address text, nintei_date text,
-  source text DEFAULT 'fit-portal.go.jp/publicinfo 認定設備(太陽光)');
-COMMENT ON TABLE public_data.fit_setsubi_pv IS
- 'FIT business-plan certifications, one row per facility (solar). Street address and output kW. Method C: commercial PV geocoded by street address to the mesh. ingest_fit_setsubi_national.py';""")
-    # cjk-ok-end
-
-    S = requests.Session()
-    S.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126 Safari/537.36"
-    page = S.get("https://www.fit-portal.go.jp/publicinfo", timeout=60).text
-    ids = re.findall(r"file=(00P[0-9A-Za-z]+)", page)
-    print(f"[0] file ids: {len(ids)} (Hokkaido to Okinawa order)")
-
-    n_pv_total = 0
-    for seq, fid in enumerate(ids):
-        fp = RAW / f"{seq:02d}.xlsx"
-        if not fp.exists():
-            url = (
-                "https://www.fit-portal.go.jp/servlet/servlet.FileDownload?retURL=%2Fapex%2Fpublicinfo&file="
-                + fid
-            )
-            d = S.get(
-                url, timeout=300, headers={"Referer": "https://www.fit-portal.go.jp/publicinfo"}
-            )
-            if not d.content[:2] == b"PK":
-                print(f"  [{seq:02d}] download failed {len(d.content)}B")
-                continue
-            fp.write_bytes(d.content)
-            time.sleep(0.5)
-        wb = openpyxl.load_workbook(fp, read_only=True, data_only=True)
-        ws = wb["認定設備"]  # cjk-ok: data
-        # find the header row (the one holding the facility ID header); data follows, after one sub-header row
-        vals = []
-        started = False
-        hdr_seen = False
-        for row in ws.iter_rows(values_only=True):
-            if not started:
-                if any(c == "設備ID" for c in row if isinstance(c, str)):  # cjk-ok: data
-                    hdr_seen = True
-                    continue
-                if hdr_seen:  # skip the one sub-header row (representative address / other parcels)
-                    started = True
-                    continue
-            sid = cell(row, 1)
-            kind = cell(row, 6)
-            outp = cell(row, 7)
-            addr = cell(row, 8)
-            pvtot = cell(row, 10)
-            nd = cell(row, 11)
-            if not sid or kind != "太陽光":  # cjk-ok: data
-                continue
-            try:
-                okw = float(str(outp).replace(",", "")) if outp not in (None, "", "-") else None
-            except Exception:
-                okw = None
-            try:
-                pkw = float(str(pvtot).replace(",", "")) if pvtot not in (None, "", "-") else None
-            except Exception:
-                pkw = None
-            a = str(addr).strip() if addr else ""
-            nds = str(nd).strip() if nd else ""
-            if not a:
-                continue
-            vals.append(_db.bind("(%s,%s,%s,%s,%s,%s)", [str(sid).strip(), seq, okw, pkw, a, nds]))
+def parse(path, seq):
+    """The solar rows of one workbook: (setsubi_id, pref_seq, output kW, total PV module kW, address, first certification date)."""
+    path = pathlib.Path(path)
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        if SHEET not in wb.sheetnames:
+            raise Refused(f"{path.name}: no certified-facility sheet")
+        table = list(wb[SHEET].iter_rows(values_only=True))
+    finally:
         wb.close()
-        for i in range(0, len(vals), 1000):
-            pexec(insert_sql(vals[i : i + 1000]), "ins")
-        n_pv_total += len(vals)
-        print(f"  [{seq:02d}] solar {len(vals):,} rows ({n_pv_total:,} so far)")
+    head = next((i for i, r in enumerate(table) if any(c == HEADER for c in r if isinstance(c, str))), None)
+    if head is None:
+        raise Refused(f"{path.name}: no facility-ID header")
+    rows = []
+    for row in table[head + 2 :]:  # one sub-header row (representative address / other parcels) follows the header
+        sid, kind, addr = cell(row, 1), cell(row, 6), cell(row, 8)
+        if not sid or kind != SOLAR or not addr or not str(addr).strip():
+            continue
+        nd = cell(row, 11)
+        rows.append((str(sid).strip(), seq, _kw(cell(row, 7)), _kw(cell(row, 10)), str(addr).strip(), str(nd).strip() if nd else ""))
+    return rows
 
-    tot = q(
-        "SELECT count(*), round(sum(output_kw)/1e3), count(*) FILTER (WHERE output_kw>=10), count(*) FILTER (WHERE output_kw<10) FROM public_data.fit_setsubi_pv"
-    )[0]
-    print(
-        f"[done] {int(tot[0]):,} facilities, total output {int(float(tot[1])):,}MW / 10 kW and above {tot[2]} / under 10 kW {tot[3]}"
-    )
-    pexec(_db.bind(CORRECTION_SQL, [f"FIT facility rows (solar) loaded, {tot[0]} rows"]))
-    print("OK")
+
+def read_edition(where):
+    """(rows, identical repeats) of the edition in folder `where`; Refused when a workbook is missing or refused, two share bytes, or a
+    facility id repeats with different values."""
+    where = pathlib.Path(where)
+    seen: dict[str, str] = {}
+    by_id: dict[str, tuple[tuple, str]] = {}
+    repeats = 0
+    for seq, name in enumerate(WORKBOOKS):
+        path = where / name
+        if not path.is_file():
+            raise Refused(f"{name}: not held in {where}")
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        if sha in seen:
+            raise Refused(f"{seen[sha]} and {name} have the same bytes (sha256 {sha[:12]})")
+        seen[sha] = name
+        for r in parse(path, seq):
+            if r[0] in by_id:
+                if by_id[r[0]][0] != r:
+                    raise Refused(f"facility {r[0]} differs between {by_id[r[0]][1]} and {name}")
+                repeats += 1
+                continue
+            by_id[r[0]] = (r, name)
+    return [r for r, _ in by_id.values()], repeats
+
+
+def delete_sql(fy):
+    return f"DELETE FROM public_data.fit_setsubi_pv WHERE fiscal_year = {int(fy)} OR fiscal_year IS NULL;"  # noqa: S608
+
+
+def _csv(v):
+    """One CSV field as COPY reads it: None unquoted (NULL), a number bare, text quoted (so an empty text stays text)."""
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return '"' + str(v).replace('"', '""') + '"'
+
+
+def load_script(fy, edition, rows):
+    """The year's replacement as one psql script: the DELETE, the COPY and the correction_log row in one transaction."""
+    csv_text = "".join(",".join(map(_csv, (*r, int(fy), edition.isoformat()))) + "\n" for r in rows)
+    note = _db.bind(CORRECTION_SQL, [f"FY{int(fy)} loaded from the edition saved {edition.isoformat()}, {len(rows)} rows"])
+    return f"BEGIN;\n{delete_sql(fy)}\n{COPY_SQL};\n{csv_text}\\.\n{note}\nCOMMIT;\n"
+
+
+def by_prefecture(rows):
+    """{pref_seq: (rows, kW)} of parsed rows."""
+    out: dict[int, tuple[int, float]] = {}
+    for r in rows:
+        n, kw = out.get(r[1], (0, 0.0))
+        out[r[1]] = (n + 1, kw + (r[2] or 0.0))
+    return out
+
+
+def differing_prefectures(parsed, stored):
+    """The pref_seq whose row count or kW (to 0.1 kW) differ between two {pref_seq: (rows, kW)}."""
+    def key(d, s):
+        n, kw = d.get(s, (0, 0.0))
+        return n, round(kw, 1)
+
+    return sorted(s for s in set(parsed) | set(stored) if key(parsed, s) != key(stored, s))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
+    p.add_argument("--load", action="store_true", help="write the year (needs ALLOW_DB_WRITE=1)")
+    args = p.parse_args(argv)
+    if args.load and os.environ.get("ALLOW_DB_WRITE") != "1":  # before anything is read
+        raise SystemExit("[fit_setsubi] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
+    fy = args.fiscal_year
+    try:
+        found = year_end_editions().get(fy)
+        if found is None:
+            raise Refused(f"no complete edition of {FOLDER} is dated in FY{fy + 1}, so FY{fy} has no year-end edition")
+        where, edition = found
+        rows, repeats = read_edition(where)
+    except Refused as e:
+        raise SystemExit(f"[fit_setsubi] refused: {e}") from None
+    print(f"[fit_setsubi] FY{fy}: the edition in {where} saved {edition.isoformat()}, {len(rows)} rows, {repeats} identical repeats kept once")
+    parsed = by_prefecture(rows)
+    for seq, (n, kw) in sorted(parsed.items()):
+        print(f"  {seq:02d}  {n:7d} rows  {kw:14.1f} kW")
+    if not args.load:
+        stored = {int(s): (int(n), float(kw)) for s, n, kw in _db.rows(STORED_SQL, params=[fy])}
+        differ = differing_prefectures(parsed, stored)
+        n_stored = sum(n for n, _ in stored.values())
+        print(f"[fit_setsubi] FY{fy}: {len(rows)} rows parsed, {n_stored} stored; "
+              + ("equal by prefecture" if not differ else "differs in prefectures " + ", ".join(f"{s:02d}" for s in differ)))
+        return 0
+    from dt.db import lock as _dblock
+
+    _dblock.acquire_for_process("ingest_fit_setsubi_national")  # held until the process exits
+    out = _db.psql(["-v", "ON_ERROR_STOP=1"], input=load_script(fy, edition, rows).encode("utf-8"), capture_output=True)
+    if out.returncode:
+        print("[fit_setsubi] load failed:", out.stderr.decode("utf-8", "replace")[:400], file=sys.stderr)
+        return 1
+    print(f"[fit_setsubi] FY{fy}: loaded {len(rows)} rows from the edition saved {edition.isoformat()}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
