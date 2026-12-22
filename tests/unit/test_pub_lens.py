@@ -500,10 +500,9 @@ def test_the_runbook_builds_the_lenses_in_step_5_from_the_two_files_and_the_buil
     text = (REPO / "RUNBOOK.md").read_text(encoding="utf-8")
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]
     assert "pub_lens_unit" in section and "stg_pub__lens_stops" in section and MIGRATION.name in section and "load_lens" not in text
-    for step in ("# 2.", "# 4.", "# 5."):
-        part = section[section.index(step):]
-        part = part[:part.index("\n# ", 3)] if "\n# " in part[3:] else part
-        assert "PGDT_PUB_LENS_INPUTS" in part and "PGDT_PUB_LENS_GEOMETRY" in part, step
+    steps = dict(re.findall(r"(?ms)^# (\d)\. (.*?)(?=^# \d\. |^```)", section))
+    for step in ("2", "4", "5"):
+        assert "PGDT_PUB_LENS_INPUTS=" in steps[step] and "PGDT_PUB_LENS_GEOMETRY=" in steps[step], step
     assert "stg_pub__lens" in section[section.index("# 5. each run"):]
     record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
     assert "'lens_frame', 'lens_unit') ORDER BY 1" in record and '"lens_"' in record
