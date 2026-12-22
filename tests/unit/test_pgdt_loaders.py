@@ -126,9 +126,9 @@ def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_fil
         chain += [(loader.task_id, "audit") for loader in family.loaders] + [("audit", "publish")]
         order += ["audit", "publish"]
     assert list(tasks) == order and sorted(edges) == sorted(chain + [("due", t) for t in after_skip])
-    after_skip += ["audit"] if family.wap else []
     for task_id in order[1:]:
-        assert tasks[task_id].kw.get("trigger_rule") == ("none_failed_min_one_success" if task_id in after_skip else None)
+        rule = "none_failed" if task_id == "audit" else "none_failed_min_one_success" if task_id in after_skip else None
+        assert tasks[task_id].kw.get("trigger_rule") == rule
     if family.yearly:                                                     # #1418: the year a person names on a manual run; none by default
         params = kw["params"]
         assert params["fiscal_year"].default is None and params["fiscal_year"].type == ["null", "integer"]
@@ -359,7 +359,7 @@ def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monke
     for family in ("flow", "meti", "msm"):
         tasks = _year_tasks(monkeypatch, tmp_path / family, family)
         for task_id, task in tasks.items():
-            if task_id in ("due", "audit", "publish"):                     # audit and publish follow the loaders: skipped with them
+            if task_id in ("due", "audit", "publish"):                     # audit and publish drain what is staged (test_a_run_whose_...)
                 continue
             r = _run(task, tmp_path / family, NO_EVENT)
             assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
@@ -410,11 +410,13 @@ def _events(tasks, states):
 
 def _run_state(task_id, tasks, edges, states):
     """What Airflow's trigger rule makes of a task from its upstream states: all_success (the default) runs only on all green;
-    none_failed_min_one_success on no failure and one green."""
+    none_failed_min_one_success on no failure and one green; none_failed on no failure, every upstream skipped included."""
     up = [states[a] for a, b in edges if b == task_id]
     rule = tasks[task_id].kw.get("trigger_rule") or "all_success"
     if rule == "all_success":
         return "run" if up and all(s == "success" for s in up) else "not run"
+    if rule == "none_failed":
+        return "run" if "failed" not in up else "not run"
     assert rule == "none_failed_min_one_success"
     return "run" if "failed" not in up and "success" in up else "not run"
 
@@ -445,10 +447,25 @@ def test_a_red_audit_leaves_publish_not_run_and_pgdt_dbt_not_triggered(monkeypat
     assert loaders.FLOW not in _events(tasks, red) and loaders.AUDIT_TABLE in _events(tasks, red)
     held = {**staged, "audit": "success", "publish": "skipped"}                                     # a held year: publish exits 99
     assert _run_state("publish", tasks, edges, held) == "run" and loaders.FLOW not in _events(tasks, held)
-    nothing = dict.fromkeys(("due", "flow", "flow_rest", "flow_tepco"), "skipped") | {"due": "success"}
-    assert _run_state("audit", tasks, edges, nothing) == "not run"                                  # no loader staged: no audit, no publish
     green = {**held, "publish": "success"}
     assert set(loaders.DBT_FEEDS) & _events(tasks, green) == {loaders.FLOW}                         # only a green publish feeds pgdt_dbt
+    loader_red = {**staged, "flow_rest": "failed"}
+    assert _run_state("audit", tasks, edges, loader_red) == "not run"                               # a red loader stops audit and publish
+
+
+def test_a_run_whose_loaders_all_skip_still_audits_and_publishes_what_is_staged(monkeypatch):
+    """#1473: a staged batch drains on the next run. A clock run that names no year skips every loader; `audit` runs all the same, and
+    `publish` writes what an earlier run staged (an event of flow_measured), or exits 99 with nothing staged (no event)."""
+    _, tasks, edges, loaders = _load(monkeypatch, DAGS / "pgdt_load_flow.py")
+    for due in ("success", "skipped"):                                                              # a due day, or not: the loaders skip
+        clock = dict.fromkeys(("flow", "flow_rest", "flow_tepco"), "skipped") | {"due": due}
+        assert _run_state("audit", tasks, edges, clock) == "run"
+        drained = {**clock, "audit": "success"}
+        assert _run_state("publish", tasks, edges, drained) == "run"
+        assert loaders.FLOW in _events(tasks, {**drained, "publish": "success"})                     # something was staged: published
+        assert loaders.FLOW not in _events(tasks, {**drained, "publish": "skipped"})                 # nothing staged: exit 99, no event
+        red = {**clock, "audit": "failed"}
+        assert _run_state("publish", tasks, edges, red) == "not run" and loaders.FLOW not in _events(tasks, red)
 
 
 def test_the_audit_selection_names_a_declared_source_and_tagged_tests():
