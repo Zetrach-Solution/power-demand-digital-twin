@@ -11,6 +11,8 @@ dependencies = [
     "dbt-core==1.12.8",
     "dbt-postgres==1.11.0",
     "dbt-duckdb==1.12.0",
+    # dbt Python models on dbt-duckdb read numpy, pinned to the engine lock's version (#1395, #1557).
+    "numpy==2.5.5",
 ]
 
 [tool.uv]
