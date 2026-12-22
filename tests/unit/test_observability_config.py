@@ -4,8 +4,8 @@ and user_host_services that the production and staging APIs send to, both with t
 network, the socket's folder opened by an ACL to the named accounts alone, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
 memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
-config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `otelcol-contrib validate` where otelcol-contrib is,
-and each is skipped elsewhere.
+config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `amtool check-config` where amtool is,
+`otelcol-contrib validate` where otelcol-contrib is, and each is skipped elsewhere.
 """
 import configparser
 import json
@@ -209,7 +209,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiSlow": "ticket",
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
-            "PgdtWatchdog": "deadman",
+            "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
@@ -231,6 +231,8 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     assert {n: ALERTS[n]["labels"] for n in ("PgdtMetricsStoreReloadFailed", "PgdtAlertRouterReloadFailed")} == {
         "PgdtMetricsStoreReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "metrics-store"},
         "PgdtAlertRouterReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "alerting"}}
+    # #1619: a failing issue receiver pages, as the alerting service's own
+    assert ALERTS["PgdtAlertDeliveryFailing"]["labels"] == {"severity": "page", "team": "data-platform", "service": "alerting"}
 
 
 def _name_matchers(expr):
@@ -297,6 +299,20 @@ def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_
     assert '[ ! -d "$$hc" ]' in router and "PGDT_HEALTHCHECKS_DIR" in ht.host_setting_names()
     assert not list((REPO / "conf" / "deploy" / "systemd").glob("*/pgdt-alerting-deadman.*"))       # the curl timer it replaced (#1117)
     assert "Alertmanager" in DECLARED["pending_checks"]["alerting-svc"]
+
+
+def test_a_failing_issue_receiver_withholds_the_watchdog_and_no_route_matches_an_alert_by_name():
+    """#1619, kube-prometheus's AlertmanagerFailedToSendAlerts: while webhook deliveries fail, one inhibit rule withholds the deadman
+    severity alone, so Healthchecks e-mails through a channel the broken receiver is not on; the alert itself is routed by its severity."""
+    [inhibit] = ALERTMANAGER["inhibit_rules"]
+    assert inhibit == {"source_matchers": ['alertname="PgdtAlertDeliveryFailing"'], "target_matchers": ['severity="deadman"']}
+    source = ALERTS["PgdtAlertDeliveryFailing"]                                     # the source is an alert of rules.yaml
+    assert 'alertmanager_notifications_failed_total{job="alertmanager", integration="webhook"}' in source["expr"]
+    assert "receiver" not in source["expr"]                                         # the pinned image may not export that label
+    assert source["for"] == "5m" and source["keep_firing_for"] == "15m"
+    assert "pgdt-alert-github" in source["annotations"]["summary"] and "TOKEN_FILE" in source["annotations"]["summary"]
+    assert [n for n, s in SEVERITY.items() if s == "deadman"] == ["PgdtWatchdog"]   # the target is the dead-man alone
+    assert not any("alertname" in m for r in ALERTMANAGER["route"]["routes"] for m in r["matchers"])
 
 
 def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():
@@ -621,4 +637,13 @@ PROMTOOL = shutil.which("promtool")
 ])
 def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_pass(args):
     r = subprocess.run([PROMTOOL, *args], capture_output=True, text=True, cwd=OBS, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+AMTOOL = shutil.which("amtool")
+
+
+@pytest.mark.skipif(AMTOOL is None, reason="amtool is not on PATH")
+def test_amtool_accepts_the_routers_configuration():
+    r = subprocess.run([AMTOOL, "check-config", "alertmanager.yml"], capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

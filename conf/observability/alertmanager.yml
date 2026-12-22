@@ -12,6 +12,16 @@
 # URL, read from its URL file at each send: url_file, Alertmanager 0.26 or later), so the check stays up only while the whole path from rule
 # evaluation to a webhook delivery works. It is repeated every 5 minutes, the check's period (infra/terraform/healthchecks), and never
 # resolved: a resolved notification would be a success ping from a store that stopped sending.
+#
+# A failing issue receiver silences the dead-man (#1619; meta-monitoring of the alerting pipeline): while PgdtAlertDeliveryFailing fires
+# (rules.yaml, from alertmanager_notifications_failed_total), inhibit_rules withhold every `deadman` alert, so alerting-svc misses its
+# 5-minute ping and Healthchecks e-mails after its 10-minute grace, a channel that does not depend on the receiver. The alert itself takes
+# the page route to github-issues; its retries keep the counter rising while the receiver is broken, and its first delivery that succeeds
+# opens the issue that records the episode. No `equal`: the source and the target share no label that must agree.
+inhibit_rules:
+  - source_matchers: ['alertname="PgdtAlertDeliveryFailing"']
+    target_matchers: ['severity="deadman"']
+
 route:
   receiver: github-issues
   group_by: [alertname, service]

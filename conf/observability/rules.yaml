@@ -100,7 +100,11 @@ groups:
   # The dead-man's switch of the alerting path itself (#1117; the kube-prometheus Watchdog pattern): an alert that always fires, which
   # Alertmanager routes by its severity `deadman` to the Healthchecks check alerting-svc (alertmanager.yml, receiver healthchecks-deadman)
   # instead of an issue. Each delivery is a success ping, so Healthchecks alarms when rule evaluation, the store's sending, Alertmanager's
-  # routing or its webhook notifier stops, or the host is down.
+  # routing or its webhook notifier stops, or the host is down. The issue receiver is watched too (#1619; kube-prometheus's
+  # AlertmanagerFailedToSendAlerts): a failed webhook delivery fires PgdtAlertDeliveryFailing, which alertmanager.yml's inhibit_rules turn
+  # into a withheld Watchdog, so Healthchecks e-mails through a channel the broken receiver is not on. Alertmanager retries a failed
+  # notification every group interval, so the counter keeps rising while the receiver is broken and any alert fires. It selects on
+  # `integration` alone (a `receiver` label may be missing from the pinned image); a failed dead-man ping counts as well, harmlessly.
   - name: pgdt-alerting
     rules:
       - alert: PgdtWatchdog
@@ -108,6 +112,13 @@ groups:
         labels: {severity: deadman, team: data-platform, service: alerting}
         annotations:
           summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
+      - alert: PgdtAlertDeliveryFailing
+        expr: sum by (job, integration) (increase(alertmanager_notifications_failed_total{job="alertmanager", integration="webhook"}[15m])) > 0
+        for: 5m
+        keep_firing_for: 15m
+        labels: {severity: page, team: data-platform, service: alerting}
+        annotations:
+          summary: "the alert router's webhook deliveries fail, so incidents open no issue and the Watchdog is withheld; journalctl --user -u pgdt-alert-github names the reason, often a refused token in the file PGDT_ALERT_GITHUB_TOKEN_FILE"
 
   # The monitoring stack's own configuration (#1616; kube-prometheus's PrometheusBadConfig and AlertmanagerFailedReload): the deploy's
   # installer reloads the store and the router after every release, and a reload of a bad file keeps the old configuration running, which

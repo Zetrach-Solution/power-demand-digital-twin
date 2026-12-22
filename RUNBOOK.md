@@ -1067,9 +1067,14 @@ stopped, can raise nothing. `pgdt-alerting-svc` is that one outside view, by the
 kube-prometheus Watchdog pattern: an alert that always fires is delivered to it, so a ping
 proves rule evaluation, the store's sending, Alertmanager's routing and a webhook out of the
 host, not only that the two answer `/-/ready`. Silence for 15 minutes alarms from
-Healthchecks, as every check here does. What it does not prove is the issue receiver
-`pgdt-alert-github` and GitHub: a broken receiver shows in Alertmanager's own log and its
-`alertmanager_notifications_failed_total`, not here.
+Healthchecks, as every check here does. The issue receiver `pgdt-alert-github` and GitHub
+are watched too: a webhook delivery that fails while any alert fires raises
+`PgdtAlertDeliveryFailing`, whose `inhibit_rules` entry in `alertmanager.yml` withholds the
+Watchdog, so this check's e-mail can also mean that no issue was opened. Look next at
+`alertmanager_notifications_failed_total` in the store (by `integration`), then at
+`journalctl --user -u pgdt-alert-github` (a refused token in `PGDT_ALERT_GITHUB_TOKEN_FILE`,
+or GitHub unreachable). The limit: while no alert fires, nothing is sent, so a broken receiver
+is found by the next alert, within about 25 minutes of that alert's first attempt.
 
 ## When Docker will not start
 
