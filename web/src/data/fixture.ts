@@ -344,10 +344,51 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
       row("overload_hours_base", 0),
     ];
   }
+  const charged = m.power_kw * m.duration_h * 365;
   return [
+    row("charged_energy_kwh", charged),
     row("curtailed_energy_kwh", 0),
+    row("discharged_energy_kwh", charged * m.round_trip_efficiency),
     row("reverse_flow_hours", countBelow(y.net, -m.power_kw / 1000)),
     row("reverse_flow_hours_base", countBelow(y.net, 0)),
+  ];
+}
+
+/**
+ * A spec's KPI rows as the engine names them (pddt_scenarios.engine): a run of one part as that part's rows, as before; a combined project (#1493) as the
+ * scenario's flow KPIs on the year its parts leave (storage moves no flow here), the summed curtailed energy, and each part's own as `<position>.<type>.<kpi>`.
+ * A spec over several stations, which only the fixture's paging tests write, stays one set of rows per modification at its own station.
+ */
+function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+  const station_id = mods[0]?.station_id ?? "";
+  if (mods.length < 2 || mods.some((m) => m.station_id !== station_id))
+    return mods.flatMap((m) => scenarioKpisOf(m, yearOf(m.station_id)));
+  const y = yearOf(station_id);
+  const peak = Math.max(...y.net);
+  const pvPeak = Math.max(...y.pv) || 1;
+  const net = Float32Array.from(y.net, (v, h) =>
+    mods.reduce(
+      (s, m) =>
+        m.type === "add_load"
+          ? s + m.size_kw / 1000
+          : m.type === "add_pv"
+            ? s - ((y.pv[h] ?? 0) / pvPeak) * (m.size_kw / 1000)
+            : s,
+      v,
+    ),
+  );
+  const excess = Array.from(net, (v) => Math.max(0, v - peak));
+  const own = mods.flatMap((m, i) => scenarioKpisOf(m, y).map((r) => ({ ...r, kpi: `${i}.${m.type}.${r.kpi}` })));
+  const row = (kpi: string, value: number) => ({ station_id, kpi, value });
+  return [
+    row("curtailed_energy_kwh", 0),
+    row("overload_energy_kwh", excess.reduce((s, v) => s + v, 0) * 1000),
+    row("overload_energy_kwh_base", 0),
+    row("overload_hours", excess.filter((v) => v > 0).length),
+    row("overload_hours_base", 0),
+    row("reverse_flow_hours", countBelow(net, 0)),
+    row("reverse_flow_hours_base", countBelow(y.net, 0)),
+    ...own,
   ];
 }
 
@@ -510,9 +551,9 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
       // Ordered by station, then KPI, as the route orders them.
       const sortKey = (k: ScenarioKpiRow) => `${k.station_id}\u0000${k.kpi}`;
-      const rows = (r.spec.modifications ?? [])
-        .flatMap((m) => scenarioKpisOf(m, years[at(m.station_id)]!))
-        .sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
+      const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!).sort((a, b) =>
+        sortKey(a) < sortKey(b) ? -1 : 1,
+      );
       const from = Number(cursor ?? 0);
       const more = from + 2 < rows.length;
       return {
@@ -530,7 +571,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       if (r.run.status !== "succeeded")
         throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
       const day = "2024-04-01";
-      const rows = (r.spec.modifications ?? []).flatMap((m) => scenarioKpisOf(m, years[at(m.station_id)]!));
+      const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!);
       const stations = [...new Set(rows.map((k) => k.station_id))].sort((a, b) => at(a) - at(b)); // register order
       const station = (r.spec.modifications?.[0]?.station_id ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_");
       const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;

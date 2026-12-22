@@ -14,23 +14,31 @@ import {
   FIELDS,
   HEADROOM_KINDS,
   KINDS,
+  NEW_PART,
+  PARTS_MAX,
   alreadyRun,
   boundOf,
   compareRows,
+  compareRunParts,
   compareRuns,
   outOfRange,
+  partOf,
+  partRows,
+  partsValid,
   projectOf,
+  projectsAt,
   refusalRow,
   sameBaseCase,
-  sizeKw,
   specOf,
   type CompareRow,
+  type CompareRunsPartRow,
   type CompareRunsRow,
   type Field,
   type Kind,
   type Modification,
+  type Part,
+  type PartRow,
   type Profile,
-  type Values,
 } from "./whatIf";
 
 const FIELD_ROW: Record<Field, string> = {
@@ -43,13 +51,6 @@ const KIND_ROW: Record<Kind, string> = {
   add_load: "What-if, kind, demand",
   add_storage: "What-if, kind, storage",
   add_pv: "What-if, kind, pv",
-};
-const efficiency = boundOf("add_storage", "round_trip_efficiency").default;
-const START: Values = {
-  size_kw: "",
-  power_kw: "",
-  duration_h: "",
-  round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
 };
 
 /**
@@ -84,13 +85,30 @@ function projectText(t: Translate, m: Modification, lang: Lang) {
   });
 }
 
-/** A listed run's first modification at the station: the project a comparison reads there. */
-const projectAt = (r: ScenarioRunListed, station: string | null) =>
-  (r.modifications ?? []).find((m) => m.station_id === station);
+/** The projects of a run's parts read against the headroom: each part's kind and size, and its project row when the run has more than one part. */
+function headroomProjects(
+  t: Translate,
+  mods: Modification[],
+  lang: Lang,
+  labelled = mods.length > 1,
+): HeadroomProject[] {
+  return mods.map((m) => ({
+    kind: m.type,
+    size: projectOf(m).size,
+    label: labelled ? projectText(t, m, lang) : undefined,
+  }));
+}
+
+/** The headroom sides the parts bear on, in KINDS' order of sides, each once. */
+const sidesOf = (kinds: Kind[]) =>
+  KINDS.flatMap((k) => HEADROOM_KINDS[k]).filter(
+    (k, i, all) => all.indexOf(k) === i && kinds.some((kind) => HEADROOM_KINDS[kind].includes(k)),
+  );
 
 /**
  * The headroom page's What-if tab (#1440): a project at the selected substation (added load, storage or added PV) run on the served base case through the
- * scenario routes, and the year without it beside the year with it, next to the substation's indicative headroom. It names no verdict.
+ * scenario routes, and the year without it beside the year with it, next to the substation's indicative headroom. A combined project (#1493) is two or more
+ * parts run as one scenario in the order entered; the result adds each part's own KPIs. It names no verdict.
  */
 export function WhatIfTab() {
   const { t, i18n } = useTranslation("headroom");
@@ -103,11 +121,10 @@ export function WhatIfTab() {
     retry: false,
     staleTime: Infinity,
   });
-  const [kind, setKind] = useState<Kind>("add_load");
-  const [profile, setProfile] = useState<Profile>("flat");
-  const [values, setValues] = useState<Values>(START);
+  const [parts, setParts] = useState<Part[]>([NEW_PART]);
   const [runId, setRunId] = useState(() => scenarioRunOf(new URLSearchParams(window.location.search)));
-  const [submitted, setSubmitted] = useState<{ kind: Kind; size: number } | null>(null);
+  // The modifications of the run shown, in the order entered: what its result and its headroom shares are read against.
+  const [submitted, setSubmitted] = useState<Modification[] | null>(null);
   const [again, setAgain] = useState(false);
   // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
   const [picks, setPicks] = useState(() => picksOf(new URLSearchParams(window.location.search)));
@@ -124,13 +141,14 @@ export function WhatIfTab() {
     },
   });
   const { run, kpis } = useScenarioRun(runId);
-  // A listed run is re-opened as a reload resumes it: its station selected, its id on the address.
+  // A listed run is re-opened as a reload resumes it: its station selected, its parts in the form, its id on the address.
   const reopen = (r: ScenarioRunListed) => {
-    const first = r.modifications?.[0];
-    if (first) {
-      const p = projectOf(first);
-      if (p.kind) setSubmitted({ kind: p.kind, size: p.size });
-      if (p.station !== focus) select(p.station);
+    const mods = r.modifications ?? [];
+    const station = mods[0]?.station_id;
+    if (station) {
+      setSubmitted(projectsAt(r, station));
+      setParts(projectsAt(r, station).map(partOf));
+      if (station !== focus) select(station);
     }
     setAgain(false);
     setPicks([]);
@@ -165,18 +183,22 @@ export function WhatIfTab() {
       </div>
     );
 
-  const problems = FIELDS[kind].map((f) => [f, outOfRange(values[f], boundOf(kind, f))] as const);
-  const valid = problems.every(([, p]) => p === null);
+  const valid = partsValid(parts);
   const refused = base.error ?? submit.error ?? run.error ?? kpis.error;
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
+  const own = kpis.data ? partRows(kpis.data, focus) : [];
   const comparing = pair.length === 2;
+  // The run shown's parts: as submitted or re-opened, else as the list names the run (a reload on ?run=).
+  const shown = submitted ?? projectsAt(all.find((r) => r.run_id === runId) ?? {}, focus);
+  const setPart = (i: number, p: Partial<Part>) => setParts(parts.map((q, j) => (j === i ? { ...q, ...p } : q)));
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!base.data || !valid) return;
-    setSubmitted({ kind, size: sizeKw(kind, values) });
-    submit.mutate(specOf(base.data, focus, kind, values, profile));
+    const spec = specOf(base.data, focus, parts);
+    setSubmitted(spec.modifications ?? []);
+    submit.mutate(spec);
   };
 
   return (
@@ -186,67 +208,28 @@ export function WhatIfTab() {
         <p className="mt-1 text-mute">{t("What-if, intro")}</p>
       </section>
       <form className="space-y-2" onSubmit={onSubmit} noValidate data-testid="whatif-form">
-        <label className="block" htmlFor={`${id}-kind`}>
-          {t("What-if, kind")}
-        </label>
-        <select
-          id={`${id}-kind`}
-          className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
-          value={kind}
-          onChange={(e) => setKind(e.target.value as Kind)}
-          data-testid="whatif-kind"
-        >
-          {KINDS.map((k) => (
-            <option key={k} value={k}>
-              {t(KIND_ROW[k])}
-            </option>
-          ))}
-        </select>
-        {problems.map(([f, problem]) => {
-          const b = boundOf(kind, f);
-          return (
-            <div key={f}>
-              <label className="block" htmlFor={`${id}-${f}`}>
-                {t(FIELD_ROW[f])}
-              </label>
-              <input
-                id={`${id}-${f}`}
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min={b.minimum ?? b.exclusiveMinimum}
-                max={b.maximum}
-                className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
-                value={values[f]}
-                onChange={(e) => setValues({ ...values, [f]: e.target.value })}
-                aria-invalid={values[f] !== "" && problem !== null}
-                aria-describedby={problem && values[f] !== "" ? `${id}-${f}-range` : undefined}
-                data-testid={`whatif-${f}`}
-              />
-              {problem && values[f] !== "" && (
-                <p id={`${id}-${f}-range`} className="mt-0.5 text-xs" data-testid="whatif-range">
-                  {t(problem.row, { min: nf(problem.min, lang, 3), max: nf(problem.max, lang, 3) })}
-                </p>
-              )}
-            </div>
-          );
-        })}
-        {kind === "add_load" && (
-          <>
-            <label className="block" htmlFor={`${id}-profile`}>
-              {t("What-if, profile")}
-            </label>
-            <select
-              id={`${id}-profile`}
-              className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
-              value={profile}
-              onChange={(e) => setProfile(e.target.value as Profile)}
-              data-testid="whatif-profile"
-            >
-              <option value="flat">{t("What-if, profile, flat")}</option>
-              <option value="demand">{t("What-if, profile, demand")}</option>
-            </select>
-          </>
+        {parts.map((p, i) => (
+          <PartFields
+            key={i}
+            id={`${id}-${i}`}
+            position={i}
+            part={p}
+            combined={parts.length > 1}
+            lang={lang}
+            onChange={(q) => setPart(i, q)}
+            onRemove={() => setParts(parts.filter((_, j) => j !== i))}
+          />
+        ))}
+        <p className="text-xs text-mute">{t("What-if, order")}</p>
+        {parts.length < PARTS_MAX && (
+          <button
+            type="button"
+            className={button()}
+            onClick={() => setParts([...parts, NEW_PART])}
+            data-testid="whatif-add-part"
+          >
+            {t("What-if, add part")}
+          </button>
         )}
         <button
           type="submit"
@@ -274,17 +257,169 @@ export function WhatIfTab() {
         <CompareRunsView first={pair[0]!} second={pair[1]!} station={focus} lang={lang} onEnd={endCompare} />
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
+      {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
       {!comparing && status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
       {!comparing && status === "succeeded" && (
         <Headroom
           station={focus}
-          kinds={HEADROOM_KINDS[submitted?.kind ?? kind]}
-          projects={submitted ? [{ size: submitted.size }] : []}
+          kinds={sidesOf(shown.length > 0 ? shown.map((m) => m.type) : parts.map((p) => p.kind))}
+          projects={headroomProjects(t, shown, lang)}
         />
       )}
       {mine}
       <p className="text-xs text-mute">{t("What-if, caveat")}</p>
     </div>
+  );
+}
+
+/**
+ * One part of the project in the form: its kind, its number fields with the API's bounds, and the load profile for added load. With more than one part, a
+ * fieldset headed "What-if, part" and a button that removes it.
+ */
+function PartFields({
+  id,
+  position,
+  part,
+  combined,
+  lang,
+  onChange,
+  onRemove,
+}: {
+  id: string;
+  position: number;
+  part: Part;
+  combined: boolean;
+  lang: Lang;
+  onChange: (p: Partial<Part>) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation("headroom");
+  const { kind, values, profile } = part;
+  const select = "min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11";
+  return (
+    <fieldset className="space-y-2" data-testid="whatif-part" data-position={position}>
+      {combined && <legend className="font-medium">{t("What-if, part", { n: nf(position + 1, lang, 0) })}</legend>}
+      <label className="block" htmlFor={`${id}-kind`}>
+        {t("What-if, kind")}
+      </label>
+      <select
+        id={`${id}-kind`}
+        className={select}
+        value={kind}
+        onChange={(e) => onChange({ kind: e.target.value as Kind })}
+        data-testid="whatif-kind"
+      >
+        {KINDS.map((k) => (
+          <option key={k} value={k}>
+            {t(KIND_ROW[k])}
+          </option>
+        ))}
+      </select>
+      {FIELDS[kind].map((f: Field) => {
+        const b = boundOf(kind, f);
+        const problem = outOfRange(values[f], b);
+        const shown = problem !== null && values[f] !== "";
+        return (
+          <div key={f}>
+            <label className="block" htmlFor={`${id}-${f}`}>
+              {t(FIELD_ROW[f])}
+            </label>
+            <input
+              id={`${id}-${f}`}
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min={b.minimum ?? b.exclusiveMinimum}
+              max={b.maximum}
+              className={select}
+              value={values[f]}
+              onChange={(e) => onChange({ values: { ...values, [f]: e.target.value } })}
+              aria-invalid={shown}
+              aria-describedby={shown ? `${id}-${f}-range` : undefined}
+              data-testid={`whatif-${f}`}
+            />
+            {shown && (
+              <p id={`${id}-${f}-range`} className="mt-0.5 text-xs" data-testid="whatif-range">
+                {t(problem.row, { min: nf(problem.min, lang, 3), max: nf(problem.max, lang, 3) })}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      {kind === "add_load" && (
+        <>
+          <label className="block" htmlFor={`${id}-profile`}>
+            {t("What-if, profile")}
+          </label>
+          <select
+            id={`${id}-profile`}
+            className={select}
+            value={profile}
+            onChange={(e) => onChange({ profile: e.target.value as Profile })}
+            data-testid="whatif-profile"
+          >
+            <option value="flat">{t("What-if, profile, flat")}</option>
+            <option value="demand">{t("What-if, profile, demand")}</option>
+          </select>
+        </>
+      )}
+      {combined && (
+        <button type="button" className={button()} onClick={onRemove} data-testid="whatif-remove-part">
+          {t("What-if, remove part", { n: nf(position + 1, lang, 0) })}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+/** A part's heading in a result: its project row when the run's parts are known, else "What-if, part" and its kind. */
+function partHead(t: Translate, lang: Lang, position: number, type: Kind, mods: Modification[]) {
+  const m = mods[position];
+  return m && m.type === type
+    ? projectText(t, m, lang)
+    : `${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(KIND_ROW[type])}`;
+}
+
+/** The parts part rows name, each (position, kind) once, in their order. */
+const positionsOf = (rows: { position: number; type: Kind }[]) =>
+  rows.filter((r, i) => rows.findIndex((q) => q.position === r.position && q.type === r.type) === i);
+
+/** A combined project's own KPIs (#1493): one block per part, in the order entered, each its scenario value alone. A KPI the run lacks is not drawn. */
+function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification[]; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const { figure } = figuresOf(t, lang);
+  return (
+    <>
+      {positionsOf(rows).map(({ position, type }) => (
+        <table
+          key={`${position}-${type}`}
+          className="w-full text-left text-xs"
+          data-testid="whatif-part-result"
+          data-position={position}
+          data-type={type}
+        >
+          <caption className="text-left font-medium">{partHead(t, lang, position, type, mods)}</caption>
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">{t("What-if, column, scenario")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows
+              .filter((r) => r.position === position && r.type === type)
+              .map((r) => (
+                <tr key={r.kpi} data-testid="whatif-part-kpi" data-kpi={r.kpi}>
+                  <th scope="row" className="font-normal">
+                    {t(`What-if, kpi, ${r.kpi}`)}
+                  </th>
+                  <td data-testid="whatif-scenario">{figure(r.scenario, r.kpi)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      ))}
+    </>
   );
 }
 
@@ -325,7 +460,7 @@ function MyScenarios({
         <ul className="space-y-1">
           {runs.map((r) => (
             <li key={r.run_id} className="flex items-start gap-2">
-              {r.status === "succeeded" && projectAt(r, station) && (
+              {r.status === "succeeded" && projectsAt(r, station).length > 0 && (
                 <label className="flex shrink-0 items-center gap-1 py-1 text-xs max-desk:min-h-11">
                   <input
                     type="checkbox"
@@ -446,17 +581,23 @@ function CompareRunsView({
           station,
         )
       : null;
-  const head = (r: ScenarioRunListed) => {
-    const m = projectAt(r, station);
-    return m ? projectText(t, m, lang) : "";
-  };
-  const projects = [first, second].flatMap((r) => {
-    const m = projectAt(r, station);
-    return m ? [{ kind: m.type, label: projectText(t, m, lang), size: projectOf(m).size }] : [];
-  });
-  const kinds = KINDS.flatMap((k) => HEADROOM_KINDS[k]).filter(
-    (k, i, all) => all.indexOf(k) === i && projects.some((p) => HEADROOM_KINDS[p.kind].includes(k)),
-  );
+  const parts: CompareRunsPartRow[] =
+    same && a.kpis.data && b.kpis.data
+      ? (compareRunParts(
+          { kpis: a.kpis.data, base_case: first.base_case },
+          { kpis: b.kpis.data, base_case: second.base_case },
+          station,
+        ) ?? [])
+      : [];
+  // Each run headed by its parts' project rows, in the order entered.
+  const head = (r: ScenarioRunListed) =>
+    projectsAt(r, station).map((m, i) => (
+      <span key={i} className="block">
+        {projectText(t, m, lang)}
+      </span>
+    ));
+  const projects = [first, second].flatMap((r) => headroomProjects(t, projectsAt(r, station), lang, true));
+  const kinds = sidesOf(projects.map((p) => p.kind));
   const { figure, change } = figuresOf(t, lang);
   const cell = (v: number | null, kpi: string) => (v === null ? "" : figure(v, kpi));
   return (
@@ -499,6 +640,35 @@ function CompareRunsView({
                 </tr>
               ))}
             </tbody>
+            {positionsOf(parts).map(({ position, type }) => (
+              <tbody
+                key={`${position}-${type}`}
+                data-testid="whatif-runs-part"
+                data-position={position}
+                data-type={type}
+              >
+                <tr>
+                  <th scope="colgroup" colSpan={5} className="pt-2 font-medium">
+                    {partHead(t, lang, position, type, [])}
+                  </th>
+                </tr>
+                {parts
+                  .filter((r) => r.position === position && r.type === type)
+                  .map((r) => (
+                    <tr key={`${r.type}-${r.kpi}`} data-testid="whatif-runs-part-kpi" data-kpi={r.kpi}>
+                      <th scope="row" className="font-normal">
+                        {t(`What-if, kpi, ${r.kpi}`)}
+                      </th>
+                      <td data-testid="whatif-base" />
+                      <td data-testid="whatif-first">{cell(r.first, r.kpi)}</td>
+                      <td data-testid="whatif-second">{cell(r.second, r.kpi)}</td>
+                      <td data-testid="whatif-difference">
+                        {r.difference === null ? "" : change(r.difference, r.kpi)}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            ))}
           </table>
         </div>
       )}
@@ -551,15 +721,16 @@ const HEADROOM_ROW: Record<HeadroomKind, string> = {
   reverse: "What-if, headroom, added generation",
 };
 
-/** A project read against the headroom: its size in kW and, in a comparison, its "What-if, my scenarios, project" row. */
+/** A project read against the headroom: its kind, its size in kW and, in a comparison or a combined project, its "What-if, my scenarios, project" row. */
 interface HeadroomProject {
+  kind: Kind;
   size: number;
-  label?: string;
+  label?: string | undefined;
 }
 
 /**
  * The substation's indicative headroom of each side the projects bear on, from the hook the Headroom tab reads, shown once, and each project's size as a
- * share of it.
+ * share of it on the sides its kind bears on.
  */
 function Headroom({
   station,
@@ -598,6 +769,8 @@ function HeadroomSide({
       <dd className="font-medium">{h ? withMW(h.reached90, lang) : t("What-if, headroom, none")}</dd>
       {projects.map((p, i) => {
         const share = shareOf(p.size);
+        // A part's share is shown only on the sides its kind bears on (HEADROOM_KINDS).
+        if (!HEADROOM_KINDS[p.kind].includes(kind)) return null;
         if (p.label === undefined && share === undefined) return null;
         return (
           <dd key={i} className="text-xs" data-testid="whatif-share">
