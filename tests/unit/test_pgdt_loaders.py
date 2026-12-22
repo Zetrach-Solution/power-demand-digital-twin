@@ -252,7 +252,7 @@ def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
     assert loaders.DBT_FEEDS["public_data.fit_area_pv"] == "public_data.fit_area_pv"
     assert loaders.dbt_selection().split() == [f"source:{s}+" for s in loaders.DBT_FEEDS.values()]
     text = (DAGS / "pgdt_dbt.py").read_text(encoding="utf-8")
-    assert "schedule=AssetAny(*FEEDS)" in text and "*/15" not in text and "BashOperator(**dbt_task(" in text
+    assert "schedule=AssetAny(*FEEDS)" in text and "*/15" not in text and re.search(r"BashOperator\(\s*\*\*dbt_task\(", text)
     assert sys.modules["pgdt_pins"].dbt_task("t", "build", 1)["pool"] == loaders.POOL == "pgdt_warehouse_write"     # every dbt task runs in the loaders' pool
 
 
