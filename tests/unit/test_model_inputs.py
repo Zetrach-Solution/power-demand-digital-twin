@@ -178,6 +178,19 @@ def test_an_area_with_no_line_flows_for_the_year_is_not_exported(tmp_path):
     assert tepco.hour.min() >= pd.Timestamp("2025-04-01")                               # the year's rows only
 
 
+def test_a_year_bearing_file_with_no_rows_for_the_year_is_not_exported(tmp_path):
+    """The PV potential of a year the generator has not computed: refused, not written empty (the engine would read it as zero PV)."""
+    potential = next(m for m in M.models() if m.name == "substation_load_area_pv_potential")
+    rows = _rows(potential)
+    manifest, _ = _export(tmp_path, override={potential.name: rows[rows.fiscal_year == 2024]}, fiscal_year=2025)
+    refused = _by_file(manifest, "not_exported")["area_pv_potential.parquet"]
+    assert refused == {"file": "area_pv_potential.parquet", "model": potential.name,
+                       "reason": "no rows of substation_load_area_pv_potential for FY2025"}
+    assert "area_pv_potential.parquet" not in _by_file(manifest, "exported")
+    assert not (tmp_path / "out" / "area_pv_potential.parquet").exists() and manifest["failed"] == 0
+    assert "area_pv_curtailment.parquet" in _by_file(manifest, "exported")            # a year that has rows is written as before
+
+
 def test_the_hash_does_not_depend_on_the_batch_size_and_content_hash_reads_it_back(tmp_path):
     hashes = []
     for i, (batch, chunk) in enumerate([(None, M.CHUNK_ROWS), (7, 5), (1, 1)]):

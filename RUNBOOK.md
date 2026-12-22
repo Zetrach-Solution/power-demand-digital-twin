@@ -4017,7 +4017,8 @@ year in which every requested area has line flows in `substation_load_line_flows
 that year only (`python -m dt model-inputs export --out DIR --fiscal-year N`, which writes `fiscal_year` and each area's line-flow rows
 into `MANIFEST.json`), names the run `<model>-<alias>-fy<N>` with `fiscal_year` among its params, and gives every area's container
 `--fiscal-year N`; the engine refuses a folder of another year. An area with no line flows for the year is not exported ("no line flows
-for FY<N>"), so plan refuses the run: drop the area from `areas` or score another year. The calibration area's truth is one fiscal year;
+for FY<N>"), nor is any other year-bearing file with no rows for the year, the PV potential above all ("no rows of <model> for
+FY<N>"); either way plan refuses the run: drop the area from `areas`, or score another year. The calibration area's truth is one fiscal year;
 for another year the engine skips the load-factor recompute, uses the version's value and records why in the run's fit report.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,

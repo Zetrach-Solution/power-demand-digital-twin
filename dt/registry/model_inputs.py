@@ -11,7 +11,8 @@ guard (the entry-point hook of .pre-commit-config.yaml), so `main` is the callab
 
 One folder is one fiscal year. A model with the column `fiscal_year` is year-bearing: its query adds `fiscal_year = %s`, bound to N, and
 the column is left out of the file, so each file's columns are the engine's (and its key, without the year, its row order). The line
-flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>").
+flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is any other
+year-bearing file with no rows for the year ("no rows of <model> for FY<N>"): the engine would read a missing PV potential as zero.
 
 The models come from `_substation_load__models.yml` and nowhere else: every model with `meta.engine_input` is exported to that file, its
 columns in contract order, its rows in the order of its key (the columns of its `dbt_utils.unique_combination_of_columns` test, or of
@@ -412,11 +413,12 @@ def export(
                 continue
             if area is not None:
                 line_flow_rows[area] = rows
-                if rows == 0:
-                    (out / file).unlink()
-                    reason = f"no line flows for FY{fiscal_year}"
-                    absent.append({"file": file, "model": model.name, "reason": reason})
-                    continue
+            if model.by_year and rows == 0:
+                (out / file).unlink()
+                what = "line flows" if area is not None else f"rows of {model.name}"
+                reason = f"no {what} for FY{fiscal_year}"
+                absent.append({"file": file, "model": model.name, "reason": reason})
+                continue
             exported.append(
                 {
                     "file": file,
