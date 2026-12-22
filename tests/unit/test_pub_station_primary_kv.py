@@ -190,6 +190,15 @@ def test_the_stage_imports_nothing_but_the_standard_library_and_loads_the_rule_b
         assert imported <= set(sys.stdlib_module_names), (path.name, imported - set(sys.stdlib_module_names))
 
 
+def test_every_python_model_passes_through_dbts_jinja_unchanged():
+    """dbt parse renders a Python model as a Jinja template: a `{{`, `{%` or `{#` in its source (an f-string's escaped brace) stops the parse (#1515)."""
+    models = sorted((DBT / "models").rglob("*.py"))
+    assert STAGE in models
+    for path in models:
+        text = path.read_text(encoding="utf-8")
+        assert jinja2.Environment(keep_trailing_newline=True).from_string(text).render() == text, path.name
+
+
 def props():
     return yaml.safe_load(PROPS.read_text(encoding="utf-8"))
 
