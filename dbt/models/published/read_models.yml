@@ -27,7 +27,7 @@ sources:
           - {name: key, data_type: text, description: "Which finding the body is: opening_finding, peak_finder or share_below_zero."}
           - {name: body, data_type: jsonb, description: "The finding as the rule of dt/publish/findings.py gives it, with no key that only the strict side may carry."}
       - name: frames
-        description: "The station map's frame file of a run, one per variable: every register unit in one column, hour-major float16, NaN where a unit has no value. Served as one value for range reads. Filled by db/pub/load_frames.py."
+        description: "The station map's frame file of a run, one per variable: every register unit in one column, hour-major float16, NaN where a unit has no value. Served as one value for range reads. Built by dbt (target pub, pub_frames) from the run's service areas and series."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the frame was built from."}
           - {name: variable, data_type: text, description: "Which series the frame holds: net (net flow), pv (PV generation) or demand (gross demand)."}

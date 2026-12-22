@@ -3,9 +3,10 @@ the plan's proof, as tests/unit/test_pub_loader_binds.py is for the first part.
 
 For every statement the second part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by interpolation, for
 recorded-looking run ids and station keys. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
-the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the findings' keys and definitions, the frames' and the headroom map's definition
-names, the station keys of the headroom, rank and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists
-for the Lead's level-2 and level-3 proof. The series' rollback also deletes the run's typical days since dbt writes them (#1569); the service areas are dbt's (#1580). No database."""
+the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the findings' keys and definitions, the headroom map's definition names, the
+station keys of the headroom, rank and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
+level-2 and level-3 proof. The series' rollback also deletes the run's typical days since dbt writes them (#1569); the service areas (#1580) and the frames (#1591)
+are dbt's. No database."""
 import hashlib
 import json
 import pathlib
@@ -19,7 +20,6 @@ sys.path.insert(0, str(ROOT / "db" / "pub"))
 sys.path.insert(0, str(ROOT / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import load_findings as lf  # noqa: E402
-import load_frames as lfr  # noqa: E402
 import load_headroom as lh  # noqa: E402
 import load_station_rank as lrk  # noqa: E402
 import load_station_series as lse  # noqa: E402
@@ -115,78 +115,6 @@ def test_the_findings_statements_are_the_old_text_with_the_keys_and_definitions_
                      f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name {any_of(lf.DEFINITIONS)}",
                      f"SELECT utility FROM pub.area WHERE run_id = '{run}' ORDER BY north_south, utility COLLATE \"C\"",
                      f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"]
-
-
-# ---- db/pub/load_frames.py -----------------------------------------------------------------------------------------------------------------------
-def old_parity(run_id, variable):
-    if variable == "net":
-        return ""
-    names = ", ".join("'frames_" + variable + "_" + c + "'" for c in lfr.COUNTS)
-    return (
-        "DO $parity$ DECLARE n integer; BEGIN\n"
-        f"  IF NOT EXISTS (SELECT 1 FROM pub.frames a JOIN pub.frames b ON b.run_id = a.run_id AND b.variable = 'net' WHERE a.run_id = '{run_id}' AND a.variable = '{variable}'\n"
-        "                  AND a.column_order = b.column_order AND length(a.frame) = length(b.frame)) THEN\n"
-        f"    RAISE EXCEPTION 'the {variable} frame is not the twin of the net frame in column order and length, or the net frame is not loaded'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM metadata.build_definition v JOIN metadata.build_definition b ON b.run_id = v.run_id AND b.name = replace(v.name, 'frames_{variable}_', 'frames_') AND b.value = v.value\n"
-        f"   WHERE v.run_id = '{run_id}' AND v.name IN ({names});\n"
-        f"  IF n <> {len(lfr.COUNTS)} THEN RAISE EXCEPTION 'the {variable} frame has other counts of units, hourly or blank units than the net frame'; END IF;\n"
-        "END $parity$;\n")
-
-
-def old_frames_script(run_id, frame, order, definitions, commit, variable):
-    md5 = hashlib.md5(frame).hexdigest()
-    row = {"frame": chr(92) * 2 + "x" + frame.hex(), "column_order": lfr.array_literal(order)}
-    defs = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(definitions.items())]
-    return (
-        "BEGIN;\nSET LOCAL statement_timeout = '15min';\n"
-        "CREATE TEMP TABLE fr_in (frame bytea NOT NULL, column_order text[] NOT NULL) ON COMMIT DROP;\n"
-        "CREATE TEMP TABLE fd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        "COPY fr_in (frame, column_order) FROM STDIN;\n" + row["frame"] + "\t" + apply_pub.copy_field(row["column_order"]) + "\n\\.\n"
-        "COPY fd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
-        f"INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT '{run_id}', '{variable}', frame, column_order FROM fr_in\n"
-        " ON CONFLICT (run_id, variable) DO UPDATE SET frame = EXCLUDED.frame, column_order = EXCLUDED.column_order;\n"
-        f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM fd_in\n"
-        " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-        "DO $check$ DECLARE f record; n integer; BEGIN\n"
-        f"  SELECT length(p.frame) AS len, md5(p.frame) AS md5, p.column_order = i.column_order AS same_order INTO f FROM pub.frames p, fr_in i WHERE p.run_id = '{run_id}' AND p.variable = '{variable}';\n"
-        f"  IF f.len IS DISTINCT FROM {len(frame)} OR f.md5 IS DISTINCT FROM '{md5}' OR f.same_order IS NOT TRUE THEN RAISE EXCEPTION 'the frame read back differs from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM fd_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
-        "  IF n <> (SELECT count(*) FROM fd_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
-        "END $check$;\n"
-        + old_parity(run_id, variable) +
-        f"SELECT 'loaded' || chr(9) || {len(frame)} || chr(9) || cardinality(column_order) FROM pub.frames WHERE run_id = '{run_id}' AND variable = '{variable}';\n" + ending(commit))
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-@pytest.mark.parametrize("variable", lfr.station_frames.VARIABLES)
-def test_the_frames_statements_are_the_old_text_with_the_definition_names_as_arrays(run, variable, db):
-    frame, order, definitions = bytes(range(40)), ["K/1", 'K "2"', "K\\3"], {"frames_units": ("3", "units"), "note": ("it's", None)}
-    counted = [f"frames_{variable}_{c}" for c in lfr.COUNTS]
-    for commit in (False, True):
-        assert lfr.script(run, frame, order, definitions, commit, variable) == old_frames_script(run, frame, order, definitions, commit, variable).replace(in_list(counted), any_of(counted))
-    names = list(lfr.station_frames.definition_names(variable))
-    p = db(["0"])
-    lfr.main(["--run-id", run, "--rollback", "--variable", variable])
-    old = (f"BEGIN;\nDELETE FROM pub.frames WHERE run_id = '{run}' AND variable = '{variable}';\n"
-           f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name {in_list(names)};\nCOMMIT;\n")
-    assert p.data == [old.replace(in_list(names), any_of(names))]
-    assert p.sql == ([f"SELECT count(*) FROM pub.frames WHERE run_id = '{run}' AND variable <> 'net'"] if variable == "net" else [])
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_frames_reads_are_the_old_text(run, db, export, monkeypatch):
-    monkeypatch.setattr(lfr.sc, "load_notes", lambda path: {"stations": {"K/1": {}}})
-    monkeypatch.setattr(lfr.service_areas, "register_count", lambda: 1)
-    monkeypatch.setattr(lfr.station_series, "plan", lambda notes, files, read: [{"key": "K/1", "net": b"n", "pv": b"p", "gross": b"g"}])
-    monkeypatch.setattr(lfr.station_frames, "build", lambda order, series, placed, variable="net": (b"x", {"hourly": 1, "blank": 0}, {"frames_sha256": ("s", "sha256"), "frames_pv_sha256": ("s", "sha256")}))
-    monkeypatch.setattr(lfr.station_frames, "blank_columns", lambda frame, n: [])
-    p = db(["1", "K/1", "K/1\t0\tPolygon", "K/1\t" + hashlib.md5(b"p").hexdigest(), "s", "1"], scripts=["loaded\t1\t1", "loaded\t1\t1"])
-    assert lfr.main(["--run-id", run, "--variable", "pv", "--apply"] + export) == 0
-    assert p.sql == [build_info(run), f"SELECT station_key FROM pub.station WHERE run_id = '{run}'",
-                     f"SELECT station_key || chr(9) || frame_col || chr(9) || coalesce(geometry->>'type', '') FROM pub.service_area WHERE run_id = '{run}' ORDER BY frame_col",
-                     f"SELECT station_key || chr(9) || md5(pv) FROM pub.station_series WHERE run_id = '{run}'",
-                     f"SELECT value FROM metadata.build_definition WHERE run_id = '{run}' AND name = 'frames_sha256'",
-                     f"SELECT length(frame) FROM pub.frames WHERE run_id = '{run}' AND variable = 'pv'"]
 
 
 # ---- db/pub/load_headroom.py ---------------------------------------------------------------------------------------------------------------------

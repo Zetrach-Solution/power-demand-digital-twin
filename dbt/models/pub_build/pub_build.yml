@@ -202,9 +202,10 @@ models:
 
   - name: pub_build_definition
     description: >-
-      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, merged on (run_id, name). A
+      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, stg_pub__service_area_definition
+      and stg_pub__frames_definition, merged on (run_id, name). A
       definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after the
-      run's series are loaded (tag pub_after_series); the table's other writers are the build record's and the loaders' and the seal's.
+      run's series are loaded (tag pub_after_series); the table's other writers are the build record's, the lens loader's and the seal's.
     config:
       schema: metadata
       tags: [pub_after_series]
@@ -308,6 +309,58 @@ models:
     columns:
       - {name: run_id, description: "The run the service areas were built for."}
       - {name: station_key, description: "The station's register key."}
+
+  - name: stg_pub__frames
+    description: >-
+      The run's three member frames, net, pv and demand: dt/publish/station_frames.py (build, blank_columns), loaded by file path with the two modules
+      it imports, applied to the run's pub.service_area units in frame_col order and the float16 net, pv and gross of pub.station_series, read in key
+      order. A Python model: a stop of the rule, units that are not 0 to n-1, not the register's count or not the run's stations, a series of no
+      unit, and a pv or demand frame that is not the net frame's twin fail the build here. It reads the series, so it runs after they are loaded (tag
+      pub_after_series). It also leaves the rule's build definitions for stg_pub__frames_definition. A table of the pub target's in-memory catalog:
+      nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      disclosure_rules_file: "{{ var('pub_target').disclosure_rules_file }}"
+      station_frames_file: "{{ var('pub_target').station_frames_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: variable, description: "Which series the frame holds: net, pv or demand (the gross demand series)."}
+      - {name: frame, description: "The frame: float16 values, hour-major, one column per unit in column_order, NaN where a unit is blank."}
+      - {name: column_order, description: "The units' register keys in column order: the run's pub.service_area by frame_col."}
+
+  - name: stg_pub__frames_definition
+    description: >-
+      The run's member-frame build definitions (frames_*, frames_pv_*, frames_demand_*), as dt/publish/station_frames.py's build returns them with
+      the frames of stg_pub__frames. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_build_definition records them.
+    config:
+      tags: [pub_after_series]
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name."}
+      - {name: value, description: "The definition's value, as text."}
+      - {name: unit, description: "The definition's unit."}
+
+  - name: pub_frames
+    description: >-
+      A run's member frames in pub.frames: the rows of stg_pub__frames, merged on (run_id, variable). A matched variable takes the stage's frame and
+      column order, a new one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {frame: DBT_INTERNAL_SOURCE.frame, column_order: DBT_INTERNAL_SOURCE.column_order}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.frames: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the frames were built for."}
+      - {name: variable, description: "Which series the frame holds: net, pv or demand."}
 
 sources:
   - name: pub_inputs

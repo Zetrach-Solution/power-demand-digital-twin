@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Fill the build record of the publication database: metadata.build_info and metadata.build_definition. Every later loader and dbt's target pub need these first (dbt's
-guard refuses a run missing from metadata.build_info). The run's ten areas, pub.area, and its service areas, pub.service_area, are dbt's (dbt/models/pub_build/
-pub_area.sql, #1549; pub_service_area.sql, #1580), built after this record; pub_build_w deletes none, so --rollback (an unsealed run, in an Operator slot) is how
-a run's areas and service areas, a stray among them, are removed, with the record.
+guard refuses a run missing from metadata.build_info). The run's ten areas, pub.area, its service areas, pub.service_area, and its frames, pub.frames, are dbt's
+(dbt/models/pub_build/pub_area.sql, #1549; pub_service_area.sql, #1580; pub_frames.sql, #1591), built after this record; pub_build_w deletes none, so --rollback
+(an unsealed run, in an Operator slot) is how a run's areas, service areas and frames, a stray among them, are removed, with the record.
 
     python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --engine defaults to the registry's champion
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py ... --apply                                                                        # commits, then reads the committed rows back
-    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record, the run's areas and service areas (refused while any other table of pub or pub_internal holds rows of the run)
+    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record, the run's areas, service areas and frames (refused while any other table of pub or pub_internal holds rows of the run)
 
 Inputs: the Operator's output of db/pub/build_values.sql (`name|value|unit` lines; counts and shares, nothing typed here), the tier file (only its sha256 is recorded) and
 docs/key_numbers.json (likewise). The commit and the estimate version are the champion's (build_record.champion_provenance, models:/<engine>@champion).
@@ -37,7 +37,7 @@ from dt.publish import build_record  # noqa: E402
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KEY_NUMBERS = HERE.parents[1] / "docs" / "key_numbers.json"
 TAB = chr(9)
-OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # the names the frames loader and dbt's pub_build_definition (the service areas) write into the same run, and those the retired primary-voltage loader wrote into sealed runs
+OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # the names dbt's pub_build_definition (the frames and the service areas) writes into the same run, and those the retired primary-voltage loader wrote into sealed runs
 
 
 def script(run_id, info, definitions, commit):
@@ -130,13 +130,13 @@ def main(argv=None):
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
         tables = [t.split(TAB) for t in apply_pub.psql(name, "SELECT table_schema || chr(9) || table_name FROM information_schema.columns WHERE column_name = 'run_id'"
-                                                          " AND table_schema IN ('pub', 'pub_internal') AND table_name NOT IN ('area', 'service_area') ORDER BY 1").splitlines() if t]
+                                                          " AND table_schema IN ('pub', 'pub_internal') AND table_name NOT IN ('area', 'service_area', 'frames') ORDER BY 1").splitlines() if t]
         busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, db.bind(db.sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(db.sql.Identifier(s, t)), [run])).strip() != "0"]
         if busy:
-            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this rollback then removes the record, the run's areas (pub.area) and its service areas (pub.service_area).")
-        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.service_area WHERE run_id = %(run)s;\nDELETE FROM pub.area WHERE run_id = %(run)s;\nDELETE FROM metadata.build_definition WHERE run_id = %(run)s;\n"
-                                          "DELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
-        print(f"run {run}: the build record, the run's areas and service areas removed (build_info, build_definition, pub.area, pub.service_area)")
+            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this rollback then removes the record, the run's areas (pub.area), its service areas (pub.service_area) and its frames (pub.frames).")
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.frames WHERE run_id = %(run)s;\nDELETE FROM pub.service_area WHERE run_id = %(run)s;\nDELETE FROM pub.area WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM metadata.build_definition WHERE run_id = %(run)s;\nDELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
+        print(f"run {run}: the build record, the run's areas, service areas and frames removed (build_info, build_definition, pub.area, pub.service_area, pub.frames)")
         return 0
     if not (args.values and args.tier_notes):
         sys.exit("--values and --tier-notes are required")

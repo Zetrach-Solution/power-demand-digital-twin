@@ -80,7 +80,7 @@ def add_hour_routes(router: APIRouter, store: Any) -> None:
 
 def add_file_routes(router: APIRouter, store: Any) -> None:
     # The member frame: one value per unit per hour, float16, the same for both views. A unit with a series and a geometry holds its hourly series, whatever its capacity; a unit with
-    # none holds NaN (dt/publish/station_frames.py, loaded by db/pub/load_frames.py). The grain declared is station_hourly.
+    # none holds NaN (dt/publish/station_frames.py, applied by dbt's stg_pub__frames). The grain declared is station_hourly.
     @router.get(
         "/v1/frames/columns",
         **api.route(

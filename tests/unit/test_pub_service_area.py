@@ -260,7 +260,7 @@ def test_the_python_model_its_config_and_its_source(tmp_path):
 
 REFS = {"stg_pub__service_area": "stg_pub__service_area", "stg_pub__service_area_definition": "stg_pub__service_area_definition",
         "stg_pub__legend_scale": "stg_pub__legend_scale", "pub_service_area": "pgdt_pub.pub.service_area", "pub_station": "pgdt_pub.pub.station",
-        "pub_build_definition": "pgdt_pub.metadata.build_definition"}
+        "pub_build_definition": "pgdt_pub.metadata.build_definition", "stg_pub__frames_definition": "stg_pub__frames_definition"}
 
 
 def database(tmp_path, lines=FIXTURE):
@@ -279,7 +279,8 @@ def database(tmp_path, lines=FIXTURE):
     run_stage(write(tmp_path, lines), con, coverage=len(lines))
     con.execute("create or replace table stg_pub__service_area as select * from stg_pub__service_area_rows")
     con.execute("create or replace table stg_pub__service_area_definition as " + compiled(DEFINITION_STAGE, REFS))
-    con.execute("create or replace table stg_pub__legend_scale (name varchar, value varchar, unit varchar)")
+    for name in ("stg_pub__legend_scale", "stg_pub__frames_definition"):          # the frames' definitions: empty here, held by test_pub_frames.py (#1591)
+        con.execute(f"create or replace table {name} (name varchar, value varchar, unit varchar)")
     return con
 
 
@@ -387,9 +388,10 @@ FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612230300" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612230400 (#1591) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612230300" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612230400"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612230400_frames_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")) < 202612230300
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
@@ -409,9 +411,10 @@ def test_it_grants_select_insert_and_the_four_columns_never_delete_and_adds_the_
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_eight_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
+    later = {("pub.frames", "SELECT"), ("pub.frames", "INSERT"), ("pub.frames", "UPDATE")}                  # migrate_pub_202612230400 (#1591)
+    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t != "pub.frames" for c in cs}
     assert role["update"]["pub.service_area"] == list(COLUMNS[1:]) and "pub.service_area" not in role["delete"]
     assert "pub.service_area" in role["select"] and "pub.service_area" in role["insert"]
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition', "

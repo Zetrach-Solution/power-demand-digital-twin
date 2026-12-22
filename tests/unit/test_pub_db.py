@@ -90,21 +90,21 @@ def end_state(g=GRANTS):
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
-    # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100) and service areas (202612230300), reads the run's
-    # record and seal, nothing else; the roster, the areas, the typical days and the service areas are never deleted, nor their keys updated, and a build definition is
-    # never updated or deleted
+    # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100), service areas (202612230300) and
+    # frames (202612230400), reads the run's record and seal, nothing else; the roster, the areas, the typical days, the service areas and the frames are never deleted,
+    # nor their keys updated, and a build definition is never updated or deleted
     assert out["pub_build_w"] == {"usage": ["pub", "metadata", "pub_internal"],
                                   "select": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area", "metadata.build_info",
-                                             "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area"],
+                                             "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area", "pub.frames"],
                                   "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area",
-                                             "metadata.build_definition", "pub.station_typical", "pub.service_area"]}
+                                             "metadata.build_definition", "pub.station_typical", "pub.service_area", "pub.frames"]}
     assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy"]
     assert g["roles"]["pub_build_w"]["update"] == {
         "pub.station": ["utility", "name", "municipality", "municipality_code", "operating_capacity_mw", "operating_capacity_source", "rank_eligible_member",
                         "reverse_eligible", "primary_kv"],
         "pub_internal.station_internal": ["validation_tier", "layer", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible", "radius_km"],
         "pub.area": ["name_en", "name_ja", "north_south"], "pub.station_typical": ["net", "gross", "pv"],
-        "pub.service_area": ["geometry", "label_lon", "label_lat", "frame_col"]}
+        "pub.service_area": ["geometry", "label_lon", "label_lat", "frame_col"], "pub.frames": ["frame", "column_order"]}
     return tables, internal, out
 
 
@@ -313,7 +313,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
-                                                                      "pub_202612230300"]
+                                                                      "pub_202612230300", "pub_202612230400"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
