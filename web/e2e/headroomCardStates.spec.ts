@@ -44,7 +44,14 @@ for (const lang of ["en", "ja"] as const)
     });
 
     test("(c) a call still held shows the panel's shape, then the value", async ({ page }) => {
-      const region = await card(page, lang, await stationWithLoad(), "&stationHeadroom=slow");
+      // The page arrives on the other side, so the load side's call is held from the click on, not while the map arrives.
+      await open(
+        page,
+        `/map?layer=headroom&dir=reverse&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}&stationHeadroom=slow`,
+      );
+      await show(page, "display");
+      await page.getByTestId("strip-cell-load").click();
+      const region = page.getByTestId("display-region");
       await expect(region.getByTestId("panel-loading")).toBeVisible();
       await expect(page.getByTestId("no-value-jump")).toHaveCount(0);
       await expect(page.getByTestId("median")).toBeVisible();

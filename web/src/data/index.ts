@@ -127,8 +127,7 @@ const mapFileData: GridData = playedMapFile
 const playedHeadroom = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("stationHeadroom") : null;
 const ONCE_KEY = "pgdt-played-stationHeadroom-once";
 const headroomFailsHere =
-  playedHeadroom === "500" ||
-  (playedHeadroom === "500-once" && window.sessionStorage.getItem(ONCE_KEY) === null);
+  playedHeadroom === "500" || (playedHeadroom === "500-once" && window.sessionStorage.getItem(ONCE_KEY) === null);
 if (playedHeadroom === "500-once") window.sessionStorage.setItem(ONCE_KEY, "played");
 const headroomData: GridData = playedHeadroom
   ? {

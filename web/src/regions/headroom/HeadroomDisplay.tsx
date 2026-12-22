@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
 import { YearProfile } from "@/components/YearProfile";
 import { NearbyList } from "./NearbyList";
+import { headroomCardState } from "./cardState";
+import { PanelSkeleton } from "@/components/Skeleton";
 import { HourlyChart } from "@/components/HourlyChart";
 import { SeriesDownload } from "@/components/SeriesDownload";
 import { HeadroomNational } from "./HeadroomNational";
@@ -263,6 +265,26 @@ export function HeadroomDisplayRegion() {
     </section>
   );
 
+  const state = headroomCardState(hr);
+  // A first load shows the panel's shape (components/Skeleton.tsx); a failed call says so as an alert. Neither is "no value", so neither offers the jump or the neighbours.
+  if (state === "pending") {
+    return (
+      <div className="flex flex-col gap-3 p-3" data-testid="display-region">
+        {header}
+        <PanelSkeleton />
+      </div>
+    );
+  }
+  if (state === "error") {
+    return (
+      <div className="flex flex-col gap-3 p-3" data-testid="display-region">
+        {header}
+        <p role="alert" className="text-sm" data-testid="headroom-could-not-load">
+          {t("Panel, details could not load", { ns: "shell" })}
+        </p>
+      </div>
+    );
+  }
   if (!hr.data) {
     return (
       <div className="flex flex-col gap-3 p-3" data-testid="display-region">
