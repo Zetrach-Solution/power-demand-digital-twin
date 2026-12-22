@@ -123,6 +123,8 @@ groups:
   # The monitoring stack's own configuration (#1616; kube-prometheus's PrometheusBadConfig and AlertmanagerFailedReload): the deploy's
   # installer reloads the store and the router after every release, and a reload of a bad file keeps the old configuration running, which
   # only their own reload metric says. Each scrape of the last 5 minutes must have failed, so a reload that a later good one mends stays quiet.
+# A rule whose query fails at evaluation, or a group slower than its interval, is silent too (#482), so the store's own rule-manager
+# counters watch every group (kube-prometheus's PrometheusRuleFailures and PrometheusMissingRuleEvaluations).
   - name: pgdt-meta
     rules:
       - alert: PgdtMetricsStoreReloadFailed
@@ -137,6 +139,19 @@ groups:
         labels: {severity: ticket, team: data-platform, service: alerting}
         annotations:
           summary: "the alert router's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-alertmanager names the bad line"
+      - alert: PgdtRuleEvaluationFailing     # pages: the dark rule may itself be a paging rule
+        expr: sum by (rule_group) (increase(prometheus_rule_evaluation_failures_total{job="prometheus"}[15m])) > 0
+        for: 10m
+        keep_firing_for: 15m
+        labels: {severity: page, team: data-platform, service: metrics-store}
+        annotations:
+          summary: "a rule of the group {{ $labels.rule_group }} fails to evaluate, so its alerts cannot fire; the store's /rules page (lastError) and journalctl --user -u pgdt-prometheus name the rule"
+      - alert: PgdtRuleEvaluationsMissed
+        expr: sum by (rule_group) (increase(prometheus_rule_group_iterations_missed_total{job="prometheus"}[15m])) > 0
+        for: 15m
+        labels: {severity: ticket, team: data-platform, service: metrics-store}
+        annotations:
+          summary: "the rule group {{ $labels.rule_group }} takes longer than its interval and skips evaluations, so its alerts fire late or not at all"
 
   # Every red production check (decisions 0076 and 0077, #1204): its state as Healthchecks judges it (hc_check_up, scraped by the job
   # healthchecks of healthchecks.scrape.yml), so each check keeps its one pinger. The rules are generic over the label `name`, so every

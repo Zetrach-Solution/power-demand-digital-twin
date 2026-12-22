@@ -211,7 +211,8 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
             "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
-            "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket"}
+            "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
+            "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -231,6 +232,10 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     assert {n: ALERTS[n]["labels"] for n in ("PgdtMetricsStoreReloadFailed", "PgdtAlertRouterReloadFailed")} == {
         "PgdtMetricsStoreReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "metrics-store"},
         "PgdtAlertRouterReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "alerting"}}
+    # #1653: a rule that fails to evaluate pages (its own alert may be a page); a group that skips evaluations is a ticket
+    assert {n: ALERTS[n]["labels"] for n in ("PgdtRuleEvaluationFailing", "PgdtRuleEvaluationsMissed")} == {
+        "PgdtRuleEvaluationFailing": {"severity": "page", "team": "data-platform", "service": "metrics-store"},
+        "PgdtRuleEvaluationsMissed": {"severity": "ticket", "team": "data-platform", "service": "metrics-store"}}
     # #1619: a failing issue receiver pages, as the alerting service's own
     assert ALERTS["PgdtAlertDeliveryFailing"]["labels"] == {"severity": "page", "team": "data-platform", "service": "alerting"}
 

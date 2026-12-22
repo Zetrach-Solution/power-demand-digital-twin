@@ -4199,7 +4199,8 @@ Every alert carries `severity`, `team` and `service` ("Alert handling"); the gro
 change to the rules, the scrape jobs or the routes needs no hand step: the deploy's installer reloads every active unit that declares
 `ExecReload=` (the store, the router, the blackbox and statsd exporters) once the clone is at the release. A reload of a bad file keeps the
 old configuration and opens a ticket (group `pgdt-meta`: `PgdtMetricsStoreReloadFailed`, `PgdtAlertRouterReloadFailed`; the unit's journal
-names the bad line). A changed unit file still takes effect only at the unit's next restart.
+names the bad line). A rule that fails to evaluate opens an issue (`PgdtRuleEvaluationFailing`, a page), and so does a group that skips
+evaluations (`PgdtRuleEvaluationsMissed`, a ticket); the store's `/rules` page (`lastError`) and the unit's journal name the rule. A changed unit file still takes effect only at the unit's next restart.
 
 **The production API's metrics** (slice 3a). The production API sends `http.server.request.duration` every minute to the agent collector
 of `pgdt-prd` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318`, set in `pgdt-prd-api.service`, with `deployment.environment.name=production`
