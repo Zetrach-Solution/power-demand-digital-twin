@@ -3,10 +3,10 @@ the plan's proof, as tests/unit/test_pub_loader_binds.py is for the first part.
 
 For every statement the second part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by interpolation, for
 recorded-looking run ids and station keys. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
-the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the findings' keys and definitions, the headroom map's definition names, the
+the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the headroom map's definition names, the
 station keys of the headroom and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
-level-2 and level-3 proof. The series' rollback also deletes the run's ranks and typical days since dbt writes them (#1598, #1569); the service areas (#1580)
-and the frames (#1591) are dbt's. No database."""
+level-2 and level-3 proof. The series' rollback also deletes the run's ranks and typical days since dbt writes them (#1598, #1569); the service areas (#1580),
+the frames (#1591) and the findings (#1605) are dbt's. No database."""
 import hashlib
 import json
 import pathlib
@@ -19,7 +19,6 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "db" / "pub"))
 sys.path.insert(0, str(ROOT / "tests" / "unit"))
 import apply_pub  # noqa: E402
-import load_findings as lf  # noqa: E402
 import load_headroom as lh  # noqa: E402
 import load_station_series as lse  # noqa: E402
 from test_pub_loader_binds import PUB_RUNS, Pub, any_of, in_list  # noqa: E402
@@ -69,51 +68,8 @@ def build_info(run):
     return f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'"
 
 
-def roster_join(run):
-    return ("SELECT s.station_key || chr(9) || s.utility || chr(9) || s.rank_eligible_member::int || chr(9) || i.rank_eligible_strict::int\n"
-            f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'")
-
-
 def ending(commit):
     return "COMMIT;\n" if commit else "ROLLBACK;\n"
-
-
-# ---- db/pub/load_findings.py ---------------------------------------------------------------------------------------------------------------------
-def old_findings_script(run_id, table, block, commit):
-    names = ", ".join("'" + k + "'" for k in lf.KEYS)
-    stored = f"SELECT 'stored' || chr(9) || key || chr(9) || body::text FROM {table} WHERE run_id = '{run_id}' AND key IN ({names}) ORDER BY key COLLATE \"C\";\n"
-    return ("BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-            "CREATE TEMP TABLE fd_in (key text PRIMARY KEY, body jsonb) ON COMMIT DROP;\n"
-            "COPY fd_in (key, body) FROM STDIN;\n" + block + "\\.\n"
-            f"INSERT INTO {table} (run_id, key, body) SELECT '{run_id}', key, body FROM fd_in ON CONFLICT (run_id, key) DO UPDATE SET body = EXCLUDED.body;\n"
-            "DO $check$ DECLARE bad text; BEGIN\n"
-            f"  SELECT string_agg(i.key, ', ') INTO bad FROM fd_in i LEFT JOIN {table} t ON t.run_id = '{run_id}' AND t.key = i.key WHERE t.key IS NULL OR t.body <> i.body;\n"
-            "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'the table differs from the rows sent for: %', bad; END IF;\n"
-            "END $check$;\n"
-            "SELECT 'loaded' || chr(9) || count(*) FROM fd_in;\n" + stored + ending(commit))
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_findings_statements_are_the_old_text_with_the_keys_and_definitions_as_arrays(run, db, export, monkeypatch):
-    bodies = {k: {"key": k, "note": "it's 5%"} for k in lf.KEYS}
-    block = apply_pub.copy_block([{"key": k, "body": lf.as_json(bodies[k])} for k in lf.KEYS], ("key", "body"))
-    for _, table in lf.TABLES:
-        for commit in (False, True):
-            assert lf.table_script(run, table, bodies, commit) == old_findings_script(run, table, block, commit).replace(in_list(lf.KEYS), any_of(lf.KEYS))
-    p = db()
-    lf.main(["--run-id", run, "--rollback"])
-    old = (f"BEGIN;\nDELETE FROM pub.finding WHERE run_id = '{run}' AND key {in_list(lf.KEYS)};\n"
-           f"DELETE FROM pub_internal.finding WHERE run_id = '{run}' AND key {in_list(lf.KEYS)};\nCOMMIT;\n")
-    assert p.data == [old.replace(in_list(lf.KEYS), any_of(lf.KEYS))]
-    monkeypatch.setattr(lf.sc, "load_notes", lambda path: {"stations": {"K/1": {}}})
-    monkeypatch.setattr(lf.station_series, "plan", lambda notes, files, read: [{"key": "K/1", "net": b""}])
-    p = db(["1", "K/1\tTEPCO\t1\t1", "".join(f"{n}\t1\n" for n in lf.DEFINITIONS), "TEPCO", "X"])
-    with pytest.raises(SystemExit, match="load the series first"):
-        lf.main(["--run-id", run] + export)
-    assert p.sql == [build_info(run), roster_join(run),
-                     f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name {any_of(lf.DEFINITIONS)}",
-                     f"SELECT utility FROM pub.area WHERE run_id = '{run}' ORDER BY north_south, utility COLLATE \"C\"",
-                     f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"]
 
 
 # ---- db/pub/load_headroom.py ---------------------------------------------------------------------------------------------------------------------

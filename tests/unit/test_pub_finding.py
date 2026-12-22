@@ -19,7 +19,6 @@ import sys
 import types
 
 import duckdb
-import jinja2
 import numpy as np
 import pytest
 import yaml
