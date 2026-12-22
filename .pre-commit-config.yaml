@@ -581,7 +581,6 @@ repos:
             db/pub/hash_fill1\.py$|
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
-            db/pub/load_headroom\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/pub-restore\.sh$|
             db/pub/restore_check\.py$|
@@ -683,7 +682,6 @@ repos:
             db/pub/hash_fill1\.py$|
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
-            db/pub/load_headroom\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
