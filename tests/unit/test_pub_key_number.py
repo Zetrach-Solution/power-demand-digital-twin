@@ -2,8 +2,8 @@
 dbt/tests/pub_build/ and the build role's migration. dbt is not in the engine's lock, so each file is compiled here the way dbt renders it (Jinja with
 the project's vars) and run in DuckDB, the engine and the version (2.0.1) of dbt's own lock (dbt/uv.lock) that the pub target runs it on.
 
-The parity of step 5 is held here: the stage's rows are the rows db/pub/load_key_numbers.py's rows_of gives, on the DOC fixture and on the real file,
-compared as sets of (key, value, unit, file_sha256)."""
+The parity of step 5 is held here: the stage's rows are the rows the retired Python loader of db/pub/ (its rows_of) gave, whose rule `reference` below
+restates in Python, on the DOC fixture and on the real file, compared as sets of (key, value, unit, file_sha256). It replaces that loader's tests."""
 import hashlib
 import json
 import pathlib
@@ -21,12 +21,12 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "db" / "pub"))
 sys.path.insert(0, str(REPO / "db" / "flyway"))
 import apply_pub  # noqa: E402
-import load_key_numbers as loader  # noqa: E402
 import migrate  # noqa: E402
 import restore_check  # noqa: E402
 
 from dt.core import disclosure_rules as rules  # noqa: E402
 from dt.core import seal  # noqa: E402
+from dt.publish import build_record  # noqa: E402
 
 DBT = REPO / "dbt"
 STAGE = DBT / "models" / "pub_build" / "stg_pub__key_number.sql"
@@ -67,8 +67,13 @@ def stops(path):
     return sorted(con.execute(compiled(STOPS, path, refs={"stg_pub__key_number": "stg_pub__key_number"})).fetchall(), key=str)
 
 
-def loaded(path):
-    return {tuple(r[c] for c in COLUMNS) for r in loader.rows_of(path)[0]}
+def reference(path):
+    """The retired loader's rows, by its rule: restore_check's flattening, the published list, a float's repr, the digits of an int, a boolean as
+    Python prints it, and the sha256 of the file with CRLF read as LF."""
+    raw = pathlib.Path(path).read_bytes()
+    sha = hashlib.sha256(build_record.content_bytes(raw, "lf")).hexdigest()
+    return {(k, repr(v) if isinstance(v, float) else str(v), None, sha) for k, v in restore_check.flatten(json.loads(raw.decode("utf-8"))).items()
+            if rules.key_number_listed(k, rules.KEY_NUMBERS_PUBLISHED)}
 
 
 @pytest.fixture
@@ -95,9 +100,9 @@ def test_the_rows_are_the_published_leaves_as_text_with_the_files_hash_and_prove
 
 @pytest.mark.parametrize("which", ["fixture", "real file"])
 def test_the_stage_is_the_loaders_rows_with_no_differing_row(kn, which):
-    """Step 5's parity: the symmetric difference between the stage and load_key_numbers.rows_of is empty, and so the count is equal."""
+    """Step 5's parity: the symmetric difference between the stage and the retired loader's rows is empty, and so the count is equal."""
     path = kn if which == "fixture" else KEY_NUMBERS
-    new, old = set(stage_rows(path)), loaded(path)
+    new, old = set(stage_rows(path)), reference(path)
     assert new ^ old == set() and len(stage_rows(path)) == len(old) > 0
 
 
@@ -111,7 +116,7 @@ def test_a_float_is_written_as_python_writes_it(tmp_path):
 def test_lists_and_underscore_keys_are_left_out_as_restore_check_flattens(tmp_path):
     path = write(tmp_path, {"regions": 10, "capture": {"a": [1, 2], "_b": 3, "c": {"_d": 4, "e": False}}, "_x": {"regions": 1}})
     assert [(k, v) for k, v, _u, _s in stage_rows(path)] == [("capture.c.e", "False"), ("regions", "10")]
-    assert set(stage_rows(path)) == loaded(path)
+    assert set(stage_rows(path)) == reference(path)
 
 
 def test_the_stops_are_the_loaders(tmp_path):
@@ -121,9 +126,21 @@ def test_the_stops_are_the_loaders(tmp_path):
     assert stops(write(tmp_path, {"regions": ""})) == [("not a number or a boolean", "regions")]
     assert stops(write(tmp_path, {"stations": {"estimated": 1}})) == [("no key number", None)]
     assert stops(write(tmp_path, {"capture": {"a\tb": 1}})) == [("a tab or a line break", "capture.a\tb")]
-    for doc in ({**DOC, "brand_new": {"count": 1}}, {"regions": None}, {"regions": "x"}, {"stations": {"estimated": 1}}, {"capture": {"a\tb": 1}}):
-        with pytest.raises(SystemExit):                                                         # each one the loader stopped on too
-            loader.rows_of(write(tmp_path, doc))
+    # a key under tiers outside its two published prefixes and its basis stops too (the Validator's conditions, 2026-10-28)
+    new_split = {"regions": 10, "tiers": {"register": {"total": {"T1": 1}, "by_area": {"TEPCO": {"T1": 1}}, "basis": "words", "new_split": {"T1": 1}}}}
+    assert stops(write(tmp_path, new_split)) == [("in neither list", "tiers.register.new_split.T1")]
+
+
+def test_every_tier_placeholder_of_the_copy_is_a_published_row_of_the_real_file_and_the_held_back_text_is_not():
+    """22 `{kn:tiers...}` placeholders could not be filled while `tiers` was held back (the Validator's interim acceptance, 2026-10-28)."""
+    keys = {k for k, _v, _u, _s in stage_rows()}
+    wanted = {m for f in (REPO / "docs" / "product" / "copy").glob("*.md") for m in re.findall(r"\{kn:(tiers\.[^}]+)\}", f.read_text(encoding="utf-8"))}
+    assert wanted and wanted <= keys, sorted(wanted - keys)
+    areas = {k.split(".")[3] for k in keys if k.startswith("tiers.register.by_area.")}
+    assert sum(1 for k in keys if k.startswith("tiers.register.")) == 4 + 4 * len(areas)
+    every = restore_check.flatten(json.loads(KEY_NUMBERS.read_text(encoding="utf-8")))
+    assert isinstance(every["capture_fy2024.note"], str) and "capture_fy2024.note" not in keys     # the note exists, so the hold-back does something
+    assert not any(k.startswith(("tiers.register.basis", "valid_tiers", "src_layers", "stations.estimated", "stations.registry_daicho")) for k in keys)
 
 
 def test_the_rows_carry_the_digest_of_the_lf_form_whether_the_checkout_is_crlf_or_lf(tmp_path):

@@ -41,7 +41,7 @@ sources:
           - {name: lang, data_type: text, description: "The language of the text: en or ja."}
           - {name: text, data_type: text, description: "The text exactly as the copy file has it."}
       - name: key_number
-        description: "The published figures of a run: the keys of docs/key_numbers.json that the disclosure rules publish, each stored as text with the file's sha256. Filled by db/pub/load_key_numbers.py; nothing is computed there."
+        description: "The published figures of a run: the keys of docs/key_numbers.json that the disclosure rules publish, each stored as text with the file's sha256. Built by dbt's target pub (dbt/models/pub_build/, model pub_key_number); nothing is computed there."
         columns:
           - {name: run_id, data_type: text, description: "The run the figures were loaded for."}
           - {name: key, data_type: text, description: "The figure's dotted key in docs/key_numbers.json."}

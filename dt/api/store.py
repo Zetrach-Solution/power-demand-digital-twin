@@ -422,7 +422,8 @@ def curve(blob: bytes | memoryview | None) -> list[float] | None:
 
 
 def key_number_value(text: str) -> bool | int | float:
-    """A stored key number back to its type: db/pub/load_key_numbers.py writes a boolean as Python prints it, an int as digits, a float in the shortest text that reads back."""
+    """A stored key number back to its type: `dbt build --target pub --select tag:pub_build` (dbt/models/pub_build/stg_pub__key_number.sql) writes a boolean
+    as Python prints it, an int as digits, a float in the shortest text that reads back."""
     if text in ("True", "False"):
         return text == "True"
     try:

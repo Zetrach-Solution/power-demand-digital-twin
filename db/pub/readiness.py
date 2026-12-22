@@ -67,7 +67,7 @@ def check(ro, internal, env=os.environ):
         out.append(("OK" if name in have else "MISSING", f"build definition {name}", "" if name in have else "record it (dt/publish/build_record.py, db/pub/load_build_record.py)"))
     keys = {r[0] for r in one(ro, "SELECT key FROM pub.key_number WHERE run_id = %s", (run,))}
     for name in KEY_NUMBERS:
-        out.append(("OK" if name in keys else "MISSING", f"key number {name}", "" if name in keys else "regenerate docs/key_numbers.json (dt/publish/gen_key_numbers.py) and load it (db/pub/load_key_numbers.py)"))
+        out.append(("OK" if name in keys else "MISSING", f"key number {name}", "" if name in keys else "regenerate docs/key_numbers.json (dt/publish/gen_key_numbers.py) and build it (dbt build --target pub --select tag:pub_build, from dbt/)"))
     langs = {r[0]: r[1] for r in one(ro, "SELECT lang, count(*) FROM pub.product_copy WHERE run_id = %s AND key NOT IN ('_copy.order', '_copy.commit') GROUP BY lang", (run,))}
     for lang in ("en", "ja"):
         out.append(("OK" if langs.get(lang) else "MISSING", f"product text ({lang})", f"{langs.get(lang, 0)} rows" if langs.get(lang) else "load it (db/pub/load_product_text.py)"))

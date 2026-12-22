@@ -2938,7 +2938,8 @@ publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_bu
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: the migration's trigger `key_number_build_refuses_sealed_run` refuses `pub_build_w`'s insert or delete
 in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-`db/pub/load_key_numbers.py` stays the fill until steps 1 to 3 have run clean. The Operator's steps, once, in this order:
+It is the only fill of `pub.key_number`: the Python loader is retired. No unsealed run is built by it until steps 1 to 3 have run clean.
+The Operator's steps, once, in this order:
 
 ```bash
 # 1. Flyway applies the role's migration (Migrations through Flyway); then set pub_build_w's password out of band and write its DSN file (mode 0600)
@@ -2947,7 +2948,7 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PU
   .venv/bin/dbt build --target pub --select stg_pub__key_number
 # 3. read-only: the stage's published rows against that run's pub.key_number (symmetric difference, count, and the fingerprint line of that
 #    release's expected.tsv). All must match before dbt builds an unsealed run.
-# 4. each run after that, in place of load_key_numbers.py:
+# 4. each run after that, after the build record (load_build_record.py) and before the seal:
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> .venv/bin/dbt build --target pub --select tag:pub_build
 ```
 

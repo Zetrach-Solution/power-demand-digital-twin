@@ -24,7 +24,6 @@ import apply_pub  # noqa: E402
 import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
-import load_key_numbers as lkn  # noqa: E402
 import load_lens as llens  # noqa: E402
 import load_product_text as lpt  # noqa: E402
 import load_station_primary_kv as lkv  # noqa: E402
@@ -175,30 +174,7 @@ def test_the_legend_scale_statements_are_the_old_text(run, pub, monkeypatch):
     assert p.data == [rls.script(run, "12.3456")]
 
 
-# ---- db/pub/load_key_numbers.py and load_product_text.py ----------------------------------------------------------------------------------------
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_key_number_load_is_the_old_text(run, pub, tmp_path):
-    rows = [{"key": "stations.headline", "value": "1", "unit": None, "file_sha256": H64}]
-    columns = ("key", "value", "unit", "file_sha256")
-    readback = f"SELECT 'stored' || chr(9) || key || chr(9) || value || chr(9) || file_sha256 FROM pub.key_number WHERE run_id = '{run}' ORDER BY key COLLATE \"C\";\n"
-    assert lkn.readback_sql(run) == readback
-    for commit in (False, True):
-        assert lkn.script(run, rows, commit) == (
-            "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
-            "CREATE TEMP TABLE kn_in (key text PRIMARY KEY, value text NOT NULL, unit text, file_sha256 text NOT NULL) ON COMMIT DROP;\n"
-            f"COPY kn_in ({', '.join(columns)}) FROM STDIN;\n" + roster_loader.copy_block(rows, columns) + "\\.\n"
-            f"INSERT INTO pub.key_number (run_id, {', '.join(columns)}) SELECT '{run}', {', '.join(columns)} FROM kn_in\n"
-            " ON CONFLICT (run_id, key) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit, file_sha256 = EXCLUDED.file_sha256;\n"
-            + readback + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    p = pub()
-    lkn.main(["--run-id", run, "--rollback"])
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.key_number WHERE run_id = '{run}';\nCOMMIT;\n"]
-    p = pub("1", "a.stray.key")
-    with pytest.raises(SystemExit, match="not in the file"):
-        lkn.main(["--run-id", run])
-    assert p.sql == [f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'", f"SELECT key FROM pub.key_number WHERE run_id = '{run}'"]
-
-
+# ---- db/pub/load_product_text.py ----------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_product_text_load_is_the_old_text(run, pub, monkeypatch):
     rows = [{"key": "pub.Headline", "lang": "ja", "text": "it's 5%"}]

@@ -3,8 +3,8 @@ import json
 import pathlib
 
 import pytest
+from test_pub_key_number import stage_rows
 
-from db.pub import load_key_numbers as loader
 from db.pub import restore_check
 from dt.core import disclosure_rules as rules
 from dt.publish import panel_key_numbers as pk
@@ -100,9 +100,9 @@ def test_the_committed_file_carries_the_section_as_the_panel_gives_it():
 
 
 def test_the_real_file_loads_as_key_numbers():
-    rows, flat = loader.rows_of(ROOT / "docs" / "key_numbers.json")
-    assert any(r["key"].startswith("validation_panel.whole_station.KANSAI.n") for r in rows)
-    assert not any(r["key"].startswith(("validation_panel.units", "validation_panel.basis")) for r in rows)
+    keys = [key for key, _value, _unit, _sha in stage_rows(ROOT / "docs" / "key_numbers.json")]   # the dbt stage's compiled SQL, as pub.key_number is built
+    assert any(k.startswith("validation_panel.whole_station.KANSAI.n") for k in keys)
+    assert not any(k.startswith(("validation_panel.units", "validation_panel.basis")) for k in keys)
 
 
 def test_no_published_key_of_the_real_file_carries_a_per_station_score_for_an_area_below_the_threshold():
