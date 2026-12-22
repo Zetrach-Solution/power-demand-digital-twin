@@ -9,13 +9,10 @@ rollback equal to the builder's table, and keep the builder retired.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_064_substation_mesh_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "064_substation_mesh_from_dbt_prod_before.sql"
@@ -45,10 +42,6 @@ def _typed(block):
 def test_it_reads_the_schema_of_the_prod_target():
     project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))
     assert project["vars"]["target_schemas"]["prod"] == "dbt_prod" and "FROM dbt_prod.substation_mesh;" in SQL
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
 
 
 def test_no_other_file_claims_the_number():

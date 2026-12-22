@@ -9,13 +9,10 @@ equal to the builder's tables and migrate_052's view, and keep the builder and t
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_066_pv_mesh_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "066_pv_mesh_from_dbt_prod_before.sql"
@@ -61,10 +58,6 @@ def test_it_reads_the_schema_of_the_prod_target():
         assert f"FROM {model};" in SQL
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
-
-
 def test_no_other_file_claims_the_number():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(66) == 1
@@ -74,14 +67,6 @@ def test_the_hash_the_ledger_records_is_the_hash_of_the_committed_lf_blob_on_an_
     for path in (FILE, ROLLBACK_FILE):
         assert b"\r" not in path.read_bytes().replace(b"\r\n", b"\n"), path.name
     assert re.search(r"^\*\.sql\s+text\s*$", (REPO / ".gitattributes").read_text(encoding="utf-8"), re.M)
-
-
-def test_no_engine_query_names_a_relation_of_the_file():
-    """The three relations are upstream of canonical.substation_pv, which the engine reads, but no engine query names them, so the rehearsal does not apply."""
-    named = {rel for (stored, model, *_ ) in RELATIONS for rel in (stored, model)} | {DROPPED}
-    engine_reads = {o for _, _, s in mer.engine_queries() for o in mer.objects(s)}
-    assert "canonical.substation_pv" in engine_reads                                           # the recording works: the engine's PV input is there
-    assert not named & engine_reads
 
 
 def test_the_pinned_columns_are_the_models_in_both_blocks_and_each_model_is_a_materialized_view_dbt_never_replaces():

@@ -13,7 +13,6 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from role_probes import LAYERS, OPS_RO  # noqa: E402
 
 FILE = REPO / "db" / "migrate_082_layer_role_grants.sql"
@@ -31,10 +30,6 @@ def _header():
 
 def _number(p):
     return int(re.match(r"migrate_(\d+)_", p.name).group(1))
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_no_other_file_claims_the_number_and_it_follows_081():

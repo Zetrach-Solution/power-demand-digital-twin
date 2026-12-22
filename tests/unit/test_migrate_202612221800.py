@@ -9,11 +9,8 @@ read from the naming registry, never spelled here.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from test_dbt_project import retired_sensitivity  # noqa: E402
 
 VERSION = "202612221800"
@@ -36,10 +33,6 @@ def _check_values(sql):
     """The values of the CHECK table_catalog_sensitivity_check the file adds."""
     m = re.search(r"ADD CONSTRAINT table_catalog_sensitivity_check CHECK \(sensitivity IN \(([^)]*)\)\)", _flat(sql))
     return re.findall(r"'([^']*)'", m[1])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():

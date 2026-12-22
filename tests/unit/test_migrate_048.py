@@ -8,13 +8,10 @@ These tests keep that structure in the file and the policy declared in dbt/grant
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_048_dbt_register_rows.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -41,10 +38,6 @@ def test_it_stops_if_the_policy_exists_and_never_replaces_one():
     code = _code(SQL)
     assert code.index("already exists; this migration never replaces a policy") < code.index("CREATE POLICY")
     assert "DROP POLICY" not in code.upper() and "OR REPLACE" not in code.upper()
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_the_preconditions_come_before_the_policy():

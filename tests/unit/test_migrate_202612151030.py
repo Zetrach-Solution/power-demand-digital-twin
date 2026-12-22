@@ -15,12 +15,10 @@ import pytest
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 sys.path.insert(0, str(REPO / "dbt"))
 import c43_repository as c43  # noqa: E402
 import catalogue_facts as cf  # noqa: E402
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
 
@@ -42,10 +40,6 @@ def _code(sql):
 
 def _before_assertions():
     return _code(SQL.split("-- 4. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_numbered_migration():

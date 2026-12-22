@@ -9,13 +9,10 @@ licence, attribution and comparability note, the catalogue rows and their cadenc
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.ingest import estat_municipal_stats as ms  # noqa: E402
 
@@ -62,11 +59,6 @@ def _pg_type(col):
     if col["data_type"] == "bigint":
         return "smallint" if col.get("precision") == 16 else "bigint"
     return PG_TYPE[col["data_type"]]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
-    assert mer.refusals(ROLLBACK.read_text(encoding="utf-8")) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():

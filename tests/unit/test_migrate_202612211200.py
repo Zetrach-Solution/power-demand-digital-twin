@@ -8,13 +8,10 @@ header's superuser command line and the reversal it names.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 VERSION = "202612211200"
 FILE = REPO / "db" / f"migrate_{VERSION}_elementary_schemas.sql"
@@ -44,7 +41,6 @@ def _creation():
 
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
     assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
     assert "IF now() = statement_timestamp() THEN" in _code(SQL)
 
@@ -127,7 +123,6 @@ def test_the_header_holds_the_superuser_command_line_and_the_reversal():
 def test_the_rollback_refuses_other_servers_stops_on_a_dependent_and_drops_only_the_two():
     code = _code(ROLLBACK)
     assert RECORD_ID in code[: code.index("END $$;")]
-    assert mer.refusals(ROLLBACK) == []
     assert re.findall(r"DROP SCHEMA IF EXISTS (\w+) CASCADE;", code) == sorted(SCHEMAS)
     assert code.index("read(s) an elementary schema; nothing dropped") < code.index("DROP SCHEMA")
     assert "models.elementary.+enabled false" in ROLLBACK

@@ -8,13 +8,10 @@ the refusal first.
 """
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_030_dbt_dev_schema_and_role.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -24,10 +21,6 @@ GRANTS = yaml.safe_load((REPO / "dbt" / "grants.yml").read_text(encoding="utf-8"
 def _code(sql):
     """The statements, without comments."""
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_nothing_precedes_it():

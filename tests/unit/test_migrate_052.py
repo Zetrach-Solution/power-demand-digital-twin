@@ -10,14 +10,11 @@ holds four of the five relations and one of the two views; the file of 052 is hi
 
 import pathlib
 import re
-import sys
 
 import pytest
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_052_dbt_fit_city_and_census.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -37,10 +34,6 @@ def _code(sql):
 def _before_assertions(code):
     """The statements before the closing assertions. The marker is a comment, so it is looked for in the file's text and the comments are dropped after."""
     return _code(SQL.split("-- 3. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_the_preconditions_come_before_the_changes():

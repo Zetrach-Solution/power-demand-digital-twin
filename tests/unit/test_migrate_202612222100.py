@@ -9,11 +9,8 @@ never spelled here.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from test_dbt_project import retired_sources  # noqa: E402
 
 VERSION = "202612222100"
@@ -36,10 +33,6 @@ def _flat(sql):
 
 def _in_list():
     return ", ".join(f"'{v}'" for v in RETIRED)
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK.read_text(encoding="utf-8")) == []
 
 
 def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():

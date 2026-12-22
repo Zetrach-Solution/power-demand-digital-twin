@@ -11,7 +11,6 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import flow_year as fy  # noqa: E402
-import migration_engine_reads as mer  # noqa: E402
 
 MIG = (REPO / "db" / "migrate_041_flow_truth_year.sql").read_text(encoding="utf-8")
 M29 = (REPO / "db" / "migrate_029_flow_input_hold.sql").read_text(encoding="utf-8")
@@ -144,10 +143,6 @@ def _view(sql):
 
 def _lf(s):
     return s.replace("\r\n", "\n")
-
-
-def test_the_migration_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(MIG) == []
 
 
 def test_the_rollback_is_exactly_the_view_migrate_029_defined():

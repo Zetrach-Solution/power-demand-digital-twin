@@ -95,11 +95,10 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_s
 "tests/**" = ["S608"]
 "pipelines/persist_stage2_fy2024.py" = ["S608"]
 # The files the rule widening of Zetrach-Solution/power-grid-dt-history#1943 left as they were: the class R estimation engine (dt/engine/estimate/v6_5),
-# held out of a lint-only change, and two governance checkers whose self-tests need a database. Each line holds exactly the codes its file holds
+# held out of a lint-only change, and a governance checker whose self-test needs a database. Each line holds exactly the codes its file holds
 # today; the file's owner clears the codes and deletes the line in one change.
 "dt/engine/estimate/v6_5/engine.py" = ["B905", "I001", "S608", "UP009"]
 "governance/engine_equivalence.py" = ["B905"]
-"governance/migration_engine_reads.py" = ["I001"]
 
 # What ruff format holds: dt/ whole, packages/, orchestration/dags/ and tests/unit/srcnorm.py. Everything else is excluded below; a path leaves this list in the
 # pull request that formats it, and that formatting commit goes into .git-blame-ignore-revs (git config blame.ignoreRevsFile .git-blame-ignore-revs).

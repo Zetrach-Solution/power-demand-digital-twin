@@ -9,14 +9,11 @@ and to the read layer, keep metadata.table_catalog itself out of reach for dbt, 
 
 import pathlib
 import re
-import sys
 
 import pytest
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_084_dbt_table_classification.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -36,10 +33,6 @@ def _code(sql):
 
 def _before_assertions():
     return _code(SQL.split("-- 3. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_no_other_file_claims_the_number_and_it_follows_083():

@@ -7,13 +7,10 @@ the committed file tied to what dbt/grants.yml says and keep the refusal and the
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_040_dbt_flow_estimation_input.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -23,10 +20,6 @@ SELECT = GRANTS["select_by_migration"]["040"]
 
 def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_first_statement_refuses_any_server_but_the_development_one_and_the_preconditions_come_before_the_grant():

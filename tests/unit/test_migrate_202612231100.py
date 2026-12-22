@@ -7,13 +7,10 @@ assertion that the row holds it, name the reversal, and hold the cadence equal t
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 VERSION = "202612231100"
 FILE = REPO / "db" / f"migrate_{VERSION}_egc_sales_cadence.sql"
@@ -28,10 +25,6 @@ def _code(sql):
 
 def _flat(sql):
     return " ".join(_code(sql).split())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():

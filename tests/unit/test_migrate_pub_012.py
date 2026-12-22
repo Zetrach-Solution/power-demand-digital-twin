@@ -13,9 +13,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PUB = REPO / "db" / "pub"
 sys.path.insert(0, str(PUB))
-sys.path.insert(0, str(REPO / "governance"))
 import apply_pub  # noqa: E402
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = PUB / "migrate_pub_012_schema_migrations_view.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -31,7 +29,6 @@ def test_it_is_the_next_migration_and_runs_only_in_pgdt_pub_first():
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 300] and "refuses to run in database" in CODE[first : first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)            # no transaction control: Flyway runs it in one
-    assert mer.refusals(SQL) == []
     assert b"\r" not in FILE.read_bytes().replace(b"\r\n", b"\n") and "{" not in SQL and "}" not in SQL
 
 

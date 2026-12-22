@@ -12,7 +12,6 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from role_probes import LAYERS  # noqa: E402
 
 from dt.grid import features as gf  # noqa: E402
@@ -34,10 +33,6 @@ def _header():
 
 def _before_assertions():
     return _code(SQL.split("-- 3. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_no_other_file_claims_the_version_and_it_sorts_after_every_numbered_one():

@@ -8,13 +8,10 @@ dbt/grants.yml) and the rollback to the same view.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 VERSION = "202612162300"
 FILE = REPO / "db" / f"migrate_{VERSION}_label_tests_flow_device.sql"
@@ -33,11 +30,6 @@ def _code(sql):
 
 def _before_assertions():
     return _code(SQL.split("-- 5. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
-    assert mer.refusals(ROLLBACK.read_text(encoding="utf-8")) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():

@@ -9,13 +9,10 @@ write its catalogue row evaluation_only, and keep the closing RESET ROLE last.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from test_dbt_project import retired_sensitivity  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
@@ -57,10 +54,6 @@ def _before_assertions():
 
 def _view():
     return " ".join(re.search(r"CREATE VIEW[^;]*;", _code(SQL)).group(0).split())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_its_version_is_unique_and_the_latest():

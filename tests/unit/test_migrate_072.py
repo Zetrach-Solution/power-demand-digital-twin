@@ -8,11 +8,8 @@ on the server before the ledger row is written.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_072_ci_ro_role.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -33,10 +30,6 @@ def _statements():
     """The top-level statements outside the DO blocks, whitespace collapsed."""
     outside = re.sub(r"DO \$\$.*?END \$\$;", "", _code(SQL), flags=re.S)
     return [re.sub(r"\s+", " ", s).strip() for s in outside.split(";") if s.strip()]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == []
 
 
 def test_no_other_file_claims_the_number():

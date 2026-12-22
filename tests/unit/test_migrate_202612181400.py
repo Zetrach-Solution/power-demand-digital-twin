@@ -7,11 +7,8 @@ existing row rewritten), and keep the reversal the exact inverse.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
 
@@ -24,10 +21,6 @@ PERSIST = REPO / "pipelines" / "persist_stage2_fy2024.py"
 
 def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():

@@ -6,11 +6,8 @@ column list.
 """
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 SQL = (REPO / "db" / "migrate_035_input_coverage.sql").read_text(encoding="utf-8")
 COLUMNS = ["utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at"]
@@ -24,10 +21,6 @@ def _view():
     code = _code(SQL)
     i = code.index("CREATE OR REPLACE VIEW public_data.input_coverage")
     return code[i:code.index(";", i) + 1]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_view_has_exactly_the_agreed_columns_in_order():

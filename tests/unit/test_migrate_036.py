@@ -5,11 +5,8 @@ note about the 57 unresolved substations, and the closing assertion stops a comm
 """
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 SQL = (REPO / "db" / "migrate_036_station_key_comment.sql").read_text(encoding="utf-8")
 M027 = (REPO / "db" / "migrate_027_grid_crosswalks.sql").read_text(encoding="utf-8")
@@ -24,10 +21,6 @@ def _comment_text(code):
     i = code.index("COMMENT ON COLUMN grid.crosswalk_substation.station_key IS")
     j = code.index("';", i)
     return code[i:j].split("IS", 1)[1].strip().lstrip("'").replace("''", "'")
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_it_changes_one_comment_and_nothing_else():

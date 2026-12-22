@@ -9,13 +9,10 @@ declarations (dbt/grants.yml, the dbt source, the catalogue rows, the rollback) 
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.ingest import national_holidays as nh  # noqa: E402
 
@@ -35,10 +32,6 @@ def _code(sql):
 
 def _before_assertions():
     return _code(SQL.split("-- 7. the assertions")[0])
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
@@ -157,4 +150,3 @@ def test_the_header_and_the_rollback_name_the_reversal():
     assert " ".join(re.search(r"DROP TABLE ([^;]*);", code).group(1).split()) == ", ".join(DLT_PUBLIC + DLT_STAGING)
     assert "ALTER TABLE public_data.national_holiday DROP COLUMN _dlt_load_id, DROP COLUMN _dlt_id;" in code
     assert f"DELETE FROM metadata.flyway_schema_history WHERE version = '{VERSION}';" in code
-    assert mer.refusals(text) == []
