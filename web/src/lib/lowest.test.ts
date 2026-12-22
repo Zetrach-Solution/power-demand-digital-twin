@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lowestFinite, trueMinus } from "./lowest";
+import { lowestFinite } from "./lowest";
 
 describe("the lowest hour of a series", () => {
   it("is the smallest value, signed, with its hour", () => {
@@ -20,20 +20,5 @@ describe("the lowest hour of a series", () => {
   it("is null where no hour has a value", () => {
     expect(lowestFinite([])).toBeNull();
     expect(lowestFinite([Number.NaN, Number.NaN])).toBeNull();
-  });
-});
-
-describe("the true minus sign", () => {
-  it("replaces the leading hyphen of a negative number and leaves the rest alone", () => {
-    expect(trueMinus("-1.5")).toBe("−1.5");
-    expect(trueMinus("1.5")).toBe("1.5");
-    expect(trueMinus("0.0")).toBe("0.0");
-    expect(trueMinus("-0.0")).toBe("0.0");
-    expect(trueMinus("-0")).toBe("0");
-    expect(trueMinus("-0,0")).toBe("0,0");
-    expect(trueMinus("-0.1")).toBe("−0.1");
-    expect(trueMinus("-10.0")).toBe("−10.0");
-    expect(trueMinus("−0.0")).toBe("0.0");
-    expect(trueMinus("−0.1")).toBe("−0.1");
   });
 });

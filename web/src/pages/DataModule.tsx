@@ -356,7 +356,7 @@ const columnLabel = (c: SortColumn, t: T): string => {
 
 /** A headroom value with its unit, or the hatched no-value state (the legend's own row, so the grid and the map say it the same way). */
 function valueText(v: number | undefined, lang: Lang, t: T) {
-  return v === undefined ? t("Legend, no value") : nf(v, lang, 1);
+  return v === undefined ? t("Legend, no value") : nf(v, lang, 1, true);
 }
 
 /**
@@ -719,7 +719,7 @@ export function Table({
               <td className="px-3">{areaName(r.unit.area)}</td>
               <td className="px-3">{r.unit.municipality ?? ""}</td>
               <td className="px-3 tabular-nums">
-                {r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1) : ""}
+                {r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1, true) : ""}
               </td>
               <td className="px-3 tabular-nums">
                 <Value v={r.load} lang={lang} t={t} />
@@ -761,7 +761,7 @@ export function Table({
 }
 
 function Value({ v, lang, t }: { v: number | undefined; lang: Lang; t: T }) {
-  if (v !== undefined) return <>{nf(v, lang, 1)}</>;
+  if (v !== undefined) return <>{nf(v, lang, 1, true)}</>;
   return (
     <span
       className="inline-block rounded px-1.5 text-xs text-mute"
@@ -850,7 +850,7 @@ function CardList({
               <span className="mt-1 block truncate text-xs">
                 {has("Grid, column, operating capacity") && r.unit.operatingCapacityMw !== null && (
                   <>
-                    {t("Grid, column, operating capacity")}: {nf(r.unit.operatingCapacityMw, lang, 1)}
+                    {t("Grid, column, operating capacity")}: {nf(r.unit.operatingCapacityMw, lang, 1, true)}
                   </>
                 )}
               </span>

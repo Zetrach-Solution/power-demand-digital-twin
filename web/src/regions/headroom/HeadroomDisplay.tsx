@@ -16,7 +16,7 @@ import { niceTicks } from "@/lib/ticks";
 import { button } from "@/lib/controlStyles";
 import { cn } from "@/lib/utils";
 import { START, detailDomain, hourParts, longDate, nf } from "@/lib/time";
-import { MW, withMW } from "@/lib/units";
+import { MW } from "@/lib/units";
 import { useGrid } from "@/state/store";
 import { useDirection } from "@/state/useDirection";
 
@@ -71,7 +71,7 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
           testId: "duration-marker-90",
           dataValue: String(h.reached90),
           name: reached,
-          figure: withMW(h.reached90, lang),
+          figure: `${nf(h.reached90, lang, 1, true)} ${MW}`,
           filled: true,
           size: 5,
         },
@@ -80,7 +80,7 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
           value: Math.min(h.median, top),
           testId: "duration-marker-median",
           name: t("Chart, median marker", { ns: "workbench-controls" }),
-          figure: nf(h.median, lang),
+          figure: `${nf(h.median, lang, 1, true)} ${MW}`,
           filled: false,
           size: 5,
         },

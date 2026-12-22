@@ -12,16 +12,3 @@ export function lowestFinite(values: ArrayLike<number>): { value: number; hour: 
   }
   return at < 0 ? null : { value: values[at]!, hour: at };
 }
-
-/**
- * A number as text with the typographic minus sign (U+2212) where it is negative, in place of the keyboard hyphen the number formatter writes. A value that rounds to zero in the text
- * ("-0.0", from -0.04 at one decimal) is written without a sign: a minus appears only where the displayed number is below zero.
- */
-export const trueMinus = (text: string): string => {
-  // The sign is the keyboard hyphen or, where a locale's formatter writes it, the true minus already.
-  const sign = text.startsWith("-") || text.startsWith("−");
-  if (!sign) return text;
-  const rest = text.slice(1);
-  // A value that rounds to zero in the text has no sign.
-  return /^0([.,]0+)?$/.test(rest) ? rest : "−" + rest;
-};

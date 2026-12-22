@@ -44,10 +44,10 @@ for (const lang of ["en", "ja"] as const)
       await expect(table.locator("tbody tr")).toHaveCount(12);
       await expect(table.locator("thead th[scope=col]")).toHaveCount(25);
       await expect(table.getByTestId("whatif-monthhour-cell")).toHaveCount(12 * 24);
-      // April at 18:00, the fixture's evening: its value as the helper gives it, to one decimal.
+      // April at 18:00, the fixture's evening: its value as the helper gives it, to one fixed decimal.
       const v = want.grid[side][0]![18]!;
       await expect(table.locator("tbody tr").nth(0).getByTestId("whatif-monthhour-cell").nth(18)).toContainText(
-        nf(v, lang, 1),
+        nf(v, lang, 1, true),
       );
     }
     await expect(view).not.toContainText(/best|fits|available|hosting capacity/i);

@@ -195,7 +195,7 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
                   const days = s.grid.pastDays[s.side][m]![h]!;
                   return (
                     <td key={h} className="px-px even:bg-black/5" data-past={days > 0 ? days : undefined}>
-                      <span className="whitespace-nowrap">{Number.isFinite(v) ? nf(v, lang, 1) : ""}</span>
+                      <span className="whitespace-nowrap">{Number.isFinite(v) ? nf(v, lang, 1, true) : ""}</span>
                       {/* The mark follows its value on one line, and wraps under it only where the page has no room. */}
                       {days > 0 && (
                         <>
