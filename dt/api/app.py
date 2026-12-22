@@ -17,15 +17,18 @@ The routes themselves are feature routers in dt/api/routes/, included by `create
 import functools
 import inspect
 import json
+import logging
 import pathlib
 import re
 from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
+from http import HTTPStatus
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dt import disclosure
@@ -66,6 +69,12 @@ MEMBER_REFUSED = {
 PARAMETER_NOT_ALLOWED = json.dumps(
     {"code": "parameter-not-allowed", "message": "parameter not allowed"}, separators=(",", ":")
 ).encode("utf-8")  # a member's run_id, whatever its value
+INTERNAL = json.dumps(
+    {"code": "internal", "message": "internal error"}, separators=(",", ":")
+).encode(
+    "utf-8"
+)  # the one answer to an unexpected error: no exception text, query, key or token reaches the client
+log = logging.getLogger(__name__)
 CACHE_KEY = "x-cache"  # "immutable" for a body that is the same for every audience and never changes within a run
 NO_STORE = (b"cache-control", b"no-store")
 PRIVATE_IMMUTABLE = (b"cache-control", b"private, max-age=31536000, immutable")
@@ -307,14 +316,15 @@ class DisclosureMiddleware:
                 )
             else:
                 reply = await self._answer(scope, receive, audience, opened, method, path)
-        except Exception:  # a handler that raised: it propagates (the server answers 500 and prints the traceback) and the finally logs the 500
-            raise
+        except Exception:  # the last-resort handler: a handler that raised is answered with the one generic 500; the traceback goes to the log only
+            log.exception("unhandled exception answering %s %s", method, path)
+            reply = _packed(500, INTERNAL, refusal="internal")
         except BaseException:  # a cancelled request: logged as aborted
             aborted = True
             raise
         finally:
             # The one place the access log is written, whatever the request ends in. `reply` is what the client is about to receive; it is None only when
-            # an exception is leaving, and the client then gets the server's 500 (nothing of ours has been sent, so no earlier status can have reached it).
+            # a request is cancelled, and then nothing is sent (the handler's messages are buffered, so no status of ours has reached the client).
             logged = self._record(scope, method, path, opened, reply, aborted)
         if (
             not logged and reply.status != 401
@@ -427,9 +437,7 @@ class DisclosureMiddleware:
             and not any(rx.match(path) for rx in self.byte_routes)
         ):
             # only JSON passes through `for_audience`; bytes reach a member only from a route that declared member-safe sources (check_routes)
-            return _packed(
-                500, json.dumps({"code": "internal", "message": "internal error"}).encode()
-            )
+            return _packed(500, INTERNAL)
         if is_json and body:
             parsed = json.loads(body)
             if (
@@ -438,9 +446,7 @@ class DisclosureMiddleware:
                 and disclose.for_audience(parsed, disclose.MEMBER) != parsed
             ):
                 # an immutable body must be the same for every audience: if member disclosure would change it, it holds something audience-specific
-                return _packed(
-                    500, json.dumps({"code": "internal", "message": "internal error"}).encode()
-                )
+                return _packed(500, INTERNAL)
             body = json.dumps(
                 disclose.for_audience(parsed, audience), ensure_ascii=False, separators=(",", ":")
             ).encode("utf-8")
@@ -673,6 +679,19 @@ def create_app(
         return JSONResponse(
             status_code=400,
             content={"code": "bad-request", "message": "a parameter is missing or malformed"},
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+        """Starlette answers an unmatched route, or a framework HTTP error, with `{"detail": ...}`; the contract has one error shape, so a 404 is the
+        one fixed 404 and any other status is `{code, message}` named after the status, never the exception's detail."""
+        if exc.status_code == 404:
+            return Response(disclose.FIXED_404, status_code=404, media_type="application/json")
+        phrase = HTTPStatus(exc.status_code).phrase.lower()
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": phrase.replace(" ", "-"), "message": phrase},
+            headers=exc.headers,
         )
 
     # Imported here, not at the top: the route modules import this module's names, and this module is complete by the time an app is made.

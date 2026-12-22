@@ -391,8 +391,8 @@ def test_an_immutable_route_must_read_only_what_the_member_role_may_read_and_its
 
 
 def test_a_handler_that_raises_leaves_exactly_one_audit_row_with_status_500():
-    """Issue 842. The row is written in the middleware's finally, so an exception the handler did not catch cannot skip it. The server answers 500 (the exception propagates, so
-    its traceback is not lost) and the row says 500."""
+    """Issue 842. The row is written in the middleware's finally, so an exception the handler did not catch cannot skip it. The middleware answers the
+    generic 500 (its traceback goes to the log, not to the server or the client) and the row says 500, refusal internal."""
     from fastapi import FastAPI
 
     seen = []
@@ -405,9 +405,9 @@ def test_a_handler_that_raises_leaves_exactly_one_audit_row_with_status_500():
     app = api.finish_app(a, resolve, seen.append)
     for audience in ("partner", "internal"):
         seen.clear()
-        with pytest.raises(RuntimeError, match="the store went away"):
-            call(app, "/v1/boom", audience=audience)
-        assert [(e["status"], e["method"], e["path"], e["refusal"]) for e in seen] == [(500, "GET", "/v1/boom", None)], audience
+        got = call(app, "/v1/boom", audience=audience)
+        assert got["status"] == 500 and got["body"] == api.INTERNAL, audience
+        assert [(e["status"], e["method"], e["path"], e["refusal"]) for e in seen] == [(500, "GET", "/v1/boom", "internal")], audience
     seen.clear()
     assert call(app, "/v1/boom", audience="nobody")["status"] == 401 and [e["status"] for e in seen] == [401]          # a failed sign-in is still one row, and the handler never ran
 

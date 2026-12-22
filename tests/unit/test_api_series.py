@@ -291,10 +291,10 @@ def test_one_hour_is_a_value_per_unit_in_unit_order_with_none_for_a_unit_without
     assert body(get("partner", "/v1/frames", "from=0&to=9"))["cap"] == 12.5
 
 
-def test_a_run_that_does_not_record_the_legend_scale_has_no_cap_to_serve():
+def test_a_run_that_does_not_record_the_legend_scale_has_no_cap_to_serve(caplog):
     app = make(without=("legend_scale_mw",))[1]
-    with pytest.raises(RuntimeError, match="does not record legend_scale_mw"):
-        call(app, "/v1/frames", audience="partner", query="hour=7")
+    got = call(app, "/v1/frames", audience="partner", query="hour=7")
+    assert got["status"] == 500 and "does not record legend_scale_mw" in caplog.text            # the generic 500; the reason is in the log only
 
 
 def test_a_missing_or_malformed_parameter_is_the_apis_error_shape_on_every_route_not_fastapis_422():
