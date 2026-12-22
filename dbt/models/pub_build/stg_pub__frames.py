@@ -63,8 +63,8 @@ def units(rows, coverage, roster):
 
 
 def series(session, run_id, chunk=CHUNK):
-    """{field: {key: float16 bytes}} for net, pv and gross of the run's stations, read `chunk` per request in key order."""
-    out, offset = {"net": {}, "pv": {}, "gross": {}}, 0
+    """field -> key -> float16 bytes, for net, pv and gross of the run's stations, read `chunk` per request in key order."""
+    out, offset = {field: {} for field in ("net", "pv", "gross")}, 0
     while True:
         got = session.execute("select station_key, net, pv, gross from stg_pub__frames_series where run_id = ? order by station_key limit ? offset ?",
                               [run_id, int(chunk), int(offset)]).fetchall()

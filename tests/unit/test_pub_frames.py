@@ -19,7 +19,6 @@ import sys
 import types
 
 import duckdb
-import jinja2
 import numpy as np
 import pytest
 import yaml
@@ -315,7 +314,7 @@ def test_the_rule_is_unchanged_since_base_and_the_stage_loads_on_the_standard_li
         imported = set(re.findall(r"(?m)^(?:import|from) (\w+)", path.read_text(encoding="utf-8")))
         assert imported <= set(sys.stdlib_module_names) | {"numpy", "dt"}, (path.name, imported)
     text = STAGE.read_text(encoding="utf-8")
-    assert jinja2.Environment(keep_trailing_newline=True).from_string(text).render() == text          # dbt renders a Python model as Jinja
+    assert not re.search(r"\{[{%#]|[#}%]\}", text)          # one of dbt's render characters and dbt parse renders it as Jinja, which drops its last newline
 
 
 def test_the_python_model_its_config_and_its_columns():

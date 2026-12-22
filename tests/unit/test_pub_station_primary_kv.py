@@ -38,6 +38,7 @@ RULE = REPO / "dt" / "publish" / "station_search.py"
 VARS = yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
 LOADER_COMMIT = "7afc748d7ed0b269bb8f656b9662e1b94865e6ff"                       # main before #1504 deleted the loader
 LOADER_PATH = "db/pub/load_station_primary_kv.py"
+RENDER_CHARS = re.compile(r"\{[{%#]|[#}%]\}")                                     # dbt-common's _HAS_RENDER_CHARS_PAT: one of them and dbt renders
 
 
 def _stage():
@@ -187,12 +188,15 @@ def test_the_stage_imports_nothing_but_the_standard_library_and_loads_the_rule_b
 
 
 def test_every_python_model_passes_through_dbts_jinja_unchanged():
-    """dbt parse renders a Python model as a Jinja template: a `{{`, `{%` or `{#` in its source (an f-string's escaped brace) stops the parse (#1515)."""
+    """dbt parse renders a Python model as a Jinja template when its source holds one of `{{ {% {# }} %} #}` (dbt-common's render characters), and
+    the render must give the source back. Jinja as dbt configures it drops the file's last newline, so any of them stops the parse, a docstring's
+    or a nested dict's `}}` too (#1515, #1599)."""
     models = sorted((DBT / "models").rglob("*.py"))
     assert STAGE in models
     for path in models:
         text = path.read_text(encoding="utf-8")
-        assert jinja2.Environment(keep_trailing_newline=True).from_string(text).render() == text, path.name
+        assert not RENDER_CHARS.search(text), (path.name, RENDER_CHARS.search(text))
+        assert jinja2.Environment().from_string(text).render() == text.removesuffix("\n"), path.name   # what dbt's render gives back
 
 
 def props():
