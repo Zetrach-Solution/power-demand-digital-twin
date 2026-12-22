@@ -46,11 +46,12 @@ description:
 | `pgdt_pub.indicative_headroom.capacity_mw` (the headroom file) | `operating_capacity_mw` | deprecated, replaced by `operating_capacity_mw` |
 | `pgdt_pub.indicative_headroom.operating_capacity_mw` (the headroom file) | `operating_capacity_mw` | pointer only |
 | `pgdt_pub.station_register.operating_capacity_mw` | `operating_capacity_mw` | pointer only |
-| `pgdt_pub.headroom_load.capacity_mw` (a copy of `pub.station.capacity_mw`) | `operating_capacity_mw` | pointer only |
+| `pgdt_pub.headroom_load.operating_capacity_mw` (a copy of `pub.station.operating_capacity_mw`) | `operating_capacity_mw` | pointer only; renamed from `capacity_mw` by `migrate_pub_202612212359` |
 | `substation_load_substation_locations.opcap_mva` (engine input) | `operating_capacity_mw` | pointer only |
 | `substation_load_capacity_tables.opcap_mw` (engine input) | `operating_capacity_mw` | pointer only |
 | `substation_load_capacity_tables.equip_mw` (engine input) | `equipment_capacity_mw` | pointer only |
-| `pub.station.capacity_mw` (published as `station_register.operating_capacity_mw`) and the API's JSON `capacity` | `operating_capacity_mw` | not declared in dbt under this name; follow-up |
+| `pub.station.capacity_mw` and `pub.station_headroom.capacity_mw` | `operating_capacity_mw` | renamed to `operating_capacity_mw` by `migrate_pub_202612212359` (and `capacity_source` to `operating_capacity_source`) |
+| the API's JSON `capacity` and `capacitySource` (`Unit`, `Headroom`) | `operating_capacity_mw` | deprecated, replaced by `operatingCapacityMw` and `operatingCapacitySource`; removed after their Sunset date (`dt/api/openapi.yaml`) |
 | `canonical.hosting_capacity.opcap_mva` | `operating_capacity_mw` | not declared in dbt; follow-up |
 | `public_data.haihen_capacity.op_cap_mw` | `operating_capacity_mw` | not declared in dbt; follow-up |
 | the ingesters' `equip_cap_mw` | `equipment_capacity_mw` | not declared in dbt; follow-up |
