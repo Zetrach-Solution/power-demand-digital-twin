@@ -300,7 +300,8 @@ jobs:
       # holds terminal escapes without it, which left every request without its log (#1437). A read that fails is tried once more at once.
       # The excerpt, with sed, grep and tail: the log without its timestamps (and the byte-order mark), terminal escapes, trailing blanks and the
       # runner's clean-up, each line cut at 500 characters; its last 80 lines, after at most 100 of pytest's `FAILED`, `E ` and test-header lines
-      # from before them; at most the job's share of 28000 characters (GitHub's comment limit is 65536), the earliest cut first; in a code
+      # from before them; at most the job's share of 28000 characters (GitHub's comment limit is 65536), the earliest cut first, cut by bash
+      # itself (`tail -c` on a pipe let a log past its share on the ubuntu-26.04 runner, whose coreutils are uutils); in a code
       # fence longer than any run of backticks in it. A job whose log holds nothing was not read: `--unread`, and review_decision.py asks a
       # person instead (action `unreadable`), as it does when the jobs API lists no failed job. Then the pull request and its comments, and
       # the decision.
@@ -338,16 +339,17 @@ jobs:
                 "$t/log" > "$t/clean"
               n="$(grep -n '[^[:space:]]' "$t/clean" | tail -n 1 | cut -d: -f1 || true)"
               if [ -z "$n" ]; then unread+=(--unread "$name"); continue; fi
-              {
+              excerpt="$(
                 if [ "$n" -gt 80 ]; then
                   head -n "$((n - 80))" "$t/clean" | grep -E '^((FAILED|E) |_{3,} \S.* _{3,}$)' | head -n 100 > "$t/kept" || true
                   echo "[the first $((n - 80)) lines of the log are cut; $(wc -l < "$t/kept") pytest failure lines of them follow]"
                   cat "$t/kept"; echo "[the last lines of the log]"
                 fi
                 head -n "$n" "$t/clean" | tail -n 80
-              } | tail -c "$budget" > "$t/excerpt"
-              fence='```'; while grep -qF -- "$fence" "$t/excerpt"; do fence+='`'; done
-              printf '### %s\n\n%stext\n%s\n%s\n\n' "$name" "$fence" "$(cat "$t/excerpt")" "$fence" >> "$t/what.md"
+              )"
+              if [ "${#excerpt}" -gt "$budget" ]; then excerpt="${excerpt: -$budget}"; fi
+              fence='```'; while [[ "$excerpt" == *"$fence"* ]]; do fence+='`'; done
+              printf '### %s\n\n%stext\n%s\n%s\n\n' "$name" "$fence" "$excerpt" "$fence" >> "$t/what.md"
             done < "$t/failed.tsv"
             what=(--instruction "$t/what.md" "${unread[@]}" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")
           fi
