@@ -274,7 +274,7 @@ DBT_TASKS = ("dbt_build", "source_freshness")
 ENGINE_TASKS = ("confirm_fresh",)
 # What a run a load started builds (orchestration/pgdt_loaders.py DBT_FEEDS): what reads each dbt source a loader feeds.
 AFTER_LOAD = ("source:public_data.flow_estimation_input+ source:public_data_fit_census.census_mesh_1km+ "
-              "source:public_data_climate.climate_mesh_1km+")
+              "source:public_data_climate.climate_mesh_1km+ source:public_data.fit_area_pv+")
 
 
 def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
@@ -282,7 +282,8 @@ def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
     tasks = _load_dag()
     schedule = _Dag.last["schedule"]
     assert isinstance(schedule, _AssetAny) and _Dag.last["catchup"] is False
-    assert sorted(a.name for a in schedule.assets) == ["public_data.census_mesh_1km", "public_data.climate_mesh_1km", "public_data.flow_measured"]
+    assert sorted(a.name for a in schedule.assets) == ["public_data.census_mesh_1km", "public_data.climate_mesh_1km", "public_data.fit_area_pv",
+                                                       "public_data.flow_measured"]
     database = tasks["dbt_build"].kw["env"]["DBT_DBNAME"]                                              # the database dbt connects to: one dataset with dbt's source
     assert all(a.uri == f"postgres://pgdt-db:5432/{database}/{a.name.replace('.', '/')}" for a in schedule.assets)
     assert _Dag.last["max_active_runs"] == 1
@@ -1753,6 +1754,18 @@ def test_every_selected_source_is_a_declared_dbt_source():
         for src in yaml.safe_load(_text(f"models/{name}"))["sources"]:
             declared |= {f"source:{src['name']}.{t['name']}+" for t in src["tables"]}
     assert set(AFTER_LOAD.split()) <= declared
+
+
+def test_a_fit_area_load_builds_the_capacity_model_and_its_reconciliation_and_reloads_no_seed():
+    """#1397: `source:public_data.fit_area_pv+` selects the model that reads the FIT area table and, by eager indirect selection, the test that refs it;
+    the seeds the model refs are its parents, outside the selection, so a load never reloads one."""
+    assert "source:public_data.fit_area_pv+" in AFTER_LOAD.split()
+    model = _text("models/fit_pv_installed_capacity.sql")
+    assert "{{ source('public_data', 'fit_area_pv') }}" in model
+    assert "ref('fit_pv_installed_capacity')" in _text("tests/fit_pv_installed_capacity_reconciles_with_the_fy2024_seed.sql")
+    seeds = set(re.findall(r"ref\('(\w+)'\)", model))
+    assert seeds == {"utility_area_of_place"} and all((DBT / "seeds" / f"{s}.csv").exists() for s in seeds)
+    assert not any(f"source:{s}" in AFTER_LOAD or f"+{s}" in AFTER_LOAD for s in seeds)
 
 
 @pytest.mark.parametrize("run_id, selected", [

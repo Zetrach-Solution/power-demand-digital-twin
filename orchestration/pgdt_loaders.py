@@ -431,11 +431,12 @@ FAMILIES = {
 
 # The warehouse tables a loader writes that a dbt source reads, and that source's selector: an event of the table starts pgdt_dbt, which builds
 # what reads them (`source:<name>+`). public_data.flow_estimation_input is the view over flow_measured that dbt reads (flow_measured itself is
-# outside dbt, usage source); the other two are the tables themselves.
+# outside dbt, usage source); the census, climate and FIT area tables are read as themselves.
 DBT_FEEDS = {
     FLOW: "public_data.flow_estimation_input",
     "public_data.census_mesh_1km": "public_data_fit_census.census_mesh_1km",
     "public_data.climate_mesh_1km": "public_data_climate.climate_mesh_1km",
+    "public_data.fit_area_pv": "public_data.fit_area_pv",
 }
 
 

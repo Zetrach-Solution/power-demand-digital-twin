@@ -11,7 +11,8 @@ Three tasks. The two after dbt_build both depend on it and not on each other, an
    `dbt build` in `dbt/`: the models, then their tests, only while the development database lock is FREE
    (a gate, a migration or a writer outside Airflow that holds it makes the task red). A run started by a
    load selects what reads the loaded sources, pgdt_loaders.dbt_selection(): `source:<name>+` for each dbt
-   source of DBT_FEEDS (the flow input among them, so the model input_coverage, a materialized view that dbt
+   source of DBT_FEEDS (the FIT area table among them, so the model fit_pv_installed_capacity and its reconciliation
+   with the FY2024 seed; and the flow input, so the model input_coverage, a materialized view that dbt
    refreshes in place and never replaces, so the view `public_data.input_coverage` over it survives). The
    models write the `dbt_prod` schema and nothing else. There is no proof task after it: every hand-built
    table a model was compared with is a view over that model now (the last, canonical.substation_pv, since
@@ -26,7 +27,8 @@ Three tasks. The two after dbt_build both depend on it and not on each other, an
 **Scheduled on the loaders' assets, not a clock** (decision 0049, slice 7; issue #743). The public-data
 loaders run as Airflow DAGs, `pgdt_load_<family>` (orchestration/pgdt_loaders.py), and each loader task
 declares the tables it writes as asset outlets. This DAG's schedule is any update of a table a dbt source
-reads (pgdt_loaders.DBT_FEEDS: public_data.flow_measured, the census and the climate mesh tables), so a
+reads (pgdt_loaders.DBT_FEEDS: public_data.flow_measured, the census and climate mesh tables and
+public_data.fit_area_pv), so a
 green load starts a build; events that arrive while a run is queued or running start one more run after it
 (max_active_runs 1). A run's kind is read from `AIRFLOW_CTX_DAG_RUN_ID`, which Airflow gives every task:
 only `manual__...` is manual and builds the whole project; any other value, an asset-triggered run or an

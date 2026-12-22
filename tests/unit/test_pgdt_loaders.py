@@ -245,6 +245,9 @@ def test_asset_names_refuse_anything_but_schema_table(loaders):
 def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
     written = {t for f in loaders.FAMILIES.values() for t in f.tables}
     assert set(loaders.DBT_FEEDS) <= written and loaders.FLOW in loaders.DBT_FEEDS
+    (fit_area,) = loaders.FAMILIES["fit_area"].loaders                                        # a FIT area-table load rebuilds the capacity model (#1397)
+    assert fit_area.run == "dt.ingest.fit_area_tables" and "public_data.fit_area_pv" in fit_area.writes
+    assert loaders.DBT_FEEDS["public_data.fit_area_pv"] == "public_data.fit_area_pv"
     assert loaders.dbt_selection().split() == [f"source:{s}+" for s in loaders.DBT_FEEDS.values()]
     text = (DAGS / "pgdt_dbt.py").read_text(encoding="utf-8")
     assert "schedule=AssetAny(*FEEDS)" in text and "*/15" not in text and "BashOperator(**dbt_task(" in text
