@@ -591,7 +591,6 @@ repos:
             db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
-            db/pub/load_service_areas\.py$|
             db/pub/load_station_rank\.py$|
             db/pub/load_station_series\.py$|
             db/pub/make_snapshot\.py$|
@@ -699,7 +698,6 @@ repos:
             db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
-            db/pub/load_service_areas\.py$|
             db/pub/load_station_rank\.py$|
             db/pub/load_station_series\.py$|
             db/pub/make_snapshot\.py$|
