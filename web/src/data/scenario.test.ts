@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiData } from "./api";
 import { createFixtureData } from "./fixture";
 import { mockHandlers } from "./mockApi";
-import { allKpis, pollDelay, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
+import { allKpis, notServed, pollDelay, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
 import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioRunPage, ScenarioSpec } from "./types";
 
 // A test spec on the synthetic fixture: the base case names are the test's own, not the served build's.
@@ -109,6 +109,30 @@ describe("the scenario routes over the contract mock", () => {
       "status",
       "updated_at",
     ]);
+  });
+
+  it("gives every station's hours as a file under the route's name, without and with only on the served base case, and 409 before", async () => {
+    const lines = (text: string) => text.split("\r\n");
+    const other = await api.submitScenario(spec(900));
+    expect(await api.getScenarioRunHourlyExport(other.run_id, "en").catch((e: unknown) => (e as ApiError).status)).toBe(
+      409,
+    );
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(other.run_id);
+    const file = await api.getScenarioRunHourlyExport(other.run_id, "ja");
+    expect(file.filename).toBe(`pddt_whatif_hourly_AREA_A_S02_2024-04-01_${other.spec_hash.slice(0, 8)}.csv`);
+    expect(lines(file.text)[1]).toBe(
+      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw",
+    );
+    const first = lines(file.text)[2]!.split(",");
+    expect(first.slice(0, 4)).toEqual(["AREA_A/S01", "2024-04-01T00:00:00+09:00", "", ""]); // another base case: no year is added to
+    expect(first[4]).toBe("900");
+    const base_case = await api.getScenarioBaseCase();
+    const served = await api.submitScenario({ ...spec(900), base_case });
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(served.run_id);
+    const row = lines((await api.getScenarioRunHourlyExport(served.run_id, "en")).text)[2]!.split(",");
+    expect(Number(row[3])).toBeCloseTo(Number(row[2]) + Number(row[4]), 6);
+    expect(notServed(new ApiError(404, { code: "not_served", message: "x" }))).toBe(true);
+    expect(notServed(new ApiError(404, { code: "not_found", message: "x" }))).toBe(false);
   });
 });
 

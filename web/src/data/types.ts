@@ -258,6 +258,8 @@ export interface GridData {
   getScenarioHourly(runId: string, key: string): Promise<ScenarioRunHourly>;
   /** A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. A refusal throws an `ApiError`. */
   getScenarioExport(runId: string, format: StationExportFormat, lang: Lang): Promise<StationExportFile>;
+  /** A succeeded run's hours at every served station as one CSV file (GET /v1/scenarios/runs/{run_id}/hourly/export). 409 not_ready and 404 `not_served` throw an `ApiError`. */
+  getScenarioRunHourlyExport(runId: string, lang: Lang): Promise<StationExportFile>;
   getCopy(): Promise<Copy>;
   /** The datasets whose files are ready to download, in the page's order. A refusal throws an `ApiError`. */
   getDatasets(): Promise<DatasetCatalogue>;

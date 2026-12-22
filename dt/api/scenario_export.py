@@ -14,14 +14,21 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
   * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
     the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
 
+The hourly file (#1650, GET .../hourly/export, `render_hourly`) is every served station's year, one row per station and hour: the run's delta as
+stored and, only on the served base case, net flow without and with the project. Its header is the same block with workbench's "Series export,
+sign", and "What-if, hourly, different base case" where the without and with columns are empty.
+
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
 
+import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from dt.api import series_export
 from dt.api import station_list_export as sle
+from dt.publish.hourly_export import HOURS
 
 COLUMNS = (
     "station_key",
@@ -65,6 +72,20 @@ COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
 )
 PARAMS = {"format", "lang"}
 _OWN = re.compile(r"^(\d+)\.([a-z_]+)\.(.+)$")
+# The hourly file (#1650): one row per station and hour of the base case's year, the run's delta as stored and, on the served base case, the year
+# without and with the project.
+HOURLY_COLUMNS = (
+    "station_key",
+    "hour_jst",
+    "net_flow_without_project_kw",
+    "net_flow_with_project_kw",
+    "net_flow_change_kw",
+    "demand_change_kw",
+    "pv_change_kw",
+)
+DIFFERENT_BASE_CASE = "What-if, hourly, different base case"
+HOURLY_COPY_KEYS = COPY_KEYS + (f"headroom.{DIFFERENT_BASE_CASE}", "workbench.Series export, sign")
+KW_PER_MW = 1000.0
 
 
 def request_problem(query: Any) -> bool:
@@ -73,6 +94,15 @@ def request_problem(query: Any) -> bool:
         set(query.keys()) - PARAMS
         or any(len(query.getlist(k)) > 1 for k in query.keys())
         or query.get("format", "csv") not in sle.FORMATS
+        or query.get("lang", "en") not in sle.LANGS
+    )
+
+
+def hourly_request_problem(query: Any) -> bool:
+    """True for a query the hourly file's route refuses: a parameter but lang, a repeat, or a lang outside en|ja."""
+    return bool(
+        set(query.keys()) - {"lang"}
+        or any(len(query.getlist(k)) > 1 for k in query.keys())
         or query.get("lang", "en") not in sle.LANGS
     )
 
@@ -126,11 +156,14 @@ def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str,
     ]
 
 
-def file_name(spec: Mapping[str, Any], built: str, digest: str, fmt: str) -> str:
-    """pddt_whatif_<station>_<data date>_<spec hash[:8]>.<ext>; the station of the first modification, its characters outside [A-Za-z0-9_-] as `_`."""
+def file_name(
+    spec: Mapping[str, Any], built: str, digest: str, fmt: str, stem: str = "whatif"
+) -> str:
+    """pddt_<stem>_<station>_<data date>_<spec hash[:8]>.<ext>, the stem `whatif` (the KPI file) or `whatif_hourly` (the hourly file); the station of
+    the first modification, its characters outside [A-Za-z0-9_-] as `_`."""
     mods = spec.get("modifications") or [{}]
     station = re.sub(r"[^A-Za-z0-9_-]+", "_", str(mods[0].get("station_id") or "none"))
-    return f"pddt_whatif_{station}_{built}_{digest[:8]}.{fmt}"
+    return f"pddt_{stem}_{station}_{built}_{digest[:8]}.{fmt}"
 
 
 def _entered(v: Any) -> Any:
@@ -242,6 +275,55 @@ def render(
         values += [own.get(k) for k in part_columns]
         features.append((sle.geometry_of(s), values))
     return sle.write_geojson(block, built, columns, features), len(features)
+
+
+def render_hourly(
+    copy: Mapping[str, str],
+    spec: Mapping[str, Any],
+    *,
+    built: str,
+    digest: str,
+    hourly_rows: Sequence[Mapping[str, Any]],
+    base: Mapping[str, Any] | None,
+    register: Sequence[Mapping[str, Any]],
+) -> tuple[bytes, int]:
+    """(the hourly file's bytes, its row count): every hour of the year at every station of `hourly_rows`, in the register's order as `stations` gives
+    it. The change columns are the run's delta as stored. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
+    the run's base case is the served one, else None: the without and with columns are then empty and the header says why (#1488). A missing hour, or
+    a station without a served year, is an empty cell, never zero. Rows are made a station at a time into the station list's one CSV writer."""
+    block = header(copy, spec, built, digest)
+    extra = [("sign", sle.fill(copy["Series export, sign"]))]
+    if base is None:
+        extra.append(("base case", sle.fill(copy[DIFFERENT_BASE_CASE])))
+    at = next(i for i, (k, _) in enumerate(block) if k == "caveat") + 1
+    block[at:at] = extra
+    by_station: dict[str, dict[int, Mapping[str, Any]]] = {}
+    for r in hourly_rows:
+        by_station.setdefault(r["station_id"], {})[int(r["hour"])] = r
+    keys = [s["station_key"] for s in stations(hourly_rows, register)]
+    stamps = [series_export.hour_jst(h) for h in range(HOURS)]
+
+    def rows() -> Iterator[list[Any]]:
+        for key in keys:
+            hours, year = by_station[key], None if base is None else base.get(key)
+            for h in range(HOURS):
+                r = hours.get(h, {})
+                change = r.get("net_flow_kw")
+                without = None
+                if year is not None and not math.isnan(year[h]):
+                    without = float(year[h]) * KW_PER_MW
+                with_project = None if without is None or change is None else without + change
+                yield [
+                    key,
+                    stamps[h],
+                    without,
+                    with_project,
+                    change,
+                    r.get("demand_kw"),
+                    r.get("pv_kw"),
+                ]
+
+    return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * HOURS
 
 
 def _part_kpi(p: Mapping[str, Any]) -> str:

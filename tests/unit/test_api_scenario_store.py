@@ -53,6 +53,8 @@ class FakeConn:
             out = [{"station_id": "s", "kpi": "k", "value": 1.0}]
         elif sql == store.SCENARIO_HOURLY:
             out = [{"hour": 0, "net_flow_kw": 1.0, "demand_kw": 1.0, "pv_kw": 0.0}] if params[1] == "A/1" else []
+        elif sql == store.SCENARIO_HOURLY_ALL:
+            out = [{"station_id": s, "hour": h, "net_flow_kw": 1.0, "demand_kw": 1.0, "pv_kw": 0.0} for s in ("A/1", "B/2") for h in (0, 1)]
         elif sql == store.SCENARIO_HOURLY_SERVED:
             out = [{"served": self.served}]
         else:
@@ -194,6 +196,21 @@ def test_the_hours_are_read_in_one_transaction_of_the_organisation_for_a_succeed
     for sql in (store.SCENARIO_HOURLY, store.SCENARIO_HOURLY_SERVED):
         assert "organisation" not in sql and ORG not in sql and "%s" in sql                                     # bound; RLS filters
     assert store.SCENARIO_HOURLY.endswith("WHERE run_id = %s AND station_id = %s ORDER BY hour")
+
+
+def test_every_stations_hours_are_one_transaction_of_the_organisation_by_station_and_hour_and_another_organisations_run_is_none():
+    done, theirs = uuid.uuid4(), uuid.uuid4()
+    rows = [{"run_id": done, "organisation": ORG, "status": "succeeded"}, {"run_id": theirs, "organisation": "org-b", "status": "succeeded"}]
+    conn = FakeConn(rows=rows)
+    r = runs(conn)
+    row, hours, served = r.hourly(ORG, str(done), None)
+    assert row["run_id"] == done and served and conn.transactions == 1
+    assert [(h["station_id"], h["hour"]) for h in hours] == [("A/1", 0), ("A/1", 1), ("B/2", 0), ("B/2", 1)]
+    assert [(s, p) for s, p, in_tx in conn.seen if in_tx] == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_READ, (done,)),
+                                                             (store.SCENARIO_HOURLY_ALL, (done,))]              # organisation first, every value bound
+    assert r.hourly(ORG, str(theirs), None) is None and r.hourly(ORG, "not-a-uuid", None) is None             # row-level security hides it
+    sql = store.SCENARIO_HOURLY_ALL
+    assert "organisation" not in sql and "'" not in sql and sql.endswith("WHERE run_id = %s ORDER BY station_id, hour")
 
 
 def test_the_spec_is_one_select_as_the_organisation_and_another_organisations_run_is_none():

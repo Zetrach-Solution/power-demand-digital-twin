@@ -147,6 +147,12 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       });
       return { text: await r.text(), filename: nameOf(r, `pddt_whatif.${format}`) };
     },
+    getScenarioRunHourlyExport: async (run_id, lang) => {
+      const r = await raw(baseUrl, fetchImpl, `/v1/scenarios/runs/${encodeURIComponent(run_id)}/hourly/export`, {
+        lang,
+      });
+      return { text: await r.text(), filename: nameOf(r, "pddt_whatif_hourly.csv") };
+    },
     getBuild: async () => {
       const v = await need(client.GET("/v1/version", {}));
       return { estimateVersion: v.estimateVersion, builtAt: v.builtAt };

@@ -3,8 +3,8 @@ import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { EChartBox } from "@/components/EChartBox";
 import { HeatMap } from "@/components/HeatMap";
-import { ApiError } from "@/data/api";
 import { useHeadroom, useScenarioHourly, useYear } from "@/data/hooks";
+import { notServed } from "@/data/scenario";
 import { HOURS, type Lang, type ScenarioBaseCase, type ScenarioRunListed } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
 import { sampleCurve } from "@/lib/curveOption";
@@ -177,10 +177,6 @@ function LimitingHourList({ limit, lang }: { limit: LimitingHour; lang: Lang }) 
     </div>
   );
 }
-
-/** True for the hourly route's 404 `not_served`: the run holds more stations than its hours are served for. */
-const notServed = (e: unknown) =>
-  e instanceof ApiError && e.status === 404 && (e.body as { code?: unknown } | undefined)?.code === "not_served";
 
 /**
  * Which hours (#1564): a succeeded run's net flow at the station over the base case's year, without the project and with it, as a duration curve against
