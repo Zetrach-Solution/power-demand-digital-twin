@@ -1,15 +1,17 @@
 """pgdt_load_flow: the ten utilities' published power-flow files, loaded into public_data.flow_measured on the cadence the catalogue records (issue #743).
 
-Loaders: dt/ingest/ingest_flow_measured_fy2024.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py (tasks flow, flow_rest, flow_tepco), each
-as it runs by hand with `--fiscal-year N` and its utilities: each replaces one (utility, fiscal year) leaf in one transaction (flow_reload), takes the
-database lock itself and refuses a clone with tracked changes. A year on hold in data/flow_sources.yaml skips with the hold's text.
+Write-Audit-Publish (#1460). Loaders: dt/ingest/ingest_flow_measured_fy2024.py, ingest_flow_measured_rest.py and ingest_flow_measured_tepco.py (tasks
+flow, flow_rest, flow_tepco), each as it runs by hand with `--stage`, `--fiscal-year N` and its utilities: each stages one (utility, fiscal year) into
+public_data.flow_measured_audit in one transaction (flow_reload), takes the database lock itself and refuses a clone with tracked changes. `audit` runs
+dbt's tests of the staged rows; `publish` (dt/ingest/flow_publish.py) reloads each audited year into public_data.flow_measured through flow_reload,
+and a year on hold in data/flow_sources.yaml is staged and audited, and its publish skips with the hold's text.
 The year is the release event's (`on_release`, #1408: pgdt_release_check announces a utility's newer year as an event of source.flow, with
 `utility` and `fiscal_year` in its `extra`), else the Param `fiscal_year` of a manual run, else none and the loaders skip (#1418). The
 catalogue's cadence is `irregular` (migrate_076), so a clock run loads nothing.
 
 The family, its loaders and their tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
-loaders in order, each in the pool pgdt_warehouse_write and only while the database lock is FREE. Each loader task declares public_data.flow_measured
+loaders in order, each in the pool pgdt_warehouse_write and only while the database lock is FREE. Only `publish` declares public_data.flow_measured
 as its asset outlet, which starts pgdt_dbt.
 """
 

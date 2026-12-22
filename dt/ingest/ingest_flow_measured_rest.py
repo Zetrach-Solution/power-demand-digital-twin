@@ -577,6 +577,8 @@ def main():
     # FY2024 from the loader's own directories; any other year from its declaration
     FY = _decl.fiscal_year_arg(sys.argv[1:])
     ARGS = _decl.strip_fiscal_year_arg(sys.argv[1:])
+    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
+    STAGE = _decl.stage_arg(sys.argv[1:])
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process(
@@ -593,7 +595,7 @@ def main():
         files = sorted(glob.glob(f"{ROOT}/{pat}"))
         files = [f for f in files if not re.search(r"capa|sys_capa", os.path.basename(f))]
         files = [f for f in files if not names_another_year(os.path.basename(f), FY)]
-        files, _block, _ddate = _decl.files_for(util, FY, files)
+        files, _block, _ddate = _decl.files_for(util, FY, files, stage=STAGE)
         local_dir = os.path.dirname(pat)
         if _block is not None:
             tag = _block.get("publication_tag") or f"FY{FY}"
@@ -702,7 +704,12 @@ def main():
         # one transaction; only the leaves these rows belong to are replaced; the is_lt_truth set is carried
         # over and verified in both directions (dt/ingest/flow_reload.py); any difference rolls back
         years, n_flag = flow_reload.run_reload(
-            _db, util, ded, FY, after_sql=flow_reload.finish_sql(sid, bid, util)
+            _db,
+            util,
+            ded,
+            FY,
+            after_sql="" if STAGE else flow_reload.finish_sql(sid, bid, util),
+            stage=STAGE,
         )
         flow_reload.batch_succeeded(bid)  # the reload committed the batch's success with the rows
         print(

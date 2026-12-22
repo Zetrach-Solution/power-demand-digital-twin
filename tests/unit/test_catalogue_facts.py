@@ -195,6 +195,17 @@ def test_no_catalogue_file_names_the_answer_key_the_held_back_devices_or_the_mas
     assert "validation." not in (cf.SOURCES.read_text(encoding="utf-8").lower().replace("validation.station_key_map", ""))      # the name bridge is the one exception
 
 
+def test_the_audit_table_of_staged_flow_years_is_an_internal_input_never_a_catalogue_entry():
+    """#1460: public_data.flow_measured_audit holds unpublished rows. It is declared in sources_inputs.yml for C43 and the audit's tests, carries no
+    inventory row (the flow family's row stays on the served table), and no served catalogue file names it."""
+    inputs = yaml.safe_load((cf.HERE / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
+    (src,) = [s for s in inputs if any(t["name"] == "flow_measured_audit" for t in s.get("tables") or [])]
+    assert src["name"] == "public_data_audit" and src["schema"] == "public_data" and not (src.get("meta") or {}).get("catalogue_only")
+    assert "inventory" not in src["tables"][0]["config"]["meta"] and "public_data.flow_measured_audit" not in {r for r, _ in cf.inventory()}
+    for path in (cf.REGISTER, cf.SOURCES, cf.DOCS):
+        assert "audit" not in path.read_text(encoding="utf-8").lower().replace("audit_scorecard", ""), path.name
+
+
 KEYS_COPY = REPO / "docs" / "product" / "copy" / "data-platform.md"
 
 

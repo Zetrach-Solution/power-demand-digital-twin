@@ -167,6 +167,34 @@ def test_a_year_held_from_load_is_refused_even_with_its_files_on_disk_and_logged
     with pytest.raises(SystemExit, match="held from load: not loaded until") as e:
         fd.files_for("TOHOKU", 2025, [], declared=declared, root=tmp_path, ledger=ledger)
     assert e.value.code == fd.SKIPPED == 99                         # a recorded ruling skips the task (#1418), it is not a fault
+    # Write-Audit-Publish (#1460): a held year is staged for the audit; its hold refuses the publish (hold_text), never the stage
+    assert fd.files_for("TOHOKU", 2025, [], declared=declared, root=tmp_path, ledger=ledger, stage=True)[0]
+    assert "held from load: not loaded until" in fd.hold_text(declared, "TOHOKU", 2025)
+    assert fd.hold_text(declared, "TOHOKU", 2025, stage=True) is None
+    declared["collection"] = {"TOHOKU": {"hold": "a utility-level hold"}}                     # a utility's hold stops the stage too
+    with pytest.raises(SystemExit, match="on hold in data/flow_sources.yaml: a utility-level hold"):
+        fd.files_for("TOHOKU", 2025, [], declared=declared, root=tmp_path, ledger=ledger, stage=True)
+
+
+def test_the_stage_flag_is_read_and_is_not_a_utility_name():
+    assert fd.stage_arg(["--stage", "--fiscal-year", "2025", "CHUBU"]) and not fd.stage_arg(["--fiscal-year", "2025", "CHUBU"])
+    assert fd.strip_fiscal_year_arg(["--stage", "--fiscal-year", "2025", "CHUBU"]) == ["CHUBU"]
+    assert fd.fiscal_year_arg(["--stage", "--fiscal-year", "2025"]) == 2025
+
+
+def test_chubu_fy2025_is_held_in_the_declaration_so_it_stages_but_does_not_publish():
+    declared = fd.load()
+    assert fd.hold_text(declared, "CHUBU", 2025).startswith("CHUBU FY2025: declared for collection and held from load: ")
+    assert fd.hold_text(declared, "CHUBU", 2025, stage=True) is None
+
+
+@pytest.mark.parametrize("name", ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"])
+def test_every_flow_loader_reads_the_stage_flag_and_passes_it_to_the_reload(name):
+    src = (ROOT / "dt" / "ingest" / name).read_text(encoding="utf-8")
+    assert "STAGE = _decl.stage_arg(sys.argv[1:])" in src and "stage=STAGE," in src
+    assert 'after_sql="" if STAGE else flow_reload.finish_sql(sid, bid, util)' in src      # the publish finishes the batch
+    if name != "ingest_flow_measured_tepco.py":                                              # TEPCO loads FY2024 alone, from its own files
+        assert "_decl.files_for(util, FY, files, stage=STAGE)" in src
 
 
 # each lifted year, and the package hash its load_authority must name

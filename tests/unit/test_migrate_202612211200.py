@@ -52,7 +52,8 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 def test_the_version_is_a_timestamp_and_the_newest_on_main():
     # Flyway runs with outOfOrder off: the version sorts after every file already on main
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(numbers)
+    # a later migration's pull request changes max(numbers) here to the greatest version below its own.
+    assert numbers.count(int(VERSION)) == 1 and int(VERSION) == max(n for n in numbers if n < 202612221200)
 
 
 def test_the_committed_files_are_lf_and_have_no_placeholder():

@@ -132,6 +132,8 @@ select_by_migration:
     - public_data.estat_pop_census_2020_mesh500_labour_commuting
     - public_data.estat_pop_census_2020_mesh500_housing
     - public_data.estat_pop_census_2020_indicator
+  "202612221200":                                 # the flow family's staged, unpublished years (#1460): what pgdt_load_flow's audit task tests; no model reads it
+    - public_data.flow_measured_audit
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

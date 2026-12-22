@@ -16,6 +16,9 @@ YAML does not declare.
 2. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
+3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet);
+   `audit` runs dbt's tests of it, read only; `publish` (dt/ingest/flow_publish.py) alone has the family's tables as outlets, so pgdt_dbt starts
+   only after a green audit and a publish that wrote a year. A red audit leaves publish not run; a held year makes publish skip.
 
 **A release.** pgdt_release_check reads each publisher's page every morning (dt/ingest/release_check.py) and records a newer fiscal year as an
 event of the family's source asset, with the year in its `extra`. A family `on_release` is scheduled on CLOCK or that event, whichever comes first;
@@ -54,7 +57,7 @@ import pathlib
 import re
 from dataclasses import dataclass
 
-from pgdt_pins import DBT_ENV, ENV, OWNER, POOL, PYTHON, call, in_repo
+from pgdt_pins import DBT_ENV, ENV, OWNER, POOL, PYTHON, call, dbt_task, in_repo
 
 # POOL, from the pins: the one Airflow pool every writer of the warehouse here runs in (the docstring's "The database lock and the pool"), and every dbt task.
 POOL_SLOTS = 1
@@ -107,6 +110,7 @@ class Family:
     source: str
     loaders: tuple[Loader, ...]
     on_release: bool = False
+    wap: bool = False  # Write-Audit-Publish (#1460): its loaders stage, `audit` tests the stage, `publish` writes its tables (build)
 
     @property
     def dag_id(self):
@@ -159,7 +163,8 @@ FAMILIES = {
                     utilities=("TEPCO",),
                 ),
             ),
-            on_release=True,  # PR #1413 announces a utility's newer year; a year still on hold skips (data/flow_sources.yaml)
+            on_release=True,  # PR #1413 announces a utility's newer year; a year on hold is staged and audited, and its publish skips
+            wap=True,
         ),
         Family(
             "jepx",
@@ -647,10 +652,15 @@ def due_task(family):
 NO_YEAR = "no fiscal year named: a clock run loads only a year an event or a person names"
 
 
-def loader_args(loader):
-    """The loader's arguments in its task: its own, then `--fiscal-year "$FY"` and the utilities `$MINE` the task resolved (resolve_year)."""
+def loader_args(loader, stage=False):
+    """The loader's arguments in its task: its own, `--stage` in a `wap` family, then `--fiscal-year "$FY"` and the utilities `$MINE` the task
+    resolved (resolve_year)."""
     year = '--fiscal-year "$FY"' if loader.fiscal_year else ""
-    return " ".join(a for a in (loader.args, year, "$MINE" if loader.utilities else "") if a)
+    return " ".join(
+        a
+        for a in (loader.args, STAGE if stage else "", year, "$MINE" if loader.utilities else "")
+        if a
+    )
 
 
 def resolve_year(loader, family_utilities=()):
@@ -676,14 +686,14 @@ def resolve_year(loader, family_utilities=()):
     return sh
 
 
-def loader_task(loader, on_release=False, family_utilities=()):
+def loader_task(loader, on_release=False, family_utilities=(), stage=False):
     """The keyword arguments of one loader's task: its year and utilities resolved (resolve_year), the lock must be FREE, then the loader as it
-    runs by hand; ALLOW_DB_WRITE=1 on its command alone when its write is gated by it. In a family `on_release`, PGDT_RELEASE_FISCAL_YEAR is the
-    fiscal year of the release event that started the run (its `extra`), empty in a run the clock or a person started."""
+    runs by hand (with `--stage` when `stage`); ALLOW_DB_WRITE=1 on its command alone when its write is gated by it. In a family `on_release`,
+    PGDT_RELEASE_FISCAL_YEAR is the fiscal year of the release event that started the run (its `extra`), empty in a run the clock or a person started."""
     unlock = "ALLOW_DB_WRITE=1 " if loader.gated else ""
     kw = _bash(
         loader.task_id,
-        f"{resolve_year(loader, family_utilities)}{CHECK_LOCK}; {unlock}{call(loader.run, loader_args(loader))}",
+        f"{resolve_year(loader, family_utilities)}{CHECK_LOCK}; {unlock}{call(loader.run, loader_args(loader, stage))}",
         loader.minutes,
         skip=SKIPPED if loader.fiscal_year else None,
         pool=POOL,
@@ -797,21 +807,63 @@ def dag_kwargs(family, doc, sdk=None):
     }
 
 
+# Write-Audit-Publish (#1460), a family `wap`: its loaders write AUDIT_TABLE (`--stage`), `audit` runs dbt's tests of it read only, and `publish`
+# alone writes the family's tables, so their asset event, and the pgdt_dbt run it starts, follows a green audit only.
+STAGE = "--stage"
+AUDIT_TABLE = "public_data.flow_measured_audit"
+AUDIT_TESTS = "test --select source:public_data_audit.flow_measured_audit tag:audit"
+AUDIT_MINUTES = 20
+PUBLISH = "dt.ingest.flow_publish:main"
+PUBLISH_MINUTES = 120
+
+
+def audit_task():
+    """The keyword arguments of `audit`: dbt's tests of the staged rows (the source's tests and tests/audit/), read only; after the loaders, of
+    which one may have skipped (AFTER_A_SKIP)."""
+    return {
+        **dbt_task("audit", AUDIT_TESTS, AUDIT_MINUTES, read_only=True),
+        "trigger_rule": AFTER_A_SKIP,
+    }
+
+
+def publish_task():
+    """The keyword arguments of `publish`: dt/ingest/flow_publish.py, in POOL, while the lock is FREE; exit 99 (a held year, or nothing staged)
+    skips it, and a skipped task records no asset event."""
+    return _bash(
+        "publish", f"{CHECK_LOCK}; {call(PUBLISH)}", PUBLISH_MINUTES, skip=SKIPPED, pool=POOL
+    )
+
+
 def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
     no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets; a loader after
-    one that can skip also waits on due (AFTER_A_SKIP). Returns the tasks in that order."""
+    one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead, every loader is
+    followed by `audit` (so one loader that staged is audited when the others skipped), and `audit` by `publish`, whose outlets are the family's
+    tables. Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
     due = operator(**due_task(family))
     tasks = [due]
     for prev, loader in zip((None, *family.loaders), family.loaders, strict=False):
-        kw = loader_task(loader, family.on_release, family.utilities)
+        kw = loader_task(loader, family.on_release, family.utilities, stage=family.wap)
         if prev is not None and prev.fiscal_year:
             kw["trigger_rule"] = AFTER_A_SKIP
-        task = operator(**kw, inlets=[source], outlets=assets(asset, *loader.writes))
+        writes = (AUDIT_TABLE,) if family.wap else loader.writes
+        task = operator(**kw, inlets=[source], outlets=assets(asset, *writes))
         tasks[-1] >> task
         if "trigger_rule" in kw:
             due >> task
         tasks.append(task)
+    if family.wap:
+        audit = operator(**audit_task(), inlets=assets(asset, AUDIT_TABLE))
+        publish = operator(
+            **publish_task(),
+            inlets=assets(asset, AUDIT_TABLE),
+            outlets=assets(asset, *family.tables),
+        )
+        # every loader: the one that staged may be followed by loaders that skipped
+        for task in tasks[1:]:
+            task >> audit
+        audit >> publish
+        tasks += [audit, publish]
     return tasks

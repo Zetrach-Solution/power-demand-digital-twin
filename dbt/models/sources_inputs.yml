@@ -1676,6 +1676,80 @@ sources:
             description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
           - name: _dlt_id
             description: "dlt's id of the row."
+  # The flow family's Write-Audit-Publish (#1460): the staged, unpublished years, and the audit of them. pgdt_load_flow's task `audit` runs
+  # `dbt test --select source:public_data_audit.flow_measured_audit tag:audit` (orchestration/pgdt_loaders.py, AUDIT_TESTS) on the prod target, read
+  # only; the singular tests are dbt/tests/audit/. The table holds only unpublished batches (the publish deletes what it writes), so every test reads
+  # all of it. No model may select from it.
+  - name: public_data_audit
+    schema: public_data
+    description: "Read only. dbt never writes this schema. The flow loaders' staged years, before the audit lets them be published into the measured flow table."
+    meta: {grant_migration: "202612221200"}
+    tables:
+      - name: flow_measured_audit
+        config:
+          meta: {sensitivity: "public", usage: "source", owner: "platform", update_freq: null, source: "migrate_202612221200", no_freshness: "staged rows, emptied by each publish"}
+        description: "One row per device and hour of a staged (utility, declared fiscal year), as the loader parsed it; deleted by the publish that writes it into the measured flow table."
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [utility, fiscal_year, equipment_id, ts]
+              config: {tags: ["audit"]}
+              description: "The measured flow table's primary key holds in the staged rows; any row returned is a key the publish would refuse."
+        columns:
+          - name: utility
+            description: "The utility area the file was published by."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+          - name: fiscal_year
+            description: "The fiscal year of the row's hour, April to March: the declared year, or the year before or after it for a spill."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+              - dbt_utils.accepted_range:
+                  arguments: {min_value: "declared_fiscal_year - 1", max_value: "declared_fiscal_year + 1"}
+                  config: {tags: ["audit"]}
+                  description: "A staged row lies in its declared year or an adjacent one; any row returned is a date the publisher got wrong."
+          - name: equipment_type
+            description: "Whether the device is a line or a transformer."
+          - name: equipment_id
+            description: "The device's identifier within its utility and year: the scope and the column position."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+          - name: ts
+            description: "The hour the value refers to, as a timestamp with time zone."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+          - name: flow_mw
+            description: "The published value in MW; null where the file shows a dash."
+          - name: equipment_no
+            description: "The line or substation number, as published."
+          - name: equipment_name
+            description: "The line or substation name, as published."
+          - name: voltage_kv
+            description: "The voltage, or a transformer's primary voltage, in kV."
+          - name: voltage_kv_sec
+            description: "A transformer's secondary voltage in kV, where published."
+          - name: flow_positive_dir
+            description: "The direction a positive value flows, from and to."
+          - name: scope
+            description: "The system tier of the file the row came from."
+          - name: source_file
+            description: "The name of the file the row came from."
+          - name: publication_tag
+            description: "The publication or edition tag of the file."
+          - name: source_sha256
+            description: "The sha256 of the file the row came from."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+          - name: load_batch_id
+            description: "The metadata.raw_ingestion id of the staging load."
+            data_tests:
+              - not_null: {config: {tags: ["audit"]}}
+          - name: ingested_at
+            description: "When the stage wrote the row (the column's default)."
+          - name: declared_fiscal_year
+            description: "The one fiscal year the staged load replaces when published."
+          - name: staged_at
+            description: "When the stage wrote the row."
   # The catalogued relations dbt does not read (#1172, slice 2b; #1345): every relation that has a row in metadata.table_catalog, validation's
   # included, and no other declaration here, declared so the declared-table contract (C43) and the generated catalogue
   # (models/catalogue/table_catalog.sql) know it. Each carries the catalogue's five facts in config meta, and its notes where the catalogue has

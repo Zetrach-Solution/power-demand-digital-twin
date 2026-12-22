@@ -240,3 +240,6 @@ data_tests:
     estimate_outputs:
       +tags: ["estimate_outputs"]
       +enabled: "{{ (target.name == 'estimate') | as_bool }}"
+    # The audit of the flow family's staged years (tests/audit/, #1460): pgdt_load_flow's task `audit` runs them on the prod target, read only.
+    audit:
+      +tags: ["audit"]

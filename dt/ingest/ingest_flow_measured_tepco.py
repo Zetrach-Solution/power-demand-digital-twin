@@ -114,6 +114,8 @@ def main():
     util = "TEPCO"
     ul = "tepco"
     FY = _decl.fiscal_year_arg(sys.argv[1:])
+    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
+    STAGE = _decl.stage_arg(sys.argv[1:])
     sid = f"tso_flow_{ul}_fy{FY}"
     tag = "FY2024"
     if FY != _decl.LEGACY_YEAR:
@@ -213,7 +215,12 @@ def main():
     # one transaction; only the leaves these rows belong to are replaced (FY2023's rescued rows stay); the
     # is_lt_truth set is carried over and verified in both directions (dt/ingest/flow_reload.py); any difference rolls back
     years, n_flag = flow_reload.run_reload(
-        _db, util, ded, FY, after_sql=flow_reload.finish_sql(sid, bid, util)
+        _db,
+        util,
+        ded,
+        FY,
+        after_sql="" if STAGE else flow_reload.finish_sql(sid, bid, util),
+        stage=STAGE,
     )
     flow_reload.batch_succeeded(bid)  # the reload committed the batch's success with the rows
     print(
