@@ -34,6 +34,7 @@ import {
   hourlyWithProject,
   monthlyExtremes,
   specOf,
+  storageHintOf,
   type Kind,
   type Profile,
   type Values,
@@ -188,6 +189,69 @@ describe("the sensitivity curve (#1544)", () => {
     expect(points.map((p) => p.percent)).toEqual([0, 25, 50, 75, 100, ...SWEEP_PERCENT.slice(3)]);
     const hours = points.map((p) => p.overloadHours!);
     expect(hours).toEqual([...hours].sort((a, b) => a - b));
+  });
+});
+
+describe("the storage sizing hint (#1585)", () => {
+  const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+  const flow = [row("overload_hours_base", 2), row("overload_hours", 50), row("0.add_load.added_energy_kwh", 100)];
+  const sized = (power: number, energy: number) => [
+    ...flow,
+    row("storage_hint.power_kw", power),
+    row("storage_hint.energy_kwh", energy),
+    row("storage_hint.round_trip_efficiency", 0.9),
+    row("storage_hint.power_kw", 1, "B/2"),
+  ];
+  const power = boundOf("add_storage", "power_kw").maximum!;
+  const hours = boundOf("add_storage", "duration_h").maximum!;
+  it("gives the sizes in MW and MWh, the duration their ratio, at the station only", () => {
+    expect(storageHintOf(sized(2000, 6000), "A/1")).toEqual({
+      powerMw: 2,
+      energyMwh: 6,
+      durationH: 3,
+      efficiency: 0.9,
+      beyondBounds: false,
+    });
+    expect(storageHintOf(sized(0, 0), "A/1")).toMatchObject({ powerMw: 0, durationH: 0, beyondBounds: false });
+  });
+  it("is beyond the bounds when the power or the duration is above what a run takes as added storage", () => {
+    expect(storageHintOf(sized(power, power * hours), "A/1")).toMatchObject({ beyondBounds: false });
+    expect(storageHintOf(sized(power * 2, power), "A/1")).toMatchObject({ beyondBounds: true });
+    expect(storageHintOf(sized(1000, 1000 * hours * 2), "A/1")).toMatchObject({ beyondBounds: true });
+  });
+  it("gives the shortfall in MWh and no sizes when no store meets the rule", () => {
+    const rows = [...flow, row("storage_hint.round_trip_efficiency", 1), row("storage_hint.recharge_short_kwh", 2500)];
+    expect(storageHintOf(rows, "A/1")).toEqual({ shortMwh: 2.5 });
+  });
+  it("is null for a run without hint rows at the station: a run from before the hint", () => {
+    expect(storageHintOf(flow, "A/1")).toBeNull();
+    expect(storageHintOf(sized(1, 1), "C/3")).toBeNull();
+  });
+  it("leaves the compare rows and the part rows unchanged", () => {
+    expect(compareRows(sized(2000, 6000), "A/1")).toEqual(compareRows(flow, "A/1"));
+    expect(partRows(sized(2000, 6000), "A/1")).toEqual(partRows(flow, "A/1"));
+  });
+  it("comes from the fixture's run of a flat added load, and every hint row has its copy in both languages", async () => {
+    const data = createFixtureData("member");
+    const spec = specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [part("add_load")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const hint = storageHintOf((await allKpis(data, run_id))!, "AREA_A/S01");
+    expect(hint).toMatchObject({ efficiency: boundOf("add_storage", "round_trip_efficiency").default });
+    expect(hint && "powerMw" in hint && hint.powerMw).toBeGreaterThan(0);
+    const keys = ["", ", intro", ", power", ", energy", ", duration", ", efficiency", ", beyond", ", short", ", none"];
+    for (const lang of ["en", "ja"] as const)
+      for (const k of [...keys, ", caveat"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, storage hint${k}`], `${lang} ${k}`).toBeTruthy();
+  });
+  it("gives the fixture's flat load larger than the year's swing a shortfall", async () => {
+    const data = createFixtureData("member");
+    const big = { ...part("add_load"), values: { ...values, size_kw: String(boundOf("add_load", "size_kw").maximum) } };
+    const { run_id } = await data.submitScenario(specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [big]));
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    expect(storageHintOf((await allKpis(data, run_id))!, "AREA_A/S01")).toMatchObject({
+      shortMwh: expect.any(Number) as number,
+    });
   });
 });
 

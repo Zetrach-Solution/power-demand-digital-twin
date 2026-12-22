@@ -365,7 +365,54 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
  * A spec over several stations, which only the fixture's paging tests write, stays one set of rows per modification at its own station.
  */
 function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
-  return [...runKpisOf(mods, yearOf), ...sweepKpisOf(mods, yearOf)];
+  return [...runKpisOf(mods, yearOf), ...sweepKpisOf(mods, yearOf), ...hintKpisOf(mods, yearOf)];
+}
+
+/** A station's net flow in MW with the parts at it: added load raises it flat, added PV lowers it by the shape of PV; storage moves no flow here. */
+const netWith = (mods: Modification[], y: Year) => {
+  const pvPeak = Math.max(...y.pv) || 1;
+  return Float32Array.from(y.net, (v, h) =>
+    mods.reduce(
+      (s, m) =>
+        m.type === "add_load"
+          ? s + m.size_kw / 1000
+          : m.type === "add_pv"
+            ? s - ((y.pv[h] ?? 0) / pvPeak) * (m.size_kw / 1000)
+            : s,
+      v,
+    ),
+  );
+};
+
+/**
+ * The storage sizing hint's rows as pddt_scenarios.sizing names them, `storage_hint.<kpi>`, on synthetic values from the fixture's own year: the excess over
+ * the year's own highest net flow (the stand-in margin `runKpisOf` reads overloads against), its highest hour as the power and its largest day as the
+ * energy, at the API's default efficiency. A year with no hour under that line (a flat load larger than the year's swing from its lowest net flow to its highest) has the shortfall row instead.
+ * The rule itself lives in Python alone; a spec over several stations, only the paging tests', has no hint.
+ */
+function hintKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+  const station_id = mods[0]?.station_id;
+  if (!station_id || mods.some((m) => m.station_id !== station_id)) return [];
+  const y = yearOf(station_id);
+  const peak = Math.max(...y.net);
+  const excess = Array.from(netWith(mods, y), (v) => Math.max(0, v - peak) * 1000);
+  const row = (kpi: string, value: number) => ({ station_id, kpi: `storage_hint.${kpi}`, value });
+  const efficiency = row("round_trip_efficiency", BOUNDS.add_storage.round_trip_efficiency.default);
+  if (excess.every((v) => v > 0))
+    return [
+      efficiency,
+      row(
+        "recharge_short_kwh",
+        excess.reduce((s, v) => s + v, 0),
+      ),
+    ];
+  let day = 0;
+  for (let h = 0; h < excess.length; h += 24)
+    day = Math.max(
+      day,
+      excess.slice(h, h + 24).reduce((s, v) => s + v, 0),
+    );
+  return [efficiency, row("power_kw", Math.max(...excess)), row("energy_kwh", day)];
 }
 
 /** A modification at `factor` times its size (a store's power; its hours at full power stay). */
@@ -396,18 +443,7 @@ function runKpisOf(mods: Modification[], yearOf: (station: string) => Year): Sce
     return mods.flatMap((m) => scenarioKpisOf(m, yearOf(m.station_id)));
   const y = yearOf(station_id);
   const peak = Math.max(...y.net);
-  const pvPeak = Math.max(...y.pv) || 1;
-  const net = Float32Array.from(y.net, (v, h) =>
-    mods.reduce(
-      (s, m) =>
-        m.type === "add_load"
-          ? s + m.size_kw / 1000
-          : m.type === "add_pv"
-            ? s - ((y.pv[h] ?? 0) / pvPeak) * (m.size_kw / 1000)
-            : s,
-      v,
-    ),
-  );
+  const net = netWith(mods, y);
   const excess = Array.from(net, (v) => Math.max(0, v - peak));
   const own = mods.flatMap((m, i) => scenarioKpisOf(m, y).map((r) => ({ ...r, kpi: `${i}.${m.type}.${r.kpi}` })));
   const row = (kpi: string, value: number) => ({ station_id, kpi, value });

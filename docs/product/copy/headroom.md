@@ -622,6 +622,16 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, margin | Operating margin |
 | What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
 | What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
+| What-if, storage hint | Storage sizing hint |
+| What-if, storage hint, intro | The battery that would keep this run's year at or under the operating margin on the load side, sized by one stated rule: it discharges whatever flows above the margin, and in the other hours charges from the grid without lifting the flow above it. A screening figure for this substation and this run. |
+| What-if, storage hint, power | Power (MW) |
+| What-if, storage hint, energy | Energy (MWh) |
+| What-if, storage hint, duration | Hours at full power (h) |
+| What-if, storage hint, efficiency | Round-trip efficiency |
+| What-if, storage hint, beyond | This size is beyond what a run takes as added storage. |
+| What-if, storage hint, short | No store meets the rule: over the year, the hours under the margin cannot recharge {short} {unit} of the energy above it. |
+| What-if, storage hint, none | This run has no storage sizing hint: it was run before the hint was added. |
+| What-if, storage hint, caveat | The rule charges from the grid in hours under the margin. Added storage in a run charges only from reverse flow, so a run with this store does not reproduce the hint. It is not a connection study. |
 
 JA UI copy:
 
@@ -711,6 +721,16 @@ JA UI copy:
 | What-if, hourly, margin | 運用マージン |
 | What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
 | What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
+| What-if, storage hint | 蓄電池の規模の目安 |
+| What-if, storage hint, intro | この試算の1年間について、順方向のネット潮流を運用マージン以下に保つ蓄電池の規模を、定めた一つの規則で求めた値です。運用マージンを超える分を放電し、それ以外の時間には潮流が運用マージンを超えない範囲で系統から充電します。この配変とこの試算についてのスクリーニングの値です。 |
+| What-if, storage hint, power | 出力(MW) |
+| What-if, storage hint, energy | 容量(MWh) |
+| What-if, storage hint, duration | 最大出力で続く時間(時間) |
+| What-if, storage hint, efficiency | 往復効率 |
+| What-if, storage hint, beyond | この規模は、試算で蓄電池として入力できる範囲を超えています。 |
+| What-if, storage hint, short | この規則を満たす蓄電池はありません。1年間を通じて、運用マージンを下回る時間の充電では、運用マージンを超える電力量のうち{short} {unit}を補えません。 |
+| What-if, storage hint, none | この試算には蓄電池の規模の目安がありません。この機能より前の試算です。 |
+| What-if, storage hint, caveat | この規則では、運用マージンを下回る時間に系統から充電します。試算で追加する蓄電池は逆潮流からのみ充電するため、この規模の蓄電池を試算しても同じ結果にはなりません。接続検討ではありません。 |
 ```
 
 ## Open before it ships

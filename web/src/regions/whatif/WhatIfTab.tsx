@@ -43,6 +43,7 @@ import {
 } from "./whatIf";
 import { ScenarioHourly } from "./ScenarioHourly";
 import { SensitivityCurve } from "./SensitivityCurve";
+import { StorageHint } from "./StorageHint";
 
 const FIELD_ROW: Record<Field, string> = {
   size_kw: "What-if, size",
@@ -277,6 +278,9 @@ export function WhatIfTab() {
           run={all.find((r) => r.run_id === runId)?.base_case}
           lang={lang}
         />
+      )}
+      {!comparing && status === "succeeded" && kpis.data && (
+        <StorageHint rows={kpis.data} station={focus} lang={lang} />
       )}
       {!comparing && status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
       {!comparing && status === "succeeded" && (
