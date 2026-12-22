@@ -42,26 +42,26 @@ is classed against the warehouse:
 | 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (decision 0006) | `ts` to the naive time as the engine's `hour`, at the warehouse's half-hourly grain; the engine keeps the hour-start rows (below, "Period and vintage") | **slice 2**: `substation_load_area_pv_curtailment`, through the view `canonical.v_pv_curtailment`, which has no `pv_actual_mw` | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
 | 11 to 20 | `line_flows/<AREA>.parquet`, ten files | b | `public_data.flow_estimation_input` | `equipment_type = 'line'`, `fiscal_year = 2024`; `ts` to the naive Japan-time hour; `flow_mw` numeric to float8. One model for the ten files: the area is the column `utility` | **yes**: `substation_load_line_flows` | `engine:tools/extract_inputs.py:183`; `db/migrate_041_flow_truth_year.sql:185`; `db/migrate_002_flow_measured.sql:10`; `dbt/models/sources.yml:85`; `dbt/grants.yml:53` |
 | 21 | `tokyo_line_endpoints.parquet` | c | none | a loader of the tracked `artifacts/out/tepco_edges_raw.csv` (the decoded column labels of TEPCO Power Grid's system-record workbooks, https://www.tepco.co.jp/pg/consignment/system/): a dbt seed, as `dbt/seeds/source_catalog.csv` is, with `equipment_id` built as the extractor builds it, and the engine file's columns (`header, metering_station, is_line, far_end, far_end_resolved`) | **slice 3**: `substation_load_tokyo_line_endpoints`, over the seed `tepco_edges_raw` | `engine:tools/extract_inputs.py:203`; `dt/engine/estimate/v6_5/engine.py:321`; `docs/MODEL_CARD.md:68`; `governance/data_files.py:64` |
-| 22 | `tokyo_circuit_members.parquet` | c | none | a loader of the reading of TEPCO Power Grid's system diagrams (same page, 13 regional sheets); the reading is outside this repository | no | `engine:tools/extract_inputs.py:215`; `engine:INPUTS.md:134` |
-| 23 | `tokyo_circuit_grades.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:222` |
-| 24 | `tokyo_circuit_connections.parquet` | c | none | as row 22 | no | `engine:tools/extract_inputs.py:225` |
+| 22 | `tokyo_circuit_members.parquet` | c | `public_data.tokyo_circuit_members` (migrate_202612221700; empty until the Lead's load) | the frozen snapshot of the reading of TEPCO Power Grid's system diagrams (same page, 13 regional sheets), loaded as reference data; the latest `snapshot_version` | **#1434**: `substation_load_tokyo_circuit_members`, over the source `reference` | `engine:tools/extract_inputs.py:215`; `engine:INPUTS.md:134` |
+| 23 | `tokyo_circuit_grades.parquet` | c | `public_data.tokyo_circuit_grades` (as row 22) | as row 22 | **#1434**: `substation_load_tokyo_circuit_grades` | `engine:tools/extract_inputs.py:222` |
+| 24 | `tokyo_circuit_connections.parquet` | c | `public_data.tokyo_circuit_connections` (as row 22) | as row 22 | **#1434**: `substation_load_tokyo_circuit_connections` | `engine:tools/extract_inputs.py:225` |
 | 25 | `tokyo_duplicate_line_series.parquet` | c | none | derived from the published hourly series (repeats of another series at the same station); a dbt model over row 11's model could compute it once its rule is written down, otherwise a seed of the list | **slice 2c**: `substation_load_tokyo_duplicate_line_series`, over `substation_load_line_flows` and `substation_load_tokyo_line_endpoints` (the rule below) | `engine:tools/extract_inputs.py:231`; `engine:INPUTS.md:151` |
 | 26 | `area_aggregates.parquet` | b | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, `canonical.haihen_roster` | per area: manufacturing employees over employees, households over listed capacity. Not reproducible to the engine's file: its values were formed with another capacity list and differ by up to 6 % in households per MW (`engine:INPUTS.md:244`); today the source is the tracked `artifacts/out/national_verdict_v5.csv` | **slice 2c**: `substation_load_area_aggregates`, over the seed `area_aggregates` (the tracked file's engine columns, loaded as published) | `engine:tools/extract_inputs.py:236`; `governance/data_files.py:68` |
 | 27 | `tokyo_transformer_flows.parquet` (truth) | b | `validation.flow_lt_truth` (TEPCO, FY2024, transformers) | station names normalized as the snapshot's `station_norm`, whose rule has to be named first (`dt/core/naming.py` holds `norm2`); calibration-area truth, read only by calibrate and evaluate | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:244`; `docs/DATA_CONTRACT.md:82`; `dbt/grants.yml:175` |
 | 28 | `tokyo_truth_name_map.parquet` (truth) | b | `validation.station_key_map` where `kind = 'truth'` and `utility = 'TEPCO'` | `src_name, key` to `station_name, substation`, distinct | no: `validation` is closed to dbt | `engine:tools/extract_inputs.py:250`; `dbt/grants.yml:99` (the master rows' view, the pattern to copy) |
 
 **Counts: 7 (a), 16 (b), 5 (c).** Slice 1 built 6 models, which stand for 15 of the 28 files (rows 2, 3, 4, 6, 7 and 11 to 20); slice 2
-builds 4 more (rows 1, 5, 9 and 10); slice 3 builds 1 (row 21); slice 2c builds 3 (rows 8, 25 and 26), so 14 models stand for 23 files.
-Every (a) input is built. Left: the two truth files (rows 27 and 28) and three (c) tables (rows 22 to 24); rows 8 and 26 are loaded as
-published, and whether they are recomputed from the warehouse waits on a decision (below, step 6).
+builds 4 more (rows 1, 5, 9 and 10); slice 3 builds 1 (row 21); slice 2c builds 3 (rows 8, 25 and 26); #1434 builds 3 (rows 22 to 24), so
+17 models stand for the 26 input files. Left: the two truth files (rows 27 and 28); rows 8 and 26 are loaded as published, and whether they
+are recomputed from the warehouse waits on a decision (below, step 6).
 
 The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco_tier1_assembly`, `tepco_pdf_edge_candidate`;
 `governance/undeclared_tables_baseline.txt:90`); none of them is declared, and none is shown to hold rows 21 to 25, so those stay (c).
 For rows 22 to 24 the catalogue settles it (#1434, read as `pgdt_ci_ro`): no relation in the warehouse has a column `busbar`, `circuit`,
 `direct_customers`, `generators` or `grade`, the keys and values of the engine's three schemas (`substation_load.schemas`), and the five
 TEPCO topology relations (the three above, `public_data.tepco_yosochoryu_line` and `public_data.tepco_yosochoryu_ss`) are edges, line
-assemblies and planned-flow rows, not busbar circuits. The three tables are not in the warehouse; a loader comes first (below, "Missing
-inputs").
+assemblies and planned-flow rows, not busbar circuits. The three tables come into the warehouse as a frozen snapshot (below, "What #1434
+adds").
 
 ## What this slice adds
 
@@ -128,6 +128,29 @@ inputs").
 - No elementary test on the three: the project holds at most six (`tests/unit/test_dbt_project.py`), and three more do not fit.
 - No grant and no migration.
 
+## What #1434 adds
+
+The three Tokyo circuit tables (rows 22 to 24) are a reading of TEPCO Power Grid's system diagrams, derived from the TEPCO 66 kV topology
+package frozen on 2026-10-09 and handed over from the engine's input folder (engine commit `84b97bf`). The reading cannot be rerun, so they
+are reference data: a versioned, immutable snapshot. The project lead ruled on 2026-12-21 that they may feed production model runs.
+
+Product: dbt-core model contracts and dbt's `grants` config, over Flyway-managed tables. Pattern: reference data as a versioned, immutable
+snapshot in the warehouse (a static dimension keyed by snapshot version), with contracted models on top; not a seed, not a recomputable stage.
+
+- `db/migrate_202612221700_tokyo_circuit_snapshot.sql`, which Flyway applies: three empty tables, `public_data.tokyo_circuit_members`,
+  `tokyo_circuit_grades` and `tokyo_circuit_connections`, each with its engine file's columns as `substation_load.schemas` declares them, then
+  `snapshot_version` (beginning with the ISO date of the freeze, so the greatest in byte order is the latest) and `manifest_sha256` (the
+  handover manifest's). SELECT for `pgdt_transform` alone; catalogue rows that are not public. They are in `public_data`, not in a schema of their own,
+  because `pgdt_migrator` cannot create a schema (#1453); dbt declares them as the source `reference`, whose description records the
+  snapshot's known limits.
+- Three models by the folder's rules, each the latest snapshot's rows with its engine file's columns. Keys: `(busbar, circuit, substation)`,
+  `(busbar, circuit)` and every column of the connections (a circuit may have more than one connections row, which the engine requires to
+  agree). Each is granted to `pgdt_engine` alone, on the prod target only (`grants: {select: [...]}` in the properties file); the grant
+  takes effect once the reader's route of step 4 gives that login `USAGE` on `dbt_prod`.
+- No row is in the repository: the diagrams' publisher forbids reproduction. The tests use three invented rows per table in DuckDB.
+- Until the Lead loads the snapshot, the three views build on the empty tables and pass their contracts, and their not-empty tests fail: the
+  engine must not run without the circuits.
+
 ## Inputs from the warehouse (#1205)
 
 `dt/registry/model_inputs.py` turns the models into the folder the engine reads: `python -m dt model-inputs export --out DIR` by hand,
@@ -140,8 +163,8 @@ SHA-256 of its rows in a canonical CSV form (the module's docstring), streamed a
 the same hash. `MANIFEST.json` in the folder lists each file's model, key, row count and hash, the git commit, and every engine input not
 exported with its reason. The engine's package does not change.
 
-Every built model passes the engine's schema (`tests/unit/test_model_inputs.py` holds it); the rows not built (22 to 24) are listed as not
-built.
+Every built model passes the engine's schema (`tests/unit/test_model_inputs.py` holds it), and since #1434 every one of the 26 input files
+has its model, so none is listed as not built.
 
 ## The engine's input schema (#1330)
 
@@ -207,6 +230,8 @@ Host and decision steps, in order:
    login first (step 1). On the prod target the same steps are a manual run of the Airflow DAG `pgdt_dbt`, the prod target's only caller,
    whose `dbt build` loads every seed before the models that read it.
 
-Missing inputs, not loaded yet: rows 22 to 25, four Tokyo system-record tables. The circuit tables come from a reading of
-TEPCO Power Grid's system diagrams, whose publisher forbids reproduction (`governance/data_files.py:107`), so a loader needs the licence
-question answered before the tables enter a served warehouse.
+8. **The circuit snapshot (#1434)**: once Flyway has applied `db/migrate_202612221700_tokyo_circuit_snapshot.sql`, load the three tables
+   from the handover's Parquet files, each row with its `snapshot_version` and `manifest_sha256`, then `dbt build --select
+   substation_load_tokyo_circuit_members substation_load_tokyo_circuit_grades substation_load_tokyo_circuit_connections` and the export
+   (`python -m dt model-inputs export`), which should report 26 of 26 files exported. The diagrams' publisher forbids reproduction
+   (`governance/data_files.py:107`): the rows go into the warehouse and nowhere else.

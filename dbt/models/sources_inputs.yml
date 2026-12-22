@@ -831,6 +831,75 @@ sources:
             description: "Employees in manufacturing (industry E)."
           - name: estab_total
             description: "Establishments in all industries."
+  - name: reference
+    schema: public_data
+    description: "Read only. dbt never writes this schema. Reference data: the frozen snapshot of the Tokyo circuit tables, the substation load engine's inputs rows 22 to 24 (#1434), a reading of TEPCO Power Grid's system diagrams derived from the TEPCO 66 kV topology package frozen on 2026-10-09 and handed over from the engine's input folder (engine commit 84b97bf). Each row carries its snapshot_version and the sha256 of the handover manifest; the engine input models read the latest version. In public_data because the migration role cannot create a schema (migrate_202612221700). Known limits of the snapshot: 5 distribution substations hang from no circuit; 37 circuits are held but not traced; 107 edges serve an unknown kind; coverage is Tokyo 66 kV only; the reading cannot be rerun, so the snapshot is never recomputed. The diagrams' publisher forbids reproduction: no row is ever a seed, a fixture or a file of this repository."
+    meta: {grant_migration: "202612221700"}
+    tables:
+      - name: tokyo_circuit_members
+        config:
+          meta:
+            sensitivity: "lab"
+            usage: "source"
+            owner: "platform"
+            update_freq: "once"
+            source: "migrate_202612221700"
+        description: "The substations each 66 kV circuit of a Tokyo busbar supplies, one row per circuit and substation, per snapshot."
+        columns:
+          - name: busbar
+            description: "The busbar (the supplying station) the circuit leaves from."
+          - name: circuit
+            description: "The circuit's name as the diagram writes it."
+          - name: substation
+            description: "A substation the circuit supplies, as the engine's substation key. Empty where the diagram names none."
+          - name: snapshot_version
+            description: "The snapshot the row belongs to, beginning with the ISO date of the freeze; the greatest in byte order is the latest."
+          - name: manifest_sha256
+            description: "The sha256 of the handover manifest that lists the snapshot's files."
+      - name: tokyo_circuit_grades
+        config:
+          meta:
+            sensitivity: "lab"
+            usage: "source"
+            owner: "platform"
+            update_freq: "once"
+            source: "migrate_202612221700"
+        description: "The kind of each Tokyo 66 kV circuit (whether it serves substations) and the grade of its reading, one row per circuit, per snapshot."
+        columns:
+          - name: busbar
+            description: "The busbar (the supplying station) the circuit leaves from."
+          - name: circuit
+            description: "The circuit's name as the diagram writes it."
+          - name: kind
+            description: "What the circuit serves, as the reading classes it; the engine values only a circuit of kind to_substations."
+          - name: grade
+            description: "How sure the reading of the circuit is; the engine values only a confirmed one."
+          - name: snapshot_version
+            description: "The snapshot the row belongs to, beginning with the ISO date of the freeze; the greatest in byte order is the latest."
+          - name: manifest_sha256
+            description: "The sha256 of the handover manifest that lists the snapshot's files."
+      - name: tokyo_circuit_connections
+        config:
+          meta:
+            sensitivity: "lab"
+            usage: "source"
+            owner: "platform"
+            update_freq: "once"
+            source: "migrate_202612221700"
+        description: "The customers supplied directly from each Tokyo 66 kV circuit and the generators connected to it, per snapshot; a circuit may have more than one row, which the engine requires to agree."
+        columns:
+          - name: busbar
+            description: "The busbar (the supplying station) the circuit leaves from."
+          - name: circuit
+            description: "The circuit's name as the diagram writes it."
+          - name: direct_customers
+            description: "The number of customers the circuit supplies directly. Empty where the diagram gives none."
+          - name: generators
+            description: "The number of generators connected to the circuit. Empty where the diagram gives none."
+          - name: snapshot_version
+            description: "The snapshot the row belongs to, beginning with the ISO date of the freeze; the greatest in byte order is the latest."
+          - name: manifest_sha256
+            description: "The sha256 of the handover manifest that lists the snapshot's files."
   - name: dlt_state
     schema: public_data
     description: "Read only. dbt never writes this schema. dlt's own three tables beside the data it loads into public_data (decision 0059, the ingestion pilot #1173: dt/ingest/national_holidays.py, and dt/ingest/ksj_railway.py, dt/ingest/estat_econ_census_2021.py, dt/ingest/ksj_zoning.py, dt/ingest/estat_municipal_stats.py, dt/ingest/plateau_buildings.py and dt/ingest/estat_pop_census_2020.py), created by migrate_202612152330 and written by dlt alone. Declared so the declared-table contract (C43) sees them; no model reads them. dlt's staging copies, in the scratch schema staging, are catalogued with usage source instead: dbt holds nothing in staging (migrate_052)."

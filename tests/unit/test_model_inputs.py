@@ -89,6 +89,11 @@ def test_the_model_list_is_read_from_the_properties_file():
 
 def test_a_model_added_to_the_properties_file_is_exported_without_a_code_change(tmp_path):
     spec = yaml.safe_load(M.MODELS_FILE.read_text(encoding="utf-8"))
+    spec["models"] = [m for m in spec["models"] if m["name"] != "substation_load_tokyo_circuit_grades"]     # every engine file has its model (#1434)
+    models_file = tmp_path / "without.yml"
+    models_file.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    manifest, _ = _export(tmp_path, models_file, out="without")
+    assert _by_file(manifest, "not_exported")["tokyo_circuit_grades.parquet"]["reason"].startswith("not built yet")
     spec["models"].append(
         {
             "name": "substation_load_tokyo_circuit_grades",
@@ -218,8 +223,8 @@ def test_the_manifest_accounts_for_every_engine_input(tmp_path):
         assert e["reason"]
         assert not (tmp_path / "out" / e["file"]).exists()
     not_built = {e["file"] for e in manifest["not_exported"] if e["model"] is None}
-    assert "tokyo_circuit_members.parquet" in not_built
-    assert not {"pv_registry_size_bands.parquet", "area_aggregates.parquet", "tokyo_duplicate_line_series.parquet"} & not_built
+    assert not_built == set()                                        # #1434: all 26 engine inputs are contracted models
+    assert len({e["file"] for e in manifest["exported"]}) == len(expected) == 26
     assert all(e["reason"].startswith("not built yet") for e in manifest["not_exported"] if e["model"] is None)
     on_disk = json.loads((tmp_path / "out" / M.MANIFEST).read_text(encoding="utf-8"))
     assert on_disk == manifest and on_disk["commit"] == {"commit": "test"} and on_disk["schema"] == SCHEMA

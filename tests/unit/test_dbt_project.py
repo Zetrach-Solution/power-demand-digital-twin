@@ -1325,6 +1325,8 @@ PACKAGE_KEYS = {
     "substation_load_substation_locations": ["utility", "station_id"], "substation_load_line_flows": ["utility", "equipment_id", "hour"],
     "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
     "substation_load_area_pv_curtailment": ["utility", "hour"], "dim_substation": ["utility", "register_station_id"],
+    "substation_load_tokyo_circuit_members": ["busbar", "circuit", "substation"], "substation_load_tokyo_circuit_grades": ["busbar", "circuit"],
+    "substation_load_tokyo_circuit_connections": ["busbar", "circuit", "direct_customers", "generators"],
     "table_catalog": ["schema_name", "table_name"],
     "estimate_run_hourly": ["utility", "substation", "hour"], "estimate_run_area_totals": ["run_id", "utility"],
 }
