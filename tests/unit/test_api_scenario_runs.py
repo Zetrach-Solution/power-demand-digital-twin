@@ -486,7 +486,8 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
 def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
     cases = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]
     for case in cases:
-        assert scenario_export.compare_rows(case["rows"], case["station"]) == case["want"], case["name"]
+        rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
+        assert scenario_export.compare_rows(rows, case["station"]) == case["want"], case["name"]
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------

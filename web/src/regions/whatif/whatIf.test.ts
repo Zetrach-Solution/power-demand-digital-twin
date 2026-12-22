@@ -96,10 +96,13 @@ describe("the compare view's rows", () => {
   // The case table the result file is held to as well (tests/unit/test_api_scenario_runs.py), so the tab and the file pair the KPIs alike.
   const { cases } = JSON.parse(
     readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
-  ) as { cases: { name: string; station: string; rows: ScenarioKpiRow[]; want: CompareRow[] }[] };
+  ) as { cases: { name: string; station: string; rows: [string, string, number][]; want: CompareRow[] }[] };
   it("pair a KPI with its base, show one without a base alone, read a modification's own KPI by its name, and keep the station's rows only", () => {
     expect(cases.length).toBeGreaterThan(0);
-    for (const c of cases) expect(compareRows(c.rows, c.station), c.name).toEqual(c.want);
+    for (const c of cases) {
+      const rows: ScenarioKpiRow[] = c.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value }));
+      expect(compareRows(rows, c.station), c.name).toEqual(c.want);
+    }
   });
   it("label and unit every KPI from a copy row in both languages", () => {
     for (const lang of ["en", "ja"] as const) {

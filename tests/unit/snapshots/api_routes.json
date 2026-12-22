@@ -1823,6 +1823,92 @@
      ]
     }
    },
+   "/v1/scenarios/runs/{run_id}/export": {
+    "get": {
+     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other parameter, a repeat, or a format or\nlang outside csv|geojson and en|ja.",
+     "operationId": "scenario_run_export_v1_scenarios_runs__run_id__export_get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      },
+      {
+       "in": "query",
+       "name": "format",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Format"
+       }
+      },
+      {
+       "in": "query",
+       "name": "lang",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Lang"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Scenario Run Export",
+     "x-grain": "station_summary",
+     "x-media": "bytes",
+     "x-reads": [
+      "pub.station",
+      "pub.area",
+      "pub.service_area",
+      "pub.headroom_load",
+      "pub.station_headroom",
+      "pub.headroom_flags",
+      "pub.product_copy",
+      "metadata.build_info"
+     ],
+     "x-reads-organisation": [
+      "scenario.scenario_run",
+      "scenario.scenario_result_kpi"
+     ]
+    }
+   },
    "/v1/scenarios/runs/{run_id}/kpis": {
     "get": {
      "description": "The KPIs of one succeeded scenario run of the caller's organisation, a page at a time: run_id, spec_hash, rows of station_id, kpi and value\nordered by both, limit, truncated and next, the cursor of the next page. 409 `not_ready` with the status for a run that has not succeeded; the\nstatus route's 403, 404 and 503; 400 for any other parameter, a repeat, a limit outside 1 to KPI_LIMIT_MAX or a cursor this route did not give.",
@@ -2863,6 +2949,13 @@
     "GET"
    ],
    "scenario_run_kpis"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}/export",
+   [
+    "GET"
+   ],
+   "scenario_run_export"
   ]
  ]
 }
