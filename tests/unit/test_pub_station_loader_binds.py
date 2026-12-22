@@ -4,9 +4,9 @@ the plan's proof, as tests/unit/test_pub_loader_binds.py is for the first part.
 For every statement the second part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by interpolation, for
 recorded-looking run ids and station keys. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
 the change: a hand-joined or hand-quoted `IN ('a', 'b')` list is now `= ANY('{a,b}')` (the headroom map's definition names, the
-station keys of the headroom and series read-backs and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
-level-2 and level-3 proof. The series' rollback also deletes the run's ranks and typical days since dbt writes them (#1598, #1569); the service areas (#1580),
-the frames (#1591) and the findings (#1605) are dbt's. No database."""
+station keys of the headroom read-back and of the headroom chunk's DELETE). Those statements are the ones the pull request lists for the Lead's
+level-2 and level-3 proof. The series, the means, the typical days, the ranks, the service areas, the frames and the findings are dbt's (#1613, #1569, #1598,
+#1580, #1591, #1605): their loaders and their sections here are retired. No database."""
 import hashlib
 import json
 import pathlib
@@ -20,10 +20,7 @@ sys.path.insert(0, str(ROOT / "db" / "pub"))
 sys.path.insert(0, str(ROOT / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import load_headroom as lh  # noqa: E402
-import load_station_series as lse  # noqa: E402
 from test_pub_loader_binds import PUB_RUNS, Pub, any_of, in_list  # noqa: E402
-
-from dt.db import bind  # noqa: E402
 
 KEYS = ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"]
 
@@ -62,10 +59,6 @@ def export(tmp_path):
     notes.write_bytes(b"{}")
     (tmp_path / "manifest.json").write_text(json.dumps({"tier_notes_sha256": hashlib.sha256(b"{}").hexdigest(), "files": {}}), encoding="utf-8")
     return ["--export", str(tmp_path), "--tier-notes", str(notes)]
-
-
-def build_info(run):
-    return f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'"
 
 
 def ending(commit):
@@ -164,55 +157,3 @@ def test_the_headroom_reads_are_the_old_text_with_the_definitions_as_an_array(ru
                          f"SELECT name || chr(9) || value FROM metadata.build_definition WHERE run_id = '{run}' AND name {any_of(lh.DEFINITIONS)}"]
     assert p.sql[3:] == [f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'"] + [f"SELECT station_key FROM {t} WHERE run_id = '{run}'" for t in lh.TABLES]
     assert lh.TABLES == ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")      # the tables the old code named inline, in its order
-
-
-# ---- db/pub/load_station_series.py ---------------------------------------------------------------------------------------------------------------
-def old_series_script(run_id, rows, commit):
-    block = "".join("\t".join((r["key"], lse.hex_field(r["net"]), lse.hex_field(r["gross"]), lse.hex_field(r["pv"]), r["md5"],
-                               apply_pub.format_real(r["mean_net"]), apply_pub.format_real(r["mean_pv"]))) + "\n" for r in rows)
-    quoted = ", ".join("'" + r["key"].replace("'", "''") + "'" for r in rows)
-    stored = ("SELECT 'stored' || chr(9) || s.station_key || chr(9) || md5(s.net || s.gross || s.pv) || chr(9) || m.mean_net_mw || chr(9) || m.mean_pv_mw FROM pub.station_series s\n"
-              f" JOIN pub.station_mean m ON m.run_id = s.run_id AND m.station_key = s.station_key WHERE s.run_id = '{run_id}' AND s.station_key IN ({quoted}) ORDER BY s.station_key COLLATE \"C\";\n")
-    return (
-        "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-        "CREATE TEMP TABLE ss_in (station_key text PRIMARY KEY, net bytea, gross bytea, pv bytea, md5 text, mean_net real, mean_pv real) ON COMMIT DROP;\n"
-        "COPY ss_in (station_key, net, gross, pv, md5, mean_net, mean_pv) FROM STDIN;\n" + block + "\\.\n"
-        f"INSERT INTO pub.station_series (run_id, station_key, net, gross, pv) SELECT '{run_id}', station_key, net, gross, pv FROM ss_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
-        f"INSERT INTO pub.station_mean (run_id, station_key, mean_net_mw, mean_pv_mw) SELECT '{run_id}', station_key, mean_net, mean_pv FROM ss_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET mean_net_mw = EXCLUDED.mean_net_mw, mean_pv_mw = EXCLUDED.mean_pv_mw;\n"
-        "DO $check$ DECLARE bad text; BEGIN\n"
-        "  SELECT string_agg(i.station_key, ', ') INTO bad FROM ss_in i\n"
-        f"   LEFT JOIN pub.station_series s ON s.run_id = '{run_id}' AND s.station_key = i.station_key\n"
-        f"   LEFT JOIN pub.station_mean m ON m.run_id = '{run_id}' AND m.station_key = i.station_key\n"
-        "   WHERE s.station_key IS NULL OR m.station_key IS NULL OR md5(s.net || s.gross || s.pv) <> i.md5;\n"
-        "  IF bad IS NOT NULL THEN RAISE EXCEPTION 'read-back differs from the files for: %', left(bad, 400); END IF;\n"
-        "END $check$;\n"
-        "SELECT 'loaded' || chr(9) || count(*) FROM ss_in;\n" + stored + ending(commit))
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_series_statements_are_the_old_text_with_the_station_keys_as_an_array(run, db, export, monkeypatch):
-    rows = [{"key": k, "net": b"\x01\x02", "gross": b"\x03", "pv": b"\x04", "md5": "ab" * 16, "mean_net": 1.5, "mean_pv": 0.25} for k in KEYS]
-    for commit in (False, True):
-        assert lse.chunk_script(run, rows, commit) == old_series_script(run, rows, commit).replace(in_list(KEYS), any_of(KEYS))
-    p = db(["0"] * len(lse.LATER))
-    lse.main(["--run-id", run, "--rollback"])
-    assert p.sql == [f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'" for s, t in lse.LATER]
-    assert not {("pub", "station_typical"), ("pub", "station_rank"), ("pub_internal", "station_rank_strict")} & set(lse.LATER)   # dbt's (#1569, #1598), no DELETE:
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"  # the series'
-                      f"DELETE FROM pub.station_typical WHERE run_id = '{run}';\nDELETE FROM pub.station_mean WHERE run_id = '{run}';\n"           # rollback goes first
-                      f"DELETE FROM pub.station_series WHERE run_id = '{run}';\nCOMMIT;\n"]
-    monkeypatch.setattr(lse.sc, "load_notes", lambda path: {"stations": {}})
-    monkeypatch.setattr(lse.station_series, "plan", lambda notes, files, read: [])
-    p = db(["1", "", "", "0", "0"])
-    assert lse.main(["--run-id", run, "--apply"] + export) == 0
-    assert p.sql == [build_info(run), f"SELECT station_key FROM pub.station WHERE run_id = '{run}'", f"SELECT station_key FROM pub.station_series WHERE run_id = '{run}'",
-                     f"SELECT count(*) FROM pub.station_series WHERE run_id = '{run}'", f"SELECT count(*) FROM pub.station_mean WHERE run_id = '{run}'"]
-
-
-def test_a_station_key_with_an_apostrophe_or_a_backslash_is_one_bound_array_now():
-    """The old read-back doubled the apostrophe by hand and left a backslash alone; bound, the keys are one array literal the server reads back as the keys."""
-    keys = ["K/it's", "K\\1"]
-    assert lse.stored_sql("r1", keys).endswith(f"AND s.station_key = ANY({bind('%s', [keys])}) ORDER BY s.station_key COLLATE \"C\";\n")
-    assert "K/it''s" in bind("%s", [keys]) and bind("%s", [keys]).count("'") == 4                  # the opening and closing quote and one doubled apostrophe: a single literal

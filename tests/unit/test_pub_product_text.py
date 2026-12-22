@@ -28,6 +28,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
 from product_text_fixture import copy_text  # noqa: E402
+from pub_build_role import before_series  # noqa: E402
 
 from dt.core import disclosure_rules as rules  # noqa: E402
 from dt.publish import product_text  # noqa: E402
@@ -290,7 +291,7 @@ def test_it_grants_the_table_and_replaces_the_one_function_with_messages_that_na
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_and_both_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_series()                                                       # grants.yml without migrate_pub_202612230900 (#1613)
     held = {(t, p.upper()) for p in ("select", "insert", "delete") for t in role[p]} - {("pub.station", "SELECT")} - {   # pub.station: migrate_pub_202612221500
         ("pub.station", "INSERT"), ("pub_internal.station_internal", "SELECT"), ("pub_internal.station_internal", "INSERT"), ("pub.area", "SELECT")} - {  # 202612222000
         ("pub.area", "INSERT")} - {("pub.station_series", "SELECT"), ("metadata.build_definition", "INSERT")} - {                                                 # 202612222201, 202612222300

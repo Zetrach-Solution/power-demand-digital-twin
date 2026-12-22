@@ -1,8 +1,8 @@
 # The read models of the publication database that the API serves and that are not a published dataset of their own (decision 0049: the manifest records
 # what exists and where it comes from). Each table is declared here so the routes that read it have their exposure (dbt/models/exposures.yml) and so C43
-# sees it declared. Each description is read from the migration that creates the table (db/pub/migrate_pub_002, 006, 008 and 009) and the loader that fills
-# it. No `meta.dataset`: dt/api/datasets.py lists no table of this file. dbt connects to the warehouse database and never to pgdt_pub, so no table carries a dbt
-# test, and no model or test names this source.
+# sees it declared. Each description is read from the migration that creates the table (db/pub/migrate_pub_002, 006, 008 and 009) and the dbt model (target
+# pub) or loader that fills it. No `meta.dataset`: dt/api/datasets.py lists no table of this file. dbt connects to the warehouse database and never to
+# pgdt_pub, so no table carries a dbt test, and no model or test names this source.
 version: 2
 
 sources:
@@ -64,7 +64,7 @@ sources:
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
           - {name: rank, data_type: bytea, description: "One unsigned 16-bit rank per hour of the year, little endian, hour 0 first."}
       - name: station_typical
-        description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Written by dbt's pub_station_typical (target pub) from the run's pub.station_series, after the series are loaded."
+        description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Written by dbt's pub_station_typical (target pub) from the run's pub.station_series, after dbt's pub_station_series builds the series (step 4)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}

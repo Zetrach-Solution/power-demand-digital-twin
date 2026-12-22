@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_series  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
 import dt.publish  # noqa: E402
@@ -465,7 +466,7 @@ def test_the_runbook_builds_the_findings_in_step_5_and_the_build_records_rollbac
     assert "pub_finding_internal" in section and "stg_pub__finding_stops" in section and MIGRATION.name in section and "load_findings" not in text
     assert "stg_pub__finding" in section[section.index("# 5. each run"):]
     record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
-    assert "table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit')" in record
+    assert "table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit'," in record
     assert record.index("DELETE FROM pub.finding ") < record.index("DELETE FROM pub_internal.finding ") < record.index("DELETE FROM pub.frames ")
 
 
@@ -502,7 +503,7 @@ def test_it_grants_select_insert_and_body_never_delete_and_adds_both_triggers_on
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_thirteen_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_series()                                                       # grants.yml without migrate_pub_202612230900 (#1613)
     lenses = ("pub.lens_unit", "pub.lens_frame")                                                       # migrate_pub_202612230800 (#1609)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - {(t, p) for t in lenses for p in ("SELECT", "INSERT", "UPDATE")}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held

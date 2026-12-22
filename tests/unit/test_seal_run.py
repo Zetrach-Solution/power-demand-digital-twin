@@ -356,7 +356,7 @@ LOADERS = sorted(p for p in (REPO / "db" / "pub").glob("load_*.py") if p.name no
 
 
 def test_every_loader_calls_the_guard_before_it_writes_or_rolls_back_so_a_new_loader_must_too():
-    assert len(LOADERS) >= 3                                                    # the service-area (#1580), frames (#1591), rank (#1598), findings (#1605) and lens (#1609) loaders went to dbt
+    assert len(LOADERS) >= 2                                                    # the service-area (#1580), frames (#1591), rank (#1598), findings (#1605), lens (#1609) and series (#1613) loaders went to dbt
     for path in LOADERS:
         assert "apply_pub.refuse_if_sealed(args.run_id)" in path.read_text(encoding="utf-8"), f"{path.name} does not refuse a sealed run"
 

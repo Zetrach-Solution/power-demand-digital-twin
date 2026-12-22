@@ -10,6 +10,7 @@ What each check is compared with, and the mutant that makes it fail:
   the read-back           the rows the rule gives from the files, column by column (duration curves by md5)                                     a bit flipped in what is sent; a stored column or curve that differs
 """
 import hashlib
+import json
 import pathlib
 import re
 import sys
@@ -23,7 +24,7 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import load_headroom as loader  # noqa: E402
-from test_station_series import block, export  # noqa: E402,F401  (the fake export fixture)
+from test_station_series import FILES, MANIFEST, NOTES, block  # noqa: E402  (the fake export)
 
 from dt.db import bind  # noqa: E402
 from dt.publish import headroom  # noqa: E402
@@ -119,6 +120,23 @@ def parse(script, name, columns):
         row = dict(zip(columns, fields[1:], strict=False))
         rows[(row["station_key"], row["kind"]) if "kind" in row else row["station_key"]] = row
     return rows
+
+
+@pytest.fixture
+def export(tmp_path, monkeypatch):
+    """The fake export of test_station_series written to a folder with its manifest and tier notes, and the loader's arguments for it."""
+    folder = tmp_path / "exp"
+    for path, data in FILES.items():
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    notes = tmp_path / "tier_notes.json"
+    notes.write_text(json.dumps(NOTES), encoding="utf-8")
+    (folder / "manifest.json").write_text(json.dumps({"tier_notes_sha256": hashlib.sha256(notes.read_bytes()).hexdigest(), "files": MANIFEST}), encoding="utf-8")
+    monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
+    monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
+    monkeypatch.setattr(loader.sc, "load_notes", lambda path: NOTES)
+    return ["--run-id", "r1", "--export", str(folder), "--tier-notes", str(notes)]
 
 
 def run(export, monkeypatch, *extra, **kwargs):  # noqa: F811

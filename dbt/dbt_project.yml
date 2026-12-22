@@ -84,7 +84,8 @@ vars:
                service_areas_file: ../dt/publish/service_areas.py, station_frames_file: ../dt/publish/station_frames.py,
                disclosure_rules_file: ../dt/core/disclosure_rules.py, station_rank_file: ../dt/publish/station_rank.py,
                findings_file: ../dt/publish/findings.py, disclose_file: ../dt/api/disclose.py, lens_file: ../dt/publish/lens.py,
-               lens_geometry_file: ../dt/publish/lens_geometry.py}
+               lens_geometry_file: ../dt/publish/lens_geometry.py, product_text_file: ../dt/publish/product_text.py,
+               station_card_file: ../dt/publish/station_card.py, station_series_file: ../dt/publish/station_series.py}
   # docs/key_numbers.json as the member role may read it: dt/core/disclosure_rules.py's KEY_NUMBERS_PUBLISHED and KEY_NUMBERS_HELD_BACK, which
   # tests/unit/test_pub_key_number.py holds equal to these. A key belongs to a list when it equals an entry or lies under one (entry and a dot).
   key_number_disclosure:

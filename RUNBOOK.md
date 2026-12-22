@@ -2926,24 +2926,32 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
-## Building pub.key_number, pub.product_copy, the station roster, pub.area, the legend scale, the typical days, the service areas, the frames, the ranks, the findings and the lenses with dbt (#1439, #1483, #1504, #1524, #1549, #1557, #1569, #1580, #1591, #1598, #1605, #1609)
+## Building pub.key_number, pub.product_copy, the station roster, pub.area, the series, the legend scale, the typical days, the service areas, the frames, the ranks, the findings and the lenses with dbt (#1439, #1483, #1504, #1524, #1549, #1557, #1569, #1580, #1591, #1598, #1605, #1609, #1613)
 
 dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number`,
 `pub.product_copy`, `pub.station`, `pub_internal.station_internal`, `pub.area`, the run's `legend_scale_mw`, `service_area_*`, `frames_*` and `lens_*` rows of
-`metadata.build_definition`, `pub.station_typical`, `pub.service_area`, `pub.frames`, `pub.station_rank`, `pub_internal.station_rank_strict`,
+`metadata.build_definition`, `pub.station_series`, `pub.station_mean`, `pub.station_typical`, `pub.service_area`, `pub.frames`, `pub.station_rank`, `pub_internal.station_rank_strict`,
 `pub.finding`, `pub_internal.finding`, `pub.lens_unit` and `pub.lens_frame`, for one publication run, logged in as `pub_build_w`
 (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to `pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`,
 to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql`, to the roster by
 `migrate_pub_202612222000_station_roster_build.sql`, to the areas by `migrate_pub_202612222201_area_build.sql`, to the legend scale by
 `migrate_pub_202612222300_legend_scale_build.sql`, to the typical days by `migrate_pub_202612230100_station_typical_build.sql`, to the service
 areas by `migrate_pub_202612230300_service_area_build.sql`, to the frames by `migrate_pub_202612230400_frames_build.sql`, to the ranks by
-`migrate_pub_202612230500_station_rank_build.sql`, to the findings by `migrate_pub_202612230600_finding_build.sql` and to the lenses by
-`migrate_pub_202612230800_lens_build.sql`). `dbt/macros/guards.sql` refuses any command but
+`migrate_pub_202612230500_station_rank_build.sql`, to the findings by `migrate_pub_202612230600_finding_build.sql`, to the lenses by
+`migrate_pub_202612230800_lens_build.sql` and to the series by `migrate_pub_202612230900_station_series_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-It is the only fill of the fourteen tables: their Python loaders are retired, and `load_build_record.py` writes `metadata.build_info` and
-`metadata.build_definition` alone. The lenses' stage, `stg_pub__lens`, is a Python model over `dt/publish/lens.py` (`prepare`) applied to the run's two
+It is the only fill of the sixteen tables: their Python loaders are retired, and `load_build_record.py` writes `metadata.build_info` and
+`metadata.build_definition` alone. The series' stage, `stg_pub__station_series`, is a Python model over `dt/publish/station_series.py` (`plan`)
+applied to the run's hourly export of `dt/publish/hourly_export.py` (`PGDT_PUB_EXPORT`, each file checked against the manifest's size and sha256)
+and its tier file (`PGDT_PUB_TIER_NOTES`, read as bytes); `pub_station_series` merges one row per station whose card draws a line on
+`(run_id, station_key)`, updating `net`, `gross` and `pv`, and `pub_station_mean` its two means, deleting none. The stage reads the run's
+`pub.station`, so step 4 builds the series after the roster, and step 5's models read the served series. The stage stops the build on a run
+without its record, a tier file whose sha256 is not the manifest's, a roster that is not the tier file's stations and every stop of the rule (a file
+missing from the manifest, of the wrong size or sha256, or holding a value that is not finite); `stg_pub__station_series_stops` checks each run's
+length and a station of the run's tables the stage does not hold, which the build record's rollback alone removes (below), and
+`pub_station_series_is_the_stage` the served md5 of the three runs and both means. The lenses' stage, `stg_pub__lens`, is a Python model over `dt/publish/lens.py` (`prepare`) applied to the run's two
 lens files of `dt/publish/lens_inputs.py` (`PGDT_PUB_LENS_INPUTS` and `PGDT_PUB_LENS_GEOMETRY`, read as bytes; `lens_inputs_sha256` is the inputs
 file's own hash), its `pub.station` as the register and its `pub.station_series`; `pub_lens_unit` merges one row per unit of each lens on
 `(run_id, lens, unit_index)` and `pub_lens_frame` one frame per lens and variable, deleting none, and the definitions, `stg_pub__lens_definition`, are
@@ -2961,7 +2969,7 @@ the served bodies as JSON values. All of it is step 5. The ranks' stage, `stg_pu
 to the run's `pub.station` and `pub_internal.station_internal` (the area and both sets) and the net of its `pub.station_series`; `pub_station_rank`
 and `pub_station_rank_strict` merge one row per station of each set, deleting none. The stage stops the build on a strict station outside the member
 set, a member station with no series, and ranks that differ from a direct count at 48 fixed hours; `stg_pub__station_rank_stops` checks each rank's
-length and a station of the run's tables outside its set, which only the series' rollback removes (below), and `pub_station_rank_is_the_stage` the
+length and a station of the run's tables outside its set, which only the build record's rollback removes (below), and `pub_station_rank_is_the_stage` the
 served md5. All of it is step 5. The frames' stage, `stg_pub__frames`, is a Python model over `dt/publish/station_frames.py` (`build`,
 `blank_columns`) applied to the run's served `pub.service_area` in `frame_col` order and its `pub.station_series`; `pub_frames` merges one row per
 variable (net, pv, demand), deleting none, and its definitions, `stg_pub__frames_definition`, are recorded with the legend scale. The stage stops the
@@ -2979,7 +2987,8 @@ in step 5. The areas' stage, `stg_pub__area`, is a Python model over `dt/publish
 DELETE on `pub.area`, so an area of the run that the stage does not hold (a stray: `stg_pub__area_stops` stops the build) is removed by the
 run's rollback alone, by the Operator in an Operator slot (`ALLOW_DB_WRITE=1`) and only for an unsealed run: the other tables' rollbacks in
 the reverse of the load order, then `ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id <run> --rollback`, which deletes the run's
-`pub.lens_frame`, `pub.lens_unit`, `pub.finding`, `pub_internal.finding`, `pub.frames`, `pub.service_area` and `pub.area` rows in one transaction with `metadata.build_info` and `metadata.build_definition`; then the record is loaded again (`--apply`) and the run built by step 4. The copy's stage, `stg_pub__product_text`, is a Python
+`pub.station_rank`, `pub_internal.station_rank_strict`, `pub.station_typical`, `pub.station_mean` and `pub.station_series` rows first, then its
+`pub.lens_frame`, `pub.lens_unit`, `pub.finding`, `pub_internal.finding`, `pub.frames`, `pub.service_area` and `pub.area` rows, in one transaction with `metadata.build_info` and `metadata.build_definition`; it refuses while the headroom's tables hold the run. Then the record is loaded again (`--apply`) and the run built by step 4, then step 5. The copy's stage, `stg_pub__product_text`, is a Python
 model over the one reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on
 `origin/main` with `docs/product/copy` committed. The roster's stage, `stg_pub__station_roster`, is a Python model over
 `dt/publish/station_roster.py` and `register_municipality.py`; it reads the facts export of `db/pub/station_roster_input.sql`
@@ -2989,13 +2998,13 @@ and `pub_station_internal` merge the stages into the run's rows: a station alrea
 station of the run that the roster does not hold stops the build. `metadata.build_definition`'s writers are `load_build_record.py`, the
 seal, and dbt's `pub_build_definition`, which records the run's lens, frame and service-area definitions and legend scale: its stage,
 `stg_pub__legend_scale`, is a Python model over `dt/publish/legend_scale.py` applied to `pub.station_series` of the run's ranking-eligible
-stations, so both carry the tag `pub_after_series` and run in step 5, after `load_station_series.py`, with the service areas' two in-memory
+stations, so both carry the tag `pub_after_series` and run in step 5, after step 4 builds the series, with the service areas' two in-memory
 stages, which step 5 selects too. The merge inserts the row and never
 overwrites one, and `pub_build_definition_is_the_stage` stops the build when the run records another value. The typical days are written by
 dbt's `pub_station_typical` in step 5 too: its stage, `stg_pub__station_typical`, is a Python model over `dt/publish/station_typical.py` and
 `dt/publish/hourly_export.py` applied to the run's `pub.station_series`; the merge updates a row's three arrays or inserts it and deletes none.
-`stg_pub__station_typical_stops` stops the build on a station of the run's table without a series, which only the series' rollback
-(`load_station_series.py --rollback`, which deletes the run's ranks and typical days first) removes. No unsealed run is built by it until steps 1 to 3
+`stg_pub__station_typical_stops` stops the build on a station of the run's table without a series, which only the build record's rollback
+(above, which deletes the run's ranks and typical days before its series) removes. No unsealed run is built by it until steps 1 to 3
 have run clean for each table. The Operator's steps, once per table, in this order:
 
 ```bash
@@ -3005,24 +3014,27 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PU
   PGDT_PUB_PRIMARY_KV_INPUT=<that run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<that run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<that run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<that run's register_municipality.json> \
   PGDT_PUB_SERVICE_AREA_INPUT=<that run's service_area_input.jsonl> \
-  PGDT_PUB_LENS_INPUTS=<that run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<that run's lens_geometry.json> \
+  PGDT_PUB_LENS_INPUTS=<that run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<that run's lens_geometry.json> PGDT_PUB_EXPORT=<that run's hourly export folder> \
   .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text stg_pub__station_primary_kv stg_pub__station_roster stg_pub__area \
+  stg_pub__station_series \
   stg_pub__legend_scale stg_pub__station_typical stg_pub__service_area stg_pub__service_area_definition stg_pub__frames stg_pub__frames_definition \
   stg_pub__station_rank stg_pub__finding stg_pub__lens stg_pub__lens_frame stg_pub__lens_definition
 # 3. read-only: each stage's rows against that run's table (symmetric difference, count, and the fingerprint line of that
 #    release's expected.tsv; the service areas' geometry compared as jsonb; each frame's md5 and column order; each rank's md5 in both tables;
 #    the six findings' bodies as JSON values in both tables; the lens units with their geometry as jsonb, the six lens frames' md5, and the
-#    lens_* definitions, lens_inputs_sha256 among them). All must match before dbt builds an unsealed run.
-# 4. each run after that, after the build record (load_build_record.py), before the other loaders, and before the seal; it builds
-#    the run's ten areas (pub_area) before the roster that reads them, and the service areas after the roster; the legend scale, the
-#    typical days, the frames, the ranks, the findings, the lenses and the build definitions wait for the series (step 5):
+#    lens_* definitions, lens_inputs_sha256 among them; each station's md5(net || gross || pv) and both means). All must match before dbt
+#    builds an unsealed run.
+# 4. each run after that, after the build record (load_build_record.py), before the headroom loader, and before the seal; it builds
+#    the run's ten areas (pub_area) before the roster that reads them, and the service areas and the series and means (pub_station_series,
+#    pub_station_mean, from the hourly export) after the roster; the legend scale, the typical days, the frames, the ranks, the findings,
+#    the lenses and the build definitions read the series (step 5):
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<the run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<the run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<the run's register_municipality.json> \
   PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
-  PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> \
+  PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> PGDT_PUB_EXPORT=<the run's hourly export folder> \
   .venv/bin/dbt build --target pub --select tag:pub_build --exclude tag:pub_after_series
-# 5. each run, after load_station_series.py and before the seal: the run's legend scale, typical days, frames (stg_pub__frames, pub_frames),
+# 5. each run, after step 4 (which builds the series) and before the seal: the run's legend scale, typical days, frames (stg_pub__frames, pub_frames),
 #    ranks (stg_pub__station_rank, pub_station_rank, pub_station_rank_strict), findings (stg_pub__finding, pub_finding, pub_finding_internal)
 #    and lenses (stg_pub__lens, pub_lens_unit, pub_lens_frame), from its series and the two lens files of dt/publish/lens_inputs.py, and the
 #    build definitions (the service areas' stages are in memory, so step 5 builds them again from the same export)
