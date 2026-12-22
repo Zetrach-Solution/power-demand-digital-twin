@@ -1,17 +1,17 @@
-const escape = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export type CreditPart = { text: string } | { text: string; href: string };
 
 /**
- * The map's credit as the basemap control draws it: the served row's text with its one kind of markup, a link `[text](https://...)`, turned into an anchor that opens in a new
- * tab. Everything else is escaped text. A link whose address is not https is left as plain text.
+ * The map's credit as parts: the served row's one kind of markup, a link `[text](https://...)`, becomes a part with an address; everything else is literal text, rendered as
+ * text (so `<b>` stays `<b>`). A link whose address is not https stays as plain text.
  */
-export function creditHtml(row: string): string {
-  let out = "";
+export function creditParts(row: string): CreditPart[] {
+  const parts: CreditPart[] = [];
   let at = 0;
   for (const m of row.matchAll(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g)) {
-    out += escape(row.slice(at, m.index));
-    out += `<a href="${escape(m[2]!)}" target="_blank" rel="noopener noreferrer">${escape(m[1]!)}</a>`;
-    at = m.index! + m[0].length;
+    if (m.index > at) parts.push({ text: row.slice(at, m.index) });
+    parts.push({ text: m[1]!, href: m[2]! });
+    at = m.index + m[0].length;
   }
-  return out + escape(row.slice(at));
+  if (at < row.length) parts.push({ text: row.slice(at) });
+  return parts;
 }

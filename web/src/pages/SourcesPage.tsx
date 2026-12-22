@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ExternalLink } from "@/components/ExternalLink";
 import type { Lang, RegisterSource } from "@/data/types";
 
 /** The cells' headings come from one served row, its five names joined by a dot (the PM's "Sources, columns"). */
@@ -152,14 +153,12 @@ function SourceLinks({ x }: { x: RegisterSource["en"] }) {
       {x.links.map((l, i) => (
         <span key={l.url} className="inline-flex items-baseline gap-x-2">
           {i > 0 && <span aria-hidden="true">·</span>}
-          <a
+          <ExternalLink
             href={l.url}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex min-h-11 items-center text-accent-text underline md:min-h-0"
           >
             {l.label}
-          </a>
+          </ExternalLink>
         </span>
       ))}
     </span>

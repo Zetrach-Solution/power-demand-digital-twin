@@ -25,7 +25,7 @@ import {
   sequentialOver,
   type Rgba,
 } from "@/lib/color";
-import { creditHtml } from "@/lib/credit";
+import { Credit } from "@/components/Credit";
 
 /** The short credit where its row is not served: the licence asks for the OpenStreetMap credit whatever the copy carries. */
 const CREDIT_FALLBACK = "© OpenStreetMap · GSI";
@@ -242,11 +242,11 @@ export function MapView({
   const location = useLocation();
   const creditRows = [
     ...(VECTOR_BASEMAP
-      ? [creditHtml(t("Status bar, basemap credit", { ns: "workbench" })), creditHtml(t("Map, attribution, borders"))]
-      : [creditHtml(t("Map, attribution"))]),
-    ...(namesDrawn ? [creditHtml(t("Map, attribution, place names"))] : []),
+      ? [t("Status bar, basemap credit", { ns: "workbench" }), t("Map, attribution, borders")]
+      : [t("Map, attribution")]),
+    ...(namesDrawn ? [t("Map, attribution, place names")] : []),
     ...(namesDrawn && i18n.getResource(i18n.resolvedLanguage ?? i18n.language, "shell", "Map, place names note")
-      ? [creditHtml(t("Map, place names note"))]
+      ? [t("Map, place names note")]
       : []),
   ];
   const el = useRef<HTMLDivElement>(null);
@@ -961,14 +961,15 @@ export function MapView({
       {creditHost &&
         createPortal(
           <span className="inline-flex items-center gap-0.5 text-[11px]" data-testid="map-credit">
-            <span
-              data-testid="map-credit-short"
-              dangerouslySetInnerHTML={{
-                __html: i18n.exists("Map credit, short", { ns: "workbench" })
-                  ? creditHtml(t("Map credit, short", { ns: "workbench" }))
-                  : CREDIT_FALLBACK,
-              }}
-            />
+            <span data-testid="map-credit-short">
+              <Credit
+                row={
+                  i18n.exists("Map credit, short", { ns: "workbench" })
+                    ? t("Map credit, short", { ns: "workbench" })
+                    : CREDIT_FALLBACK
+                }
+              />
+            </span>
             {i18n.exists("Map credit, about", { ns: "workbench" }) && (
               <InfoPopover
                 name={t("Map credit, about", { ns: "workbench" })}
@@ -976,8 +977,10 @@ export function MapView({
                 align="end"
                 testId="map-credit-info"
               >
-                {creditRows.map((h) => (
-                  <p key={h} dangerouslySetInnerHTML={{ __html: h }} />
+                {creditRows.map((row) => (
+                  <p key={row}>
+                    <Credit row={row} />
+                  </p>
                 ))}
                 <p>
                   <Link
