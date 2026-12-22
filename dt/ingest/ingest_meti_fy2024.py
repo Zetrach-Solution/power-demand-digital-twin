@@ -11,6 +11,7 @@ transaction, so another year is unchanged and a failed copy leaves the year as i
 import argparse
 import csv
 import io
+import pathlib
 import re
 import sys
 
@@ -100,6 +101,20 @@ def workbooks(fy):
     """(table_source, file name, demand column, PV column) of the fiscal year's two held workbooks."""
     fy = int(fy)
     return [("6-1", f"6-1-{fy}.xlsx", 5, None), ("6-2", f"6-2-{fy}.xlsx", 12, 8)]
+
+
+FOLDER = pathlib.Path(ROOT) / "data" / "meti_demand"
+
+
+def held_years(folder=FOLDER, listing=None):
+    """The fiscal years N, ascending, whose workbooks in `workbooks(N)` are all held in `folder`: the release watcher's `held` rule
+    for METI (dt/ingest/release_check.py). `listing(folder)` lists the folder's files (the tests pass their own)."""
+    folder = pathlib.Path(folder)
+    if listing is None:
+        listing = lambda f: list(f.iterdir()) if f.is_dir() else []  # noqa: E731
+    names = {pathlib.Path(f).name for f in listing(folder)}
+    years = {int(m.group(1)) for n in names if (m := re.fullmatch(r"6-[12]-(\d{4})\.xlsx", n))}
+    return [fy for fy in sorted(years) if all(name in names for _, name, _, _ in workbooks(fy))]
 
 
 def month_range(fy):

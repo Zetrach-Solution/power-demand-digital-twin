@@ -364,6 +364,7 @@ FAMILIES = {
                     fiscal_year=True,
                 ),
             ),
+            on_release=True,  # its `held` rule: a year whose two workbooks are held (dt/ingest/ingest_meti_fy2024.py held_years)
         ),
         Family(
             "mesh",
@@ -401,6 +402,7 @@ FAMILIES = {
                     fiscal_year=True,
                 ),
             ),
+            on_release=True,  # its `held` rule: a year whose every initial time is held (dt/ingest/etl_msm_gpv.py held_years)
         ),
         Family(
             "registers",

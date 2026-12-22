@@ -218,7 +218,8 @@ sources:
                 KYUSHU: {fiscal_year: 2024, checked: "2026-12-21"}
                 OKINAWA: {fiscal_year: 2025}
             # How the release watcher (dt/ingest/release_check.py) reads each utility's page for its latest fiscal year: a pattern with one group,
-            # the year, and its era, or `none` and why the page is not read by a machine. Beside `published_through`, not in it: that block's shape
+            # the year, and its era, or `none` and why the page is not read by a machine (a source whose page is not read may instead name, as
+            # `held: "dt.ingest.<module>:<function>"`, its loader's test of the fiscal years its held files complete). Beside `published_through`, not in it: that block's shape
             # is the freshness check's (dt/publish/freshness_rows.py published_through()), which refuses any other key. A pattern writes the Japanese
             # words as Python regex escapes (the language rule): \U00005e74\U00005ea6 is "fiscal year", written after the year.
             release:
@@ -415,17 +416,22 @@ sources:
         description: "Population and households on the 500 m mesh."
       - name: meti_demand_stats
         config:
+          # METI's page refuses automated reads (HTTP 403), so no page is read: a year is released when both of its workbooks are held
+          # (`held`, from the loader's own workbooks()). A year announced again is safe: the loader replaces one year in one transaction.
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "PI", update_freq: "monthly", source: "METI electric power survey statistics, tables 6-1 and 6-2",
                  notes: "FY2024 loaded on 2026-07-16.", inventory: "meti", published_through: {fiscal_year: null, checked: null, page: "not recorded",
-                                                                        release: {none: "the page is not recorded"}},
+                                                                        release: {held: "dt.ingest.ingest_meti_fy2024:held_years"}},
                  ingested_by: "pgdt_load_meti: dt.ingest.ingest_meti_fy2024", held: "FY2024 (as its notes record)", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "Demand and PV reverse flow by municipality."
       - name: msm_weather
         config:
+          # RISH's robots.txt disallows /arch (ARCH_REFUSED in dt/ingest/etl_msm_gpv.py), so the archive is not read: a fiscal year is released
+          # when every initial time of it is held under data/msm/grib (`held`). A year announced again is safe: the insert is ON CONFLICT DO NOTHING.
+          # FY2024 held: dt/foundation/compute_pv_regional_fy2024.py reads April 2024 to March 2025 of this table.
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "msm",
                  published_through: {fiscal_year: null, checked: null, page: "http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original",
-                                     release: {none: "an archive folder grown by the day, not released by fiscal year"}},
-                 ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+                                     release: {held: "dt.ingest.etl_msm_gpv:held_years"}},
+                 ingested_by: "pgdt_load_msm: dt.ingest.etl_msm_gpv", held: "FY2024 (read by dt/foundation/compute_pv_regional_fy2024.py)", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "JMA MSM-GPV weather at the held sites"
       - name: national_holiday
         config:

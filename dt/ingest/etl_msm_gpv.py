@@ -73,10 +73,18 @@ ARCH_REFUSED = (
 )
 
 
+HELD_BYTES = 1_000_000  # a file at or under this size is a partial copy, not a held file
+
+
+def _held(path: Path) -> bool:
+    """True when `path` is a held GRIB2 file: it exists and is over HELD_BYTES."""
+    return path.exists() and path.stat().st_size > HELD_BYTES
+
+
 def _download(dt_utc: datetime) -> Path:
     """The held file for one initial time. Never fetches: see ARCH_REFUSED."""
     fp = GRIB_DIR / _fname(dt_utc)
-    if fp.exists() and fp.stat().st_size > 1_000_000:
+    if _held(fp):
         return fp
     raise RuntimeError(f"{_fname(dt_utc)} is not held ({_url(dt_utc)}): {ARCH_REFUSED}")
 
@@ -247,6 +255,32 @@ def load_db(df):
 def fiscal_months(fy):
     """The (year, month) pairs of fiscal year `fy`, April to March."""
     return [(fy + (m < 4), m) for m in (*range(4, 13), *range(1, 4))]
+
+
+def _listing(folder: Path):
+    """The files of `folder`; none when it is not there."""
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def held_years(folder: Path = GRIB_DIR, listing=None) -> list[int]:
+    """The fiscal years N, ascending, for which every initial time of April N to March N+1 (INIT_HOURS_JST, every day) has a held
+    file in `folder` (_fname, _held): the release watcher's `held` rule for MSM (dt/ingest/release_check.py). `listing(folder)` lists
+    the folder's files (the tests pass their own); nothing is fetched (ARCH_REFUSED)."""
+    names = {Path(f).name for f in (listing or _listing)(folder)}
+    years = set()
+    for name in names:
+        if name.startswith("Z__C_RJTD_") and name[10:20].isdigit():
+            jst = datetime.strptime(name[10:20], "%Y%m%d%H") + timedelta(hours=9)
+            years.add(jst.year - (jst.month < 4))
+    return [
+        fy
+        for fy in sorted(years)
+        if all(
+            _fname(utc) in names and _held(folder / _fname(utc))
+            for y, m in fiscal_months(fy)
+            for _, utc in _iter_inits(y, m)
+        )
+    ]
 
 
 def parse_args(argv=None):
