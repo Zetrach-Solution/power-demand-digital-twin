@@ -2493,7 +2493,8 @@ verifies each digest's build provenance with `gh attestation verify oci://<ref> 
 image another workflow or branch attested is refused; #1414) and refuses on a failure before anything is pulled, pulls both by digest, and serves them in place of the served release's API and
 web pins: the database, its pin and its two volumes stay as served. The probe asks `/healthz` on https://localhost:18443 for 200 with a body
 that is not empty, and `/api/v1/copy` for 200; a failed probe serves the previous pins again. The deploy log line is action `images`,
-with the tag `img-<hash of the two digests>`, so `rollback` goes back to the pins served before it.
+with the tag `img-<hash of the two digests>`, so `rollback` goes back to the pins served before it. Staging takes `--api` and `--web`
+and refuses `--release`; production takes `--release` alone ("Production on ESI").
 
 **Reach it.** From the Lead's PC, on the VPN, with the PC's own free port on the left (18443 is the Windows staging there):
 
@@ -2528,13 +2529,19 @@ section says only what differs. Every step it does not name is staging's, with `
 `~/pgdt/staging`, `production.sops.env` for `staging.sops.env`, `--role prd` on `install_user_env.sh` and `--environment production`
 on every `staging_deploy.py` command. Until the cut-over, the members' site on the Windows host is unchanged.
 
-**The verified path from GHCR (#1414).** `staging_deploy.py images --environment production --api <ref> --web <ref>` serves the API and
-web images of a grid promotion by GHCR digest, each verified first as staging's `images` is (signed by `build_images.yml` on main, before
-any `docker pull`). The promotion's plan resolves the two references from the `publish` run's record `image-digests.json`
-(`promote.py promote [--check] --published <file>`, in both the plan and the record job, each of which downloads the record with
-`gh run download`) and prints this command beside the `release_up.sh` line, which stays the deploy until #468 moves production to GHCR
-digests. A grid promotion without `--published`, or whose record is missing, does not hold or names another commit, is refused. The
-plan then verifies and scans both digests before the approval (#1414; "Images are built once per merge").
+**The verified path from GHCR (#1414, #1391).** `staging_deploy.py images --environment production --release grid-X.Y.Z` serves the
+API and web images of a grid promotion by GHCR digest. Nobody types a reference: the promotion's plan resolves the two references from
+the `publish` run's record `image-digests.json` (`promote.py promote [--check] --published <file>`, in both the plan and the record job,
+each of which downloads the record with `gh run download`), verifies and scans both digests before the approval ("Images are built once
+per merge"), and the record job writes them into the production deployment record's payload as `ghcr`; a rollback copies its target's.
+`images --release` reads the production records through `promote.py`'s reader (GitHub's public REST API; `GITHUB_TOKEN` is used when
+the environment holds one, and none is needed) and admits only when the newest grid record (task `promote` or `rollback`) is that
+tag's, has not ended in failure and names both references. Otherwise it stops and says why, before `gh attestation verify` or `docker
+pull` runs. Then each digest is verified as staging's `images` is (signed by `build_images.yml` on main) and pulled, and the log entry
+records `release`, the record's `commit`, `deployment` and `run_id`, which `show` prints. `--api` and `--web` are refused in
+production. The record job prints this command beside the `release_up.sh` line, which stays the deploy until #468 moves production to
+GHCR digests. A grid promotion without `--published`, or whose record is missing, does not hold or names another commit, is refused.
+The host needs the `gh` CLI for `gh attestation verify`.
 
 | | staging (`pgdt-stg`) | production (`pgdt-prd`) |
 |---|---|---|
