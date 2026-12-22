@@ -59,6 +59,12 @@ async function raw(baseUrl: string, fetchImpl: typeof fetch | undefined, path: s
   return r;
 }
 
+/** The name the data side gave a file (Content-Disposition), or the fallback. */
+const nameOf = (r: Response, fallback: string) => {
+  const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") ?? "")?.[1];
+  return named ? decodeURIComponent(named) : fallback;
+};
+
 export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridData {
   const client = createClient<paths>({
     baseUrl,
@@ -116,8 +122,7 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
     getDatasets: async () => await need(client.GET("/v1/datasets", {})),
     getDatasetFile: async (id, format) => {
       const r = await raw(baseUrl, fetchImpl, "/v1/export/dataset", { dataset: id, format });
-      const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") ?? "")?.[1];
-      return { blob: await r.blob(), filename: named ? decodeURIComponent(named) : `pgdt_${id}.${format}` };
+      return { blob: await r.blob(), filename: nameOf(r, `pgdt_${id}.${format}`) };
     },
     getStationExportCount: async (s) => {
       const r = await raw(baseUrl, fetchImpl, "/v1/export/stations/count", scopeQuery(s));
@@ -125,8 +130,14 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
     },
     getStationExport: async (s, format, lang) => {
       const r = await raw(baseUrl, fetchImpl, "/v1/export/stations", { ...scopeQuery(s), format, lang });
-      const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") ?? "")?.[1];
-      return { text: await r.text(), filename: named ? decodeURIComponent(named) : `pgdt_${s.scope}.${format}` };
+      return { text: await r.text(), filename: nameOf(r, `pgdt_${s.scope}.${format}`) };
+    },
+    getScenarioExport: async (run_id, format, lang) => {
+      const r = await raw(baseUrl, fetchImpl, `/v1/scenarios/runs/${encodeURIComponent(run_id)}/export`, {
+        format,
+        lang,
+      });
+      return { text: await r.text(), filename: nameOf(r, `pddt_whatif.${format}`) };
     },
     getBuild: async () => {
       const v = await need(client.GET("/v1/version", {}));

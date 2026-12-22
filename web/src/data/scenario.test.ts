@@ -61,6 +61,21 @@ describe("the scenario routes over the contract mock", () => {
     const rows = await allKpis(api, run_id);
     expect(rows?.map((r) => r.kpi)).toContain("reverse_flow_hours_base");
   });
+
+  it("gives a run's result as a file under the route's name once it has succeeded, and 409 not_ready before", async () => {
+    const { run_id, spec_hash } = await api.submitScenario(spec(800));
+    expect(await api.getScenarioExport(run_id, "csv", "en").catch((e: unknown) => (e as ApiError).status)).toBe(409);
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(run_id);
+    const csv = await api.getScenarioExport(run_id, "csv", "ja");
+    expect(csv.filename).toBe(`pddt_whatif_AREA_A_S02_2024-04-01_${spec_hash.slice(0, 8)}.csv`);
+    expect(csv.text.split("\r\n")[1]).toBe(
+      "station_key,station_name,area,kpi,kpi_label,without_project,with_project,change",
+    );
+    const geo = await api.getScenarioExport(run_id, "geojson", "en");
+    expect(
+      JSON.parse(geo.text).features.map((f: { properties: { station_key: string } }) => f.properties.station_key),
+    ).toEqual(["AREA_A/S01", "AREA_A/S02"]);
+  });
 });
 
 /**

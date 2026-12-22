@@ -1,6 +1,6 @@
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
-import type { HeadroomKind, ScenarioBaseCase, ScenarioKpiRow, ScenarioRunAccepted, ScenarioSpec } from "@/data/types";
+import type { HeadroomKind, ScenarioBaseCase, ScenarioRunAccepted, ScenarioSpec } from "@/data/types";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
 // The bounds are the API's own (src/data/scenarioBounds.json, made by `gen:api` from dt/api/openapi.yaml); the API's 422 stays the authority.
@@ -92,40 +92,4 @@ export function refusalRow(e: unknown): string {
   return "What-if, refused, other";
 }
 
-/** The KPIs the compare view shows, in this order. Those with a `_base` row are drawn base, scenario and change; the others are the scenario's value alone. */
-export const KPIS = [
-  "reverse_flow_hours",
-  "overload_hours",
-  "overload_energy_kwh",
-  "added_energy_kwh",
-  "curtailed_energy_kwh",
-  "charged_energy_kwh",
-  "discharged_energy_kwh",
-] as const;
-
-export interface CompareRow {
-  kpi: (typeof KPIS)[number];
-  base: number | null;
-  scenario: number;
-}
-
-/**
- * One station's compare rows from a run's KPI rows. A modification's own KPI is named `<position>.<type>.<kpi>` (pddt_scenarios.engine): it is read under its
- * bare name unless the scenario serves that name itself.
- */
-export function compareRows(rows: ScenarioKpiRow[], station: string): CompareRow[] {
-  const own = new Map<string, number>();
-  const bare = new Map<string, number>();
-  for (const r of rows) {
-    if (r.station_id !== station) continue;
-    const m = /^\d+\.[a-z_]+\.(.+)$/.exec(r.kpi);
-    if (m) {
-      if (!own.has(m[1]!)) own.set(m[1]!, r.value);
-    } else bare.set(r.kpi, r.value);
-  }
-  const value = (k: string) => bare.get(k) ?? own.get(k);
-  return KPIS.flatMap((kpi) => {
-    const scenario = value(kpi);
-    return scenario === undefined ? [] : [{ kpi, base: value(`${kpi}_base`) ?? null, scenario }];
-  });
-}
+export { KPIS, compareRows, type CompareRow } from "./compare";

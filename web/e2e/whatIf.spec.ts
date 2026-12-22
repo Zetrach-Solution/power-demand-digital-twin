@@ -30,7 +30,6 @@ for (const lang of ["en", "ja"] as const)
     page,
   }) => {
     test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
-    test.fail(true, "#1467: the succeeded compare view has no Download control yet");
     const rows = SERVED_COPY.headroom![lang]!;
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
     await show(page, "display");
@@ -77,9 +76,14 @@ for (const lang of ["en", "ja"] as const)
     const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("whatif-download-csv").click()]);
     const named = /^pddt_whatif_[A-Za-z0-9_-]+_(\d{4}-\d{2}-\d{2})_[0-9a-f]{8}\.csv$/.exec(csv.suggestedFilename());
     expect(named, csv.suggestedFilename()).not.toBeNull();
-    const first = readFileSync((await csv.path())!, "utf-8").replace(String.fromCharCode(0xfeff), "").split("\r\n")[0];
+    const first = readFileSync((await csv.path())!, "utf-8")
+      .replace(String.fromCharCode(0xfeff), "")
+      .split("\r\n")[0];
     expect(first).toBe(`# ${rows["What-if, file, title"]!.replace("{built}", named![1]!)}`);
-    const [geo] = await Promise.all([page.waitForEvent("download"), page.getByTestId("whatif-download-geojson").click()]);
+    const [geo] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("whatif-download-geojson").click(),
+    ]);
     expect(geo.suggestedFilename()).toBe(csv.suggestedFilename().replace(/\.csv$/, ".geojson"));
     expect(JSON.parse(readFileSync((await geo.path())!, "utf-8")).features.length).toBeGreaterThan(0);
 

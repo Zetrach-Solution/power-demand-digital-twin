@@ -62,6 +62,20 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
         .then((p) => HttpResponse.json(p satisfies S["ScenarioRunKpis"]), refusal),
     ),
+    // The result as a file, under the name the route gives it (409 not_ready until the run succeeds).
+    http.get(url("/v1/scenarios/runs/:runId/export"), async ({ params, request }) => {
+      const format = q(request).get("format") === "geojson" ? "geojson" : "csv";
+      return data.getScenarioExport(String(params.runId), format, q(request).get("lang") === "ja" ? "ja" : "en").then(
+        (f) =>
+          new HttpResponse(f.text, {
+            headers: {
+              "content-type": format === "csv" ? "text/csv; charset=utf-8" : "application/geo+json",
+              "content-disposition": `attachment; filename="${f.filename}"`,
+            },
+          }),
+        refusal,
+      );
+    }),
     http.get(url("/healthz"), () => HttpResponse.json({ status: "ok" as const })),
     http.get(url("/v1/version"), () =>
       HttpResponse.json({
