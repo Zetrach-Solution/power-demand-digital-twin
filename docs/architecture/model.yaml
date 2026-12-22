@@ -942,8 +942,6 @@ concerns:
         why: "the rehearsal route: the live database is read only by the dump programs, into a labelled throwaway (its rule 5)"
       - path: db/rehearsal/grid_rehearsal.sh
         why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
-      - path: db/rehearsal/migration_rehearsal.sh
-        why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
       - path: db/rehearsal/window_copy.sh
         why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
       - path: db/rehearsal/restore_rehearsal.sh

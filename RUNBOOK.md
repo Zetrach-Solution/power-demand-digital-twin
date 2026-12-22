@@ -4615,8 +4615,9 @@ A migration above the baseline has no psql meta-command, no superuser statement,
 checks all of it. Flyway is the only route that applies a migration. 013 and 014 (the incident of 2026-07-28 and its reversal) are
 below the warehouse's baseline, so Flyway is never handed them; contract C26 holds that. `db/pub/apply_pub.py` is the pgdt_pub library
 the loaders share; it applies, lists and validates no migration. Flyway does not checksum pgdt_pub's files at or below its baseline
-(pub_001 to pub_011): the restore drill compares their recorded sha256 with this repository ("The publication database backup", step 5). `db/rehearsal/migration_rehearsal.sh VERSION`
-rehearses a file above the baseline on a throwaway copy of the touched tables; the release's own sequence is rehearsed below.
+(pub_001 to pub_011): the restore drill compares their recorded sha256 with this repository ("The publication database backup", step 5). A file above the baseline is rehearsed by hand before
+the release that carries it: on `pgdt-svc`, `restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --rehearse-handover` runs the
+release's Flyway sequence on a restored copy (below).
 
 **Admit `pgdt_migrator` and `pgdt_engine` in `pg_hba.conf` (#552, #807).** `record_hba.sh` wrote `pgdt-db`'s `pg_hba.conf` at the
 record's first start, when it admitted only `dbt_runner` over TCP, so Flyway's connection as `pgdt_migrator` and the estimate's as
