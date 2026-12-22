@@ -25,7 +25,7 @@ import csv
 import io
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from starlette.datastructures import QueryParams
@@ -203,14 +203,53 @@ def render_csv(
     rows: Sequence[Mapping[str, Any]],
 ) -> bytes:
     """The file as bytes: UTF-8 with a byte order mark, CRLF, the `#` header block, the column row, then one row per station."""
+    block = header(copy, built=built, share=share, filters=filters, rows=rows)
+    return write_csv(block, COLUMNS, (_values(r, caveat, copy) for r in rows))
+
+
+def write_csv(
+    block: Sequence[tuple[str, str]], columns: Sequence[str], rows: Iterable[Sequence[Any]]
+) -> bytes:
+    """The one CSV writer of the member files (this one and dt/api/scenario_export.py), RFC 4180: UTF-8 with a byte order mark, CRLF, the `#` header
+    block, the column row, then the rows, each cell through `export.cell` (None is an empty cell, a formula is defused)."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
-    for _, line in header(copy, built=built, share=share, filters=filters, rows=rows):
+    for _, line in block:
         out.write("# " + line + "\r\n")
-    writer.writerow(COLUMNS)
+    writer.writerow(columns)
     for r in rows:
-        writer.writerow([export.cell(v) for v in _values(r, caveat, copy)])
+        writer.writerow([export.cell(v) for v in r])
     return (export.BOM + out.getvalue()).encode("utf-8")
+
+
+def geometry_of(r: Mapping[str, Any]) -> Any:
+    """A station's geometry as the build holds it: its service area, else its label point, else null (an unplaced station)."""
+    if r["geometry"] is None and r["label_lon"] is not None and r["label_lat"] is not None:
+        return {"type": "Point", "coordinates": [r["label_lon"], r["label_lat"]]}
+    return r["geometry"]
+
+
+def write_geojson(
+    block: Sequence[tuple[str, str]],
+    built: str,
+    columns: Sequence[str],
+    features: Iterable[tuple[Any, Sequence[Any]]],
+) -> bytes:
+    """The one GeoJSON writer of the member files, RFC 7946: a FeatureCollection of (geometry, the CSV's values as properties); the header block and the
+    data date are the foreign member `pgdt`."""
+    body = {
+        "type": "FeatureCollection",
+        "pgdt": {"builtOn": built, "columns": list(columns), **dict(block)},
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": geometry,
+                "properties": dict(zip(columns, values, strict=True)),
+            }
+            for geometry, values in features
+        ],
+    }
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def render_geojson(
@@ -223,22 +262,7 @@ def render_geojson(
     rows: Sequence[Mapping[str, Any]],
 ) -> bytes:
     """The file as bytes: a FeatureCollection whose features carry the CSV's columns as properties and the service area as geometry; the header block is the `pgdt` member."""
-    block = dict(header(copy, built=built, share=share, filters=filters, rows=rows))
-    features = []
-    for r in rows:
-        geometry = r["geometry"]
-        if geometry is None and r["label_lon"] is not None and r["label_lat"] is not None:
-            geometry = {"type": "Point", "coordinates": [r["label_lon"], r["label_lat"]]}
-        features.append(
-            {
-                "type": "Feature",
-                "geometry": geometry,
-                "properties": dict(zip(COLUMNS, _values(r, caveat, copy), strict=False)),
-            }
-        )
-    body = {
-        "type": "FeatureCollection",
-        "pgdt": {"builtOn": built, "columns": list(COLUMNS), **block},
-        "features": features,
-    }
-    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    block = header(copy, built=built, share=share, filters=filters, rows=rows)
+    return write_geojson(
+        block, built, COLUMNS, ((geometry_of(r), _values(r, caveat, copy)) for r in rows)
+    )

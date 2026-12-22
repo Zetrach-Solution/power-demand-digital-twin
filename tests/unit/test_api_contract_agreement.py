@@ -260,6 +260,11 @@ def answers():
         out.append((WRITE_PATH, "partner", got["status"], json.loads(got["body"])))
         got = scenarios.post(scenarios.write_app(pathlib.Path(d), env={}), scenarios.SPEC)                          # 503
         out.append((WRITE_PATH, "partner", got["status"], json.loads(got["body"])))
+        for audience in AUDIENCES:
+            app = scenarios.export_app(scenarios.FakeRuns())[0]
+            for run_id in (scenarios.DONE, scenarios.MINE, scenarios.THEIRS):                                          # a file (no JSON schema to hold it to), 409, 404
+                got = call(app, f"/v1/scenarios/runs/{run_id}/export", headers=scenarios.bearer([scenarios.ORG], audience=audience))
+                out.append(("/v1/scenarios/runs/{run_id}/export", audience, got["status"], None if got["status"] == 200 else json.loads(got["body"])))
     got = call(real, "/healthz")
     out.append(("/healthz", "none", got["status"], json.loads(got["body"])))
     return out
@@ -314,7 +319,7 @@ def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_
     problems = {p for path, _, status, body in seen for p in body_problems(SPEC, path, status, body)}
     assert not problems - KNOWN_UNDECLARED, sorted(problems - KNOWN_UNDECLARED)
     assert KNOWN_UNDECLARED <= problems, sorted(KNOWN_UNDECLARED - problems)                       # a known field no longer answered leaves the list
-    assert all(schema_of(SPEC, path) is not None for path in document()["paths"] if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", WRITE_PATH))      # no 200 is passed for want of a schema
+    assert all(schema_of(SPEC, path) is not None for path in document()["paths"] if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", "/v1/scenarios/runs/{run_id}/export", WRITE_PATH))      # no 200 is passed for want of a schema
     assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in document()["paths"] if p not in ("/v1/service-areas", WRITE_PATH)}
     assert schema_of(SPEC, WRITE_PATH, "202") is not None and {s for p, _, s, _ in seen if p == WRITE_PATH} == {202, 403, 422, 429, 503}      # the write route answers 202
 

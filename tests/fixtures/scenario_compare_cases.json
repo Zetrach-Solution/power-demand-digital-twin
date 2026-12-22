@@ -1,0 +1,45 @@
+{
+  "about": "How a scenario run's KPI rows pair into the What-if compare rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows), so the tab and the file cannot drift (#1467).",
+  "cases": [
+    {
+      "name": "a KPI with its base, one without a base alone, a modification's own KPI by its bare name, and the station's rows only",
+      "station": "A/1",
+      "rows": [
+        { "station_id": "A/1", "kpi": "overload_hours_base", "value": 2 },
+        { "station_id": "A/1", "kpi": "overload_hours", "value": 5 },
+        { "station_id": "A/1", "kpi": "curtailed_energy_kwh", "value": 0 },
+        { "station_id": "A/1", "kpi": "0.add_load.added_energy_kwh", "value": 100 },
+        { "station_id": "A/1", "kpi": "0.add_load.curtailed_energy_kwh", "value": 9 },
+        { "station_id": "A/1", "kpi": "0.add_storage.energy_capacity_kwh", "value": 4 },
+        { "station_id": "B/2", "kpi": "overload_hours", "value": 7 }
+      ],
+      "want": [
+        { "kpi": "overload_hours", "base": 2, "scenario": 5 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 100 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ]
+    },
+    {
+      "name": "the tab's KPI order whatever the rows' order, the first own row of a name read and the later one left, and a zero base kept as zero",
+      "station": "C/3",
+      "rows": [
+        { "station_id": "C/3", "kpi": "1.add_storage.discharged_energy_kwh", "value": 8 },
+        { "station_id": "C/3", "kpi": "0.add_storage.discharged_energy_kwh", "value": 6 },
+        { "station_id": "C/3", "kpi": "reverse_flow_hours", "value": 30 },
+        { "station_id": "C/3", "kpi": "reverse_flow_hours_base", "value": 0 },
+        { "station_id": "C/3", "kpi": "0.add_storage.charged_energy_kwh", "value": 7.5 }
+      ],
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 0, "scenario": 30 },
+        { "kpi": "charged_energy_kwh", "base": null, "scenario": 7.5 },
+        { "kpi": "discharged_energy_kwh", "base": null, "scenario": 8 }
+      ]
+    },
+    {
+      "name": "a station with no row gives no compare row",
+      "station": "Z/9",
+      "rows": [{ "station_id": "A/1", "kpi": "overload_hours", "value": 1 }],
+      "want": []
+    }
+  ]
+}

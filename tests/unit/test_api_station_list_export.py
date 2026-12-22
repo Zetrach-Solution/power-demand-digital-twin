@@ -41,6 +41,8 @@ STATIONS = [
          geometry=None, label_lon=None, label_lat=None),
 ]
 AREA_ORDER = {"B": 0, "A": 1}
+# what no member file holds, in its bytes or its name (the scenario result's file is held to it too: test_api_scenario_runs.py)
+HIDDEN = ("r1", "run_id", "runid", "buildid", "build id", "held", "tier", "basis", "layer", "estimateversion", "no-covariates", "negative-demand", "reason", "flag", HASH)
 COPY = {"Export file, list, title": "The list as shown, built {built}.", "Export file, filters": "Filters in force: {filters}.", "Export file, filters, none": "Filters in force: none.",
         "Export file, list, units": "Each value is reached in {share}% of hours. No value is an empty cell.", "Export file, counts": "Substations in this file: {stations}.",
         "Headroom, caveat, member": "A screening value, built {built}.", "Headroom, caveat, member, lead": "Screening value only.", "Series export, terms": "For the member's own use.",
@@ -145,7 +147,7 @@ def test_nothing_hidden_is_in_the_file_or_its_name_and_the_held_back_designation
     for fmt in ("csv", "geojson"):
         _, reply = get("partner", f"scope=area&area=A&format={fmt}")
         text = (reply["body"] + reply["headers"][b"content-disposition"]).decode("utf-8").lower()
-        for word in ("r1", "run_id", "runid", "buildid", "build id", "held", "tier", "basis", "layer", "estimateversion", "no-covariates", "negative-demand", "reason", "flag", HASH):
+        for word in HIDDEN:
             assert word not in text, (fmt, word)
 
 
