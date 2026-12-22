@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useHeadroom, useMyScenarioRuns, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
+import { SCENARIO_RUNS } from "@/data/scenario";
 import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
@@ -137,7 +138,7 @@ export function WhatIfTab() {
       setAgain(alreadyRun(a));
       setPicks([]);
       writeRun(a.run_id);
-      void queries.invalidateQueries({ queryKey: ["scenario-runs"] });
+      void queries.invalidateQueries({ queryKey: SCENARIO_RUNS });
     },
   });
   const { run, kpis } = useScenarioRun(runId);

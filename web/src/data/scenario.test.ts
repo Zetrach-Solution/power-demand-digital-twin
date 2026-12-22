@@ -1,11 +1,17 @@
-import { QueryClient, type FetchQueryOptions, type Query } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  type FetchQueryOptions,
+  type InfiniteData,
+  type Query,
+} from "@tanstack/react-query";
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiData } from "./api";
 import { createFixtureData } from "./fixture";
 import { mockHandlers } from "./mockApi";
-import { allKpis, pollDelay, scenarioKpisQuery, scenarioRunQuery } from "./scenario";
-import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioSpec } from "./types";
+import { allKpis, pollDelay, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
+import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioRunPage, ScenarioSpec } from "./types";
 
 // A test spec on the synthetic fixture: the base case names are the test's own, not the served build's.
 const spec = (size_kw: number): ScenarioSpec => ({
@@ -157,6 +163,29 @@ describe("useScenarioRun's queries", () => {
     expect(run.status).toBe("succeeded");
     expect(read.mock.results.length).toBe(3);
     expect(delays).toEqual([2000, 4000]);
+  });
+
+  it("reads the member's list again when a polled run reaches a terminal status, so the list shows it succeeded (#1537)", async () => {
+    const data = createFixtureData();
+    const { run_id } = await data.submitScenario(spec(500));
+    const client = new QueryClient();
+    const listed = () =>
+      client.getQueryData<InfiniteData<ScenarioRunPage>>(scenarioRunsQuery(data).queryKey)?.pages[0]?.runs[0]?.status;
+    const list = vi.spyOn(data, "listScenarioRuns");
+    // The list as the page holds it after the submit, with an observer, as the tab's My scenarios is.
+    const observer = new InfiniteQueryObserver(client, scenarioRunsQuery(data));
+    const off = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(listed()).toBe("queued"));
+    const read = (await client.fetchQuery({ ...scenarioRunQuery(data, run_id), staleTime: 0 })).status;
+    expect([read, list.mock.calls.length]).toEqual(["queued", 1]);
+    for (const status of ["running", "succeeded"])
+      expect((await client.fetchQuery({ ...scenarioRunQuery(data, run_id), staleTime: 0 })).status).toBe(status);
+    await vi.waitFor(() => expect(listed()).toBe("succeeded"));
+    expect(list.mock.calls.length).toBe(2);
+    // A further read of a run already terminal leaves the list alone.
+    await client.fetchQuery({ ...scenarioRunQuery(data, run_id), staleTime: 0 });
+    expect(list.mock.calls.length).toBe(2);
+    off();
   });
 
   it("stops at failed as at succeeded", async () => {
