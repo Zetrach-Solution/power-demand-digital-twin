@@ -905,7 +905,7 @@ def test_the_svc_pitr_timers_and_the_weekly_drill_are_written_disabled():
 
 def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_last_services_and_render_as_declared(monkeypatch, capsys):
     """Decision 0058 (E28 slices 1 and 2): the units pgdt-prometheus, pgdt-otelcol and pgdt-grafana, of pgdt-svc alone, written and never enabled by the installer
-    (a service of a services section has no `enabled`: RUNBOOK, "Observability on ESI (decision 0058)", enables them by hand). Their
+    (their entries have no `enabled: true`: RUNBOOK, "Observability on ESI (decision 0058)", enables them by hand). Their
     configuration is conf/observability/, read from the clone; tests/unit/test_observability_config.py holds its content."""
     d = ht.load(DECLARED)
     svc = ht.user_host_units(d, "svc")
@@ -930,6 +930,8 @@ def test_the_metrics_store_its_gateway_collector_and_grafana_are_the_role_svcs_l
      "names a placeholder"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"]["units"].update({"pgdt-dev-db.service": "[Service]\nType=simple\n"}), "is declared twice"),
     (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(enabled=False), "needs exactly"),
+    (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(enabled="yes"), "`enabled: true` or no `enabled`"),
+    (lambda d: d[ht.SVC_HOST_SERVICES]["MLflow"].update(start=True), "needs exactly"),
 ])
 def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
     doc = yaml.safe_load(DECLARED.read_text(encoding="utf-8"))
@@ -938,6 +940,20 @@ def test_a_malformed_service_account_unit_is_refused(tmp_path, change, message):
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape(message)):
         ht.load(p)
+
+
+def test_the_lineage_units_alone_are_declared_enabled_and_render_enabled_lists_them_for_the_installer(monkeypatch, capsys):
+    """#1543 (epic #1390, live state converges from git): an entry's `enabled: true` is what install_user_env.sh enables and starts
+    (--now), read through `render --enabled <role>`; Marquez's three units are the one such entry, and every other service stays
+    enabled by hand. The units print in the file's order: the database, the API, then the UI."""
+    d = ht.load(DECLARED)
+    declared = {(section, name) for section in ht.HOST_SERVICE_SECTIONS for name, e in d[section].items() if "enabled" in e}
+    assert declared == {(ht.SVC_HOST_SERVICES, "lineage")} and d[ht.SVC_HOST_SERVICES]["lineage"]["enabled"] is True
+    rc, out = _run(monkeypatch, capsys, ["render", "--enabled", "svc"])
+    assert rc == 0 and out == "pgdt-marquez-db.service\npgdt-marquez.service\npgdt-marquez-web.service\n"
+    for role in ("user", "stg", "prd"):
+        rc, out = _run(monkeypatch, capsys, ["render", "--enabled", role])
+        assert rc == 0 and out == "", role
 
 
 def test_an_environment_line_with_more_than_one_plain_assignment_is_refused():

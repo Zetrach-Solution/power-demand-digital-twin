@@ -257,6 +257,23 @@ def test_lineage_off_turns_the_provider_off_and_an_unknown_value_stops_the_calle
 
 
 @pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
+def test_the_airflow_units_lineage_on_wins_over_a_stale_host_env_line_off(tmp_path):
+    """#1543: pgdt-airflow.service of pgdt-svc sets PGDT_LINEAGE=on in its environment, and pgdt_setting reads the environment before
+    host.env, so a line PGDT_LINEAGE=off left in host.env no longer turns the provider off."""
+    sys.path.insert(0, str(REPO / "governance"))
+    try:
+        import host_tasks as ht
+    finally:
+        sys.path.remove(str(REPO / "governance"))
+    unit = ht.user_host_units(ht.load(ht.DECLARED), "svc")["pgdt-airflow.service"][1]
+    assert "PGDT_LINEAGE" in ht.unit_environment(unit)
+    preset = dict(re.findall(r"^Environment=(PGDT_LINEAGE)=(\S*)$", unit, re.M))
+    assert preset == {"PGDT_LINEAGE": "on"}
+    name = ("AIRFLOW__OPENLINEAGE__DISABLED",)
+    assert _sourced(tmp_path, name, "PGDT_LINEAGE=off\n", **preset)[0] == {name[0]: "<unset>"}   # the provider stays on
+
+
+@pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 def test_every_dag_starts_paused_on_a_new_airflow(tmp_path):
     got, _ = _sourced(tmp_path, ("AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION", "AIRFLOW__CORE__LOAD_EXAMPLES"))
     assert got == {"AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION": "True", "AIRFLOW__CORE__LOAD_EXAMPLES": "False"}
