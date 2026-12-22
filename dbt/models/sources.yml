@@ -254,9 +254,9 @@ sources:
           - name: source
             description: "How the mesh value was made, as text."
   # The grid layer (decision 0019 section 5.2). Granted by migration 034, applied in window 2 after 031 to 033; until then
-  # these are declared and NOT YET LOADED for dbt_runner. grid.pv_station_weight, grid.pv_weight_report and grid.v_pv_generation_station
-  # carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue; they are the last three tables below, declared for the
-  # catalogue alone with catalogue_only in their own config meta: no grant, no register entry, no catalogue-facts block (#1494).
+  # these are declared and NOT YET LOADED for dbt_runner. Public tables only: grid.pv_station_weight, grid.pv_weight_report and
+  # grid.v_pv_generation_station carry the owner's fitted pv1 values and are marked evaluation_only in the catalogue; they are declared, for the
+  # catalogue alone and with no grant, by the catalogue_only source grid_catalogued of sources_inputs.yml.
   # Columns of tables built by 031 to 033 are documented once those migrations are on main.
   # pv_capacity_cell, substation_pv_area_weighted, pv_rollup_report and pv_rollup_movement are, since migrate_067, views over the models of the same
   # names in dbt_prod; since migrate_202612181610 dbt builds and owns them (models/reader_views/). They stay declared so the declared-table contract
@@ -266,8 +266,7 @@ sources:
     schema: grid
     description: >
       The 500 m JIS half-mesh grid registry, its crosswalks, and the PV roll-ups built on it. A new surface, not a projection
-      of the estimate. Read only; dbt never writes this schema. The three relations that carry the owner's fitted pv1 values are
-      declared for the catalogue alone, never granted, and C43 leaves them out as evaluation_only.
+      of the estimate. Read only; dbt never writes this schema.
     meta: {grant_migration: "034"}
     tables:
       - name: cell_500m
@@ -673,15 +672,3 @@ sources:
             description: "How the cell value was derived from that resolution: nested_sum, nested_mean, equal_split, replicated or undefined_zero_weight."
           - name: basis_source
             description: "The public source the capacity rests on, as text."
-      - name: pv_station_weight
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033", catalogue_only: true}
-        description: "Station shares of the area's PV on the owner's basis (pv1) and the grid basis, with the uniform-shape caveat in every row. Carries the owner's fitted values: not for the estimating side."
-      - name: pv_weight_report
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033", catalogue_only: true}
-        description: "The comparison of the two share bases per utility area (matched, one-sided, mass, distance, correlation)."
-      - name: v_pv_generation_station
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033", catalogue_only: true}
-        description: "The owner's area-hour PV series times station shares, both bases. Fitted to OCCTO figures: not for the estimating side."

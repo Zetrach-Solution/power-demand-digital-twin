@@ -5,7 +5,7 @@
     python dbt/catalogue_facts.py --write    # rewrite dbt/models/sources.yml, exposures.yml and page_exposures.yml
     ... --years Y --page P        # take the flow table's year from the untracked file Y written in the same run as page P (a serve run, in the clone only)
 
-Each table dbt reads in sources.yml carries a marked block (a catalogue-only table, `catalogue_only`, carries none):
+Each declared table in sources.yml carries a marked block:
 
     # catalogue-facts:begin <schema.table>
     meta: ...

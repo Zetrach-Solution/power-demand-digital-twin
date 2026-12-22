@@ -1,7 +1,7 @@
 """The catalogue's source facts (dbt/catalogue_facts.yml, written into dbt/models/sources.yml as `meta` by dbt/catalogue_facts.py).
 
-Reads files only: no dbt, no database. What keeps the facts true: the generated file is exactly what the register produces; every table dbt reads
-has a block and a register entry, a catalogue-only one neither, and every input carries the four facts (page, year, terms, consent); and the publishers' names and links are the
+Reads files only: no dbt, no database. What keeps the facts true: the generated file is exactly what the register produces; every declared table
+has a block and a register entry, and every input carries the four facts (page, year, terms, consent); and the publishers' names and links are the
 ones in the product manager's register copy, so they cannot drift from it unnoticed.
 """
 import pathlib
@@ -21,22 +21,9 @@ def reg_fresh():
     return cf.load()
 
 
-def _declared(catalogue_only=False):
-    """The tables of sources.yml dbt reads, or with `catalogue_only` those declared for the catalogue alone (cf.catalogue_only; #1494)."""
+def _declared():
     d = yaml.safe_load(cf.SOURCES.read_text(encoding="utf-8"))
-    return {f"{s['name']}.{t['name']}": t for s in d["sources"] for t in s["tables"] if cf.catalogue_only(s, t) is catalogue_only}
-
-
-def test_a_catalogue_only_table_has_no_register_entry_no_block_and_no_doc_call_and_every_other_table_has_all_three(reg_fresh):
-    reg, _ = reg_fresh
-    text = cf.SOURCES.read_text(encoding="utf-8")
-    marked = {m["table"] for m in (cf.BEGIN.match(l) for l in text.split("\n")) if m}
-    only = _declared(catalogue_only=True)
-    assert "grid.pv_station_weight" in only
-    for name, t in only.items():
-        assert name not in reg["tables"] and name not in marked and "meta" not in t and "{{ doc(" not in t.get("description", ""), name
-    for name in _declared():
-        assert name in reg["tables"] and name in marked and cf.description_refers_to_doc(text, name), name
+    return {f"{s['name']}.{t['name']}": t for s in d["sources"] for t in s["tables"]}
 
 
 def test_sources_yml_is_exactly_what_the_register_produces(reg_fresh):

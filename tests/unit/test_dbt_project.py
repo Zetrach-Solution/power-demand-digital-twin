@@ -508,7 +508,6 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros", "snapshots", "analyses") for p in (DBT / d).rglob("*.sql"))
     by_table = [(s["name"], t["name"]) for s, t in only if not cf.catalogue_only(s, {})]          # the source itself is granted
     assert ("estimates", "estimation_run") in by_table                       # a table-level flag under a granted source (#1489)
-    assert ("grid", "pv_station_weight") in by_table                         # and in the catalogue file, sources.yml (#1494)
     for src, t in only:
         rel = f"{src['schema']}.{t['name']}"
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel
