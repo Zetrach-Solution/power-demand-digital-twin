@@ -413,10 +413,17 @@ def test_the_models_merge_on_the_run_and_the_station_never_create_their_table_an
         with pytest.raises(CompilerError, match="not a publication run id"):
             compiled(MODELS[name][0], REFS, run="r1'; drop")
     assert model_config("pub_station_internal")["schema"] == PUB["internal_schema"] == "pub_internal" and "schema" not in model_config("pub_station")
-    assert _schema_for("pub", custom="pub_internal", fqn=("pgdt", "pub_build", "pub_station_internal")) == "pub_internal"
-    for target, fqn in (("prod", ("pgdt", "pub_build", "pub_station_internal")), ("pub", ("pgdt", "substation_pv", "x"))):
-        with pytest.raises(_Refused, match="a model writes only its target's schema"):
-            _schema_for(target, custom="pub_internal", fqn=fqn)
+    # dbt names the schema of a disabled node too when it parses: the folder is off but on pub (dbt_project.yml), so a parse of any other target
+    # meets the model and must not stop (#1527: the bundle's `dbt parse` on dev did)
+    for target in ("pub", "dev", "prod", "ci", "ci_read", "lake", "estimate"):
+        assert _schema_for(target, custom="pub_internal", fqn=("pgdt", "pub_build", "pub_station_internal")) == "pub_internal", target
+    for kw in ({"fqn": ("pgdt", "substation_pv", "x")}, {"fqn": ("pgdt", "reader_views", "x")}, {"fqn": ("pgdt", "pub_build", "x"), "package": "dbt_utils"},
+               {"fqn": ("pgdt", "pub_build", "x"), "resource_type": "seed"}):
+        for target in ("pub", "prod"):
+            with pytest.raises(_Refused, match="a model writes only its target's schema"):
+                _schema_for(target, custom="pub_internal", **kw)
+    with pytest.raises(_Refused, match="a model writes only its target's schema"):
+        _schema_for("pub", custom="pub", fqn=("pgdt", "pub_build", "pub_station_internal"))     # the internal schema alone, not any name
 
 
 # ---- the COPY helpers, moved unchanged into apply_pub ---------------------------------------------------------------------------------------------
