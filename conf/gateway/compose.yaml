@@ -133,7 +133,8 @@ services:
       GATEWAY_HOST: ${GATEWAY_HOST:?set GATEWAY_HOST (the name the origin is served under) in the env file}
       GATEWAY_TLS: ${GATEWAY_TLS:?set GATEWAY_TLS ("internal", or "/certs/<name>.crt /certs/<name>.key") in the env file}
       GATEWAY_API_UPSTREAM: ${GATEWAY_API_UPSTREAM:-api:8000}
-      # The Caddyfile's rate-limit zones (#1131): a window and a number of requests for each; the defaults are reasoned in RUNBOOK, "The gateway's rate limits".
+      # The Caddyfile's rate-limit zones (#1131): a window and a number of requests for each; the defaults are the Caddyfile's own, repeated here and held equal by
+      # tests/unit/test_gateway_config.py, and reasoned in RUNBOOK, "The gateway's rate limits".
       GATEWAY_RATE_PUBLIC_WINDOW: ${GATEWAY_RATE_PUBLIC_WINDOW:-1m}
       GATEWAY_RATE_PUBLIC_EVENTS: ${GATEWAY_RATE_PUBLIC_EVENTS:-300}
       GATEWAY_RATE_READ_WINDOW: ${GATEWAY_RATE_READ_WINDOW:-1m}

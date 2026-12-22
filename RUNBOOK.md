@@ -1261,7 +1261,9 @@ The proxy limits requests per client before they reach the API (OWASP API4; glos
 
 The subject comes only from a token that caddy-jwt has verified against the `pgdt` realm's keys (signature, expiry, audience `pgdt-api`). A forged token therefore gets a 401 and cannot pick a subject of its own to escape a limit. The API still validates every token itself.
 
-**Why these defaults** (env settings `GATEWAY_RATE_<ZONE>_WINDOW` and `_EVENTS` in `env.template`, defaulted in both compose files; change them in the stack's secrets file and recreate `caddy`):
+**Where the defaults live.** The Caddyfile carries each zone's default (`{$GATEWAY_RATE_<ZONE>_WINDOW:<default>}`, `_EVENTS` likewise), so the image starts with its limits whatever runs it. The two compose files repeat the defaults, and `tests/unit/test_gateway_config.py` holds them equal to the Caddyfile's. The ESI units (`pgdt-stg-web`, `pgdt-prd-web`) pass none of these settings, so they run the defaults. A setting that is set to an empty string makes the Caddyfile fail to adapt.
+
+**Why these defaults** (env settings `GATEWAY_RATE_<ZONE>_WINDOW` and `_EVENTS` in `env.template`; on a compose stack, change them in the stack's secrets file and recreate `caddy`):
 - `api_public` admits the latency sample of "Service levels" (100 requests in a row from one address) and the one-minute availability probe with room to spare.
 - Docker's port forwarding can show the proxy one address for many clients (rootless Docker does so by default), and then this zone caps all anonymous traffic together. That is why the authenticated zones are keyed by subject, not by address.
 - `api_read` allows ten requests a second, kept up for a whole minute, per member: far above a person using the map, but low enough to stop a runaway script.
