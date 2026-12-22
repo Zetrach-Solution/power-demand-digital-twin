@@ -7,11 +7,15 @@ import { shardSpecs } from "./e2e/shard";
 // on start-up, and a burst of workers did that dozens of times and locked the host account (2026-11-11). The dev server serves the fixtures; nothing leaves the machine.
 // Where the locked shell is not installed (an agent job's egress reaches no browser download host), Playwright's `channel: "chrome"` runs the Chrome the runner image ships.
 // `chromium.executablePath()` names the full Chromium (<registry>/chromium-<revision>/...); the shell of the same revision sits beside it in chromium_headless_shell-<revision>.
-const SHELL_INSTALLED = existsSync(chromium.executablePath().replace(/([\\/])chromium-(\d+)[\\/].*$/, "$1chromium_headless_shell-$2"));
+const SHELL_INSTALLED = existsSync(
+  chromium.executablePath().replace(/([\\/])chromium-(\d+)[\\/].*$/, "$1chromium_headless_shell-$2"),
+);
 const BROWSER = SHELL_INSTALLED ? {} : { channel: "chrome" };
 if (!process.env.PGDT_E2E_QUIET_BROWSER) {
   process.env.PGDT_E2E_QUIET_BROWSER = "1"; // printed once, not once per worker
-  console.log(`e2e browser: ${SHELL_INSTALLED ? "Playwright's locked headless shell" : 'the installed Chrome (channel "chrome")'}`);
+  console.log(
+    `e2e browser: ${SHELL_INSTALLED ? "Playwright's locked headless shell" : 'the installed Chrome (channel "chrome")'}`,
+  );
 }
 export default defineConfig({
   testDir: "e2e",
