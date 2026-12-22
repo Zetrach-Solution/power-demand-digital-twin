@@ -66,8 +66,7 @@ def test_the_declared_runners_cover_every_selected_label_set_and_no_deploy_runne
 # need the development database run on the runner pool on ESI, in bash, on the runners labelled esi-db (E10), the only ones that reach it; the jobs that need
 # the Windows host stay on its runners (to-do row E8).
 DATABASE_POOL = ["self-hosted", "linux", "x64", "esi-db"]
-DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work"),     # the database agent job (decision 0066)
-                 ("terraform.yml", "apply"), ("terraform.yml", "drift")}   # the state on pgdt-db (decision 0088); no pull request starts them
+DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work")}      # the database agent job (decision 0066)
 # The deploy jobs of an ESI account, each on that account's own runner (decision 0073): neither the database pool nor the Windows host. promote.yml's
 # gate is not listed here: its plan job chooses pgdt-svc or the Windows host, an expression this test does not resolve; tests/unit/test_promote.py holds it.
 ESI_DEPLOY_JOBS = {("promote.yml", "deploy"): ["self-hosted", "linux", "pgdt-svc"]}

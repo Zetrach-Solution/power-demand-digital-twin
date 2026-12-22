@@ -259,17 +259,13 @@ TOC_PUBLIC = re.compile(r"^SCHEMA - public \S+$")
 CHECK_PASSED = re.compile(r"^pgdt-dev-db check passed: (\d+) tables, as the table of contents lists; "
                           r"the extensions; [1-9]\d* rows in \S+$")   # the line check.sql prints when every check passed, and only then
 RECORD_PASSED = re.compile(r"^pgdt-db record check passed: 14 row-security policies on substation_master and estimation_run; "
-                           r"TCP admits dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner, terraform_rw and terraform_ro alone, by scram-sha-256$")   # record_check.sql's line, printed when its checks passed
+                           r"TCP admits dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner alone, by scram-sha-256$")   # record_check.sql's line, printed when its checks passed
 CHECK_LINE = re.compile(r"pgdt-dev-db check|pgdt-db record check")   # any line of either check, passed or failed
 # The TCP lines record_hba.sh writes before the reject, in its order (a test holds them equal): dbt_runner's, then those of db/flyway/migrate.py's
-# MIGRATOR_ROLE, dt/db's ENGINE_ROLE (tests hold both names equal) and DBT_DEV_ROLE; then the Terraform state's two roles, to the database
-# terraform_state alone (infra/terraform/state_database.sql; decision 0088: terraform.yml's apply and drift plan reach it from the runner pool).
-# `record admit-tcp-roles` (#552, #807, #808, #1415) inserts each one a record's pg_hba.conf lacks before the line that rejects every other TCP
-# connection, on a record whose pg_hba.conf predates it; promote.yml's deploy runs it before Flyway, so a merged line reaches pgdt-db with the
-# next promotion.
+# MIGRATOR_ROLE, dt/db's ENGINE_ROLE (tests hold both names equal) and DBT_DEV_ROLE. `record admit-tcp-roles` (#552, #807, #808) inserts each one a
+# record's pg_hba.conf lacks before the line that rejects every other TCP connection, on a record whose pg_hba.conf predates it.
 TCP_ROLE_LINES = ("host all dbt_runner all scram-sha-256", "host all pgdt_migrator all scram-sha-256", "host all pgdt_engine all scram-sha-256",
-                  f"host all {DBT_DEV_ROLE} all scram-sha-256", "host terraform_state terraform_rw all scram-sha-256",
-                  "host terraform_state terraform_ro all scram-sha-256")
+                  f"host all {DBT_DEV_ROLE} all scram-sha-256")
 HBA_REJECT = "host all all all reject"
 HBA_WRITE = 'umask 077 && cat > "$1.pgdt-new" && mv "$1.pgdt-new" "$1"'   # as postgres in the container: the new text from stdin, renamed into place
 

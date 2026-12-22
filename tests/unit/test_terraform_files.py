@@ -243,37 +243,67 @@ def test_the_drift_label_is_made_by_the_code_not_imported():
     assert re.search(r'for_each\s*=\s*\{\s*for k, v in local\.labels\s*:\s*k => v if k != "infra/drift"\s*\}', imports)
 
 
-def test_the_provider_lock_and_the_runner_image_s_mirror_hold_the_pinned_provider():
-    """terraform.yml runs `init -lockfile=readonly` against the runner image's filesystem mirror (decision 0088): the lock, versions.tf and the
-    image name one provider version, and the image's sha256 of its linux_amd64 archive is one of the lock's zh: hashes."""
+WORKFLOW = ROOT / ".github" / "workflows" / "terraform.yml"
+# Each configuration's HCP Terraform workspace (decision 0088): one per configuration, so no two share a state.
+WORKSPACES = {"github": "pgdt-github-settings", "healthchecks": "pgdt-healthchecks"}
+
+
+def test_the_provider_lock_holds_the_pinned_provider_and_the_workflow_pins_terraform():
+    """terraform.yml runs `init -lockfile=readonly` (decision 0088): the lock and versions.tf name one provider version, and the workflow
+    installs a Terraform within versions.tf's required_version through hashicorp/setup-terraform pinned by its commit."""
     pinned = re.search(r'version\s*=\s*"=\s*(\d+\.\d+\.\d+)"', (GH / "versions.tf").read_text(encoding="utf-8")).group(1)
     lock = (GH / ".terraform.lock.hcl").read_text(encoding="utf-8")
     assert re.search(r'provider "registry\.terraform\.io/integrations/github" \{\s*version\s*=\s*"' + re.escape(pinned) + '"', lock)
-    image = (ROOT / ".devcontainer" / "Dockerfile").read_text(encoding="utf-8")
-    assert re.search(rf"^ARG TF_GITHUB_VERSION={re.escape(pinned)}$", image, re.M)
-    sha = re.search(r"^ARG TF_GITHUB_SHA256=([0-9a-f]{64})$", image, re.M).group(1)
-    assert f'"zh:{sha}"' in lock
-    tf = re.search(r"^ARG TERRAFORM_VERSION=(\d+)\.(\d+)\.\d+$", image, re.M)
+    assert re.findall(r'"zh:[0-9a-f]{64}"', lock), "the lock holds the provider's package hashes"
+    wf = WORKFLOW.read_text(encoding="utf-8")
+    tf = re.search(r'^\s*TERRAFORM_VERSION:\s*"(\d+)\.(\d+)\.\d+"', wf, re.M)
     assert tf and int(tf.group(1)) == 1 and int(tf.group(2)) >= 7, "within versions.tf's required_version, >= 1.7.0, < 2.0.0"
-    assert image.index('sha256sum -c -', image.index("/tmp/terraform.zip")) < image.index("/tmp/terraform.zip /tmp/terraform")   # checked before unpacked
-    assert "ENV TF_CLI_CONFIG_FILE=/etc/terraformrc" in image and "direct" not in image.split("provider_installation")[1].split("\n")[0]
+    uses = re.findall(r"uses:\s*hashicorp/setup-terraform@(\S+)", wf)
+    assert len(uses) == 2 and all(re.fullmatch(r"[0-9a-f]{40}", u) for u in uses), "setup-terraform pinned by commit in both jobs"
+    assert wf.count("terraform_wrapper: false") == 2
 
 
-READONLY_BACKEND = TF_ROOT / "readonly.tfbackend"
+@pytest.mark.parametrize("name", sorted(WORKSPACES))
+def test_each_configuration_keeps_its_state_in_its_own_hcp_terraform_workspace(name):
+    """The state is in HCP Terraform (decision 0088): a cloud block naming the configuration's workspace, no other backend, and neither the
+    organization nor a token in the repository (TF_CLOUD_ORGANIZATION and TF_TOKEN_app_terraform_io come from the environment)."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((TF_ROOT / name).glob("*.tf")))
+    assert not re.search(r'^\s*backend\s+"', text, re.M), "no backend block beside the cloud block"
+    cloud = _block(text, "cloud {")
+    assert re.search(r'workspaces\s*\{\s*name\s*=\s*"' + re.escape(WORKSPACES[name]) + r'"\s*\}', cloud)
+    assert not re.search(r"^\s*(organization|token|hostname)\s*=", cloud, re.M)
+    assert sorted(p.name for p in TF_ROOT.iterdir() if p.is_dir()) == sorted(WORKSPACES), "a new configuration names its workspace here"
+    assert len(set(WORKSPACES.values())) == len(WORKSPACES)
 
 
-def test_the_readonly_backend_holds_the_three_skip_flags_and_nothing_else():
-    lines = [ln for ln in READONLY_BACKEND.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    pairs = [re.fullmatch(r"(\w+)\s*=\s*(\S+)", ln) for ln in lines]
-    assert all(pairs), f"a line that is not `name = value`: {lines}"
-    settings = {m.group(1): m.group(2) for m in pairs if m}
-    assert len(settings) == len(lines) and settings == {"skip_schema_creation": "true", "skip_table_creation": "true", "skip_index_creation": "true"}
+def test_terraform_yml_runs_on_github_hosted_runners_behind_the_gate():
+    """Both jobs run on GitHub-hosted runners (the state is in HCP Terraform, not on a host of ours); a push or the schedule runs only when
+    the repository variable TERRAFORM_APPLY_ENABLED is `true`, a dispatch always; no pull request starts a job; the drift plan never locks."""
+    import yaml
+
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    on = wf.get("on", wf.get(True))
+    assert set(on) == {"push", "schedule", "workflow_dispatch"}
+    jobs = wf["jobs"]
+    assert {k: (j["runs-on"], j["environment"]) for k, j in jobs.items()} == {
+        "apply": ("ubuntu-latest", "terraform-apply"), "drift": ("ubuntu-latest", "terraform-drift")}
+    gate = "vars.TERRAFORM_APPLY_ENABLED == 'true'"
+    assert f"(github.event_name == 'push' && {gate})" in jobs["apply"]["if"]
+    assert f"(github.event_name == 'schedule' && {gate})" in jobs["drift"]["if"]
+    for name, job in jobs.items():
+        assert f"(github.event_name == 'workflow_dispatch' && inputs.run == '{name}')" in job["if"]
+        env = job["steps"][-1]["env"]
+        assert env["TF_TOKEN_app_terraform_io"] == "${{ secrets.TF_API_TOKEN }}"
+        assert env["TF_CLOUD_ORGANIZATION"] == "${{ vars.TF_CLOUD_ORGANIZATION }}"
+    script = (ROOT / ".github" / "scripts" / "terraform_github.sh").read_text(encoding="utf-8")
+    assert "tf plan -input=false -lock=false -detailed-exitcode" in script
+    assert script.count("tf init -input=false -lockfile=readonly") == 2
 
 
-def test_the_state_connection_string_is_not_in_the_repository():
-    for path in [*TF_FILES, READONLY_BACKEND]:
+def test_no_credential_is_in_a_terraform_file():
+    for path in TF_FILES:
         text = path.read_text(encoding="utf-8")
-        assert "conn_str" not in text and "postgres://" not in text, f"{path.name}: connection string in a file (use PG_CONN_STR)"
+        assert not re.search(r'^\s*(token|api_key|organization)\s*=\s*"', text, re.M), f"{path.name}: a credential or the organization typed into a file"
 
 
 def test_main_merges_through_the_merge_queue_and_the_database_runners_fit_the_read_only_role():

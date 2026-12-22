@@ -2,7 +2,7 @@
 
 - Date: 2026-12-21
 - Decided by: the project lead (issue #1374: the default backend, and read-only identities for drift detection, approved 2026-12-21); drafted by an agent job
-- Status: accepted when this pull request merges
+- Status: accepted; superseded in part by 0088 (the backend: the state is in HCP Terraform; and "CI never applies", for `infra/terraform/github`)
 - Amends: 0059 point 8, the sentence on where the state is: the database `pgdt_tfstate` on the ESI development Postgres (`pgdt-dev-db`) becomes the database `terraform_state` on `pgdt-db` of `pgdt-svc`, the warehouse of record
 
 ## Context

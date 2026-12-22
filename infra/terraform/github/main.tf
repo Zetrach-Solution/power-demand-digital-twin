@@ -92,8 +92,8 @@ locals {
   }
 
   # `terraform-apply` and `terraform-drift` hold the secrets of terraform.yml's two jobs and nothing else (decision 0088; RUNBOOK.md,
-  # "Applying (pipeline)" and "Drift detection (Terraform)"): the agents App's key, the state database's write role or its SELECT-only role,
-  # and the production reviewer ids.
+  # "Applying (pipeline)" and "Drift detection (Terraform)"): the agents App's key, the HCP Terraform token that reaches the state, and
+  # the production reviewer ids.
   environments = ["agent-job", "production", "staging", "terraform-apply", "terraform-drift"]
 
   # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key

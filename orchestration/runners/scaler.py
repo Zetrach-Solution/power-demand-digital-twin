@@ -7,10 +7,9 @@ esi-db, on the ESI server's rootless Docker. Every other job runs on GitHub-host
 
 GitHub's own form, an ephemeral runner with a just-in-time (JIT) configuration, Actions Runner Controller's loop without Kubernetes (RUNBOOK).
 
-The label esi-db (--label takes it and only it) serves the gates workflow's database job, the database agent job's `work` job and
-terraform.yml's two jobs alone: a runner is started only for a queued job of .github/workflows/gates.yml whose name is that job's
-(DATABASE_WORKFLOW, DATABASE_JOB), of .github/workflows/claude_db.yml whose name begins AGENT_WORK_JOB_PREFIX, or of
-.github/workflows/terraform.yml whose name is one of TERRAFORM_JOBS, of a run whose head repository is the run's own. Its containers
+The label esi-db (--label takes it and only it) serves the gates workflow's database job and the database agent job's `work` job alone: a
+runner is started only for a queued job of .github/workflows/gates.yml whose name is that job's (DATABASE_WORKFLOW, DATABASE_JOB), or of
+.github/workflows/claude_db.yml whose name begins AGENT_WORK_JOB_PREFIX, of a run whose head repository is the run's own. Its containers
 join the development database's network and mount the read-only role's files (Docker.run_argv, database_credentials; RUNBOOK, "The
 database job's runners").
 Each poll (poll; RUNBOOK, "What a poll does"): stops a pool container older than --max-age; deletes a runner of this pool (pool_label) that
@@ -125,10 +124,6 @@ DATABASE_JOB = "contracts, golden, imports (needs the database)"
 # the issue number, so the name is matched by its prefix (a test holds the workflow and the name).
 AGENT_WORKFLOW = ".github/workflows/claude_db.yml"
 AGENT_WORK_JOB_PREFIX = "agent job: the model's work on issue #"
-# terraform.yml's apply and drift plan of infra/terraform/github (decision 0088): the state is on pgdt-db, so they run here; no pull request
-# starts either (a test holds the workflow and the names).
-TERRAFORM_WORKFLOW = ".github/workflows/terraform.yml"
-TERRAFORM_JOBS = ("terraform apply (infra/terraform/github)", "terraform drift plan (infra/terraform/github)")
 PER_PAGE = 100
 MAX_PAGES = 50
 
@@ -478,11 +473,10 @@ def pool_label(runner):
 
 
 def database_job(run, job):
-    """True for the jobs an esi-db runner is started for: DATABASE_JOB of a run of DATABASE_WORKFLOW, the `work` job of a run of
-    AGENT_WORKFLOW, and TERRAFORM_JOBS of a run of TERRAFORM_WORKFLOW."""
+    """True for the jobs an esi-db runner is started for: DATABASE_JOB of a run of DATABASE_WORKFLOW, and the `work` job of a run of
+    AGENT_WORKFLOW."""
     path, name = str(run.get("path") or "").split("@", 1)[0], str(job.get("name") or "")
-    return ((path == DATABASE_WORKFLOW and name == DATABASE_JOB) or (path == AGENT_WORKFLOW and name.startswith(AGENT_WORK_JOB_PREFIX))
-            or (path == TERRAFORM_WORKFLOW and name in TERRAFORM_JOBS))
+    return (path == DATABASE_WORKFLOW and name == DATABASE_JOB) or (path == AGENT_WORKFLOW and name.startswith(AGENT_WORK_JOB_PREFIX))
 
 
 def created_s(job):
@@ -536,8 +530,8 @@ def queued_jobs(gh, repositories, refused, foreign=None, ages=None):
                     if ("job", job["id"]) not in refused:
                         refused.add(("job", job["id"]))
                         log("refuse", repository=repo, run=run_id, job=job["id"], label=DATABASE_LABEL,
-                            why=f"only {DATABASE_WORKFLOW}'s job {json.dumps(DATABASE_JOB)}, {AGENT_WORKFLOW}'s `work` job "
-                                f"and {TERRAFORM_WORKFLOW}'s two jobs get a runner of {DATABASE_LABEL}")
+                            why=f"only {DATABASE_WORKFLOW}'s job {json.dumps(DATABASE_JOB)} and {AGENT_WORKFLOW}'s `work` job "
+                                f"gets a runner of {DATABASE_LABEL}")
                     continue
                 out.append((repo, run_id, job["id"], job.get("name", "")))
                 if ages is not None and created_s(job) is not None:

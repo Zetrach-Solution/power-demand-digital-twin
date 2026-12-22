@@ -3,8 +3,11 @@
 # (Terraform)"), run from the repository root:
 #
 #   bash .github/scripts/terraform_github.sh apply   init with the committed lock, plan -out, the destroy guard, apply of that saved plan
-#   bash .github/scripts/terraform_github.sh drift   a read-only plan (-lock=false -detailed-exitcode): 2 opens or updates the one open
-#                                                    issue labelled infra/drift, 0 closes it, anything else fails the run
+#   bash .github/scripts/terraform_github.sh drift   a plan that never applies (-lock=false -detailed-exitcode): 2 opens or updates the one
+#                                                    open issue labelled infra/drift, 0 closes it, anything else fails the run
+#
+# The state is in HCP Terraform (versions.tf's cloud block, execution mode Local): TF_CLOUD_ORGANIZATION names the organization and
+# TF_TOKEN_app_terraform_io carries the token; Terraform runs on this runner.
 #
 # The logs are public. Terraform's output goes to files of this job's user alone; the log and the job summary get resource addresses, action
 # counts and Terraform's own error lines, never an attribute value. A missing secret, a missing binary or any failed step fails the run by
@@ -15,10 +18,10 @@ mode="${1:?apply or drift}"
 dir="${TF_DIR:?}"
 out="$(mktemp -d "${RUNNER_TEMP:?}/terraform.XXXXXX")"
 
-for v in PG_CONN_STR GITHUB_TOKEN TF_VAR_production_reviewer_ids; do
-  [ -n "${!v:-}" ] || { echo "::error::$v is empty: the environment's secret is missing (RUNBOOK.md, \"Applying (pipeline)\")"; exit 1; }
+for v in TF_CLOUD_ORGANIZATION TF_TOKEN_app_terraform_io GITHUB_TOKEN TF_VAR_production_reviewer_ids; do
+  [ -n "${!v:-}" ] || { echo "::error::$v is empty: the repository variable or the environment's secret is missing (RUNBOOK.md, \"Applying (pipeline)\")"; exit 1; }
 done
-command -v terraform > /dev/null || { echo "::error::no terraform on this runner: rebuild the runner image (.devcontainer/Dockerfile, runner stage)"; exit 1; }
+command -v terraform > /dev/null || { echo "::error::no terraform on this runner: the hashicorp/setup-terraform step did not run"; exit 1; }
 
 tf() {   # tf <subcommand> <args...>: Terraform's output to a file; on an error (exit 1), its error lines alone
   local sub="$1" rc=0
@@ -74,7 +77,7 @@ apply)
   ;;
 drift)
   [ "${GITHUB_REF:-}" = refs/heads/main ] || { echo "::error::the drift plan runs from main only, not ${GITHUB_REF:-?}"; exit 1; }
-  tf init -input=false -lockfile=readonly -backend-config=../readonly.tfbackend
+  tf init -input=false -lockfile=readonly
   rc=0
   tf plan -input=false -lock=false -detailed-exitcode -out="$out/tfplan" || rc=$?
   [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || { echo "::error::the drift plan could not be made (exit $rc)"; exit 1; }
@@ -95,7 +98,7 @@ drift)
   fi
   changes > "$out/changes.txt"
   cat "$out/changes.txt"
-  body="$(printf 'The daily read-only plan of `infra/terraform/github` at `%s` differs from the live GitHub settings (%s).\n\nActions: %s\n\n```\n%s\n```\n\nDecide which side is right (RUNBOOK.md, "Drift detection (Terraform)"): make the code say what is wanted in a pull request, or dispatch `terraform.yml` with `run: apply`.' \
+  body="$(printf 'The daily drift plan of `infra/terraform/github` at `%s` differs from the live GitHub settings (%s).\n\nActions: %s\n\n```\n%s\n```\n\nDecide which side is right (RUNBOOK.md, "Drift detection (Terraform)"): make the code say what is wanted in a pull request, or dispatch `terraform.yml` with `run: apply`.' \
     "${GITHUB_SHA:-?}" "$run" "$(counts)" "$(cat "$out/changes.txt")")"
   if [ -n "$open" ]; then
     jq -n --arg b "$body" '{body: $b}' > "$out/comment.json"

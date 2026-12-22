@@ -972,16 +972,16 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 Adding a check to `local.checks` does not add the ping line to the job; until the job
 has it, its check stays silent and alerts.
 
-**Applying the checks** (the project lead, by hand: decision 0088 keeps this configuration out of CI). The state lives in its
-own schema, `terraform_healthchecks`, of the state database `terraform_state` on `pgdt-db` (decision 0085), and
-holds the ping URLs. In a shell on `pgdt-db`'s own host, from the main checkout, with `terraform_rw`'s connection
-string and the Healthchecks project's read-write API key from the Lead's secret store (neither is ever written to a
-file). The shell reaches the state through the port `pgdt-db` publishes on the host's loopback, `127.0.0.1:5432`
-("The state database"):
+**Applying the checks** (the project lead, by hand: decision 0088 keeps this configuration out of CI). The state lives in the
+HCP Terraform workspace `pgdt-healthchecks` ("GitHub settings as code (Terraform)", "The state in HCP Terraform") and holds the ping
+URLs. Its execution mode is Local, so the plan and the apply run in the Lead's shell, from the main checkout on the host whose state
+folder takes the URL files, with the HCP Terraform token and the Healthchecks project's read-write API key from the Lead's secret store
+(neither is ever written to a file):
 
 ```bash
-export PG_CONN_STR=...                    # terraform_rw's connection string to terraform_state, host=127.0.0.1 port=5432
-export TF_VAR_healthchecks_api_key=...    # the Healthchecks project's read-write API key
+export TF_CLOUD_ORGANIZATION=...           # the HCP Terraform organization, as the repository variable of the same name
+export TF_TOKEN_app_terraform_io=...       # the HCP Terraform token (TF_API_TOKEN of the environment terraform-apply)
+export TF_VAR_healthchecks_api_key=...     # the Healthchecks project's read-write API key
 terraform -chdir=infra/terraform/healthchecks init        # the first time, commit the .terraform.lock.hcl it writes
 terraform -chdir=infra/terraform/healthchecks validate
 terraform -chdir=infra/terraform/healthchecks plan        # read it: no check may be destroyed (prevent_destroy refuses it)
@@ -1045,7 +1045,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
 
 1. **Now (#744).** Delete `pgdt-host-liveness` and `pgdt-seal-backups`, and
    `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain
-   (no state holds them: the state database was empty until the first apply). Keep the `-wsl` checks. Then, in
+   (no state holds them: the workspace `pgdt-healthchecks` is empty until the first apply). Keep the `-wsl` checks. Then, in
    the same shell, `export TF_VAR_deferred_checks='["offsite-backup-prd"]'` before
    `plan` and `apply` ("Applying the checks"): the variable `deferred_checks` leaves that
    key out of the plan (its address stays `healthchecksio_check.this["offsite-backup-prd"]`,
@@ -1501,34 +1501,13 @@ guardrails that were first set by hand on 2026-12-12:
 `imports.tf` adopts what exists, so the first apply imports rather than recreates: the environments by name, the two branch policies by
 their ids and the runner group by its id, 4.
 
-**The state database** (decision 0085). The state of both configurations is in the database `terraform_state` on `pgdt-db` of
-`pgdt-svc`, the warehouse of record's server ("The cut-over"), so pgBackRest backs it up and restores it with the rest of the cluster; one
-schema per configuration, `terraform_github` and `terraform_healthchecks`. No state is on the development database `pgdt-dev-db`, which
-#1355 replaces every week. The host step refuses any other server: it checks the record's `system_identifier`, and it checks the record's
-WAL archiving into the stanza `pgdt-warehouse`, which a physical copy such as the drill's `pgdt_wh_drill` lacks. So it runs only after
-"Point-in-time recovery of the warehouse (pgBackRest)" is applied. Two login roles
-reach it: `terraform_rw`, the apply's, and `terraform_ro`, the drift plan's, which may only SELECT the state of `infra/terraform/github` and
-whose sessions are read-only. The database and the roles are a host step, done once by the superuser, outside Flyway (Flyway reaches the
-warehouse's own database, not another one); nothing at run time needs the superuser. The passwords are typed, from the Lead's secret
-store, never into a file:
-
-```bash
-docker exec -i pgdt-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < infra/terraform/state_database.sql   # idempotent
-docker exec -it pgdt-db psql -U postgres -c '\password terraform_rw'
-docker exec -it pgdt-db psql -U postgres -c '\password terraform_ro'
-```
-
-Then `pgdt-db`'s `pg_hba.conf` admits `terraform_rw` and `terraform_ro` over TCP to the database `terraform_state` alone, by
-`scram-sha-256`. The two lines are code: `db/dev_database_init/record_hba.sh` writes them (`TCP_ROLE_LINES` in `db/dev_database.py`), and
-`record_check.sql`'s rule reads them back. A record made before them gets them from `archive_warehouse.py record admit-tcp-roles`, which
-`promote.yml`'s deploy runs before Flyway, so they reach `pgdt-db` with the next promotion and nobody edits the file on the host.
-`terraform_rw`'s connection string is the secret `PG_CONN_STR` of the environment `terraform-apply`, and `terraform_ro`'s that of
-`terraform-drift` (decision 0088); the Lead's secret store keeps the only other copy.
-
-**The pool's path to `pgdt-db`.** `terraform.yml`'s jobs run on the runner pool (label `esi-db`), whose containers join the network
-`pgdt-dev` of the development account's rootless Docker, and whose egress allowlist admits `pgdt-dev-db:5432` alone ("The database job's
-runners"). `pgdt-db` is `pgdt-svc`'s container, published on that account's loopback. Until the pool has a path to `pgdt-db`'s Postgres
-port, both jobs fail by name at `init` (issue #1415).
+**The state in HCP Terraform** (decision 0088). Both configurations keep their state in HCP Terraform, HashiCorp's managed state
+service, on its Free plan: one workspace per configuration, `pgdt-github-settings` and `pgdt-healthchecks`, each named in its
+`versions.tf`'s `cloud` block. The workspaces run in execution mode Local: Terraform plans and applies on the machine that runs it (a
+GitHub-hosted runner for `terraform.yml`, the Lead's shell for the checks), where the providers' credentials are, and HCP Terraform keeps
+the state, its versions and its lock. The organization is not in the code: Terraform reads it from `TF_CLOUD_ORGANIZATION`, and the
+token from `TF_TOKEN_app_terraform_io`. The checks' state holds their ping URLs, so the token is a secret of the same weight. The Free
+plan's limit is 500 managed resources; the two configurations manage about 30.
 
 **Applying (pipeline)** (decision 0088). `infra/terraform/github` is applied by `terraform.yml` after merge; nobody applies it by hand.
 
@@ -1537,25 +1516,57 @@ port, both jobs fail by name at `init` (issue #1415).
 - **Environment.** `terraform-apply`: main only, no required reviewer. The merged pull request, with the code owner's review that
   `.github/CODEOWNERS` asks for on `infra/terraform/`, is the approval. The job's GitHub token is minted from the agents App for the run,
   with Actions read, Administration write, Issues write and the organisation's Self-hosted runners write, and nothing else.
-- **Steps** (`.github/scripts/terraform_github.sh apply`). `init -lockfile=readonly` with the committed `.terraform.lock.hcl` and the runner
-  image's provider mirror, then `plan -out`, then the destroy guard, then `apply` of that saved plan. The log and the job summary carry
+- **Where.** A GitHub-hosted runner (`ubuntu-latest`), with the Terraform CLI from `hashicorp/setup-terraform`. Until the repository
+  variable `TERRAFORM_APPLY_ENABLED` is `true`, a push starts no apply (and the schedule no drift plan); a dispatch always runs.
+- **Steps** (`.github/scripts/terraform_github.sh apply`). `init -lockfile=readonly` with the committed `.terraform.lock.hcl` (the provider
+  comes from the Terraform Registry, checked against the lock's hashes), then `plan -out`, then the destroy guard, then `apply` of that
+  saved plan. The log and the job summary carry
   resource addresses and action counts only: the logs are public.
 - **The destroy guard.** A plan that deletes or replaces anything fails the run before the apply, unless the dispatch input `allow_destroy`
   names each such address exactly (space-separated). A wanted destroy is a merged change, then a dispatch that names it.
-- **A red run.** Its log holds Terraform's `Error:` lines; the plan itself is never printed. A missing secret, a missing `terraform` (an
-  image older than this change: rebuild it, "Runner pool on ESI") or an unreachable state database fails by name. Fix the cause, then re-run
+- **A red run.** Its log holds Terraform's `Error:` lines; the plan itself is never printed. A missing secret or variable, or an HCP Terraform
+  token that has expired, fails by name. Fix the cause, then re-run
   the job or dispatch `run: apply`.
 
-**One-time setup, by the project lead, before the first dispatch** (GitHub, Settings > Environments > New environment; each value from the
-Lead's secret store, never into a file):
+**One-time setup, by the project lead, before the first dispatch** (each value from the Lead's secret store, never into a file):
 
-1. Create `terraform-apply`, with "Deployment branches and tags" set to "Protected branches only" (the first apply makes it `main`
-   only). Add its environment secrets `PGDT_AGENTS_KEY_PEM` (the agents App's private key), `PG_CONN_STR` (`terraform_rw`'s connection
-   string to `terraform_state`) and `PRODUCTION_REVIEWER_IDS` (`production`'s reviewer ids as a JSON list, `[<id>]`, the `id` field of the
-   REST API's `users/<login>`).
-2. Create `terraform-drift` the same way, with `PGDT_AGENTS_KEY_PEM`, `PG_CONN_STR` (`terraform_ro`'s connection string) and
-   `PRODUCTION_REVIEWER_IDS`.
-3. The Lead then dispatches `run: apply`. Its plan imports what exists and must show no delete; a second dispatch reports "No changes".
+1. HCP Terraform (app.terraform.io): create an organization under a shared account, not a personal one, on the Free plan. In its Settings > General, set
+   "Default Execution Mode" to **Local**, so every workspace that `terraform init` creates plans and applies where Terraform runs. One
+   organization setting, not a `tfe` provider configuration, which would be a third configuration with a state and a token of its own.
+2. In the organization's Settings > Teams, the team `owners` (the only team the Free plan has): create a team API token with an expiry
+   date. It holds the organization owner's rights; it is the one HCP Terraform token, for CI and for the Lead's shell alike.
+3. GitHub, Settings > Environments: create `terraform-apply` and `terraform-drift`, each with "Deployment branches and tags" set to
+   "Protected branches only" (the first apply makes both `main` only), and in each the secrets `PGDT_AGENTS_KEY_PEM` (the agents App's
+   private key), `TF_API_TOKEN` (the team token of step 2) and `PRODUCTION_REVIEWER_IDS` (`production`'s reviewer ids as a JSON list,
+   `[<id>]`, the `id` field of the REST API's `users/<login>`).
+4. GitHub, Settings > Secrets and variables > Actions > Variables: `TF_CLOUD_ORGANIZATION` (the organization's name) and
+   `TERRAFORM_APPLY_ENABLED` = `true`.
+5. The Lead then dispatches `run: apply`. Its `init` creates the workspace `pgdt-github-settings` (its execution mode in HCP Terraform
+   must read Local). Its plan imports what exists and must show no delete; a second dispatch reports "No changes".
+
+**Migrating an earlier state.** There is none to move today. Decision 0085 put both states in a PostgreSQL backend, and neither
+configuration had been initialised there or anywhere else (0085's context, 2026-12-21; the checks' `.terraform.lock.hcl`, which their
+first `init` writes and this RUNBOOK says to commit, is not in the repository; the environment `terraform-drift` that the GitHub
+configuration declares was never live). So the first apply of each configuration adopts what exists through `imports.tf`. If a shell did
+initialise a configuration against the earlier backend, move its state once, before the first run here, from that same working folder,
+whose `.terraform/` remembers the earlier backend, with that backend's connection string still in the environment:
+
+```bash
+terraform -chdir=infra/terraform/<configuration> init -migrate-state   # on this change's commit; answer yes, and the state is copied into the workspace
+terraform -chdir=infra/terraform/<configuration> plan                  # no change
+```
+
+**Rollback, to a local state.** `init -migrate-state` does not move a state out of a `cloud` block, so the state is pulled,
+then pushed. First set `TERRAFORM_APPLY_ENABLED` to anything but `true`. Then, per configuration, in a
+shell with the token above (the file holds the ping URLs for the checks, hence the mode):
+
+```bash
+( umask 077; terraform -chdir=infra/terraform/<configuration> state pull > "$PGDT_STATE_DIR/secrets/terraform_<configuration>.json" )
+# a pull request removes the cloud block from versions.tf; then, on its commit:
+terraform -chdir=infra/terraform/<configuration> init -reconfigure
+terraform -chdir=infra/terraform/<configuration> state push "$PGDT_STATE_DIR/secrets/terraform_<configuration>.json"
+terraform -chdir=infra/terraform/<configuration> plan                  # no change
+```
 
 A plan that shows a change where nothing changed means the live setting drifted from the code: make the code say what is wanted, in a
 pull request ("Drift detection (Terraform)", next). **Not in the code:** the repository's approval of workflow runs from fork pull requests ("Require
@@ -1565,21 +1576,21 @@ to the repository's Actions settings.
 
 ### Drift detection (Terraform)
 
-**The read-only path.** `infra/terraform/github` declares the main-only environment `terraform-drift` and the label `infra/drift`, and
-`infra/terraform/readonly.tfbackend` sets the pg backend's three `skip_*_creation` flags, so `terraform_ro`, which may only SELECT, can
-initialise the backend. The job `drift` of `terraform.yml` runs, daily and on dispatch (`run: drift`), on the runner pool (label `esi-db`),
-in the environment `terraform-drift`, a plan of `infra/terraform/github` that never applies and, with `-lock=false`, never holds the lock
-an apply waits for (`.github/scripts/terraform_github.sh drift`):
+**The drift plan.** `infra/terraform/github` declares the main-only environment `terraform-drift` and the label `infra/drift`. The job
+`drift` of `terraform.yml` runs daily (once `TERRAFORM_APPLY_ENABLED` is `true`) and on dispatch (`run: drift`), on a GitHub-hosted
+runner, in the environment `terraform-drift`: a plan of `infra/terraform/github` that never applies and, with `-lock=false`, never holds
+the workspace lock an apply waits for (`.github/scripts/terraform_github.sh drift`):
 
 ```bash
-terraform -chdir=infra/terraform/github init -input=false -lockfile=readonly -backend-config=../readonly.tfbackend
+terraform -chdir=infra/terraform/github init -input=false -lockfile=readonly
 terraform -chdir=infra/terraform/github plan -input=false -lock=false -detailed-exitcode -out=<the job's temporary folder>/tfplan
 ```
 
 `-detailed-exitcode` exits 0 when there is no change, 2 when there is a change (drift) and 1 when the plan could not be made. On 2 the job
 opens one issue labelled `infra/drift`, or comments on the open one, with the resource addresses and their actions; on 0 it closes the open
-one; on 1 the run is red. Its identities read only: `PG_CONN_STR` is `terraform_ro`'s, and `GITHUB_TOKEN` an installation token of the
-agents App, minted for the run, whose permissions are all read; the issue is written with the job's own token (`issues: write`).
+one; on 1 the run is red. Its GitHub identity reads only: `GITHUB_TOKEN` is an installation token of the agents App, minted for the run,
+whose permissions are all read; the issue is written with the job's own token (`issues: write`). Its HCP Terraform token is the
+`owners` team's, the only team on the Free plan, so what keeps the job from writing the state is the script, which never applies.
 
 **A drift plan.** Decide which side is right. If the live setting is wanted, make the code say so in a pull request; if the code is,
 dispatch `terraform.yml` with `run: apply` ("Applying (pipeline)", above). No agent picks drift up on its own: which side is right is a
@@ -1956,10 +1967,9 @@ scaler is that controller's loop on the account's rootless Docker, without the c
 GitHub-hosted runners (`ubuntu-latest`; the repository is public, so they cost nothing): in `gates.yml` the jobs `changes`, `web` and
 `unit`, the whole suite on main (`full_suite.yml`, which also measures coverage), the end-to-end specs (`e2e.yml`, on request: eight
 shards of `e2e`, `e2e_all`), the dependency review (`supply_chain.yml`), the reviewer, the `status` job of
-`promote.yml`, the agent jobs of `claude.yml`, the `admit` job of `claude_db.yml` and `claude_publish.yml` ("Agent jobs"). Only the jobs that
-need the database run here, on runners labelled `esi-db`: the database job of `gates.yml` (on request), the database agent job's
-`work` (`claude_db.yml`) and the `apply` and `drift` jobs of `terraform.yml`, whose state is on `pgdt-db` (decision 0088; "The database
-job's runners", below; `DATABASE_JOBS` in
+`promote.yml`, the `apply` and `drift` jobs of `terraform.yml` (decision 0088), the agent jobs of `claude.yml`, the `admit` job of `claude_db.yml` and `claude_publish.yml` ("Agent jobs"). Only the jobs that
+need the database run here, on runners labelled `esi-db`: the database job of `gates.yml` (on request) and the database agent job's
+`work` (`claude_db.yml`; "The database job's runners", below; `DATABASE_JOBS` in
 `tests/unit/test_runner_labels.py`). The jobs that stay on the Windows host's runners, and why, are listed in the same test
 (`WINDOWS_HOST_JOBS`): the image build and the staging deploy. `promote.yml`'s `gate` takes the Windows host or `pgdt-svc`, as its
 `plan` job chooses (`tests/unit/test_promote.py` holds both); its `deploy` is an ESI deploy job on `pgdt-svc`. The required check `unit tests (no database)` no
