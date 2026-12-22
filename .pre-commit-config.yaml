@@ -248,13 +248,11 @@ repos:
             dt/validate/truth_completeness\.py$|
             dt/validate/uncertainty_band\.py$|
             governance/empty_key_ledger\.txt$|
-            orchestration/freshness\.py$|
             pipelines/sync_canonical\.py$|
             tests/unit/test_compute_pv_regional\.py$|
             tests/unit/test_db_client\.py$|
             tests/unit/test_empty_keys\.py$|
             tests/unit/test_engine_row_order\.py$|
-            tests/unit/test_freshness\.py$|
             tests/unit/test_grid_features\.py$|
             tests/unit/test_grid_platform\.py$|
             tests/unit/test_hourly_export\.py$|
@@ -795,7 +793,6 @@ repos:
             governance/verify\.py$|
             governance/watchdog\.py$|
             orchestration/airflow_conf/pgdt_airflow_db\.py$|
-            orchestration/freshness\.py$|
             orchestration/liveness_ping\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
