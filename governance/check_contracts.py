@@ -283,46 +283,6 @@ if _m029:
 else:
     check(_C34, True, "migrate_029 is not applied yet: PENDING, this contract bites from the window (decision 0020)")
 
-# C37 The factorised PV store (migrate_033, IWA-154 step b1, decision 0013): both share bases sum to 1 in every area,
-#     the view reproduces the owner's series where it is sampled, and every row carries the uniform-shape caveat. The comparison numbers (distance, correlation, the
-#     stations on one side only) are REPORTED, never bounded: they are the finding. PENDING until 033 is applied.
-_m033 = q("SELECT count(*) FROM metadata.schema_migrations WHERE version = '033'")[0][0] == "1"
-_C37 = "C37 the factorised PV store: shares sum to 1 per area, the view reproduces the owner's series, the caveat is in every row"
-if _m033:
-    _sums = q("SELECT utility, round(sum(w_pv1)::numeric, 9), round(sum(w_grid)::numeric, 9) FROM grid.pv_station_weight GROUP BY 1 ORDER BY 1")
-    _one = ("1.000000000", "")                       # an area with no station on a basis has no sum on it
-    _sum_bad = [r[0] for r in _sums if r[1] not in _one or r[2] not in _one]
-    _caveat_bad = q("""SELECT count(*) FROM grid.pv_station_weight
-                        WHERE shape_assumption IS DISTINCT FROM 'area_uniform' OR coalesce(basis_source, '') = '' OR coalesce(provenance, '') = ''""")[0][0]
-    _view_caveat_bad = q("""SELECT count(*) FROM grid.v_pv_generation_station
-                             WHERE ts = (SELECT min(ts) FROM lab_data.pv1_totalgen_regional)
-                               AND (shape_assumption IS DISTINCT FROM 'area_uniform' OR coalesce(basis_source, '') = '' OR coalesce(provenance, '') = '')""")[0][0]
-    # the view at three hours per area (the first, the last and the peak of the owner's series) against the series itself
-    _gap = q("""WITH pick AS (
-                  SELECT utility, unnest(ARRAY[min(ts), max(ts), (array_agg(ts ORDER BY totalgen_lowhi_mw DESC, ts))[1]]) AS ts
-                    FROM lab_data.pv1_totalgen_regional GROUP BY utility)
-                SELECT coalesce(max(abs(s.totalgen_lowhi_mw - v.m)), 1e9), count(*)
-                  FROM pick p JOIN lab_data.pv1_totalgen_regional s USING (utility, ts)
-                  JOIN LATERAL (SELECT sum(mw) AS m FROM grid.v_pv_generation_station w
-                                 WHERE w.utility = p.utility AND w.ts = p.ts AND w.weight_basis = 'pv1') v ON true""")[0]
-    _gap_max, _gap_n = float(_gap[0]), int(_gap[1])
-    _stored_gap = q("SELECT value FROM grid.pv_weight_report WHERE utility = 'ALL' AND item = 'max_gap_mw_pv1'")
-    _stored_ok = bool(_stored_gap) and float(_stored_gap[0][0]) <= 1e-6
-    _cmp = q("""SELECT utility || ' both ' || max(CASE WHEN item = 'n_both' THEN value END)::bigint
-                       || ' grid-only ' || max(CASE WHEN item = 'n_grid_only' THEN value END)::bigint
-                       || ' pv1-only ' || max(CASE WHEN item = 'n_pv1_only' THEN value END)::bigint
-                       || ' TV ' || coalesce(round(max(CASE WHEN item = 'tv_distance' THEN value END)::numeric, 3)::text, 'n/a')
-                  FROM grid.pv_weight_report WHERE utility <> 'ALL' GROUP BY utility ORDER BY utility""")
-    check(_C37,
-          bool(_sums) and not _sum_bad and _caveat_bad == "0" and _view_caveat_bad == "0" and _gap_n > 0 and _gap_max <= 1e-6
-          and _stored_ok,
-          f"areas {len(_sums)}; areas whose shares do not sum to 1 {_sum_bad or 'none'}; weight rows without the caveat {_caveat_bad}; "
-          f"view rows without it (first hour) {_view_caveat_bad}; view vs the owner's series at {_gap_n} sampled area-hours, largest gap {_gap_max:.2e} MW; "
-          f"stored all-hours gap ok {_stored_ok}; "
-          f"comparison (reported, not bounded): {'; '.join(r[0] for r in _cmp)}")
-else:
-    check(_C37, True, "migrate_033 is not applied yet: PENDING, this contract bites from the window")
-
 # C42 Every 1 km mesh goes to a station of its own utility area connected to it through the land grid, or is recorded as unallocated (Zetrach-Solution/power-grid-dt-history#1240, 2026-11-10)
 #   The builders gave each mesh to its nearest register station nationally, so the Daito islands (Okinawa's area, no register station) sat on Kyushu's Kikai,
 #   about 300 km away, and the engine summed their households into Kikai's covariates. The rule and its check are dt/foundation/area_allocation.py; the

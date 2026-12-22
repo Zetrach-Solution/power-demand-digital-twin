@@ -134,6 +134,8 @@ select_by_migration:
     - public_data.estat_pop_census_2020_indicator
   "202612221200":                                 # the flow family's staged, unpublished years (#1460): what pgdt_load_flow's audit task tests; no model reads it
     - public_data.flow_measured_audit
+  "202612221500":
+    - canonical.v_pv_weight_check                 # the view below over the factorised PV store (grid.pv_station_weight, pv_weight_report, v_pv_generation_station, lab_data.pv1_totalgen_regional), one row per check, no fitted value: the test of contract C37 (#1475)
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
