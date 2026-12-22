@@ -1402,7 +1402,7 @@ Every alert of `conf/observability/rules.yaml` carries three labels: `severity` 
 | severity | wait before the first notice | repeat while firing | alerts | the responder |
 |---|---|---|---|---|
 | `page` | 30 s | every hour | `PgdtFilesystemNearlyFull` (90 % or more, 10 min), `PgdtTargetDown` (a scrape target of the store, 10 min), `PgdtMembersApiErrorBudgetFastBurn` (14.4 times the budget over 1 h and 5 min), `PgdtPitrCheckDown` (the PITR check down) | acts within the hour: takes the issue (assignee), restores the service first (free the disk, restart the unit, roll back the last promotion), then records the cause and the fix in the issue; the issue closes itself when the alert resolves |
-| `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtCheckDown` (any other Healthchecks check down), `PgdtCheckGone` (a check unread for 30 min), `PgdtChecksUnseen` (no check read for 30 min), `PgdtAirflowDagRunFailed` (a scheduled DAG's newest run failed), `PgdtAirflowDagStale` (no success of a scheduled DAG within its window), `PgdtAirflowMetricsUnseen` (no heartbeat of Airflow's scheduler for 15 min) | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
+| `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtCheckDown` (any other Healthchecks check down), `PgdtCheckGone` (a check unread for 30 min), `PgdtChecksUnseen` (no check read for 30 min), `PgdtAirflowDagRunFailed` (a scheduled DAG's newest run failed), `PgdtAirflowDagStale` (no success of a scheduled DAG within its window), `PgdtAirflowMetricsUnseen` (no heartbeat of Airflow's scheduler for 15 min), `PgdtAirflowDagImportErrors` (a DAG file fails to import on `pgdt-svc` for 15 min; the Airflow UI's import errors name the file; fix it in git and deploy), `PgdtAirflowDagsOutOfSync` (the live DAG bag differs from the DAG count `orchestration/dags/` declares for 30 min, with no import error; deploy main, or change git) | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
 
 **Silencing** is for planned work only, from the router's API or UI through the store's login (`ssh -L 19093:127.0.0.1:19093`), with an end time and a comment that names the issue or the change; never to quiet an alert that is right.
 
@@ -4289,11 +4289,14 @@ thread.
 
 **Airflow's DAGs** (#1349, decision 0086). A scheduled data job is judged by Airflow's own metrics. Airflow sends StatsD
 (`orchestration/wsl/airflow_env.sh`, the `statsd` extra of `install_airflow.sh`) to `pgdt-statsd-exporter.service`, whose mapping keeps
-each DAG run's duration by outcome and the scheduler's heartbeat and drops the rest; the store's job `airflow` scrapes it. The group
+four series, each DAG run's duration by outcome, the scheduler's heartbeat, the dag processor's import errors and the DAG bag's size, and
+drops the rest; the store's job `airflow` scrapes it. The group
 `pgdt-airflow` records each run's end and opens a ticket for a daily DAG whose newest run failed (`PgdtAirflowDagRunFailed`, until it next
 succeeds), for one that is stale, with no success within its window of a day plus its task limits, a DAG that is paused included
-(`PgdtAirflowDagStale`), and for a scheduler whose heartbeat is flat for 15 minutes (`PgdtAirflowMetricsUnseen`). A new daily DAG adds its
-window to `rules.yaml` in the same pull request (`tests/unit/test_observability_config.py` fails otherwise). As `pgdt-svc`, with the clone
+(`PgdtAirflowDagStale`), for a scheduler whose heartbeat is flat for 15 minutes (`PgdtAirflowMetricsUnseen`), for a DAG file that does not
+import (`PgdtAirflowDagImportErrors`), and for a DAG bag that differs from git's `pgdt:airflow_dags_declared:count`
+(`PgdtAirflowDagsOutOfSync`, #1668). A new daily DAG adds its window, and any new DAG file raises the declared count, in `rules.yaml` in
+the same pull request (`tests/unit/test_observability_config.py` fails otherwise). As `pgdt-svc`, with the clone
 at a release that holds this paragraph, and the alert path live (`systemctl --user is-active pgdt-prometheus.service
 pgdt-alertmanager.service pgdt-alert-github.service pgdt-airflow.service` answers `active` four times):
 

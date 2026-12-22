@@ -211,6 +211,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
             "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
+            "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
@@ -238,6 +239,11 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
         "PgdtRuleEvaluationsMissed": {"severity": "ticket", "team": "data-platform", "service": "metrics-store"}}
     # #1619: a failing issue receiver pages, as the alerting service's own
     assert ALERTS["PgdtAlertDeliveryFailing"]["labels"] == {"severity": "page", "team": "data-platform", "service": "alerting"}
+    # #1668: the live DAG bag against git is Airflow's own ticket; out of sync stays quiet while import errors or an unseen heartbeat explain it
+    for name in ("PgdtAirflowDagImportErrors", "PgdtAirflowDagsOutOfSync"):
+        assert ALERTS[name]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "airflow"}, name
+    sync = ALERTS["PgdtAirflowDagsOutOfSync"]["expr"]
+    assert "airflow_dag_processing_import_errors" in sync and "airflow_scheduler_heartbeat_total" in sync
 
 
 def _name_matchers(expr):
@@ -455,7 +461,8 @@ def test_the_probe_exporter_publishes_only_its_loopback_port_behind_the_stores_l
 
 def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_stores_login_and_its_mapping_drops_the_rest():
     """#1349: statsd_exporter, the image a host setting pins by digest, StatsD on 127.0.0.1:19125/udp (TCP off) and its metrics on 127.0.0.1:19102
-    behind the store's web config; no capability. The mapping keeps a DAG run's duration by outcome and the heartbeat, and drops all else last."""
+    behind the store's web config; no capability. The mapping keeps a DAG run's duration by outcome, the heartbeat and (#1668) the dag processor's
+    two gauges with no label, the import errors and the DAG bag's size, and drops all else last."""
     assert list(DECLARED[ht.SVC_HOST_SERVICES]["Airflow metrics exporter"]["units"]) == ["pgdt-statsd-exporter.service"]
     run = _exec_start("pgdt-statsd-exporter.service")
     assert "--pull never" in run and "--cap-drop ALL" in run and "--security-opt no-new-privileges" in run and "--network" not in run
@@ -473,7 +480,9 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
                                                             ("airflow.scheduler_heartbeat", "airflow_scheduler_heartbeat_total")]
     assert rules[0]["labels"] == {"status": "$1", "dag_id": "$2"} and rules[0]["observer_type"] == "histogram"
     assert rules[0]["histogram_options"]["buckets"] == [60, 300, 900, 1800, 3600, 7200, 14400, 28800]
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 3
+    assert rules[2:4] == [{"match": "airflow.dag_processing.import_errors", "name": "airflow_dag_processing_import_errors"},
+                          {"match": "airflow.dagbag_size", "name": "airflow_dagbag_size"}]
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 5
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name
@@ -509,6 +518,11 @@ def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_it
         assert window == 86400 + -(-limits[dag_id] // 3600) * 3600, (dag_id, window, limits[dag_id])
         assert window <= 2 * 86400, dag_id                                                           # the stale rule's heartbeat look-back, [2d:5m]
     assert windows["pgdt_verify"] == 27 * 3600 and windows["pgdt_check_results"] == 25 * 3600
+    # #1668: the declared DAG count is git's, one DAG per file of orchestration/dags/; a DAG file added without it fails here
+    from test_dag_files import DAGS
+    (declared,) = [int(re.fullmatch(r"vector\((\d+)\)", r["expr"]).group(1))
+                   for g in RULES["groups"] for r in g["rules"] if r.get("record") == "pgdt:airflow_dags_declared:count"]
+    assert declared == len({name.split(".", 1)[0] for name in tasks}) == len(DAGS)
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")

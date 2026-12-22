@@ -679,3 +679,60 @@ tests:
           - exp_labels: {job: airflow, instance: "127.0.0.1:19102", severity: ticket, team: data-platform, service: airflow}
             exp_annotations:
               summary: "the metrics store has seen no heartbeat of Airflow's scheduler for 15 minutes: the scheduler is stopped or sends no StatsD"
+
+  # #1668 PgdtAirflowDagImportErrors. The DAG bag holds the declared 23 until a file fails to import at 21m and the bag drops to 22: the import
+  # error is quiet at 35m, still pending, and fires at 36m; the out-of-sync bag it explains stays quiet (one cause, one issue).
+  - interval: 1m
+    input_series:
+      - series: 'airflow_scheduler_heartbeat_total{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0+1x120'
+      - series: 'airflow_dag_processing_import_errors{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0x20 1x100'
+      - series: 'airflow_dagbag_size{job="airflow", instance="127.0.0.1:19102"}'
+        values: '23x20 22x100'
+    promql_expr_test:
+      - expr: 'pgdt:airflow_dags_declared:count'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'pgdt:airflow_dags_declared:count'
+            value: 23
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PgdtAirflowDagImportErrors
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: PgdtAirflowDagImportErrors
+        exp_alerts:
+          - exp_labels: {severity: ticket, team: data-platform, service: airflow}
+            exp_annotations:
+              summary: "1 DAG file(s) of orchestration/dags/ fail to import on pgdt-svc; the Airflow UI's import errors name the file and the error. Fix it in git and deploy, never by hand on the host"
+      - eval_time: 100m
+        alertname: PgdtAirflowDagsOutOfSync
+        exp_alerts: []
+
+  # #1668 PgdtAirflowDagsOutOfSync. No import error, and the bag holds 22 DAGs, not the declared 23: quiet at 29m, firing at 30m; the
+  # heartbeat goes flat at 60m, and once it is unseen (76m) the bag is no longer judged: quiet at 90m. No import error fires throughout.
+  - interval: 1m
+    input_series:
+      - series: 'airflow_scheduler_heartbeat_total{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0+1x60 60+0x60'
+      - series: 'airflow_dag_processing_import_errors{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0x120'
+      - series: 'airflow_dagbag_size{job="airflow", instance="127.0.0.1:19102"}'
+        values: '22x120'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: PgdtAirflowDagsOutOfSync
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PgdtAirflowDagsOutOfSync
+        exp_alerts:
+          - exp_labels: {severity: ticket, team: data-platform, service: airflow}
+            exp_annotations:
+              summary: "Airflow on pgdt-svc has loaded 22 DAGs, not the number orchestration/dags/ declares: deploy main, or change git, never the host by hand"
+      - eval_time: 90m
+        alertname: PgdtAirflowDagsOutOfSync
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PgdtAirflowDagImportErrors
+        exp_alerts: []
