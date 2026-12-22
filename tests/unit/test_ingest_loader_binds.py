@@ -454,19 +454,134 @@ def test_the_climate_rows_bind_to_the_old_text_but_for_the_space_before_a_minus_
  'National Land Numerical Information G02: irradiation (PV) and temperature (heating and cooling). Column definitions checked against the official page (2026-07-10)');"""
 
 
-def test_the_fit_facility_rows_bind_to_the_old_text():
-    facilities = [("F123456A01", 0, 49.5, 52.0, "Hokkaido Sapporo 1-2-3", "2013-04-01"),
-                  ("F123456A02", 46, None, None, "Okinawa Naha 4-5", "")]
-    old = [f"('{sid}',{seq},{okw if okw is not None else 'NULL'},{pkw if pkw is not None else 'NULL'},'{a}','{nds}')"
-           for sid, seq, okw, pkw, a, nds in facilities]
-    new = [db.bind("(%s,%s,%s,%s,%s,%s)", list(f)) for f in facilities]
-    assert new == old
-    assert setsubi.insert_sql(new) == (
-        "INSERT INTO public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date) VALUES "
-        + ",".join(old) + " ON CONFLICT (setsubi_id) DO NOTHING;")
-    # an address with an apostrophe was doubled by hand; psycopg doubles it the same way
-    a = "O'Hara Building 2F"
-    assert db.bind("%s", [a]) == "'" + a.replace("'", "''") + "'"
+# ---- ingest_fit_setsubi_national (#1684): one fiscal year per run, from the held year-end edition --------------------------------------------
+# Synthetic editions: 47 workbooks built with openpyxl, each saved and then given its `dcterms:modified` (openpyxl stamps the time of saving, so
+# the core properties are rewritten in the zip). No binary file is committed.
+
+def fit_workbook(path, seq, saved, extra=(), sheet=None, header=True):
+    """One prefecture workbook at `path`: two solar rows, one wind row and `extra` rows (setsubi_id, kind, kW, address), saved on `saved`."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = sheet or setsubi.SHEET
+    ws.append(["certified facilities"])
+    ws.append([None, setsubi.HEADER if header else "id", None, None, None, None, "kind", "kW", "address", None, "PV kW", "date"])
+    ws.append([None, None, None, None, None, None, None, None, "representative address", None, None, None])
+    rows = [(f"F{seq:02d}A", setsubi.SOLAR, 49.5, f"Pref{seq} Town 1-2"), (f"F{seq:02d}B", setsubi.SOLAR, "1,250", f'Pref{seq} "Q" 3'),
+            (f"F{seq:02d}W", "wind", 900, f"Pref{seq} Hill 4"), *extra]
+    for sid, kind, kw, addr in rows:
+        ws.append([None, sid, None, None, None, None, kind, kw, addr, None, kw, "2013-04-01"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    stamp(path, saved)
+
+
+def stamp(path, saved):
+    """Rewrite the workbook's dcterms:modified to `saved` (a date, noon UTC)."""
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:
+        parts = {i: z.read(i) for i in z.namelist()}
+    parts["docProps/core.xml"] = re.sub(rb"(<dcterms:modified[^>]*>)[^<]+", rb"\g<1>" + f"{saved.isoformat()}T12:00:00Z".encode(),
+                                        parts["docProps/core.xml"])
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+
+
+def fit_edition(folder, saved, skip=()):
+    for seq in range(47):
+        if seq not in skip:
+            fit_workbook(folder / f"{seq:02d}.xlsx", seq, saved)
+
+
+def _listing(root):
+    """A listing that reads `root` for FOLDER (release_check passes the loader's own folder) and a subfolder as itself."""
+    return lambda f: list((root if f == setsubi.FOLDER else f).iterdir()) if (root if f == setsubi.FOLDER else f).is_dir() else []
+
+
+JUNE_9 = datetime.date(2026, 6, 9)
+
+
+def test_a_fit_edition_is_dated_by_its_workbooks_and_serves_the_fiscal_year_before(tmp_path):
+    fit_edition(tmp_path, JUNE_9)
+    assert setsubi.saved(tmp_path / "00.xlsx") == JUNE_9
+    assert setsubi.held_years(listing=_listing(tmp_path)) == [2025]                  # saved in FY2026: FY2025's year-end list, never 2024's
+    (tmp_path / "46.xlsx").unlink()
+    assert setsubi.held_years(listing=_listing(tmp_path)) == []                       # 46 workbooks are no edition
+    fit_workbook(tmp_path / "46.xlsx", 46, JUNE_9)
+    other = tmp_path / "earlier"
+    fit_edition(other, datetime.date(2026, 3, 31))
+    assert setsubi.held_years(listing=_listing(tmp_path)) == [2024, 2025]           # the subfolder's edition, saved in FY2025, is FY2024's
+    fit_workbook(other / "07.xlsx", 7, datetime.date(2026, 4, 2))                     # the newest of its 47 dates is the edition's
+    assert setsubi.held_years(listing=_listing(tmp_path)) == [2025]
+    assert setsubi.year_end_editions(listing=_listing(tmp_path))[2025] == (other, datetime.date(2026, 4, 2))   # the earlier edition of FY2026
+
+
+def test_a_fit_year_is_replaced_in_one_transaction_and_only_that_year(tmp_path):
+    fit_edition(tmp_path, JUNE_9)
+    rows, repeats = setsubi.read_edition(tmp_path)
+    assert len(rows) == 94 and repeats == 0 and {r[1] for r in rows} == set(range(47))   # solar only, every prefecture
+    assert rows[0] == ("F00A", 0, 49.5, 49.5, "Pref0 Town 1-2", "2013-04-01") and rows[1][2] == 1250.0
+    script = setsubi.load_script(2025, JUNE_9, rows)
+    assert script.startswith("BEGIN;\nDELETE FROM public_data.fit_setsubi_pv WHERE fiscal_year = 2025 OR fiscal_year IS NULL;\n" + setsubi.COPY_SQL)
+    assert script.endswith("COMMIT;\n") and script.count("DELETE") == 1
+    data = script[script.index("FROM STDIN WITH (FORMAT csv);\n") + 30 : script.index("\\.\n")].splitlines()
+    assert len(data) == 94 and all(line.endswith(',2025,"2026-06-09"') for line in data)
+    assert data[1] == '"F00B",0,1250.0,1250.0,"Pref0 ""Q"" 3","2013-04-01",2025,"2026-06-09"'
+    assert "'FY2025 loaded from the edition saved 2026-06-09, 94 rows'" in script[script.index("\\.\n") :]
+    assert setsubi._csv(None) == "" and setsubi._csv("") == '""'                     # NULL kW stays NULL, an empty date stays text
+
+
+def test_a_fit_edition_is_refused_by_name(tmp_path):
+    fit_edition(tmp_path, JUNE_9, skip=(12,))
+    with pytest.raises(setsubi.Refused, match=r"12\.xlsx: not held"):
+        setsubi.read_edition(tmp_path)
+    (tmp_path / "12.xlsx").write_bytes((tmp_path / "11.xlsx").read_bytes())
+    with pytest.raises(setsubi.Refused, match=r"11\.xlsx and 12\.xlsx have the same bytes"):
+        setsubi.read_edition(tmp_path)
+    fit_workbook(tmp_path / "12.xlsx", 12, JUNE_9, extra=[("F03A", setsubi.SOLAR, 1, "Elsewhere 9")])
+    with pytest.raises(setsubi.Refused, match=r"facility F03A differs between 03\.xlsx and 12\.xlsx"):
+        setsubi.read_edition(tmp_path)
+    fit_workbook(tmp_path / "12.xlsx", 12, JUNE_9, extra=[("F03A", setsubi.SOLAR, 49.5, "Pref3 Town 1-2")])
+    rows, repeats = setsubi.read_edition(tmp_path)                                    # an identical repeat is kept once, and counted
+    assert len(rows) == 94 and repeats == 1
+    fit_workbook(tmp_path / "12.xlsx", 12, JUNE_9, sheet="Sheet")
+    with pytest.raises(setsubi.Refused, match=r"12\.xlsx: no certified-facility sheet"):
+        setsubi.read_edition(tmp_path)
+    fit_workbook(tmp_path / "12.xlsx", 12, JUNE_9, header=False)
+    with pytest.raises(setsubi.Refused, match=r"12\.xlsx: no facility-ID header"):
+        setsubi.read_edition(tmp_path)
+
+
+def test_a_fit_load_is_refused_without_allow_db_write_before_anything_is_read(monkeypatch):
+    monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
+    monkeypatch.setattr(setsubi, "year_end_editions", lambda *a, **k: pytest.fail("read before the refusal"))
+    with pytest.raises(SystemExit, match="ALLOW_DB_WRITE=1"):
+        setsubi.main(["--fiscal-year", "2025", "--load"])
+    with pytest.raises(SystemExit):
+        setsubi.main([])                                                              # no year, no default (#1418)
+
+
+def test_a_fit_check_names_the_edition_and_compares_with_the_stored_rows(monkeypatch, tmp_path, capsys):
+    fit_edition(tmp_path, JUNE_9)
+    monkeypatch.setattr(setsubi, "FOLDER", tmp_path)
+    monkeypatch.setattr(setsubi, "year_end_editions", lambda: {2025: (tmp_path, JUNE_9)})
+    asked = []
+    monkeypatch.setattr(setsubi._db, "rows", lambda sql, params: asked.append((sql, params)) or [(s, 2, 1299.5) for s in range(46)])
+    monkeypatch.setattr(setsubi._db, "psql", lambda *a, **k: pytest.fail("check mode wrote"))
+    assert setsubi.main(["--fiscal-year", "2025"]) == 0
+    out = capsys.readouterr().out
+    assert "saved 2026-06-09, 94 rows" in out and "94 rows parsed, 92 stored; differs in prefectures 46" in out
+    assert asked == [(setsubi.STORED_SQL, [2025])] and "fiscal_year = %s OR fiscal_year IS NULL" in setsubi.STORED_SQL
+    with pytest.raises(SystemExit, match="FY2024 has no year-end edition"):
+        setsubi.main(["--fiscal-year", "2024"])
+
+
+def test_the_fit_loader_reads_no_web_page_and_makes_no_table():
+    text = (setsubi.ROOT / "dt" / "ingest" / "ingest_fit_setsubi_national.py").read_text(encoding="utf-8")
+    assert not re.search(r"import requests|servlet.FileDownload|Mozilla/|CREATE TABLE|ON CONFLICT", text)
 
 
 def test_the_landuse_rows_bind_to_the_old_text():

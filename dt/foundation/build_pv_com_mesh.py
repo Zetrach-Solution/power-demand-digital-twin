@@ -40,6 +40,17 @@ def q(sql):
     return [ln.split("\t") for ln in r.stdout.decode("utf-8").strip().split("\n") if ln]
 
 
+# The input holds one partition per fiscal year (dt/ingest/ingest_fit_setsubi_national.py); this build reads the whole table and never picks
+# a year, so it refuses, before it reads anything else, a table holding more than one (NULL, the rows stored before the table had a year, is one).
+YEARS_SQL = (
+    "SELECT DISTINCT coalesce(fiscal_year::text, 'NULL') FROM public_data.fit_setsubi_pv ORDER BY 1"
+)
+YEARS = [r[0] for r in q(YEARS_SQL)]
+if len(YEARS) > 1:
+    sys.exit(
+        f"[refused] public_data.fit_setsubi_pv holds more than one fiscal_year ({', '.join(YEARS)}); this build reads one and never picks it"
+    )
+
 PREFS = [r[0] for r in q("SELECT DISTINCT pref FROM public_data.isj_city ORDER BY 1")]
 print(f"[0] location reference: {len(PREFS)} prefectures")
 # build the indexes

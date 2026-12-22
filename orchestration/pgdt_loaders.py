@@ -349,8 +349,12 @@ FAMILIES = {
                     "dt.ingest.ingest_fit_setsubi_national",
                     120,
                     ("public_data.fit_setsubi_pv",),
+                    args="--load",
+                    gated=True,
+                    fiscal_year=True,
                 ),
             ),
+            on_release=True,  # its `held` rule: a year whose year-end edition, 47 workbooks, is held (dt/ingest/ingest_fit_setsubi_national.py held_years)
         ),
         Family(
             "meti",
