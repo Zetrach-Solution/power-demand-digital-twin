@@ -27,9 +27,15 @@ for (const c of CASES)
   }, info) => {
     test.skip(info.project.name !== "desktop", "the widths are set by the test; one project runs them");
     await page.setViewportSize({ width: 1400, height: 900 });
-    await page.setContent(
-      `<body style="margin:0"><iframe style="border:0;zoom:${c.zoom};width:${c.width}px;height:${Math.round(800 / c.zoom)}px" src="${baseURL}/map?lang=en"></iframe></body>`,
-    );
+    // The host page comes from the dev server (e2e/fixtures/host.html), so the iframe is same-origin. From about:blank it was an embed from an opaque origin, which
+    // the installed Chrome (channel "chrome") never loaded.
+    await page.goto("/e2e/fixtures/host.html");
+    await page
+      .locator("body")
+      .evaluate(
+        (body, html) => (body.innerHTML = html),
+        `<iframe style="border:0;zoom:${c.zoom};width:${c.width}px;height:${Math.round(800 / c.zoom)}px" src="${baseURL}/map?lang=en"></iframe>`,
+      );
     const frame = page.frameLocator("iframe");
     const dock = frame.getByTestId("inspector-dock");
     await expect(dock).toBeAttached({ timeout: 30_000 });
