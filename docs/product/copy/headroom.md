@@ -617,8 +617,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, months | Highest and lowest net flow by month (MW) |
 | What-if, hourly, months, with | Highest and lowest net flow by month, with the project (MW) |
 | What-if, hourly, month | Month |
-| What-if, hourly, highest | Highest, {side} |
-| What-if, hourly, lowest | Lowest, {side} |
+| What-if, hourly, highest | {side}, highest |
+| What-if, hourly, lowest | {side}, lowest |
 | What-if, hourly, margin | Operating margin |
 | What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
 | What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
@@ -706,8 +706,8 @@ JA UI copy:
 | What-if, hourly, months | 月ごとのネット潮流の最大と最小(MW) |
 | What-if, hourly, months, with | 事業ありの月ごとのネット潮流の最大と最小(MW) |
 | What-if, hourly, month | 月 |
-| What-if, hourly, highest | 最大({side}) |
-| What-if, hourly, lowest | 最小({side}) |
+| What-if, hourly, highest | {side}の最大 |
+| What-if, hourly, lowest | {side}の最小 |
 | What-if, hourly, margin | 運用マージン |
 | What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
 | What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
