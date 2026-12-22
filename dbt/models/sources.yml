@@ -3,7 +3,9 @@ version: 2
 sources:
   - name: canonical
     schema: canonical
-    description: Read only. dbt never writes this schema.
+    description: >
+      Read only. dbt never writes this schema. The tables after substation_pv carry catalogue_only in their own config meta: declared for
+      the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them.
     tables:
       - name: mesh_substation_allocation
         config:
@@ -99,6 +101,76 @@ sources:
             description: "Certified residential plus commercial PV capacity behind the substation, in kW, rounded to 0.1 kW."
           - name: n_com_mesh
             description: "The number of commercial-PV 1 km meshes allocated to the station."
+      # The tables below are declared for the catalogue alone, with catalogue_only in their own config meta: no grant, no register entry,
+      # no catalogue-facts block (#1320).
+      - name: admin_city_simplified
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: admin_pref_simplified
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: audit_scorecard
+        config:
+          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "internal self-assessment, graded per dimension with violation text. Never leaves the machine."
+      - name: channel_map
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: correction_log
+        config:
+          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "append-only internal correction history (actor = script, reason = engineering note). Not product."
+      - name: demand
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: edge
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: flow
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: mesh_msm
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: mesh_substation_allocation_v1_bak
+        config:
+          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "previous version of the allocation matrix, kept for comparison. Not product."
+      - name: metric_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: node
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: pdf_edge
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: release
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: substation_voronoi
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: topology
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
+      - name: uncertainty_band
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017", catalogue_only: true}
+        description: "publication surface: served to sponsors via canonical"
   - name: public_data
     schema: public_data
     description: "The tables after pv_com_mesh_1km carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
