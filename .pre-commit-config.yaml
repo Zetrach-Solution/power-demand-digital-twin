@@ -235,8 +235,6 @@ repos:
             dt/ingest/ingest_meti_fy2024\.py$|
             dt/ingest/ingest_official_syscapa\.py$|
             dt/ingest/ingest_tepco_yosochoryu\.py$|
-            dt/publish/grid_platform\.py$|
-            dt/publish/register_page\.py$|
             dt/publish/station_card\.py$|
             dt/validate/coverage_reconcile\.py$|
             dt/validate/gen_val_daily_fy2024\.py$|
@@ -254,7 +252,6 @@ repos:
             tests/unit/test_empty_keys\.py$|
             tests/unit/test_engine_row_order\.py$|
             tests/unit/test_grid_features\.py$|
-            tests/unit/test_grid_platform\.py$|
             tests/unit/test_hourly_export\.py$|
             tests/unit/test_ingest_official_syscapa\.py$|
             tests/unit/test_migrate_029\.py$|
@@ -262,7 +259,6 @@ repos:
             tests/unit/test_persist_registry\.py$|
             tests/unit/test_purify\.py$|
             tests/unit/test_register_municipality_sources\.py$|
-            tests/unit/test_register_page\.py$|
             tests/unit/test_retired_daily_labels\.py$|
             tests/unit/test_roster_build_guard\.py$|
             tests/unit/test_stage2_blend_rows\.py$|
@@ -437,7 +433,6 @@ repos:
             dt/ingest/ingest_kansai_official_roster\.py$|
             dt/ingest/ingest_official_syscapa\.py$|
             dt/publish/gen_key_numbers\.py$|
-            dt/publish/grid_platform\.py$|
             dt/publish/hourly_export\.py$|
             dt/publish/register_sources\.py$|
             dt/registry/run_record\.py$|
@@ -489,7 +484,6 @@ repos:
             tests/unit/test_fit_area_tables\.py$|
             tests/unit/test_gateway_invite\.py$|
             tests/unit/test_grid_features\.py$|
-            tests/unit/test_grid_platform\.py$|
             tests/unit/test_host_paths\.py$|
             tests/unit/test_host_tasks\.py$|
             tests/unit/test_image_digests\.py$|
@@ -730,12 +724,10 @@ repos:
             dt/paths\.py$|
             dt/publish/claims_check\.py$|
             dt/publish/freshness_rows\.py$|
-            dt/publish/grid_platform\.py$|
             dt/publish/hourly_export\.py$|
             dt/publish/lead_view_geometry\.py$|
             dt/publish/lens_inputs\.py$|
             dt/publish/register_municipality\.py$|
-            dt/publish/register_page\.py$|
             dt/publish/register_sources_json\.py$|
             dt/validate/accuracy_panel\.py$|
             dt/validate/apply_h0_registry\.py$|
@@ -933,7 +925,6 @@ repos:
             docs/changelog|
             \.pre-commit-config\.yaml$|
             web/|
-            dt/publish/grid_platform\.template\.html$|
             output/vendor/
           )
       - id: concern-map-front-end-files
