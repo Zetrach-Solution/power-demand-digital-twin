@@ -609,6 +609,19 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, curve, curtailed | Curtailed energy by project size |
 | What-if, curve, none | This run has no curve: it was run before curves were added, or a part has no size to scale. |
 | What-if, unit, energy, large | MWh |
+| What-if, hourly | Which hours: net flow over the year |
+| What-if, hourly, intro | Net flow at this substation in every hour of the year, without the project and with it, set against the operating margin, {margin} of the operating capacity, either way. A screening delta on an estimate: it is not the headroom left after the project. |
+| What-if, hourly, no margin | This substation has no operating capacity in the register, so no operating margin is drawn. |
+| What-if, hourly, duration | Net flow without and with the project, hours from highest to lowest (MW) |
+| What-if, hourly, heat map | Net flow with the project, by day and hour of the day (MW) |
+| What-if, hourly, months | Highest and lowest net flow by month (MW) |
+| What-if, hourly, months, with | Highest and lowest net flow by month, with the project (MW) |
+| What-if, hourly, month | Month |
+| What-if, hourly, highest | Highest, {side} |
+| What-if, hourly, lowest | Lowest, {side} |
+| What-if, hourly, margin | Operating margin |
+| What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
+| What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
 
 JA UI copy:
 
@@ -685,6 +698,19 @@ JA UI copy:
 | What-if, curve, curtailed | 事業の規模ごとの出力抑制の電力量 |
 | What-if, curve, none | この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。 |
 | What-if, unit, energy, large | MWh |
+| What-if, hourly | どの時間か:1年間のネット潮流 |
+| What-if, hourly, intro | この配変のネット潮流を、事業がない場合とある場合について1年間の毎時で示し、順方向と逆方向の両側で、運用容量の{margin}に当たる運用マージンと比べます。推計にもとづくスクリーニングの差分であり、事業の後に残る接続余地ではありません。 |
+| What-if, hourly, no margin | この配変は台帳に運用容量がないため、運用マージンの線を示しません。 |
+| What-if, hourly, duration | 事業なしと事業ありのネット潮流を、大きい順に並べた時間(MW) |
+| What-if, hourly, heat map | 事業ありのネット潮流、日と時刻ごと(MW) |
+| What-if, hourly, months | 月ごとのネット潮流の最大と最小(MW) |
+| What-if, hourly, months, with | 事業ありの月ごとのネット潮流の最大と最小(MW) |
+| What-if, hourly, month | 月 |
+| What-if, hourly, highest | 最大({side}) |
+| What-if, hourly, lowest | 最小({side}) |
+| What-if, hourly, margin | 運用マージン |
+| What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
+| What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
 ```
 
 ## Open before it ships
