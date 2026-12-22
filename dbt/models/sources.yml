@@ -850,3 +850,25 @@ sources:
         config:
           meta: {sensitivity: "internal", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033", catalogue_only: true}
         description: "The owner's area-hour PV series times station shares, both bases. Fitted to OCCTO figures: not for the estimating side."
+  # The warehouse's metadata schema: the catalogue itself, its intake log and its provenance ledger. dbt reads none of them; every table is declared
+  # for the catalogue alone with catalogue_only in its own config meta: no grant, no register entry, no catalogue-facts block (#1542).
+  - name: metadata
+    schema: metadata
+    description: "The warehouse's own bookkeeping. Every table carries catalogue_only in its own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
+    tables:
+      - name: column_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform", catalogue_only: true}
+        description: "The data dictionary, one entry per column."
+      - name: raw_ingestion
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform", catalogue_only: true}
+        description: "The raw data intake log: a record of the range of each original file taken into the bronze layer."
+      - name: source_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform", catalogue_only: true}
+        description: "The data provenance ledger: each raw dataset's provider, address, specification and checksum."
+      - name: table_catalog
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform", catalogue_only: true}
+        description: "The data dictionary, one entry per table."

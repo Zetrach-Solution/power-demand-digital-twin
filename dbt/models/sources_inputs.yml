@@ -7,9 +7,9 @@ version: 2
 #
 # Every check that reads sources.yml reads this file too (C43, the grants test, the catalogue tests' scan): a check that read only one
 # of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml), but for the sources at the
-# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates, canonical_flow and public_data_audit here, of public_data, grid and
-# canonical in sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172, #1489,
-# #1500, #1502, #1320).
+# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates, canonical_flow and public_data_audit here, of public_data, grid,
+# canonical and metadata in sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172,
+# #1489, #1500, #1502, #1320, #1542).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
@@ -1907,29 +1907,9 @@ sources:
   # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
   # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds. public_data's catalogued relations are no
   # source of their own: they are tables of public_data in sources.yml and, the two the served catalogue never names, of public_data_audit above,
-  # each with catalogue_only in its config meta (#1500); so are grid's three, tables of grid in sources.yml (#1502), and canonical's: seventeen
-  # tables of canonical in sources.yml and, the one the served catalogue never names, of canonical_flow above (#1320).
-  - name: metadata_catalogued
-    schema: metadata
-    description: "Catalogued relations of the warehouse's metadata schema that dbt does not read: declared for the catalogue and contract C43 alone."
-    meta: {catalogue_only: true}
-    tables:
-      - name: column_catalog
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
-        description: "The data dictionary, one entry per column."
-      - name: raw_ingestion
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
-        description: "The raw data intake log: a record of the range of each original file taken into the bronze layer."
-      - name: source_catalog
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
-        description: "The data provenance ledger: each raw dataset's provider, address, specification and checksum."
-      - name: table_catalog
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "as needed", source: "platform"}
-        description: "The data dictionary, one entry per table."
+  # each with catalogue_only in its config meta (#1500); so are grid's three, tables of grid in sources.yml (#1502), canonical's: seventeen
+  # tables of canonical in sources.yml and, the one the served catalogue never names, of canonical_flow above (#1320), and the metadata schema's
+  # four, tables of metadata in sources.yml (#1542).
   - name: raw_data_catalogued
     schema: raw_data
     description: "Catalogued relations of raw_data that dbt does not read: the one the catalogue has a row for, an evaluation_only relation, declared for the catalogue alone. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
