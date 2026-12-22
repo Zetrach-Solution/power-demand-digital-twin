@@ -123,7 +123,7 @@ export function sortRows(rows: Row[], sort: Sort | null, areaOrder: string[]): R
       case "municipality":
         return r.unit.municipality;
       case "capacity":
-        return r.unit.capacity;
+        return r.unit.operatingCapacityMw;
       case "load":
         return r.load ?? null;
       case "generation":

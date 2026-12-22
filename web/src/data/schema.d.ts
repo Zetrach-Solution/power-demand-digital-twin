@@ -1375,9 +1375,19 @@ export interface components {
             reverseHeadroomEligible: boolean;
             /** @description Why the unit is flagged. Served to both audiences (decision 0038). */
             flagReason?: string;
-            /** @description Capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station. */
-            capacity: number | null;
+            /** @description The operating capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station. */
+            operatingCapacityMw: number | null;
             /** @description The register field C was read from. A parameter of the record, not part of the shape. */
+            operatingCapacitySource?: string | null;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
+             */
+            capacity: number | null;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
+             */
             capacitySource?: string | null;
             /** @description INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28). */
             layer?: components["schemas"]["Layer"];
@@ -1566,9 +1576,19 @@ export interface components {
             kind: components["schemas"]["HeadroomKind"];
             /** @description INTERNAL ONLY. Absent from a member response. */
             layer?: components["schemas"]["Layer"];
-            /** @description C in MW. */
-            capacity: number;
+            /** @description The operating capacity C in MW. */
+            operatingCapacityMw: number;
             /** @description The register field C was read from. */
+            operatingCapacitySource: string;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
+             */
+            capacity: number;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
+             */
             capacitySource?: string;
             /** @description The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour. */
             reached90: number;
@@ -1894,6 +1914,10 @@ export interface operations {
             /** @description ok */
             200: {
                 headers: {
+                    /** @description RFC 9745: the response carries deprecated fields (Unit.capacity, Unit.capacitySource) since this date. */
+                    Deprecation?: string;
+                    /** @description RFC 8594: the deprecated fields are removed after this date. */
+                    Sunset?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2612,6 +2636,10 @@ export interface operations {
             /** @description ok */
             200: {
                 headers: {
+                    /** @description RFC 9745: the response carries deprecated fields (capacity, capacitySource) since this date. */
+                    Deprecation?: string;
+                    /** @description RFC 8594: the deprecated fields are removed after this date. */
+                    Sunset?: string;
                     [name: string]: unknown;
                 };
                 content: {

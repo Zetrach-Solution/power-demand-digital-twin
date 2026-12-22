@@ -33,7 +33,7 @@ export interface Unit {
   /** Why the unit is flagged, as a code (`compared-with-measurements`, `no-own-series`, `no-covariates`, `negative-demand`); the page shows the copy row `notCounted.<code>`, never the code. Served to signed-in members and internal builds alike (decision 0038); never the measured values. */
   flagReason?: string;
   /** The operating capacity in MW (`opcap_mva`, MVA read as MW), or null when the register has none (such a unit is not eligible). */
-  capacity: number | null;
+  operatingCapacityMw: number | null;
   /** The basis marker, as the API serves it to both audiences: "built on a published flow" or "model estimate". The page draws it as a chip. Absent where the build serves none. */
   basis?: string;
   /** The estimate layer: the basis marker, served to signed-in members and internal builds alike (decision 0038). No page reads it yet. */
@@ -316,9 +316,9 @@ export interface Headroom {
   /** A long feeder is likely, so voltage may bind before the thermal limit. Its absence is not a clearance. */
   longFeederLikely: boolean | null;
   /** The operating capacity C in MW. */
-  capacity: number;
+  operatingCapacityMw: number;
   /** The register field C was read from (the operating capacity, `opcap_mva`), as the API names it. It travels in the export; no page shows it. */
-  capacitySource?: string;
+  operatingCapacitySource?: string;
   /** The value reached in at least 90 percent of FY2024 hours, floored at zero: the map colour. */
   reached90: number;
   /**

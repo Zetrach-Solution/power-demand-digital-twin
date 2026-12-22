@@ -269,6 +269,9 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
       if (h)
         return HttpResponse.json({
           ...h,
+          operatingCapacitySource: "opcap_mva",
+          // deprecated, served with the same values until their Sunset (dt/api/openapi.yaml)
+          capacity: h.operatingCapacityMw,
           capacitySource: "opcap_mva",
           duration: round(h.duration),
         } satisfies S["Headroom"]);

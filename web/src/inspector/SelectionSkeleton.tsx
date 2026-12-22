@@ -249,11 +249,11 @@ function PropertiesSection() {
           id: "capacity",
           label: th("Card label, capacity"),
           value: (u) =>
-            u.capacity === null ? (
+            u.operatingCapacityMw === null ? (
               DASH
             ) : (
               <span className="whitespace-nowrap tabular-nums">
-                {nf(u.capacity, lang)} <span className="text-[11px] text-mute">{MW}</span>
+                {nf(u.operatingCapacityMw, lang)} <span className="text-[11px] text-mute">{MW}</span>
               </span>
             ),
         }

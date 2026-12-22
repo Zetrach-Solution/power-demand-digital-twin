@@ -13,7 +13,7 @@ const unit = (over: Partial<Unit>): Unit => ({
   rankingEligible: true,
   loadHeadroomEligible: true,
   reverseHeadroomEligible: true,
-  capacity: 10,
+  operatingCapacityMw: 10,
   layer: "z1",
   ...over,
 });
@@ -31,7 +31,7 @@ describe("headroom rules", () => {
       expect(headroomOf(unit({ layer }), flat(1), "reverse")).not.toBeNull();
   });
   it("a value below zero is shown as zero and flagged as exceeding capacity", () => {
-    const h = headroomOf(unit({ capacity: 5 }), flat(9), "load")!;
+    const h = headroomOf(unit({ operatingCapacityMw: 5 }), flat(9), "load")!;
     expect(h.reached90).toBe(0);
     expect(h.lowest.value).toBe(0);
     expect(h.exceedsCapacity).toBe(true);
@@ -40,13 +40,13 @@ describe("headroom rules", () => {
   });
   it("the map value is the level reached in at least 90 percent of hours", () => {
     const net = Float32Array.from({ length: HOURS }, (_, h) => (h < HOURS * 0.05 ? 9 : 1)); // 5% of hours are tight
-    const h = headroomOf(unit({ capacity: 10 }), net, "load")!;
+    const h = headroomOf(unit({ operatingCapacityMw: 10 }), net, "load")!;
     expect(h.reached90).toBe(9); // 90% of hours have at least 9 MW; the tight 5% do not lower it
     const tight = Float32Array.from({ length: HOURS }, (_, k) => (k < HOURS * 0.2 ? 9.5 : 1));
-    expect(headroomOf(unit({ capacity: 10 }), tight, "load")!.reached90).toBe(0.5);
+    expect(headroomOf(unit({ operatingCapacityMw: 10 }), tight, "load")!.reached90).toBe(0.5);
   });
   it("a unit without capacity has no headroom, and the card never carries a maximum", async () => {
-    expect(headroomOf(unit({ capacity: null }), flat(1), "load")).toBeNull();
+    expect(headroomOf(unit({ operatingCapacityMw: null }), flat(1), "load")).toBeNull();
     const h = headroomOf(unit({}), flat(1), "load")!;
     expect(Object.keys(h)).not.toContain("max");
     expect(h.asOf && h.claimId).toBeTruthy();
@@ -54,8 +54,8 @@ describe("headroom rules", () => {
   it("the fixture serves headroom through the interface", async () => {
     const data = createFixtureData("internal");
     const b = await data.getBundle();
-    const z1 = b.units.find((u) => u.layer === "z1" && u.capacity !== null)!;
-    expect((await data.getHeadroom(z1.key, "load"))?.capacity).toBe(z1.capacity);
+    const z1 = b.units.find((u) => u.layer === "z1" && u.operatingCapacityMw !== null)!;
+    expect((await data.getHeadroom(z1.key, "load"))?.operatingCapacityMw).toBe(z1.operatingCapacityMw);
     const z1s = b.units.find((u) => u.layer === "z1s")!;
     expect(await data.getHeadroom(z1s.key, "load")).toBeNull();
   });
@@ -63,7 +63,7 @@ describe("headroom rules", () => {
 
 describe("above capacity", () => {
   it("is set when the level reached in 90 percent of hours is above the capacity", () => {
-    const u = unit({ capacity: 5, layer: "z2" });
+    const u = unit({ operatingCapacityMw: 5, layer: "z2" });
     expect(headroomOf(u, flat(3), "reverse")!.aboveCapacity).toBe(true); // C + net = 8 > 5
     expect(headroomOf(u, flat(-2), "reverse")!.aboveCapacity).toBe(false); // 3 <= 5
   });
@@ -103,7 +103,7 @@ describe("the answer key and the identifiers", () => {
     for (const audience of ["member", "internal"] as const) {
       const data = createFixtureData(audience);
       const b = await data.getBundle();
-      const u = b.units.find((x) => x.area === "AREA_A" && x.capacity !== null)!;
+      const u = b.units.find((x) => x.area === "AREA_A" && x.operatingCapacityMw !== null)!;
       const text = JSON.stringify([
         b,
         await data.getHeadroom(u.key, "reverse"),
@@ -118,7 +118,7 @@ describe("the answer key and the identifiers", () => {
   it("a member response carries no run id, estimate version or build id; an internal one carries them", async () => {
     const member = createFixtureData("member");
     const internal = createFixtureData("internal");
-    const u = (await member.getBundle()).units.find((x) => x.area === "AREA_A" && x.capacity !== null)!;
+    const u = (await member.getBundle()).units.find((x) => x.area === "AREA_A" && x.operatingCapacityMw !== null)!;
     const all = async (d: typeof member) =>
       JSON.stringify([
         await d.getBundle(),
@@ -148,7 +148,7 @@ describe("audiences", () => {
     const b = await data.getBundle();
     expect(b.headroomKinds).toEqual(["reverse", "load"]);
     expect(await data.getHeadroomMap("load")).not.toBeNull();
-    const u = b.units.find((x) => x.layer === "z1" && x.capacity !== null)!;
+    const u = b.units.find((x) => x.layer === "z1" && x.operatingCapacityMw !== null)!;
     expect(await data.getHeadroom(u.key, "load")).not.toBeNull();
     expect(await data.getHeadroomSeries(u.key, "load")).not.toBeNull();
     expect(await data.getHeadroomMap("reverse")).not.toBeNull();

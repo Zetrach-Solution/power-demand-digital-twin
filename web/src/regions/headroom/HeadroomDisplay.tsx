@@ -25,7 +25,7 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
   const { t, i18n } = useTranslation("headroom");
   const share = useReachedShare();
   // The axis reaches the first build gridline above the curve and the capacity; it states no maximum.
-  const needed = Math.max(h.capacity, h.duration[0] ?? 0);
+  const needed = Math.max(h.operatingCapacityMw, h.duration[0] ?? 0);
   const top = h.gridlines.find((g) => g >= needed) ?? needed;
   const chart = useMemo(
     () => ({
@@ -60,7 +60,7 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
       label={label}
       testId="duration-chart"
       plotAspect={640 / 180}
-      reference={h.capacity}
+      reference={h.operatingCapacityMw}
       referenceTestId="duration-capacity"
       marks={[
         {
@@ -349,7 +349,7 @@ export function HeadroomDisplayRegion() {
       <section className="rounded-ctl border border-line p-2" data-testid="capacity-block">
         <div className="text-[11px] text-mute">{t("Card label, capacity")}</div>
         <div className="text-lg font-bold tabular-nums" data-testid="capacity">
-          {nf(h.capacity, lang)} <span className="text-[11px] font-normal text-mute">{MW}</span>
+          {nf(h.operatingCapacityMw, lang)} <span className="text-[11px] font-normal text-mute">{MW}</span>
         </div>
         <div className="text-[11px] text-mute" data-testid="capacity-source">
           {t("Card, capacity source")}
@@ -372,7 +372,7 @@ export function HeadroomDisplayRegion() {
             series={[{ id: "net", key: "headroom", values: series.data }]}
             domain={domain}
             cursor={h.lowest.hour}
-            reference={h.capacity}
+            reference={h.operatingCapacityMw}
             label={t("Chart, headroom on the day", { ns: "workbench-controls" })}
             testId="day-chart"
             lang={lang}
