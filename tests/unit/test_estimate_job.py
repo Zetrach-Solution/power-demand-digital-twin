@@ -96,8 +96,8 @@ def test_plan_resolves_exports_and_opens_a_pending_run(env, capsys):
 
 
 def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys, monkeypatch):
-    """#1510: with no --fiscal-year, one bound query names the newest year in which every requested area has line flows; the export, the
-    run's params and name, and plan's output all carry it."""
+    """#1510, #1614: with no --fiscal-year, one bound query names the newest year in which every rows-required input (the export's
+    ROWS_REQUIRED) covers every requested area; the export, the run's params and name, and plan's output all carry it."""
     from dt import db
 
     client, _, _, exports = env
@@ -106,14 +106,42 @@ def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys,
     code, line = plan(capsys, year=())
     assert code == 0 and json.loads(line)["fiscal_year"] == 2025
     (text, params), = asked
-    assert '"fiscal_year"' in text and '"utility" = ANY(%s)' in text and f'FROM "{M.prod_schema()}"."substation_load_line_flows"' in text
-    assert params == [["KANSAI", "TEPCO"], 2]
-    assert exports["argv"][-1][-4:] == ["--fiscal-year", "2025", "--areas", "TEPCO,KANSAI"]  # the areas whose flows it checked
+    schema = M.prod_schema()
+    assert f'FROM "{schema}"."substation_load_line_flows"' in text and f'FROM "{schema}"."substation_load_area_pv_potential"' in text
+    assert text.count(" INTERSECT ") == 1 and text.count('"utility" = ANY(%(areas)s)') == 2 and text.startswith('SELECT max("fiscal_year")')
+    assert params == {"areas": ["KANSAI", "TEPCO"], "count": 2} and "TEPCO" not in text and "KANSAI" not in text
+    assert exports["argv"][-1][-4:] == ["--fiscal-year", "2025", "--areas", "TEPCO,KANSAI"]  # the areas whose inputs it checked
     run = client.get_run(json.loads(line)["run_id"])
     assert run.data.params["fiscal_year"] == "2025" and run.data.tags["mlflow.runName"] == "m-challenger-fy2025"
+    monkeypatch.setattr(M, "ROWS_REQUIRED", frozenset({M.LINE_FLOWS}))  # the rule follows the set, with no other edit
+    asked.clear()
+    assert plan(capsys, year=())[0] == 0
+    (text, _), = asked
+    assert "substation_load_line_flows" in text and "pv_potential" not in text and "INTERSECT" not in text
+
+
+@pytest.mark.parametrize("case", ["empty", "no_year"])
+def test_a_plan_with_no_year_refuses_and_opens_nothing(env, capsys, monkeypatch, case):
+    """#1614: no year where every rows-required input covers every area refuses naming the models and the areas; so does a
+    rows-required model without fiscal_year, naming it."""
+    from dt import db
+
+    client = env[0]
     monkeypatch.setattr(db, "text", lambda statement, params=None: "")
+    if case == "no_year":
+        stripped = [
+            M.Model(m.name, m.engine_input, m.key, tuple(c for c in m.columns if c[0] != M.YEAR_COLUMN))
+            if m.name == "substation_load_area_pv_potential" else m
+            for m in M.models()
+        ]
+        monkeypatch.setattr(M, "models", lambda: stripped)
     code, line = plan(capsys, year=())
-    assert code == 2 and "no fiscal year has line flows in every area of TEPCO, KANSAI" in line
+    assert code == 2 and runs(client) == []
+    if case == "empty":
+        assert ("no fiscal year has rows of substation_load_line_flows, substation_load_area_pv_potential "
+                "in every area of TEPCO, KANSAI") in line
+    else:
+        assert "substation_load_area_pv_potential has no column fiscal_year" in line
 
 
 @pytest.mark.parametrize("case", ["alias", "digest", "export", "no_flows", "kpis"])

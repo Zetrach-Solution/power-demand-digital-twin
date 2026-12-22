@@ -3,7 +3,7 @@ area, as one tracked shadow run whose output only MLflow holds (decision 0080 po
 
 A run is triggered with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
 score, all ten by default), `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest) and `fiscal_year` (the
-year to score; null: the newest in which every area has line flows, which plan resolves once and passes to every area).
+year to score; null: the newest in which every rows-required input covers every requested area, which plan resolves once and passes to every area).
 
 **How it runs.**
 
@@ -213,7 +213,7 @@ with (
                 None,
                 type=["null", "integer"],
                 title="fiscal year",
-                description="The fiscal year to score; empty: the newest in which every area has line flows.",
+                description="The fiscal year to score; empty: the newest in which every rows-required input covers every requested area.",
             ),
         },
         default_args={"owner": OWNER},
