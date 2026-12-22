@@ -23,6 +23,21 @@ export const MIN_WINDOW_HOURS = 24;
 
 const clampHour = (h: number) => Math.max(0, Math.min(HOURS - 1, Math.round(h)));
 
+/**
+ * The window with one end moved to `hour`: rounded, held inside the year, and never closer than `MIN_WINDOW_HOURS` to the other end, which stays where it is. One rule for a
+ * dragged handle, an arrow key and a tap on the year track.
+ */
+export function windowWithEnd(w: readonly [number, number], edge: "from" | "to", hour: number): [number, number] {
+  const h = clampHour(hour);
+  return edge === "from"
+    ? [Math.min(h, w[1] - MIN_WINDOW_HOURS + 1), w[1]]
+    : [w[0], Math.max(h, w[0] + MIN_WINDOW_HOURS - 1)];
+}
+
+/** The end of the window nearer to `hour`, the one a tap on the year track moves (WCAG 2.2 SC 2.5.7); a tie moves the start. */
+export const nearerEnd = (w: readonly [number, number], hour: number): "from" | "to" =>
+  Math.abs(hour - w[0]) <= Math.abs(hour - w[1]) ? "from" : "to";
+
 /** True when a time window is the whole year, the default: nothing is zoomed. */
 export const isWholeYear = (w: readonly [number, number]) => w[0] === 0 && w[1] === HOURS - 1;
 
