@@ -11,6 +11,9 @@ const LAST_POLL_MS = 15_000;
 /** The wait before the next poll after `polls` answers: 2 s, doubling, capped at 15 s. */
 export const pollDelay = (polls: number) => Math.min(FIRST_POLL_MS * 2 ** Math.max(0, polls - 1), LAST_POLL_MS);
 
+/** The key of the member's own runs (`scenarioRunsQuery`). */
+export const SCENARIO_RUNS = ["scenario-runs"] as const;
+
 export const isTerminal = (status: ScenarioRun["status"] | undefined) => status === "succeeded" || status === "failed";
 
 /** 409 not_ready: the KPIs are not served yet, which is a state to wait through and not a failure. */
@@ -38,7 +41,15 @@ export async function allKpis(data: GridData, runId: string): Promise<ScenarioKp
 export const scenarioRunQuery = (data: GridData, runId: string | null) =>
   queryOptions({
     queryKey: ["scenario-run", runId],
-    queryFn: () => data.getScenarioRun(runId!),
+    // The member's list carries each run's status, and a run is ticked for a comparison only once it has succeeded: when a poll sees the run reach a terminal
+    // status, the list is read again (#1537).
+    queryFn: async ({ client, queryKey }) => {
+      const before = client.getQueryData<ScenarioRun>(queryKey)?.status;
+      const run = await data.getScenarioRun(runId!);
+      if (before !== undefined && !isTerminal(before) && isTerminal(run.status))
+        void client.invalidateQueries({ queryKey: SCENARIO_RUNS });
+      return run;
+    },
     enabled: runId !== null,
     retry: retryable,
     refetchInterval: (q) => (isTerminal(q.state.data?.status) ? false : pollDelay(q.state.dataUpdateCount)),
@@ -47,7 +58,7 @@ export const scenarioRunQuery = (data: GridData, runId: string | null) =>
 /** The member's own runs, newest first, page by page through `next_page_token` (#1478). */
 export const scenarioRunsQuery = (data: GridData) =>
   infiniteQueryOptions({
-    queryKey: ["scenario-runs"],
+    queryKey: SCENARIO_RUNS,
     queryFn: ({ pageParam }) => data.listScenarioRuns(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_page_token ?? undefined,

@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useHeadroom, useMyScenarioRuns, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
+import { SCENARIO_RUNS } from "@/data/scenario";
 import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
@@ -137,7 +138,7 @@ export function WhatIfTab() {
       setAgain(alreadyRun(a));
       setPicks([]);
       writeRun(a.run_id);
-      void queries.invalidateQueries({ queryKey: ["scenario-runs"] });
+      void queries.invalidateQueries({ queryKey: SCENARIO_RUNS });
     },
   });
   const { run, kpis } = useScenarioRun(runId);
@@ -616,7 +617,13 @@ function CompareRunsView({
         <p data-testid="whatif-compare-different">{t("What-if, compare, different base case")}</p>
       )}
       {rows && rows.length > 0 && (
-        <div className="overflow-x-auto">
+        // A table wider than the tab scrolls sideways: the scrolling region takes the keyboard focus, so it can be scrolled without a pointer (WCAG 2.1.1).
+        <div
+          role="region"
+          aria-labelledby={heading}
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
           <table className="w-full text-left text-xs" data-testid="whatif-compare-runs-table">
             <thead>
               <tr>
