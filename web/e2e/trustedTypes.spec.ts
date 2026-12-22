@@ -2,9 +2,9 @@ import { expect, test } from "./base";
 import { RASTER } from "./ports";
 
 // No first-party code hands an HTML string to a DOM sink (ASVS 5.0 V3.2.2; #1688). Each page is served with a report-only Trusted Types policy, and every violation the
-// browser reports is collected. A violation from the app's own modules (/src/) fails; so does one from React DOM, which writes HTML only where a first-party component passes
-// it `dangerouslySetInnerHTML`. A third-party library's own sink is listed in the test's annotations for #1454's CSP work and does not fail. Runs on the basemap build, where
-// the map's credit is drawn.
+// browser reports is collected. The check fails closed: every violation fails unless THIRD_PARTY, an explicit list of known library sinks each matched on its file and its
+// sink, names it. A known one is listed in the test's annotations for #1454's CSP work. So a first-party sink fails however the server names its file (/src/, React DOM's
+// prebundle, or a hashed bundle chunk), and so does a violation that names no file. Runs on the basemap server (RASTER, a Vite dev server), where the map's credit is drawn.
 
 test.use({ baseURL: RASTER });
 
@@ -12,10 +12,11 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
-/** The modules whose sinks are first-party: the app's own, and React DOM's renderer, the only path by which a component writes HTML. */
-const FIRST_PARTY = /\/src\/|\/react-dom[_.-]/;
-
 type Violation = { sourceFile: string; line: number; directive: string; sample: string };
+
+/** The known third-party sinks; anything else fails. MapLibre's Worker constructor is a TrustedScriptURL sink (#1454). */
+const THIRD_PARTY: { file: RegExp; sample: RegExp }[] = [{ file: /\/maplibre-gl[/_.-]/, sample: /^Worker constructor\|/ }];
+const known = (v: Violation) => THIRD_PARTY.some((t) => t.file.test(v.sourceFile) && t.sample.test(v.sample));
 
 for (const lang of ["en", "ja"])
   test(`no first-party code writes HTML from a string: ${lang}`, async ({ page }, info) => {
@@ -55,9 +56,7 @@ for (const lang of ["en", "ja"])
     await expect(page.getByTestId("sources-page")).toBeVisible();
     await collect();
 
-    // A violation that names no file cannot be told first- from third-party: it fails rather than pass unseen.
-    expect(all.filter((v) => !v.sourceFile)).toEqual([]);
-    for (const v of all.filter((v) => !FIRST_PARTY.test(v.sourceFile)))
+    for (const v of all.filter(known))
       info.annotations.push({ type: "third-party sink", description: `${v.sourceFile}:${v.line} ${v.sample}` });
-    expect(all.filter((v) => FIRST_PARTY.test(v.sourceFile))).toEqual([]);
+    expect(all.filter((v) => !known(v))).toEqual([]);
   });
