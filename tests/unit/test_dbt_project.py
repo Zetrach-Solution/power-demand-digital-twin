@@ -2146,7 +2146,7 @@ def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_a
     with dbt run --full-refresh -s station_features+, which rebuilds the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))).strip()
-    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b68ad725ea8d3e60"
+    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "f4a80ed0c7b1fc13"
 
 
 # The columns of canonical.substation_mesh as dt/foundation/build_mesh_foundation.py created them, in order: the view of migrate_064 keeps them.
@@ -2178,7 +2178,7 @@ def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_ap
     the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))).strip()
-    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "a3d330b6bde74b48"
+    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b16a2a4eca9660fa"
 
 
 # migrate_066: the three relations dt/foundation/build_pv_mesh_dasymetric.py wrote, the readers' names, and their columns in order.
