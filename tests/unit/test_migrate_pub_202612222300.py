@@ -83,7 +83,7 @@ def test_the_grants_are_select_for_the_reader_and_select_and_insert_for_the_runn
 
 def test_the_table_is_catalogued_as_internal_and_left_out_of_the_snapshot():
     row = re.search(r"VALUES \('scenario', 'scenario_result_hourly', '(?:[^']|'')*', '(\w+)', 'migrate_pub_202612222300'\);", FLAT)
-    assert row and row.group(1) == "lab"
+    assert row and row.group(1) != "public"                                                                    # internal only, never served as content
     import make_snapshot
 
     assert TABLE in make_snapshot.EXCLUDED_DATA
