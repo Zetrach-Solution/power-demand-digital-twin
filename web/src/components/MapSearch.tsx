@@ -6,7 +6,7 @@ import { useBand } from "@/shell/band";
 import type { Unit } from "@/data/types";
 import { useToolbarBox } from "@/state/toolbarBox";
 import { cn } from "@/lib/utils";
-import { searchMunicipalities, searchUnits } from "@/lib/search";
+import { nextActive, searchMunicipalities, searchOptions, searchUnits, type SearchOption } from "@/lib/search";
 
 /**
  * The map's search box: substation name, register key or municipality, matched in the browser over the bundle's units. A result selects the
@@ -71,8 +71,18 @@ export function MapSearch({
   const tagged = i18n.exists("Search, tag, not on the map", { ns: "workbench-controls" });
   const hits = searchUnits(units, text);
   const towns = onPickMunicipality ? searchMunicipalities(units, text) : [];
+  // One list of what is drawn, municipalities then stations: the arrows, the highlight and Enter all index it (the APG combobox).
+  const options = searchOptions(towns, hits);
+  const shown = open && text.trim() !== "";
+  const optionId = (o: SearchOption) => `${listId}-${o.id}`;
+  const current = shown ? options[active] : undefined;
   const pick = (unit: Unit) => {
     onPick(unit);
+    setText("");
+    setOpen(false);
+  };
+  const pickTown = (units: Unit[]) => {
+    onPickMunicipality?.(units);
     setText("");
     setOpen(false);
   };
@@ -98,8 +108,10 @@ export function MapSearch({
         ref={field}
         type="search"
         role="combobox"
-        aria-expanded={open && text.trim() !== ""}
+        aria-expanded={shown}
         aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={current ? optionId(current) : undefined}
         aria-label={t("Search, label", { ns: "workbench-controls" })}
         placeholder={t(shortPlaceholder ? "Search, placeholder, short" : "Search, placeholder", { ns: "register" })}
         value={text}
@@ -115,15 +127,14 @@ export function MapSearch({
           setOpen(true);
         }}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
+          const next = shown ? nextActive(e.key, active, options.length) : null;
+          if (next !== null) {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, Math.max(hits.length - 1, 0)));
-          } else if (e.key === "ArrowUp") {
+            setActive(next);
+          } else if (e.key === "Enter" && current) {
             e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === "Enter" && hits[active]) {
-            e.preventDefault();
-            pick(hits[active]!.unit);
+            if (current.kind === "municipality") pickTown(current.municipality.units);
+            else pick(current.hit.unit);
           } else if (e.key === "Escape") {
             setText("");
             setOpen(false);
@@ -148,44 +159,49 @@ export function MapSearch({
         data-testid="map-search-results"
         hidden={!open || text.trim() === ""}
       >
-        {towns.map((m) => (
-          <li
-            key={`m:${m.name}`}
-            role="option"
-            aria-selected={false}
-            data-testid="map-search-municipality"
-            data-municipality={m.name}
-            className="flex min-h-11 cursor-pointer flex-col justify-center border-b border-line px-3 py-1 font-medium"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onPickMunicipality?.(m.units);
-              setText("");
-              setOpen(false);
-            }}
-          >
-            <span className="truncate">{m.name}</span>
-          </li>
-        ))}
-        {hits.map(({ unit }, k) => (
-          <li
-            key={unit.key}
-            role="option"
-            aria-selected={k === active}
-            data-testid="map-search-result"
-            data-key={unit.key}
-            className={`flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1 ${k === active ? "bg-surface-2" : ""}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(unit)}
-          >
-            <span className="truncate">{unit.name}</span>
-            <span className="truncate text-[11px] text-mute">{place(unit)}</span>
-            {notOnMap?.(unit) && tagged && (
-              <span className="truncate text-[11px] text-mute" data-testid="map-search-not-on-map">
-                {t("Search, tag, not on the map", { ns: "workbench-controls" })}
-              </span>
-            )}
-          </li>
-        ))}
+        {options.map((o, k) =>
+          o.kind === "municipality" ? (
+            <li
+              key={`m:${o.municipality.name}`}
+              id={optionId(o)}
+              role="option"
+              aria-selected={k === active}
+              data-testid="map-search-municipality"
+              data-municipality={o.municipality.name}
+              className={cn(
+                "flex min-h-11 cursor-pointer flex-col justify-center border-b border-line px-3 py-1 font-medium",
+                k === active && "bg-surface-2",
+              )}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pickTown(o.municipality.units)}
+            >
+              <span className="truncate">{o.municipality.name}</span>
+            </li>
+          ) : (
+            <li
+              key={o.hit.unit.key}
+              id={optionId(o)}
+              role="option"
+              aria-selected={k === active}
+              data-testid="map-search-result"
+              data-key={o.hit.unit.key}
+              className={cn(
+                "flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1",
+                k === active && "bg-surface-2",
+              )}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(o.hit.unit)}
+            >
+              <span className="truncate">{o.hit.unit.name}</span>
+              <span className="truncate text-[11px] text-mute">{place(o.hit.unit)}</span>
+              {notOnMap?.(o.hit.unit) && tagged && (
+                <span className="truncate text-[11px] text-mute" data-testid="map-search-not-on-map">
+                  {t("Search, tag, not on the map", { ns: "workbench-controls" })}
+                </span>
+              )}
+            </li>
+          ),
+        )}
         {hits.length === 0 && towns.length === 0 && text.trim() !== "" && (
           <li className="px-3 py-2 text-mute" data-testid="map-search-none">
             {t("Search, no result, name, code or municipality", { ns: "workbench-controls" })}
