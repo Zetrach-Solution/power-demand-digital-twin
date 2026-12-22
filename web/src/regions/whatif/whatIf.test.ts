@@ -15,6 +15,7 @@ import {
   alreadyRun,
   boundOf,
   compareRows,
+  compareRuns,
   outOfRange,
   projectOf,
   refusalRow,
@@ -107,6 +108,65 @@ describe("a refusal and a repeat", () => {
     const second = await data.submitScenario(spec);
     expect(second.run_id).toBe(first.run_id);
     expect(alreadyRun(second)).toBe(true);
+  });
+});
+
+describe("a scenario comparison's rows (#1488)", () => {
+  const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
+  const kpis = (pairs: [string, number][], station = "A/1"): ScenarioKpiRow[] =>
+    pairs.map(([kpi, value]) => ({ station_id: station, kpi, value }));
+  const pv = kpis([
+    ["reverse_flow_hours_base", 100],
+    ["reverse_flow_hours", 300],
+    ["overload_hours_base", 20],
+    ["overload_hours", 20],
+  ]);
+  const bigger = kpis([
+    ["reverse_flow_hours_base", 100],
+    ["reverse_flow_hours", 250],
+    ["overload_hours_base", 20],
+    ["overload_hours", 45],
+    ["0.add_storage.charged_energy_kwh", 900],
+  ]);
+
+  it("set the second's difference from the first, signed, beside the first run's year without the project", () => {
+    const rows = compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: { ...base } }, "A/1")!;
+    expect(rows.find((r) => r.kpi === "reverse_flow_hours")).toEqual({
+      kpi: "reverse_flow_hours",
+      base: 100,
+      first: 300,
+      second: 250,
+      difference: -50,
+    });
+    expect(rows.find((r) => r.kpi === "overload_hours")!.difference).toBe(25);
+    const swapped = compareRuns({ kpis: bigger, base_case: base }, { kpis: pv, base_case: base }, "A/1")!;
+    expect(swapped.find((r) => r.kpi === "reverse_flow_hours")!.difference).toBe(50);
+  });
+  it("leave a KPI one run lacks empty on that side and in the difference, never zero", () => {
+    for (const [a, b, side] of [
+      [pv, bigger, "first"],
+      [bigger, pv, "second"],
+    ] as const) {
+      const row = compareRuns({ kpis: a, base_case: base }, { kpis: b, base_case: base }, "A/1")!.find(
+        (r) => r.kpi === "charged_energy_kwh",
+      )!;
+      expect(row[side]).toBeNull();
+      expect(row.difference).toBeNull();
+      expect(row[side === "first" ? "second" : "first"]).toBe(900);
+    }
+  });
+  it("have no rows at a station neither run names", () => {
+    expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: base }, "B/2")).toEqual([]);
+  });
+  it("are no table on different base cases, or when a run names none", () => {
+    const other = [
+      { ...base, weather_year: 2023 },
+      { ...base, model_name: "n" },
+      { ...base, alias: "challenger" },
+      null,
+    ];
+    for (const b of other)
+      expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: b }, "A/1")).toBeNull();
   });
 });
 

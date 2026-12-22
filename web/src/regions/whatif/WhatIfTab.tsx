@@ -17,14 +17,18 @@ import {
   alreadyRun,
   boundOf,
   compareRows,
+  compareRuns,
   outOfRange,
   projectOf,
   refusalRow,
+  sameBaseCase,
   sizeKw,
   specOf,
   type CompareRow,
+  type CompareRunsRow,
   type Field,
   type Kind,
+  type Modification,
   type Profile,
   type Values,
 } from "./whatIf";
@@ -48,12 +52,41 @@ const START: Values = {
   round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
 };
 
-/** ?run=<uuid> on the address, so a reload resumes the run; every other parameter is left as it is. */
-function writeRun(runId: string) {
+/**
+ * ?run=<uuid> on the address, so a reload resumes the run, and ?compare=<uuid> for a scenario comparison's second run (#1488), dropped when null; every
+ * other parameter is left as it is.
+ */
+function writeRun(runId: string, compare: string | null = null) {
   const p = new URLSearchParams(window.location.search);
   p.set("run", runId);
+  if (compare === null) p.delete("compare");
+  else p.set("compare", compare);
   window.history.replaceState(window.history.state, "", `${window.location.pathname}?${p}`);
 }
+
+/** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
+function picksOf(p: URLSearchParams): string[] {
+  const first = scenarioRunOf(p);
+  const second = scenarioRunOf(p, "compare");
+  return first && second && first !== second ? [first, second] : [];
+}
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/** A modification as "What-if, my scenarios, project" words it: its kind, its station and its size as entered. */
+function projectText(t: Translate, m: Modification, lang: Lang) {
+  const p = projectOf(m);
+  return t("What-if, my scenarios, project", {
+    kind: p.kind ? t(KIND_ROW[p.kind]) : "",
+    station: p.station,
+    size: nf(p.size, lang, 0),
+    unit: t("What-if, unit, power"),
+  });
+}
+
+/** A listed run's first modification at the station: the project a comparison reads there. */
+const projectAt = (r: ScenarioRunListed, station: string | null) =>
+  (r.modifications ?? []).find((m) => m.station_id === station);
 
 /**
  * The headroom page's What-if tab (#1440): a project at the selected substation (added load, storage or added PV) run on the served base case through the
@@ -76,12 +109,16 @@ export function WhatIfTab() {
   const [runId, setRunId] = useState(() => scenarioRunOf(new URLSearchParams(window.location.search)));
   const [submitted, setSubmitted] = useState<{ kind: Kind; size: number } | null>(null);
   const [again, setAgain] = useState(false);
+  // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
+  const [picks, setPicks] = useState(() => picksOf(new URLSearchParams(window.location.search)));
+  const listed = useMyScenarioRuns();
   const queries = useQueryClient();
   const submit = useMutation({
     mutationFn: (spec: ScenarioSpec) => gridData.submitScenario(spec),
     onSuccess: (a) => {
       setRunId(a.run_id);
       setAgain(alreadyRun(a));
+      setPicks([]);
       writeRun(a.run_id);
       void queries.invalidateQueries({ queryKey: ["scenario-runs"] });
     },
@@ -96,9 +133,27 @@ export function WhatIfTab() {
       if (p.station !== focus) select(p.station);
     }
     setAgain(false);
+    setPicks([]);
     setRunId(r.run_id);
     writeRun(r.run_id);
   };
+  // Ticking a run for a comparison: two ticked set them side by side, the first on ?run= and the second on ?compare=.
+  const pick = (r: ScenarioRunListed) => {
+    const next = picks.includes(r.run_id) ? picks.filter((x) => x !== r.run_id) : [...picks, r.run_id].slice(-2);
+    setPicks(next);
+    if (next.length === 2) {
+      setAgain(false);
+      setRunId(next[0]!);
+      writeRun(next[0]!, next[1]!);
+    } else if (runId) writeRun(runId);
+  };
+  const endCompare = () => {
+    setPicks([]);
+    if (runId) writeRun(runId);
+  };
+  const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
+  const pair = picks.flatMap((x) => all.filter((r) => r.run_id === x));
+  const mine = <MyScenarios onOpen={reopen} lang={lang} station={focus} picks={picks} onPick={pick} />;
 
   if (!focus)
     return (
@@ -106,7 +161,7 @@ export function WhatIfTab() {
         <p className="text-mute" data-testid="whatif-none">
           {t("Panel, nothing selected, headroom")}
         </p>
-        <MyScenarios onOpen={reopen} lang={lang} />
+        {mine}
       </div>
     );
 
@@ -115,6 +170,7 @@ export function WhatIfTab() {
   const refused = base.error ?? submit.error ?? run.error ?? kpis.error;
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
+  const comparing = pair.length === 2;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -214,33 +270,46 @@ export function WhatIfTab() {
           </p>
         )}
       </div>
-      {status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
-      {status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
-      {status === "succeeded" && (
-        <Headroom station={focus} kinds={HEADROOM_KINDS[submitted?.kind ?? kind]} size={submitted?.size} />
+      {comparing && (
+        <CompareRunsView first={pair[0]!} second={pair[1]!} station={focus} lang={lang} onEnd={endCompare} />
       )}
-      <MyScenarios onOpen={reopen} lang={lang} />
+      {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
+      {!comparing && status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
+      {!comparing && status === "succeeded" && (
+        <Headroom
+          station={focus}
+          kinds={HEADROOM_KINDS[submitted?.kind ?? kind]}
+          projects={submitted ? [{ size: submitted.size }] : []}
+        />
+      )}
+      {mine}
       <p className="text-xs text-mute">{t("What-if, caveat")}</p>
     </div>
   );
 }
 
-/** The member's own runs, newest first (#1478): each row its date, its status and its project, a button that re-opens the run. */
-function MyScenarios({ onOpen, lang }: { onOpen: (r: ScenarioRunListed) => void; lang: Lang }) {
+/**
+ * The member's own runs, newest first (#1478): each row its date, its status and its project, a button that re-opens the run. A succeeded run whose project
+ * names the selected station has a box that ticks it for a scenario comparison (#1488).
+ */
+function MyScenarios({
+  onOpen,
+  lang,
+  station,
+  picks,
+  onPick,
+}: {
+  onOpen: (r: ScenarioRunListed) => void;
+  lang: Lang;
+  station: string | null;
+  picks: string[];
+  onPick: (r: ScenarioRunListed) => void;
+}) {
   const { t } = useTranslation("headroom");
   const list = useMyScenarioRuns();
   const heading = useId();
   const runs = list.data?.pages.flatMap((p) => p.runs) ?? [];
   const when = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
-  const project = (m: NonNullable<ScenarioRunListed["modifications"]>[number]) => {
-    const p = projectOf(m);
-    return t("What-if, my scenarios, project", {
-      kind: p.kind ? t(KIND_ROW[p.kind]) : "",
-      station: p.station,
-      size: nf(p.size, lang, 0),
-      unit: t("What-if, unit, power"),
-    });
-  };
   return (
     <section className="space-y-1" data-testid="whatif-runs" aria-labelledby={heading}>
       <h3 id={heading} className="font-semibold">
@@ -255,9 +324,23 @@ function MyScenarios({ onOpen, lang }: { onOpen: (r: ScenarioRunListed) => void;
       {runs.length > 0 && (
         <ul className="space-y-1">
           {runs.map((r) => (
-            <li key={r.run_id}>
+            <li key={r.run_id} className="flex items-start gap-2">
+              {r.status === "succeeded" && projectAt(r, station) && (
+                <label className="flex shrink-0 items-center gap-1 py-1 text-xs max-desk:min-h-11">
+                  <input
+                    type="checkbox"
+                    checked={picks.includes(r.run_id)}
+                    onChange={() => onPick(r)}
+                    aria-describedby={`${heading}-${r.run_id}`}
+                    data-testid="whatif-run-select"
+                    data-run={r.run_id}
+                  />
+                  {t("What-if, compare, select")}
+                </label>
+              )}
               <button
                 type="button"
+                id={`${heading}-${r.run_id}`}
                 className="w-full rounded-ctl border border-line px-2 py-1 text-left hover:bg-surface max-desk:min-h-11"
                 onClick={() => onOpen(r)}
                 data-testid="whatif-run"
@@ -269,7 +352,7 @@ function MyScenarios({ onOpen, lang }: { onOpen: (r: ScenarioRunListed) => void;
                 </span>
                 {(r.modifications ?? []).map((m, i) => (
                   <span key={i} className="block">
-                    {project(m)}
+                    {projectText(t, m, lang)}
                   </span>
                 ))}
               </button>
@@ -294,11 +377,17 @@ function MyScenarios({ onOpen, lang }: { onOpen: (r: ScenarioRunListed) => void;
 
 const ENERGY = /_kwh$/;
 
-function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
-  const { t } = useTranslation("headroom");
+/** A KPI's value with its unit, and a change with its sign. */
+function figuresOf(t: Translate, lang: Lang) {
   const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
   const figure = (v: number, kpi: string) => `${nf(v, lang, 0)} ${unit(kpi)}`;
   const change = (v: number, kpi: string) => `${v > 0 ? "+" : ""}${figure(v, kpi)}`;
+  return { figure, change };
+}
+
+function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const { figure, change } = figuresOf(t, lang);
   return (
     <table className="w-full text-left text-xs" data-testid="whatif-compare">
       <thead>
@@ -322,6 +411,101 @@ function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * A scenario comparison (#1488): two of the member's succeeded runs at the station, each read through its own status and KPI routes, side by side. The
+ * station's indicative headroom is shown once with each project's share of it; then the year without the project, each run, and the second less the first.
+ * Runs on different base cases are not set side by side. No mark picks a value; a value a run lacks is empty, never zero.
+ */
+function CompareRunsView({
+  first,
+  second,
+  station,
+  lang,
+  onEnd,
+}: {
+  first: ScenarioRunListed;
+  second: ScenarioRunListed;
+  station: string;
+  lang: Lang;
+  onEnd: () => void;
+}) {
+  const { t } = useTranslation("headroom");
+  const heading = useId();
+  const a = useScenarioRun(first.run_id);
+  const b = useScenarioRun(second.run_id);
+  const same = sameBaseCase(first.base_case, second.base_case);
+  const refused = a.run.error ?? a.kpis.error ?? b.run.error ?? b.kpis.error;
+  const rows: CompareRunsRow[] | null =
+    same && a.kpis.data && b.kpis.data
+      ? compareRuns(
+          { kpis: a.kpis.data, base_case: first.base_case },
+          { kpis: b.kpis.data, base_case: second.base_case },
+          station,
+        )
+      : null;
+  const head = (r: ScenarioRunListed) => {
+    const m = projectAt(r, station);
+    return m ? projectText(t, m, lang) : "";
+  };
+  const projects = [first, second].flatMap((r) => {
+    const m = projectAt(r, station);
+    return m ? [{ kind: m.type, label: projectText(t, m, lang), size: projectOf(m).size }] : [];
+  });
+  const kinds = KINDS.flatMap((k) => HEADROOM_KINDS[k]).filter(
+    (k, i, all) => all.indexOf(k) === i && projects.some((p) => HEADROOM_KINDS[p.kind].includes(k)),
+  );
+  const { figure, change } = figuresOf(t, lang);
+  const cell = (v: number | null, kpi: string) => (v === null ? "" : figure(v, kpi));
+  return (
+    <section className="space-y-2" data-testid="whatif-compare-runs" aria-labelledby={heading}>
+      <h3 id={heading} className="font-semibold">
+        {t("What-if, compare")}
+      </h3>
+      {refused != null && (
+        <p role="alert" data-testid="whatif-compare-refused">
+          {t(refusalRow(refused))}
+        </p>
+      )}
+      {same ? (
+        <Headroom station={station} kinds={kinds} projects={projects} />
+      ) : (
+        <p data-testid="whatif-compare-different">{t("What-if, compare, different base case")}</p>
+      )}
+      {rows && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs" data-testid="whatif-compare-runs-table">
+            <thead>
+              <tr>
+                <td />
+                <th scope="col">{t("What-if, column, base")}</th>
+                <th scope="col">{head(first)}</th>
+                <th scope="col">{head(second)}</th>
+                <th scope="col">{t("What-if, compare, difference")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.kpi} data-testid="whatif-runs-kpi" data-kpi={r.kpi}>
+                  <th scope="row" className="font-normal">
+                    {t(`What-if, kpi, ${r.kpi}`)}
+                  </th>
+                  <td data-testid="whatif-base">{cell(r.base, r.kpi)}</td>
+                  <td data-testid="whatif-first">{cell(r.first, r.kpi)}</td>
+                  <td data-testid="whatif-second">{cell(r.second, r.kpi)}</td>
+                  <td data-testid="whatif-difference">{r.difference === null ? "" : change(r.difference, r.kpi)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <button type="button" className={button()} onClick={onEnd} data-testid="whatif-compare-end">
+        {t("What-if, compare, end")}
+      </button>
+    </section>
   );
 }
 
@@ -367,31 +551,61 @@ const HEADROOM_ROW: Record<HeadroomKind, string> = {
   reverse: "What-if, headroom, added generation",
 };
 
-/** The substation's indicative headroom of each side the project bears on, from the hook the Headroom tab reads, and the project's size as a share of it. */
-function Headroom({ station, kinds, size }: { station: string; kinds: HeadroomKind[]; size: number | undefined }) {
+/** A project read against the headroom: its size in kW and, in a comparison, its "What-if, my scenarios, project" row. */
+interface HeadroomProject {
+  size: number;
+  label?: string;
+}
+
+/**
+ * The substation's indicative headroom of each side the projects bear on, from the hook the Headroom tab reads, shown once, and each project's size as a
+ * share of it.
+ */
+function Headroom({
+  station,
+  kinds,
+  projects,
+}: {
+  station: string;
+  kinds: HeadroomKind[];
+  projects: HeadroomProject[];
+}) {
   return (
     <dl className="space-y-1" data-testid="whatif-headroom">
       {kinds.map((k) => (
-        <HeadroomSide key={k} station={station} kind={k} size={size} />
+        <HeadroomSide key={k} station={station} kind={k} projects={projects} />
       ))}
     </dl>
   );
 }
 
-function HeadroomSide({ station, kind, size }: { station: string; kind: HeadroomKind; size: number | undefined }) {
+function HeadroomSide({
+  station,
+  kind,
+  projects,
+}: {
+  station: string;
+  kind: HeadroomKind;
+  projects: HeadroomProject[];
+}) {
   const { t, i18n } = useTranslation("headroom");
   const lang = i18n.language as Lang;
   const h = useHeadroom(station, kind).data;
-  const share = h && size !== undefined && h.reached90 > 0 ? (size / 1000 / h.reached90) * 100 : undefined;
+  const shareOf = (size: number) => (h && h.reached90 > 0 ? (size / 1000 / h.reached90) * 100 : undefined);
   return (
     <div data-testid="whatif-headroom-side" data-kind={kind}>
       <dt>{t(HEADROOM_ROW[kind])}</dt>
       <dd className="font-medium">{h ? withMW(h.reached90, lang) : t("What-if, headroom, none")}</dd>
-      {share !== undefined && (
-        <dd className="text-xs" data-testid="whatif-share">
-          {t("What-if, share", { share: `${nf(share, lang, 1)}%` })}
-        </dd>
-      )}
+      {projects.map((p, i) => {
+        const share = shareOf(p.size);
+        if (p.label === undefined && share === undefined) return null;
+        return (
+          <dd key={i} className="text-xs" data-testid="whatif-share">
+            {p.label !== undefined && <span className="block">{p.label}</span>}
+            {share !== undefined && t("What-if, share", { share: `${nf(share, lang, 1)}%` })}
+          </dd>
+        );
+      })}
     </div>
   );
 }

@@ -99,4 +99,4 @@ export function refusalRow(e: unknown): string {
   return "What-if, refused, other";
 }
 
-export { KPIS, compareRows, type CompareRow } from "./compare";
+export { KPIS, compareRows, compareRuns, sameBaseCase, type CompareRow, type CompareRunsRow } from "./compare";

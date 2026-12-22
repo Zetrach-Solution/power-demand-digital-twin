@@ -495,7 +495,11 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       );
       const from = Number(pageToken ?? 0);
       return {
-        runs: all.slice(from, from + RUNS_PAGE).map((r) => ({ ...r.run, modifications: r.spec.modifications ?? [] })),
+        runs: all.slice(from, from + RUNS_PAGE).map((r) => ({
+          ...r.run,
+          modifications: r.spec.modifications ?? [],
+          base_case: r.spec.base_case ?? null,
+        })),
         next_page_token: from + RUNS_PAGE < all.length ? String(from + RUNS_PAGE) : null,
       };
     },

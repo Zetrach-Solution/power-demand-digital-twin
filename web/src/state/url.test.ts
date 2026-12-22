@@ -10,6 +10,14 @@ test("a reload resumes the scenario run the address names, and a state write kee
   expect(scenarioRunOf(new URLSearchParams(""))).toBeNull();
 });
 
+test("a reload resumes a scenario comparison's second run, UUID-checked like the first, and a state write keeps it", () => {
+  const second = "00000000-0000-4000-8000-000000000002";
+  const p = toParams(initialState, new URLSearchParams(`compare=${second}`));
+  expect(scenarioRunOf(p, "compare")).toBe(second);
+  expect(scenarioRunOf(p)).toBeNull();
+  expect(scenarioRunOf(new URLSearchParams("compare=../runs"), "compare")).toBeNull();
+});
+
 test("a state round-trips through the URL, and lang is left alone", () => {
   const state = {
     ...initialState,

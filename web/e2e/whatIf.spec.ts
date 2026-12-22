@@ -143,7 +143,6 @@ for (const lang of ["en", "ja"] as const)
     page,
   }) => {
     test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
-    test.fail(true, "#1488: the What-if tab compares no two runs yet");
     const rows = SERVED_COPY.headroom![lang]!;
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
     await show(page, "display");
