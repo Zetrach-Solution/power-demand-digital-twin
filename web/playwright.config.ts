@@ -6,10 +6,16 @@ import { shardSpecs } from "./e2e/shard";
 // Playwright's bundled headless shell (`npx playwright install chromium`, once). Not the installed Chrome: a fresh profile of desktop Chrome on Windows probes the OS password with a logon
 // on start-up, and a burst of workers did that dozens of times and locked the host account (2026-11-11). The dev server serves the fixtures; nothing leaves the machine.
 // Where the locked shell is not installed (an agent job's egress reaches no browser download host), Playwright's `channel: "chrome"` runs the Chrome the runner image ships.
+// Never on Windows: that is the desktop Chrome of the incident above, so there a missing shell stops the run with the install hint.
 // `chromium.executablePath()` names the full Chromium (<registry>/chromium-<revision>/...); the shell of the same revision sits beside it in chromium_headless_shell-<revision>.
 const SHELL_INSTALLED = existsSync(
   chromium.executablePath().replace(/([\\/])chromium-(\d+)[\\/].*$/, "$1chromium_headless_shell-$2"),
 );
+if (!SHELL_INSTALLED && process.platform === "win32") {
+  throw new Error(
+    "Playwright's headless shell is not installed. Run `npx playwright install chromium` once; on Windows the e2e run does not fall back to the installed Chrome.",
+  );
+}
 const BROWSER = SHELL_INSTALLED ? {} : { channel: "chrome" };
 if (!process.env.PGDT_E2E_QUIET_BROWSER) {
   process.env.PGDT_E2E_QUIET_BROWSER = "1"; // printed once, not once per worker
