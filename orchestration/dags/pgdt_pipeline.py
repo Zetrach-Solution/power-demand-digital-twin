@@ -283,7 +283,9 @@ HAND_BACK = (
 
 
 # The watcher (the docstring's task 11): it runs only when a task of the run failed, and fails, so the run is red.
-WATCHER = 'echo "a task of this run failed (hand_back included): see the red task\'s log" >&2; exit 1'
+WATCHER = (
+    'echo "a task of this run failed (hand_back included): see the red task\'s log" >&2; exit 1'
+)
 
 
 def dbt_run(minutes):
@@ -383,7 +385,18 @@ with DAG(
         >> contracts
         >> hand_back
     )
-    every_task = [levels, estimate, canonical, capture, dbt, blend, figures, claims, contracts, hand_back]
+    every_task = [
+        levels,
+        estimate,
+        canonical,
+        capture,
+        dbt,
+        blend,
+        figures,
+        claims,
+        contracts,
+        hand_back,
+    ]
     watcher = step(
         "watcher", WATCHER, 1, trigger_rule="one_failed"
     )  # the run's judged leaf; the docstring's "The run's state"
