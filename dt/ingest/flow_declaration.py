@@ -69,8 +69,17 @@ def fiscal_year_arg(argv):
     raise SystemExit("--fiscal-year N is required: no loader defaults a year")
 
 
+STAGE = "--stage"
+
+
+def stage_arg(argv):
+    """True when a loader's arguments hold `--stage`: it writes the year into public_data.flow_measured_audit, for the audit, and
+    dt.ingest.flow_publish publishes it (Write-Audit-Publish, #1460). Without it a load writes flow_measured as it always did."""
+    return STAGE in argv
+
+
 def strip_fiscal_year_arg(argv):
-    """The arguments without `--fiscal-year[=N]`, for a loader that reads utility names from the rest."""
+    """The arguments without `--fiscal-year[=N]` and `--stage`, for a loader that reads utility names from the rest."""
     out, skip = [], False
     for a in argv:
         if skip:
@@ -79,7 +88,7 @@ def strip_fiscal_year_arg(argv):
         if a == "--fiscal-year":
             skip = True
             continue
-        if a.startswith("--fiscal-year="):
+        if a.startswith("--fiscal-year=") or a == STAGE:
             continue
         out.append(a)
     return out
@@ -122,23 +131,34 @@ def retrieval_dates(filenames, utility, fiscal_year, ledger=LEDGER):
     return {f: latest[f] for f in filenames}
 
 
-def files_for(utility, fiscal_year, legacy_files, declared=None, root=ROOT, ledger=LEDGER):
+def hold_text(declared, utility, fiscal_year, stage=False):
+    """The text of the hold that keeps (utility, fiscal_year) out of public_data.flow_measured, or None. A utility's own hold stops
+    every year other than FY2024, staging included; a year's hold stops its publish, and lets it be staged (`stage`) for the audit."""
+    hold = collection(declared, utility).get("hold")
+    if hold:
+        return f"{utility} FY{fiscal_year}: on hold in data/flow_sources.yaml: {hold}"
+    s = source(declared, utility, fiscal_year)
+    if s.get("hold") and not stage:
+        return f"{utility} FY{fiscal_year}: declared for collection and held from load: {s['hold']}"
+    return None
+
+
+def files_for(
+    utility, fiscal_year, legacy_files, declared=None, root=ROOT, ledger=LEDGER, stage=False
+):
     """(paths, declaration block or None, download date or None) for one load.
 
     FY2024: `legacy_files`, the loader's own list, unchanged, with no block. Any other year: the
     declared files in the declared fetch_dir, verbatim, refused if one is missing on disk or has no
-    recorded retrieval; the date is the latest retrieval of those files."""
+    recorded retrieval; the date is the latest retrieval of those files. A hold refuses (hold_text);
+    a year's own hold lets a `stage` load through, since only the publish writes flow_measured."""
     if fiscal_year == LEGACY_YEAR:
         return list(legacy_files), None, None
     declared = declared if declared is not None else load()
-    hold = collection(declared, utility).get("hold")
-    if hold:
-        raise Held(f"{utility} FY{fiscal_year}: on hold in data/flow_sources.yaml: {hold}")
+    held = hold_text(declared, utility, fiscal_year, stage)
+    if held:
+        raise Held(held)
     s = source(declared, utility, fiscal_year)
-    if s.get("hold"):
-        raise Held(
-            f"{utility} FY{fiscal_year}: declared for collection and held from load: {s['hold']}"
-        )
     require_corrections_ruled(s)
     names = [f["filename"] for f in s.get("files") or []]
     if not names:

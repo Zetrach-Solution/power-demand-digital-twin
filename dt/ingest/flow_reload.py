@@ -510,6 +510,106 @@ def collapse_duplicates(rows, fiscal_year):
     return kept, len(extra), (rows_digest(extra) if extra else "")
 
 
+# ---- Write-Audit-Publish (#1460) ------------------------------------------------------------------------------------------------------
+# A scheduled load writes the year into AUDIT, unpublished (stage_script); dbt's tests audit it (pgdt_load_flow's `audit` task); and only a
+# green audit lets dt.ingest.flow_publish read the rows back (staged_rows), check them against the digest the stage recorded on its batch,
+# and reload them into flow_measured through run_reload, the one way rows enter it, deleting the staged rows in the same transaction (unstage_sql).
+AUDIT = "flow_measured_audit"  # db/migrate_202612221200_flow_measured_audit.sql: flow_measured's columns, declared_fiscal_year and staged_at
+STAGE_COLUMNS = COPY_COLUMNS.replace(",is_lt_truth", ",declared_fiscal_year")
+DIGEST_KEY = "staged_rows_digest"  # in the batch's load_spec (metadata.raw_ingestion)
+READ_BACK = (  # the loader's 16-column tuple, ts in the session's zone as the COPY read it
+    "utility, fiscal_year, equipment_type, equipment_id, to_char(ts, 'YYYY-MM-DD HH24:MI:SS'), flow_mw, equipment_no, "
+    "equipment_name, voltage_kv, voltage_kv_sec, flow_positive_dir, scope, source_file, publication_tag, source_sha256, load_batch_id"
+)
+
+
+def staged_digest(rows):
+    """rows_digest with each flow value written as Python writes the float, so the loader's rows (repr of a float or an int) and the same
+    rows read back from the numeric column give one digest."""
+    return rows_digest([(*r[:5], "" if r[5] in ("", None) else repr(float(r[5])), *r[6:]) for r in rows])
+
+
+def stage_script(util, fiscal_year, rows, schema=SCHEMA, transaction=True, meta_schema="metadata"):
+    """The stage as one psql script: the staged rows of (utility, declared year) are deleted, `rows` are copied into AUDIT with the declared
+    year, and each batch the rows name records their staged_digest in its load_spec. No flag capture, no declaration check and no DDL of
+    flow_measured: the publish runs those, through run_reload."""
+    _plain_util(util)
+    fiscal_year = int(fiscal_year)
+    audit = plain_name(f"{schema}.{AUDIT}")
+    batches = sorted({int(r[15]) for r in rows})
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    for r in rows:
+        w.writerow([*r, fiscal_year])
+    body = "".join(
+        [
+            bind(
+                sql.SQL("DELETE FROM {audit} WHERE utility = %s AND declared_fiscal_year = %s;").format(audit=audit),
+                [util, fiscal_year],
+            ),
+            bind(
+                sql.SQL("\nCOPY {audit} ({columns}) FROM STDIN WITH (FORMAT csv, NULL '');\n").format(
+                    audit=audit, columns=sql.SQL(STAGE_COLUMNS)
+                )
+            ),
+            buf.getvalue(),
+            "\\.\n",
+            bind(
+                sql.SQL(
+                    "UPDATE {batches} SET load_spec = coalesce(load_spec, '{{}}'::jsonb) || jsonb_build_object(%(key)s::text, %(digest)s::text) "
+                    "WHERE ingestion_id IN ({ids});"
+                ).format(batches=plain_name(f"{meta_schema}.raw_ingestion"), ids=_ints(batches)),
+                {"key": DIGEST_KEY, "digest": staged_digest(rows)},
+            )
+            if batches
+            else "",
+            "\n",
+        ]
+    )
+    return "BEGIN;\n" + body + "COMMIT;\n" if transaction else body
+
+
+def unstage_sql(util, fiscal_year, schema=SCHEMA):
+    """The publish's after_sql: the staged rows of (utility, declared year) go, in the transaction that wrote them into flow_measured."""
+    _plain_util(util)
+    return bind(
+        sql.SQL("DELETE FROM {audit} WHERE utility = %s AND declared_fiscal_year = %s;").format(
+            audit=plain_name(f"{schema}.{AUDIT}")
+        ),
+        [util, int(fiscal_year)],
+    )
+
+
+def staged_batches_query(schema=SCHEMA, meta_schema="metadata"):
+    """utility | declared year | batch | its source_id | the digest its stage recorded, one line per staged batch."""
+    return bind(
+        sql.SQL(
+            "SELECT a.utility, a.declared_fiscal_year, a.load_batch_id, coalesce(r.source_id, ''), coalesce(r.load_spec ->> %s, '') "
+            "FROM (SELECT DISTINCT utility, declared_fiscal_year, load_batch_id FROM {audit}) a "
+            "LEFT JOIN {batches} r ON r.ingestion_id = a.load_batch_id ORDER BY 1, 2, 3"
+        ).format(audit=plain_name(f"{schema}.{AUDIT}"), batches=plain_name(f"{meta_schema}.raw_ingestion")),
+        [DIGEST_KEY],
+    )
+
+
+def staged_rows(db, util, fiscal_year, schema=SCHEMA):
+    """The staged rows of (utility, declared year) as the loader's tuples, read back as CSV (a NULL is the empty field, as the stage wrote it)."""
+    _plain_util(util)
+    query = bind(
+        sql.SQL(
+            "COPY (SELECT {columns} FROM {audit} WHERE utility = %s AND declared_fiscal_year = %s ORDER BY equipment_id, ts) "
+            "TO STDOUT WITH (FORMAT csv);"
+        ).format(columns=sql.SQL(READ_BACK), audit=plain_name(f"{schema}.{AUDIT}")),
+        [util, int(fiscal_year)],
+    )
+    p = db.psql(["-v", "ON_ERROR_STOP=1", "-q"], input=query.encode("utf-8"), capture_output=True)
+    if p.returncode:
+        raise RuntimeError(
+            "reading the staged rows failed: " + p.stderr.decode("utf-8", "replace").strip()[:600]
+        )
+    return [tuple(r) for r in csv.reader(io.StringIO(p.stdout.decode("utf-8")))]
+
+
 def run_reload(
     db,
     util,
@@ -519,12 +619,14 @@ def run_reload(
     after_sql="",
     declaration=TRUTH_YEAR,
     meta_schema="metadata",
+    stage=False,
 ):
     """Replace the declared `fiscal_year` with `rows` (and this load's own spill rows in the adjacent
     years), preserving the flagged set, atomically. `db` is dt.db. A year other than FY2024 never writes
     into FY2024, and drops its own last hour when the next year has no leaf (outside_the_year); the dropped
-    rows are printed by count and sha256, the load's record of what it did not load.
-    Returns (years touched, number of flagged pairs carried)."""
+    rows are printed by count and sha256, the load's record of what it did not load. With `stage` the rows,
+    checked the same way, go into AUDIT instead (stage_script), with `after_sql` in the same transaction.
+    Returns (years touched, number of flagged pairs carried; 0 for a stage)."""
     rows, dropped = outside_the_year(fiscal_year, rows)
     if dropped:
         print(
@@ -533,6 +635,16 @@ def run_reload(
         )
     spill = spill_plan(fiscal_year, rows)
     years = _check(util, [int(fiscal_year)] + list(spill), schema)
+    if stage:
+        script = stage_script(util, fiscal_year, rows, schema, transaction=False, meta_schema=meta_schema)
+        script = "BEGIN;\n" + script + after_sql + "\nCOMMIT;\n"
+        p = db.psql(["-v", "ON_ERROR_STOP=1", "-q"], input=script.encode("utf-8"), capture_output=True)
+        if p.returncode:
+            raise RuntimeError(
+                "flow stage failed and was rolled back: "
+                + p.stderr.decode("utf-8", "replace").strip()[:600]
+            )
+        return years, 0
     out = db.rows(flagged_query(util, years, schema))
     flagged = {(int(a), b) for a, b in (r for r in out if len(r) == 2)}
     script = build_script(

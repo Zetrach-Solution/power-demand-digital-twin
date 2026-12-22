@@ -783,6 +783,8 @@ def main():
     )  # data/MANIFEST.yaml: the committed fingerprint of the raw files
     # FY2024 is read from the directories above; any other year only from its declaration in data/flow_sources.yaml
     FY = _decl.fiscal_year_arg(sys.argv[1:])
+    # --stage: the rows go to public_data.flow_measured_audit for the audit, and no DDL of flow_measured runs (dt/ingest/flow_publish.py publishes)
+    STAGE = _decl.stage_arg(sys.argv[1:])
 
     # -- (1) apply the DDL --
     ONLY = selected_utilities(_decl.strip_fiscal_year_arg(sys.argv[1:]), REGIONS)
@@ -793,8 +795,10 @@ def main():
     )  # a reload excludes the gate and other writers (IWA-150)
     _exists = psql("SELECT to_regclass('public_data.flow_measured') IS NOT NULL") == "t"
     _empty = _exists and psql("SELECT NOT EXISTS (SELECT 1 FROM public_data.flow_measured)") == "t"
-    _step = schema_step(_exists, "--rebuild-schema" in sys.argv, ONLY, _empty)
-    if _step == "skip":
+    _step = "stage" if STAGE else schema_step(_exists, "--rebuild-schema" in sys.argv, ONLY, _empty)
+    if _step == "stage":
+        print("[DDL] --stage: the rows go to the audit table; flow_measured's schema is not touched")
+    elif _step == "skip":
         print(
             "[DDL] public_data.flow_measured exists: schema step skipped (it would drop every utility)"
         )
@@ -837,7 +841,7 @@ def main():
             for fp in glob.glob(f"{ROOT}/{reldir}/*.{ext}")
             if not _EXCEL_LOCKFILE.match(os.path.basename(fp))
         )
-        files, _block, _ddate = _decl.files_for(util, FY, files)
+        files, _block, _ddate = _decl.files_for(util, FY, files, stage=STAGE)
         ul = util.lower()
         # full sha256 from the bytes on disk, checked against data/MANIFEST.yaml; a file the manifest does not
         # vouch for stops the load before anything is written
@@ -958,8 +962,14 @@ def main():
         rows_out = dedup
         # load: one transaction; only the leaves these rows belong to are replaced; the is_lt_truth set is
         # carried over and verified in both directions (dt/ingest/flow_reload.py); any difference rolls back
+        # with --stage the rows go to the audit table and the batch stays 'partial' until the publish marks it
         years, n_flag = flow_reload.run_reload(
-            _db, util, rows_out, FY, after_sql=flow_reload.finish_sql(sid, bid, util)
+            _db,
+            util,
+            rows_out,
+            FY,
+            after_sql="" if STAGE else flow_reload.finish_sql(sid, bid, util),
+            stage=STAGE,
         )
         flow_reload.batch_succeeded(bid)  # the reload committed the batch's success with the rows
         print(
