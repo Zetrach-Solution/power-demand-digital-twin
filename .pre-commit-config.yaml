@@ -132,7 +132,6 @@ repos:
             docs/GLOSSARY\.md$|
             dt/publish/.*\.template\.html$|
             data/|
-            output/vendor/|
             web/src/data/strings\.(served|buildtime)\.ts$|
             \.claude/skills/japanese-doc-style/SKILL\.md$|
             db/init/02_schemas\.sql$|
@@ -919,15 +918,13 @@ repos:
             (.*/)?archive/|
             docs/changelog|
             \.pre-commit-config\.yaml$|
-            web/|
-            output/vendor/
+            web/
           )
       - id: concern-map-front-end-files
         name: one map front end, vendored map libraries (the concern map_front_end, docs/architecture/model.yaml)
         entry: 'a map library file outside web/ (the concern map_front_end, docs/architecture/model.yaml: extend the canonical mechanism)'
         language: fail
         files: (^|/)(leaflet|maplibre(-gl)?|deckgl)(\.min)?\.(js|css)$
-        exclude: *map_front_end
       # ---- #876 end
       - id: pytest-changed
         name: pytest, the tests the change reaches (no database)

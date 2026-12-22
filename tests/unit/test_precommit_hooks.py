@@ -293,7 +293,7 @@ def test_latin_accents_and_cjk_punctuation_are_not_flagged(text):
     assert not flags(ENGLISH, "docs/x.md", text + "\n")
 
 
-@pytest.mark.parametrize("path", ["docs/GLOSSARY.md", "dt/publish/map.template.html", "data/raw/x.csv.md", "output/vendor/lib.js",
+@pytest.mark.parametrize("path", ["docs/GLOSSARY.md", "dt/publish/map.template.html", "data/raw/x.csv.md",
                                   "web/src/data/strings.served.ts", "web/src/data/strings.buildtime.ts", "web/public/x.png", "docs/x.pdf"])
 def test_the_places_japanese_is_allowed_and_other_types_are_not_read(path):
     assert not reads(ENGLISH, path), path
