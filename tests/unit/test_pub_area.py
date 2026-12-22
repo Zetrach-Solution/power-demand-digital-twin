@@ -254,10 +254,10 @@ def test_it_grants_insert_and_the_three_names_never_delete_and_adds_the_trigger_
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_five_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {("pub.station_series", "SELECT"), ("metadata.build_definition", "INSERT")}                       # migrate_pub_202612222300 (#1557)
+    later = {("pub.station_series", "SELECT"), ("metadata.build_definition", "INSERT")} | {("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT"), ("pub.station_typical", "UPDATE")}   # 202612222300 (#1557), 202612230100 (#1569)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t != "pub.station_typical" for c in cs}
     assert role["update"]["pub.area"] == list(COLUMNS[1:]) and "pub.area" in role["insert"] and "pub.area" not in role["delete"]
     assert "a.attname IN ('run_id', 'utility')" in tail and "tgenabled = 'O'" in tail
     assert "unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area'])" in tail
