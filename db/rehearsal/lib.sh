@@ -232,14 +232,6 @@ reh_cp() {
   "$REH_DOCKER" cp "$(reh_hostpath "$src")" "$dest"
 }
 
-# reh_restore NAME FILE_IN_CONTAINER: load the data of a custom-format dump into a throwaway (the superuser there is the throwaway's
-# own). It lives here, and not in a script, because this file is the one place under db/rehearsal/ that may spell the superuser
-# (the exclude list of the pre-commit hook no-superuser-literal, which only shrinks).
-reh_restore() {
-  reh_name_ok "$1"
-  "$REH_DOCKER" exec "$1" pg_restore -U postgres -d lab_database --data-only --disable-triggers "$2"
-}
-
 # reh_exec NAME COMMAND...: run a program inside a throwaway (pg_restore, for instance).
 reh_exec() {
   local n="$1"; shift
