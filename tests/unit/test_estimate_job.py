@@ -44,22 +44,25 @@ def env(tmp_path, monkeypatch):
     for k, val in KPIS.items():
         client.log_metric(evaluation.info.run_id, k, val)
     client.set_terminated(evaluation.info.run_id)
-    exports = {"not_exported": []}
+    exports = {"not_exported": [], "argv": []}
 
     def export(argv):
-        out = pathlib.Path(argv[-1])
+        exports["argv"].append(argv)
+        out = pathlib.Path(argv[argv.index("--out") + 1])
         out.mkdir(parents=True, exist_ok=True)
         (out / "s.parquet").write_bytes(b"inputs")
-        (out / M.MANIFEST).write_text(json.dumps({"hash": {"algorithm": "sha256"}, "exported": [
-            {"file": "s.parquet", "relation": "dbt_prod.s", "sha256": "cd" * 32}], **exports}), encoding="utf-8")
+        (out / M.MANIFEST).write_text(json.dumps({
+            "fiscal_year": int(argv[argv.index("--fiscal-year") + 1]), "hash": {"algorithm": "sha256"},
+            "exported": [{"file": "s.parquet", "relation": "dbt_prod.s", "sha256": "cd" * 32}], "not_exported": exports["not_exported"]}),
+            encoding="utf-8")
         return 0
 
     monkeypatch.setattr(M, "main", export)
     return client, str(v.version), evaluation.info.run_id, exports
 
 
-def plan(capsys):
-    code = J.plan_main(["--model", "m", "--alias", "challenger", "--areas", "TEPCO,KANSAI"])
+def plan(capsys, year=("--fiscal-year", "2024")):
+    code = J.plan_main(["--model", "m", "--alias", "challenger", "--areas", "TEPCO,KANSAI", *year])
     return code, capsys.readouterr().out.strip().splitlines()[-1]
 
 
@@ -89,9 +92,31 @@ def test_plan_resolves_exports_and_opens_a_pending_run(env, capsys):
     assert {k: run.data.metrics[k] for k in H.NAMES} == KPIS
     assert {i.dataset.name for i in run.inputs.dataset_inputs} == {"s.parquet", *(f"truth/{f}" for f in J.TRUTH_FILES)}
     assert run.data.params["areas"] == "TEPCO,KANSAI" and run.data.params["model_version"] == version
+    assert run.data.params["fiscal_year"] == "2024" and run.data.tags["mlflow.runName"] == "m-challenger-fy2024" and got["fiscal_year"] == 2024
 
 
-@pytest.mark.parametrize("case", ["alias", "digest", "export", "kpis"])
+def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys, monkeypatch):
+    """#1510: with no --fiscal-year, one bound query names the newest year in which every requested area has line flows; the export, the
+    run's params and name, and plan's output all carry it."""
+    from dt import db
+
+    client, _, _, exports = env
+    asked = []
+    monkeypatch.setattr(db, "text", lambda statement, params=None: asked.append((statement.as_string(), params)) or "2025")
+    code, line = plan(capsys, year=())
+    assert code == 0 and json.loads(line)["fiscal_year"] == 2025
+    (text, params), = asked
+    assert '"fiscal_year"' in text and '"utility" = ANY(%s)' in text and f'FROM "{M.prod_schema()}"."substation_load_line_flows"' in text
+    assert params == [["KANSAI", "TEPCO"], 2]
+    assert exports["argv"][-1][-2:] == ["--fiscal-year", "2025"]
+    run = client.get_run(json.loads(line)["run_id"])
+    assert run.data.params["fiscal_year"] == "2025" and run.data.tags["mlflow.runName"] == "m-challenger-fy2025"
+    monkeypatch.setattr(db, "text", lambda statement, params=None: "")
+    code, line = plan(capsys, year=())
+    assert code == 2 and "no fiscal year has line flows in every area of TEPCO, KANSAI" in line
+
+
+@pytest.mark.parametrize("case", ["alias", "digest", "export", "no_flows", "kpis"])
 def test_plan_refuses_and_opens_nothing(env, capsys, case):
     client, version, evaluation, exports = env
     if case == "alias":
@@ -100,6 +125,8 @@ def test_plan_refuses_and_opens_nothing(env, capsys, case):
         client.delete_model_version_tag("m-candidates", version, "image_digest")
     elif case == "export":
         exports["not_exported"] = [{"file": "tokyo_circuit_members.parquet", "reason": "not built yet"}]
+    elif case == "no_flows":
+        exports["not_exported"] = [{"file": "line_flows/KANSAI.parquet", "reason": "no line flows for FY2024"}]
     else:
         client.delete_run(evaluation)
     code, line = plan(capsys)
@@ -107,6 +134,8 @@ def test_plan_refuses_and_opens_nothing(env, capsys, case):
     assert runs(client) == []
     if case == "export":
         assert "tokyo_circuit_members.parquet" in line
+    if case == "no_flows":
+        assert "line_flows/KANSAI.parquet (no line flows for FY2024)" in line
 
 
 def test_record_logs_the_outputs_and_completes_the_run(env, capsys):

@@ -1,17 +1,19 @@
 """The checkout's three steps of the batch inference DAG `estimate_run` (decision 0081 point 3): one estimate run of a registered model
 version as one MLflow run, opened before the model's image runs and completed after it (decision 0082 point 2).
 
-    python -m dt estimate-run plan --model NAME --alias challenger --areas TEPCO,KANSAI [--kpi-run RUN]
+    python -m dt estimate-run plan --model NAME --alias challenger --areas TEPCO,KANSAI [--kpi-run RUN] [--fiscal-year N]
     python -m dt estimate-run record --run RUN
     python -m dt estimate-run fail --run RUN
 
 As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`, and `record_main`, `fail_main` likewise.
 
-1. plan resolves the alias once (decision 0081 point 4) and refuses a version without its image digest or git sha; empties the scratch
-   folder, exports the inputs into its `inputs/` (`python -m dt model-inputs export`) and refuses an incomplete export, since the engine
-   reads every input file; then opens the run through `tracking.estimate_run`, with the inputs and the truth files as inputs, the code as
-   the version's image and commit, and the eight KPIs of the version's evaluation run; it is tagged `estimate_outputs=pending`. Its last
-   line of output is a JSON object: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`.
+1. plan resolves the alias once (decision 0081 point 4) and refuses a version without its image digest or git sha; resolves the fiscal
+   year once (`--fiscal-year`, else the newest in which every area has line flows); empties the scratch folder, exports that year's
+   inputs into its `inputs/` (`python -m dt model-inputs export --fiscal-year N`) and refuses an incomplete export, since the engine
+   reads every input file; then opens the run through `tracking.estimate_run`, with the year among its params and in its name, the inputs
+   and the truth files as inputs, the code as the version's image and commit, and the eight KPIs of the version's evaluation run; it is
+   tagged `estimate_outputs=pending`. Its last line of output is a JSON object: `run_id`, `model_uri`, `model_version`, `image_digest`,
+   `areas`, `fiscal_year`.
 2. The image writes `out/hourly_<AREA>.parquet` and `out/derived_<AREA>.json` (not here: p2d_4).
 3. record checks every area's two files and that the rows carry the run's id and version, logs the derived quantities, `ready()`, and
    only then logs the files as artifacts with `outputs.json` (each file's sha256 and row count); tagged `complete`.
@@ -108,24 +110,52 @@ def _kpi_run(client: Any, name: str, held: str, version: str) -> str:
     return str(runs[0])
 
 
-def _export(inputs: pathlib.Path) -> None:
+def newest_year(areas: list[str]) -> int:
+    """The newest fiscal year in which every area of `areas` has line flows in the export's model: one bound query through dt/db."""
+    from dt import db
+    from dt.db import sql
+
+    flows = next(m for m in model_inputs.models() if m.engine_input == model_inputs.LINE_FLOWS)
+    area, year = sql.Identifier(model_inputs.AREA_COLUMN), sql.Identifier(model_inputs.YEAR_COLUMN)
+    statement = sql.SQL(
+        "SELECT max({year}) FROM (SELECT {year} FROM {relation} WHERE {area} = ANY(%s) GROUP BY {year} "
+        "HAVING count(DISTINCT {area}) = %s) AS complete"
+    ).format(
+        year=year, area=area, relation=sql.Identifier(model_inputs.prod_schema(), flows.name)
+    )
+    found = db.text(statement, params=[sorted(set(areas)), len(set(areas))])
+    if not found:
+        raise Refused(f"no fiscal year has line flows in every area of {', '.join(areas)}")
+    return int(found)
+
+
+def _export(inputs: pathlib.Path, fiscal_year: int) -> None:
     try:
-        code = model_inputs.main(["export", "--out", str(inputs)])
+        code = model_inputs.main(
+            ["export", "--out", str(inputs), "--fiscal-year", str(fiscal_year)]
+        )
     except SystemExit as e:
         raise Refused(f"the input export stopped: {e}") from None
     manifest = json.loads((inputs / model_inputs.MANIFEST).read_text(encoding="utf-8"))
-    missing = [e["file"] for e in manifest.get("not_exported", [])]
-    if code != 0 or missing:
+    missing = [f"{e['file']} ({e['reason']})" for e in manifest.get("not_exported", [])]
+    if code != 0 or missing or manifest.get("fiscal_year") != fiscal_year:
         raise Refused(
-            f"the input export is incomplete (exit {code}), not exported: {', '.join(missing) or 'none listed'}"
+            f"the input export of FY{fiscal_year} is incomplete (exit {code}, manifest year "
+            f"{manifest.get('fiscal_year')}), not exported: {', '.join(missing) or 'none listed'}"
         )
 
 
-def plan(name: str, alias: str, areas: list[str], kpi_run: str | None = None) -> dict[str, Any]:
-    """Resolve, export and open the run; return what the image's task needs."""
+def plan(
+    name: str,
+    alias: str,
+    areas: list[str],
+    kpi_run: str | None = None,
+    fiscal_year: int | None = None,
+) -> dict[str, Any]:
+    """Resolve, export and open the run; return what the image's task needs. The year is `fiscal_year`, else the newest in which
+    every area has line flows, resolved once here."""
     from dt import paths
     from dt.validate import challenger
-    from substation_load.config import FISCAL_YEAR
     from substation_load.inputs import InputLocation
 
     client = _client()
@@ -135,9 +165,10 @@ def plan(name: str, alias: str, areas: list[str], kpi_run: str | None = None) ->
     absent = [f for f in TRUTH_FILES if not (truth / f).is_file()]
     if absent:
         raise Refused(f"the truth folder ({TRUTH_SETTING}) lacks {', '.join(absent)}")
+    year = newest_year(areas) if fiscal_year is None else fiscal_year
     folder = current()
     _empty(folder)
-    _export(folder / "inputs")
+    _export(folder / "inputs", year)
     (folder / "out").mkdir()
     hashes = challenger.input_hashes(InputLocation(inputs=folder / "inputs", truth=truth))
     inputs = [
@@ -157,13 +188,13 @@ def plan(name: str, alias: str, areas: list[str], kpi_run: str | None = None) ->
         "alias": alias,
         "model_version": version,
         "areas": ",".join(areas),
-        "fiscal_year": FISCAL_YEAR,
+        "fiscal_year": year,
     }
     import mlflow
 
     with tracking.estimate_run(
         engine=name,
-        run_name=f"{name}-{alias}-fy{FISCAL_YEAR}",
+        run_name=f"{name}-{alias}-fy{year}",
         params=params,
         inputs=inputs,
         context=context,
@@ -184,6 +215,7 @@ def plan(name: str, alias: str, areas: list[str], kpi_run: str | None = None) ->
         "model_version": version,
         "image_digest": tags["image_digest"],
         "areas": areas,
+        "fiscal_year": year,
     }
 
 
@@ -267,10 +299,15 @@ def plan_main(argv: list[str] | None = None) -> int:
         default=None,
         help="the evaluation run whose KPIs the run records (default: the version's newest)",
     )
-    a = ap.parse_args(argv)
-    return _run(
-        plan, a.model, a.alias, [x.strip() for x in a.areas.split(",") if x.strip()], a.kpi_run
+    ap.add_argument(
+        "--fiscal-year",
+        type=int,
+        default=None,
+        help="the year to score (default: the newest in which every area has line flows)",
     )
+    a = ap.parse_args(argv)
+    areas = [x.strip() for x in a.areas.split(",") if x.strip()]
+    return _run(plan, a.model, a.alias, areas, a.kpi_run, a.fiscal_year)
 
 
 def _run_id(prog: str, argv: list[str] | None) -> str:

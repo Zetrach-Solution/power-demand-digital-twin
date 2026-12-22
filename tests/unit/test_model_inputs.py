@@ -16,12 +16,17 @@ from substation_load import inputs
 from substation_load.config import AREAS
 
 SCHEMA = M.prod_schema()
-DUCK_TYPES = {"text": "VARCHAR", "bigint": "BIGINT", "double precision": "DOUBLE", "timestamp": "TIMESTAMP", "boolean": "BOOLEAN"}
+DUCK_TYPES = {"text": "VARCHAR", "bigint": "BIGINT", "double precision": "DOUBLE", "timestamp": "TIMESTAMP", "boolean": "BOOLEAN",
+              "integer": "INTEGER"}
+# The files a FY2024 export wrote on this warehouse before the year became a parameter (#1510 step 1).
+FY2024_HASHES = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "substation_load_fy2024" / "export_hashes.json"
 
 
 def _value(column, data_type, i):
     if column == "utility":
         return AREAS[i % len(AREAS)]
+    if column == "fiscal_year":
+        return 2024
     return {
         "text": f"v{i:03d}",
         "bigint": 53390000 + i,
@@ -29,6 +34,15 @@ def _value(column, data_type, i):
         "timestamp": pd.Timestamp("2024-04-01") + pd.Timedelta(hours=i),
         "boolean": i % 2 == 0,
     }[data_type]
+
+
+def _rows(m, n=30):
+    """A model's synthetic rows; a year-bearing model's FY2024 rows and the same a year later as FY2025, which a FY2024 export never reads."""
+    frame = pd.DataFrame({c: [_value(c, t, i) for i in range(n)] for c, t in m.columns})
+    if not m.by_year:
+        return frame
+    later = frame.assign(fiscal_year=2025, **{c: frame[c] + pd.Timedelta(days=365) for c, t in m.columns if t == "timestamp"})
+    return pd.concat([frame, later], ignore_index=True)
 
 
 def _warehouse(models, n=30, override=None):
@@ -40,7 +54,7 @@ def _warehouse(models, n=30, override=None):
         con.execute(f'CREATE TABLE "{SCHEMA}"."{m.name}" ({cols})')
         frame = (override or {}).get(m.name)
         if frame is None:
-            frame = pd.DataFrame({c: [_value(c, t, i) for i in range(n)] for c, t in m.columns})
+            frame = _rows(m, n)
         frame = frame.iloc[::-1].reset_index(drop=True)
         con.register("rows_in", frame)
         con.execute(f'INSERT INTO "{SCHEMA}"."{m.name}" SELECT * FROM rows_in')
@@ -64,9 +78,10 @@ class Reader:
             yield frame.iloc[start : start + step]
 
 
-def _export(tmp_path, models_file=M.MODELS_FILE, override=None, batch=None, chunk_rows=M.CHUNK_ROWS, out="out"):
+def _export(tmp_path, models_file=M.MODELS_FILE, override=None, batch=None, chunk_rows=M.CHUNK_ROWS, out="out", fiscal_year=2024):
     reader = Reader(_warehouse(M.models(models_file), override=override), batch)
-    manifest = M.export(tmp_path / out, read=reader, models_file=models_file, chunk_rows=chunk_rows, commit={"commit": "test"})
+    manifest = M.export(tmp_path / out, fiscal_year=fiscal_year, read=reader, models_file=models_file, chunk_rows=chunk_rows,
+                        commit={"commit": "test"})
     return manifest, reader
 
 
@@ -128,13 +143,39 @@ def test_each_query_orders_by_the_key_and_the_file_keeps_that_order(tmp_path):
 def test_the_line_flows_are_read_one_area_at_a_time_in_the_engines_order(tmp_path):
     manifest, reader = _export(tmp_path)
     flows = [(t, p) for t, p in reader.calls if "substation_load_line_flows" in t]
-    assert [p for _, p in flows] == [[a] for a in AREAS]
-    assert all(t.endswith(' WHERE "utility" = %s ORDER BY "utility", "equipment_id", "hour"') for t, _ in flows)
+    assert [p for _, p in flows] == [[a, 2024] for a in AREAS]
+    assert all(t.endswith(' WHERE "utility" = %s AND "fiscal_year" = %s ORDER BY "utility", "equipment_id", "hour"') for t, _ in flows)
+    assert all('"fiscal_year"' not in t[: t.index(" FROM ")] for t, _ in flows)       # bound, not selected: the file's columns are the engine's
     exported = _by_file(manifest, "exported")
     for area in AREAS:
         frame = inputs.LineFlows(tmp_path / "out" / "line_flows", AREAS)[area]  # the engine's own reader and schema
         assert set(frame["utility"]) == {area}
         assert exported[f"line_flows/{area}.parquet"]["rows"] == len(frame)
+
+
+def test_a_fy2024_export_writes_the_files_it_wrote_before_the_year_was_bound(tmp_path):
+    """#1510: the year is bound in every year-bearing model's query and left out of its file; FY2024's files hash as they did when the
+    models typed the year, though the warehouse now holds FY2025 rows too. The manifest names the year and each area's line-flow rows."""
+    manifest, reader = _export(tmp_path)
+    assert {e["file"]: e["sha256"] for e in manifest["exported"]} == json.loads(FY2024_HASHES.read_text(encoding="utf-8"))
+    bound = {t.split(".", 1)[1].split('"')[1] for t, p in reader.calls if '"fiscal_year" = %s' in t and p[-1] == 2024}
+    assert bound == {"substation_load_line_flows", "substation_load_area_pv_potential", "substation_load_area_pv_curtailment",
+                     "substation_load_tokyo_duplicate_line_series"}
+    assert manifest["fiscal_year"] == 2024 and manifest["line_flow_rows"] == {a: 3 for a in AREAS}
+    for e in manifest["exported"]:
+        assert "fiscal_year" not in pd.read_parquet(tmp_path / "out" / e["file"]).columns
+
+
+def test_an_area_with_no_line_flows_for_the_year_is_not_exported(tmp_path):
+    flows = next(m for m in M.models() if m.name == "substation_load_line_flows")
+    rows = _rows(flows)
+    rows = rows[~((rows.fiscal_year == 2025) & (rows.utility == "OKINAWA"))]
+    manifest, _ = _export(tmp_path, override={flows.name: rows}, fiscal_year=2025)
+    assert manifest["fiscal_year"] == 2025 and manifest["line_flow_rows"]["OKINAWA"] == 0 and manifest["line_flow_rows"]["TEPCO"] == 3
+    assert _by_file(manifest, "not_exported")["line_flows/OKINAWA.parquet"]["reason"] == "no line flows for FY2025"
+    assert not (tmp_path / "out" / "line_flows" / "OKINAWA.parquet").exists() and manifest["failed"] == 0
+    tepco = pd.read_parquet(tmp_path / "out" / "line_flows" / "TEPCO.parquet")
+    assert tepco.hour.min() >= pd.Timestamp("2025-04-01")                               # the year's rows only
 
 
 def test_the_hash_does_not_depend_on_the_batch_size_and_content_hash_reads_it_back(tmp_path):
@@ -200,7 +241,8 @@ def test_a_column_mismatch_writes_no_file_is_reported_and_fails_the_command(tmp_
 
     monkeypatch.setattr(M, "MODELS_FILE", models_file)
     monkeypatch.setattr(M.export, "__kwdefaults__", {**M.export.__kwdefaults__, "models_file": models_file})
-    code = M.main(["export", "--out", str(tmp_path / "cli")], read=Reader(_warehouse(M.models(models_file))), reader=lambda schema: True)
+    code = M.main(["export", "--out", str(tmp_path / "cli"), "--fiscal-year", "2024"], read=Reader(_warehouse(M.models(models_file))),
+                  reader=lambda schema: True)
     assert code == 1
     assert "not exported area_pv_curtailment.parquet: schema mismatch" in capsys.readouterr().out
     assert json.loads((tmp_path / "cli" / M.MANIFEST).read_text(encoding="utf-8"))["failed"] == 1
@@ -244,7 +286,7 @@ def test_a_model_outside_the_prod_schema_is_refused(tmp_path):
 
 def test_the_command_stops_naming_the_reader_role_when_the_schema_cannot_be_read(tmp_path):
     with pytest.raises(SystemExit) as stop:
-        M.main(["export", "--out", str(tmp_path)], read=Reader(duckdb.connect()), reader=lambda schema: False)
+        M.main(["export", "--out", str(tmp_path), "--fiscal-year", "2024"], read=Reader(duckdb.connect()), reader=lambda schema: False)
     message = str(stop.value)
     assert SCHEMA in message and M.READER_ROLE in message and "\n" not in message
     assert not (tmp_path / M.MANIFEST).exists()
