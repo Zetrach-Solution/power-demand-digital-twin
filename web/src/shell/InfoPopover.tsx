@@ -64,7 +64,7 @@ export function InfoPopover({
         type="button"
         className={
           label
-            ? "inline-flex min-h-6 items-center text-accent underline focus-visible:outline focus-visible:outline-2 max-sm:min-h-11"
+            ? "inline-flex min-h-6 items-center text-accent-text underline focus-visible:outline focus-visible:outline-2 max-sm:min-h-11"
             : "inline-flex h-6 w-6 items-center justify-center rounded-ctl text-mute hover:text-ink focus-visible:outline focus-visible:outline-2 max-sm:h-11 max-sm:w-11"
         }
         aria-label={label ? undefined : name}
