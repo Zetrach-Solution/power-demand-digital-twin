@@ -389,9 +389,16 @@ def hourly(app, run_id, key="A/1", query="", **claims):   # the ASGI path is the
 def test_a_succeeded_runs_station_answers_its_three_series_in_hour_order():
     runs = FakeRuns()
     status, body = hourly(make_app(runs), DONE)
-    assert status == 200 and set(body) == {"run_id", "spec_hash", "station_id", "net_flow_kw", "demand_kw", "pv_kw"}
+    assert status == 200 and set(body) == {"run_id", "spec_hash", "station_id", "net_flow_kw", "demand_kw", "pv_kw", "operating_margin"}
     assert (body["run_id"], body["spec_hash"], body["station_id"]) == (DONE, "h3", "A/1") and runs.calls[0] == (ORG, DONE, "A/1")
     assert body["net_flow_kw"] == [r["net_flow_kw"] for r in HOURLY_ROWS] and len(body["demand_kw"]) == len(body["pv_kw"]) == 8760
+
+
+def test_the_hourly_answer_carries_the_engines_operating_margin_read_from_its_module():
+    """The web draws the margin from this field (#1571), so it is the engine's own constant, never a second copy."""
+    from pddt_scenarios import base_case
+
+    assert hourly(make_app(FakeRuns()), DONE)[1]["operating_margin"] == base_case.OPERATING_MARGIN
 
 
 @pytest.mark.parametrize("status", ["queued", "running", "failed"])
@@ -808,8 +815,9 @@ def test_model_name_of_inverts_build_version():
 
 
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
-# decision 0081 point 5.2: model code never enters the API image. The spec model and what it imports may; the engine, the lake, the job, the tracking, the
-# published base case, PyIceberg and MLflow may not.
+# decision 0081 point 5.2: model code never enters the API image. The spec model and what it imports may (the hourly route names base_case for its
+# OPERATING_MARGIN, already in the closure through the modification types); the engine, the lake, the job, the tracking, the published base case,
+# PyIceberg and MLflow may not.
 FORBIDDEN_MODULES = tuple(f"pddt_scenarios.{m}" for m in ("engine", "lake", "job", "tracking", "pub_source"))
 FORBIDDEN_TOPS = ("pyiceberg", "mlflow")
 
@@ -825,7 +833,7 @@ def test_no_module_of_dt_api_names_model_code_only_the_scenario_spec():
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             found += [f"{path.relative_to(REPO)}: {n}" for n in names if _forbidden(n)]
             spec += [n for n in names if n.split(".")[0] == "pddt_scenarios"]
-    assert found == [] and set(spec) == {"pddt_scenarios.spec"}
+    assert found == [] and set(spec) == {"pddt_scenarios.spec", "pddt_scenarios.base_case"}
 
 
 def test_building_and_serving_the_api_loads_the_spec_and_no_model_code():

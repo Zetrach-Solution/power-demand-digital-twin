@@ -2050,7 +2050,7 @@
    },
    "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
     "get": {
-     "description": "The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,\ndemand_kw and pv_kw, one value per hour of the base case's year. The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run\ndoes not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter.",
+     "description": "The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,\ndemand_kw and pv_kw, one value per hour of the base case's year, and operating_margin, the engine's share of the operating capacity its overload\nand curtailment are read against (`pddt_scenarios.base_case.OPERATING_MARGIN`). The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run\ndoes not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter.",
      "operationId": "scenario_run_hourly_v1_scenarios_runs__run_id__stations__key__hourly_get",
      "parameters": [
       {

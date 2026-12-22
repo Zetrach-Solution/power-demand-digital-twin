@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PGDT publication API
-  version: 0.10.0-draft
+  version: 0.11.0-draft
   summary: Read-only API over the publication database (decision 0033, Phase 1).
   description: |
     DRAFT (Platform, 2026-10-22). The contract the Product Engineer generates types from (openapi-typescript) and mocks against. It moves into the
@@ -1129,7 +1129,7 @@ components:
     ScenarioRunHourly:
       type: object
       additionalProperties: false
-      required: [run_id, spec_hash, station_id, net_flow_kw, demand_kw, pv_kw]
+      required: [run_id, spec_hash, station_id, net_flow_kw, demand_kw, pv_kw, operating_margin]
       properties:
         run_id: {type: string, format: uuid}
         spec_hash: {type: string, description: "The run's scenario version, the hash of its specification."}
@@ -1137,6 +1137,7 @@ components:
         net_flow_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of net flow, kW, hour 0 first."}
         demand_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of demand, kW."}
         pv_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of PV, kW."}
+        operating_margin: {type: number, description: "The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN)."}
     ScenarioRunKpis:
       type: object
       additionalProperties: false
