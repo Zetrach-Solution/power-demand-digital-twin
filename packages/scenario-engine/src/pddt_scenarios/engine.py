@@ -19,6 +19,11 @@ Storage (D3) leaves PV unchanged, and D1 shapes an added PV by the frame's PV, s
 PV produces nothing. A store listed before a PV charges from the export it finds and discharges after, which lifts that PV's reverse flow
 and lowers its curtailment. A store listed after a PV finds the PV's curtailment already set (last in, first out) and absorbs only the
 export left after it.
+
+A peak-shaving store (D3's `peak_shave` mode) recharges from the grid in any hour under the margin, PV hours included, so a PV listed after
+it could be curtailed more by a larger store. `ScenarioSpec` refuses an `add_pv` listed after one: every curtailment is then set before
+the store acts, the store cannot raise curtailed energy, and decision 0081's storage property holds by construction. A run with the store
+listed last, at the storage sizing hint's power and energy, keeps every hour at or under the margin within rounding.
 """
 
 from __future__ import annotations

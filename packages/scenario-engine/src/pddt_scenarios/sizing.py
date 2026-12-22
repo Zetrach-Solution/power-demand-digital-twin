@@ -1,5 +1,8 @@
 """The storage sizing hint: the battery power and energy that keep a frame's year at or under the operating margin, by a stated rule.
 
+The store it sizes is added storage (D3) in its `peak_shave` mode (`d3_added_storage.peak_shave`): a run of the same spec with that store
+listed last, at these sizes, keeps every hour at or under the operating margin within rounding.
+
 A screening figure at one station, not a connection study, a dispatch optimisation or a recommendation.
 """
 
@@ -12,6 +15,11 @@ from pddt_scenarios.d3_added_storage import AddStorage
 
 EFFICIENCY: float = AddStorage.model_fields["round_trip_efficiency"].default
 """The round-trip efficiency the hint is sized at: added storage's (D3) own default, read from its model."""
+
+ROUNDING: float = 1e-9
+""""Within rounding", relative: a run with the hinted store, in peak-shaving dispatch and listed last, at the hinted power and its energy
+raised by this share, has no hour above the margin by more than this share of it, an overload energy of at most this share of the frame's
+excess energy, and a hint of its own of 0 kW and 0 kWh within this share of the hint's sizes."""
 
 
 def storage_hint(frame: BaseCase, efficiency: float) -> dict[str, float]:

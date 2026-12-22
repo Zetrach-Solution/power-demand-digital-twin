@@ -1,5 +1,6 @@
 """The scenario engine's composition: the empty-delta identity, a single modification, D2's and D3's properties with D1 held fixed in the
-same spec (decision 0081 point 1), and composed examples computed by hand."""
+same spec (decision 0081 point 1), in both of D3's dispatch modes and only in the orders the spec admits, and composed examples computed
+by hand."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios import d2_added_load, engine
 from pddt_scenarios.base_case import BaseCase, apply_delta
@@ -24,6 +25,7 @@ _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity
 _profile = st.sampled_from(["flat", "demand"])
 _duration = st.floats(min_value=0.25, max_value=24, allow_nan=False, allow_infinity=False)
 _efficiency = st.floats(min_value=0.05, max_value=1, allow_nan=False, allow_infinity=False)
+_dispatch = st.sampled_from(["reverse_flow", "peak_shave"])
 
 
 def _spec(*modifications: BaseModel) -> ScenarioSpec:
@@ -54,6 +56,22 @@ def test_a_spec_of_every_types_empty_modification_gives_the_empty_delta(base: Ba
     assert apply_delta(base, delta).equals(base)
 
 
+@given(base_cases(), _duration, _efficiency, _dispatch)
+def test_a_store_of_no_power_in_either_mode_gives_the_empty_delta(
+    base: BaseCase, duration: float, efficiency: float, dispatch: str
+):
+    store = AddStorage(
+        station_id="S1",
+        power_kw=0,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch=dispatch,
+    )
+    delta = run(base, _spec(store))
+    assert delta.is_empty()
+    assert apply_delta(base, delta).equals(base)
+
+
 @given(
     base_cases(),
     st.one_of(
@@ -65,6 +83,7 @@ def test_a_spec_of_every_types_empty_modification_gives_the_empty_delta(base: Ba
             power_kw=_size,
             duration_h=_duration,
             round_trip_efficiency=_efficiency,
+            dispatch=_dispatch,
         ),
     ),
 )
@@ -99,7 +118,7 @@ def test_a_larger_added_load_never_raises_curtailed_energy_with_the_added_pv_hel
     assert curtailed(large) <= curtailed(small)
 
 
-@given(base_cases(), _size, _size, _size, _duration, _efficiency, st.booleans())
+@given(base_cases(), _size, _size, _size, _duration, _efficiency, _dispatch, st.booleans())
 def test_a_larger_storage_power_never_raises_curtailed_energy_with_the_added_pv_held_fixed(
     base: BaseCase,
     pv: float,
@@ -107,22 +126,51 @@ def test_a_larger_storage_power_never_raises_curtailed_energy_with_the_added_pv_
     b: float,
     duration: float,
     efficiency: float,
+    dispatch: str,
     storage_first: bool,
 ):
     small, large = sorted((a, b))
 
-    def curtailed(power_kw: float) -> float:
-        storage = AddStorage(
+    def storage(power_kw: float) -> AddStorage:
+        return AddStorage(
             station_id="S1",
             power_kw=power_kw,
             duration_h=duration,
             round_trip_efficiency=efficiency,
+            dispatch=dispatch,
         )
-        added_pv = AddPV(station_id="S1", size_kw=pv)
-        spec = _spec(storage, added_pv) if storage_first else _spec(added_pv, storage)
+
+    added_pv = AddPV(station_id="S1", size_kw=pv)
+    if storage_first and dispatch == "peak_shave":
+        # The order the spec refuses: an added PV after a peak-shaving store.
+        with pytest.raises(ValidationError, match="peak-shaving"):
+            _spec(storage(small), added_pv)
+        return
+
+    def curtailed(power_kw: float) -> float:
+        store = storage(power_kw)
+        spec = _spec(store, added_pv) if storage_first else _spec(added_pv, store)
         return run(base, spec).kpis["curtailed_energy_kwh"]
 
     assert curtailed(large) <= curtailed(small)
+
+
+@given(base_cases(), _size, _size, _size, _duration, _efficiency)
+def test_a_peak_shaving_store_never_raises_overload_or_reverse_flow_hours_after_the_added_pv(
+    base: BaseCase, pv: float, load: float, power: float, duration: float, efficiency: float
+):
+    parts = (AddPV(station_id="S1", size_kw=pv), AddLoad(station_id="S1", size_kw=load))
+    store = AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch="peak_shave",
+    )
+    before, after = run(base, _spec(*parts)).kpis, run(base, _spec(*parts, store)).kpis
+    for kpi in ("overload_hours", "reverse_flow_hours", "overload_energy_kwh"):
+        assert after[kpi] <= before[kpi]
+    assert after["curtailed_energy_kwh"] == before["curtailed_energy_kwh"]
 
 
 def test_a_larger_store_that_a_greedy_dispatch_leaves_full_does_not_raise_curtailment_by_hand():

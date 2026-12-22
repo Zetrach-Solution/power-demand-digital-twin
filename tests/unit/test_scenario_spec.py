@@ -39,6 +39,45 @@ def test_the_hash_is_the_sha256_of_the_rfc8785_canonical_json():
     assert spec_hash(_spec()) == hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _storage(**fields: object) -> ScenarioSpec:
+    storage = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2}
+    return ScenarioSpec.model_validate(
+        {
+            "base_case": {"model_name": "m", "weather_year": 2024},
+            "modifications": [storage | fields],
+        }
+    )
+
+
+def test_a_storage_spec_keeps_its_hash_without_a_dispatch_and_writes_peak_shave_out():
+    # Written by hand. The default dispatch, reverse_flow, is left out, so a storage spec's canonical JSON, and its hash, is the one it
+    # had before the mode existed, whether reverse_flow is written out or not.
+    canonical = (
+        '{"base_case":{"alias":"champion","model_name":"m","weather_year":2024},'
+        '"modifications":[{"duration_h":2,"power_kw":30,"round_trip_efficiency":1,"station_id":"s1","type":"add_storage"}],'
+        '"parameters":{}}'
+    )
+    assert canonical_json(_storage()) == canonical.encode()
+    assert canonical_json(_storage(dispatch="reverse_flow")) == canonical.encode()
+    assert spec_hash(_storage()) == (
+        "4b8537584fb6e10b33c883b85b82f2bd87cbe02b801e23db13c835ba742ab6f8"
+    )
+    shaving = canonical.replace('"duration_h":2,', '"dispatch":"peak_shave","duration_h":2,')
+    assert canonical_json(_storage(dispatch="peak_shave")) == shaving.encode()
+    assert ScenarioSpec.model_validate_json(shaving) == _storage(dispatch="peak_shave")
+
+
+def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():
+    pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2}
+    ref = {"model_name": "m", "weather_year": 2024}
+    shaving = store | {"dispatch": "peak_shave"}
+    with pytest.raises(ValidationError, match="peak-shaving store at 0"):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": [shaving, pv]})
+    for order in ([pv, shaving], [store, pv], [pv, store, shaving]):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
+
+
 def test_registering_the_same_spec_twice_gives_the_same_hash():
     written_out = ScenarioSpec.model_validate_json(
         '{ "parameters": {}, "modifications": [ {"size_kw": 1.5, "type": "add_pv", "station_id": "s1"} ],'

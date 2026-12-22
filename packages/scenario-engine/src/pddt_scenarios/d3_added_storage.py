@@ -4,8 +4,13 @@ The size is the power in kW, the most the store charges or discharges in an hour
 `power_kw * duration_h` kWh. The round-trip efficiency counts all of the loss on charge: an hour that charges `c` kW from the grid adds
 `efficiency * c` kWh to the store, and an hour that discharges `d` kW takes `d` kWh from it.
 
-The dispatch is a rule-based screening dispatch, not an optimisation: charge from export, discharge to serve load. The store is a stack of
-layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
+The dispatch is a rule-based screening dispatch, not an optimisation, in one of two modes, the spec's `dispatch`:
+
+- `reverse_flow`, the default (`dispatch`): charge from export, discharge to serve load, as below;
+- `peak_shave` (`peak_shave`): discharge the forward flow above the operating margin and recharge from the grid below it, the rule the
+  storage sizing hint (`pddt_scenarios.sizing`) sizes its store by.
+
+Reverse-flow dispatch. The store is a stack of layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
 that serves only the part of the flow deeper than `x`. Hour by hour, in order, with `net` and `pv` the frame's net flow and PV in kW:
 
 - every layer is empty at hour 0;
@@ -42,7 +47,9 @@ from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTER
 
 
 class AddStorage(BaseModel):
-    """Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it."""
+    """Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
+    `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
+    recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -72,6 +79,14 @@ class AddStorage(BaseModel):
         allow_inf_nan=False,
         description="The share of the energy charged that can be discharged; all of the loss is counted on charge.",
     )
+    dispatch: Literal["reverse_flow", "peak_shave"] = Field(
+        default="reverse_flow",
+        exclude_if=lambda mode: mode == "reverse_flow",
+        description=(
+            "The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above "
+            "the operating margin and recharges from the grid below it."
+        ),
+    )
 
     @property
     def energy_capacity_kwh(self) -> float:
@@ -81,7 +96,7 @@ class AddStorage(BaseModel):
 
 def dispatch(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series]:
     """The store's hourly flow from the grid in kW (charge positive, discharge negative) and its state of charge in kWh at the end of
-    each hour, by the module's dispatch rule on `frame`."""
+    each hour, by the module's reverse-flow dispatch on `frame`."""
     power = spec.power_kw
     hours = spec.duration_h
     efficiency = spec.round_trip_efficiency
@@ -123,8 +138,51 @@ def dispatch(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series]:
     return flow, soc[acted]
 
 
+def peak_shave(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series]:
+    """The store's hourly flow from the grid in kW (charge positive, discharge negative) and its state of charge in kWh at the end of
+    each hour, by peak-shaving dispatch on `frame`: the storage sizing hint's rule (`pddt_scenarios.sizing`) with a finite store.
+
+    With `L = frame.limit_kw`, `net` the frame's net flow in kW, the excess `e = max(0, net - L)` and the room `r = max(0, L - net)`:
+
+    - an hour with `e > 0` discharges `min(e, power, stored)`, so it never pushes the flow below `L`, nor into reverse flow;
+    - every other hour charges `min(power, r, room / efficiency)` from the grid and keeps `efficiency` of it (all of the loss counted on
+      charge), so it never lifts the flow above `L`;
+    - the year repeats: the store starts the year full, runs it twice, and the second year is kept. The state in every hour is monotone
+      in the starting state, so it never falls below the hint's own periodic dispatch, and a store of the hint's sizes keeps every hour
+      at or under `L` within rounding.
+    """
+    power = spec.power_kw
+    efficiency = spec.round_trip_efficiency
+    capacity = spec.energy_capacity_kwh
+    net = frame.net_flow_kw
+    limit = frame.limit_kw
+    excess = np.maximum(0.0, net - limit).tolist()
+    room = np.maximum(0.0, limit - net)
+    # A room whose sum with the flow rounds above the margin is trimmed by the last digit, so no charge makes an overload hour.
+    over = (net + room > limit) & (room > 0)
+    while over.any():
+        room[over] = np.nextafter(room[over], 0.0)
+        over = (net + room > limit) & (room > 0)
+    flow = np.zeros_like(net)
+    soc = np.zeros_like(net)
+    stored = capacity
+    for _ in range(2):
+        for h, (e, r) in enumerate(zip(excess, room.tolist(), strict=True)):
+            if e > 0:
+                discharge = min(e, power, stored)
+                stored = max(0.0, stored - discharge)
+                flow[h] = -discharge
+            else:
+                flow[h] = min(power, r, (capacity - stored) / efficiency)
+                # The state by the uncapped charge, capped at full: monotone in the state before it, in floating point too.
+                stored = min(capacity, stored + efficiency * min(power, r))
+            soc[h] = stored
+    return flow, soc
+
+
 def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
-    """The delta of adding `spec.power_kw` kW of storage for `spec.duration_h` hours at the base case's station.
+    """The delta of adding `spec.power_kw` kW of storage for `spec.duration_h` hours at the base case's station, dispatched by
+    `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`; the KPIs are the same in both modes.
 
     The delta's series, in kW per hour: net flow changes by the store's flow (plus for charging, minus for discharging), demand and PV are
     unchanged. Its KPIs:
@@ -141,7 +199,7 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
-    flow, _ = dispatch(base_case, spec)
+    flow, _ = (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base_case, spec)
     zero = np.zeros_like(flow)
     delta = Delta(base_case.station_id, flow, zero, zero)
     before = flow_kpis(base_case)
