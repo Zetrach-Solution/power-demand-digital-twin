@@ -12,6 +12,10 @@
 # Every hook runs the `python` on PATH: run it with the venv's bin (Scripts on Windows) first on PATH. pytest and the contracts run without the DT_DB*,
 # DT_DSN* and PG* variables (PGDT_CPUS, the worker count, stays), as the gate `unit tests (no database)` runs them; the caller's shell keeps them.
 repos:
+  # pre-commit's own check: an exclude that matches no tracked file fails (#1464).
+  - repo: meta
+    hooks:
+      - id: check-useless-excludes
   - repo: local
     hooks:
       - id: ruff-check
@@ -592,7 +596,6 @@ repos:
             db/pub/load_findings\.py$|
             db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
-            db/pub/load_key_numbers\.py$|
             db/pub/load_lens\.py$|
             db/pub/load_product_text\.py$|
             db/pub/load_service_areas\.py$|
@@ -706,7 +709,6 @@ repos:
             db/pub/load_findings\.py$|
             db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
-            db/pub/load_key_numbers\.py$|
             db/pub/load_lens\.py$|
             db/pub/load_product_text\.py$|
             db/pub/load_service_areas\.py$|
@@ -927,7 +929,6 @@ repos:
             conf/gateway/compose\.lan\.yaml$|
             docker-compose\.yml$|
             conf/gateway/compose\.yaml$|
-            orchestration/lineage/docker-compose\.yml$|
             orchestration/devlake/docker-compose\.yml$|
             conf/lake/compose\.yaml$
           )
