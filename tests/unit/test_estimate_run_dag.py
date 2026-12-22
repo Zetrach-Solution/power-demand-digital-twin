@@ -164,9 +164,16 @@ def test_the_areas_task_refuses_anything_but_a_sha256_digest(monkeypatch, digest
 
 def test_no_task_reaches_the_publication_database_or_a_dbt_target(monkeypatch):
     """A shadow run is never served (decision 0034, the glossary's "challenger"): no command or environment names the publication
-    database, its DSNs or a dbt target."""
+    database, its DSNs or a dbt target. check_outputs alone runs dbt (#1389), on the estimate target only, a DuckDB file of the state folder,
+    with every dbt secret pinned empty."""
     tasks, _ = _load(monkeypatch)
     for name, t in tasks.items():
+        if name == "check_outputs":
+            cmd = t.kw["bash_command"]
+            assert re.findall(r"--target\b\s*\S*", cmd) == ["--target estimate"] and not re.search(r"PGDT_PUB_DSN|pgdt_pub|DBT_ENV_SECRET", cmd)
+            assert all(v == "" for k, v in t.kw["env"].items() if k.startswith("DBT_ENV_SECRET"))
+            assert not re.search(r"PGDT_PUB_DSN|pgdt_pub", json.dumps(t.kw["env"]))
+            continue
         text = json.dumps({k: t.kw.get(k) for k in ("bash_command", "env", "environment", "command")}, default=str)
         assert not re.search(r"PGDT_PUB_DSN|pgdt_pub|--target\b|DBT_ENV_SECRET", text), name
 
