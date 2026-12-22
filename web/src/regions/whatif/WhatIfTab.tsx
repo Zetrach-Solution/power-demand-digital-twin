@@ -11,10 +11,13 @@ import { nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
 import { useGrid } from "@/state/store";
 import { scenarioRunOf } from "@/state/url";
+import { Assumptions } from "./Assumptions";
 import {
+  DISPATCH_ROW,
   FIELDS,
   HEADROOM_KINDS,
   KINDS,
+  KIND_ROW,
   DISPATCHES,
   NEW_PART,
   PARTS_MAX,
@@ -52,15 +55,6 @@ const FIELD_ROW: Record<Field, string> = {
   power_kw: "What-if, power",
   duration_h: "What-if, duration",
   round_trip_efficiency: "What-if, efficiency",
-};
-const KIND_ROW: Record<Kind, string> = {
-  add_load: "What-if, kind, demand",
-  add_storage: "What-if, kind, storage",
-  add_pv: "What-if, kind, pv",
-};
-const DISPATCH_ROW: Record<Dispatch, string> = {
-  reverse_flow: "What-if, dispatch, reverse flow",
-  peak_shave: "What-if, dispatch, peak shave",
 };
 
 /**
@@ -310,6 +304,9 @@ export function WhatIfTab() {
           run={all.find((r) => r.run_id === runId)?.base_case}
           lang={lang}
         />
+      )}
+      {!comparing && status === "succeeded" && runId && (
+        <Assumptions run={all.find((r) => r.run_id === runId)} station={focus} lang={lang} />
       )}
       {!comparing && status === "succeeded" && kpis.data && (
         <StorageHint rows={kpis.data} station={focus} lang={lang} />

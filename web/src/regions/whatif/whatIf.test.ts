@@ -42,6 +42,10 @@ import {
   type Kind,
   type Profile,
   type Values,
+  type Assumption,
+  type Modification,
+  assumptionsOf,
+  assumptionsText,
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
@@ -579,5 +583,110 @@ describe("the limiting hour (#1625)", () => {
     const r = limitingHour(year([1, 9.5, 2]))!;
     expect([r.side, r.hour, r.firstPastHour]).toEqual(["forward", 1, null]);
     expect(r.slackMw).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe("the scenario assumptions (#1643)", () => {
+  const base_case = { model_name: "model-name-not-shown", alias: "champion", weather_year: 2024 };
+  const run = (modifications: Modification[]) => ({ modifications, base_case, spec_hash: "abc123" });
+  const store: Modification = {
+    type: "add_storage",
+    station_id: "A/1",
+    power_kw: 2000,
+    duration_h: 4,
+    round_trip_efficiency: 0.9,
+    dispatch: "peak_shave",
+  };
+  const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 5000 };
+  const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 3000, profile: "demand" };
+  const sources = async () => (await createFixtureData("member").getRegisterSources())!;
+  const rowsOf = async (
+    mods: Modification[],
+    hourly: { operating_margin: number } | null = { operating_margin: 0.9 },
+  ) => {
+    const i18n = createI18n(SERVED_COPY, {}, "en");
+    const t = i18n.getFixedT("en", "headroom");
+    return {
+      t,
+      rows: assumptionsOf(run(mods), hourly, "2026-10-20T03:00:00Z", await sources(), t, {
+        lang: "en",
+        nameOf: (k) => (k === "A/1" ? "Station One" : undefined),
+      }),
+    };
+  };
+  const find = (rows: Assumption[], label: string) => rows.filter((r) => r.label === label);
+
+  it("lists one part as entered, with its station's name and key, its model's fields and their units", async () => {
+    const { t, rows } = await rowsOf([store]);
+    expect(rows[0]!.label).toBe(t("What-if, part", { n: "1" }));
+    expect(rows[0]!.value).toContain("Station One (A/1)");
+    expect(rows[0]!.value).toContain(t("What-if, kind, storage"));
+    expect(rows.slice(1, 5).map((r) => [r.value, r.unit])).toEqual([
+      ["2,000", "kW"],
+      ["4", t("What-if, unit, hours")],
+      ["90%", ""],
+      [t("What-if, dispatch, peak shave"), ""],
+    ]);
+    expect(find(rows, t("What-if, assumptions, weather year"))[0]!.value).toBe("2024");
+    expect(find(rows, t("What-if, assumptions, data date"))[0]!.value).toBe("20 October 2026");
+    expect(find(rows, t("What-if, hourly, margin"))[0]!.value).toBe("90%");
+    expect(find(rows, t("What-if, assumptions, spec"))[0]!.value).toBe("abc123");
+    expect(rows.at(-1)!.value).toBe(t("Series export, terms", { ns: "workbench" }));
+    expect(rows.some((r) => r.value === t("What-if, caveat"))).toBe(true);
+    expect(rows.some((r) => r.value === t("Footer, caveat", { ns: "workbench" }))).toBe(true);
+  });
+  it("lists a combined project's parts in the order entered, each with its own fields", async () => {
+    const { t, rows } = await rowsOf([pv, store, load]);
+    const heads = rows.filter((r) => r.label.startsWith("Part "));
+    expect(heads.map((r) => r.label)).toEqual(["Part 1", "Part 2", "Part 3"]);
+    expect(heads.map((r) => r.value)).toEqual(
+      [t("What-if, kind, pv"), t("What-if, kind, storage"), t("What-if, kind, demand")].map((k) =>
+        expect.stringContaining(k),
+      ),
+    );
+    expect(find(rows, t("What-if, profile"))[0]!.value).toBe(t("What-if, profile, demand"));
+    expect(find(rows, t("What-if, assumptions, size")).map((r) => r.value)).toEqual(["5,000", "3,000"]);
+  });
+  it("gives the not-served row and no number when the hours are not served", async () => {
+    const { t, rows } = await rowsOf([store], null);
+    const margin = find(rows, t("What-if, hourly, margin"));
+    expect(margin).toEqual([
+      {
+        label: t("What-if, hourly, margin"),
+        value: t("What-if, assumptions, margin, not served"),
+        unit: "",
+        source: "",
+      },
+    ]);
+    expect(margin[0]!.value).not.toMatch(/\d/);
+  });
+  it("gives a source its files' dates where it has them, and what it provides alone where it has none", async () => {
+    const { t, rows } = await rowsOf([store]);
+    for (const s of await sources()) {
+      const row = find(rows, s.en.source)[0]!;
+      expect(row.source).toBe(s.en.publisher);
+      const dates = Object.values(s.vintage?.en ?? {});
+      if (dates.length === 0) expect(row.value).toBe(s.en.provides);
+      else for (const d of dates) expect(row.value).toContain(d);
+    }
+    expect((await sources()).some((s) => s.vintage === undefined)).toBe(true);
+    expect((await sources()).some((s) => s.vintage !== undefined)).toBe(true);
+    expect(t("What-if, assumptions, vintage")).toContain("{provides}");
+  });
+  it("names no run id and no model name, and copies as one line per row", async () => {
+    const { rows } = await rowsOf([store, pv]);
+    const text = assumptionsText(rows);
+    expect(text).not.toContain("model-name-not-shown");
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    for (const r of rows) expect(`${r.label}${r.value}`).not.toContain(base_case.model_name);
+    expect(text.split("\n")).toHaveLength(rows.length);
+    expect(text.split("\n")[1]).toBe(`${rows[1]!.label}: 2,000 kW (${rows[1]!.source})`);
+  });
+  it("has every row in both languages", () => {
+    const keys = ["", ", intro", ", item", ", value", ", station", ", size", ", power", ", duration", ", weather year"];
+    const more = [", data date", ", margin, not served", ", spec", ", vintage", ", entered", ", estimate", ", rule"];
+    for (const lang of ["en", "ja"] as const)
+      for (const k of [...keys, ...more, ", note", ", terms", ", copy", ", copied"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, assumptions${k}`], `${lang} ${k}`).toBeTruthy();
   });
 });

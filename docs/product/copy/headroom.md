@@ -538,6 +538,15 @@ first. The rows live here, not in a file of their own, because the tab is part o
   (`{size}`) marks the size entered. "What-if, curve, overload" and "What-if, curve, curtailed" caption a table and
   head its chart; the curtailed one shows only when some point is above zero, in "What-if, unit, energy, large".
   "What-if, curve, none" is a run without a curve. No row gives a verdict on any size.
+- **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
+  a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
+  assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
+  file, project" (`{station}` is "What-if, assumptions, station"), then its fields as entered; the weather year, the
+  data date, "What-if, hourly, margin" (or "What-if, assumptions, margin, not served", never a typed figure), the spec
+  hash, one row per register source in the page's language ("What-if, assumptions, vintage" where the row has dated
+  files), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms". "What-if, assumptions, copy" puts
+  the rows on the clipboard as `label: value unit (source)` lines and announces "What-if, assumptions, copied". It
+  names no model, alias, version or run id (decision 0041 point 4) and no verdict.
 
 | Key | EN |
 |---|---|
@@ -642,6 +651,26 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, limiting, past | {value} past |
 | What-if, limiting, first past | First hour past the margin |
 | What-if, limiting, never past | No hour of the year goes past the margin on this side. |
+| What-if, assumptions | Scenario assumptions |
+| What-if, assumptions, intro | What this run was screened with: each input with its unit and where it comes from, and the public sources the estimate rests on. It describes this one run only; it is not a ranking, a verdict or an input set for a connection study. |
+| What-if, assumptions, item | Assumption |
+| What-if, assumptions, value | Value |
+| What-if, assumptions, station | {name} ({key}) |
+| What-if, assumptions, size | Size, highest hour of the year |
+| What-if, assumptions, power | Power |
+| What-if, assumptions, duration | Hours at full power |
+| What-if, assumptions, weather year | Weather year |
+| What-if, assumptions, data date | Data as of |
+| What-if, assumptions, margin, not served | Not shown: this run's hours are not served, so its margin is not either. |
+| What-if, assumptions, spec | Scenario spec hash |
+| What-if, assumptions, vintage | {provides}. Dates of the files held: {dates} |
+| What-if, assumptions, entered | as entered |
+| What-if, assumptions, estimate | the published estimate |
+| What-if, assumptions, rule | share of the operating capacity |
+| What-if, assumptions, note | Note |
+| What-if, assumptions, terms | Terms |
+| What-if, assumptions, copy | Copy as text |
+| What-if, assumptions, copied | Copied |
 | What-if, storage hint | Storage sizing hint |
 | What-if, storage hint, intro | The battery that would keep this run's year at or under the operating margin on the load side, sized by one stated rule: it discharges whatever flows above the margin, and in the other hours charges from the grid without lifting the flow above it. A screening figure for this substation and this run. |
 | What-if, storage hint, power | Power (MW) |
@@ -757,6 +786,26 @@ JA UI copy:
 | What-if, limiting, past | {value}超過 |
 | What-if, limiting, first past | 運用マージンを初めて超える時間 |
 | What-if, limiting, never past | この側では、1年間のどの時間も運用マージンを超えません。 |
+| What-if, assumptions | 試算の前提 |
+| What-if, assumptions, intro | この試算に用いた入力を、単位と出どころとともに並べ、推計のもとになった公開の出典を添えています。この1件の試算を説明するものであり、順位づけや判定ではなく、接続検討に用いる入力でもありません。 |
+| What-if, assumptions, item | 前提 |
+| What-if, assumptions, value | 値 |
+| What-if, assumptions, station | {name}({key}) |
+| What-if, assumptions, size | 規模(年間で最も大きい時間の値) |
+| What-if, assumptions, power | 出力 |
+| What-if, assumptions, duration | 最大出力で続く時間 |
+| What-if, assumptions, weather year | 気象年 |
+| What-if, assumptions, data date | データの時点 |
+| What-if, assumptions, margin, not served | 表示しません。この試算の時間別の結果を提供していないため、運用マージンも示しません。 |
+| What-if, assumptions, spec | 試算条件のハッシュ |
+| What-if, assumptions, vintage | {provides}。保有しているファイルの日付:{dates} |
+| What-if, assumptions, entered | 入力値 |
+| What-if, assumptions, estimate | 公開している推計 |
+| What-if, assumptions, rule | 運用容量に対する割合 |
+| What-if, assumptions, note | 注記 |
+| What-if, assumptions, terms | 利用条件 |
+| What-if, assumptions, copy | テキストとしてコピー |
+| What-if, assumptions, copied | コピーしました |
 | What-if, storage hint | 蓄電池の規模の目安 |
 | What-if, storage hint, intro | この試算の1年間について、順方向のネット潮流を運用マージン以下に保つ蓄電池の規模を、定めた一つの規則で求めた値です。運用マージンを超える分を放電し、それ以外の時間には潮流が運用マージンを超えない範囲で系統から充電します。この配変とこの試算についてのスクリーニングの値です。 |
 | What-if, storage hint, power | 出力(MW) |
