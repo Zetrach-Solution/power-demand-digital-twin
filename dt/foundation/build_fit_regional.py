@@ -122,7 +122,9 @@ def muni2u(name):
     return PREF2U.get(pref)
 
 
-if __name__ == "__main__":
+def main():
+    """Reads XLSX from the working directory and writes the two CSV files there. Not a runnable script (the gate's no-new-entry-point):
+    a caller imports it and calls main()."""
     sys.stdout.reconfigure(encoding="utf-8")
     wb = openpyxl.load_workbook(XLSX, read_only=True)
     tot = {}
