@@ -465,6 +465,8 @@ svc_host_services:
     # (KillMode=mixed) and exits non-zero when one dies or a listener is beyond loopback, so Restart=on-failure starts it again. Its
     # tasks' /tmp is this service's own on a shared server (PrivateTmp). It reads its DAGs from the clone the deploy moves (a LocalDagBundle).
     # The retention of its task logs, ~/airflow-pgdt/logs, is by age in ~/.config/user-tmpfiles.d/pgdt.conf (install_user_env.sh, role svc).
+    # PGDT_LINEAGE=on: its OpenLineage events go to Marquez on this account's loopback (the lineage units); pgdt_setting reads the
+    # environment before host.env, so a host.env line PGDT_LINEAGE=off no longer counts.
     units:
       pgdt-airflow.service: |
         [Unit]
@@ -477,6 +479,7 @@ svc_host_services:
         WorkingDirectory=%h/pgdt/repo
         Environment=PGDT_HOME=%h/pgdt
         Environment=DOCKER_HOST=unix://%t/docker.sock
+        Environment=PGDT_LINEAGE=on
         ExecStart=/bin/bash %h/pgdt/repo/orchestration/wsl/start_airflow.sh
         KillMode=mixed
         TimeoutStopSec=90
@@ -642,13 +645,15 @@ svc_host_services:
         [Install]
         WantedBy=default.target
   lineage:
-    command: Marquez 0.51.1, the OpenLineage backend of decisions 0049 and 0082, three containers on the Docker network pgdt-lineage; its database pgdt_marquez_db (PostgreSQL, role and database marquez, the volume pgdt_marquez_data), the API pgdt-marquez on 127.0.0.1:15000 and its admin port (health) on 127.0.0.1:15001, and the web UI pgdt-marquez-web on 127.0.0.1:13000; written, enabled by hand (RUNBOOK, "Lineage on ESI (Marquez)")
-    # No Compose here, a unit each, as the lake's. Images pinned by tag and digest, pulled once by the Lead (`--pull never` makes a missing one
-    # an error); the database's is MLflow's backend store image. Marquez has no sign-in, so every published port is on the loopback (a person
-    # reaches the UI through an SSH tunnel) and the database publishes none. The one secret is db.password of the folder the host setting
-    # PGDT_LINEAGE_SECRETS_DIR names: the database's password file, and read into the API's environment, never onto a command line or into a
-    # unit's text. orchestration/lineage/marquez.yml is the API's configuration. A start of the API ends when its
-    # health answers.
+    command: Marquez 0.51.1, the OpenLineage backend of decisions 0049 and 0082, three containers on the Docker network pgdt-lineage; its database pgdt_marquez_db (PostgreSQL, role and database marquez, the volume pgdt_marquez_data), the API pgdt-marquez on 127.0.0.1:15000 and its admin port (health) on 127.0.0.1:15001, and the web UI pgdt-marquez-web on 127.0.0.1:13000; written, enabled and started by the installer (RUNBOOK, "Lineage on ESI (Marquez)")
+    # No Compose here, a unit each, as the lake's. Images pinned by tag and digest, so `--pull missing` fetches exactly that image on a first
+    # start (TimeoutStartSec and the API's health wait cover a cold pull); the database's is MLflow's backend store image, and its start makes
+    # the volume when missing. Marquez has no sign-in, so every published port is on the loopback (a person reaches the UI through an SSH
+    # tunnel) and the database publishes none. The one secret is db.password of the folder the host setting PGDT_LINEAGE_SECRETS_DIR names, else
+    # ~/.config/pgdt/lineage, made by install_user_env.sh --role svc before the volume exists: the database's password file, and read into the
+    # API's environment, never onto a command line or into a unit's text. orchestration/lineage/marquez.yml is the API's configuration. A
+    # start of the API ends when its health answers. `enabled: true`: the installer enables and starts these units (--now).
+    enabled: true
     units:
       pgdt-marquez-db.service: |
         [Unit]
@@ -661,12 +666,12 @@ svc_host_services:
         Environment=DOCKER_HOST=unix://%t/docker.sock
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lineage > /dev/null 2>&1 || %h/bin/docker network create pgdt-lineage'
         ExecStartPre=-%h/bin/docker rm --force pgdt_marquez_db
-        ExecStartPre=%h/bin/docker volume inspect pgdt_marquez_data
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"; for f in db.password; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-marquez-db: no $$f in the folder the host setting PGDT_LINEAGE_SECRETS_DIR names" >&2; exit 1; fi; done; exec %h/bin/docker run --pull never --rm --name pgdt_marquez_db --network pgdt-lineage --network-alias marquez-db --stop-timeout 120 --memory 512m --health-cmd "pg_isready -U marquez -d marquez" --health-interval 30s --env POSTGRES_DB=marquez --env POSTGRES_USER=marquez --env POSTGRES_PASSWORD_FILE=/run/secrets/marquez_db_password --volume "$$dir/db.password":/run/secrets/marquez_db_password:ro --volume pgdt_marquez_data:/var/lib/postgresql/data postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94'
+        ExecStartPre=%h/bin/docker volume create pgdt_marquez_data
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"; dir="$${dir:-%h/.config/pgdt/lineage}"; for f in db.password; do if [ ! -f "$$dir/$$f" ]; then echo "pgdt-marquez-db: no $$f in the folder $$dir (PGDT_LINEAGE_SECRETS_DIR, else ~/.config/pgdt/lineage)" >&2; exit 1; fi; done; exec %h/bin/docker run --pull missing --rm --name pgdt_marquez_db --network pgdt-lineage --network-alias marquez-db --stop-timeout 120 --memory 512m --health-cmd "pg_isready -U marquez -d marquez" --health-interval 30s --env POSTGRES_DB=marquez --env POSTGRES_USER=marquez --env POSTGRES_PASSWORD_FILE=/run/secrets/marquez_db_password --volume "$$dir/db.password":/run/secrets/marquez_db_password:ro --volume pgdt_marquez_data:/var/lib/postgresql/data postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94'
         ExecStop=%h/bin/docker stop --time 120 pgdt_marquez_db
         Restart=on-failure
         RestartSec=30
-        TimeoutStartSec=120
+        TimeoutStartSec=300
         TimeoutStopSec=180
 
         [Install]
@@ -683,12 +688,12 @@ svc_host_services:
         Environment=DOCKER_HOST=unix://%t/docker.sock
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lineage > /dev/null 2>&1 || %h/bin/docker network create pgdt-lineage'
         ExecStartPre=-%h/bin/docker rm --force pgdt-marquez
-        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"; for f in db.password; do if [ -z "$$dir" ] || [ ! -f "$$dir/$$f" ]; then echo "pgdt-marquez: no $$f in the folder the host setting PGDT_LINEAGE_SECRETS_DIR names" >&2; exit 1; fi; done; MARQUEZ_DB_PASSWORD="$$(head -n 1 "$$dir/db.password")"; export MARQUEZ_DB_PASSWORD; exec %h/bin/docker run --pull never --rm --name pgdt-marquez --network pgdt-lineage --network-alias marquez --cap-drop ALL --security-opt no-new-privileges --memory 1g --publish 127.0.0.1:15000:5000 --publish 127.0.0.1:15001:5001 --env MARQUEZ_DB_PASSWORD --env MARQUEZ_CONFIG=/etc/marquez/marquez.yml --env MARQUEZ_PORT=5000 --env MARQUEZ_ADMIN_PORT=5001 --env POSTGRES_HOST=marquez-db --volume %h/pgdt/repo/orchestration/lineage/marquez.yml:/etc/marquez/marquez.yml:ro marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50'
-        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 90); do if curl -fsS -o /dev/null http://127.0.0.1:15001/healthcheck; then exit 0; fi; sleep 2; done; echo "pgdt-marquez: /healthcheck did not answer on 127.0.0.1:15001 in 180 s" >&2; exit 1'
+        ExecStart=/bin/bash -c '. conf/deploy/host_env.sh; dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"; dir="$${dir:-%h/.config/pgdt/lineage}"; for f in db.password; do if [ ! -f "$$dir/$$f" ]; then echo "pgdt-marquez: no $$f in the folder $$dir (PGDT_LINEAGE_SECRETS_DIR, else ~/.config/pgdt/lineage)" >&2; exit 1; fi; done; MARQUEZ_DB_PASSWORD="$$(head -n 1 "$$dir/db.password")"; export MARQUEZ_DB_PASSWORD; exec %h/bin/docker run --pull missing --rm --name pgdt-marquez --network pgdt-lineage --network-alias marquez --cap-drop ALL --security-opt no-new-privileges --memory 1g --publish 127.0.0.1:15000:5000 --publish 127.0.0.1:15001:5001 --env MARQUEZ_DB_PASSWORD --env MARQUEZ_CONFIG=/etc/marquez/marquez.yml --env MARQUEZ_PORT=5000 --env MARQUEZ_ADMIN_PORT=5001 --env POSTGRES_HOST=marquez-db --volume %h/pgdt/repo/orchestration/lineage/marquez.yml:/etc/marquez/marquez.yml:ro marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50'
+        ExecStartPost=/bin/bash -c 'for i in $$(seq 1 150); do if curl -fsS -o /dev/null http://127.0.0.1:15001/healthcheck; then exit 0; fi; sleep 2; done; echo "pgdt-marquez: /healthcheck did not answer on 127.0.0.1:15001 in 300 s" >&2; exit 1'
         ExecStop=%h/bin/docker stop --time 30 pgdt-marquez
         Restart=on-failure
         RestartSec=30
-        TimeoutStartSec=240
+        TimeoutStartSec=360
         TimeoutStopSec=60
 
         [Install]
@@ -705,11 +710,11 @@ svc_host_services:
         Environment=DOCKER_HOST=unix://%t/docker.sock
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-lineage > /dev/null 2>&1 || %h/bin/docker network create pgdt-lineage'
         ExecStartPre=-%h/bin/docker rm --force pgdt-marquez-web
-        ExecStart=%h/bin/docker run --pull never --rm --name pgdt-marquez-web --network pgdt-lineage --network-alias marquez-web --cap-drop ALL --security-opt no-new-privileges --memory 256m --publish 127.0.0.1:13000:3000 --env MARQUEZ_HOST=marquez --env MARQUEZ_PORT=5000 --env WEB_PORT=3000 marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
+        ExecStart=%h/bin/docker run --pull missing --rm --name pgdt-marquez-web --network pgdt-lineage --network-alias marquez-web --cap-drop ALL --security-opt no-new-privileges --memory 256m --publish 127.0.0.1:13000:3000 --env MARQUEZ_HOST=marquez --env MARQUEZ_PORT=5000 --env WEB_PORT=3000 marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
         ExecStop=%h/bin/docker stop --time 30 pgdt-marquez-web
         Restart=on-failure
         RestartSec=30
-        TimeoutStartSec=120
+        TimeoutStartSec=300
         TimeoutStopSec=60
 
         [Install]

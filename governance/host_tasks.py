@@ -35,12 +35,11 @@ render      Prints, for one declared task or all of them, the PowerShell that sa
             settings compare does not read are fixed: a new run is ignored while one runs, a missed run starts when the host is next
             available, and the battery is ignored. A task that names the jobs checkout is not registered while that checkout has no venv,
             and one that names the ops checkout is not registered while there is no clone there.
-            For a unit's file name of user_host_services, stg_host_services, svc_host_services or prd_host_services (the user-space host: a
-            Linux account with no sudo, RUNBOOK "A user-space host (no sudo)"; the last three hold the services of the accounts pgdt-stg,
-            pgdt-svc, to-do E13, and pgdt-prd there) it prints that unit's text as declared; such a unit holds no placeholder. orchestration/host/install_user_env.sh installs
-            those of its role (HOST_ROLES), then the unit files of conf/deploy/systemd/common and <role>/ as they are (decision 0079: every
-            timer of that host), and enables each timer whose file has [Install]; a long-running service is enabled by hand (RUNBOOK names
-            the step); compare does not read that host.
+            For a unit's file name of user_host_services, stg_host_services, svc_host_services or prd_host_services (the user-space host,
+            RUNBOOK "A user-space host (no sudo)": the accounts user, pgdt-stg, pgdt-svc and pgdt-prd) it prints that unit's text as declared,
+            with no placeholder. orchestration/host/install_user_env.sh installs those of its role (HOST_ROLES), then the unit files of
+            conf/deploy/systemd/common and <role>/ as they are (decision 0079), enables each timer whose file has [Install] and each unit
+            `render --enabled <role>` prints (`enabled: true`); any other service is enabled by hand (RUNBOOK); compare does not read that host.
 checkout    Moves the jobs checkout (the host setting PGDT_JOBS_CHECKOUT), the code every task of the file runs, apart from the main checkout,
             which the Lead moves after each merge and api_lan serves from; the pattern of the release checkouts of decision 0051, slice 1.
             It is a worktree of the repository this script runs from (the main checkout), detached and locked against `git worktree prune`.
@@ -119,14 +118,14 @@ ISO_DURATION = re.compile(r"^P(?!$)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
 
 # A systemd unit of the user-space host's sections: its entry's fields, its file name, and the lines read from its text.
 TIMER_FIELDS = {"schedule", "command", "healthchecks", "enabled", "units"}
-SERVICE_FIELDS = {"command", "units"}
+SERVICE_FIELDS = {"command", "units"}                                             # and `enabled: true`, optional: the installer enables them
 UNIT_NAME = re.compile(r"^pgdt-[a-z0-9-]+\.(service|timer)$")
 UNIT_ENVIRONMENT = re.compile(r"^Environment=(.*)$", re.M)
 UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      # a repository script an Exec line runs, by its relative path
 
 # The long-running systemd user services of the user-space host, installed by orchestration/host/install_user_env.sh --role <role> (HOST_ROLES):
 # user_host_services (role user), and those of the staging account pgdt-stg, the data platform account pgdt-svc (E13) and the production account pgdt-prd (E21b).
-# No placeholder; each is enabled by hand (RUNBOOK names the step). A unit's file name is one text on that host. Every timer of that host is a
+# No placeholder; each is enabled by hand (RUNBOOK names the step) unless its entry says `enabled: true`. A unit's file name is one text on that host. Every timer of that host is a
 # unit file of conf/deploy/systemd/common (every role's housekeeping) or <role> (decision 0079).
 USER_HOST_SERVICES, STG_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES = "user_host_services", "stg_host_services", "svc_host_services", "prd_host_services"
 HOST_ROLES = {"user": (USER_HOST_SERVICES,), "stg": (STG_HOST_SERVICES,), "svc": (SVC_HOST_SERVICES,), "prd": (PRD_HOST_SERVICES,)}
@@ -315,8 +314,8 @@ def load(path=DECLARED):
     for section, what in ((USER_HOST_SERVICES, "user-space host service"), (STG_HOST_SERVICES, "staging account service"), (SVC_HOST_SERVICES, "data platform account service"), (PRD_HOST_SERVICES, "production account service")):
         for name, service in (doc.get(section) or {}).items():
             where = f"{path}: {what} {name}"
-            if not isinstance(service, dict) or set(service) != SERVICE_FIELDS:
-                raise ValueError(f"{where}: needs exactly {sorted(SERVICE_FIELDS)}")
+            if not isinstance(service, dict) or set(service) - {"enabled"} != SERVICE_FIELDS or service.get("enabled", True) is not True:
+                raise ValueError(f"{where}: needs exactly {sorted(SERVICE_FIELDS)}, and `enabled: true` or no `enabled`")
             units = service["units"]
             if not isinstance(units, dict) or not units or not all(str(u).endswith(".service") for u in units):
                 raise ValueError(f"{where}: `units` must map each .service file name to its text (a long-running service has no timer)")
@@ -1227,6 +1226,7 @@ def main(argv=None):
     r = sub.add_parser("render", help="print the PowerShell that would register a task as declared, or a user-space host unit's text; installs nothing")
     r.add_argument("task", nargs="?", help="the task name, or a user-space host unit's file name")
     r.add_argument("--all", action="store_true", help="every declared task")
+    r.add_argument("--enabled", choices=tuple(HOST_ROLES), help="the file names of the role's units declared `enabled: true`, one a line")
     r.add_argument("--declared", default=str(DECLARED), help=argparse.SUPPRESS)
     k = sub.add_parser("checkout", help="move the jobs checkout (PGDT_JOBS_CHECKOUT) or the ops checkout (PGDT_OPS_CHECKOUT) to a merged "
                                         "commit, or show where it is")
@@ -1248,6 +1248,9 @@ def main(argv=None):
         return checkout_main(a)
     declared = load(a.declared)
     if a.mode == "render":
+        if a.enabled:                                                     # what install_user_env.sh enables and starts (--now)
+            print("".join(f"{u}\n" for s in HOST_ROLES[a.enabled] for e in declared[s].values() if e.get("enabled") for u in e["units"]), end="")
+            return 0
         if bool(a.task) == a.all:
             print("name one task or unit, or --all")
             return 2

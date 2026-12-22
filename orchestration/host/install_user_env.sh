@@ -26,7 +26,8 @@
 #      adds Airflow's task logs and the landing folder to the retention, and the development database's handoff folder (devdb_handoff).
 #   5. the units of the role into ~/.config/systemd/user: its services of conf/deploy/host_tasks.yaml, rendered, then the unit files of
 #      conf/deploy/systemd/common and <role> as they are (decision 0079). Each timer whose file has [Install] is enabled; any other is
-#      written disabled. A service is written and never enabled here: the RUNBOOK's section of each does it.
+#      written disabled. A service declared `enabled: true` (host_tasks.py render --enabled; the role svc's Marquez password made once before,
+#      lineage_secret) is enabled and started; any other is written only, and the RUNBOOK's section of each enables it.
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
 #
 # --disk-budget: du of ~/pgdt and of the Docker data root (`docker info`, else ~/.local/share/docker; du runs in rootless Docker's user
@@ -570,11 +571,18 @@ devdb_handoff() {  # the role svc: the folder the restore drill hands the develo
   summary+=("handoff:  $dir (0750), read by ${reader:-no one yet} through its ACL; the drill writes it, devdb pull reads it")
 }
 
+lineage_secret() { # the role svc: Marquez's db.password, made once while its database's volume does not exist; never overwritten or printed
+  local dir; dir="$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"; dir="${dir:-$HOME/.config/pgdt/lineage}"
+  if [ -f "$dir/db.password" ]; then echo "ok: $dir/db.password"
+  elif "$DOCKER" volume inspect pgdt_marquez_data > /dev/null 2>&1; then failed+=("lineage: the volume pgdt_marquez_data exists and $dir/db.password does not; put its password back (a new one would lock Marquez out)")
+  else run sh -c 'umask 077 && mkdir -p "$1" && chmod 0700 "$1" && openssl rand -hex 24 > "$1/db.password"' lineage_secret "$dir"; fi
+}
+
 # ---- 5. the units of the role: those of conf/deploy/host_tasks.yaml, rendered, then the unit files of conf/deploy/systemd/common and <role>
 
 install_units() {
   local -a py=()
-  local unit text reload=no pyyaml file units="$REPO/conf/deploy/systemd"
+  local unit text reload=no pyyaml file enabled units="$REPO/conf/deploy/systemd"
   if [ -n "${PGDT_PYTHON:-}" ]; then
     py=("$PGDT_PYTHON")
   elif [ -x "$REPO/.venv/bin/python" ]; then
@@ -587,10 +595,7 @@ install_units() {
     return 0
   fi
   for unit in ${ROLE_UNITS[$role]}; do
-    if ! text="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render "$unit" | tr -d '\r')"; then
-      echo "cannot render $unit from conf/deploy/host_tasks.yaml" >&2
-      exit 1
-    fi
+    text="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render "$unit" | tr -d '\r')" || { echo "cannot render $unit from conf/deploy/host_tasks.yaml" >&2; exit 1; }
     put_file "$UNIT_DIR/$unit" 644 "$text"
     if [ "$changed" = yes ]; then reload=yes; fi
   done
@@ -599,30 +604,20 @@ install_units() {
     if [ "$changed" = yes ]; then reload=yes; fi
   done
   if [ "$reload" = yes ]; then run systemctl --user daemon-reload; fi
-  # each timer file with an [Install] section; any other timer is written and left alone
-  for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||'); do
+  enabled="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render --enabled "$role" | tr -d '\r')" || { echo "cannot read the enabled services" >&2; exit 1; }
+  # each timer file with an [Install] section, then each service declared `enabled: true`; any other unit is written and left alone
+  for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||') $enabled; do
     if systemctl --user is-enabled --quiet "$unit" 2> /dev/null && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
       echo "ok: $unit is enabled and active"
     else
-      run systemctl --user enable --now "$unit"
+      run systemctl --user enable --now "$unit" || failed+=("$unit did not start: journalctl --user -u $unit says why")
     fi
   done
   summary+=("timers:   pgdt-docker-hygiene.timer (unused images after 24 h, build cache 20 GB), pgdt-disk-budget.timer (${PGDT_DISK_BUDGET_GB:-$BUDGET_GB} GB by default)")
-  if [ "$role" = svc ]; then
-    summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45), pgdt-lineage-restic (04:15), pgdt-restic-check (Sunday 05:00) and pgdt-airflow-restic-drill (the first Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores); pgdt-offsite-check (the second Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, The off-site copy check of pgdt-svc)")
-    summary+=("services: pgdt-db.service written, enabled by hand once record restore has made its container (RUNBOOK, Warehouse of record on ESI)")
-    summary+=("services: pgdt-airflow-db and pgdt-airflow written, enabled by hand (RUNBOOK, The data platform on ESI); pgdt-mlflow-db, pgdt-mlflow and pgdt-mlflow-proxy written, enabled by hand (RUNBOOK, MLflow on ESI); pgdt-lake-db, pgdt-lake-s3 and pgdt-polaris written, enabled by hand (RUNBOOK, The lake on ESI); pgdt-marquez-db, pgdt-marquez and pgdt-marquez-web written, enabled by hand (RUNBOOK, Lineage on ESI (Marquez))")
-    summary+=("services: pgdt-prometheus, pgdt-otelcol, pgdt-grafana, pgdt-blackbox and pgdt-statsd-exporter written, enabled by hand (RUNBOOK, Observability on ESI (decision 0058))")
-    return 0
-  fi
-  if [ "$role" = prd ]; then
-    summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-restore-drill and pgdt-prd-offsite-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run; pgdt-prd-keycloak-restic (02:05), pgdt-prd-pub-restic (02:30) and pgdt-prd-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores)")
-    summary+=("services: pgdt-prd-pubdb, pgdt-prd-api, pgdt-prd-web, pgdt-prd-kcdb and pgdt-prd-keycloak written, enabled by hand (RUNBOOK, Production on ESI); pgdt-prd-otelcol too (RUNBOOK, Observability on ESI (decision 0058))")
-    return 0
-  fi
-  if [ "$role" = stg ]; then summary+=("services: pgdt-stg-pubdb, pgdt-stg-api and pgdt-stg-web written, enabled by hand (RUNBOOK, Staging on ESI); pgdt-stg-otelcol too (RUNBOOK, Observability on ESI (decision 0058))"); return 0; fi
-  summary+=("services: pgdt-runner-scaler.service written, enabled by hand (RUNBOOK, Runner pool on ESI)")
-  summary+=("services: pgdt-dev-db.service written, enabled by hand; pgdt-dev-db-refresh.timer (hourly, devdb pull) enabled, a no-op without a copy (RUNBOOK, Development database on ESI)")
+  summary+=("services: ${enabled:+${enabled//$'\n'/ } enabled and started (enabled: true in conf/deploy/host_tasks.yaml); }the role's other services written, each enabled by hand as its RUNBOOK section says")
+  if [ "$role" = svc ]; then summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45), pgdt-lineage-restic (04:15), pgdt-restic-check (Sunday 05:00) and pgdt-airflow-restic-drill (the first Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores); pgdt-offsite-check (the second Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, The off-site copy check of pgdt-svc)"); fi
+  if [ "$role" = prd ]; then summary+=("timers:   pgdt-prd-keycloak-backup (01:45), pgdt-prd-pub-backup (02:50) and pgdt-prd-offsite-backup (04:00) enabled; pgdt-prd-restore-drill and pgdt-prd-offsite-drill written, disabled until the Lead's first run by hand; pgdt-prd-quarantine-expiry written, disabled until the Lead's first dry run; pgdt-prd-keycloak-restic (02:05), pgdt-prd-pub-restic (02:30) and pgdt-prd-restic-check (Sunday 05:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores)"); fi
+  if [ "$role" = user ]; then summary+=("timers:   pgdt-dev-db-refresh.timer (hourly, devdb pull) enabled, a no-op without a copy (RUNBOOK, Development database on ESI)"); fi
 }
 
 # ---- --disk-budget
@@ -694,7 +689,7 @@ main() {
   fix_path
   echo "== 4. layout and retention"
   fix_layout
-  if [ "$role" = svc ]; then devdb_handoff; fi
+  if [ "$role" = svc ]; then devdb_handoff; lineage_secret; fi
   echo "== 5. units (role $role)"
   install_units
 
