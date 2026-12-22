@@ -40,6 +40,10 @@ import {
   specOf,
   storageHintOf,
   DISPATCHES,
+  CONNECTIONS,
+  LOAD_CURTAILED,
+  loadConnectionsOf,
+  type Connection,
   type Dispatch,
   type Kind,
   type Profile,
@@ -52,11 +56,17 @@ import {
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
-const part = (kind: Kind, profile: Profile = "flat", dispatch: Dispatch = "reverse_flow") => ({
+const part = (
+  kind: Kind,
+  profile: Profile = "flat",
+  dispatch: Dispatch = "reverse_flow",
+  connection: Connection = "firm",
+) => ({
   kind,
   values,
   profile,
   dispatch,
+  connection,
 });
 
 describe("a listed run's project", () => {
@@ -154,6 +164,36 @@ describe("the spec the tab submits", () => {
       ]);
     }
   });
+  it("carries a load's connection, leaving firm out as the API's canonical form does, and a re-opened run gives it back (#1681)", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    expect(NEW_PART.connection).toBe("firm");
+    const [firm, flexible] = CONNECTIONS.map(
+      (c) => specOf(base, "A/1", [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!,
+    );
+    expect(firm).toEqual({ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "demand" });
+    expect(flexible).toEqual({ ...firm, connection: "flexible" });
+    for (const c of CONNECTIONS) {
+      const back = partOf(specOf(base, "A/1", [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!);
+      expect([back.kind, back.profile, back.connection, back.values.size_kw]).toEqual([
+        "add_load",
+        "demand",
+        c,
+        "5000",
+      ]);
+    }
+    expect(partOf({ type: "add_pv", station_id: "A/1", size_kw: 1 }).connection).toBe("firm");
+  });
+  it("has a copy row for the connection select, each connection, the result table and the curve in both languages", () => {
+    const rows = [
+      "What-if, connection",
+      "What-if, connection, firm",
+      "What-if, connection, flexible",
+      "What-if, curve, flexible",
+    ];
+    const table = ["", ", firm size", ", hours", ", energy", ", share", ", caveat"].map((k) => `What-if, flexible${k}`);
+    for (const lang of ["en", "ja"] as const)
+      for (const row of [...rows, ...table]) expect(SERVED_COPY.headroom![lang]![row], `${lang} ${row}`).toBeTruthy();
+  });
   it("has a copy row for the dispatch select and each mode in both languages", () => {
     for (const lang of ["en", "ja"] as const)
       for (const row of ["", ", reverse flow", ", peak shave"])
@@ -233,11 +273,29 @@ describe("the sensitivity curve (#1544)", () => {
       row("sweep.50.overload_hours", 9, "B/2"),
     ];
     expect(curveOf(rows, "A/1", 2000)).toEqual([
-      { percent: 0, sizeKw: 0, overloadHours: 2, curtailedKwh: 0 },
-      { percent: 25, sizeKw: 500, overloadHours: 5, curtailedKwh: 0 },
-      { percent: 100, sizeKw: 2000, overloadHours: 50, curtailedKwh: 10 },
-      { percent: 400, sizeKw: 8000, overloadHours: 300, curtailedKwh: 90 },
+      { percent: 0, sizeKw: 0, overloadHours: 2, curtailedKwh: 0, loadCurtailedKwh: null },
+      { percent: 25, sizeKw: 500, overloadHours: 5, curtailedKwh: 0, loadCurtailedKwh: null },
+      { percent: 100, sizeKw: 2000, overloadHours: 50, curtailedKwh: 10, loadCurtailedKwh: null },
+      { percent: 400, sizeKw: 8000, overloadHours: 300, curtailedKwh: 90, loadCurtailedKwh: null },
     ]);
+  });
+  it("carries a flexible load's curtailed energy at 0, the sweep and the size entered, never a compare row (#1681)", () => {
+    const rows = [
+      row("overload_hours_base", 0),
+      row("overload_hours", 0),
+      row(LOAD_CURTAILED, 70),
+      row(`0.add_load.${LOAD_CURTAILED}`, 70),
+      row("sweep.25.overload_hours", 0),
+      row(`sweep.25.${LOAD_CURTAILED}`, 0),
+      row(`sweep.200.${LOAD_CURTAILED}`, 500),
+    ];
+    expect(curveOf(rows, "A/1", 100)!.map((p) => [p.percent, p.loadCurtailedKwh])).toEqual([
+      [0, 0],
+      [25, 0],
+      [100, 70],
+      [200, 500],
+    ]);
+    expect(compareRows(rows, "A/1").map((r) => r.kpi)).toEqual(["overload_hours"]);
   });
   it("is null for a run without sweep rows at the station: an older run, or a part with no size to scale", () => {
     expect(curveOf([row("overload_hours", 1), row("sweep.25.overload_hours", 1, "B/2")], "A/1", 100)).toBeNull();
@@ -252,6 +310,72 @@ describe("the sensitivity curve (#1544)", () => {
     expect(points.map((p) => p.percent)).toEqual([0, 25, 50, 75, 100, ...SWEEP_PERCENT.slice(3)]);
     const hours = points.map((p) => p.overloadHours!);
     expect(hours).toEqual([...hours].sort((a, b) => a - b));
+  });
+});
+
+describe("an added load's connection figures (#1681)", () => {
+  const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+  const load = (connection: Connection): Modification =>
+    ({ type: "add_load", station_id: "A/1", size_kw: 60, profile: "flat", connection }) as Modification;
+  const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 150 };
+  it("read each load part's own rows by position, its curtailment only when flexible, and nothing for another kind", () => {
+    const rows = [
+      row("0.add_pv.curtailed_energy_kwh", 5),
+      row("1.add_load.firm_size_kw", 50),
+      row("1.add_load.load_curtailed_hours", 6935),
+      row(`1.add_load.${LOAD_CURTAILED}`, 69350),
+      row("1.add_load.load_curtailed_share", 0.25),
+      row("2.add_load.firm_size_kw", 20),
+      row("2.add_load.firm_size_kw", 99, "B/2"),
+    ];
+    expect(loadConnectionsOf(rows, "A/1", [pv, load("flexible"), load("firm")])).toEqual([
+      {
+        position: 1,
+        connection: "flexible",
+        firmSizeKw: 50,
+        curtailedHours: 6935,
+        curtailedKwh: 69350,
+        curtailedShare: 0.25,
+      },
+      {
+        position: 2,
+        connection: "firm",
+        firmSizeKw: 20,
+        curtailedHours: null,
+        curtailedKwh: null,
+        curtailedShare: null,
+      },
+    ]);
+  });
+  it("read a run of one part by its bare rows, and give nothing for a run from before the firm size", () => {
+    const bare = [
+      row("firm_size_kw", 0),
+      row("load_curtailed_hours", 3),
+      row(LOAD_CURTAILED, 9),
+      row("load_curtailed_share", 0.5),
+    ];
+    expect(loadConnectionsOf(bare, "A/1", [load("flexible")])).toEqual([
+      { position: 0, connection: "flexible", firmSizeKw: 0, curtailedHours: 3, curtailedKwh: 9, curtailedShare: 0.5 },
+    ]);
+    expect(loadConnectionsOf([row("overload_hours", 1)], "A/1", [load("firm")])).toEqual([]);
+  });
+  it("come from the fixture's run of a flexible load, with its curve, and a firm load's run has no curtailment", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const rowsOf = async (connection: Connection) => {
+      const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", connection)]);
+      const { run_id } = await data.submitScenario(spec);
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+      return { rows: (await allKpis(data, run_id))!, mods: spec.modifications! };
+    };
+    const flexible = await rowsOf("flexible");
+    const [one] = loadConnectionsOf(flexible.rows, "AREA_A/S01", flexible.mods);
+    expect(one!.connection).toBe("flexible");
+    expect(one!.curtailedKwh).toBeGreaterThan(0);
+    expect(curveOf(flexible.rows, "AREA_A/S01", 5000)!.some((p) => (p.loadCurtailedKwh ?? 0) > 0)).toBe(true);
+    const firm = await rowsOf("firm");
+    expect(loadConnectionsOf(firm.rows, "AREA_A/S01", firm.mods)[0]!.curtailedKwh).toBeNull();
+    expect(curveOf(firm.rows, "AREA_A/S01", 5000)!.every((p) => p.loadCurtailedKwh === null)).toBe(true);
   });
 });
 
@@ -560,7 +684,7 @@ describe("the hourly result (#1564)", () => {
     const base = await data.getScenarioBaseCase();
     const { run_id } = await data.submitScenario({
       base_case: base,
-      modifications: [{ type: "add_load", station_id: key, size_kw: 1000, profile: "flat" }],
+      modifications: [{ type: "add_load", station_id: key, size_kw: 1000, profile: "flat", connection: "firm" }],
     });
     expect(await data.getScenarioHourly(run_id, key).catch((e: unknown) => (e as ApiError).status)).toBe(409);
     while ((await data.getScenarioRun(run_id)).status !== "succeeded");
@@ -682,7 +806,13 @@ describe("the scenario assumptions (#1643)", () => {
     dispatch: "peak_shave",
   };
   const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 5000 };
-  const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 3000, profile: "demand" };
+  const load: Modification = {
+    type: "add_load",
+    station_id: "A/1",
+    size_kw: 3000,
+    profile: "demand",
+    connection: "flexible",
+  };
   const sources = async () => (await createFixtureData("member").getRegisterSources())!;
   const rowsOf = async (
     mods: Modification[],
@@ -730,6 +860,20 @@ describe("the scenario assumptions (#1643)", () => {
     );
     expect(find(rows, t("What-if, profile"))[0]!.value).toBe(t("What-if, profile, demand"));
     expect(find(rows, t("What-if, assumptions, size")).map((r) => r.value)).toEqual(["5,000", "3,000"]);
+    expect(find(rows, t("What-if, connection")).map((r) => r.value)).toEqual([t("What-if, connection, flexible")]);
+  });
+  it("names a load's connection, firm when the listed run carries none (#1681)", async () => {
+    // As GET /v1/scenarios/runs lists a firm load: without the field.
+    const listed = { type: "add_load", station_id: "A/1", size_kw: 3000, profile: "demand" } as Modification;
+    const { t, rows } = await rowsOf([listed]);
+    expect(find(rows, t("What-if, connection"))).toEqual([
+      {
+        label: t("What-if, connection"),
+        value: t("What-if, connection, firm"),
+        unit: "",
+        source: t("What-if, assumptions, entered"),
+      },
+    ]);
   });
   it("gives the not-served row and no number when the hours are not served", async () => {
     const { t, rows } = await rowsOf([store], null);
@@ -786,7 +930,13 @@ describe("the scenario report (#1667)", () => {
     round_trip_efficiency: 0.9,
     dispatch: "reverse_flow",
   };
-  const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 2000, profile: "flat" };
+  const load: Modification = {
+    type: "add_load",
+    station_id: "A/1",
+    size_kw: 2000,
+    profile: "flat",
+    connection: "firm",
+  };
   const kpi = (k: string, value: number): ScenarioKpiRow => ({ station_id: "A/1", kpi: k, value });
   const single = [kpi("overload_hours", 3), kpi("overload_hours_base", 1), kpi("reverse_flow_hours", 0)];
   const combined = [...single, kpi("0.add_pv.added_energy_kwh", 10), kpi("1.add_storage.charged_energy_kwh", 4)];

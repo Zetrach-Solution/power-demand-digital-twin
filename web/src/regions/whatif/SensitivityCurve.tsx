@@ -92,7 +92,8 @@ function Curve({
 
 /**
  * The sensitivity curve of a succeeded run at the station (#1544): the same project at the sizes `pddt_scenarios.engine.sweep` ran, as overload hours and, when
- * any point has some, curtailed energy in MWh, each against the project size in MW. No mark says a size fits: the curve is figures only.
+ * any point has some, curtailed energy and a flexible load's curtailed energy (#1681) in MWh, each against the project size in MW. No mark says a size fits:
+ * the curve is figures only.
  */
 export function SensitivityCurve({
   rows,
@@ -109,6 +110,7 @@ export function SensitivityCurve({
   const heading = useId();
   const points = curveOf(rows, station, sizeKw);
   const curtailed = points?.some((p) => (p.curtailedKwh ?? 0) > 0) ?? false;
+  const loadCurtailed = points?.some((p) => (p.loadCurtailedKwh ?? 0) > 0) ?? false;
   return (
     <section className="space-y-2" data-testid="whatif-curve" aria-labelledby={heading}>
       <h4 id={heading} className="font-semibold">
@@ -135,6 +137,16 @@ export function SensitivityCurve({
               unit={t("What-if, unit, energy, large")}
               lang={lang}
               testId="whatif-curve-curtailed"
+            />
+          )}
+          {loadCurtailed && (
+            <Curve
+              points={points}
+              value={(p) => (p.loadCurtailedKwh === null ? null : p.loadCurtailedKwh / 1000)}
+              caption={t("What-if, curve, flexible")}
+              unit={t("What-if, unit, energy, large")}
+              lang={lang}
+              testId="whatif-curve-flexible"
             />
           )}
         </>

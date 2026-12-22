@@ -22,7 +22,7 @@ async function expected(page: Page, key: string): Promise<{ grid: MonthHourGrid;
   const base = await data.getScenarioBaseCase();
   const { run_id } = await data.submitScenario({
     base_case: base,
-    modifications: [{ type: "add_load", station_id: key, size_kw: SIZE_KW, profile: "flat" }],
+    modifications: [{ type: "add_load", station_id: key, size_kw: SIZE_KW, profile: "flat", connection: "firm" }],
   });
   while ((await data.getScenarioRun(run_id)).status !== "succeeded");
   const capacityMw = (await data.getHeadroom(key, "load"))!.operatingCapacityMw ?? null;

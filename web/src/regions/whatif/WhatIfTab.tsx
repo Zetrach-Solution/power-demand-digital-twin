@@ -13,6 +13,8 @@ import { useGrid } from "@/state/store";
 import { scenarioRunOf } from "@/state/url";
 import { Assumptions } from "./Assumptions";
 import {
+  CONNECTIONS,
+  CONNECTION_ROW,
   DISPATCH_ROW,
   FIELDS,
   HEADROOM_KINDS,
@@ -29,6 +31,7 @@ import {
   compareRuns,
   figuresOf,
   focusAfterCompare,
+  loadConnectionsOf,
   outOfRange,
   partOf,
   partRows,
@@ -41,9 +44,11 @@ import {
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
+  type Connection,
   type Dispatch,
   type Field,
   type Kind,
+  type LoadConnection,
   type Modification,
   type Part,
   type PartRow,
@@ -221,6 +226,7 @@ export function WhatIfTab() {
   const comparing = pair.length === 2;
   // The run shown's parts: as submitted or re-opened, else as the list names the run (a reload on ?run=).
   const shown = submitted ?? projectsAt(all.find((r) => r.run_id === runId) ?? {}, focus);
+  const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
   const setPart = (i: number, p: Partial<Part>) => setParts(parts.map((q, j) => (j === i ? { ...q, ...p } : q)));
 
   const onSubmit = (e: FormEvent) => {
@@ -304,6 +310,9 @@ export function WhatIfTab() {
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
       {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
+      {!comparing && status === "succeeded" && loads.length > 0 && (
+        <LoadConnections loads={loads} mods={shown} lang={lang} />
+      )}
       {!comparing && status === "succeeded" && kpis.data && (
         <SensitivityCurve
           rows={kpis.data}
@@ -353,7 +362,7 @@ export function WhatIfTab() {
 }
 
 /**
- * One part of the project in the form: its kind, its number fields with the API's bounds, the load profile for added load and the dispatch for storage. With more than one part, a
+ * One part of the project in the form: its kind, its number fields with the API's bounds, the load profile and connection for added load and the dispatch for storage. With more than one part, a
  * fieldset headed "What-if, part" and a button that removes it.
  */
 function PartFields({
@@ -376,7 +385,7 @@ function PartFields({
   onRemove: () => void;
 }) {
   const { t } = useTranslation("headroom");
-  const { kind, values, profile, dispatch } = part;
+  const { kind, values, profile, dispatch, connection } = part;
   const select = "min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11";
   return (
     <fieldset className="space-y-2" data-testid="whatif-part" data-position={position}>
@@ -443,6 +452,22 @@ function PartFields({
           >
             <option value="flat">{t("What-if, profile, flat")}</option>
             <option value="demand">{t("What-if, profile, demand")}</option>
+          </select>
+          <label className="block" htmlFor={`${id}-connection`}>
+            {t("What-if, connection")}
+          </label>
+          <select
+            id={`${id}-connection`}
+            className={select}
+            value={connection}
+            onChange={(e) => onChange({ connection: e.target.value as Connection })}
+            data-testid="whatif-connection"
+          >
+            {CONNECTIONS.map((c) => (
+              <option key={c} value={c}>
+                {t(CONNECTION_ROW[c])}
+              </option>
+            ))}
           </select>
         </>
       )}
@@ -523,6 +548,64 @@ function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification
         </table>
       ))}
     </>
+  );
+}
+
+/**
+ * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681): one table per load, headed by its project
+ * row, and the caveat once. Figures only: no mark says a size fits, and no load is ranked.
+ */
+function LoadConnections({ loads, mods, lang }: { loads: LoadConnection[]; mods: Modification[]; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const { figure } = figuresOf(t, lang);
+  const heading = useId();
+  const kpiRow = (label: string, kpi: string, value: string) => (
+    <tr key={kpi} data-testid="whatif-flexible-kpi" data-kpi={kpi}>
+      <th scope="row" className="font-normal">
+        {label}
+      </th>
+      <td>{value}</td>
+    </tr>
+  );
+  return (
+    <section className="space-y-1" data-testid="whatif-flexible" aria-labelledby={heading}>
+      <h4 id={heading} className="font-semibold">
+        {t("What-if, flexible")}
+      </h4>
+      {loads.map((l) => (
+        <table
+          key={l.position}
+          className="w-full text-left text-xs"
+          data-testid="whatif-flexible-part"
+          data-position={l.position}
+          data-connection={l.connection}
+        >
+          <caption className="text-left font-medium">{partHead(t, lang, l.position, "add_load", mods)}</caption>
+          <tbody>
+            {kpiRow(
+              t("What-if, flexible, firm size"),
+              "firm_size_kw",
+              `${nf(l.firmSizeKw, lang, 0)} ${t("What-if, unit, power")}`,
+            )}
+            {l.curtailedHours !== null &&
+              kpiRow(
+                t("What-if, flexible, hours"),
+                "load_curtailed_hours",
+                figure(l.curtailedHours, "load_curtailed_hours"),
+              )}
+            {l.curtailedKwh !== null &&
+              kpiRow(
+                t("What-if, flexible, energy"),
+                "load_curtailed_energy_kwh",
+                figure(l.curtailedKwh, "load_curtailed_energy_kwh"),
+              )}
+            {l.curtailedShare !== null &&
+              kpiRow(t("What-if, flexible, share"), "load_curtailed_share", `${nf(l.curtailedShare * 100, lang, 1)}%`)}
+          </tbody>
+        </table>
+      ))}
+      <p className="text-xs text-mute">{t("What-if, flexible, caveat")}</p>
+    </section>
   );
 }
 

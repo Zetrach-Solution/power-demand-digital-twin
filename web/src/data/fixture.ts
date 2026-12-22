@@ -1,4 +1,4 @@
-import { SWEEP_KPIS, SWEEP_PERCENT, compareRows, sameBaseCase } from "../regions/whatif/compare";
+import { LOAD_CURTAILED, SWEEP_KPIS, SWEEP_PERCENT, compareRows, sameBaseCase } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
@@ -343,12 +343,26 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
   if (m.type === "add_load") {
     const peak = Math.max(...y.net);
     const excess = Array.from(y.net, (v) => Math.max(0, v + m.size_kw / 1000 - peak));
+    const above = excess.reduce((s, v) => s + v, 0) * 1000;
+    const hours = excess.filter((v) => v > 0).length;
+    const added = m.size_kw * HOURS;
+    // A flexible load is curtailed where it would pass the stand-in margin, so it adds no overload. That margin is the year's own highest net flow, so
+    // no load fits under it: the firm size is 0.
+    const flexible = m.connection === "flexible";
     return [
-      row("added_energy_kwh", m.size_kw * HOURS),
-      row("overload_energy_kwh", excess.reduce((s, v) => s + v, 0) * 1000),
+      row("added_energy_kwh", added),
+      row("firm_size_kw", 0),
+      row("overload_energy_kwh", flexible ? 0 : above),
       row("overload_energy_kwh_base", 0),
-      row("overload_hours", excess.filter((v) => v > 0).length),
+      row("overload_hours", flexible ? 0 : hours),
       row("overload_hours_base", 0),
+      ...(flexible
+        ? [
+            row("load_curtailed_hours", hours),
+            row(LOAD_CURTAILED, above),
+            row("load_curtailed_share", added > 0 ? above / added : 0),
+          ]
+        : []),
     ];
   }
   const charged = m.power_kw * m.duration_h * 365;
@@ -429,7 +443,7 @@ function sweepKpisOf(mods: Modification[], yearOf: (station: string) => Year): S
   const station_id = mods[0]?.station_id;
   if (!station_id || mods.some((m) => m.station_id !== station_id)) return [];
   const bound = (m: Modification) => (m.type === "add_storage" ? m.power_kw : m.size_kw) <= SIZE_KW_MAX;
-  const kept = new Set<string>(SWEEP_KPIS);
+  const kept = new Set<string>([...SWEEP_KPIS, LOAD_CURTAILED]);
   return SWEEP_PERCENT.flatMap((p) => {
     const at = mods.map((m) => scaled(m, p / 100));
     if (!at.every(bound)) return [];
@@ -449,7 +463,17 @@ function runKpisOf(mods: Modification[], yearOf: (station: string) => Year): Sce
   const excess = Array.from(net, (v) => Math.max(0, v - peak));
   const own = mods.flatMap((m, i) => scenarioKpisOf(m, y).map((r) => ({ ...r, kpi: `${i}.${m.type}.${r.kpi}` })));
   const row = (kpi: string, value: number) => ({ station_id, kpi, value });
+  // The flexible loads' curtailed energy summed, only when there is one, as pddt_scenarios.engine sums it.
+  const flexible = own.filter((r) => r.kpi.endsWith(`.add_load.${LOAD_CURTAILED}`));
   return [
+    ...(flexible.length > 0
+      ? [
+          row(
+            LOAD_CURTAILED,
+            flexible.reduce((s, r) => s + r.value, 0),
+          ),
+        ]
+      : []),
     row("curtailed_energy_kwh", 0),
     row("overload_energy_kwh", excess.reduce((s, v) => s + v, 0) * 1000),
     row("overload_energy_kwh_base", 0),

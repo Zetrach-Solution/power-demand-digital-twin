@@ -14,7 +14,15 @@ import type {
 import { builtDate } from "@/lib/caveat";
 import { START, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
-import { SWEEP_KPIS, compareRows, partRows, sameBaseCase, type CompareRow, type PartRow } from "./compare";
+import {
+  LOAD_CURTAILED,
+  SWEEP_KPIS,
+  compareRows,
+  partRows,
+  sameBaseCase,
+  type CompareRow,
+  type PartRow,
+} from "./compare";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
 // The bounds are the API's own (src/data/scenarioBounds.json, made by `gen:api` from dt/api/openapi.yaml); the API's 422 stays the authority.
@@ -61,12 +69,19 @@ export type Profile = "flat" | "demand";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
 export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave"];
-/** One part of the project as the form holds it: its kind, its fields as typed, for added load its shape over the year, for storage its dispatch. */
+/** Added load's connections, as the API names them; the first, firm, is its default. */
+export type Connection = Extract<Modification, { type: "add_load" }>["connection"];
+export const CONNECTIONS: [Connection, ...Connection[]] = ["firm", "flexible"];
+/**
+ * One part of the project as the form holds it: its kind, its fields as typed, for added load its shape over the year and its connection, for storage its
+ * dispatch.
+ */
 export interface Part {
   kind: Kind;
   values: Values;
   profile: Profile;
   dispatch: Dispatch;
+  connection: Connection;
 }
 
 /**
@@ -87,6 +102,7 @@ export const NEW_PART: Part = {
   },
   profile: "flat",
   dispatch: DISPATCHES[0],
+  connection: CONNECTIONS[0],
 };
 
 /** A listed run's modification back as the form's part, so a re-opened run shows the parts it ran. */
@@ -109,15 +125,21 @@ export function partOf(m: Modification): Part {
     kind: m.type,
     values: { ...NEW_PART.values, size_kw: String(m.size_kw) },
     profile: m.type === "add_load" ? m.profile : "flat",
+    // A run listed by the API carries no connection when it is the default.
+    connection: (m.type === "add_load" ? (m.connection as Connection | undefined) : undefined) ?? NEW_PART.connection,
   };
 }
 
 /**
- * A part as the modification the spec carries, at the station. A store's default dispatch is left out, as the API's canonical form and its list of runs leave
- * it out, so a store's body is the one it was before the mode existed; the generated type marks the field required only because it has a default.
+ * A part as the modification the spec carries, at the station. A store's default dispatch and a load's default connection are left out, as the API's
+ * canonical form and its list of runs leave them out, so the body is the one it was before the field existed; the generated type marks each field required
+ * only because it has a default.
  */
-function modificationOf(station_id: string, { kind, values: v, profile, dispatch }: Part): Modification {
-  if (kind === "add_load") return { type: kind, station_id, size_kw: Number(v.size_kw), profile };
+function modificationOf(station_id: string, { kind, values: v, profile, dispatch, connection }: Part): Modification {
+  if (kind === "add_load") {
+    const load = { type: kind, station_id, size_kw: Number(v.size_kw), profile };
+    return (connection === NEW_PART.connection ? load : { ...load, connection }) as Modification;
+  }
   if (kind === "add_pv") return { type: kind, station_id, size_kw: Number(v.size_kw) };
   const store = {
     type: kind,
@@ -202,12 +224,16 @@ export function focusAfterCompare(picks: string[], listed: ScenarioRunListed[], 
   return [picks[1], picks[0]].find(drawn) ?? null;
 }
 
-/** One point of the sensitivity curve: the share of the size entered in percent, that size in kW, and the KPIs there (null where the run serves none). */
+/**
+ * One point of the sensitivity curve: the share of the size entered in percent, that size in kW, and the KPIs there (null where the run serves none): the
+ * load's curtailed energy only for a run with a flexible load.
+ */
 export interface CurvePoint {
   percent: number;
   sizeKw: number;
   overloadHours: number | null;
   curtailedKwh: number | null;
+  loadCurtailedKwh: number | null;
 }
 
 /**
@@ -223,16 +249,26 @@ export function curveOf(rows: ScenarioKpiRow[], station: string, sizeKw: number)
   }
   if (at.size === 0) return null;
   const own = new Map(compareRows(rows, station).map((c) => [c.kpi, c]));
-  at.set(100, new Map(SWEEP_KPIS.flatMap((k) => (own.has(k) ? [[k, own.get(k)!.scenario]] : []))));
+  const entered = new Map<string, number>(SWEEP_KPIS.flatMap((k) => (own.has(k) ? [[k, own.get(k)!.scenario]] : [])));
+  const loadCurtailed = rows.find((r) => r.station_id === station && r.kpi === LOAD_CURTAILED)?.value;
+  if (loadCurtailed !== undefined) entered.set(LOAD_CURTAILED, loadCurtailed);
+  at.set(100, entered);
   const point = (percent: number, kpis: Map<string, number>): CurvePoint => ({
     percent,
     sizeKw: (sizeKw * percent) / 100,
     overloadHours: kpis.get("overload_hours") ?? null,
     curtailedKwh: kpis.get("curtailed_energy_kwh") ?? null,
+    loadCurtailedKwh: kpis.get(LOAD_CURTAILED) ?? null,
   });
   const base = own.get("overload_hours")?.base ?? null;
   return [
-    { percent: 0, sizeKw: 0, overloadHours: base, curtailedKwh: own.has("curtailed_energy_kwh") ? 0 : null },
+    {
+      percent: 0,
+      sizeKw: 0,
+      overloadHours: base,
+      curtailedKwh: own.has("curtailed_energy_kwh") ? 0 : null,
+      loadCurtailedKwh: loadCurtailed === undefined ? null : 0,
+    },
     ...[...at].sort(([a], [b]) => a - b).map(([p, kpis]) => point(p, kpis)),
   ];
 }
@@ -469,6 +505,58 @@ export const DISPATCH_ROW: Record<Dispatch, string> = {
   reverse_flow: "What-if, dispatch, reverse flow",
   peak_shave: "What-if, dispatch, peak shave",
 };
+export const CONNECTION_ROW: Record<Connection, string> = {
+  firm: "What-if, connection, firm",
+  flexible: "What-if, connection, flexible",
+};
+
+/** An added load's connection; a run listed by the API carries none when it is the default, firm. */
+export const connectionOf = (m: Extract<Modification, { type: "add_load" }>): Connection =>
+  (m.connection as Connection | undefined) ?? CONNECTIONS[0];
+
+/**
+ * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
+ * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
+ */
+export interface LoadConnection {
+  position: number;
+  connection: Connection;
+  firmSizeKw: number;
+  curtailedHours: number | null;
+  curtailedKwh: number | null;
+  curtailedShare: number | null;
+}
+
+/**
+ * The added loads' connection figures at the station, in the order entered: each part's own `<position>.add_load.<kpi>` rows, or for a run of one part the
+ * bare rows the fixture serves. A part without a firm size (a run from before #1681) has none.
+ */
+export function loadConnectionsOf(
+  rows: ScenarioKpiRow[],
+  station: string,
+  modifications: Modification[],
+): LoadConnection[] {
+  const at = new Map(rows.filter((r) => r.station_id === station).map((r) => [r.kpi, r.value]));
+  const one = modifications.length === 1;
+  return modifications.flatMap((m, position) => {
+    if (m.type !== "add_load" || m.station_id !== station) return [];
+    const kpi = (k: string) => at.get(`${position}.add_load.${k}`) ?? (one ? at.get(k) : undefined) ?? null;
+    const firmSizeKw = kpi("firm_size_kw");
+    if (firmSizeKw === null) return [];
+    const connection = connectionOf(m);
+    const flexible = connection === "flexible";
+    return [
+      {
+        position,
+        connection,
+        firmSizeKw,
+        curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
+        curtailedKwh: flexible ? kpi("load_curtailed_energy_kwh") : null,
+        curtailedShare: flexible ? kpi("load_curtailed_share") : null,
+      },
+    ];
+  });
+}
 
 /**
  * A succeeded run's scenario assumptions (#1643), in order: each part as entered (the export header's project line, then its model's fields with their
@@ -510,7 +598,13 @@ export function assumptionsOf(
         ),
       ];
     const size = row(t("What-if, assumptions, size"), nf(m.size_kw, lang, 0), kw, entered);
-    if (m.type === "add_load") return [head, size, row(t("What-if, profile"), t(PROFILE_ROW[m.profile]), "", entered)];
+    if (m.type === "add_load")
+      return [
+        head,
+        size,
+        row(t("What-if, profile"), t(PROFILE_ROW[m.profile]), "", entered),
+        row(t("What-if, connection"), t(CONNECTION_ROW[connectionOf(m)]), "", entered),
+      ];
     return [head, size];
   });
   const estimate = t("What-if, assumptions, estimate");
@@ -639,6 +733,7 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
 
 export {
   KPIS,
+  LOAD_CURTAILED,
   PART_KPIS,
   SWEEP_KPIS,
   SWEEP_PERCENT,

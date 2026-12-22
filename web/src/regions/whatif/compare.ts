@@ -27,6 +27,12 @@ export const SWEEP_KPIS = [
   "curtailed_energy_kwh",
 ] as const;
 
+/**
+ * The scenario-level KPI a flexible load's curtailed energy sums under, and the sweep keeps beside `SWEEP_KPIS` (pddt_scenarios.engine.LOAD_CURTAILED): only
+ * a run with a flexible load has it. Never a compare row nor a part row, so the result file pairs the KPIs as before (tests/fixtures/scenario_compare_cases.json).
+ */
+export const LOAD_CURTAILED = "load_curtailed_energy_kwh";
+
 type Kpi = (typeof KPIS)[number];
 type Kind = NonNullable<ScenarioSpec["modifications"]>[number]["type"];
 

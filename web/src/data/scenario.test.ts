@@ -18,7 +18,7 @@ const spec = (size_kw: number): ScenarioSpec => ({
   base_case: { model_name: "fixture-model", alias: "champion", weather_year: 2000 },
   modifications: [
     { type: "add_pv", station_id: "AREA_A/S02", size_kw },
-    { type: "add_load", station_id: "AREA_A/S01", size_kw, profile: "flat" },
+    { type: "add_load", station_id: "AREA_A/S01", size_kw, profile: "flat", connection: "firm" },
   ],
 });
 
@@ -39,7 +39,7 @@ describe("the scenario routes over the contract mock", () => {
     expect(base_case.alias).toBe("champion");
     const a = await api.submitScenario({
       base_case,
-      modifications: [{ type: "add_load", station_id: "AREA_A/S01", size_kw: 9, profile: "flat" }],
+      modifications: [{ type: "add_load", station_id: "AREA_A/S01", size_kw: 9, profile: "flat", connection: "firm" }],
     });
     expect(a.status).toBe("queued");
   });
@@ -233,8 +233,8 @@ describe("useScenarioRun's queries", () => {
     expect(pages.mock.calls.length).toBeGreaterThan(1);
     const keys = rows.map((r) => `${r.station_id} ${r.kpi}`);
     expect(new Set(keys).size).toBe(keys.length);
-    // The two modifications' KPIs (D1: 4, D2: 5), all of them.
-    expect(keys).toHaveLength(9);
+    // The two modifications' KPIs (D1: 4, D2: 6 with its firm size), all of them.
+    expect(keys).toHaveLength(10);
   });
 
   it("keeps polling the KPIs while the route answers 409 not_ready", async () => {
