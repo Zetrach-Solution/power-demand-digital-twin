@@ -364,10 +364,10 @@ def test_it_grants_select_insert_and_the_three_arrays_never_delete_and_adds_the_
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_seven_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {(t, p) for t in ("pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for p in ("SELECT", "INSERT", "UPDATE")}   # 202612230300, 0400, 0500
+    later = {(t, p) for t in ("pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for p in ("SELECT", "INSERT", "UPDATE")}   # 202612230300, 0400, 0500
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for c in cs}
     assert role["update"]["pub.station_typical"] == list(VARIABLES) and "pub.station_typical" not in role["delete"]
     assert "pub.station_typical" in role["select"] and "pub.station_typical" in role["insert"]
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition', "

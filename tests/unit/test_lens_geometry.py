@@ -78,8 +78,8 @@ def test_the_extractor_parse_stops_on_a_double_counted_mesh_a_lost_mesh_and_a_ba
         li.parse([["s", "v", "2", "1", "1"]], units, ["2", "2", "2", "2"])
 
 
-def test_the_documented_commands_run_from_the_repository_root_without_pythonpath_and_help_has_no_side_effect():
-    """`python dt/publish/lens_inputs.py ...` and `python db/pub/load_lens.py ...` as the docstrings give them: --help must work with the repository root as the working directory and no
+def test_the_documented_command_runs_from_the_repository_root_without_pythonpath_and_help_has_no_side_effect():
+    """`python dt/publish/lens_inputs.py ...` as its docstring gives it: --help must work with the repository root as the working directory and no
     PYTHONPATH. Running a script to print its help is only safe if argparse exits before anything else happens (gen_key_numbers.py once ran its body on --help), so this also asserts it:
     the container is one that does not exist and no DSN is set, so a database call would fail the run; nothing but the usage text is printed; and no file appears in the repository root."""
     import os
@@ -90,7 +90,7 @@ def test_the_documented_commands_run_from_the_repository_root_without_pythonpath
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DT_DSN", "DT_DB_ROLE", "DT_DB_SUPERUSER", "ALLOW_DB_WRITE")}
     env["DT_DB_CONTAINER"] = env["DT_PUB_CONTAINER"] = "pgdt_pub_no_such_container_for_the_help_test"
     before = sorted(p.name for p in root.iterdir())
-    for script, flag in (("dt/publish/lens_inputs.py", "--geometry-out"), ("db/pub/load_lens.py", "--inputs")):
+    for script, flag in (("dt/publish/lens_inputs.py", "--geometry-out"),):
         out = subprocess.run([sys.executable, script, "--help"], cwd=root, env=env, capture_output=True, text=True, timeout=120)
         assert out.returncode == 0 and flag in out.stdout, (script, out.stderr[-400:])
         assert out.stdout.lstrip().startswith("usage:") and "wrote" not in out.stdout and not out.stderr.strip(), (script, out.stdout[:200], out.stderr[-200:])

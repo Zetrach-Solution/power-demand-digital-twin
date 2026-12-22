@@ -1,5 +1,7 @@
 """The lens build (dt/publish/lens.py): allocation, conservation, coverage, the residual line and blank units. The database is not involved.
-There is no grain rule: the project lead decided on 2026-11-13 that the lens has none, so every unit with a contributing station is hourly."""
+There is no grain rule: the project lead decided on 2026-11-13 that the lens has none, so every unit with a contributing station is hourly. prepare, the whole build of a run
+(the retired loader's, which dbt's stg_pub__lens now applies), is tested last."""
+import json
 import pathlib
 import sys
 
@@ -194,3 +196,68 @@ def test_a_station_outside_the_register_is_unserved_weight_but_not_an_unserved_s
     assert max(out["stats"]["conservation_gap_mw"].values()) < 1e-6
     none = lens.build(stations, series, pairs, units, {"u1": "01"})             # no register given: nothing is unregistered
     assert none["unregistered"]["stations"] == [] and none["definitions"]["lens_unregistered_stations"][0] == "0"
+
+
+# ---- prepare: the whole build of a run from the input files, the series and the register (dbt's stg_pub__lens applies it) ----------------------------
+def series_row(key, scale):
+    gross = np.full(HOURS, scale)
+    pv = np.full(HOURS, scale / 4)
+    return {"key": key, "gross": run_of(gross), "pv": run_of(pv), "net": run_of(gross - pv)}
+
+
+def square(x0):
+    return {"type": "Polygon", "coordinates": [[[x0, 35.0], [x0 + 0.1, 35.0], [x0 + 0.1, 35.1], [x0, 35.1], [x0, 35.0]]]}
+
+
+def inputs_world():
+    inputs = {"version": 1, "meshes": 3, "units": [{"key": "Aken1", "pref_code": "01", "name_ja": "n1", "city_codes": 1, "meshes": 2}, {"key": "Aken2", "pref_code": "01", "name_ja": "n2", "city_codes": 1, "meshes": 1},
+                                                   {"key": "Bken1", "pref_code": "02", "name_ja": "n3", "city_codes": 1, "meshes": 0}],
+              "prefectures": [{"code": "01", "name_ja": "A"}, {"code": "02", "name_ja": "B"}],
+              "pairs": [["U/1", "Aken1", 2, 3.0, 3.0], ["U/1", "Aken2", 1, 1.0, 1.0]]}
+    geometry = {"version": 1, "municipality": {"Aken1": square(139.0), "Aken2": square(139.1)}, "prefecture": {"01": square(139.0), "02": square(140.0)}}
+    return inputs, geometry, [series_row("U/1", 8.0)], {"U/1"}
+
+
+def test_prepare_builds_units_frames_and_the_definitions_the_rollback_removes():
+    prepared = lens.prepare(*inputs_world())
+    units = prepared["units"]
+    assert [(u["lens"], u["unit_key"], u["grain"]) for u in units] == [("municipality", "Aken1", "hourly"), ("municipality", "Aken2", "hourly"), ("municipality", "Bken1", None),
+                                                                        ("prefecture", "01", "hourly"), ("prefecture", "02", None)]
+    assert units[2]["geometry"] is None and units[2]["centre_lon"] is None, "a unit with no polygon has a null geometry and no label point"
+    assert units[0]["geometry"] and json.loads(units[0]["geometry"])["type"] in ("Polygon", "MultiPolygon")
+    assert sorted(prepared["frames"]) == sorted((n, v) for n in lens.LENSES for v in lens.VARIABLES)
+    assert len(prepared["frames"][("municipality", "net")]) == HOURS * 3 * 2 and len(prepared["frames"][("prefecture", "pv")]) == HOURS * 2 * 2
+    assert set(prepared["definitions"]) | {"lens_inputs_sha256"} == set(lens.run_definition_names())
+
+
+def test_an_allocated_station_the_register_does_not_hold_is_built_as_a_station_with_no_series_and_counted_in_neither_served_count():
+    """The allocation is on the grid crosswalk's basis, not the published one (224 of its 6,105 keys are not register keys, the Lead's ruling of 2026-11-14): such a station carries no value, its
+    weight lowers the coverage of its unit and counts in the unserved weight share, and it is recorded apart (lens_unregistered_*, internal) and never as a station of the register."""
+    inputs, geometry, series, register = inputs_world()
+    inputs["pairs"] = inputs["pairs"] + [["U/ghost", "Aken1", 2, 4.0, 4.0]]                     # a key the register does not hold, with weight in Aken1
+    prepared = lens.prepare(inputs, geometry, series, register)
+    d = prepared["definitions"]
+    assert d["lens_unregistered_stations"] == ("1", "stations, allocation basis, internal, not published") and d["lens_unregistered_meshes"] == ("2", "meshes")
+    assert d["lens_unregistered_weight_share_demand"][0] == f"{4.0 / 8.0:.4f}" and d["lens_unserved_weight_share_demand"][0] == f"{4.0 / 8.0:.4f}"
+    assert d["lens_unserved_stations"] == ("0", "stations") and d["lens_residual_stations"] == ("0", "stations"), "neither served station count holds the unregistered station"
+    assert prepared["report"]["unregistered"]["stations"] == ["U/ghost"] and prepared["report"]["unserved"]["stations"] == []
+    units = {u["unit_key"]: u for u in prepared["units"] if u["lens"] == "municipality"}
+    assert units["Aken1"]["coverage_demand"] == round(3.0 / 7.0, 4), "its weight is in the denominator of the unit's coverage and has no value in the numerator"
+    assert set(d) | {"lens_inputs_sha256"} == set(lens.run_definition_names())
+
+
+def test_prepare_stops_on_a_prefecture_with_no_name():
+    inputs, geometry, series, register = inputs_world()
+    inputs["prefectures"] = inputs["prefectures"][:1]
+    with pytest.raises(lens.LensStop, match="a prefecture code has no name in the inputs"):
+        lens.prepare(inputs, geometry, series, register)
+
+
+def test_no_route_reads_an_unregistered_definition():
+    """The member-visible station counts are residual.stations and residual.unservedStations; the unregistered counts are stored for the build record and read by no route."""
+    from dt.api import store as pubstore
+    served = list(pubstore.PubStore.LENS_RESIDUAL) + [f"lens_residual_energy_mwh_{v}" for v in ("net", "pv", "demand")] + [f"lens_unserved_weight_share_{v}" for v in ("pv", "demand")]
+    assert not [n for n in served if "unregistered" in n]
+    root = pathlib.Path(__file__).resolve().parents[2]
+    source = (root / "dt" / "api" / "store.py").read_text(encoding="utf-8") + (root / "dt" / "api" / "app.py").read_text(encoding="utf-8")
+    assert "unregistered" not in source

@@ -260,7 +260,8 @@ def test_the_python_model_its_config_and_its_source(tmp_path):
 
 REFS = {"stg_pub__service_area": "stg_pub__service_area", "stg_pub__service_area_definition": "stg_pub__service_area_definition",
         "stg_pub__legend_scale": "stg_pub__legend_scale", "pub_service_area": "pgdt_pub.pub.service_area", "pub_station": "pgdt_pub.pub.station",
-        "pub_build_definition": "pgdt_pub.metadata.build_definition", "stg_pub__frames_definition": "stg_pub__frames_definition"}
+        "pub_build_definition": "pgdt_pub.metadata.build_definition", "stg_pub__frames_definition": "stg_pub__frames_definition",
+        "stg_pub__lens_definition": "stg_pub__lens_definition"}
 
 
 def database(tmp_path, lines=FIXTURE):
@@ -279,7 +280,7 @@ def database(tmp_path, lines=FIXTURE):
     run_stage(write(tmp_path, lines), con, coverage=len(lines))
     con.execute("create or replace table stg_pub__service_area as select * from stg_pub__service_area_rows")
     con.execute("create or replace table stg_pub__service_area_definition as " + compiled(DEFINITION_STAGE, REFS))
-    for name in ("stg_pub__legend_scale", "stg_pub__frames_definition"):          # the frames' definitions: empty here, held by test_pub_frames.py (#1591)
+    for name in ("stg_pub__legend_scale", "stg_pub__frames_definition", "stg_pub__lens_definition"):   # empty here, held by their own tests (#1591, #1609)
         con.execute(f"create or replace table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -411,10 +412,10 @@ def test_it_grants_select_insert_and_the_four_columns_never_delete_and_adds_the_
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_eight_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for p in ("SELECT", "INSERT", "UPDATE")}   # 202612230400 (#1591), 202612230500 (#1598)
+    later = {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for p in ("SELECT", "INSERT", "UPDATE")}   # 202612230400 (#1591), 202612230500 (#1598)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for c in cs}
     assert role["update"]["pub.service_area"] == list(COLUMNS[1:]) and "pub.service_area" not in role["delete"]
     assert "pub.service_area" in role["select"] and "pub.service_area" in role["insert"]
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition', "

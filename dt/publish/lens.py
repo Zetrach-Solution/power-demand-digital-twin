@@ -25,10 +25,12 @@ Coverage and the residual are what the lens states about what it leaves out, bot
 """
 
 import hashlib
+import json
 
 import numpy as np
 
 from dt.publish import hourly_export as he
+from dt.publish import lens_geometry
 
 HOURS = he.HOURS
 VARIABLES = ("net", "pv", "demand")
@@ -292,3 +294,95 @@ def definition_names():
         + ["lens_coverage_min_share"]
     )
     return tuple(names)
+
+
+def prepare(inputs, geometry, series_rows, register):
+    """The whole lens build of a run as data, without a database: {"units": [row], "frames": {(lens, variable): bytes}, "definitions": {name: (value, unit)}, "report": {...}}.
+    `inputs` and `geometry` are the parsed files of dt/publish/lens_inputs.py, `series_rows` [{"key", "net", "gross", "pv"}] of the stations with a series, `register` the set of
+    register station keys. dbt's stg_pub__lens (dbt/models/pub_build/) applies it to the run's served roster and series, and adds lens_inputs_sha256."""
+    keys = {r["key"] for r in series_rows}
+    series = {r["key"]: {"net": r["net"], "gross": r["gross"], "pv": r["pv"]} for r in series_rows}
+    # An allocated station whose key is not a register key (the allocation is on the grid crosswalk's basis, not the published one) is not a reason to stop: it carries no series, its weight lowers
+    # the coverage of its units and counts in the unserved weight share, and build records it apart (lens_unregistered_*, internal, read by no route). The Lead's ruling, 2026-11-14.
+    pairs = {}
+    for station, unit, n, w_demand, w_pv in inputs["pairs"]:
+        pairs.setdefault(station, {})[unit] = (n, w_demand, w_pv)
+    municipalities = [u["key"] for u in inputs["units"]]
+    prefecture_of = {u["key"]: u["pref_code"] for u in inputs["units"]}
+    built = build(sorted(keys), series, pairs, municipalities, prefecture_of, register=register)
+    shapes, report = lens_geometry.build(geometry["municipality"], municipalities)
+    pref_codes = built["prefecture"]["units"]
+    pref_names = {p["code"]: p["name_ja"] for p in inputs["prefectures"]}
+    if set(pref_codes) - set(pref_names):
+        stop("a prefecture code has no name in the inputs")
+    pref_shapes, pref_report = lens_geometry.build(
+        {k: v for k, v in geometry["prefecture"].items() if k in pref_codes}, pref_codes
+    )
+    rows = []
+    name_of = {u["key"]: u["name_ja"] for u in inputs["units"]}
+    for i, u in enumerate(municipalities):
+        rows.append(
+            {
+                "lens": "municipality",
+                "unit_index": i,
+                "unit_key": u,
+                "name_ja": name_of[u],
+                "parent": prefecture_of[u],
+                "grain": built["municipality"]["grain"][i],
+                "coverage_demand": built["municipality"]["coverage"]["demand"][i],
+                "coverage_pv": built["municipality"]["coverage"]["pv"][i],
+                "centre_lon": (shapes[u]["centre"] or [None, None])[0],
+                "centre_lat": (shapes[u]["centre"] or [None, None])[1],
+                "geometry": json.dumps(shapes[u]["geometry"], separators=(",", ":"))
+                if shapes[u]["geometry"]
+                else None,
+            }
+        )
+    for i, p in enumerate(pref_codes):
+        rows.append(
+            {
+                "lens": "prefecture",
+                "unit_index": i,
+                "unit_key": p,
+                "name_ja": pref_names[p],
+                "parent": None,
+                "grain": built["prefecture"]["grain"][i],
+                "coverage_demand": built["prefecture"]["coverage"]["demand"][i],
+                "coverage_pv": built["prefecture"]["coverage"]["pv"][i],
+                "centre_lon": (pref_shapes[p]["centre"] or [None, None])[0],
+                "centre_lat": (pref_shapes[p]["centre"] or [None, None])[1],
+                "geometry": json.dumps(pref_shapes[p]["geometry"], separators=(",", ":"))
+                if pref_shapes[p]["geometry"]
+                else None,
+            }
+        )
+    frames = {(name, v): built[name]["frames"][v] for name in LENSES for v in VARIABLES}
+    definitions = dict(built["definitions"])
+    definitions["lens_municipality_polygons"] = (str(report["with_polygon"]), "units")
+    definitions["lens_municipality_polygon_vertices"] = (str(report["vertices_total"]), "vertices")
+    definitions["lens_prefecture_polygons"] = (str(pref_report["with_polygon"]), "units")
+    if set(definitions) | {"lens_inputs_sha256"} != set(run_definition_names()):
+        stop("the build's definitions are not the names the build record's rollback removes")
+    return {
+        "units": rows,
+        "frames": frames,
+        "definitions": definitions,
+        "report": {
+            "stats": built["stats"],
+            "municipality_geometry": report,
+            "prefecture_geometry": pref_report,
+            "residual": built["residual"],
+            "unserved": built["unserved"],
+            "unregistered": built["unregistered"],
+        },
+    }
+
+
+def run_definition_names():
+    """Every build definition a run's lens records: build's, the polygon counts of prepare, and the inputs file's sha256."""
+    return tuple(definition_names()) + (
+        "lens_municipality_polygons",
+        "lens_municipality_polygon_vertices",
+        "lens_prefecture_polygons",
+        "lens_inputs_sha256",
+    )

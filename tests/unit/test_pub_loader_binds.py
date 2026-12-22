@@ -3,14 +3,12 @@
 For every statement this part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by
 interpolation, for recorded-looking run ids. The old builders are copied below from the code before the change. Where the text changes on purpose,
 the test names the change:
-- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list, load_lens's
-  rollback), and load_build_record's committed read-back passes its names as `'{a,b}'::text[]` instead of `ARRAY['a', 'b']::text[]`;
+- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list), and
+  load_build_record's committed read-back passes its names as `'{a,b}'::text[]` instead of `ARRAY['a', 'b']::text[]`;
 - a table name read from the catalogue is now a quoted identifier, `"pub"."station"` for pub.station (make_snapshot's fingerprints, other-run counts and
   COPY, restore_drill's row count, load_build_record's rollback guard).
 Those statements are the ones the pull request lists for the Lead's level-2 and level-3 proof. No database."""
-import hashlib
 import io
-import json
 import pathlib
 import sys
 
@@ -23,7 +21,6 @@ import apply_pub  # noqa: E402
 import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
-import load_lens as llens  # noqa: E402
 import make_snapshot as ms  # noqa: E402
 import restore_drill as rd  # noqa: E402
 
@@ -150,56 +147,6 @@ def test_the_drill_lists_its_tables_with_an_array_and_counts_a_quoted_table(monk
     assert seen == [old.replace(in_list(rd.SCHEMAS), any_of(rd.SCHEMAS)), f"SELECT count(*) FROM {quoted('pub.station')}"]
 
 
-# ---- db/pub/load_lens.py -------------------------------------------------------------------------------------------------------------------------
-def old_lens_tail(run_id, frames, units):
-    """The statements of the old script after its COPY blocks, verbatim."""
-    out = (f"INSERT INTO pub.lens_unit (run_id, {', '.join(llens.UNIT_COLUMNS)}) SELECT '{run_id}', {', '.join(llens.UNIT_COLUMNS)} FROM lu_in;\n"
-           f"INSERT INTO pub.lens_frame (run_id, lens, variable, frame) SELECT '{run_id}', lens, variable, frame FROM lf_in;\n"
-           f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM ld_in\n"
-           " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n")
-    expected = ", ".join(f"('{n}', '{v}', {len(f)}, '{hashlib.md5(f).hexdigest()}')" for (n, v), f in sorted(frames.items()))
-    return out + (
-        "DO $check$ DECLARE n integer; BEGIN\n"
-        f"  SELECT count(*) INTO n FROM (VALUES {expected}) e(lens, variable, len, md5) JOIN pub.lens_frame p ON p.run_id = '{run_id}' AND p.lens = e.lens AND p.variable = e.variable\n"
-        "   WHERE length(p.frame) = e.len AND md5(p.frame) = e.md5;\n"
-        f"  IF n <> {len(frames)} THEN RAISE EXCEPTION 'a lens frame read back differs from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM lu_in i JOIN pub.lens_unit u ON u.run_id = '{run_id}' AND u.lens = i.lens AND u.unit_index = i.unit_index AND u.unit_key = i.unit_key\n"
-        "   AND u.grain IS NOT DISTINCT FROM i.grain AND u.coverage_demand IS NOT DISTINCT FROM i.coverage_demand AND u.coverage_pv IS NOT DISTINCT FROM i.coverage_pv\n"
-        "   AND u.geometry IS NOT DISTINCT FROM i.geometry;\n"
-        f"  IF n <> {len(units)} OR (SELECT count(*) FROM pub.lens_unit WHERE run_id = '{run_id}') <> {len(units)} THEN RAISE EXCEPTION 'the lens units read back differ from the build'; END IF;\n"
-        f"  SELECT count(*) INTO n FROM ld_in i JOIN metadata.build_definition d ON d.run_id = '{run_id}' AND d.name = i.name AND d.value = i.value AND d.unit IS NOT DISTINCT FROM i.unit;\n"
-        "  IF n <> (SELECT count(*) FROM ld_in) THEN RAISE EXCEPTION 'the build definitions read back differ'; END IF;\n"
-        "END $check$;\n"
-        f"SELECT 'loaded' || chr(9) || (SELECT count(*) FROM pub.lens_unit WHERE run_id = '{run_id}') || chr(9) || (SELECT count(*) FROM pub.lens_frame WHERE run_id = '{run_id}');\n")
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_lens_load_is_the_old_text_and_its_rollback_names_the_definitions_as_an_array(run, pub, monkeypatch, tmp_path):
-    frames = {(name, v): bytes([i, 2 * i, 255]) * (i + 1) for i, (name, v) in enumerate((n, v) for n in ("municipality", "prefecture") for v in ("net", "pv", "demand"))}
-    units = [dict.fromkeys(llens.UNIT_COLUMNS, "x") | {"unit_index": i} for i in range(3)]
-    prepared = {"frames": frames, "units": units, "definitions": {"lens_municipality_units": ("3", "units")}}
-    for commit in (False, True):
-        script = llens.script(run, prepared, commit)
-        head, tail = script.split("INSERT INTO pub.lens_unit", 1)
-        assert "'" + run + "'" not in head and "INSERT INTO pub.lens_unit" + tail == old_lens_tail(run, frames, units) + ("COMMIT;\n" if commit else "ROLLBACK;\n")
-    p = pub()
-    llens.main(["--run-id", run, "--rollback"])
-    names = llens.definition_names()
-    old = (f"BEGIN;\nDELETE FROM pub.lens_frame WHERE run_id = '{run}';\nDELETE FROM pub.lens_unit WHERE run_id = '{run}';\n"
-           f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name {in_list(names)};\nCOMMIT;\n")
-    assert p.data == [old.replace(in_list(names), any_of(names))]
-    notes = tmp_path / "tier.json"
-    notes.write_bytes(b"{}")
-    (tmp_path / "manifest.json").write_text(json.dumps({"tier_notes_sha256": hashlib.sha256(b"{}").hexdigest(), "files": {}}), encoding="utf-8")
-    monkeypatch.setattr(llens.sc, "load_notes", lambda path: {"stations": {"K/1": {}}})
-    monkeypatch.setattr(llens.station_series, "plan", lambda notes, files, read: [{"key": "K/1"}])
-    p = pub("1", "K/1", "")
-    with pytest.raises(SystemExit, match="load the series first"):
-        llens.main(["--run-id", run, "--export", str(tmp_path), "--tier-notes", str(notes), "--inputs", "x", "--geometry", "x"])
-    assert p.sql == [f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'", f"SELECT station_key FROM pub.station WHERE run_id = '{run}'",
-                     f"SELECT station_key || chr(9) || md5(gross) || chr(9) || md5(pv) || chr(9) || md5(net) FROM pub.station_series WHERE run_id = '{run}'"]
-
-
 # ---- db/pub/load_build_record.py -----------------------------------------------------------------------------------------------------------------
 def old_build_readback(run_id, with_join):
     tab = "chr(9)"
@@ -239,7 +186,8 @@ def test_the_build_record_load_is_the_old_text(run, pub):
     assert p.sql[1:3] == [f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'",
                           f"SELECT concat_ws(chr(9), name, value, coalesce(unit, '{chr(92)}N')) FROM metadata.build_definition WHERE run_id = '{run}' ORDER BY name COLLATE \"C\""]
     assert p.sql[4] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.finding WHERE run_id = '{run}';\nDELETE FROM pub_internal.finding WHERE run_id = '{run}';\n"   # dbt's (#1605)
+    assert p.data == [f"BEGIN;\nDELETE FROM pub.lens_frame WHERE run_id = '{run}';\nDELETE FROM pub.lens_unit WHERE run_id = '{run}';\n"   # dbt's (#1609)
+                      f"DELETE FROM pub.finding WHERE run_id = '{run}';\nDELETE FROM pub_internal.finding WHERE run_id = '{run}';\n"   # dbt's (#1605)
                       f"DELETE FROM pub.frames WHERE run_id = '{run}';\nDELETE FROM pub.service_area WHERE run_id = '{run}';\n"   # dbt's (#1591, #1580)
                       f"DELETE FROM pub.area WHERE run_id = '{run}';\nDELETE FROM metadata.build_definition WHERE run_id = '{run}';\n"
                       f"DELETE FROM metadata.build_info WHERE run_id = '{run}';\nCOMMIT;\n"]

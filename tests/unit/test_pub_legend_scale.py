@@ -161,7 +161,7 @@ def database(cases=None):
                 con.execute("insert into pgdt_pub.pub.station_series values (?, ?, ?, '', '')", [run, key, net.tobytes()])
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'legend_scale_mw', '20.0000', 'MW'), ('r0', 'run_sealed', 'r0', null),"
                 " ('r0', 'frames_sha256', 'ab', null), ('r1', 'frames_sha256', 'cd', null), ('r1', 'service_area_tolerance_deg', '0.0001', 'deg')")
-    for name in ("stg_pub__service_area_definition", "stg_pub__frames_definition"):    # held by test_pub_service_area.py (#1580) and test_pub_frames.py (#1591)
+    for name in ("stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition"):    # held by their own tests (#1580, #1591, #1609)
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -243,8 +243,9 @@ def test_the_python_model_returns_one_row_from_the_file_and_run_its_config_names
 # ---- the model and its test, compiled and run in DuckDB ---------------------------------------------------------------------------------------
 
 DEF_REFS = REFS | {"stg_pub__legend_scale": "stg_pub__legend_scale", "pub_build_definition": "pgdt_pub.metadata.build_definition",
-                   "stg_pub__service_area_definition": "stg_pub__service_area_definition",   # the service areas' and the frames' definitions:
-                   "stg_pub__frames_definition": "stg_pub__frames_definition"}               # empty here (#1580, #1591)
+                   "stg_pub__service_area_definition": "stg_pub__service_area_definition",   # the service areas', the frames' and the lenses'
+                   "stg_pub__frames_definition": "stg_pub__frames_definition",               # definitions: empty here (#1580, #1591, #1609)
+                   "stg_pub__lens_definition": "stg_pub__lens_definition"}
 
 
 def model_config():
@@ -352,10 +353,10 @@ def test_it_grants_the_series_read_and_the_insert_never_update_or_delete_and_add
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_six_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT"), ("pub.station_typical", "UPDATE")} | {("pub.service_area", "SELECT"), ("pub.service_area", "INSERT"), ("pub.service_area", "UPDATE")} | {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for p in ("SELECT", "INSERT", "UPDATE")}   # migrate_pub_202612230100 (#1569), 202612230300 (#1580), 202612230400 (#1591), 202612230500 (#1598)
+    later = {("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT"), ("pub.station_typical", "UPDATE")} | {("pub.service_area", "SELECT"), ("pub.service_area", "INSERT"), ("pub.service_area", "UPDATE")} | {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for p in ("SELECT", "INSERT", "UPDATE")}   # migrate_pub_202612230100 (#1569), 202612230300 (#1580), 202612230400 (#1591), 202612230500 (#1598)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.station_typical", "pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding") for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.station_typical", "pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for c in cs}
     assert "metadata.build_definition" in role["insert"] and "pub.station_series" in role["select"]
     assert not {"metadata.build_definition", "pub.station_series"} & (set(role["delete"]) | set(role["update"]))
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition'])"
