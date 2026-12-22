@@ -386,10 +386,6 @@ repos:
             dbt/catalogue_facts\.yml$|
             dbt/grants\.yml$|
             dbt/models/sources_inputs\.yml$|
-            dbt/models/station_features\.sql$|
-            dbt/models/substation_mesh\.sql$|
-            dbt/tests/demand_equals_the_estimate\.sql$|
-            dbt/tests/estimate_names_are_views\.sql$|
             docker-compose\.yml$|
             docs/ACCURACY\.md$|
             docs/ARCHITECTURE\.md$|
