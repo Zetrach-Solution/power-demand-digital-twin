@@ -257,6 +257,14 @@ def test_each_listed_file_exists_and_still_breaks_the_rule(hook, fixed):
         assert not reads(hook, path) and reads(hook, sibling), (hook["id"], path, sibling)
 
 
+@pytest.mark.xfail(strict=True, reason="#1464: the Lead adds the meta repo to .pre-commit-config.yaml (a protected path) and drops this mark")
+def test_pre_commit_s_own_meta_hook_fails_an_exclude_that_matches_no_file():
+    """pre-commit's `check-useless-excludes` fails an exclude (a hook's or the top-level one) that matches no file. It judges a whole
+    regex, so one stale line of a list that still matches other files stays the warning of the test above."""
+    meta = [r for r in yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))["repos"] if r["repo"] == "meta"]
+    assert [h["id"] for r in meta for h in r["hooks"]] == ["check-useless-excludes"]
+
+
 # The language rule: kana, CJK ideographs and halfwidth katakana, the code points operator/cjk_check.py named, as UTF-8 bytes.
 CJK = re.compile("[" + "".join(chr(a) + "-" + chr(b) for a, b in ((0x3040, 0x30FF), (0x3400, 0x9FFF), (0xFF66, 0xFF9F))) + "]")
 
