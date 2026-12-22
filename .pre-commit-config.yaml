@@ -590,7 +590,6 @@ repos:
             db/pub/load_findings\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
-            db/pub/load_station_rank\.py$|
             db/pub/load_station_series\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/pub-restore\.sh$|
@@ -696,7 +695,6 @@ repos:
             db/pub/load_findings\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
-            db/pub/load_station_rank\.py$|
             db/pub/load_station_series\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/restore_check\.py$|
