@@ -1351,6 +1351,7 @@ PACKAGE_KEYS = {
     "substation_load_area_pv_curtailment": ["utility", "hour"], "dim_substation": ["utility", "register_station_id"],
     "substation_load_tokyo_circuit_members": ["busbar", "circuit", "substation"], "substation_load_tokyo_circuit_grades": ["busbar", "circuit"],
     "substation_load_tokyo_circuit_connections": ["busbar", "circuit", "direct_customers", "generators"],
+    "substation_load_tokyo_duplicate_line_series": ["equipment_id", "fiscal_year"],
     "table_catalog": ["schema_name", "table_name"],
     "estimate_run_hourly": ["utility", "substation", "hour"], "estimate_run_area_totals": ["run_id", "utility"],
 }
@@ -1360,7 +1361,6 @@ ONE_COLUMN_KEYS = {
     "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
     "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
     "substation_load_pv_registry_size_bands": "utility", "substation_load_area_aggregates": "utility",
-    "substation_load_tokyo_duplicate_line_series": "equipment_id",
     "stg_ksj__railway_station": "station_group_code",
     "stg_estat__econ_census_2021_mesh500": "mesh_code",
     "stg_estat__census_2020_mesh500": "mesh_code",
@@ -1534,7 +1534,7 @@ def test_the_curtailment_input_never_carries_the_actual_output():
     root = DBT / "models" / "engine_inputs"
     entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
     model = entries["substation_load_area_pv_curtailment"]
-    assert [c["name"] for c in model["columns"]] == ["utility", "hour", "pv_curtail_mw"]
+    assert [c["name"] for c in model["columns"]] == ["utility", "hour", "pv_curtail_mw", "fiscal_year"]   # the year derived from hour (#1510)
     assert not any("actual" in c["name"] for m in entries.values() for c in m["columns"])
     query = re.sub(r"--[^\n]*", "", (root / "substation_load" / "substation_load_area_pv_curtailment.sql").read_text(encoding="utf-8"))
     assert "pv_actual_mw" not in query and "*" not in query
@@ -2581,6 +2581,8 @@ YEAR_SCOPED = re.compile(r"\bfiscal_year\s*(?:=|<|>|in\b|between\b)|group\s+by[^
 FLOW_READER_ALLOWED = {
     "dbt/tests/label_contracts/retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql":
         "a retirement check: every hour of the legacy TEPCO series, of whatever year, must be in flow_measured",
+    "dbt/models/engine_inputs/substation_load/substation_load_line_flows.sql":
+        "the export binds the year",   # it exposes fiscal_year; `dt model-inputs export --fiscal-year N` selects one (#1510)
 }
 
 
@@ -2630,6 +2632,20 @@ def test_every_reader_of_the_measured_flows_is_year_scoped_or_listed_with_its_re
     assert set(FLOW_READER_ALLOWED) <= readers                                           # a listed reader that went is taken off the list
     unscoped = _unscoped_flow_readers(files)
     assert set(unscoped) == set(FLOW_READER_ALLOWED), {k: v for k, v in unscoped.items() if k not in FLOW_READER_ALLOWED}
+
+
+def test_the_engine_inputs_carry_the_year_and_type_none():
+    """#1510: the year-bearing engine input models expose fiscal_year (an integer, in their contract) for the export to bind, and no
+    engine input model types a year."""
+    folder = DBT / "models" / "engine_inputs" / "substation_load"
+    spec = {m["name"]: m for m in yaml.safe_load((folder / "_substation_load__models.yml").read_text(encoding="utf-8"))["models"]}
+    for name in ("line_flows", "area_pv_potential", "area_pv_curtailment", "tokyo_duplicate_line_series"):
+        columns = {c["name"]: c.get("data_type") for c in spec[f"substation_load_{name}"]["columns"]}
+        assert columns.get("fiscal_year") == "integer", name
+    assert "group by f.fiscal_year" in (folder / "substation_load_tokyo_duplicate_line_series.sql").read_text(encoding="utf-8")
+    for path in folder.glob("*.sql"):
+        text = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
+        assert not re.search(r"fiscal_year\s*=\s*\d|'FY\d{4}'|\d{4}-04-01", text), path.name
 
 
 def test_a_reader_of_the_measured_flows_with_no_year_predicate_is_named(tmp_path):

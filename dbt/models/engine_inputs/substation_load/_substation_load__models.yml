@@ -153,7 +153,7 @@ models:
         data_type: double precision
 
   - name: substation_load_line_flows
-    description: "The substation load engine's input line_flows: the published hourly flows of lines in fiscal year 2024, every area, from the estimating side's view of the flow records (no device with an answer key, no held device, no transformer series). The engine's files hold one area each; here the area is a column."
+    description: "The substation load engine's input line_flows: the published hourly flows of lines in every fiscal year the flow records hold, every area, from the estimating side's view of the flow records (no device with an answer key, no held device, no transformer series). The engine's files hold one area of one year each; here the area and the year are columns, and the export binds the year."
     config:
       meta:
         sensitivity: null
@@ -208,6 +208,10 @@ models:
       - name: flow_mw
         description: "The measured flow, in MW, signed by flow_positive_dir. Empty where the utility published no value."
         data_type: double precision
+      - name: fiscal_year
+        description: "The fiscal year (April to March) of the hour, as the flow records give it. Not in the engine's files: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests: [not_null]
 
   - name: substation_load_capacity_tables
     description: "The substation load engine's input capacity_tables: one row per station of the ten utilities' published capacity lists, with its voltages and capacities as the lists give them. The engine selects the distribution substations from these columns itself."
@@ -284,7 +288,7 @@ models:
         data_type: double precision
 
   - name: substation_load_area_pv_potential
-    description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in fiscal year 2024, from weather and the certified capacity, before curtailment (dt/foundation/compute_pv_regional_fy2024.py, which reproduces the table it reads)."
+    description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in every fiscal year the generator's table holds, from weather and the certified capacity, before curtailment (dt/foundation/compute_pv_regional_fy2024.py, which reproduces the table it reads). The export binds one year."
     config:
       meta:
         sensitivity: null
@@ -313,6 +317,10 @@ models:
       - name: pv_potential_mw
         description: "The area's potential PV output in the hour, in MW, before curtailment."
         data_type: double precision
+      - name: fiscal_year
+        description: "The fiscal year of the row, the generator's fy as an integer. Not in the engine's file: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests: [not_null]
 
   - name: substation_load_area_pv_curtailment
     description: "The substation load engine's input area_pv_curtailment: the PV output each utility curtailed, from the utilities' area supply-demand files, at the warehouse's grain, the half-hour, with the interval's start in the engine's column hour. The curtailment column only: the actual output, pv_actual_mw, is not in the view this model reads and never in its contract (decision 0006). The model does not aggregate: the engine puts the series on its hour grid itself and so keeps the value at the start of each hour, as the production engine's join does; taking the half-hour mean instead (as pv1_national.py does) would change the engine's input, and is the estimation owner's decision."
@@ -344,6 +352,10 @@ models:
       - name: pv_curtail_mw
         description: "The PV output the utility curtailed in the interval, in MW."
         data_type: double precision
+      - name: fiscal_year
+        description: "The fiscal year (April to March) of the interval's start, derived from hour. Not in the engine's file: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests: [not_null]
 
   - name: substation_load_tokyo_line_endpoints
     description: "The substation load engine's input tokyo_line_endpoints: for each line column of TEPCO Power Grid's published flow files, the station where the line is metered and the far-end station its name gives, from which the engine sums a station's lines over the whole Tokyo topology (lines metered at the station, less lines metered elsewhere whose far end it is). Read from the seed tepco_edges_raw, the tracked edge table artifacts/out/tepco_edges_raw.csv itself; line columns only."
@@ -547,7 +559,7 @@ models:
         data_type: double precision
 
   - name: substation_load_tokyo_duplicate_line_series
-    description: "The substation load engine's input tokyo_duplicate_line_series: the duplicate line series of TEPCO. A line of utility TEPCO is listed when its fiscal-year-2024 hourly series is identical, hour for hour (the same hours, the same flow_mw, a missing value equal only to a missing value), to the series of another line metered at the same station (metering_station of substation_load_tokyo_line_endpoints, not empty); in each group of identical series every line but the first equipment_id in byte order is listed, so the group keeps one series. A series with no value at all is in no group. Read from substation_load_line_flows and substation_load_tokyo_line_endpoints."
+    description: "The substation load engine's input tokyo_duplicate_line_series: the duplicate line series of TEPCO, in each fiscal year. A line of utility TEPCO is listed for a year when its hourly series of that year is identical, hour for hour (the same hours, the same flow_mw, a missing value equal only to a missing value), to the series of another line metered at the same station (metering_station of substation_load_tokyo_line_endpoints, not empty); in each group of identical series every line but the first equipment_id in byte order is listed, so the group keeps one series. A series with no value at all is in no group. Read from substation_load_line_flows and substation_load_tokyo_line_endpoints. The export binds one year."
     config:
       meta:
         sensitivity: null
@@ -556,12 +568,20 @@ models:
         update_freq: null
         source: null
         engine_input: tokyo_duplicate_line_series.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [equipment_id, fiscal_year]
+          description: "(equipment_id, fiscal_year) is the key: a line is listed at most once a year. Any row returned is a key held by more than one row."
     columns:
       - name: equipment_id
-        description: "The series identifier of a line whose series repeats another's at the same station, in the form of equipment_id of substation_load_line_flows. The key."
+        description: "The series identifier of a line whose series repeats another's at the same station, in the form of equipment_id of substation_load_line_flows."
         data_type: text
         data_tests:
           - not_null
-          - unique
           - dbt_utils.at_least_one:
               description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: fiscal_year
+        description: "The fiscal year whose series repeat. Not in the engine's file: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests: [not_null]
