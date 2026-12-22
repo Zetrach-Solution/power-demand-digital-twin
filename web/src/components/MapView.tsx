@@ -130,6 +130,8 @@ export interface MapHandle {
   project: (lngLat: [number, number]) => [number, number];
   /** The colour the map fills a unit with now, as drawn: lets a test compare two hours without reading pixels. */
   fillOf: (unit: number) => number[];
+  /** The place names placed on the screen now, by the basemap's `places_*` layers or by the name layer: lets a test count each name across both maps. Empty outside development builds. */
+  placedNames: () => { source: "basemap" | "names"; text: string }[];
 }
 
 interface Props {
@@ -390,7 +392,7 @@ export function MapView({
     map.addControl(o as unknown as maplibregl.IControl);
     overlay.current = o;
     // The place names are a second map above the overlay's canvas, only where the build names the tile file; the first map's drawing is untouched.
-    const detachNames = PLACE_NAMES_URL ? attachPlaceNames(map, PLACE_NAMES_URL, !VECTOR_BASEMAP) : undefined;
+    const names = PLACE_NAMES_URL ? attachPlaceNames(map, PLACE_NAMES_URL, !VECTOR_BASEMAP) : undefined;
     // Where the names map is on the screen it names the prefectures, so the basemap's own prefecture labels are not drawn: both sources named the same places, one beside the other. They come
     // back the moment the names are not drawn. (Municipalities are the basemap's, except in the Northern Territories: placeNames.ts.)
     const oneName = (drawn: boolean) => {
@@ -428,6 +430,17 @@ export function MapView({
       },
       bounds: () => map.getBounds().toArray().flat() as [number, number, number, number],
       fillOf: (i) => fillRef.current?.(i) ?? [],
+      placedNames: () => {
+        if (!import.meta.env.DEV) return [];
+        const layers = (map.getStyle()?.layers ?? []).filter((l) => /^places_/.test(l.id)).map((l) => l.id);
+        return [
+          ...(layers.length ? map.queryRenderedFeatures({ layers }) : []).map((f) => ({
+            source: "basemap" as const,
+            text: String(f.properties?.name ?? ""),
+          })),
+          ...(names?.placed() ?? []).map((text) => ({ source: "names" as const, text })),
+        ];
+      },
       project: (c) => {
         const p = map.project(c);
         const r = map.getContainer().getBoundingClientRect();
@@ -479,7 +492,7 @@ export function MapView({
     return () => {
       watch.disconnect();
       keep.disconnect();
-      detachNames?.();
+      names?.remove();
       unsubNames();
       national.remove();
       nationalRef.current = null;

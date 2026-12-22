@@ -1,8 +1,8 @@
 import { expect, test } from "./base";
 import { SERVED_COPY } from "../src/data/strings.served";
 import { open } from "./helpers";
-import { pmtilesArchive, rangeResponse } from "./pmtilesFixture";
-import { RASTER } from "./ports";
+import { pmtilesArchive, rangeResponse, tileAt, type TileEntry } from "./pmtilesFixture";
+import { RASTER, VECTOR } from "./ports";
 
 // The place-name layer (docs/design/spec-place-name-layer.md) is optional. Off, the map is as it was; on with a tile file that does not answer, the map is drawn without names and says nothing.
 
@@ -143,4 +143,52 @@ test("the note and the credit follow a tile file that answers late: the map's fi
   await expect(page.getByTestId("map-region")).toBeVisible();
   await openCredit(page);
   await expect(noted(page)).toHaveCount(1, { timeout: 20_000 });
+});
+
+// One name, one map (docs/design/spec-place-name-layer.md): over the vector basemap the basemap names the wards and municipalities, and the name layer names them only where the
+// basemap names none, the Northern Territories. Both files carry both places; the labels placed on the screen are counted across the two maps: each name exactly once, by its owner.
+test("over the vector basemap each ward and municipality is named exactly once: the ward by the basemap, a Northern-Territories name by the name layer", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "one width is enough");
+  const Z = 11; // the zoom a look at a place goes to (MapView's PICK_ZOOM): one tile per place at that zoom
+  const ward = { at: [139.642, 35.444] as [number, number], name: "中区" }; // cjk-ok: data
+  const shikotan = { at: [146.75, 43.8] as [number, number], name: "色丹村" }; // cjk-ok: data
+  const tile = (layer: string, at: [number, number], props: Record<string, string | number>): TileEntry => {
+    const t = tileAt(Z, at[0], at[1]);
+    return { z: Z, x: t.x, y: t.y, layer, features: [{ x: t.px, y: t.py, props }] };
+  };
+  // The fields the basemap's places_locality layer reads (Protomaps' schema).
+  const place = (p: typeof ward) =>
+    tile("places", p.at, { kind: "locality", name: p.name, "name:ja": p.name, min_zoom: 8, population_rank: 10 });
+  const basemap = pmtilesArchive([place(ward), place(shikotan)]);
+  const names = pmtilesArchive([
+    tile("Anno", ward.at, { vt_code: 110, vt_text: ward.name }),
+    tile("Anno", shikotan.at, { vt_code: 1301, vt_text: shikotan.name }),
+  ]);
+  await page.route("**/basemap/**", (r) => r.fulfill(rangeResponse(basemap, r.request().headers()["range"])));
+  await page.route(TILES, (r) => r.fulfill(rangeResponse(names, r.request().headers()["range"])));
+  await page.route("**/glyphs/**", (r) => {
+    const range = /\/([0-9]+-[0-9]+)\.pbf/.exec(r.request().url())?.[1] ?? "0-255";
+    return r.fulfill({ status: 200, contentType: "application/x-protobuf", body: emptyGlyphRange(range) });
+  });
+  await page.goto(`${VECTOR}/map?lang=en&placeNames=${TILES}`);
+  await expect(page.getByTestId("map-region")).toBeVisible();
+  for (const [p, source] of [
+    [ward, "basemap"],
+    [shikotan, "names"],
+  ] as const) {
+    // Look at the place (again, if a fit of the page's own moved the map away), then read what both maps have placed.
+    const placed = () =>
+      page.evaluate((c) => {
+        const m = window.__pgdtMap!;
+        const [w, s, e, n] = m.bounds();
+        if (!(w < c[0] && c[0] < e && s < c[1] && c[1] < n)) m.flyTo(c);
+        return m.placedNames();
+      }, p.at);
+    await expect.poll(placed, { timeout: 20_000 }).toEqual([{ source, text: p.name }]);
+    // Still once after both maps have had time to place anything late.
+    await page.waitForTimeout(1500);
+    expect(await placed()).toEqual([{ source, text: p.name }]);
+  }
 });
