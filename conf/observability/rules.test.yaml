@@ -273,6 +273,43 @@ tests:
             exp_annotations:
               summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
 
+  # PgdtMetricsStoreReloadFailed: a reload that fails and stays failed is a ticket after 10 minutes; one that a good reload mends after
+  # 8 minutes (the instance "mended") never fires.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_config_last_reload_successful{job="prometheus", instance="failed"}'
+        values: '0+0x20'
+      - series: 'prometheus_config_last_reload_successful{job="prometheus", instance="mended"}'
+        values: '0+0x8 1+0x20'
+    alert_rule_test:
+      - eval_time: 5m                       # pending: under the `for` of 10m
+        alertname: PgdtMetricsStoreReloadFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PgdtMetricsStoreReloadFailed
+        exp_alerts:
+          - exp_labels: {job: prometheus, instance: failed, severity: ticket, team: data-platform, service: metrics-store}
+            exp_annotations:
+              summary: "the metrics store's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-prometheus names the bad line"
+
+  # PgdtAlertRouterReloadFailed: the same, over the router's own metric.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_config_last_reload_successful{job="alertmanager", instance="failed"}'
+        values: '0+0x20'
+      - series: 'alertmanager_config_last_reload_successful{job="alertmanager", instance="mended"}'
+        values: '0+0x8 1+0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PgdtAlertRouterReloadFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PgdtAlertRouterReloadFailed
+        exp_alerts:
+          - exp_labels: {job: alertmanager, instance: failed, severity: ticket, team: data-platform, service: alerting}
+            exp_annotations:
+              summary: "the alert router's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-alertmanager names the bad line"
+
   # The checks of pgdt-incidents. A backup check of the ESI account is down for 5 minutes, then up again: a ticket of data-platform, which
   # keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves. A backup check of the production account is down
   # throughout: a ticket of grid. The PITR check is down throughout and pages instead of opening a ticket. pgdt-alerting-svc, the alerting

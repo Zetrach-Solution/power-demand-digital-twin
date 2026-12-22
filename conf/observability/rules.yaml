@@ -109,6 +109,24 @@ groups:
         annotations:
           summary: "always firing: its delivery to Healthchecks is the proof the alerting path works"
 
+  # The monitoring stack's own configuration (#1616; kube-prometheus's PrometheusBadConfig and AlertmanagerFailedReload): the deploy's
+  # installer reloads the store and the router after every release, and a reload of a bad file keeps the old configuration running, which
+  # only their own reload metric says. Each scrape of the last 5 minutes must have failed, so a reload that a later good one mends stays quiet.
+  - name: pgdt-meta
+    rules:
+      - alert: PgdtMetricsStoreReloadFailed
+        expr: max_over_time(prometheus_config_last_reload_successful{job="prometheus"}[5m]) == 0
+        for: 10m
+        labels: {severity: ticket, team: data-platform, service: metrics-store}
+        annotations:
+          summary: "the metrics store's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-prometheus names the bad line"
+      - alert: PgdtAlertRouterReloadFailed
+        expr: max_over_time(alertmanager_config_last_reload_successful{job="alertmanager"}[5m]) == 0
+        for: 10m
+        labels: {severity: ticket, team: data-platform, service: alerting}
+        annotations:
+          summary: "the alert router's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-alertmanager names the bad line"
+
   # Every red production check (decisions 0076 and 0077, #1204): its state as Healthchecks judges it (hc_check_up, scraped by the job
   # healthchecks of healthchecks.scrape.yml), so each check keeps its one pinger. The rules are generic over the label `name`, so every
   # check of infra/terraform/healthchecks/main.tf, and every check held on the account by hand, opens an issue the day it exists:
