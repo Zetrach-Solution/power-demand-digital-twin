@@ -520,6 +520,10 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     assert ("grid", "pv_station_weight") in by_table                         # and grid's three, in sources.yml (#1502)
     assert ("canonical", "audit_scorecard") in by_table                      # and canonical's eighteen, in sources.yml (#1320)
     assert ("metadata", "table_catalog") in by_table                         # and the metadata schema's four, in sources.yml (#1542)
+    by_source = {(s["name"], t["name"]) for s, t in only if cf.catalogue_only(s, {})}
+    assert {("validation", "flow_truth_rule"), ("staging", "national_holiday")} <= by_source   # a source-level flag, the source named after its schema (#1320)
+    assert not [s["name"] for s in _all_sources() if s["name"].endswith("_catalogued")]          # the flag lives in meta alone, never in a name (#1320)
+    assert all(s["name"] == s["schema"] for s in _all_sources() if (s.get("meta") or {}).get("catalogue_only")), "a catalogue-only source takes its schema's name"
     for src, t in only:
         rel = f"{src['schema']}.{t['name']}"
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel

@@ -7,9 +7,9 @@ version: 2
 #
 # Every check that reads sources.yml reads this file too (C43, the grants test, the catalogue tests' scan): a check that read only one
 # of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml), but for the sources at the
-# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates, canonical_flow and public_data_audit here, of public_data, grid,
-# canonical and metadata in sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172,
-# #1489, #1500, #1502, #1320, #1542).
+# end whose meta says catalogue_only (raw_data, release, staging and validation, each named after its schema), and the tables whose config meta says
+# it (of estimates, canonical_flow and public_data_audit here, of public_data, grid, canonical and metadata in sources.yml): catalogued relations dbt
+# does not read, declared for C43 and the generated catalogue, with no grant. The flag lives in meta alone, never in a name (#1172, #1489, #1320).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
@@ -1904,13 +1904,14 @@ sources:
   # some: a row a migration writes (migrate_076 and later, staging's and canonical.v_flow_measured_device among them) as the newest migration that
   # writes it leaves it, read from the migration files; any other row as the development database's metadata.table_catalog held it (read as
   # pgdt_ci_ro, 2026-12-18 and 2026-12-21), in English: a fact the catalogue holds in Japanese is composed in English here, and a count or measured
-  # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
-  # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds. public_data's catalogued relations are no
+  # figure in its text is left out. A source of this kind is named after its schema and says catalogue_only in its meta alone, never in its name
+  # (#1320): dbt holds no grant on its relations (dbt/grants.yml lists none of them), and no model, test or macro reads it, which
+  # tests/unit/test_dbt_project.py holds. public_data's catalogued relations are no
   # source of their own: they are tables of public_data in sources.yml and, the two the served catalogue never names, of public_data_audit above,
   # each with catalogue_only in its config meta (#1500); so are grid's three, tables of grid in sources.yml (#1502), canonical's: seventeen
   # tables of canonical in sources.yml and, the one the served catalogue never names, of canonical_flow above (#1320), and the metadata schema's
   # four, tables of metadata in sources.yml (#1542).
-  - name: raw_data_catalogued
+  - name: raw_data
     schema: raw_data
     description: "Catalogued relations of raw_data that dbt does not read: the one the catalogue has a row for, an evaluation_only relation, declared for the catalogue alone. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
     meta: {catalogue_only: true}
@@ -1919,7 +1920,7 @@ sources:
         config:
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028"}
         description: "OCCTO area demand: the intake table as loaded (examiner statistics)."
-  - name: release_catalogued
+  - name: release
     schema: release
     description: "Catalogued relations of release that dbt does not read: declared for the catalogue and contract C43 alone."
     meta: {catalogue_only: true}
@@ -1936,7 +1937,7 @@ sources:
         config:
           meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
         description: "publication surface: served to sponsors via release"
-  - name: staging_catalogued
+  - name: staging
     schema: staging
     description: "Catalogued relations of staging that dbt does not read: dlt's staging copies of the tables its loaders write into public_data, each catalogued with usage source by the migration that created it. Declared for the catalogue alone; C43 leaves a source relation out, and dbt holds no grant on any of them (dbt/grants.yml)."
     meta: {catalogue_only: true}
@@ -2049,7 +2050,7 @@ sources:
         config:
           meta: {sensitivity: "public", usage: "source", owner: "platform", update_freq: null, source: "migrate_202612162100"}
         description: "dlt's staging copy of public_data.plateau_municipality. dbt never reads it."
-  - name: validation_catalogued
+  - name: validation
     schema: validation
     description: "Catalogued relations of validation, the answer key's schema: declared for the catalogue alone, with the facts its rows hold. dbt holds no grant on validation (dbt/grants.yml, no_access) and reads none of these; C43 leaves the schema out."
     meta: {catalogue_only: true}
