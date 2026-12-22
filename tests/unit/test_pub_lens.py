@@ -81,6 +81,11 @@ def without_dt():
 # ---- the fixture: two prefectures, municipality keys out of byte order, a unit with no polygon, a blank unit, a station split over two units, an
 # ---- allocated station outside the register, an island MultiPolygon and a self-intersecting polygon that the rule repairs --------------------------
 
+# the units' and prefectures' public names, in kana and kanji, from their code points (the language rule keeps the characters out of the file)
+JA = ["".join(map(chr, points)) for points in ((0x30BC, 0x30FC, 0x30BF, 0x5E02), (0x30A2, 0x30EB, 0x30D5, 0x30A1, 0x533A), (0x30D9, 0x30FC, 0x30BF, 0x5E02),
+                                               (0x5CF6, 0x5DBC, 0x753A), (0x7A7A, 0x6751), (0x5927, 0x962A, 0x5E9C), (0x6771, 0x4EAC, 0x90FD))]
+
+
 def ring(x0, y0, s):
     return [[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s], [x0, y0]]
 
@@ -94,10 +99,10 @@ def _series(rng, scale):
 
 def _fixture():
     rng = np.random.default_rng(1609)
-    units = [("13 zeta", "13", "ゼータ市"), ("13 alpha", "13", "アルファ区"), ("27 beta", "27", "ベータ市"), ("13 nopoly", "13", "島嶼町"), ("27 blank", "27", "空村")]
+    units = [("13 zeta", "13", JA[0]), ("13 alpha", "13", JA[1]), ("27 beta", "27", JA[2]), ("13 nopoly", "13", JA[3]), ("27 blank", "27", JA[4])]
     inputs = {"version": 1, "meshes": 10,
               "units": [{"key": k, "pref_code": p, "name_ja": n, "city_codes": 1, "meshes": 2} for k, p, n in units],
-              "prefectures": [{"code": "27", "name_ja": "大阪府"}, {"code": "13", "name_ja": "東京都"}],
+              "prefectures": [{"code": "27", "name_ja": JA[5]}, {"code": "13", "name_ja": JA[6]}],
               "pairs": [["TEPCO/s1", "13 zeta", 2, 3.0, 1.0], ["TEPCO/s1", "13 alpha", 1, 1.0, 2.0],      # split over two units
                         ["KANSAI/s2", "27 beta", 3, 2.0, 2.0],
                         ["TEPCO/s4", "13 nopoly", 1, 1.0, 1.0],                                            # a register station with no series
@@ -317,7 +322,7 @@ def test_the_stage_is_the_retired_loaders_units_frames_and_definitions_on_every_
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"inputs": {"prefectures": [{"code": "13", "name_ja": "東京都"}]}}, "stop: a prefecture code has no name in the inputs"),
+    ({"inputs": {"prefectures": [{"code": "13", "name_ja": JA[6]}]}}, "stop: a prefecture code has no name in the inputs"),
     ({"geometry": {"municipality": {**FIXTURE["geometry"]["municipality"], "13 ghost": {"type": "Polygon", "coordinates": [ring(140.0, 36.0, 0.1)]}}}},
      "stop: 1 polygons belong to no unit (for example '13 ghost')")])
 def test_both_stop_alike_on_a_prefecture_with_no_name_and_a_polygon_of_no_unit(base, tmp_path, monkeypatch, change, message):
