@@ -187,3 +187,57 @@ for (const lang of ["en", "ja"] as const)
     await expect(page.getByTestId("whatif-compare-runs")).toHaveCount(0);
     expect(page.url()).not.toContain("compare=");
   });
+
+// A combined project (#1493): added PV and then storage at one station, run as one scenario in the order entered. The result shows the scenario's KPIs and one block
+// per part with that part's own KPIs; each part's share is shown on the headroom sides its kind bears on.
+for (const lang of ["en", "ja"] as const)
+  test(`a member runs added PV then storage at one station and reads the scenario and each part's own rows: ${lang}`, async ({
+    page,
+  }) => {
+    test.fail(
+      true,
+      "#1493: the form submits one modification and the result reads a part's KPIs under their bare names",
+    );
+    test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    const rows = SERVED_COPY.headroom![lang]!;
+    await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    await expect(page.getByTestId("whatif-form")).toContainText(rows["What-if, order"]!);
+
+    const part = (i: number) => page.locator(`[data-testid="whatif-part"][data-position="${i}"]`);
+    await part(0).getByTestId("whatif-kind").selectOption("add_pv");
+    await part(0).getByTestId("whatif-size_kw").fill("3000");
+    await page.getByTestId("whatif-add-part").click();
+    await part(1).getByTestId("whatif-kind").selectOption("add_storage");
+    await part(1).getByTestId("whatif-power_kw").fill("-1");
+    await part(1).getByTestId("whatif-duration_h").fill("2");
+    // A part out of range blocks the run, as a single project's does.
+    await expect(page.getByTestId("whatif-submit")).toBeDisabled();
+    await part(1).getByTestId("whatif-power_kw").fill("1000");
+    await page.getByTestId("whatif-submit").click();
+    await expect(page).toHaveURL(/[?&]run=[0-9a-f-]{36}/);
+    await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+
+    // The scenario's own KPIs, base against scenario.
+    const reverse = page.locator('[data-testid="whatif-kpi"][data-kpi="reverse_flow_hours"]');
+    await expect(reverse.getByTestId("whatif-base")).toContainText(rows["What-if, unit, hours"]!);
+    // One block per part, in the order entered, each with its own KPIs.
+    const parts = page.getByTestId("whatif-part-result");
+    await expect(parts).toHaveCount(2);
+    await expect(parts.nth(0)).toHaveAttribute("data-type", "add_pv");
+    await expect(parts.nth(0)).toContainText(rows["What-if, kind, pv"]!);
+    const own = (i: number, kpi: string) => parts.nth(i).locator(`[data-testid="whatif-part-kpi"][data-kpi="${kpi}"]`);
+    await expect(own(0, "added_energy_kwh")).toContainText(rows["What-if, unit, energy"]!);
+    await expect(parts.nth(1)).toHaveAttribute("data-type", "add_storage");
+    await expect(own(1, "charged_energy_kwh")).toContainText(rows["What-if, unit, energy"]!);
+    // PV bears on the reverse side, storage on both: three shares, each under its part's row.
+    await expect(page.getByTestId("whatif-headroom").getByTestId("whatif-share")).toHaveCount(3);
+
+    const result = await new AxeBuilder({ page })
+      .include('[data-testid="whatif"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  });
