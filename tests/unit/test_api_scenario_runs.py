@@ -12,6 +12,7 @@ import csv
 import datetime
 import hashlib
 import json
+import math
 import pathlib
 import subprocess
 import sys
@@ -38,7 +39,7 @@ from dt.api import (
 from dt.api import store as pubstore  # noqa: E402
 from dt.api.routes import scenarios  # noqa: E402
 from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
-from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX  # noqa: E402
+from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
 from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
@@ -909,15 +910,23 @@ def write_app(tmp_path, store=None, airflow=None, env=..., log=None):
     return api.create_app(FixtureStore(), resolve=RESOLVE, log=log, scenario_runs=lambda: store, dag_runs=client)
 
 
-def post(app, body, path=RUNS, method="POST", **claims):
+def post(app, body, path=RUNS, method="POST", parts=None, length=None, **claims):
+    """One request through the ASGI app. The body is sent as one message, or as `parts`, one per `receive`; `length` is sent as `Content-Length`.
+    `receives` counts the calls to `receive`; past the last part it answers `http.disconnect`, as a server does."""
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+    parts = [raw] if parts is None else parts
     headers = [(k.encode(), v.encode()) for k, v in (bearer(**({"organization": [ORG]} | claims)) | {"content-type": "application/json"}).items()]
+    if length is not None:
+        headers.append((b"content-length", str(length).encode()))
     scope = {"type": "http", "method": method, "path": path, "query_string": b"", "headers": headers, "http_version": "1.1",
              "scheme": "http", "server": ("t", 80), "client": ("c", 1), "root_path": ""}
-    out = {"body": b""}
+    out = {"body": b"", "receives": 0}
 
     async def receive():
-        return {"type": "http.request", "body": raw, "more_body": False}
+        out["receives"] += 1
+        if out["receives"] > len(parts):
+            return {"type": "http.disconnect"}
+        return {"type": "http.request", "body": parts[out["receives"] - 1], "more_body": out["receives"] < len(parts)}
 
     async def send(message):
         if message["type"] == "http.response.start":
@@ -994,6 +1003,69 @@ def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored
     got = post(write_app(tmp_path, store, airflow), body)
     assert got["status"] == 422 and store.calls == [] and airflow.posts == []
     assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
+
+
+# ---- the byte bound, read on the wire (ASVS 5.0 V15.2.2) -----------------------------------------------------------------------------------------
+CHUNK = 1_000_003                                                       # does not divide the bound: the last chunk read straddles it
+OVER_THE_BOUND = [b"x" * CHUNK] * 100                                    # offered: about 100 MB, the same chunk object, so nothing is allocated
+READS_AT_MOST = math.ceil(SPEC_JSON_BYTES_MAX / CHUNK) + 1
+
+
+def _refused(tmp_path, audit, **sent):
+    """The over-bound answer, with today's bytes: 422 INVALID, one `invalid` audit line, a store and Airflow never asked; the `receive` calls made."""
+    store, airflow, seen = FakeStore(), FakeAirflow(), []
+    got = post(write_app(tmp_path, store, airflow, log=seen.append), b"", **sent)
+    assert got["status"] == 422 and json.loads(got["body"]) == scenarios.INVALID and store.calls == [] and airflow.posts == []
+    assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
+    assert [(e["method"], e["status"]) for e in seen] == [("POST", 422)]
+    return got
+
+
+def test_the_over_bound_answer_is_the_bytes_of_an_invalid_spec(tmp_path, audit):
+    over = _refused(tmp_path, audit, length=SPEC_JSON_BYTES_MAX + 1)
+    invalid = post(write_app(tmp_path), b"not json")
+    assert (over["body"], over["headers"]) == (invalid["body"], invalid["headers"])
+
+
+def test_a_content_length_over_the_bound_is_refused_before_any_read_so_no_middleware_drains_the_body(tmp_path, audit):
+    # zero calls to receive: neither the disclosure middleware, the access log nor the framework read the body before the route
+    assert _refused(tmp_path, audit, length=SPEC_JSON_BYTES_MAX + 1, parts=OVER_THE_BOUND)["receives"] == 0
+
+
+@pytest.mark.parametrize("length", ["abc", "-1", "1e9", "+5", "", " 5", "5 ", "٥", "1" * 5000])
+def test_a_content_length_that_is_not_plain_digits_is_refused_without_reading(tmp_path, audit, length):
+    assert _refused(tmp_path, audit, length=length, parts=[json.dumps(SPEC).encode()])["receives"] == 0
+
+
+def test_a_chunked_body_with_no_content_length_is_refused_at_the_first_chunk_past_the_bound(tmp_path, audit):
+    assert 0 < _refused(tmp_path, audit, parts=OVER_THE_BOUND)["receives"] <= READS_AT_MOST
+
+
+def test_a_content_length_smaller_than_the_body_sent_is_refused_once_the_counted_bytes_pass_the_bound(tmp_path, audit):
+    assert 0 < _refused(tmp_path, audit, length=10, parts=OVER_THE_BOUND)["receives"] <= READS_AT_MOST
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_a_valid_spec_in_many_small_chunks_is_202_and_read_once_through(tmp_path, audit, declared):
+    raw = json.dumps(SPEC).encode()
+    parts = [raw[i:i + 7] for i in range(0, len(raw), 7)]
+    got = post(write_app(tmp_path), raw, parts=parts, length=len(raw) if declared else None)
+    assert got["status"] == 202 and got["receives"] == len(parts)
+    assert [line["decision"] for line in audit()] == ["accepted"]
+
+
+def test_a_body_at_the_bound_is_read_and_left_to_the_model(tmp_path, audit):
+    store = FakeStore()
+    got = post(write_app(tmp_path, store), b"", parts=[b" " * SPEC_JSON_BYTES_MAX], length=SPEC_JSON_BYTES_MAX)
+    assert got["status"] == 422 and got["receives"] == 1 and store.calls == []   # read whole, then the model's 422 for a body that is not JSON
+
+
+def test_the_api_reads_a_request_body_only_through_the_bounded_reader():
+    for module in (REPO / "dt" / "api").rglob("*.py"):
+        text = module.read_text(encoding="utf-8")
+        assert "request.body()" not in text and "request.json()" not in text and "request.form(" not in text, module
+        if module.name != "body.py":
+            assert ".stream()" not in text, module
 
 
 def test_over_the_quota_is_429(tmp_path, audit):

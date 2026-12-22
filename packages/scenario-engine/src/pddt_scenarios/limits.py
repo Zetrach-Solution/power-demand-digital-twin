@@ -70,6 +70,8 @@ PARAMETER_TEXT_MAX = 256
 """The longest string value of a parameter, in characters."""
 
 SPEC_JSON_BYTES_MAX = 8 * 1024 * 1024
-"""The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB: not checked on its own, but what the bounds above imply.
+"""The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB, what the bounds above imply.
 The largest canonical form is `MODIFICATIONS_MAX` storage modifications at the longest station ids with the longest numbers (about 225
-bytes each, so about 4.5 MB), plus the longest parameters and base case; a test builds that spec and holds it under this limit."""
+bytes each, so about 4.5 MB), plus the longest parameters and base case; a test builds that spec and holds it under this limit.
+The API also checks it on its own, as the byte bound of a submitted body read on the wire (dt/api/body.py): a body over it is refused from its
+`Content-Length`, or at the first chunk past it, before the model reads anything."""
