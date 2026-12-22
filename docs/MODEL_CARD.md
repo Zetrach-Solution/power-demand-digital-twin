@@ -262,6 +262,7 @@ No figure is copied into this card. Read them where they are:
 A challenger is held to the champion by the promotion gate, `dt/validate/promotion_gate.py` (RUNBOOK, "The promotion gate"): the hourly error rate strictly better, the seven other KPIs within half the champion's bootstrap interval, recorded in an MLflow gate run.
 It is also held to the characterization baseline (decision 0082 point 1; `dt/validate/characterization.py`; RUNBOOK, "The characterization
 baseline"): an invariant that passed on the baseline and fails blocks promotion.
+A version reaches `@champion` only through a gate whose challenger output is a shadow run over every area that passed dbt's output tests (`estimate_outputs=complete`); `promote` refuses any other (RUNBOOK, "Registering a model version").
 
 ### Known failures
 
@@ -445,7 +446,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 
 | control | path | NIST AI RMF | ISO/IEC 42001 Annex A | METI principle | status |
 |---|---|---|---|---|---|
-| champion/challenger promotion gate | `dt/validate/promotion_gate.py` (MLflow `validate_evaluation_results`, #1178); `dt/validate/challenger.py` (#1246); aliases `@champion` and `@challenger` in `dt/registry/model_registry.py` | Manage, Measure | A.6 life cycle | Accountability, Safety | built, not yet run |
+| champion/challenger promotion gate | `dt/validate/promotion_gate.py` (MLflow `validate_evaluation_results`, #1178); `dt/validate/challenger.py` (#1246); aliases `@champion` and `@challenger` in `dt/registry/model_registry.py`, whose `promote` requires a complete all-area shadow run of the challenger (#1636) | Manage, Measure | A.6 life cycle | Accountability, Safety | built, not yet run |
 | registered evaluation set and the eight KPIs | `dt/validate/evaluation_set.py` (#1254); `dt/validate/evaluation_harness.py` | Measure | A.6 life cycle | Transparency | built, not yet run |
 | MLflow run lineage | `dt/registry/tracking.py` (decision 0082 point 2), used by `pipelines/persist_stage2_fy2024.py` | Measure, Govern | A.6 life cycle, A.7 data | Accountability, Transparency | built, not yet run |
 | this model card | `docs/MODEL_CARD.md` | Govern, Map | A.8 information for interested parties | Transparency | in force |

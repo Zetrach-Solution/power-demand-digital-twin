@@ -3978,7 +3978,9 @@ cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$
 ```
 `promote` refuses (exit 2, one line, nothing changed) unless that gate run is finished, passed and names its characterization baseline,
 is the latest gate of the version at `@challenger`, scored that version, and was held against the champion now in place (or, while
-`@champion` is unset, the baseline run). It then copies the version into `<engine>` with its tags (`copy_model_version`), tags the copy
+`@champion` is unset, the baseline run); and unless its challenger run names a shadow run (`estimate_run_id`, from `compare
+--estimate-run`) that is `estimate_outputs=complete` (dbt's output tests passed), of the version at `@challenger`, with every area of
+`substation_load.config.AREAS` in its param `areas`. It then copies the version into `<engine>` with its tags (`copy_model_version`), tags the copy
 `promoted_from` = `<engine>-candidates/<n>` and points `@champion` at it; run again, it creates no second copy. `resolve("<engine>")`
 follows the copy to its candidate for the logged model's id. Within the one-release window of decision 0080 point 4, the way back is
 `rollback`, which points `@champion` at an earlier promoted version and prints the version it replaced:
@@ -4084,7 +4086,8 @@ hash in the input and truth folders, listed in the run's `input_snapshot.json`),
 manifest, run results, key map and areas is reused (`--rescore` scores again). One gate run holds the challenger to the champion and the
 baseline, tagged `champion_source` (`registry` or `baseline_run`), with the comparison report: `promotion_gate/comparison.json` and
 `promotion_gate/report.md`. It prints the model, both versions and runs, the set, the verdict and the gate run; exit 0 passed, 1 failed,
-2 refused. For a release that names a challenger which has run in shadow (below), add `--estimate-run <that shadow run>`: the challenger
+2 refused. A release's gate run comes from `compare --estimate-run <the challenger's shadow run>` (below), run over every area: `promote`
+refuses a gate whose challenger was predicted in the evaluation run ("Registering a model version"). With it the challenger
 is not predicted again; its evaluation run scores the rows the shadow run recorded under `hourly/`, and is tagged `estimate_run_id`
 (joining the reuse key). The shadow run is refused (exit 2, nothing scored) unless it is `estimate_outputs=complete`, of the version
 `@challenger` holds, tagged with the `input_snapshot_sha256` of the folders given, holds every area's file, and every row carries its run id
