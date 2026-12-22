@@ -16,7 +16,7 @@ DAG_FILE = ORCH / "dags" / "estimate_run.py"
 DIGEST = "sha256:" + "ab" * 32
 RUN = "0123456789abcdef0123456789abcdef"
 PLAN = {"run_id": RUN, "model_uri": "models:/substation-load-candidates/3", "model_version": "3", "image_digest": DIGEST,
-        "areas": ["TEPCO", "KANSAI"]}
+        "areas": ["TEPCO", "KANSAI"], "fiscal_year": 2024}
 
 
 def _load(monkeypatch):
@@ -36,7 +36,7 @@ def _areas(module, plan, model="substation-load"):
     return module.areas(_Out(module.plan, lambda: json.dumps(plan)), model).resolve()
 
 
-def test_one_triggered_dag_with_the_four_params(monkeypatch):
+def test_one_triggered_dag_with_the_five_params(monkeypatch):
     from substation_load.config import AREAS
 
     tasks, pins = _load(monkeypatch)
@@ -44,7 +44,8 @@ def test_one_triggered_dag_with_the_four_params(monkeypatch):
     assert kw["dag_id"] == "estimate_run" and kw["schedule"] is None and kw["catchup"] is False and kw["max_active_runs"] == 1
     assert kw["default_args"] == {"owner": pins.OWNER}
     params = kw["params"]
-    assert set(params) == {"model", "alias", "areas", "kpi_run"} and all(isinstance(p, _Param) for p in params.values())
+    assert set(params) == {"model", "alias", "areas", "kpi_run", "fiscal_year"} and all(isinstance(p, _Param) for p in params.values())
+    assert params["fiscal_year"].default is None and params["fiscal_year"].kw["type"] == ["null", "integer"]   # no default year (#1418)
     assert params["model"].kw["enum"] == ["substation-load"] and params["model"].default == "substation-load"
     assert params["alias"].kw["enum"] == ["challenger", "champion"] and params["alias"].default == "challenger"
     assert params["areas"].kw["type"] == "array" and params["areas"].kw["items"]["enum"] == list(AREAS)
@@ -153,7 +154,8 @@ def test_the_checkout_steps_take_the_params_and_the_run_from_their_environment_o
         assert "{{" not in cmd, name                       # no template in the shell source
     plan_cmd, plan_env = tasks["plan"].kw["bash_command"], tasks["plan"].kw["env"]
     assert plan_cmd.endswith('--model "$PGDT_ESTIMATE_MODEL" --alias "$PGDT_ESTIMATE_ALIAS" --areas "$PGDT_ESTIMATE_AREAS" '
-                             '${PGDT_ESTIMATE_KPI_RUN:+--kpi-run "$PGDT_ESTIMATE_KPI_RUN"}')
+                             '${PGDT_ESTIMATE_KPI_RUN:+--kpi-run "$PGDT_ESTIMATE_KPI_RUN"} '
+                             '${PGDT_ESTIMATE_FISCAL_YEAR:+--fiscal-year "$PGDT_ESTIMATE_FISCAL_YEAR"}')
     assert plan_env["PGDT_DAG_RUN_ID"] == "{{ run_id }}" and plan_env["PGDT_LINEAGE_RUN_ID"] == pins.LINEAGE_RUN_ID
     assert plan_env["PGDT_ESTIMATE_AREAS"] == "{{ params.areas | join(',') }}"
     for name in ("record", *CLOSING):
@@ -207,8 +209,33 @@ def test_the_areas_task_gives_one_image_by_digest_and_one_argument_list_per_area
     module = _module(monkeypatch)
     got = _areas(module, PLAN)
     image = f"ghcr.io/zetrach-solution/pgdt-substation-load@{DIGEST}"
-    assert got == [{"image": image, "command": ["--area", a, "--truth", "/data/truth", "--out", "/out", "--model-uri",
+    assert got == [{"image": image, "command": ["--area", a, "--fiscal-year", "2024", "--truth", "/data/truth", "--out", "/out", "--model-uri",
                                                  PLAN["model_uri"], "--run-id", RUN, "--model-version", "3"]} for a in ("TEPCO", "KANSAI")]
+
+
+@pytest.mark.parametrize("year, flag", [(2025, ["--fiscal-year", "2025"]), (None, [])])
+def test_the_fiscal_year_param_reaches_plan_and_plans_year_every_container(monkeypatch, year, flag):
+    """#1510: the Param reaches plan as its environment, and plan's command takes it as --fiscal-year only when it is set (null: plan
+    resolves the newest complete year itself); the year plan printed is in every area's container arguments."""
+    jinja2 = pytest.importorskip("jinja2")
+    tasks, _ = _load(monkeypatch)
+    env = tasks["plan"].kw["env"]
+    value = jinja2.Template(env["PGDT_ESTIMATE_FISCAL_YEAR"]).render(params={"fiscal_year": year})
+    assert value == ("" if year is None else str(year)) and "PGDT_ESTIMATE_FISCAL_YEAR" in env["WSLENV"].split(":")
+    cmd = tasks["plan"].kw["bash_command"]
+    tail = cmd[cmd.index("${PGDT_ESTIMATE_FISCAL_YEAR"):]
+    out = subprocess.run(["bash", "-c", f'printf "%s\\n" {tail}'], env={"PGDT_ESTIMATE_FISCAL_YEAR": value}, capture_output=True, text=True)
+    assert out.stdout.split() == flag
+    module = _module(monkeypatch)
+    for kw in _areas(module, {**PLAN, "fiscal_year": 2025}):
+        assert kw["command"][2:4] == ["--fiscal-year", "2025"]
+
+
+@pytest.mark.parametrize("year", [None, "2025", "2025; id", 2025.0, True])
+def test_the_areas_task_refuses_a_fiscal_year_that_is_not_an_integer(monkeypatch, year):
+    module = _module(monkeypatch)
+    with pytest.raises(ValueError, match="fiscal year"):
+        _areas(module, {**PLAN, "fiscal_year": year})
 
 
 @pytest.mark.parametrize("digest", ["latest", "sha256:" + "ab" * 31, DIGEST + "@sha256:x", DIGEST + "\n", DIGEST + ";id",
