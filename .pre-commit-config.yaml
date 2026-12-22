@@ -376,7 +376,6 @@ repos:
             db/pub/station_roster_input\.sql$|
             db/rehearsal/grid_rehearsal\.sh$|
             db/rehearsal/lib\.sh$|
-            db/rehearsal/migration_rehearsal\.sh$|
             db/rehearsal/restore_rehearsal\.sh$|
             db/rehearsal/window2_checksums\.sql$|
             db/rehearsal/window_copy\.sh$|
@@ -518,7 +517,6 @@ repos:
             tests/unit/test_migrate_072\.py$|
             tests/unit/test_migrate_pub_011\.py$|
             tests/unit/test_migration_engine_reads\.py$|
-            tests/unit/test_migration_rehearsal\.py$|
             tests/unit/test_naming\.py$|
             tests/unit/test_persist_registry\.py$|
             tests/unit/test_pgdt_verify_dag\.py$|
@@ -694,7 +692,6 @@ repos:
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
-            db/rehearsal/migration_touches\.py$|
             db/tuning\.py$|
             dbt/catalogue_facts\.py$|
             docs/architecture/diagrams/make_diagrams\.py$|
@@ -825,7 +822,6 @@ repos:
             db/pub/restore_check\.py$|
             db/rehearsal/lib\.sh$|
             db/rehearsal/grid_rehearsal\.sh$|
-            db/rehearsal/migration_rehearsal\.sh$|
             db/rehearsal/window_copy\.sh$|
             db/rehearsal/restore_rehearsal\.sh$
           )
