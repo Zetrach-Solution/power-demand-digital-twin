@@ -503,6 +503,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 - **The same project twice** answers the organisation's earlier run; the tab says so with "What-if, already run",
   not as an error.
 - **Net flow below zero** names the reverse-flow hours, as the Method tab words it.
+- **Run says why it cannot run** ([#1632](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1632)):
+  while a field is empty or out of range, "What-if, submit, blocked" sits under Run and describes it. `{fields}` lists
+  each such field's row, after its "What-if, part" row in a combined project, joined as the page's language joins a
+  list. Run stays focusable; a try marks every such field with its "What-if, range" row and moves the focus to the first.
 - **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
   download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
@@ -557,6 +561,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, range | Enter a number from {min} to {max}. |
 | What-if, range, above | Enter a number above {min} and at most {max}. |
 | What-if, submit | Run |
+| What-if, submit, blocked | To run, enter a value in range for: {fields}. |
 | What-if, status, queued | Waiting to start |
 | What-if, status, running | Running |
 | What-if, status, succeeded | Done |
@@ -671,6 +676,7 @@ JA UI copy:
 | What-if, range | {min}から{max}までの数値を入力してください。 |
 | What-if, range, above | {min}より大きく{max}以下の数値を入力してください。 |
 | What-if, submit | 試算する |
+| What-if, submit, blocked | {fields}に範囲内の値を入力すると試算できます。 |
 | What-if, status, queued | 開始待ち |
 | What-if, status, running | 試算中 |
 | What-if, status, succeeded | 完了 |
