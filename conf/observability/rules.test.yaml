@@ -360,6 +360,73 @@ tests:
             exp_annotations:
               summary: "the alert router's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-alertmanager names the bad line"
 
+  # PgdtRuleEvaluationFailing (#1653): a rule of pgdt-airflow fails at every evaluation. The increase is above 0 from 1m (two samples),
+  # so it is pending at 5m and pages at 12m; the instance is summed away and rule_group stays as Prometheus writes it.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus", instance="127.0.0.1:19090", rule_group="/srv/pgdt/observability/rules.yaml;pgdt-airflow"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: &rule_evaluation_failing
+          - exp_labels: {rule_group: "/srv/pgdt/observability/rules.yaml;pgdt-airflow", severity: page, team: data-platform, service: metrics-store}
+            exp_annotations:
+              summary: "a rule of the group /srv/pgdt/observability/rules.yaml;pgdt-airflow fails to evaluate, so its alerts cannot fire; the store's /rules page (lastError) and journalctl --user -u pgdt-prometheus name the rule"
+
+  # A single failure at 2m: the window (t-15m, t] holds the 0 of 1m and the 1 of 2m from 2m to 15m, so the expression is true from 2m and
+  # pages at 12m (2m + the `for` of 10m); from 16m the window holds only 1s and the increase is 0, and keep_firing_for (15m) holds it
+  # firing while t - 16m < 15m: still firing at 20m, resolved from 31m, gone at 40m.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus", instance="127.0.0.1:19090", rule_group="/srv/pgdt/observability/rules.yaml;pgdt-airflow"}'
+        values: '0+0x1 1+0x50'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: *rule_evaluation_failing
+      - eval_time: 20m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: *rule_evaluation_failing
+      - eval_time: 40m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: []
+
+  # Their near misses: counters that never rise fire nothing.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus", instance="127.0.0.1:19090", rule_group="/srv/pgdt/observability/rules.yaml;pgdt-airflow"}'
+        values: '0+0x40'
+      - series: 'prometheus_rule_group_iterations_missed_total{job="prometheus", instance="127.0.0.1:19090", rule_group="/srv/pgdt/observability/rules.yaml;pgdt-airflow"}'
+        values: '0+0x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PgdtRuleEvaluationFailing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PgdtRuleEvaluationsMissed
+        exp_alerts: []
+
+  # PgdtRuleEvaluationsMissed: pgdt-airflow skips an evaluation every 5 minutes from 5m, so every 15-minute window from 5m holds a rise;
+  # pending at 19m, a ticket at 20m (5m + the `for` of 15m).
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_rule_group_iterations_missed_total{job="prometheus", instance="127.0.0.1:19090", rule_group="/srv/pgdt/observability/rules.yaml;pgdt-airflow"}'
+        values: '0+0x4 1+0x4 2+0x4 3+0x4 4+0x4 5+0x4'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: PgdtRuleEvaluationsMissed
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PgdtRuleEvaluationsMissed
+        exp_alerts:
+          - exp_labels: {rule_group: "/srv/pgdt/observability/rules.yaml;pgdt-airflow", severity: ticket, team: data-platform, service: metrics-store}
+            exp_annotations:
+              summary: "the rule group /srv/pgdt/observability/rules.yaml;pgdt-airflow takes longer than its interval and skips evaluations, so its alerts fire late or not at all"
+
   # The checks of pgdt-incidents. A backup check of the ESI account is down for 5 minutes, then up again: a ticket of data-platform, which
   # keeps firing for keep_firing_for (15m) after the recovery at 5m, then resolves. A backup check of the production account is down
   # throughout: a ticket of grid. The PITR check is down throughout and pages instead of opening a ticket. pgdt-alerting-svc, the alerting
