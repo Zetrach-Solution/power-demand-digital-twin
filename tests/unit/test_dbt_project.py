@@ -1411,6 +1411,7 @@ ONE_COLUMN_KEYS = {
     "stg_estat__econ_census_2021_mesh500": "mesh_code",
     "stg_estat__census_2020_mesh500": "mesh_code",
     "evaluation_set": "node_id",
+    "champion_run": "utility",                                                      # one row per area (#1715)
 }
 
 
@@ -2342,16 +2343,74 @@ def test_the_moved_contracts_are_dbt_tests_now_and_left_the_runner():
         assert "canonical.demand" not in re.sub(r"--[^\n]*", "", text), f.name                # and only through the views of 065 and 083
 
 
-def test_the_drift_test_names_the_champion_runs_by_the_runs_configuration():
-    """demand_equals_the_estimate.sql lists the areas and builds each champion run id by the rule station_features uses; both must stay what conf/run/fy2024.yaml
-    says, or an area drops out of the comparison without a word."""
+def test_the_drift_test_reads_the_champion_runs_from_the_one_champion_pointer():
+    """demand_equals_the_estimate.sql takes its champion runs from the model champion_run (#1715), the warehouse's reading of lab_data.champion, which
+    sync_canonical.py projects from; the model's areas are conf/run/fy2024.yaml's regions, or an area drops out of the comparison without a word."""
     conf = yaml.safe_load((REPO / "conf" / "run" / "fy2024.yaml").read_text(encoding="utf-8"))
     body = re.sub(r"--[^\n]*", "", _text("tests/demand_equals_the_estimate.sql"))
-    areas = re.findall(r"[(]'([A-Z]+)'[)]", body.split("as u(utility)")[0])
-    assert areas == conf["regions"]
-    assert f"'{conf['run_id_prefix']}' || lower(utility) as run_id" in body
-    assert f"'{conf['run_id_prefix']}'" in _text("models/station_features.sql")
+    assert re.search(r"with champion as \(\s*select utility, run_id from \{\{ ref\('champion_run'\) \}\}\s*\)", body)
+    assert re.findall(r"ref\(\s*'(\w+)'\s*\)", body) == ["champion_run"] and "lower(utility)" not in body
+    (model,) = [m for m in _models() if m["name"] == "champion_run"]
+    cols = {c["name"]: c for c in model["columns"]}
+    (accepted,) = [t["accepted_values"] for t in cols["utility"]["data_tests"] if isinstance(t, dict) and "accepted_values" in t]
+    assert accepted["arguments"]["values"] == conf["regions"]
+    (rel,) = [t["dbt_utils.relationships_where"] for t in cols["run_id"]["data_tests"] if isinstance(t, dict) and "dbt_utils.relationships_where" in t]
+    assert rel["arguments"] == {"to": "source('canonical_checks', 'v_estimation_run_published')", "field": "run_id", "to_condition": "is_published"}
+    for key in ("utility", "run_id"):
+        assert {"not_null", "unique"} <= {t for t in cols[key]["data_tests"] if isinstance(t, str)}, key
+    assert model["config"]["contract"] == {"enforced": True} and model["config"]["materialized"] == "view"
+    assert re.findall(r"\{\{\s*(\w+\([^)]*\))\s*\}\}", _text("models/champion_run.sql")) == ["source('canonical_champion', 'v_champion_run')"]
     assert "source('canonical_checks', 'v_demand_values')" in body and "canonical.demand" not in body       # the decision layer only through the view without the tier
+
+
+# ---- no dbt file builds a run id from a literal prefix (#1715, #236): an area's run is the model champion_run's -----------------------------------
+LITERAL_RUN_ID = re.compile(r"stage2_pvaware_fy2024_|v5r_reconciled_fy2024_")
+# {file under dbt/: (the most occurrences it may keep, why)}. A count may only fall; an entry whose file no longer has one is taken off.
+LITERAL_RUN_ID_ALLOWED = {
+    "models/station_features.sql": (4, "its change ships only with a host --full-refresh of the materialized view; the next slice of #1101"),
+    "models/sources_inputs.yml": (4, "the C5 test of the published flag: the generations a published run may belong to, not a run"),
+    "dbt_project.yml": (20, "the C21 var c21_published_run_commits: the committed list of published runs and their commits"),
+}
+
+
+def _literal_run_id_counts(files):
+    """{rel: occurrences} of the literal run-id prefixes in each file: SQL without its -- comments, YAML as written."""
+    out = {}
+    for rel, path in files:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".sql":
+            text = re.sub(r"--[^\n]*", "", text)
+        n = len(LITERAL_RUN_ID.findall(text))
+        if n:
+            out[rel] = n
+    return out
+
+
+def _dbt_run_id_files():
+    found = [p for d in ("models", "tests", "macros") for p in sorted((DBT / d).rglob("*")) if p.suffix in (".sql", ".yml") and p.is_file()]
+    return [(p.relative_to(DBT).as_posix(), p) for p in [*found, DBT / "dbt_project.yml"]]
+
+
+def test_no_dbt_file_builds_a_run_id_from_a_literal_prefix_but_the_named_ones():
+    counts = _literal_run_id_counts(_dbt_run_id_files())
+    assert "tests/demand_equals_the_estimate.sql" not in counts
+    assert set(counts) == set(LITERAL_RUN_ID_ALLOWED), {k: v for k, v in counts.items() if k not in LITERAL_RUN_ID_ALLOWED}
+    for rel, (most, why) in LITERAL_RUN_ID_ALLOWED.items():
+        assert counts[rel] <= most and why, (rel, counts[rel], most)
+
+
+def test_a_literal_run_id_prefix_in_a_dbt_file_is_found(tmp_path):
+    cases = {
+        "rule.sql": "select 'stage2_pvaware_fy2024_' || lower(utility) as run_id from u",
+        "literal.sql": "select * from e where run_id = 'v5r_reconciled_fy2024_tepco'",
+        "fixture.yml": "rows:\n  - {run_id: stage2_pvaware_fy2024_kansai}\n",
+        "comment.sql": "-- named by stage2_pvaware_fy2024_ once\nselect run_id from {{ ref('champion_run') }}",
+        "pointer.sql": "select utility, run_id from {{ ref('champion_run') }}",
+    }
+    for name, text in cases.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    got = _literal_run_id_counts([(name, tmp_path / name) for name in cases])
+    assert got == {"rule.sql": 1, "literal.sql": 1, "fixture.yml": 1}
 
 
 # Contract C35 as dbt tests on sources (E29 slice 2): one test per predicate, each named in the folder README's table by what it holds. The tests are C35's only form.

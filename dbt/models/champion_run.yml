@@ -1,0 +1,59 @@
+version: 2
+
+# The one champion pointer in the warehouse (#1715, parent #1101): each area's current run as dt/registry/runs.py records it in lab_data.champion, read
+# through canonical.v_champion_run (migrate_202612231600). The relationships test holds the two warehouse pointers equal: an area's champion is a
+# published run of the run register. The areas are conf/run/fy2024.yaml's regions; tests/unit/test_dbt_project.py holds the list equal to them.
+models:
+  - name: champion_run
+    description: "Each area's champion run, one row per area: the run of the estimate that counts as current, as dt/registry/runs.py promoted it. What every test or model that needs an area's current run joins, in place of a run id built from a naming rule."
+    config:
+      materialized: view
+      contract:
+        enforced: true
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+          - accepted_values:
+              arguments:
+                values: [TEPCO, KANSAI, CHUBU, TOHOKU, KYUSHU, CHUGOKU, HOKKAIDO, HOKURIKU, SHIKOKU, OKINAWA]
+      - name: run_id
+        description: "The area's champion run, a run of lab_data.estimation_run."
+        data_type: text
+        data_tests:
+          - not_null
+          - unique
+          - dbt_utils.relationships_where:
+              arguments:
+                to: source('canonical_checks', 'v_estimation_run_published')
+                field: run_id
+                to_condition: "is_published"
+              description: "An area's champion is a published run of the run register: the champion pointer and the published flag name the same runs. Returns each champion that is not a published run."
+      - name: promoted_at
+        description: "When the run was promoted to champion."
+        data_type: timestamp with time zone
+
+unit_tests:
+  - name: champion_run_is_each_areas_current_run
+    description: "Two areas, each with its current champion as the view gives it: one row per area, the run and its promotion time unchanged. A retired row never reaches the model: the view's filter drops it, and migrate_202612231600 asserts the view's rows are the current champions."
+    model: champion_run
+    given:
+      - input: source('canonical_champion', 'v_champion_run')
+        rows:
+          - {utility: TEPCO, run_id: run_tepco_current, promoted_at: "2026-12-20 09:00:00+00"}
+          - {utility: KANSAI, run_id: run_kansai_current, promoted_at: "2026-12-21 09:00:00+00"}
+    expect:
+      rows:
+        - {utility: TEPCO, run_id: run_tepco_current, promoted_at: "2026-12-20 09:00:00+00"}
+        - {utility: KANSAI, run_id: run_kansai_current, promoted_at: "2026-12-21 09:00:00+00"}

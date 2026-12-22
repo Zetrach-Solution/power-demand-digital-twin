@@ -7,6 +7,9 @@ A consumer that builds what people look at selects an area's estimate by champio
     f"... WHERE run_id IN {runs.CHAMPION_RUNS}"
     runs.promote("TEPCO", "<run id>", reason="...", decision_ref="IWA-nn")
 
+dbt reads the same pointer as the model `champion_run` (dbt/models/), over the view `canonical.v_champion_run` (migrate_202612231600): a dbt test or
+model that needs an area's current run joins that model (#1715).
+
 The registration this module wrote with every run (`lab_data.run_registration`, `lab_data.run_input`) retired with decision 0082 point 2
 (#1241): every estimate run is an MLflow run (`dt/registry/tracking.py`), and its row of `lab_data.estimation_run` carries the MLflow run
 id (`mlflow_run_id`, migrate_202612181400). The two tables stay as append-only history. A champion still names a registration
