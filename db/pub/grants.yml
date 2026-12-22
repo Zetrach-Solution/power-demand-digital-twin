@@ -95,23 +95,25 @@ roles:
     insert: [scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE, and only these four
   pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000, 202612222201, 202612222300,
-    login: true        # 202612230100, 202612230300, 202612230400, 202612230500): replaces one unsealed run's rows of the tables it builds, merges the run's station
-                       # roster, areas and service areas, inserts the run's legend scale and merges its typical days, frames and ranks from its series, and reads
-                       # the run's build record and seal
+    login: true        # 202612230100, 202612230300, 202612230400, 202612230500, 202612230600): replaces one unsealed run's rows of the tables it builds, merges the
+                       # run's station roster, areas and service areas, inserts the run's legend scale and merges its typical days, frames, ranks and findings
+                       # from its series, and reads the run's build record and seal
     usage: [pub, metadata, pub_internal]
     select: [pub.key_number, pub.product_copy, pub.station, pub_internal.station_internal, pub.area, metadata.build_info, metadata.build_definition,
-             pub.station_series, pub.station_typical, pub.service_area, pub.frames, pub.station_rank, pub_internal.station_rank_strict]
+             pub.station_series, pub.station_typical, pub.service_area, pub.frames, pub.station_rank, pub_internal.station_rank_strict, pub.finding,
+             pub_internal.finding]
     insert: [pub.key_number, pub.product_copy, pub.station, pub_internal.station_internal, pub.area,   # INSERT, DELETE and UPDATE stop at the seal in the database:
-             metadata.build_definition, pub.station_typical, pub.service_area, pub.frames, pub.station_rank, pub_internal.station_rank_strict]
+             metadata.build_definition, pub.station_typical, pub.service_area, pub.frames, pub.station_rank, pub_internal.station_rank_strict, pub.finding,
+             pub_internal.finding]
     delete: [pub.key_number, pub.product_copy]   # each table's trigger <table>_build_refuses_sealed_run refuses this role's write into a sealed run, and its INSERT
                                                  # into a run missing from metadata.build_info. The roster, the areas, the typical days, the service areas, the
-                                                 # frames and the ranks are merged, never deleted; a build definition is inserted, never updated or deleted
+                                                 # frames, the ranks and the findings are merged, never deleted; a build definition is inserted, never updated or deleted
     update: {pub.station: [utility, name, municipality, municipality_code, operating_capacity_mw, operating_capacity_source, rank_eligible_member, reverse_eligible,
                            primary_kv],          # column-level UPDATE: the columns the roster and area builds write, never a key column
              pub_internal.station_internal: [validation_tier, layer, series_basis, ineligible_reason, rank_eligible_strict, load_eligible, radius_km],
              pub.area: [name_en, name_ja, north_south],
              pub.station_typical: [net, gross, pv],
              pub.service_area: [geometry, label_lon, label_lat, frame_col], pub.frames: [frame, column_order],
-             pub.station_rank: [rank], pub_internal.station_rank_strict: [rank]}
+             pub.station_rank: [rank], pub_internal.station_rank_strict: [rank], pub.finding: [body], pub_internal.finding: [body]}
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database

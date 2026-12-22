@@ -453,7 +453,7 @@ def test_it_grants_select_insert_and_the_two_columns_never_delete_and_adds_the_t
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_nine_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    ranks = ("pub.station_rank", "pub_internal.station_rank_strict")                                     # migrate_pub_202612230500 (#1598)
+    ranks = ("pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding")                                     # migrate_pub_202612230500 (#1598)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - {(t, p) for t in ranks for p in ("SELECT", "INSERT", "UPDATE")}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ranks for c in cs}
