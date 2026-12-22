@@ -1,5 +1,6 @@
--- What metadata.build_definition records for the run being built is the stage's (#1557): one row when the run's legend_scale_mw is missing, and one
--- when it differs from the stage in value or unit. The merge never overwrites, so an older value recorded before this build is caught here.
+-- What metadata.build_definition records for the run being built is the stages' (#1557, #1580): one row per definition of the legend scale or the
+-- service areas that the run does not record, and one per definition it records with another value or unit. The merge never overwrites, so an older
+-- value recorded before this build is caught here.
 {{ config(tags=['pub_after_series']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
 
@@ -9,6 +10,8 @@ with served as (
 
 staged as (
     select name, value, unit from {{ ref('stg_pub__legend_scale') }}
+    union all
+    select name, value, unit from {{ ref('stg_pub__service_area_definition') }}
 )
 
 select 'build_definition: the run does not record the definition' as problem, s.name

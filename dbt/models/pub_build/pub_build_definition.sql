@@ -1,4 +1,5 @@
--- pgdt_pub's metadata.build_definition for one publication run (#1557, epic #1395): the rows of stg_pub__legend_scale, the run's legend scale. Built by
+-- pgdt_pub's metadata.build_definition for one publication run (#1557, #1580, epic #1395): the rows of stg_pub__legend_scale, the run's legend scale,
+-- and of stg_pub__service_area_definition, the run's service-area definitions (nothing reads those before the seal: load_frames.py reads the rows). Built by
 -- the pub target alone (macros/guards.sql, pgdt_assert_pub_target), for the unsealed run whose id is in the environment (var pub_target.run_id_var),
 -- after the run's series are loaded (tag pub_after_series, RUNBOOK's pub build). Incremental merge on (run_id, name), never fully refreshed: the table
 -- belongs to its migration (migrate_pub_001) and has other writers, and pub_build_w may select it and insert into it, never update or delete. The merge
@@ -20,3 +21,10 @@ select
     d.value,
     d.unit
 from {{ ref('stg_pub__legend_scale') }} as d
+union all
+select
+    cast('{{ run_id }}' as varchar) as run_id,
+    d.name,
+    d.value,
+    d.unit
+from {{ ref('stg_pub__service_area_definition') }} as d

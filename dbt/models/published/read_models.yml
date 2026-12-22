@@ -49,7 +49,7 @@ sources:
           - {name: unit, data_type: text, description: "The figure's unit, where it has one."}
           - {name: file_sha256, data_type: text, description: "The SHA-256 hash of docs/key_numbers.json at build time."}
       - name: service_area
-        description: "The estimated service area of each register substation, simplified with its topology preserved, with its label point and its column in the frame file. A substation with no polygon is a point. Filled by db/pub/load_service_areas.py."
+        description: "The estimated service area of each register substation, simplified with its topology preserved, with its label point and its column in the frame file. A substation with no polygon is a point. Built by dbt (target pub, pub_service_area) from the export of db/pub/service_area_input.sql."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
