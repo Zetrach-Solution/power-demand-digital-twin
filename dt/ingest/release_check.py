@@ -15,6 +15,10 @@ whenever the check ran, and the DAG's `announce` decides what a row means. A row
 listed. A row whose rule is `held` ("dt.ingest.<module>:<function>", for a page a machine may not read) makes no request: the named function,
 the loader's own, lists its folder and returns the fiscal years its held files complete; the row is FOUND with the newest, else NO_MATCH, and
 its `page` is the folder read. The fetch and the listing are arguments, so the tests pass recorded responses and folders and never reach the web.
+
+Product: Airflow 3.3 data-aware scheduling (the DAG's `source-release` AssetAlias events). Airflow's FileSensor, FileTrigger and an
+AssetWatcher were searched and none fits: a file sensor or trigger fires when a path appears, not when a fiscal year is complete, and it
+carries no year. An AssetWatcher needs an event trigger (a message queue) that local folders do not have.
 """
 
 import datetime as dt
