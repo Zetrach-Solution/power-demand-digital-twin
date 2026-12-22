@@ -604,11 +604,73 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
 
 
+CASES = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def _case(name_start):
+    case = next(c for c in CASES if c["name"].startswith(name_start))
+    return case, [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
+
+
 def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
-    cases = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]
-    for case in cases:
+    for case in CASES:
         rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
         assert scenario_export.compare_rows(rows, case["station"]) == case["want"], case["name"]
+        assert scenario_export.part_rows(rows, case["station"]) == case["parts"], case["name"]
+
+
+@pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
+                                               ("load then PV", ("load", "pv"))])
+def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
+    from test_scenario_engine import _spec, _station
+
+    from pddt_scenarios.d1_added_pv import AddPV
+    from pddt_scenarios.d2_added_load import AddLoad
+    from pddt_scenarios.d3_added_storage import AddStorage
+    from pddt_scenarios.engine import run
+
+    part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
+            "load": AddLoad(station_id="S1", size_kw=60)}
+    kpis = run(_station(), _spec(*(part[k] for k in kinds))).kpis
+    case, rows = _case(name_start)
+    assert {r["kpi"]: r["value"] for r in rows} == pytest.approx({r["kpi"]: kpis[r["kpi"]] for r in rows}), case["name"]
+
+
+def test_a_store_listed_before_the_pv_lowers_the_curtailed_energy_the_scenario_and_the_pvs_part_both_show():
+    def curtailed(name_start):
+        case, rows = _case(name_start)
+        scenario = next(r["scenario"] for r in scenario_export.compare_rows(rows, "S1") if r["kpi"] == "curtailed_energy_kwh")
+        part = next(p["scenario"] for p in scenario_export.part_rows(rows, "S1") if (p["type"], p["kpi"]) == ("add_pv", "curtailed_energy_kwh"))
+        return scenario, part
+
+    pv_first, storage_first = curtailed("two parts, PV then storage"), curtailed("the same two parts, storage then PV")
+    assert storage_first[0] < pv_first[0] and storage_first == (storage_first[0],) * 2 and pv_first == (pv_first[0],) * 2
+
+
+def test_a_combined_projects_file_adds_its_part_rows_and_a_one_part_file_has_none():
+    copy = EXPORT_COPY | {"What-if, file, part": "Part {n}, {kind}: {kpi}"}
+    spec = {"modifications": [{"type": "add_pv", "station_id": "S1", "size_kw": 150.0}, {"type": "add_storage", "station_id": "S1", "power_kw": 30.0}]}
+    case, rows = _case("two parts, PV then storage")
+    common = {"built": "2026-12-22", "digest": "h4", "kpi_rows": rows, "register": []}
+    body, count = scenario_export.render("csv", copy, spec, **common)
+    lines = list(csv.reader(line for line in body.decode("utf-8")[1:].split("\r\n") if line and not line.startswith("# ")))
+    assert [r[3:] for r in lines[1:]] == [
+        ["reverse_flow_hours", "label reverse_flow_hours", "1095", "1460", "365"],
+        ["curtailed_energy_kwh", "label curtailed_energy_kwh", "", "43800", ""],
+        ["part1.added_energy_kwh", "Part 1, Added PV: label added_energy_kwh", "", "131400", ""],
+        ["part1.curtailed_energy_kwh", "Part 1, Added PV: label curtailed_energy_kwh", "", "43800", ""],
+        ["part2.charged_energy_kwh", "Part 2, Storage: label charged_energy_kwh", "", "21900", ""],
+        ["part2.discharged_energy_kwh", "Part 2, Storage: label discharged_energy_kwh", "", "21900", ""],
+    ] and count == 6
+    doc = json.loads(scenario_export.render("geojson", copy, spec, **common)[0])
+    props = doc["features"][0]["properties"]
+    assert [k for k in props if k.startswith("part")] == ["part1.added_energy_kwh", "part1.curtailed_energy_kwh", "part2.charged_energy_kwh",
+                                                          "part2.discharged_energy_kwh"]
+    assert props["part2.charged_energy_kwh"] == 21900 and props["curtailed_energy_kwh.with_project"] == 43800
+    # A run of one part: no part row and no part property, so its file is the one #1467 made.
+    one = scenario_export.render("geojson", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
+    assert not any(k.startswith("part") for f in json.loads(one)["features"] for k in f["properties"])
+    assert b"part1" not in scenario_export.render("csv", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------
