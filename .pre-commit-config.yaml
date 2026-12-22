@@ -453,7 +453,6 @@ repos:
             governance/empty_key_ledger\.txt$|
             governance/empty_keys\.py$|
             governance/golden\.py$|
-            governance/migration_engine_reads\.py$|
             governance/policies/layering\.yaml$|
             governance/role_probes\.py$|
             governance/safe_start_docker\.ps1$|
@@ -505,7 +504,6 @@ repos:
             tests/unit/test_migrate_071\.py$|
             tests/unit/test_migrate_072\.py$|
             tests/unit/test_migrate_pub_011\.py$|
-            tests/unit/test_migration_engine_reads\.py$|
             tests/unit/test_naming\.py$|
             tests/unit/test_persist_registry\.py$|
             tests/unit/test_pgdt_verify_dag\.py$|
@@ -636,7 +634,6 @@ repos:
             governance/check_role_grants\.py$|
             governance/empty_keys\.py$|
             governance/golden\.py$|
-            governance/migration_engine_reads\.py$|
             governance/safe_start_docker\.ps1$|
             governance/state_cache\.py$|
             governance/verify\.py$|
@@ -752,7 +749,6 @@ repos:
             governance/golden\.py$|
             governance/guarded_paths\.py$|
             governance/host_tasks\.py$|
-            governance/migration_engine_reads\.py$|
             governance/policy\.py$|
             governance/runner_labels\.py$|
             governance/verify\.py$|
