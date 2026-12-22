@@ -56,3 +56,25 @@ export function searchMunicipalities(units: Unit[], text: string, limit = 3): Mu
     .slice(0, limit)
     .map(([name, us]) => ({ name, units: us }));
 }
+
+/** One rendered result of the search list, a municipality or a station, with a suffix for its element id that stays put while the list does. */
+export type SearchOption =
+  { kind: "municipality"; id: string; municipality: MunicipalityHit } | { kind: "station"; id: string; hit: SearchHit };
+
+/** The options in the order the list draws them: municipalities, then stations. The arrows and Enter move over this one list (the APG combobox). */
+export function searchOptions(towns: MunicipalityHit[], hits: SearchHit[]): SearchOption[] {
+  return [
+    ...towns.map((municipality, k): SearchOption => ({ kind: "municipality", id: `m${k}`, municipality })),
+    ...hits.map((hit, k): SearchOption => ({ kind: "station", id: `s${k}`, hit })),
+  ];
+}
+
+/** The active index after a navigation key, clamped to a list of `count` options; null for any other key. An empty list stays at 0. */
+export function nextActive(key: string, active: number, count: number): number | null {
+  const last = Math.max(count - 1, 0);
+  if (key === "ArrowDown") return Math.min(active + 1, last);
+  if (key === "ArrowUp") return Math.max(active - 1, 0);
+  if (key === "Home") return 0;
+  if (key === "End") return last;
+  return null;
+}

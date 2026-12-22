@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFixtureData } from "@/data/fixture";
 import { NO_OUTLINE } from "@/data/fixture";
-import { searchUnits } from "./search";
+import { nextActive, searchMunicipalities, searchOptions, searchUnits } from "./search";
 
 const bundle = await createFixtureData("member").getBundle();
 const units = bundle.units;
@@ -30,5 +30,40 @@ describe("searching the units", () => {
     expect(searchUnits(units, "  ")).toEqual([]);
     expect(searchUnits(units, "zzzz-no-such")).toEqual([]);
     expect(searchUnits(units, "e", 5).length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("the one option list the keyboard moves over", () => {
+  const town = units.find((u) => u.municipality)!.municipality!;
+  const optionsFor = (text: string) => searchOptions(searchMunicipalities(units, text), searchUnits(units, text));
+
+  it("lists the municipalities first, then the stations, each with its own id", () => {
+    const options = optionsFor(town);
+    const kinds = options.map((o) => o.kind);
+    expect(kinds[0]).toBe("municipality");
+    expect(kinds).toContain("station");
+    expect(kinds.lastIndexOf("municipality")).toBeLessThan(kinds.indexOf("station"));
+    expect(new Set(options.map((o) => o.id)).size).toBe(options.length);
+    const first = options[0]!;
+    expect(first.kind === "municipality" && first.municipality.name).toBe(town);
+  });
+  it("is empty for an empty query", () => {
+    expect(optionsFor("  ")).toEqual([]);
+  });
+  it("starts on the first station where no municipality matches", () => {
+    const options = optionsFor("AREA_B/S06");
+    expect(options[0]).toMatchObject({ kind: "station", id: "s0" });
+    expect(options[0]!.kind === "station" && options[0]!.hit.unit.key).toBe("AREA_B/S06");
+  });
+  it("moves the active index with the arrows, Home and End, clamped to the list", () => {
+    expect(nextActive("ArrowDown", 0, 3)).toBe(1);
+    expect(nextActive("ArrowDown", 2, 3)).toBe(2);
+    expect(nextActive("ArrowUp", 0, 3)).toBe(0);
+    expect(nextActive("ArrowUp", 2, 3)).toBe(1);
+    expect(nextActive("Home", 2, 3)).toBe(0);
+    expect(nextActive("End", 0, 3)).toBe(2);
+    expect(nextActive("ArrowDown", 0, 0)).toBe(0);
+    expect(nextActive("End", 0, 0)).toBe(0);
+    expect(nextActive("Enter", 1, 3)).toBeNull();
   });
 });
