@@ -93,6 +93,8 @@ const REGISTER_SOURCES: RegisterSource[] = [
       terms: "利用条件は見つかっていません。",
       dateRead: "2026-10-18",
     },
+    // An invented file date, in the shape the two FIT rows carry (dt/publish/register_sources_json.py).
+    vintage: { en: { boundaries_month: "September 2025" }, ja: { boundaries_month: "2025年9月" } },
   },
   {
     key: "Third party",

@@ -1,14 +1,18 @@
+import type { TFunction } from "i18next";
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
 import type {
   HeadroomKind,
+  Lang,
+  RegisterSource,
   ScenarioBaseCase,
   ScenarioKpiRow,
   ScenarioRunAccepted,
   ScenarioRunListed,
   ScenarioSpec,
 } from "@/data/types";
-import { START } from "@/lib/time";
+import { builtDate } from "@/lib/caveat";
+import { START, longDate, nf } from "@/lib/time";
 import { SWEEP_KPIS, compareRows, sameBaseCase } from "./compare";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
@@ -356,6 +360,106 @@ export function limitingHour(year: HourlyYear): LimitingHour | null {
     firstPastHour,
   };
 }
+
+/** One row of a run's scenario assumptions: its label, its value, its unit (empty when the value carries its own) and where it comes from (empty for none). */
+export interface Assumption {
+  label: string;
+  value: string;
+  unit: string;
+  source: string;
+}
+
+export const KIND_ROW: Record<Kind, string> = {
+  add_load: "What-if, kind, demand",
+  add_storage: "What-if, kind, storage",
+  add_pv: "What-if, kind, pv",
+};
+const PROFILE_ROW = { flat: "What-if, profile, flat", demand: "What-if, profile, demand" } as const;
+export const DISPATCH_ROW: Record<Dispatch, string> = {
+  reverse_flow: "What-if, dispatch, reverse flow",
+  peak_shave: "What-if, dispatch, peak shave",
+};
+
+/**
+ * A succeeded run's scenario assumptions (#1643), in order: each part as entered (the export header's project line, then its model's fields with their
+ * units), the base case's weather year, the data date, the operating margin from the hourly answer (a "not served" row with no number when there is none),
+ * the spec hash, one row per register source in the page's language with its files' dates where it has them, and the caveats. It reads no model name,
+ * alias, version or run id (decision 0041 point 4); every word is a copy row.
+ */
+export function assumptionsOf(
+  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash">,
+  hourly: { operating_margin: number } | null,
+  builtAt: string | undefined,
+  sources: RegisterSource[],
+  t: TFunction,
+  { lang, nameOf = () => undefined }: { lang: Lang; nameOf?: (key: string) => string | undefined },
+): Assumption[] {
+  const entered = t("What-if, assumptions, entered");
+  const kw = t("What-if, unit, power");
+  const row = (label: string, value: string, unit = "", source = ""): Assumption => ({ label, value, unit, source });
+  const percent = (v: number) => `${nf(v * 100, lang, 0)}%`;
+  const parts = (run.modifications ?? []).flatMap((m, i) => {
+    const name = nameOf(m.station_id);
+    const station = name ? t("What-if, assumptions, station", { name, key: m.station_id }) : m.station_id;
+    const p = projectOf(m);
+    const head = row(
+      t("What-if, part", { n: nf(i + 1, lang, 0) }),
+      t("What-if, file, project", { kind: t(KIND_ROW[m.type]), station, size: nf(p.size, lang, 0), unit: kw }),
+    );
+    if (m.type === "add_storage")
+      return [
+        head,
+        row(t("What-if, assumptions, power"), nf(m.power_kw, lang, 0), kw, entered),
+        row(t("What-if, assumptions, duration"), nf(m.duration_h, lang, 2), t("What-if, unit, hours"), entered),
+        row(t("What-if, efficiency"), percent(m.round_trip_efficiency), "", entered),
+        row(
+          t("What-if, dispatch"),
+          t(DISPATCH_ROW[(m.dispatch as Dispatch | undefined) ?? DISPATCHES[0]]),
+          "",
+          entered,
+        ),
+      ];
+    const size = row(t("What-if, assumptions, size"), nf(m.size_kw, lang, 0), kw, entered);
+    if (m.type === "add_load") return [head, size, row(t("What-if, profile"), t(PROFILE_ROW[m.profile]), "", entered)];
+    return [head, size];
+  });
+  const estimate = t("What-if, assumptions, estimate");
+  const base = run.base_case
+    ? [row(t("What-if, assumptions, weather year"), String(run.base_case.weather_year), "", estimate)]
+    : [];
+  const built = builtAt
+    ? [row(t("What-if, assumptions, data date"), longDate(builtDate(builtAt), lang), "", estimate)]
+    : [];
+  const margin = hourly
+    ? row(t("What-if, hourly, margin"), percent(hourly.operating_margin), "", t("What-if, assumptions, rule"))
+    : row(t("What-if, hourly, margin"), t("What-if, assumptions, margin, not served"));
+  const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" });
+  const registered = sources.map((s) => {
+    const x = s[lang];
+    const dates = Object.values(s.vintage?.[lang] ?? {});
+    const value =
+      dates.length > 0
+        ? t("What-if, assumptions, vintage", { provides: x.provides, dates: list.format(dates) })
+        : x.provides;
+    return row(x.source, value, "", x.publisher);
+  });
+  const note = t("What-if, assumptions, note");
+  return [
+    ...parts,
+    ...base,
+    ...built,
+    margin,
+    row(t("What-if, assumptions, spec"), run.spec_hash),
+    ...registered,
+    row(note, t("What-if, caveat")),
+    row(note, t("Footer, caveat", { ns: "workbench" })),
+    row(t("What-if, assumptions, terms"), t("Series export, terms", { ns: "workbench" })),
+  ];
+}
+
+/** The rows as plain-text lines, `label: value unit (source)`, the unit and the source left out where they are empty. */
+export const assumptionsText = (rows: Assumption[]) =>
+  rows.map((r) => `${r.label}: ${r.value}${r.unit ? ` ${r.unit}` : ""}${r.source ? ` (${r.source})` : ""}`).join("\n");
 
 export {
   KPIS,

@@ -210,6 +210,8 @@ export interface RegisterSource {
   termsUrl: string | null;
   en: RegisterSourceText;
   ja: RegisterSourceText;
+  /** Only on the two FIT rows: the dates of the files held, under the copy file's own keys, in each language. */
+  vintage?: Record<Lang, Record<string, string>>;
 }
 
 /** The published datasets and their whole-year files (GET /v1/datasets): the rows are dbt's, and every count, period and size is counted from the file. */
