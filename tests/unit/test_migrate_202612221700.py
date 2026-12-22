@@ -13,7 +13,6 @@ import re
 import sys
 
 import duckdb
-import pandas as pd
 import yaml
 
 from dt.registry import model_inputs as M
@@ -135,7 +134,7 @@ def test_the_source_is_reference_with_the_snapshots_limits_and_lab_catalogue_row
         assert limit in src["description"], limit
     assert [t["name"] for t in src["tables"]] == list(TABLES)
     rows = re.search(r"INSERT INTO metadata\.table_catalog[^;]*;", _code(SQL)).group(0)
-    for t, cols in zip(src["tables"], _tables().values()):
+    for t, cols in zip(src["tables"], _tables().values(), strict=True):
         assert [c["name"] for c in t["columns"]] == [c for c, _, _ in cols], t["name"]
         assert t["config"]["meta"] == {"sensitivity": "lab", "usage": "source", "owner": "platform", "update_freq": "once", "source": f"migrate_{ID}"}
         assert re.search(rf"\('public_data', '{t['name']}', 'once', 'source',\s*'[^']*(''[^']*)*',\s*'migrate_{ID}', 'lab', 'platform'\)", rows), t["name"]
@@ -200,7 +199,7 @@ def test_the_models_return_the_latest_snapshot_which_the_engines_schema_accepts(
     for table in TABLES:
         cols = ", ".join(f'"{c}" {"DOUBLE" if t == "double precision" else "VARCHAR"}{" NOT NULL" if nn else ""}' for c, t, nn in tables[table])
         con.execute(f"CREATE TABLE {table} ({cols})")
-        for row, version in zip(FIXTURE[table], VERSIONS):
+        for row, version in zip(FIXTURE[table], VERSIONS, strict=True):
             con.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(tables[table]))})", [*row, version, SHA])
     models = {m.name: m for m in M.models()}
     for table in TABLES:
