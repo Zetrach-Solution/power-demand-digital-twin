@@ -49,7 +49,7 @@ def test_contract_c34_calls_it_and_adds_no_contract():
     assert "coalesce(reason, '') = ''" not in src                      # the weaker test is gone
     call = re.search(r"check\(_C34, [^\n]*", src).group(0)
     assert call.rstrip().endswith("and _h_ok,"), call                # the verdict is part of the pass condition: computing it and ignoring it must fail
-    assert len(re.findall(r'\n_C34 = "C34 ', src)) == 1 and "# C37 " in src          # numbering untouched: C34 stays one contract, C37 follows it (C35 and C36 are dbt tests)
+    assert len(re.findall(r'\n_C34 = "C34 ', src)) == 1          # numbering untouched: C34 stays one contract
 
 
 # ---- the statements, on a database ---------------------------------------------------------------------------------------------

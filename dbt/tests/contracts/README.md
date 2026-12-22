@@ -181,6 +181,26 @@ migration, so these tests have no PENDING branch. C32 is not in `governance/chec
 | an evaluation-only relation is built from evaluation-only or source relations | `c32_evaluation_only_is_built_from_evaluation_only_or_source.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` outside `pg_catalog` and `information_schema`, reached from a relation with `usage = 'evaluation_only'` by following view rules (`pg_rewrite`, `pg_depend`) recursively, has no catalogue row with `usage` `evaluation_only` or `source` |
 | every validation relation has a usage | `c32_every_validation_relation_has_a_usage.sql` | a relation of `relkind` `'r'`, `'v'`, `'m'` or `'p'` in `validation` has no catalogue row with a non-null `usage` |
 
+## C37: the factorised PV store
+
+The factorised PV store (migrate_033, IWA-154 step b1, decision 0013) splits the owner's area-hour PV series among the stations by their shares. Its
+relations carry the owner's fitted values, are catalogued `evaluation_only` and are declared `catalogue_only`, so dbt holds no grant on them. The test
+reads the view `canonical.v_pv_weight_check` (migrate_202612221500: `item`, `utility`, `observed` and `n`, one row per check, the runner's SQL moved as
+it was, none of the fitted values). Inline VALUES rows go through the same predicates first, so a predicate that stops biting fails the test. The
+comparison of the two bases (the stations on one side only, the total variation distance, the correlation) was reported by the runner and never bounded;
+it stays queryable in `grid.pv_weight_report`, and no test bounds it.
+
+| what holds | test file | fails (returns a row) when |
+|---|---|---|
+| the self-test bites | `c37_the_factorised_pv_store_holds.sql` | on the inline rows, a share sum off 1, a caveat count above 0, a sampled gap too large, null or over no area-hour, a stored gap too large, null or missing, or no share sum, is not one violation; two areas off are not two; the good rows, with an area that has no station on one basis, are not none |
+| both share bases sum to 1 in every area | the same file | a row of `source('canonical_pv_check', 'v_pv_weight_check')` with `item` `share_sum_pv1` or `share_sum_grid` has an `observed` that is not null and not 1 (the sum rounded to nine places) |
+| the caveat is in every weight row and every first-hour row of the view | the same file | `weight_rows_without_caveat` or `view_first_hour_rows_without_caveat` has an `observed` above 0 |
+| the view reproduces the owner's series where it is sampled | the same file | `sampled_gap_mw` is missing or null, is above 1e-6 MW, or has `n = 0` |
+| the stored all-hours gap holds | the same file | `stored_gap_mw` is missing or null, or above 1e-6 MW |
+| the test looks at something | the same file | no `share_sum_*` row exists |
+
+C37 is not in `governance/check_contracts.py`: this test is its only form (#492).
+
 ## C43: every relation is declared in dbt
 
 dbt is the single source of what a dataset is (decision 0049, rule 3), so every relation of the warehouse is declared in dbt, as a source or as a model,

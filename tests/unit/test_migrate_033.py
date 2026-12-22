@@ -89,10 +89,12 @@ def test_the_catalog_rows_mark_exactly_the_owners_output():
     assert marked_in_sql == set(MARKED)
 
 
-def test_the_contract_is_pending_until_applied_and_does_not_bound_the_comparison():
-    assert "migrate_033 is not applied yet: PENDING" in CONTRACTS
-    assert "reported, not bounded" in CONTRACTS
-    assert "TV_BOUND" not in CONTRACTS
+def test_the_contract_is_the_dbt_test_and_the_comparison_stays_reported_not_bounded():
+    # C37 left the runner for dbt/tests/contracts/c37_*.sql (#1475, tests/unit/test_c37.py); the comparison stays in grid.pv_weight_report, and no test bounds it
+    assert "# C37 " not in CONTRACTS and "TV_BOUND" not in CONTRACTS
+    assert "'tv_distance'" in SQL
+    readme = (REPO / "dbt" / "tests" / "contracts" / "README.md").read_text(encoding="utf-8")
+    assert "stays queryable in `grid.pv_weight_report`, and no test bounds it" in readme
 
 
 def test_the_sensitivity_of_a_table_fitted_to_an_examiner_statistic_is_lab_and_overwrites_an_old_public():
