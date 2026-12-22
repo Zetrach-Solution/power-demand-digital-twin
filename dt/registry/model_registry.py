@@ -26,7 +26,10 @@ registering commit's, never typed. It is idempotent: a version already registere
 
 `promote` acts only on a passed gate run that matches the registry as it stands: the gate run (`dt/validate/promotion_gate.py`, through
 `dt/validate/challenger.py` `compare`) is finished, passed and names its characterization baseline; the version at `@challenger` carries
-that run as its latest gate; the gate's challenger run scored that version; and the gate's champion run scored the version now at
+that run as its latest gate; the gate's challenger run scored that version from a shadow run (`estimate_run_id`) of that version that
+`dt/registry/estimate_job.py` `record` tagged `estimate_outputs=complete`, which it does only after dbt's output tests passed, over
+every area of `substation_load.config.AREAS` (its param `areas`), so a challenger predicted in the evaluation run, whose output no
+output test saw, never reaches `@champion`; and the gate's champion run scored the version now at
 `@champion` (`champion_source` `registry`), or, while `@champion` is unset, the baseline run (`champion_source` `baseline_run`). It then
 copies the candidate into `<engine>` (`copy_model_version`, which keeps its tags), tags the copy `promoted_from` = `<engine>-candidates/<n>`
 and points `@champion` at it. Promoting again from the same gate run creates no version. `rollback` points `@champion` back at an earlier
@@ -65,6 +68,11 @@ BASELINE_TAG, CHALLENGER_RUN_TAG, CHAMPION_RUN_TAG = (
 )
 CHAMPION_SOURCE_TAG, REGISTRY, BASELINE_RUN = "champion_source", "registry", "baseline_run"
 MODEL_NAME_TAG, MODEL_VERSION_TAG = "model_name", "model_version"
+# The shadow run the gate's challenger run scored (promotion_gate.ESTIMATE_RUN_TAG) and the tag `estimate_job.record` sets on it only
+# after dbt's output tests passed; copied, because estimate_job imports this module.
+ESTIMATE_RUN_TAG = "estimate_run_id"
+OUTPUTS_TAG, COMPLETE = "estimate_outputs", "complete"
+AREAS_PARAM = "areas"
 # The GHCR record's reader; conf/deploy/ is not a package, so it is loaded by path.
 IMAGE_DIGESTS = Path(__file__).resolve().parents[2] / "conf" / "deploy" / "image_digests.py"
 
@@ -256,6 +264,32 @@ def _copies(client: MlflowClient, name: str, source: str) -> list[ModelVersion]:
     )
 
 
+def _check_shadow(client: MlflowClient, run_id: str | None, held: str, version: str) -> None:
+    """ValueError unless `run_id` is a shadow run of `held` version `version` whose output passed the output tests in every area."""
+    from substation_load.config import AREAS
+
+    if not run_id:
+        raise ValueError(
+            f"the gate's challenger run names no {ESTIMATE_RUN_TAG}: its output was predicted in the evaluation run, which no "
+            f"output test saw; gate a release with `compare --estimate-run`"
+        )
+    shadow = _run(client, run_id, "shadow")
+    tags, params = shadow.data.tags, shadow.data.params
+    if tags.get(OUTPUTS_TAG) != COMPLETE:
+        raise ValueError(
+            f"shadow run {run_id} is {OUTPUTS_TAG}={tags.get(OUTPUTS_TAG)!r}, not {COMPLETE}"
+        )
+    if (tags.get(MODEL_NAME_TAG), tags.get(MODEL_VERSION_TAG)) != (held, version):
+        raise ValueError(
+            f"shadow run {run_id} is of {tags.get(MODEL_NAME_TAG)}/{tags.get(MODEL_VERSION_TAG)}, not {held}/{version}"
+        )
+    missing = [a for a in AREAS if a not in (params.get(AREAS_PARAM) or "").split(",")]
+    if missing:
+        raise ValueError(
+            f"shadow run {run_id} did not estimate {', '.join(missing)}: no output test saw those areas"
+        )
+
+
 def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) -> ModelVersion:
     """Copy the version at `<name>-candidates@challenger` into `name`, tag the copy `promoted_from` and point `@champion` at it, only
     when the gate run `gate_run_id` passed and matches the registry as it stands (see the module's docstring); return the copy.
@@ -295,6 +329,7 @@ def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) 
             f"gate run {gate_run_id}'s challenger run scored {scored.get(MODEL_NAME_TAG)}/{scored.get(MODEL_VERSION_TAG)}, "
             f"not {held}/{candidate.version}"
         )
+    _check_shadow(client, scored.get(ESTIMATE_RUN_TAG), held, str(candidate.version))
     if champion is not None and any(v.version == champion.version for v in done):
         return champion  # promoted from this gate run before: no new version, no alias moved
     expected = BASELINE_RUN if champion is None else REGISTRY
