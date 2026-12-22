@@ -29,6 +29,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_series  # noqa: E402
 from test_pub_legend_scale import merge_sql as definition_merge_sql  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
@@ -411,7 +412,7 @@ def test_it_grants_select_insert_and_the_four_columns_never_delete_and_adds_the_
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_eight_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_series()                                                       # grants.yml without migrate_pub_202612230900 (#1613)
     later = {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame") for p in ("SELECT", "INSERT", "UPDATE")}   # 202612230400 (#1591), 202612230500 (#1598)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held

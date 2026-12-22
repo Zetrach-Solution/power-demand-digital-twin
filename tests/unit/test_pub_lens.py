@@ -32,6 +32,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_series  # noqa: E402
 from test_pub_legend_scale import merge_sql as definition_merge_sql  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
@@ -510,7 +511,7 @@ def test_the_runbook_builds_the_lenses_in_step_5_from_the_two_files_and_the_buil
         assert "PGDT_PUB_LENS_INPUTS=" in steps[step] and "PGDT_PUB_LENS_GEOMETRY=" in steps[step], step
     assert "stg_pub__lens" in section[section.index("# 5. each run"):]
     record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
-    assert "'lens_frame', 'lens_unit') ORDER BY 1" in record and '"lens_"' in record
+    assert "'lens_frame', 'lens_unit'," in record and '"lens_"' in record                         # the series' tables follow (#1613)
     assert record.index("DELETE FROM pub.lens_frame ") < record.index("DELETE FROM pub.lens_unit ") < record.index("DELETE FROM pub.finding ")
 
 
@@ -525,9 +526,10 @@ VALUES = ["name_ja", "parent", "grain", "coverage_demand", "coverage_pv", "centr
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612230800" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612230900 (#1613) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612230800" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612230900"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612230900_station_series_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")) < 202612230800
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
@@ -548,7 +550,7 @@ def test_it_grants_select_insert_and_the_value_columns_never_unit_key_nor_delete
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_fifteen_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_series()                                                       # grants.yml without migrate_pub_202612230900 (#1613)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     updated = tail[:tail.index("may not update a column")]

@@ -1,7 +1,7 @@
 -- The stops of the typical days (#1569): each station of the run's series has exactly 24 rows in the stage, each calendar month and day type once, and
 -- no other station has a row, neither in the stage nor in the run's pub.station_typical. The merge deletes nothing (pub_build_w holds no DELETE on
--- pub.station_typical), so a stray row would stay, served; the remedy is the run's rollback by the Operator (load_station_series.py --rollback removes
--- the run's typical days with its series), then the series loaded again and step 5 run. The run's rows are read from the attached table itself, not
+-- pub.station_typical), so a stray row would stay, served; the remedy is the run's rollback by the Operator (load_build_record.py --rollback removes
+-- the run's typical days with its series), then the record loaded again and steps 4 and 5 run. The run's rows are read from the attached table itself, not
 -- through the model, so this test runs before the model is built.
 {{ config(tags=['pub_after_series']) }}
 {%- set pub = var('pub_target') %}

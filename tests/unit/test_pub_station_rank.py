@@ -31,6 +31,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_series  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
 import dt.publish  # noqa: E402
@@ -383,14 +384,14 @@ def test_the_models_merge_on_the_station_after_the_series_and_never_create_their
         assert "config(tags=['pub_after_series'])" in test.read_text(encoding="utf-8"), test.name
 
 
-def test_the_runbook_builds_the_ranks_in_step_5_and_the_series_rollback_removes_them():
+def test_the_runbook_builds_the_ranks_in_step_5_and_the_build_records_rollback_removes_them():
     text = (REPO / "RUNBOOK.md").read_text(encoding="utf-8")
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]
     assert "pub_station_rank_strict" in section and "stg_pub__station_rank_stops" in section and MIGRATION.name in section and "load_station_rank" not in text
     assert "stg_pub__station_rank" in section[section.index("# 5. each run"):]
-    series = (REPO / "db" / "pub" / "load_station_series.py").read_text(encoding="utf-8")
-    assert "station_rank" not in series[series.index("LATER ="):].split("\n", 1)[0]
-    assert series.index("DELETE FROM pub.station_rank ") < series.index("DELETE FROM pub_internal.station_rank_strict ") < series.index("DELETE FROM pub.station_series ")
+    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")         # the series' loader is retired too (#1613): the record's
+    assert "'station_rank', 'station_rank_strict'" in record                                    # rollback removes the ranks, off its busy scan, first
+    assert record.index("DELETE FROM pub.station_rank ") < record.index("DELETE FROM pub_internal.station_rank_strict ") < record.index("DELETE FROM pub.station_series ")
 
 
 # ---- the migration, as text ---------------------------------------------------------------------------------------------------------------------
@@ -427,7 +428,7 @@ def test_it_grants_select_insert_and_rank_never_delete_and_adds_both_triggers_on
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_eleven_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_series()                                                       # grants.yml without migrate_pub_202612230900 (#1613)
     found = ("pub.finding", "pub_internal.finding", "pub.lens_unit", "pub.lens_frame")                # migrate_pub_202612230600 (#1605), 202612230800 (#1609)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - {(t, p) for t in found for p in ("SELECT", "INSERT", "UPDATE")}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held

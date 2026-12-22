@@ -170,9 +170,9 @@ models:
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
       - {name: station_key, description: "The station's register key."}
-      - {name: net, description: "The net flow, 8,760 little-endian float16 values in MW, hour 0 first."}
-      - {name: gross, description: "The gross demand, 8,760 little-endian float16 values in MW, hour 0 first."}
-      - {name: pv, description: "The PV output, 8,760 little-endian float16 values in MW, hour 0 first."}
+      - {name: net, description: "The net flow: one little-endian float16 value in MW per hour of the year, hour 0 first."}
+      - {name: gross, description: "The gross demand: one little-endian float16 value in MW per hour of the year, hour 0 first."}
+      - {name: pv, description: "The PV output: one little-endian float16 value in MW per hour of the year, hour 0 first."}
       - {name: md5, description: "The MD5 hash of net, gross and pv joined, as the export's files give them."}
       - {name: mean_net_mw, description: "The mean of the net run, taken in float64 and stored as a 4-byte real."}
       - {name: mean_pv_mw, description: "The mean of the PV run, taken in float64 and stored as a 4-byte real."}
@@ -678,7 +678,7 @@ sources:
       - name: tier_notes_bytes
         description: >-
           The same tier file, PGDT_PUB_TIER_NOTES, read whole as bytes, so the series' stage compares the SHA-256 hash of the file itself with the
-          tier_notes_sha256 of the hourly export's manifest.
+          hourly export manifest's tier_notes_sha256.
         config:
           meta:
             external_location: "read_blob('{{ env_var('PGDT_PUB_TIER_NOTES', '') }}')"
