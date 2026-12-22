@@ -188,6 +188,19 @@ export function refusalRow(e: unknown): string {
 export const projectsAt = (r: { modifications?: Modification[] | null }, station: string | null) =>
   (r.modifications ?? []).filter((m) => m.station_id === station);
 
+/** True when "My scenarios" draws a run's comparison tick: a succeeded run with a project at the station. */
+export const tickable = (r: ScenarioRunListed, station: string | null) =>
+  r.status === "succeeded" && projectsAt(r, station).length > 0;
+
+/**
+ * The run whose tick takes focus when a comparison ends and its view, the focused button with it, is gone (WCAG 2.4.3): the second pick if the list still
+ * draws its tick, else the first, else null, the "My scenarios" heading.
+ */
+export function focusAfterCompare(picks: string[], listed: ScenarioRunListed[], station: string | null): string | null {
+  const drawn = (id: string | undefined) => listed.some((r) => r.run_id === id && tickable(r, station));
+  return [picks[1], picks[0]].find(drawn) ?? null;
+}
+
 /** One point of the sensitivity curve: the share of the size entered in percent, that size in kW, and the KPIs there (null where the run serves none). */
 export interface CurvePoint {
   percent: number;

@@ -5,7 +5,7 @@ import { ApiError } from "@/data/api";
 import { createFixtureData } from "@/data/fixture";
 import { allKpis } from "@/data/scenario";
 import { SERVED_COPY } from "@/data/strings.served";
-import { HOURS, type ScenarioKpiRow } from "@/data/types";
+import { HOURS, type ScenarioKpiRow, type ScenarioRunListed } from "@/data/types";
 import { windowDuration } from "@/lib/derivedViews";
 import { createI18n } from "@/i18n";
 import {
@@ -23,6 +23,7 @@ import {
   compareRows,
   compareRunParts,
   compareRuns,
+  focusAfterCompare,
   outOfRange,
   partOf,
   partRows,
@@ -393,6 +394,30 @@ describe("a scenario comparison's rows (#1488)", () => {
     ];
     for (const b of other)
       expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: b }, "A/1")).toBeNull();
+  });
+});
+
+describe("the focus when a comparison ends", () => {
+  type Status = ScenarioRunListed["status"];
+  const listed = (run_id: string, status: Status = "succeeded", station = "A/1"): ScenarioRunListed => ({
+    run_id,
+    status,
+    spec_hash: run_id,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    modifications: [{ type: "add_pv", station_id: station, size_kw: 1000 }],
+    base_case: null,
+  });
+  it("goes to the second pick's tick while the list draws it", () => {
+    expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");
+  });
+  it("goes to the first pick's tick when the second has none: gone, not succeeded, or at another station", () => {
+    for (const second of [[], [listed("b", "failed")], [listed("b", "succeeded", "B/2")]])
+      expect(focusAfterCompare(["a", "b"], [listed("a"), ...second], "A/1")).toBe("a");
+  });
+  it("is the heading, null, when neither pick has a tick, or there are no picks", () => {
+    expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "B/2")).toBeNull();
+    expect(focusAfterCompare([], [listed("a")], "A/1")).toBeNull();
   });
 });
 
