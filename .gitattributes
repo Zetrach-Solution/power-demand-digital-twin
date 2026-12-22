@@ -63,3 +63,7 @@ docs/architecture/diagrams/*.drawio linguist-generated
 # lists it instead of reading it. It cannot carry unreviewed content: tests/unit/test_compute_pv_regional.py builds from it and must
 # reproduce the reviewed expected.csv byte for byte.
 tests/fixtures/pv_potential_fy2024/weather.csv linguist-generated
+
+# A vendored standard is pinned by the SHA-256 its README gives, and the OWASP ASVS CSV is published with CRLF line ends:
+# no end-of-line conversion at checkout or commit, so its bytes match the hash on every host (docs/security/vendor/README.md).
+docs/security/vendor/*.csv -text
