@@ -273,12 +273,12 @@ def test_the_count_route_takes_no_format_and_the_file_route_still_does(on):
     assert station_list_export_problem("scope=area&area=A&format=xml", file=True) and station_list_export_problem("scope=area&area=A&format=xml", file=False)
 
 
-def test_any_other_runtime_error_is_not_taken_for_a_switch_that_is_off(on):
+def test_any_other_runtime_error_is_not_taken_for_a_switch_that_is_off(on, caplog):
     class Broken(Fake):
         def __call__(self, view, sql, params=()):
             raise RuntimeError("PGDT_PUB_MEMBER_DSN is not set")
-    with pytest.raises(RuntimeError, match="is not set"):
-        get("partner", "scope=area&area=A", db=Broken())
+    _, reply = get("partner", "scope=area&area=A", db=Broken())
+    assert reply["status"] == 500 and "is not set" in caplog.text           # the generic 500, not a 503 for a switch that is off; the reason is logged
 
 
 def test_the_register_stays_within_the_limit_the_policy_sets():

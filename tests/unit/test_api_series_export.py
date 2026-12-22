@@ -213,16 +213,16 @@ def test_without_a_token_the_answer_is_401_and_no_query_runs(on):
     assert reply["status"] == 401 and db.calls == []
 
 
-def test_a_copy_row_missing_from_the_build_stops_the_export_loudly(on):
+def test_a_copy_row_missing_from_the_build_stops_the_export_loudly(on, caplog):
     copy = {k: v for k, v in COPY.items() if k != "Series export, terms"}
-    with pytest.raises(RuntimeError, match="Series export, terms"):
-        get("partner", "scope=station&key=A/1", db=Fake(copy))
+    _, reply = get("partner", "scope=station&key=A/1", db=Fake(copy))
+    assert reply["status"] == 500 and "RuntimeError" in caplog.text and "Series export, terms" in caplog.text     # the generic 500; the reason is logged
 
 
-def test_a_header_row_with_a_placeholder_nobody_filled_stops_the_export(on):
+def test_a_header_row_with_a_placeholder_nobody_filled_stops_the_export(on, caplog):
     copy = dict(COPY, **{"Series export, sign": "Unfilled {thing}."})
-    with pytest.raises(ValueError, match="placeholder"):
-        get("partner", "scope=station&key=A/1", db=Fake(copy))
+    _, reply = get("partner", "scope=station&key=A/1", db=Fake(copy))
+    assert reply["status"] == 500 and "ValueError" in caplog.text and "placeholder" in caplog.text
 
 
 def test_a_station_name_never_appears_so_no_cell_can_run_as_a_formula(on):
@@ -244,8 +244,7 @@ def test_the_audit_line_names_the_members_subject(on):
 
 def test_a_build_that_cannot_make_the_file_records_no_delivery(on):
     copy = {k: v for k, v in COPY.items() if k != "Series export, terms"}
-    with pytest.raises(RuntimeError):
-        get("partner", "scope=station&key=A/1", db=Fake(copy))
+    assert get("partner", "scope=station&key=A/1", db=Fake(copy))[1]["status"] == 500
     assert audit_lines(on) == []
 
 
