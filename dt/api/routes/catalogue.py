@@ -19,7 +19,6 @@ from dt.api.app import (
     SEARCH_DEFAULT_LIMIT,
     SEARCH_MAX_LIMIT,
     SEARCH_MAX_QUERY,
-    SEARCH_PARAMS,
 )
 from dt.core import disclosure_rules as rules
 
@@ -80,8 +79,6 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
         substations counted from its file, its columns, and its two files (format, size, rows, sha256, download path). A dataset whose files are not built
         yet is left out and its build is started; a dataset the manifest does not mark published is never listed. No run id and no version: the dataset
         version of decision 0049 cannot be computed yet, so none is given."""
-        if request.query_params:
-            return JSONResponse(status_code=400, content=MEMBER_REFUSED)
         if (
             files is None
             or files.problem() is not None
@@ -129,19 +126,16 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
     ) -> Any:
         """Find a station by the start of its name or register key. The answer names stations (key, name, area, primary voltage, a point) and carries no value; the
         answer is capped at 20, which keeps it a search box and its payload small (the bundle already lists the units). An unknown parameter, a missing or over-long q, or a bad limit is the one fixed 400."""
-        params = request.query_params
         text = unicodedata.normalize("NFKC", q or "").strip()
         try:
             count = SEARCH_DEFAULT_LIMIT if limit is None else int(limit)
         except ValueError:
             count = 0
         if (
-            set(params.keys()) - SEARCH_PARAMS
-            or not text
+            not text
             or len(text) > SEARCH_MAX_QUERY
             or any(unicodedata.category(c) == "Cc" for c in text)
             or not 1 <= count <= SEARCH_MAX_LIMIT
-            or len(params.getlist("q")) != 1
         ):
             return JSONResponse(status_code=400, content=MEMBER_REFUSED)
         found = store.search_stations(text, count, run_id, request.scope["audience_view"])

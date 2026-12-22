@@ -81,11 +81,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
     ) -> Any:
         """The map's stations that show a value, as one CSV file. A summary per station and no hourly value, so the grain is station_summary; the file is built from the
         member-readable tables and these columns only (dt/api/export.py), because a byte route is not run through member disclosure."""
-        if lang not in export.LANGS or set(request.query_params.keys()) - {
-            "kind",
-            "lang",
-            "run_id",
-        }:
+        if lang not in export.LANGS:
             return JSONResponse(
                 status_code=400, content={"code": "bad-request", "message": "lang must be en or ja"}
             )

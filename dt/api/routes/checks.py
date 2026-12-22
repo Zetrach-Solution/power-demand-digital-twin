@@ -11,7 +11,6 @@ from dt.api import disclose
 from dt.api.app import GRAIN_KEY, MEMBER_REFUSED, READS_KEY
 from dt.publish import check_result
 
-CHECK_PARAMS = {"subject", "check_id", "limit", "history"}
 CHECK_DEFAULT_LIMIT = 200
 CHECK_MAX_LIMIT = 1000
 # How many results of each check one answer may carry: the monitoring page's 14-run strips (#352), with room for a month of daily runs.
@@ -61,16 +60,13 @@ def add_routes(router: APIRouter, store: Any) -> None:
         """The last `history` results (default 1: the latest) of each check on each subject and scope, ordered by subject, check id and scope, newest first within each;
         `limit` counts checks, not rows. `expected` lists the checks a producer writes, with the interval its schedule declares. A member sees member rows and only the
         member fields."""
-        params = request.query_params
         try:
             count = CHECK_DEFAULT_LIMIT if limit is None else int(limit)
             depth = 1 if history is None else int(history)
         except ValueError:
             count = depth = 0
         if (
-            set(params.keys()) - CHECK_PARAMS
-            or any(len(params.getlist(k)) > 1 for k in CHECK_PARAMS)
-            or (subject is not None and not check_result.SUBJECT.match(subject))
+            (subject is not None and not check_result.SUBJECT.match(subject))
             or (check_id is not None and not check_result.CHECK_ID.match(check_id))
             or not re.fullmatch(r"[0-9]{1,4}", limit if limit is not None else "1")
             or not 1 <= count <= CHECK_MAX_LIMIT

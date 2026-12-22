@@ -252,7 +252,7 @@ def test_a_member_gets_the_fixed_404_for_any_kind_that_is_not_exactly_reverse_or
     for path in (f"/v1/stations/{Z1}/headroom", f"/v1/stations/{Z2}/headroom", f"/v1/stations/{NOCAP}/headroom", "/v1/stations/NOPE/headroom", "/v1/headroom/map"):
         r = call(app, path, audience="authenticated", query=query)
         assert (r["status"], r["body"]) == (404, fixed), (path, query)
-    assert call(app, f"/v1/stations/{Z1}/headroom", audience="internal", query="kind=Load")["status"] == 200
+    assert call(app, f"/v1/stations/{Z1}/headroom", audience="internal", query="kind=Load")["status"] == 400   # outside the contract's enum (#1672)
 
 
 def test_a_store_that_leaks_the_layer_the_run_id_or_the_series_basis_is_stripped_by_the_middleware_itself():

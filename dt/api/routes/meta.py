@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, Response
 
 from dt.api import app as api
 from dt.api import disclose
-from dt.api.app import COPY_PARAMS, GRAIN_KEY, MEMBER_REFUSED, READS_KEY
+from dt.api.app import GRAIN_KEY, READS_KEY
 
 
 def add_routes(router: APIRouter, store: Any) -> None:
@@ -22,13 +22,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
     )  # text, no station data: the coarsest grain; public by design (PUBLIC_PATHS)
     def product_copy(
         request: Request, response: Response, lang: str | None = None, run_id: str | None = None
-    ) -> Any:
-        if (
-            set(request.query_params.keys()) - COPY_PARAMS - {"run_id"}
-            or lang not in (None, "en", "ja")
-            or len(request.query_params.getlist("lang")) > 1
-        ):
-            return JSONResponse(status_code=400, content=MEMBER_REFUSED)
+    ) -> Any:  # lang and run_id are held to the contract by the ParameterValidator (app.py)
         found = store.copy(run_id, lang, disclose.MEMBER)
         if found is None:
             return JSONResponse(
@@ -46,9 +40,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
         response_model=None,
         openapi_extra={GRAIN_KEY: "area_hourly", READS_KEY: ["pub.key_number"]},
     )  # figures, no station data; public by design (PUBLIC_PATHS)
-    def key_numbers(request: Request, run_id: str | None = None) -> Any:
-        if set(request.query_params.keys()) - {"run_id"}:
-            return JSONResponse(status_code=400, content=MEMBER_REFUSED)
+    def key_numbers(run_id: str | None = None) -> Any:
         found = store.key_numbers(run_id, disclose.MEMBER)
         if found is None:
             return JSONResponse(

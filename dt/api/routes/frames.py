@@ -19,7 +19,8 @@ def frame_variable(request: Request) -> tuple[str | None, JSONResponse | None]:
     values = request.query_params.getlist("variable")
     if not values:
         return "net", None
-    if len(values) != 1 or values[0] not in FRAME_VARIABLES:
+    # a repeat is refused before the handler (the ParameterValidator, app.py)
+    if values[0] not in FRAME_VARIABLES:
         return None, JSONResponse(
             status_code=400,
             content={

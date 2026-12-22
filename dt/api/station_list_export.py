@@ -107,16 +107,13 @@ def clean_filters(text: str | None) -> str | None:
 
 
 def request_problem(query_params: QueryParams, file: bool = True) -> str | None:
-    """None when the query holds exactly the parameters its scope takes, each once; else a reason for the 400. Format and lang have their defaults; the rest are required.
-    `file` False is the count route: it makes no file, so `format` is a parameter it does not take."""
+    """None when the query holds exactly the parameters its scope takes; else a reason for the 400. Format and lang have their defaults; the rest are required.
+    `file` False is the count route: it makes no file, so `format` is a parameter it does not take. A repeat never reaches here (the ParameterValidator, app.py)."""
     scope = query_params.get("scope")
     if scope not in SCOPES:
         return "scope must be list, area or station"
-    names = set(query_params.keys())
-    if names - (PARAMS[scope] if file else PARAMS[scope] - {"format"}) or any(
-        len(query_params.getlist(n)) > 1 for n in names
-    ):
-        return "a parameter this scope does not take, or a repeat"
+    if set(query_params.keys()) - (PARAMS[scope] if file else PARAMS[scope] - {"format"}):
+        return "a parameter this scope does not take"
     if (file and query_params.get("format", "csv") not in FORMATS) or query_params.get(
         "lang", "en"
     ) not in LANGS:

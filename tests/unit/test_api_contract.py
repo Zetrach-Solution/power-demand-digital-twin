@@ -134,6 +134,42 @@ def test_the_route_helper_gives_a_route_that_holds_the_shape_and_refuses_the_res
             api.route("area_hourly", ["pub.station"], internal_reads=internal, files=files)
 
 
+def _all_parameters(spec):
+    return [(path, method, p) for path, item in spec["paths"].items() for method in item for p in api.contract_parameters(spec, path, method)]
+
+
+def test_every_contract_parameter_is_bounded_and_a_register_key_is_the_scenario_engines():
+    """ASVS 5.0 V2.2.1 (#1672): every path and query parameter has an enum, a range, a boolean type, or a maxLength and a pattern."""
+    from pddt_scenarios import limits
+
+    found = _all_parameters(SPEC)
+    assert len(found) >= 90 and not [(path, p["name"]) for path, _, p in found if not api.is_bounded(SPEC, p["schema"])]
+    key = SPEC["components"]["schemas"]["StationKey"]
+    assert (key["pattern"], key["maxLength"]) == (limits.STATION_ID_PATTERN, limits.STATION_ID_MAX)
+    keys = [p for path, _, p in found if p["name"] == "key"]
+    assert len(keys) >= 9 and all(p["schema"] == {"$ref": "#/components/schemas/StationKey"} for p in keys)
+
+
+def test_a_parameter_whose_bound_is_removed_stops_startup():
+    import copy
+
+    app = api.create_app(FixtureStore())
+    api.check_routes(app, spec=SPEC)
+    for where, drop in ((("components", "schemas", "StationKey"), "pattern"), (("components", "schemas", "EstimateRunId"), "maxLength"),
+                        (("components", "schemas", "HeadroomKind"), "enum")):
+        broken = copy.deepcopy(SPEC)
+        node = broken
+        for k in where:
+            node = node[k]
+        del node[drop]
+        with pytest.raises(RuntimeError, match="no bound"):
+            api.check_routes(app, spec=broken)
+    frames = copy.deepcopy(SPEC)
+    del next(p for p in frames["paths"]["/v1/frames"]["get"]["parameters"] if p.get("name") == "hour")["schema"]["maximum"]
+    with pytest.raises(RuntimeError, match="/v1/frames hour"):
+        api.check_routes(app, spec=frames)
+
+
 def test_each_declared_file_exists_in_the_repository():
     app = api.create_app(FixtureStore())
     files = [f for r in app.routes for f in (getattr(r, "openapi_extra", None) or {}).get(api.READS_FILES_KEY, [])]

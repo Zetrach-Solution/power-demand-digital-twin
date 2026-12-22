@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from dt.api import app as api
-from dt.api.app import MEMBER_AGGREGATE_PARAMS, MEMBER_REFUSED
+from dt.api.app import MEMBER_REFUSED
 from dt.core import disclosure_rules as rules
 
 # what both routes read: the member set and its series, the areas, and the sealed run
@@ -78,12 +78,9 @@ def add_routes(router: APIRouter, store: Any) -> None:
         # A member aggregate accepts only a whole-area scope (`areas` names whole areas, or none for all of them), and only the member set. The Validator's
         # record PGDT_state/validator/external_total_differencing_2026-10-22.md shows that subtracting our member-set sum from a published area total recovers no
         # station, and that result holds only while the scopes are whole areas. Widening the scope (a station list, a prefecture, a polygon, a bounding box,
-        # any finer cut) requires that record to be re-run first; so any parameter this endpoint does not know is refused for a member, with the one fixed answer
-        # below (the same body as eligibleOnly other than true).
-        if member and (
-            set(q.keys()) - MEMBER_AGGREGATE_PARAMS
-            or ("eligibleOnly" in q and eligibleOnly != "true")
-        ):
+        # any finer cut) requires that record to be re-run first; any parameter the contract does not declare is refused before this handler (the
+        # ParameterValidator, app.py), with the same body as eligibleOnly other than true below.
+        if member and "eligibleOnly" in q and eligibleOnly != "true":
             return JSONResponse(status_code=400, content=MEMBER_REFUSED)
         if eligibleOnly not in ("true", "false"):
             return bad("eligibleOnly must be true or false")
