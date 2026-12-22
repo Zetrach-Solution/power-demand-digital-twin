@@ -328,7 +328,9 @@ its limitations, beside those of the gate run that reports it:
    capacity, a choice no input model names: decision 0082's second open finding (point 4).
 3. **TEPCO scores are in-sample.** The engine is fitted on TEPCO's metered flows; its evaluation run is tagged `in_sample=true` whenever
    the truth scored holds a TEPCO substation, and a TEPCO figure there measures fit, not generalisation.
-4. **FY2024 only.** The engine estimates one fiscal year (`config.FISCAL_YEAR`) and refuses any other.
+4. **One fiscal year per run, FY2024 calibrated.** A run scores the fiscal year its input folder holds (`inputs.hours`, the export's
+   `--fiscal-year`). The calibration-area load factor is recomputed only from the truth's own year (FY2024); for another year the
+   version's value is used unchecked and the fit report says so.
 
 ### Provenance gaps
 
