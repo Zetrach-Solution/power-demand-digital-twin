@@ -4,7 +4,7 @@ version: 2
 sources:
   - name: pgdt_pub
     schema: pub
-    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads: no dbt model reads it."
+    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads. One dbt model reads it: stg_pub__legend_scale, on the pub target, reads estimated_net_flow."
     meta:
       served_from: pgdt_pub
     tables:

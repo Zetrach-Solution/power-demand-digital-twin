@@ -196,6 +196,10 @@ def test_dbt_has_its_own_pinned_environment_not_the_engine_lock():
     engine_lock = (REPO / "requirements_lock.txt").read_text(encoding="utf-8")
     assert "dbt-" not in engine_lock, "dbt must not enter the engine's environment"
     assert "protobuf==7" in engine_lock                     # the reason: the engine's lock stays put
+    # numpy, for the pub target's Python models (#1395, #1557): dbt's pin and lock are the engine lock's version, so a rule computes the same way
+    engine_numpy = re.search(r"(?m)^numpy==(\S+)", engine_lock)[1]
+    assert f'"numpy=={engine_numpy}"' in pyproject
+    assert re.search(r'(?m)^name = "numpy"\nversion = "' + re.escape(engine_numpy) + '"$', lock)
 
 
 # --- the DAG ---------------------------------------------------------------------------------
