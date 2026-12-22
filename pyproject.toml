@@ -107,7 +107,6 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_s
 exclude = [
     "conf/**", "db/**", "dbt/**", "docs/**", "governance/**", "pipelines/**", "web/**",
     "orchestration/airflow_conf/**", "orchestration/lake/**", "orchestration/runners/**",
-    "orchestration/freshness.py",
     "orchestration/liveness_ping.py", "orchestration/pgdt_pins.py",
     "tests/ci_shard.py", "tests/conftest.py", "tests/contract/**", "tests/unit/test_*.py", "tests/unit/conftest.py", "tests/unit/bash_support.py",
     "tests/unit/node_required.py", "tests/unit/product_text_fixture.py",

@@ -28,9 +28,9 @@ airflow_conf/
                          docker-compose.yml), from the host settings; Airflow runs it for its URL (airflow_env.sh)
 pgdt_loaders.py        the loader DAGs' one declaration: each family, its loaders, the tables they write (the asset names), the tables
                          that start pgdt_dbt, the pool they share, and the inventory of the writers that are not run, with why; not a DAG file
-freshness.py           what the platform holds per utility and fiscal year, beside what each utility has published,
-                         as freshness.html (freshness_published.yaml is the by-hand record of the utilities' pages; the year
-                         each page lists is in the dbt catalogue, dbt/models/sources.yml)
+freshness_published.yaml the by-hand record of the utilities' pages, read by dbt/catalogue_facts.py (load_published); the year
+                         each page lists is in the dbt catalogue, dbt/models/sources.yml. Loaded beside published is
+                         pgdt_check_results on GET /v1/checks; the load's age is pgdt_dbt's source freshness
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)
 (the heartbeat DAG `pgdt_heartbeat` and the team-health, retention and role-waker tools live in the agents' operating space,
  the private repository pgdt-ops, `$PGDT_OPS/orchestration/`)

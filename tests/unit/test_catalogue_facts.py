@@ -362,56 +362,12 @@ def test_the_check_bites_a_stale_doc_file_and_a_description_without_its_call(reg
 
 # ---- the year of each utility's flow files (#252) ----------------------------------------------------------------------------------------------
 
-def test_the_flow_year_is_what_the_years_file_records_with_its_date_else_not_recorded(reg_fresh):
+def test_the_flow_year_is_the_registers_own_words_and_a_year_is_never_typed_there(reg_fresh):
     reg, fresh = reg_fresh
-    recorded = {"recorded": "2026-10-28", "not_loaded": "none loaded yet", "utilities": {"TEPCO": "FY2024, whole year", "OKINAWA": "none loaded yet"}}
-    with_file = {**reg, "flow_years": recorded}
-    assert cf.flow_year(with_file, "TEPCO") == "FY2024, whole year (as of 2026-10-28)"
-    assert cf.flow_year(with_file, "OKINAWA") == "none loaded yet"                                       # the statement stands, with no date
-    assert cf.flow_year(with_file, "KANSAI") == reg["utility_flow_year"]                               # a utility the file has no line for
-    assert cf.flow_year({**reg, "flow_years": None}, "TEPCO") == reg["utility_flow_year"]              # no file yet: the register's words
-    by_pub = {f["publisher"]: f for f in cf.inputs_of(with_file, fresh, FLOW_TABLE)}
-    assert by_pub[reg["utilities"]["TEPCO"]]["year"].startswith("FY2024")                              # and it reaches the facts the table shows
-
-
-def test_a_year_is_derived_not_typed_and_the_years_file_is_never_a_tracked_file(reg_fresh):
     assert "FY2024" not in cf.REGISTER.read_text(encoding="utf-8") and "FY2025" not in cf.REGISTER.read_text(encoding="utf-8")
-    assert not (REPO / "orchestration" / "flow_loaded_years.yaml").exists()          # a derived value kept as a tracked file is the PLOAD_SCALE pattern
-    reg, _ = cf.load()
-    assert reg["flow_years"] is None                                                 # without --years the register's own words stand
-
-
-def _years_file(path, page=None, text="FY2024, whole year"):
-    """A years file as freshness.py writes it, recording the sha256 of `page` (a path) when one is given."""
-    import hashlib
-    sha = hashlib.sha256(pathlib.Path(page).read_bytes()).hexdigest() if page else "0" * 64
-    path.write_text(f"recorded: 2026-10-28\nview: v\npage_sha256: {sha}\nnot_loaded: none loaded yet\nutilities:\n  TEPCO: {text!r}\n", encoding="utf-8")
-    return path
-
-
-def test_load_reads_a_years_file_written_with_this_page_and_refuses_any_other_state(tmp_path):
-    page = tmp_path / "freshness.html"
-    page.write_text("page", encoding="utf-8")
-    years = _years_file(tmp_path / "years.yaml", page)
-    reg, _ = cf.load(years, page)
-    assert cf.flow_year(reg, "TEPCO") == "FY2024, whole year (as of 2026-10-28)"
-    page.write_text("the page was rebuilt without the years file", encoding="utf-8")        # a page the years file was not written with
-    with pytest.raises(SystemExit, match="was not written with the freshness page"):
-        cf.load(years, page)
-    with pytest.raises(SystemExit, match="does not exist"):
-        cf.load(tmp_path / "nowhere.yaml", page)
-    with pytest.raises(SystemExit, match="freshness page .* does not exist"):
-        cf.load(years, tmp_path / "no_page.html")
-
-
-def test_a_years_file_without_a_page_is_refused_so_the_guard_cannot_be_left_out(tmp_path):
-    page = tmp_path / "freshness.html"
-    page.write_text("page", encoding="utf-8")
-    years = _years_file(tmp_path / "years.yaml", page)
-    with pytest.raises(SystemExit, match="--years needs --page"):
-        cf.load(years)
-    with pytest.raises(SystemExit, match="--years needs --page"):
-        cf.main(["--check", "--years", str(years)])
+    assert all(cf.flow_year(reg, u) == reg["utility_flow_year"] for u in reg["utilities"])
+    by_pub = {f["publisher"]: f for f in cf.inputs_of(reg, fresh, FLOW_TABLE)}
+    assert by_pub[reg["utilities"]["TEPCO"]]["year"] == reg["utility_flow_year"]                       # and it reaches the facts the table shows
 
 
 def test_the_page_and_terms_links_of_a_row_are_not_the_same_words(reg_fresh):
@@ -420,17 +376,76 @@ def test_the_page_and_terms_links_of_a_row_are_not_the_same_words(reg_fresh):
     assert "(source page)](" in row and "(terms)](" in row
 
 
-def test_write_with_a_years_file_changes_the_flow_year_in_meta_and_in_the_table(tmp_path, monkeypatch):
-    src, docs = tmp_path / "sources.yml", tmp_path / "catalogue_inputs.md"
-    src.write_text(cf.SOURCES.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-    monkeypatch.setattr(cf, "SOURCES", src)
-    monkeypatch.setattr(cf, "DOCS", docs)
-    page = tmp_path / "freshness.html"
-    page.write_text("page", encoding="utf-8")
-    years = _years_file(tmp_path / "years.yaml", page)
-    assert cf.main(["--write", "--years", str(years), "--page", str(page)]) == 0
-    assert "FY2024, whole year (as of 2026-10-28)" in src.read_text(encoding="utf-8")
-    assert "FY2024, whole year (as of 2026-10-28)" in docs.read_text(encoding="utf-8")
+# ---- the utilities' pages and terms (load_published): each fact written once -------------------------------------------------------------------
+
+def _catalogue(tmp_path, utilities, checked="2026-10-20"):
+    """A sources.yml with the flow source alone and its `published_through` record, in the shape dbt/models/sources.yml carries it."""
+    f = tmp_path / "sources.yml"
+    table = {"name": "flow_estimation_input", "config": {"meta": {"published_through": {"checked": checked, "utilities": utilities}}}}
+    f.write_text(yaml.safe_dump({"version": 2, "sources": [{"name": "public_data", "tables": [table]}]}), encoding="utf-8")
+    return f
+
+
+def test_a_missing_or_malformed_checked_date_in_the_catalogue_record_is_refused(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n", encoding="utf-8")
+    for checked, tepco in ((None, {"fiscal_year": 2024}), ("2026-10-20", {"fiscal_year": 2024, "checked": "later"})):
+        with pytest.raises(ValueError, match="checked"):
+            cf.load_published(f, catalogue=_catalogue(tmp_path, {"TEPCO": tepco}, checked))
+
+
+def test_the_year_and_its_date_are_read_from_the_catalogue_and_a_typed_copy_or_a_missing_year_is_refused(tmp_path):
+    """Decision 0049: the year each utility's page lists is a fact of the catalogue, held once in dbt/models/sources.yml."""
+    checked, shipped = cf.load_published()
+    catalogue = yaml.safe_load(cf.freshness_rows.CATALOGUE.read_text(encoding="utf-8"))
+    [flow] = [t for s in catalogue["sources"] if s["name"] == "public_data" for t in s["tables"] if t["name"] == "flow_estimation_input"]
+    record = flow["config"]["meta"]["published_through"]
+    assert record["checked"] == str(checked)
+    assert {u: i["published_through"] for u, i in shipped.items()} == {u: v["fiscal_year"] for u, v in record["utilities"].items()}
+    typed = [line for line in cf.PUBLISHED.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+    assert not any("published_through" in line or "checked" in line for line in typed)          # the published file carries neither
+    one = _catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2024}})
+    f = tmp_path / "p.yaml"
+    for text in ("checked: 2026-10-20\nutilities:\n  TEPCO: {page: 'https://x/'}\n",                 # a typed date, for the file
+                 "utilities:\n  TEPCO: {published_through: 2024, page: 'https://x/'}\n",                # a typed year
+                 "utilities:\n  TEPCO: {checked: '2026-10-20', page: 'https://x/'}\n"):                  # a typed date, for one utility
+        f.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match="is typed in p.yaml; it lives in dbt/models/sources.yml"):
+            cf.load_published(f, catalogue=one)
+    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n  KYUSHU: {page: 'https://y/'}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"differ: \['KYUSHU'\]"):                                        # a utility with no year on record
+        cf.load_published(f, catalogue=one)
+    for bad in ({"TEPCO": {}}, {"TEPCO": {"fiscal_year": "2024"}}, {"TEPCO": {"fiscal_year": True}}, {"TEPCO": 2024},
+                {"TEPCO": {"fiscal_year": 2024, "page": "x"}}, {}):
+        with pytest.raises(ValueError, match="flow_estimation_input"):
+            cf.load_published(f, catalogue=_catalogue(tmp_path, bad))
+    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n", encoding="utf-8")
+    checked, got = cf.load_published(f, catalogue=_catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2025, "checked": "2026-11-02"}}))
+    assert checked == "2026-10-20" and got["TEPCO"]["published_through"] == 2025 and got["TEPCO"]["checked"] == "2026-11-02"
+
+
+def test_the_shipped_file_carries_the_four_ruled_conditions_and_all_ten_terms_urls(tmp_path):
+    checked, published = cf.load_published()
+    assert all(str(v.get("terms", "")).startswith("https://") and v.get("terms_read") == "2026-10-16" for v in published.values())
+    # the terms address is written once, in data/flow_sources.yaml's collection block, and the loader takes it from there
+    collection = yaml.safe_load(cf.FLOW_SOURCES.read_text(encoding="utf-8"))["collection"]
+    assert {u: v["terms"] for u, v in published.items()} == {u: collection[u]["terms"] for u in published}
+    assert "terms:" not in "\n".join(line for line in cf.PUBLISHED.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
+    one = _catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2024}})
+    f = tmp_path / "p.yaml"                                                                      # a typed copy is refused, not merged
+    f.write_text("utilities:\n  TEPCO: {page: 'https://x/', terms: 'https://x/terms'}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="collection.TEPCO.terms"):
+        cf.load_published(f, catalogue=one)
+    f.write_text("utilities:\n  TEPCO: {page: 'https://x/', terms_read: '2026-10-16'}\n", encoding="utf-8")
+    d = tmp_path / "flow_sources.yaml"                                                           # a read date with no address is refused, not shown blank
+    d.write_text("collection:\n  TEPCO: {}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no collection.TEPCO.terms"):
+        cf.load_published(f, declared=d, catalogue=one)
+    cond = {u: v["condition"] for u, v in published.items() if v.get("condition")}
+    assert cond == {"TEPCO": "prior written consent required",
+                    "KANSAI": "licence obtained beforehand; the utility's copyright notice must be shown unchanged",
+                    "CHUBU": "derived works named as needing permission",
+                    "KYUSHU": "mechanical collection requires prior approval"}
 
 
 # ---- the source inventory (#1401): one row per public source, in config.meta of the source table its loader writes -----------------------------

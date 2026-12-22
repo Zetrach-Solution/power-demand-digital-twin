@@ -1,4 +1,4 @@
-# The utilities' pages, for the Demo 2 freshness page (orchestration/freshness.py).
+# The utilities' pages, for the dbt catalogue and the release watcher (load_published() in dbt/catalogue_facts.py).
 #
 # This is the "published by the utility" column, kept apart on purpose from "loaded by the project" (counted from the
 # database). One does not imply the other: a utility can publish a year we have not loaded, and the page shows both.
@@ -12,7 +12,7 @@
 # and the years before it on data_past.html, which the blocks of those years name (the 2026-10-29 collection's snapshots of the two pages show this).
 #
 # The latest fiscal year each page lists, and the day it was read, are not typed here: they are `config.meta.published_through` of the flow
-# source in dbt/models/sources.yml (decision 0049: a fact of the catalogue, written once), and load_published() in orchestration/freshness.py
+# source in dbt/models/sources.yml (decision 0049: a fact of the catalogue, written once), and load_published() in dbt/catalogue_facts.py
 # takes them from there through dt/publish/freshness_rows.py, the freshness check's reader. A `published_through` or `checked` line here is
 # refused, and so is a utility listed here and not there, or there and not here.
 #
@@ -23,7 +23,7 @@
 #
 # Optional per utility: `terms_read: "<date>"` and `condition: "<the one specific condition>"`. The address of the utility's site-wide terms is not
 # typed here: it is `collection.<UTILITY>.terms` in data/flow_sources.yaml, the record of the terms with their snapshot, and load_published() in
-# orchestration/freshness.py takes it from there (a `terms` line here is refused). With terms and no `licence`, the page states what the Lead ruled
+# dbt/catalogue_facts.py takes it from there (a `terms` line here is refused). With terms and no `licence`, the page states what the Lead ruled
 # on 2026-10-16: no licence is stated, all rights are reserved, reuse beyond private use needs the utility's consent; it permits nothing. The record
 # is PGDT_state/pm/licences_flow_sources.md (a reading of the published terms, not legal advice).
 

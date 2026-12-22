@@ -3,7 +3,6 @@
     python dbt/catalogue_facts.py            # print the file it would produce (nothing is written)
     python dbt/catalogue_facts.py --check    # exit 1 if dbt/models/sources.yml or an exposure file is not what the register, the routes and the pages produce
     python dbt/catalogue_facts.py --write    # rewrite dbt/models/sources.yml, exposures.yml and page_exposures.yml
-    ... --years Y --page P        # take the flow table's year from the untracked file Y written in the same run as page P (a serve run, in the clone only)
 
 Each table dbt reads in sources.yml carries a marked block (a catalogue-only table, `catalogue_only`, carries none):
 
@@ -24,7 +23,6 @@ dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401
 Each row's `release` says how the release watcher reads its page for the latest fiscal year (releases(); #1408), and --check refuses a row without one.
 """
 import argparse
-import hashlib
 import json
 import pathlib
 import re
@@ -43,32 +41,51 @@ END = re.compile(r"^ *# catalogue-facts:end\s*$")
 FOUR = ("page", "year", "terms", "consent")
 
 sys.path.insert(0, str(REPO / "orchestration"))
+sys.path.insert(0, str(REPO))
 import api_exposures  # noqa: E402  the API routes as dbt exposures, beside this file
-import freshness  # noqa: E402  the utilities' pages and terms, read by the freshness page's own loader
 import pgdt_loaders  # noqa: E402  FAMILIES: the source families the loader DAGs ingest, for the inventory's source names
 
+from dt.publish import freshness_rows  # noqa: E402  the one reader of the catalogue's `published_through`, shared with the freshness check
 
-def load(years=None, page=None):
-    """The register and the published facts. `years` names a file written by orchestration/freshness.py --years-out in the same run that wrote the
-    freshness page `page`; it is derived data, so it is never a tracked file. The years file records the sha256 of the page it was written with, and
-    it is refused unless `page` has exactly that content (timestamps do not survive a copy; a derived value read without being regenerated is the
-    PLOAD_SCALE pattern). `years` without `page` is refused. Without `years`, the register's own words stand."""
+PUBLISHED = REPO / "orchestration" / "freshness_published.yaml"
+FLOW_SOURCES = REPO / "data" / "flow_sources.yaml"      # its `collection` block holds each utility's terms address (load_published)
+TYPED_ELSEWHERE = ("published_through", "checked")      # a fact of the catalogue's record; a copy in the published file is refused
+
+
+def load_published(path=PUBLISHED, declared=FLOW_SOURCES, catalogue=freshness_rows.CATALOGUE):
+    """The record-level `checked` and the utilities' lines. Each line takes its published year (and its own `checked`, if it has one) from
+    `config.meta.published_through` of the flow source in `catalogue` (dbt/models/sources.yml), and its `terms` address from `collection.<UTILITY>.terms`
+    of `declared` (data/flow_sources.yaml): each is written once, there. A year, a date or a `terms` line in the published file is a second copy, and is
+    refused; so is a utility that one of the two files lists and the other does not."""
+    data = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+    name = pathlib.Path(path).name
+    for key in TYPED_ELSEWHERE:
+        if key in data:
+            raise ValueError(f"`{key}` is typed in {name}; it lives in dbt/models/sources.yml, config.meta.published_through of the flow source")
+    checked, years = freshness_rows.published_through(catalogue)        # strict: a missing or malformed year or date is refused there
+    if set(years) != set(data["utilities"]):
+        raise ValueError(f"the utilities of {name} and of the catalogue's published_through differ: "
+                         f"{sorted(set(data['utilities']) ^ set(years))}; every utility has one line in each")
+    collection = yaml.safe_load(pathlib.Path(declared).read_text(encoding="utf-8")).get("collection") or {}
+    for u, info in data["utilities"].items():
+        for key in TYPED_ELSEWHERE:
+            if key in info:
+                raise ValueError(f"{u}: `{key}` is typed in {name}; it lives in dbt/models/sources.yml, config.meta.published_through.utilities.{u}")
+        info.update(years[u])
+        if "terms" in info:
+            raise ValueError(f"{u}: `terms` is typed in {name}; the address lives in data/flow_sources.yaml, collection.{u}.terms")
+        terms = (collection.get(u) or {}).get("terms")
+        if terms:
+            info["terms"] = terms
+        elif "terms_read" in info:
+            raise ValueError(f"{u}: terms were read ({info['terms_read']}) but data/flow_sources.yaml has no collection.{u}.terms")
+    return checked, data["utilities"]
+
+
+def load():
+    """The register and the published facts: each utility's page and terms, from load_published()."""
     reg = yaml.safe_load(REGISTER.read_text(encoding="utf-8"))
-    fresh = {"utilities": freshness.load_published()[1]}        # page and terms_read from freshness_published.yaml, terms from data/flow_sources.yaml
-    reg["flow_years"] = None
-    if years:
-        years = pathlib.Path(years)
-        if page is None:
-            raise SystemExit("--years needs --page: the freshness page written in the same run, so the years file can be checked against it")
-        if not years.exists():
-            raise SystemExit(f"the years file {years} does not exist: run orchestration/freshness.py --years-out in the same run, before this")
-        recorded = yaml.safe_load(years.read_text(encoding="utf-8"))
-        if not pathlib.Path(page).exists():
-            raise SystemExit(f"the freshness page {page} does not exist")
-        if recorded.get("page_sha256") != hashlib.sha256(pathlib.Path(page).read_bytes()).hexdigest():
-            raise SystemExit(f"the years file {years} was not written with the freshness page {page} (its page_sha256 differs): regenerate both in one run")
-        reg["flow_years"] = recorded
-    return reg, fresh
+    return reg, {"utilities": load_published()[1]}        # page and terms_read from freshness_published.yaml, terms from data/flow_sources.yaml
 
 
 def publisher_facts(reg, fresh, pid):
@@ -87,13 +104,8 @@ def utility_facts(reg, fresh, key):
 
 
 def flow_year(reg, key):
-    """The years loaded for one utility's flow files, as orchestration/flow_loaded_years.yaml records them (derived from the loaded rows, never typed here);
-    the register's `not recorded` while that file is absent or has no line for the utility."""
-    recorded = reg.get("flow_years")
-    text = ((recorded or {}).get("utilities") or {}).get(key)
-    if not text:
-        return reg["utility_flow_year"]
-    return text if text == recorded.get("not_loaded") else f"{text} (as of {recorded['recorded']})"
+    """The year of one utility's flow files as the catalogue states it: the register's own words (`utility_flow_year`)."""
+    return reg["utility_flow_year"]
 
 
 def utility_flow_facts(reg, fresh, key):
@@ -261,7 +273,7 @@ def releases():
         family = key if key in pgdt_loaders.FAMILIES else None
         p = m["published_through"]
         if "utilities" in p:
-            pages = freshness.load_published()[1]
+            pages = load_published()[1]
             rules = ((m.get("release") or {}).get("utilities")) or {}
             for u in p["utilities"]:
                 rule = rules.get(u)
@@ -366,10 +378,8 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--check", action="store_true")
     g.add_argument("--write", action="store_true")
-    ap.add_argument("--years", help="the file orchestration/freshness.py --years-out wrote in this run (untracked); the flow table's year is read from it")
-    ap.add_argument("--page", help="the freshness page written by that same run; --years older than it is refused")
     a = ap.parse_args(argv)
-    reg, fresh = load(a.years, a.page)
+    reg, fresh = load()
     text = SOURCES.read_text(encoding="utf-8")
     new = apply(text, reg, fresh)
     docs = docs_text(reg, fresh)

@@ -1015,10 +1015,7 @@ concerns:
     canonical: [web/src/pages/MonitoringModule.tsx]
     owns: "the web Monitoring module, fed by /v1/checks from pgdt_pub metadata.check_result once decision 0049 slice 1 lands (Zetrach-Solution/power-grid-dt-history#1817)"
     check: manual
-    allow:
-      - path: orchestration/freshness.py
-        second: untracked
-        why: "writes a static freshness.html into the state folder"
+    allow: []
     elsewhere:
       - where: "the status ledger renderer in the state folder"
         second: untracked

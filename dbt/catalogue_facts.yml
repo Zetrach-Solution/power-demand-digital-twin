@@ -4,10 +4,10 @@
 #
 # Where each fact comes from. The publishers' names, pages, terms and the date the terms were read are the product manager's register
 # (docs/product/copy/register-sources.md; a test pins every name and link to it). A utility's page and the date its terms were read come from
-# orchestration/freshness_published.yaml and its terms address from data/flow_sources.yaml (`collection`), each written once, through the freshness
-# page's loader. `year` is the vintage of the file we hold, as the register writes it;
+# orchestration/freshness_published.yaml and its terms address from data/flow_sources.yaml (`collection`), each written once, through
+# load_published() in dbt/catalogue_facts.py. `year` is the vintage of the file we hold, as the register writes it;
 # where the register writes none, it is `not recorded`: nothing is inferred. `consent` is where the request for the publisher's consent stands, and
-# it is not one constant: the ten utilities' terms need prior consent, and for them it is `Not requested` (the freshness page, decision D52, says
+# it is not one constant: the ten utilities' terms need prior consent, and for them it is `Not requested` (decision D52 says
 # the same); a publisher whose terms the register records as open needs none (`Not needed: open terms`, or the licence); the internal source files
 # are not a public source (`Not applicable`); where no terms were found it is `Unknown`. None of this grants anything.
 #
@@ -147,7 +147,7 @@ utility_list_years:
 # The same ten utilities' published flow files (the measured flow records themselves), for the table that carries them to the estimating side.
 utility_flow_source: "Flow records (published flow files, one set per utility)"
 utility_flow_year: "not recorded"
-utility_list_consent: "Not requested"          # the freshness page and decision D52 cover these ten
+utility_list_consent: "Not requested"          # decision D52 covers these ten
 
 # The wording of the readable inputs table in each source's description (#252). The facts in it are the ones above; only these labels are wording,
 # and the product manager passes them.
