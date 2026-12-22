@@ -58,7 +58,7 @@ for (const lang of ["en", "ja"] as const)
 
     const result = await new AxeBuilder({ page })
       .include('[data-testid="whatif"]')
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });

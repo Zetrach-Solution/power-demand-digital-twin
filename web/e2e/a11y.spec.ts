@@ -18,7 +18,9 @@ const useTheme = (page: Page, theme: (typeof themes)[number]) =>
   page.addInitScript((t) => window.localStorage.setItem("pgdt.theme", t), theme);
 
 async function audit(page: Page, label: string) {
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
   // Text axe cannot decide (over an image or a canvas) is listed for a reader, not failed: the map's canvas labels are measured in basemapStyle.test.ts.
   const unsure = result.incomplete
     .filter((v) => v.id === "color-contrast")

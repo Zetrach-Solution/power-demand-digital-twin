@@ -57,6 +57,26 @@ export function widthAfterKey(key: string, width: number, available: number, vie
   }
 }
 
+/**
+ * The width after a single click on the splitter, the path that needs no dragging (WCAG 2.2 SC 2.5.7): the click steps through the preset widths, the narrowest, the window's default and the
+ * widest, to the next one wider than now, and from the widest back to the narrowest.
+ */
+export function widthAfterClick(width: number, available: number, viewport: number): number {
+  const presets = [
+    ...new Set([INSPECTOR.min, clampWidth(defaultWidth(viewport), available), maxWidth(available)]),
+  ].sort((a, b) => a - b);
+  return presets.find((p) => p > width) ?? presets[0]!;
+}
+
+/** A single click steps the width this many ms after it, so that a second click inside the double-click interval makes it a double-click, which resets to the default, instead. */
+export const CLICK_STEP_DELAY = 300;
+
+/** A press on the splitter that moves less than this many px before it is released is a click, not a drag. */
+export const DRAG_SLOP = 4;
+
+/** Whether a press that moved `dx` px from where it began is a drag. */
+export const isDrag = (dx: number): boolean => Math.abs(dx) >= DRAG_SLOP;
+
 /** The width the splitter's pointer drag gives: the pointer is at `pointerX`, and the inspector runs from there to the right edge of `right`. */
 export function widthFromPointer(pointerX: number, right: number, available: number): number {
   return clampWidth(right - pointerX, available);

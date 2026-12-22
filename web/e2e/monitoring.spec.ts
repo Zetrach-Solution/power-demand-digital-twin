@@ -237,14 +237,18 @@ for (const vp of WIDTHS)
         ]);
         // Text only, so it carries no status mark and no area's state (the PM's note on How to read).
         await expect(view.locator("[data-state-mark], [data-state]")).toHaveCount(0);
-        const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        const r = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+          .analyze();
         expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
       });
 
       test("axe finds no serious or critical violation on Status and in the open sheet", async ({ page }) => {
         await openStatus(page, lang);
         const audit = async () => {
-          const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+          const r = await new AxeBuilder({ page })
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+            .analyze();
           return r.violations
             .filter((v) => v.impact === "serious" || v.impact === "critical")
             .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
