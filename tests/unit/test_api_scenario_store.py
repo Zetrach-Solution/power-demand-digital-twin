@@ -23,6 +23,7 @@ class FakeConn:
     def __init__(self, who="pub_scenario_w", open_runs=0, rows=None):
         self.who, self.open_runs, self.rows = who, open_runs, rows if rows is not None else []
         self.seen, self.closed, self.transactions, self.in_tx = [], False, 0, False
+        self.served = True
 
     @contextlib.contextmanager
     def transaction(self):
@@ -50,6 +51,10 @@ class FakeConn:
             out = [{"spec_json": r["spec_json"]} for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation()]
         elif sql == store.SCENARIO_KPIS:
             out = [{"station_id": "s", "kpi": "k", "value": 1.0}]
+        elif sql == store.SCENARIO_HOURLY:
+            out = [{"hour": 0, "net_flow_kw": 1.0, "demand_kw": 1.0, "pv_kw": 0.0}] if params[1] == "A/1" else []
+        elif sql == store.SCENARIO_HOURLY_SERVED:
+            out = [{"served": self.served}]
         else:
             out = [{}]
         return type("Cursor", (), {"fetchall": lambda _self: out})()
@@ -171,6 +176,24 @@ def test_the_kpis_are_read_in_one_transaction_of_the_organisation_for_a_succeede
     sql = store.SCENARIO_KPIS
     assert "organisation" not in sql and ORG not in sql and "%s" in sql and "ORDER BY station_id, kpi LIMIT %s" in sql   # bound; RLS filters
     assert "(station_id, kpi) > (%s, %s)" in sql
+
+
+def test_the_hours_are_read_in_one_transaction_of_the_organisation_for_a_succeeded_run_only_and_say_whether_the_run_was_served():
+    done, running = uuid.uuid4(), uuid.uuid4()
+    rows = [{"run_id": done, "organisation": ORG, "status": "succeeded"}, {"run_id": running, "organisation": ORG, "status": "running"}]
+    conn = FakeConn(rows=rows)
+    r = runs(conn)
+    row, hours, served = r.hourly(ORG, str(done), "A/1")
+    assert row["run_id"] == done and len(hours) == 1 and served and conn.transactions == 1
+    assert [(s, p) for s, p, in_tx in conn.seen if in_tx] == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_READ, (done,)),
+                                                             (store.SCENARIO_HOURLY, (done, "A/1"))]                 # rows found: served, not asked
+    assert r.hourly(ORG, str(done), "B/9") == (rows[0], [], True)                                           # a station the run does not hold
+    conn.served = False
+    assert r.hourly(ORG, str(done), "B/9") == (rows[0], [], False)                                          # a run whose hours were not served
+    assert r.hourly(ORG, str(running), "A/1") == (rows[1], [], False) and r.hourly(ORG, "not-a-uuid", "A/1") is None
+    for sql in (store.SCENARIO_HOURLY, store.SCENARIO_HOURLY_SERVED):
+        assert "organisation" not in sql and ORG not in sql and "%s" in sql                                     # bound; RLS filters
+    assert store.SCENARIO_HOURLY.endswith("WHERE run_id = %s AND station_id = %s ORDER BY hour")
 
 
 def test_the_spec_is_one_select_as_the_organisation_and_another_organisations_run_is_none():

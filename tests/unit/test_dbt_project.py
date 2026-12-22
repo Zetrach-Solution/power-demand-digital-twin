@@ -1163,8 +1163,12 @@ def test_the_lake_target_names_its_own_schema_and_its_models_are_off_on_every_ot
     assert folder == {"+tags": ["scenario_lake"], "+enabled": "{{ (target.name == 'lake') | as_bool }}"}
     source = yaml.safe_load(_text("models/scenario/scenario.yml"))["sources"][0]
     assert source["config"]["enabled"] == folder["+enabled"] and source["database"] == "lakehouse"
-    sql = _text("models/scenario/scenario_result_kpi.sql")
-    assert "materialized='incremental', incremental_strategy='append', full_refresh=false" in sql          # appends; dbt never replaces it
+    for model in ("scenario_result_kpi", "scenario_result_hourly"):                                         # #1564: the hourly delta beside the KPIs
+        sql = _text(f"models/scenario/{model}.sql")
+        assert "materialized='incremental', incremental_strategy='append', full_refresh=false" in sql      # appends; dbt never replaces it
+        assert f"source('scenario_lake', '{model}')" in sql and model in [t["name"] for t in source["tables"]]
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["lake_target"]
+    assert pins["hourly_stations_max"] == 10 and "lake.hourly_stations_max | int" in _text("models/scenario/scenario_result_hourly.sql")
 
 
 # --- the pub target: dbt-duckdb building pgdt_pub's read models for one unsealed run (#1439) ---------------------------------------------------------

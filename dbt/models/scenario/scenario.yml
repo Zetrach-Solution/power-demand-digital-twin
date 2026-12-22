@@ -12,6 +12,8 @@ sources:
     tables:
       - name: scenario_result_kpi
         description: "Each station's KPIs by scenario version and run, as the run's job appended them."
+      - name: scenario_result_hourly
+        description: "Each station's hourly delta by scenario version and run, as the run's job appended it."
 
 models:
   - name: scenario_result_kpi
@@ -36,3 +38,30 @@ models:
         description: "The KPI's name, as its modification type documents it."
       - name: value
         description: "The KPI's value."
+
+  - name: scenario_result_hourly
+    description: >-
+      Each station's hourly delta of a scenario run, a screening delta, served to the member whose organisation submitted the run once the run has
+      succeeded. One row per run, station and hour of the base case's year; none for a run of more stations than var lake_target.hourly_stations_max.
+    config:
+      meta:                    # its catalogue row is pgdt_pub's (metadata.table_catalog, written by migrate_pub_202612230200), not the warehouse's
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    columns:
+      - name: run_id
+        description: "The scenario run (scenario.scenario_run.run_id)."
+      - name: scenario_version
+        description: "The run's scenario version, the spec hash."
+      - name: station_id
+        description: "The station the delta is of."
+      - name: hour
+        description: "The hour of the base case's year, from 0."
+      - name: net_flow_kw
+        description: "The change of net flow, kW."
+      - name: demand_kw
+        description: "The change of demand, kW."
+      - name: pv_kw
+        description: "The change of PV, kW."

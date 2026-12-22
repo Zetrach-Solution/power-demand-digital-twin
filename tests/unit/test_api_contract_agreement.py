@@ -257,6 +257,10 @@ def answers():
                                             (scenarios.THEIRS, [scenarios.ORG], ""), (scenarios.DONE, [], ""), (scenarios.DONE, [scenarios.ORG], "limit=0")):  # 404, 403, 400
             got = call(app, f"/v1/scenarios/runs/{run_id}/kpis", headers=scenarios.bearer(organisation, audience=audience), query=query)
             out.append(("/v1/scenarios/runs/{run_id}/kpis", audience, got["status"], json.loads(got["body"])))
+        for run_id, key, organisation in ((scenarios.DONE, "A/1", [scenarios.ORG]), (scenarios.MINE, "A/1", [scenarios.ORG]),     # 200, 409
+                                          (scenarios.DONE, "B/1", [scenarios.ORG]), (scenarios.DONE, "A/1", [])):                   # 404, 403
+            got = call(app, f"/v1/scenarios/runs/{run_id}/stations/{key}/hourly", headers=scenarios.bearer(organisation, audience=audience))
+            out.append(("/v1/scenarios/runs/{run_id}/stations/{key}/hourly", audience, got["status"], json.loads(got["body"])))
         for sealed, organisation in ((scenarios.SealedStore(), [scenarios.ORG]), (scenarios.SealedStore(), []), (scenarios.SealedStore(None), [scenarios.ORG])):  # 200, 403, 503
             got = call(api.create_app(sealed, resolve=scenarios.RESOLVE), "/v1/scenarios/base-case", headers=scenarios.bearer(organisation, audience=audience))
             out.append(("/v1/scenarios/base-case", audience, got["status"], json.loads(got["body"])))

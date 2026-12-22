@@ -71,7 +71,7 @@ def test_the_grants_are_select_for_the_reader_and_select_and_insert_for_the_runn
     assert GRANTS["added_scenario_result"] == {"version": apply_pub.version_of(FILE), "tables": ["scenario_result_kpi"]}
     _, _, roles = end_state()
     assert "scenario.scenario_result_kpi" in roles["pub_scenario_w"]["select"] and "scenario.scenario_result_kpi" not in roles["pub_scenario_w"]["insert"]
-    assert roles["pub_scenario_runner"]["insert"] == ["scenario.scenario_result_kpi"]
+    assert roles["pub_scenario_runner"]["insert"][0] == "scenario.scenario_result_kpi"           # pub_202612230200 (#1564) appends the hourly table
     assert all("scenario.scenario_result_kpi" not in roles[r]["select"] for r in roles if r not in ("pub_scenario_w", "pub_scenario_runner"))
     for fragment in ("unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'])",
                      "unnest(ARRAY['pub_api_ro', 'pub_api_internal', 'pub_log_w', 'pub_log_r'])"):

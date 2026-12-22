@@ -49,7 +49,7 @@ EXCLUDED_DATA = {
     "metadata.access_log": "the request log of the member API: operational data, not content",
     "metadata.check_result": "the check-result table: operational data, not content (a restored copy starts it empty)",
     "tenancy.tenant": "who the tenants are: not content",
-    "scenario.scenario_run": "the scenario runs members submitted through the API: operational data, not content", "scenario.scenario_result_kpi": "their served KPIs: the same",
+    "scenario.scenario_run": "the scenario runs members submitted through the API: operational data, not content", "scenario.scenario_result_kpi": "their served KPIs: the same", "scenario.scenario_result_hourly": "their served hours: the same",
 }
 REFERENCE_TABLES = ("metadata.schema_migrations", "metadata.table_catalog", "metadata.metric_catalogue")          # no run_id column; small; copied whole
 RESTORE_SCRIPT = HERE / "pub-restore.sh"

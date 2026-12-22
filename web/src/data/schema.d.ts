@@ -883,6 +883,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One station's hourly delta of a succeeded scenario run of the caller's organisation.
+         * @description A sub-resource of the Async Request-Reply result (#1564): the run's change of net flow, demand and PV at one station, in kW, one value per hour of
+         *     the base case's year, as the scenario run served them to the publication database before it succeeded. The client adds them to the station's
+         *     year from the series route only when the run's base case is the current one. The organisation, the 403, the one 404, the 409 `not_ready` and the
+         *     503 are the KPI route's; a station the run does not hold is the same 404. A run whose hours were not served (more stations than the serving
+         *     bound) answers 404 with `code` not_served; its KPIs are served. Any query parameter is the one fixed 400. A screening delta, never a verdict.
+         *     Declared grain station_hourly, as the series routes.
+         */
+        get: operations["getScenarioRunHourly"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/runs/{run_id}/export": {
         parameters: {
             query?: never;
@@ -1378,6 +1403,20 @@ export interface components {
                     weather_year: number;
                 };
             };
+        };
+        ScenarioRunHourly: {
+            /** Format: uuid */
+            run_id: string;
+            /** @description The run's scenario version, the hash of its specification. */
+            spec_hash: string;
+            /** @description The register key the path named. */
+            station_id: string;
+            /** @description The change of net flow, kW, hour 0 first. */
+            net_flow_kw: number[];
+            /** @description The change of demand, kW. */
+            demand_kw: number[];
+            /** @description The change of PV, kW. */
+            pv_kw: number[];
         };
         ScenarioRunKpis: {
             /** Format: uuid */
@@ -2941,6 +2980,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunKpis"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunHourly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID. */
+                run_id: string;
+                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunHourly"];
                 };
             };
             400: components["responses"]["Error"];

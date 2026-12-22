@@ -76,12 +76,14 @@ def end_state(g=GRANTS):
     assert all("pub_internal" not in out[r]["usage"] for r in ("pub_log_w", "pub_log_r"))
     assert out["pub_log_w"]["insert"] == ["metadata.access_log"] and not out["pub_log_w"]["select"]
     # the scenario write role: reads and inserts runs, reads their served KPIs, and no schema of the read models; no other role touches schema scenario
-    assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi"], "insert": ["scenario.scenario_run"]}
+    assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
+                                     "insert": ["scenario.scenario_run"]}
     # the scenario runner: reads the runs and updates the four columns of a run's progress, appends their served KPIs, reads a build's base case and its
     # headroom's inputs, nothing else
     assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
                                           "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info", "metadata.build_definition",
-                                                     "pub_internal.station_internal", "scenario.scenario_result_kpi"], "insert": ["scenario.scenario_result_kpi"],
+                                                     "pub_internal.station_internal", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
+                                          "insert": ["scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                           "columns": {"pub_internal.station_internal": ["run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason",
                                                                                         "radius_km"]}}
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
@@ -309,7 +311,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
-                                                                      "pub_202612222201", "pub_202612222300", "pub_202612230100"]
+                                                                      "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

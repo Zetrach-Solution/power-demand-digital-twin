@@ -100,6 +100,12 @@ SCENARIO_KPIS = (
     "SELECT station_id, kpi, value FROM scenario.scenario_result_kpi WHERE run_id = %s AND (station_id, kpi) > (%s, %s) "
     "ORDER BY station_id, kpi LIMIT %s"
 )
+# A succeeded run's hourly delta at one station, hour by hour (migrate_pub_202612230200, #1564), under the same row-level security; and whether the run
+# has any hourly row at all, since a run of more stations than the serving bound (dbt var lake_target.hourly_stations_max) is served none.
+SCENARIO_HOURLY = "SELECT hour, net_flow_kw, demand_kw, pv_kw FROM scenario.scenario_result_hourly WHERE run_id = %s AND station_id = %s ORDER BY hour"
+SCENARIO_HOURLY_SERVED = (
+    "SELECT EXISTS (SELECT 1 FROM scenario.scenario_result_hourly WHERE run_id = %s) AS served"
+)
 
 # A row is one database row, column name to value (psycopg's dict_row); the values are whatever the columns hold.
 Row = dict[str, Any]
@@ -330,6 +336,30 @@ class ScenarioRuns:
             return cast(Row, found[0]), list(page)
 
         return cast(tuple[Row, list[Row]] | None, self._as_organisation(organisation, work))
+
+    def hourly(
+        self, organisation: str, run_id: str, station_id: str
+    ) -> tuple[Row, list[Row], bool] | None:
+        """The run's status row, its hourly rows at the station in hour order, and whether the run has any hourly row served, read in one
+        transaction; None as `status` gives it. A run that has not succeeded has no rows read: (its row, [], False)."""
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+
+        def work(conn: Any) -> tuple[Row, list[Row], bool] | None:
+            found = conn.execute(SCENARIO_READ, (key,)).fetchall()
+            if not found:
+                return None
+            if found[0]["status"] != "succeeded":
+                return cast(Row, found[0]), [], False
+            rows = list(conn.execute(SCENARIO_HOURLY, (key, station_id)).fetchall())
+            served = bool(rows) or bool(
+                conn.execute(SCENARIO_HOURLY_SERVED, (key,)).fetchall()[0]["served"]
+            )
+            return cast(Row, found[0]), rows, served
+
+        return cast(tuple[Row, list[Row], bool] | None, self._as_organisation(organisation, work))
 
     def spec(self, organisation: str, run_id: str) -> Any:
         """The run's spec as it was submitted (`spec_json`), or None as `status` gives it; read only, in the organisation's transaction."""
