@@ -174,7 +174,7 @@ MODEL = REPO / "dbt" / "models" / "scenario" / "scenario_result_kpi.sql"
 RUN_A, RUN_B = "0b7c3a52-4d1e-4f7a-9c2b-1e5f6a7b8c9d", "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
 
 
-def _compiled(run_id: str, incremental: bool, snapshot: str = "") -> str:
+def _compiled(run_id: str, incremental: bool, snapshot: str = "", model: Path = MODEL) -> str:
     import re
     import types
 
@@ -187,9 +187,10 @@ def _compiled(run_id: str, incremental: bool, snapshot: str = "") -> str:
     def refuse(msg):
         raise ValueError(msg)
 
-    return jinja2.Environment().from_string(MODEL.read_text(encoding="utf-8")).render(
+    return jinja2.Environment().from_string(model.read_text(encoding="utf-8")).render(
         config=lambda **kw: "", var=lambda key: pins[key], env_var=lambda key, default=None: environ.get(key, default), execute=True,
-        modules=types.SimpleNamespace(re=re), source=lambda s, t: "lake_kpi_source", is_incremental=lambda: incremental, this="served",
+        modules=types.SimpleNamespace(re=re), source=lambda s, t: f"lake_{t.removeprefix('scenario_result_')}_source", is_incremental=lambda: incremental,
+        this="served",
         exceptions=types.SimpleNamespace(raise_compiler_error=refuse))
 
 
@@ -226,3 +227,32 @@ def test_the_model_reads_at_the_logged_kpi_snapshot_and_refuses_what_is_not_a_ru
             _compiled(bad, incremental=True)
     with pytest.raises(ValueError, match="is not an Iceberg snapshot id"):
         _compiled(RUN_A, incremental=True, snapshot="1 or 1=1")
+
+
+# --- the served hours: dbt/models/scenario/scenario_result_hourly.sql (#1564) -------------------------------------------------------------------------
+
+HOURLY_MODEL = MODEL.with_name("scenario_result_hourly.sql")
+
+
+def test_the_hourly_model_serves_that_runs_hours_once_and_nothing_for_a_run_over_the_bound(catalog: SqlCatalog):
+    duckdb = pytest.importorskip("duckdb")
+    import yaml
+
+    bound = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["lake_target"]["hourly_stations_max"]
+    version = lake.register(catalog, _spec(), "utility-a", registered_by="tester")
+    lake.write_result(catalog, version, RUN_A, [_delta("s2", 2), _delta("s1", 1)])
+    lake.write_result(catalog, version, RUN_B, [_delta(f"t{i}", i) for i in range(bound + 1)])
+    con = duckdb.connect()
+    con.register("lake_hourly_source", catalog.load_table(lake.HOURLY_TABLE).scan().to_arrow())
+    con.execute("CREATE TABLE served (run_id uuid NOT NULL, scenario_version text NOT NULL, station_id text NOT NULL, hour int NOT NULL, "
+                "net_flow_kw double NOT NULL, demand_kw double NOT NULL, pv_kw double NOT NULL, PRIMARY KEY (run_id, station_id, hour))")
+    for run in (RUN_A, RUN_A, RUN_B):                                                                         # the same run twice: added once
+        con.execute(f"INSERT INTO served {_compiled(run, incremental=True, model=HOURLY_MODEL)}")
+    assert con.execute("SELECT run_id::text, station_id, count(*), min(hour), max(hour) FROM served GROUP BY 1, 2 ORDER BY 2").fetchall() == [
+        (RUN_A, "s1", HOURS, 0, HOURS - 1), (RUN_A, "s2", HOURS, 0, HOURS - 1)]
+    s1 = _delta("s1", 1)
+    served = np.array(con.execute("SELECT net_flow_kw FROM served WHERE station_id = 's1' ORDER BY hour").fetchall())[:, 0]
+    assert np.allclose(served, s1.net_flow_kw) and served.size == HOURS
+    for bad in ("", f"{RUN_A}'; select 1; --"):
+        with pytest.raises(ValueError, match="is not a scenario run id"):
+            _compiled(bad, incremental=True, model=HOURLY_MODEL)
