@@ -63,6 +63,6 @@ def model(dbt, session):
     coverage = headline([r[0] for r in dbt.ref("stg_pub__key_number").filter("key = 'stations.headline'").project("value").fetchall()])
     columns = STATION_COLUMNS + INTERNAL_COLUMNS
     session.execute("create or replace temp table stg_pub__station_roster_rows (" + ", ".join(f"{c} {TYPES.get(c, 'varchar')}" for c in columns) + ")")
-    session.executemany("insert into stg_pub__station_roster_rows values (" + ", ".join("?" for _ in columns) + ")",
+    session.executemany("insert into stg_pub__station_roster_rows values (" + ", ".join("?" for _ in columns) + ")",  # noqa: S608 (placeholders only)
                         rows(lines, tier_text, municipality_file, coverage, dbt.config.get("station_roster_file"), dbt.config.get("register_municipality_file")))
     return session.table("stg_pub__station_roster_rows")

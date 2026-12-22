@@ -35,7 +35,16 @@ REASON_NO_COVARIATES = "no-covariates"
 REASON_COMPARED = "compared-with-measurements"
 REASON_NEGATIVE = "negative-demand"
 CAPACITY_SOURCE = "opcap_mva"
-FACT_FIELDS = ("key", "utility", "name", "layer", "neg_gross", "opcap_mva", "series_fallback", "radius_km")
+FACT_FIELDS = (
+    "key",
+    "utility",
+    "name",
+    "layer",
+    "neg_gross",
+    "opcap_mva",
+    "series_fallback",
+    "radius_km",
+)
 
 
 def read_facts(lines):
