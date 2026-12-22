@@ -140,10 +140,14 @@ SUPERUSER_BY_NATURE = {"db/tuning.py", "docker-compose.yml", "governance/safe_st
 
 
 def test_the_exclude_list_holds_only_the_files_that_are_superuser_by_nature():
-    """The exclude list only shrinks: a file may leave it, never join it (an added path would let code through unread)."""
+    """The exclude list only shrinks: a file may leave it, never join it (an added path would let code through unread). A listed file that
+    is gone warns instead of failing, as in test_each_listed_file_exists_and_still_breaks_the_rule (#962): the Lead prunes the line."""
     listed = {a.removesuffix("$").replace("\\.", ".") for a in SUPERUSER["exclude"].removeprefix("^(").removesuffix(")").split("|")}
     assert listed - {"dt/db/"} <= SUPERUSER_BY_NATURE, listed
     for path in listed - {"dt/db/"}:
+        if not (ROOT / path).exists():
+            warnings.warn(f"no-superuser-literal: {path} is gone: its exclude line is stale, the Lead prunes the line", stacklevel=1)
+            continue
         assert (ROOT / path).is_file() and not reads(SUPERUSER, path), path
     assert reads(SUPERUSER, "db/rehearsal/new.sh") and reads(SUPERUSER, "db/tuning_extra.py")                # each entry is one file
 

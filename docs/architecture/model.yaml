@@ -940,13 +940,6 @@ concerns:
         why: "restores a fresh dump of the live pgdt_pub into a throwaway to prove the grants and migrations survive; the drill restores the archive"
       - path: db/rehearsal/lib.sh
         why: "the rehearsal route: the live database is read only by the dump programs, into a labelled throwaway (its rule 5)"
-      - path: db/rehearsal/grid_rehearsal.sh
-        why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
-      - path: db/rehearsal/window_copy.sh
-        why: "copies the live database into a throwaway through lib.sh for a rehearsal; not a backup"
-      - path: db/rehearsal/restore_rehearsal.sh
-        second: untracked
-        why: "a warehouse restore measurement beside RUNBOOK's restore drill; db/archive_warehouse.py has no drill entry point yet"
     elsewhere:
       - where: "lab_database's backup/backup.ps1 and restore.ps1 (another repository), which no task runs nightly since the database stack's own backup task was disabled on 2026-12-01"
         second: untracked
@@ -956,7 +949,7 @@ concerns:
         why: "waits for the gateway administration steps (G2), which are on hold; it then replaces the sign-in of db/archive_keycloak.py, and this entry goes"
       - where: "the state folder's drill_wsl.ps1, a warehouse restore drill"
         second: untracked
-        why: "a third warehouse drill beside RUNBOOK's and restore_rehearsal.sh"
+        why: "a third warehouse drill beside RUNBOOK's drill and the weekly pgBackRest drill (db/pub/restore_drill.py --pgbackrest)"
   alerting:
     description: how a failure or a silence reaches a person
     target:
