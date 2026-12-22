@@ -402,7 +402,7 @@ before. The first scheduled run on the host is the check of the patterns against
 
 `pgdt_pipeline` is the production pipeline of RUNBOOK.md, "The pipeline", in one run. It runs every day at 07:00 Tokyo time with
 the estimate skipped (the param's default), and the Operator triggers it by hand for a run that replaces the estimate, instead of
-typing the commands. It runs one run at a time. Ten tasks, in order; a red task skips the ones after it:
+typing the commands. It runs one run at a time. Ten tasks, in order, and `watcher` after them all; a red task skips the ones after it:
 
 1. `station_levels`: `python -m dt.training.p0_phantom_lf`, the estimate's level file, built on this host; skipped with the estimate;
 2. `estimate`: `ALLOW_DB_WRITE=1 pipelines/persist_stage2_fy2024.py`, which replaces the published estimate. It runs only when
@@ -435,10 +435,11 @@ typing the commands. It runs one run at a time. Ten tasks, in order; a red task 
    newest one: `GET /v1/checks?check_id=pipeline.hand_back` as an internal caller. A `warn` is cleared by the next run after main
    has taken the patch's changes.
 
-**The run is red when any task 1 to 9 is red**, although `hand_back` ran after it and was green: Airflow leaves a teardown out
-of the run's state, so `check_contracts` (red, or upstream_failed after an earlier red task) decides it. A red `hand_back` on
-its own does not make the run red; it leaves tracked changes in the clone, and the next deploy's move of the clone refuses, saying
-so. To retry a task, clear it: Airflow clears its teardown with it.
+**The run is red when any task 1 to 10 is red**, through an eleventh task, `watcher`: every task is upstream of it, with the
+trigger rule `one_failed`, and it is the one leaf Airflow judges the run by (a teardown is left out). It fails when any task,
+`hand_back` included, is red or upstream_failed, so the run is red and `PgdtAirflowDagRunFailed` opens the incident; when no task
+is red it is skipped (a skipped estimate is not red), and the run is green. To retry a task, clear it: Airflow clears its
+teardown with it.
 
 Tasks 2, 3 and 4 write the development database, and each reads its lock first (`dt.db.lock --status`): one held by a gate, a
 loader or a migration makes the task red, and the run does not wait. Every task's environment is the one `pgdt_verify` pins;

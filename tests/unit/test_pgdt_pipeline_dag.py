@@ -2,8 +2,8 @@
 
 CI has no Airflow, so the DAG file is loaded against small stand-ins for the names it imports, and the tasks it builds are inspected: the order, the
 commands (the runbook's own, in the runbook's order), the param that skips the estimate, the run of pgdt_dbt, the environment and how each task is
-judged, the claims accounts rendered from the new figures before the contracts compare them, the hand-back as the run's teardown, so that
-a red task makes the run red, and the daily schedule, whose longest path ends long before the next night's DAGs. The estimate, a writing task, the
+judged, the claims accounts rendered from the new figures before the contracts compare them, the hand-back as the run's teardown and the
+watcher after every task, so that a red task, the hand-back included, makes the run red, and the daily schedule, whose longest path ends long before the next night's DAGs. The estimate, a writing task, the
 render and the hand-back are also run in bash against a stand-in Python and a throwaway git repository.
 """
 import importlib.util
@@ -53,6 +53,10 @@ class _Task:
     def __rshift__(self, other):
         _Task.edges.append((self.task_id, other.task_id))
         return other
+
+    def __rrshift__(self, others):                  # [a, b] >> self
+        _Task.edges.extend((o.task_id, self.task_id) for o in others)
+        return self
 
     def as_teardown(self, *, setups=None, on_failure_fail_dagrun=None):
         """What Airflow 3.3.1's as_teardown does (task-sdk, definitions/_internal/abstractoperator.py): mark, set the rule, wire each setup upstream."""
@@ -136,8 +140,9 @@ def dag(monkeypatch):
 
 def test_the_tasks_run_in_the_runbooks_order_one_after_another(dag):
     _, tasks = dag
-    assert list(tasks) == ORDER
-    assert _Task.edges == list(itertools.pairwise(ORDER))                                 # the chain alone: no task moves the clone (#1057)
+    assert list(tasks) == [*ORDER, "watcher"]
+    chain = [e for e in _Task.edges if e[1] != "watcher"]
+    assert chain == list(itertools.pairwise(ORDER))                                     # the chain alone: no task moves the clone (#1057)
     assert not any("sync_clone" in str(t.kw.get("bash_command", "")) for t in tasks.values())
 
 
@@ -219,7 +224,7 @@ def test_the_level_file_is_built_before_the_estimate_and_skipped_with_it(dag):
     """#846: the estimate's level file is not tracked, so the run builds it on its own host, before the estimate reads it."""
     module, tasks = dag
     assert ORDER[0] == "station_levels" and ("station_levels", "estimate") in _Task.edges
-    assert [b for a, b in _Task.edges if a == "station_levels"] == ["estimate"]      # nothing bypasses it on the way to the estimate
+    assert [b for a, b in _Task.edges if a == "station_levels"] == ["estimate", "watcher"]   # nothing bypasses it on the way to the estimate
     assert [a for a, b in _Task.edges if b == "estimate"] == ["station_levels"]
     t = tasks["station_levels"]
     assert t.kw["skip_on_exit_code"] == module.SKIPPED and t.trigger_rule == "all_success"   # a red build stops the estimate
@@ -250,13 +255,51 @@ def _effective_leaves(tasks):
     return {t for t, task in tasks.items() if all(ignorable(tasks[d]) for d in down[t]) and not ignorable(task)}
 
 
-def test_the_run_is_judged_by_check_contracts_so_a_red_task_makes_it_red(dag):
+def test_the_watcher_is_a_one_failed_leaf_downstream_of_every_task(dag):
+    """Airflow's watcher pattern ("Trigger Rules"; the house precedent is the `fail` task of estimate_run and scenario_run)."""
     _, tasks = dag
-    assert _effective_leaves(tasks) == {"check_contracts"}
-    # Airflow fails the run when any judged leaf is failed or upstream_failed. Every task 1 to 8 is upstream of check_contracts with all_success
-    # (sync_canonical none_failed), so one red task leaves it red or upstream_failed; the hand-back, which still runs, is not judged.
-    tasks["hand_back"].on_failure_fail_dagrun = True
-    assert _effective_leaves(tasks) == {"hand_back"}             # why the default stays: a judged teardown would be the only leaf again
+    w = tasks["watcher"]
+    assert w.trigger_rule == "one_failed" and not w.is_teardown and not w.is_setup and w.kind == "BashOperator"
+    assert sorted(a for a, b in _Task.edges if b == "watcher") == sorted(ORDER)       # hand_back included, each directly
+    assert [b for a, b in _Task.edges if a == "watcher"] == []
+    assert "exit 1" in w.kw["bash_command"] and w.kw["skip_on_exit_code"] is None and "retries" not in w.kw
+
+
+def test_the_run_is_judged_by_the_watcher(dag):
+    _, tasks = dag
+    assert _effective_leaves(tasks) == {"watcher"}           # check_contracts and the teardown hand_back are upstream of it, so not leaves
+
+
+def _one_failed(upstream_states):
+    """Airflow 3.3.1's one_failed for a task (airflow-core, ti_deps/deps/trigger_rule_dep.py, TriggerRuleDep, TriggerRule.ONE_FAILED),
+    transcribed: it runs as soon as a direct upstream task is failed or upstream_failed, whether a teardown or not; once every upstream task
+    is done with none of those, it is skipped."""
+    return "run" if {"failed", "upstream_failed"} & set(upstream_states) else "skipped"
+
+
+def _run_state(leaf_states):
+    """Airflow 3.3.1's state of a finished run (airflow-core, models/dagrun.py, DagRun.update_state over _tis_for_dagrun_state), transcribed:
+    failed when a judged leaf is failed or upstream_failed, success when every judged leaf is success or skipped."""
+    if {"failed", "upstream_failed"} & set(leaf_states):
+        return "failed"
+    assert set(leaf_states) <= {"success", "skipped"}, leaf_states
+    return "success"
+
+
+@pytest.mark.parametrize("red, skipped, expected", [
+    ((), (), "success"),                                                   # all green: the watcher is skipped
+    ((), ("station_levels", "estimate"), "success"),                       # the scheduled run: a skipped estimate is not a failure
+    (("hand_back",), (), "failed"),                                        # the gap this closes: a red hand_back alone
+    (("check_contracts",), (), "failed"),                                  # a green hand_back does not mask a red check_contracts
+    (("check_contracts", "hand_back"), (), "failed"),
+])
+def test_a_red_task_hand_back_included_makes_the_run_red_and_a_skipped_estimate_does_not(dag, red, skipped, expected):
+    _, tasks = dag
+    states = {t: "failed" if t in red else "skipped" if t in skipped else "success" for t in ORDER}
+    upstream = [states[a] for a, b in _Task.edges if b == "watcher"]
+    # the watcher runs its body, which exits 1, when one_failed fires
+    states["watcher"] = "failed" if _one_failed(upstream) == "run" else "skipped"
+    assert _run_state([states[t] for t in _effective_leaves(tasks)]) == expected
 
 
 def test_pgdt_dbt_is_triggered_as_a_manual_run_and_waited_for(dag):
@@ -319,7 +362,7 @@ def test_a_task_that_writes_the_database_reads_the_lock_first(dag):
 def test_an_override_into_windows_or_an_unset_state_dir_makes_every_task_refuse(monkeypatch):
     monkeypatch.setenv("PGDT_PYTHON", "/home/someone/bin/python.exe")
     module, tasks = _load(monkeypatch)
-    assert module.REFUSED and list(tasks) == ORDER
+    assert module.REFUSED and list(tasks) == [*ORDER, "watcher"]
     for t in tasks.values():
         assert t.kind == "BashOperator" and "refusing to run" in t.kw["bash_command"], t.task_id      # pgdt_dbt is not triggered either
         assert not any(s in t.kw["bash_command"] for s in SCRIPTS.values()), t.task_id
