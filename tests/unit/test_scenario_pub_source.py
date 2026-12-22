@@ -139,6 +139,61 @@ def test_it_refuses_a_connection_as_any_other_role():
     assert conn.closed and conn.seen == []
 
 
+# ---- the headroom's inputs of a published build (tier 1 of scenario_run, decision 0081 point 7) -----------------------------------------------
+NAMES = ("long_feeder_radius_km", "headroom_claim_id")
+
+
+class FakeHeadroomPub(FakePub):
+    """The four reads of headroom_inputs, answered by statement, for the build BUILD_RUN alone."""
+
+    def __init__(self, info: dict[str, Any] | None = None, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.info = {"estimate_version": "estimate.3", "as_of": "2026-10-23"} if info is None else info
+
+    def execute(self, sql: str, params: Any = None) -> Any:
+        if sql.startswith("SELECT current_user"):
+            return _Rows([{"who": self.who}])
+        self.seen.append((sql, params))
+        if params[0] != BUILD_RUN:
+            return _Rows([])
+        roster = {"key": "TEPCO/A1", "area": "TEPCO", "operating_capacity_mw": "12.3", "operating_capacity_source": "opcap_mva", "member": True,
+                  "reverse_eligible": True, "load_eligible": True, "layer": "z1", "series_basis": "own", "ineligible_reason": None, "radius_km": 4.5}
+        return _Rows({PubBaseCaseSource.BUILD_INFO: lambda: [self.info] if self.info else [],
+                      PubBaseCaseSource.DEFINITIONS: lambda: [{"name": n, "value": "4"} for n in params[1]],
+                      PubBaseCaseSource.ROSTER: lambda: [roster, {**roster, "key": "TEPCO/A2", "operating_capacity_mw": None}],
+                      PubBaseCaseSource.NETS: lambda: [{"station_key": "TEPCO/A1", "net": memoryview(series(3)["net"])}]}[sql]())
+
+
+def test_the_headroom_inputs_are_the_builds_roster_definitions_and_net_series_every_value_bound():
+    conn = FakeHeadroomPub()
+    got = source(conn).headroom_inputs(BUILD_RUN, NAMES)
+    assert got["model_version"] == "estimate.3" and got["as_of"] == "2026-10-23"
+    assert got["definitions"] == {n: "4" for n in NAMES}
+    # the real capacity arrives as its text and becomes the double the loader reads, never float32's widening
+    assert [r["operating_capacity_mw"] for r in got["roster"]] == [12.3, None] and got["roster"][0]["member"] is True
+    assert got["nets"] == {"TEPCO/A1": series(3)["net"]}
+    for sql, params in conn.seen:
+        assert "%s" in sql and not any(str(v) in sql for v in params), sql
+    assert (PubBaseCaseSource.DEFINITIONS, (BUILD_RUN, list(NAMES))) in conn.seen
+
+
+def test_the_headroom_reads_reach_only_what_migrate_pub_202612211300_grants_the_runner():
+    import re
+
+    text = " ".join((PubBaseCaseSource.BUILD_INFO, PubBaseCaseSource.DEFINITIONS, PubBaseCaseSource.ROSTER, PubBaseCaseSource.NETS))
+    assert set(re.findall(r"\b(pub|pub_internal|metadata)\.([a-z_]+)", text)) == {
+        ("metadata", "build_info"), ("metadata", "build_definition"), ("pub", "station"), ("pub", "station_series"), ("pub_internal", "station_internal")}
+    granted = {"run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason", "radius_km"}
+    assert set(re.findall(r"\bi\.([a-z_]+)", PubBaseCaseSource.ROSTER)) <= granted
+
+
+def test_a_build_not_recorded_or_without_a_model_version_raises_lookup_error():
+    with pytest.raises(LookupError, match="build other is not in metadata.build_info"):
+        source(FakeHeadroomPub()).headroom_inputs("other", NAMES)
+    with pytest.raises(LookupError, match="records no estimate_version"):
+        source(FakeHeadroomPub(info={"estimate_version": None, "as_of": "2026-10-23"})).headroom_inputs(BUILD_RUN, NAMES)
+
+
 def test_from_env_reads_the_runners_dsn_file(tmp_path: Path):
     with pytest.raises(RuntimeError, match="PGDT_PUB_DSN_RUNNER_FILE is not set"):
         PubBaseCaseSource.from_env({})

@@ -9,7 +9,8 @@ as export), widened to float64 kW; its operating capacity is `pub.station.operat
 about three significant digits, enough for a screening delta.
 
 It logs in as `pub_scenario_runner` over the run store's DSN file (`job.runner_dsn`) and refuses any other role
-(migrate_pub_202612181611 grants that role its reads). Every value is bound.
+(migrate_pub_202612181611 grants that role its reads). Every value is bound. `headroom_inputs` reads what the base case's headroom plan of a
+published build needs (migrate_pub_202612211300), for the tier-1 step `dt.publish.headroom.base_case_main`.
 """
 
 from __future__ import annotations
@@ -43,6 +44,24 @@ class PubBaseCaseSource:
         "LEFT JOIN pub.station s ON s.run_id = q.run_id AND s.station_key = q.station_key "
         "WHERE q.run_id = %s AND q.station_key = %s"
     )
+
+    # The headroom's inputs of one published build (decision 0081 point 7; migrate_pub_202612211300 grants the reads), in the shape
+    # dt.publish.headroom.plan_rows takes. The real capacity is read as its text, as db/pub/load_headroom.py reads it, so the plan's
+    # arithmetic starts from the same double.
+    BUILD_INFO = (
+        "SELECT estimate_version, to_char(built_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS as_of "
+        "FROM metadata.build_info WHERE run_id = %s"
+    )
+    DEFINITIONS = (
+        "SELECT name, value FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s)"
+    )
+    ROSTER = (
+        "SELECT s.station_key AS key, s.utility AS area, s.operating_capacity_mw::text AS operating_capacity_mw, "
+        "s.operating_capacity_source, s.rank_eligible_member AS member, s.reverse_eligible, i.load_eligible, i.layer, "
+        "i.series_basis, i.ineligible_reason, i.radius_km FROM pub.station s JOIN pub_internal.station_internal i "
+        "ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s"
+    )
+    NETS = "SELECT station_key, net FROM pub.station_series WHERE run_id = %s AND net IS NOT NULL"
 
     def __init__(self, dsn: str, *, connect: Callable[[str], Any] | None = None) -> None:
         if not dsn:
@@ -101,6 +120,35 @@ class PubBaseCaseSource:
             pv_kw=_kw(r["pv"]),
             capacity_kva=float(r["operating_capacity_mw"]) * KW_PER_MW,
         )
+
+
+    def headroom_inputs(self, base_run: str, definitions: Sequence[str]) -> dict[str, Any]:
+        """What the headroom plan of the published build `base_run` reads: its model version and JST build date (`as_of`), the named
+        build `definitions` it records, its roster (pub.station with the station's internal facts) and each station's float16 net series."""
+        info = self._rows(self.BUILD_INFO, (base_run,))
+        if not info:
+            raise LookupError(f"build {base_run} is not in metadata.build_info")
+        if not info[0]["estimate_version"]:
+            raise LookupError(f"build {base_run} records no estimate_version")
+        roster = [
+            {
+                **r,
+                "operating_capacity_mw": None
+                if r["operating_capacity_mw"] is None
+                else float(r["operating_capacity_mw"]),
+            }
+            for r in self._rows(self.ROSTER, (base_run,))
+        ]
+        return {
+            "model_version": info[0]["estimate_version"],
+            "as_of": info[0]["as_of"],
+            "definitions": {
+                r["name"]: r["value"]
+                for r in self._rows(self.DEFINITIONS, (base_run, list(definitions)))
+            },
+            "roster": roster,
+            "nets": {r["station_key"]: bytes(r["net"]) for r in self._rows(self.NETS, (base_run,))},
+        }
 
 
 def _kw(blob: Any) -> Series:

@@ -16,10 +16,14 @@ from that float32 series.
 
 The plan of a base case's rows is here too (`plan_rows`): from the roster, the stations' float16 net series and the long-feeder flags, the rows of pub.station_headroom,
 pub.headroom_load and pub.headroom_flags for every station. The loader (db/pub/load_headroom.py) and the scenario job's Iceberg table (`pddt_scenarios.lake`, decision 0081 point 7)
-both take their rows from it.
+both take their rows from it. `base_case_main` is that job's step: the DAG scenario_run, given a published build as `base_run` (tier 1), plans the
+build's rows from what pgdt_pub holds of it and writes them to scenario.base_case_headroom, while the loader still fills pgdt_pub (parallel run).
 """
 
+import argparse
 import math
+import re
+import sys
 
 import numpy as np
 
@@ -344,3 +348,124 @@ def map_definitions(reverse_values, load_values=()):
         (MAP_SCALE_NAME, f"{scale:d}", "MW"),
         (GRIDLINES_NAME, ",".join(f"{g:g}" for g in gridlines_mw(scale)), "MW"),
     ]
+
+
+def map_values(plan):
+    """(reverse, load): the reached90 of every station of the plan, by kind. The scale comes from the first; the second is checked against it (map_definitions)."""
+    return [e["pub"]["reached90"] for e in plan.values()], [
+        e["load"]["reached90"] for e in plan.values() if e["load"] is not None
+    ]
+
+
+# ---- the base case's headroom of a published build: tier 1 of the DAG scenario_run (decision 0081 point 7) ------------------------------------
+# The named build definitions the plan reads (metadata.build_definition), and the form of a published build's run id.
+DEFINITIONS = (
+    "long_feeder_radius_km",
+    "long_feeder_flagged",
+    "headroom_claim_id",
+    "headroom_claim",
+)
+BASE_RUN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def definitions(got):
+    """{threshold, flagged, claim_id} from the run's named build definitions, {name: value text}. Stops on one missing, not a number, or empty."""
+    missing = [n for n in DEFINITIONS if n not in got]
+    if missing:
+        raise HeadroomStop(
+            f"stop: the run records no {', '.join(missing)}: named build definitions, load the build record first"
+        )
+    try:
+        threshold, flagged = float(got["long_feeder_radius_km"]), int(got["long_feeder_flagged"])
+    except ValueError as e:
+        raise HeadroomStop(f"stop: a build definition is not a number: {e}") from None
+    if not got["headroom_claim_id"].strip() or not got["headroom_claim"].strip() or threshold <= 0:
+        raise HeadroomStop(
+            "stop: headroom_claim_id and headroom_claim must be text and long_feeder_radius_km positive"
+        )
+    return {"threshold": threshold, "flagged": flagged, "claim_id": got["headroom_claim_id"].strip()}
+
+
+def long_feeder_flags(roster, threshold, flagged):
+    """{key: bool}, radius_km >= the build's long_feeder_radius_km, for every roster station. Stops on a station with no radius (a roster loaded before the radius) or with
+    a radius that is not finite or is below 0, and on a flagged count other than the build's long_feeder_flagged."""
+    for r in roster:
+        if r["radius_km"] is None:
+            raise HeadroomStop(
+                f"stop: {r['key']} has no radius: the roster of this run was loaded before the radius: load it again from the current station_roster_input.sql"
+            )
+        if not np.isfinite(r["radius_km"]) or r["radius_km"] < 0:
+            raise HeadroomStop(f"stop: the roster has radius {r['radius_km']!r} for {r['key']!r}")
+    flags = {r["key"]: r["radius_km"] >= threshold for r in roster}
+    if sum(flags.values()) != flagged:
+        raise HeadroomStop(
+            f"stop: the roster's radii flag {sum(flags.values())} stations at {threshold:g} km and the build records long_feeder_flagged = {flagged}"
+        )
+    return flags
+
+
+def plan_base_case(inputs):
+    """(plan, counts) of a published build from its inputs (`pddt_scenarios.pub_source.PubBaseCaseSource.headroom_inputs`), refusing as
+    db/pub/load_headroom.py does: a missing or malformed definition, a roster with no station, a radius missing or other than the build's
+    flagged count, a member station that is reverse-eligible and has no series, a roster the rule disagrees with (plan_rows), a station with no
+    value and no member reason, and rows whose map scale cannot be derived or does not cover the load side (map_definitions)."""
+    d = definitions(inputs["definitions"])
+    roster, nets = inputs["roster"], inputs["nets"]
+    if not roster:
+        raise HeadroomStop("stop: the build has no roster station: load the roster first")
+    long_feeder = long_feeder_flags(roster, d["threshold"], d["flagged"])
+    for r in roster:
+        if r["member"] and r["reverse_eligible"] and r["key"] not in nets:
+            raise HeadroomStop(
+                f"stop: {r['key']} is reverse-eligible and the build has no series for it"
+            )
+    plan, counts, none_without_reason = plan_rows(
+        roster, nets, long_feeder, inputs["as_of"], d["claim_id"]
+    )
+    if none_without_reason:
+        raise HeadroomStop(
+            f"stop: {len(none_without_reason)} stations have no value and no member reason, first {none_without_reason[0]!r}: the Validator's ruling is that there are none"
+        )
+    try:
+        map_definitions(*map_values(plan))
+    except ValueError as e:
+        raise HeadroomStop(f"stop: {e}") from None
+    return plan, counts
+
+
+def base_case_main(argv=None, *, source=None, catalog=None):
+    """The step of the DAG scenario_run with `base_run` (tier 1): reads the published build's headroom inputs as pub_scenario_runner
+    (`PubBaseCaseSource.headroom_inputs`), plans them with `plan_base_case` and writes the plan to the Iceberg table
+    scenario.base_case_headroom (`pddt_scenarios.lake.write_headroom`). A build the table already holds is refused (exit 1), and nothing is
+    written. `source` and `catalog` are injectable; by default the DSN file of PGDT_PUB_DSN_RUNNER_FILE and PyIceberg's own configuration."""
+    from pddt_scenarios import lake
+    from pddt_scenarios.pub_source import PubBaseCaseSource
+
+    parser = argparse.ArgumentParser(
+        description="write a published build's base case headroom to the lake"
+    )
+    parser.add_argument("--base-run", required=True)
+    args = parser.parse_args(argv)
+    if not BASE_RUN.fullmatch(args.base_run):
+        parser.error(
+            f"refusing base run {args.base_run!r}: letters, digits, dot, underscore and hyphen only, 1 to 64 characters"
+        )
+    source = source or PubBaseCaseSource.from_env()
+    inputs = source.headroom_inputs(args.base_run, DEFINITIONS)
+    plan, counts = plan_base_case(inputs)
+    if catalog is None:
+        from pyiceberg.catalog import load_catalog
+
+        catalog = load_catalog()
+    try:
+        written = lake.write_headroom(catalog, args.base_run, inputs["model_version"], plan)
+    except ValueError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+    print(
+        f"base run {args.base_run} ({inputs['model_version']}): {len(plan)} stations, {written} rows written to "
+        f"{'.'.join(lake.HEADROOM_TABLE)}; with a reverse value {counts['reverse']}, with a load value {counts['load']}, "
+        f"reverse by layer {counts['by_layer']}; as_of {inputs['as_of']}",
+        file=sys.stderr,
+    )
+    return 0

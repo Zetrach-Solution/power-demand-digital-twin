@@ -43,19 +43,21 @@ from dt import db  # noqa: E402
 from dt.publish import headroom, station_series  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
 from dt.publish.headroom import (  # noqa: E402,F401  (the plan of the rows is the rule module's; these names stay reachable here for the loader's tests)
+    DEFINITIONS,
     FLAG_COLUMNS,
     LOAD_COLUMNS,
     MEMBER_REASONS,
     PUB_COLUMNS,
     HeadroomStop,
+    long_feeder_flags,
+    map_values,
     plan_rows,
     series_is_own,
     station_facts,
     value_columns,
 )
+from dt.publish.headroom import BASE_RUN as RUN_ID  # noqa: E402
 
-RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-DEFINITIONS = ("long_feeder_radius_km", "long_feeder_flagged", "headroom_claim_id", "headroom_claim")
 TABLES, MAP_NAMES = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"), [headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME]
 TYPES = {"operating_capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
 
@@ -65,32 +67,8 @@ def hex_field(data):
     return chr(92) + "N" if data is None else chr(92) * 2 + "x" + data.hex()
 
 
-def long_feeder_flags(roster, threshold, flagged):
-    """{key: bool}, radius_km >= the build's long_feeder_radius_km, for every roster station. Stops on a station with no radius (a roster loaded before the radius) or with
-    a radius that is not finite or is below 0, and on a flagged count other than the build's long_feeder_flagged."""
-    for r in roster:
-        if r["radius_km"] is None:
-            raise HeadroomStop(f"stop: {r['key']} has no radius: the roster of this run was loaded before the radius: load it again from the current station_roster_input.sql")
-        if not np.isfinite(r["radius_km"]) or r["radius_km"] < 0:
-            raise HeadroomStop(f"stop: the roster has radius {r['radius_km']!r} for {r['key']!r}")
-    flags = {r["key"]: r["radius_km"] >= threshold for r in roster}
-    if sum(flags.values()) != flagged:
-        raise HeadroomStop(f"stop: the roster's radii flag {sum(flags.values())} stations at {threshold:g} km and the build records long_feeder_flagged = {flagged}")
-    return flags
-
-
 def parse_definitions(text):
-    got = dict(line.split(chr(9), 1) for line in text.splitlines() if chr(9) in line)
-    missing = [n for n in DEFINITIONS if n not in got]
-    if missing:
-        raise HeadroomStop(f"stop: the run records no {', '.join(missing)}: named build definitions, load the build record first")
-    try:
-        threshold, flagged = float(got["long_feeder_radius_km"]), int(got["long_feeder_flagged"])
-    except ValueError as e:
-        raise HeadroomStop(f"stop: a build definition is not a number: {e}") from None
-    if not got["headroom_claim_id"].strip() or not got["headroom_claim"].strip() or threshold <= 0:
-        raise HeadroomStop("stop: headroom_claim_id and headroom_claim must be text and long_feeder_radius_km positive")
-    return {"threshold": threshold, "flagged": flagged, "claim_id": got["headroom_claim_id"].strip()}
+    return headroom.definitions(dict(line.split(chr(9), 1) for line in text.splitlines() if chr(9) in line))
 
 
 def copy_rows(rows, columns):
@@ -219,11 +197,6 @@ def read_roster(name, run):
 
 def delete_map_definitions(run):
     return db.bind("DELETE FROM metadata.build_definition WHERE run_id = %s AND name = ANY(%s);\n", [run, MAP_NAMES])
-
-
-def map_values(plan):
-    """(reverse, load): the reached90 of every station of the plan, by kind. The scale comes from the first; the second is checked against it (headroom.map_definitions)."""
-    return [e["pub"]["reached90"] for e in plan.values()], [e["load"]["reached90"] for e in plan.values() if e["load"] is not None]
 
 
 def stored_map_definitions(name, run):
