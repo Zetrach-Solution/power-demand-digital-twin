@@ -6,9 +6,7 @@
         --out decision.json --comment comment.md --review review.md [--truncated-at LINES]
     python3 -I -S -c "...; sys.exit(r.reviewed_main())" --reviews reviews.json --head SHA     # one review per head: reviewed=true|false
     python3 -I -S -c "...; sys.exit(r.revision_main())" --pr pr.json --comments comments.json --head SHA \
-        --reason review --instruction what.md --out comment.md                               # the revision loop: action=request|cap|skip
-    python3 -I -S -c "...; sys.exit(r.revision_main())" --pr pr.json --comments comments.json --head SHA \
-        --reason check --failed failed.tsv --logs DIR --run-url URL --out comment.md         # a red gates run: also action=unreadable
+        --reason review|check --instruction what.md [--unread JOB --run-url URL] --out comment.md  # action=request|cap|unreadable|skip
 
 The workflow `reviewer.yml` reads the diff once, the model reviews it once, and this file turns the model's findings and the changed paths into
 one action. It reads no network and runs nothing; it uses the standard library alone, because the runner image's `python3 -I -S` runs it.
@@ -26,9 +24,6 @@ the project lead in #895): when the review has blocking findings, or a check of 
 fails, on an agent pull request (author pgdt-agents[bot], branch claude/... of this repository), reviewer.yml's job `revise` posts, as the
 reviewer App, a comment that begins `@claude`; claude.yml takes it as a revision run. `revision` decides: one request per head, at most CAP
 rounds per pull request, counted as the reviewer App's comments that begin `@claude`; at the cap the label NEEDS_HUMAN, and no more.
-A red run's request carries each failed job's log (`log_excerpt`: the last TAIL lines, and pytest's `FAILED` and `E ` lines from anywhere in
-it). A failed job whose log could not be read asks for no revision, since the agent cannot fix what it cannot see (issue #1437): the label
-NEEDS_HUMAN and a note with the run's link instead (action `unreadable`).
 """
 import argparse
 import json
@@ -44,15 +39,7 @@ CAP = 3                                 # automatic revision rounds per pull req
 NEEDS_HUMAN = "needs-human"             # the label at the cap; while a pull request carries it, nothing is asked automatically
 ROUND = "pgdt-revision-request"         # the marker of an automatic request, with its head: one request per head
 LEADS = {"review": "the automatic review found blocking findings at `{head}`. Change the pull request so that nothing below blocks.",
-         "check": "a check of gates.yml failed at `{head}`. Fix its cause; each failed job's name and the last 80 lines of its log follow, "
-                  "after its pytest `FAILED` and `E ` lines from earlier in the log."}
-TAIL = 80                               # the last lines of a failed job's log that a revision request carries
-KEPT = 100                              # at most this many pytest failure lines from before the tail
-WIDTH = 500                             # a longer log line is cut to this many characters
-BUDGET = 28000                          # the characters of log text in one request, shared by the failed jobs (GitHub's limit is 65536)
-FAILURE = re.compile(r"(FAILED|E) |_{3,} \S.* _{3,}$")         # pytest's failure lines: the test's id, its assertion and its header
-ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")                 # colour and cursor escapes: pytest colours its output on the runner
-STAMP = re.compile(r"^\ufeff?\d{4}-\d{2}-\d{2}T[0-9:.]+Z ?")     # the timestamp that starts every line of a job's log
+         "check": "a check of gates.yml failed at `{head}`. Fix its cause; each failed job's name, pytest failures and last 80 log lines follow."}
 
 
 def blocking_of(findings):
@@ -112,55 +99,8 @@ def rounds(comments, login=REVIEWER):
             and str(c.get("body") or "").startswith("@claude")] if isinstance(comments, list) else []
 
 
-def log_excerpt(text, tail=TAIL, budget=BUDGET):
-    """What a revision request carries of one failed job's log, as GitHub's job-log endpoint returns it: without the timestamps, the
-    terminal escapes and the runner's own clean-up; the last `tail` lines, after pytest's `FAILED` and `E ` lines from before them (at most
-    KEPT). Over `budget` characters, the earliest lines go first, the last line never. "" when the log holds nothing."""
-    lines = []
-    for line in (text or "").splitlines():
-        line = ESCAPE.sub("", STAMP.sub("", line, count=1)).rstrip()
-        if line.startswith("Post job cleanup."):
-            break
-        lines.append(line[:WIDTH])
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if not any(line.strip() for line in lines):
-        return ""
-    before, last = (lines[:-tail], lines[-tail:]) if len(lines) > tail else ([], lines)
-    kept = [line for line in before if FAILURE.match(line)][:KEPT]
-    while (kept or len(last) > 1) and sum(len(line) + 1 for line in kept + last) + 200 > budget:
-        (kept or last).pop(0)
-    if not before:
-        return "\n".join(last)
-    return "\n".join([f"[the first {len(before)} lines of the log are cut; {len(kept)} pytest failure lines of them follow]"] + kept
-                     + ["[the last lines of the log]"] + last)
-
-
-def check_instruction(failed, logs):
-    """(instruction, unread) for a red gates run: each failed job's name and its log's excerpt, and the names of the failed jobs whose log
-    could not be read. `failed` holds the lines `id<TAB>name` the jobs API listed; `logs` the directory where `<id>.log` was saved. A run
-    with no failed job listed is unread as a whole."""
-    parts, unread = [], []
-    rows = [row for row in failed if row.strip()]
-    for row in rows:
-        job, _, name = row.rstrip("\r\n").partition("\t")
-        name = name.strip() or f"job {job}"
-        try:
-            text = (pathlib.Path(logs) / f"{job}.log").read_text(encoding="utf-8", errors="replace") if re.fullmatch(r"\d+", job) else ""
-        except OSError:
-            text = ""
-        excerpt = log_excerpt(text, budget=BUDGET // len(rows))
-        if not excerpt:
-            unread.append(name)
-            continue
-        fence = "`" * max([3] + [len(run) + 1 for run in re.findall(r"`+", excerpt)])
-        parts.append(f"### {name}\n\n{fence}text\n{excerpt}\n{fence}\n")
-    return "\n".join(parts), (unread if rows else ["the run's failed jobs (the jobs API listed none)"])
-
-
 def revision(pr, comments, head, reason, instruction, unread=()):
-    """{action: request | cap | unreadable | skip, why, round}: whether to ask the agent to revise `pr` at `head`. Pure; anything unread
-    is a skip, except a failed job's log (`unread`, its names): no request then, but `unreadable`, which labels the pull request."""
+    """{action: request|cap|unreadable|skip, why, round}: whether to revise `pr` at `head`. Pure; unread input skips, `unread` logs label (#1437)."""
     pr = pr if isinstance(pr, dict) else {}
     h, base = pr.get("head") or {}, pr.get("base") or {}
     labels = {x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict)}
@@ -180,19 +120,17 @@ def revision(pr, comments, head, reason, instruction, unread=()):
     if skip:
         return {"action": "skip", "why": skip[0], "round": len(done)}
     if unread:
-        return {"action": "unreadable", "why": "the log of " + ", ".join(unread) + " could not be read", "round": len(done), "unread": list(unread)}
+        return {"action": "unreadable", "why": f"the log of {', '.join(unread)} could not be read", "round": len(done), "unread": list(unread)}
     if len(done) >= CAP:
         return {"action": "cap", "why": f"{len(done)} automatic rounds, the cap", "round": len(done)}
     return {"action": "request", "why": reason, "round": len(done) + 1}
 
 
 def revision_comment(d, head, reason, instruction, run_url=None):
-    """The comment to post: the request, which begins `@claude` and ends with the marker, the note at the cap, or the note on a log that
-    could not be read. A note never begins `@claude`: it starts no run and is no round."""
+    """The comment to post: the request, which begins `@claude` and ends with the marker, or a note (the cap, an unread log), which never does."""
     if d["action"] == "unreadable":
-        return (f"No automatic revision at `{head}`: the log of {', '.join(f'`{n}`' for n in d['unread'])} could not be read, and a request "
-                f"without the failure would leave the agent guessing. It carries `{NEEDS_HUMAN}` now; a person reads the run"
-                + (f": {run_url}" if run_url else "") + ".\n")
+        return (f"No automatic revision at `{head}`: the log of {', '.join(f'`{n}`' for n in d['unread'])} could not be read, and a request without it "
+                f"would leave the agent guessing. It carries `{NEEDS_HUMAN}` now; a person reads the run{': ' + run_url if run_url else ''}.\n")
     if d["action"] == "cap":
         return (f"The automatic revision loop stopped: {CAP} rounds were asked for and this pull request still needs changes. It carries "
                 f"`{NEEDS_HUMAN}` now; a person decides. A comment that begins `@claude` still asks the agent for a revision by hand.\n")
@@ -200,29 +138,15 @@ def revision_comment(d, head, reason, instruction, run_url=None):
 
 
 def revision_main(argv=None):
-    """Prints `action=request|cap|unreadable|skip` (a line for $GITHUB_OUTPUT) and writes the comment for any but a skip. Unread input
-    skips; an unread log of a failed job (`--failed`, `--logs`) is `unreadable`."""
+    """Prints `action=request|cap|unreadable|skip` (a line for $GITHUB_OUTPUT) and writes the comment for any but a skip. Unread input skips."""
     ap = argparse.ArgumentParser(description=revision.__doc__.split("\n")[0])
-    for flag in ("--pr", "--comments", "--head", "--reason", "--out"):
+    for flag in ("--pr", "--comments", "--head", "--reason", "--instruction", "--out"):
         ap.add_argument(flag, required=True)
-    ap.add_argument("--instruction", help="what to revise (the review's body)")
-    ap.add_argument("--failed", help="a red run's failed jobs, `id<TAB>name` a line; with --logs, the instruction is built from their logs")
-    ap.add_argument("--logs", help="the directory of the failed jobs' logs, `<id>.log`")
+    ap.add_argument("--unread", action="append", default=[], help="a failed job whose log could not be read, by name (repeated)")
     ap.add_argument("--run-url", help="the red run's link, for the note on a log that could not be read")
     a = ap.parse_args(argv)
-    unread = ()
-    if a.failed is not None:
-        try:
-            failed = pathlib.Path(a.failed).read_text(encoding="utf-8").splitlines()
-        except OSError:
-            failed = []
-        instruction, unread = check_instruction(failed, a.logs or ".")
-    else:
-        try:
-            instruction = pathlib.Path(a.instruction).read_text(encoding="utf-8") if a.instruction else ""
-        except OSError:
-            instruction = ""
-    d = revision(_load_or_none(a.pr), _load_or_none(a.comments), a.head, a.reason, instruction, unread)
+    instruction = _load_or_none(a.instruction, parse=str) or ""
+    d = revision(_load_or_none(a.pr), _load_or_none(a.comments), a.head, a.reason, instruction, a.unread)
     if d["action"] != "skip":
         pathlib.Path(a.out).write_text(revision_comment(d, a.head, a.reason, instruction, a.run_url), encoding="utf-8")
     print(f"action={d['action']}")
@@ -267,14 +191,10 @@ def request_body(decision):
     return "\n".join([head, ""] + [f"- {r}" for r in decision["reasons"]]) + "\n"
 
 
-def _load(path):
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-
-
-def _load_or_none(path):
-    """Findings the model wrote: a missing or unparsable file is None, which blocks."""
+def _load_or_none(path, parse=json.loads):
+    """A file the workflow wrote, parsed: a missing or unparsable one is None, which blocks an approval and skips a revision."""
     try:
-        return _load(path)
+        return parse(pathlib.Path(path).read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
 

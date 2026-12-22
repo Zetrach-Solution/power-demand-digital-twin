@@ -295,11 +295,15 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # What to revise, as data: the reviewer App's findings review at this head (its body), or each failed job's log, saved whole through the
-      # job-log endpoint; review_decision.py keeps its pytest failure lines and last 80 lines. `--allow-escape-sequences`: pytest colours its
-      # output, and gh refuses to print a response that holds terminal escapes without it, which left every request without its log (#1437);
-      # the escapes are stripped in review_decision.py. A read that fails is tried once more at once, then the log counts as unread.
-      # Then the pull request and its comments, and the decision.
+      # What to revise, as data: the reviewer App's findings review at this head (its body), or each failed job's name and an excerpt of its
+      # log, read through the job-log endpoint. `--allow-escape-sequences`: pytest colours its output, and gh refuses to print a response that
+      # holds terminal escapes without it, which left every request without its log (#1437). A read that fails is tried once more at once.
+      # The excerpt, with sed, grep and tail: the log without its timestamps (and the byte-order mark), terminal escapes, trailing blanks and the
+      # runner's clean-up, each line cut at 500 characters; its last 80 lines, after at most 100 of pytest's `FAILED`, `E ` and test-header lines
+      # from before them; at most the job's share of 28000 characters (GitHub's comment limit is 65536), the earliest cut first; in a code
+      # fence longer than any run of backticks in it. A job whose log holds nothing was not read: `--unread`, and review_decision.py asks a
+      # person instead (action `unreadable`), as it does when the jobs API lists no failed job. Then the pull request and its comments, and
+      # the decision.
       - name: the pull request, its comments and what to revise, read from GitHub; the decision
         id: read
         env:
@@ -322,14 +326,30 @@ jobs:
             pr="$(gh api "repos/${REPO}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${RUN_BRANCH}" --jq '.[0].number // empty')"
             if [ -z "$pr" ]; then echo "no open pull request of ${RUN_BRANCH}: nothing to revise"; echo "action=skip" >> "$GITHUB_OUTPUT"; exit 0; fi
             gh api --paginate "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)"' > "$t/failed.tsv"
-            mkdir -p "$t/logs"
-            while IFS=$'\t' read -r id _; do
+            jobs="$(grep -c . "$t/failed.tsv" || true)"; budget=$((28000 / (jobs > 0 ? jobs : 1))); unread=()
+            if [ "$jobs" -eq 0 ]; then unread=(--unread "the run's failed jobs (the jobs API listed none)"); fi
+            : > "$t/what.md"
+            while IFS=$'\t' read -r id name; do
               for try in 1 2; do
-                gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${id}/logs" > "$t/logs/${id}.log" && break
-                rm -f "$t/logs/${id}.log"; echo "::warning::the log of job ${id} could not be read (try ${try} of 2)"
+                gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${id}/logs" > "$t/log" && break
+                : > "$t/log"; echo "::warning::the log of job ${id} could not be read (try ${try} of 2)"
               done
+              sed -E 's/^(\xef\xbb\xbf)?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s|\x1b\[[0-?]*[ -/]*[@-~]||g; s/[[:space:]]+$//; s/^(.{500}).+/\1/; /^Post job cleanup\./,$d' \
+                "$t/log" > "$t/clean"
+              n="$(grep -n '[^[:space:]]' "$t/clean" | tail -n 1 | cut -d: -f1 || true)"
+              if [ -z "$n" ]; then unread+=(--unread "$name"); continue; fi
+              {
+                if [ "$n" -gt 80 ]; then
+                  head -n "$((n - 80))" "$t/clean" | grep -E '^((FAILED|E) |_{3,} \S.* _{3,}$)' | head -n 100 > "$t/kept" || true
+                  echo "[the first $((n - 80)) lines of the log are cut; $(wc -l < "$t/kept") pytest failure lines of them follow]"
+                  cat "$t/kept"; echo "[the last lines of the log]"
+                fi
+                head -n "$n" "$t/clean" | tail -n 80
+              } | tail -c "$budget" > "$t/excerpt"
+              fence='```'; while grep -qF -- "$fence" "$t/excerpt"; do fence+='`'; done
+              printf '### %s\n\n%stext\n%s\n%s\n\n' "$name" "$fence" "$(cat "$t/excerpt")" "$fence" >> "$t/what.md"
             done < "$t/failed.tsv"
-            what=(--failed "$t/failed.tsv" --logs "$t/logs" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")
+            what=(--instruction "$t/what.md" "${unread[@]}" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")
           fi
           gh api "repos/${REPO}/pulls/${pr}" > "$t/pr.json"
           gh api --paginate "repos/${REPO}/issues/${pr}/comments?per_page=100" --jq '.[]' | jq -s . > "$t/comments.json"
