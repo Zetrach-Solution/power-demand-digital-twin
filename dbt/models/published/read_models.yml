@@ -8,7 +8,7 @@ version: 2
 sources:
   - name: pgdt_pub
     schema: pub
-    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads. One dbt model reads it: stg_pub__legend_scale, on the pub target, reads estimated_net_flow."
+    description: "The publication database's member-safe schema. Declared for the published datasets and for the tables the API reads. Two dbt models read it, on the pub target: stg_pub__legend_scale and stg_pub__station_typical read estimated_net_flow."
     meta:
       served_from: pgdt_pub
     tables:
@@ -58,7 +58,7 @@ sources:
           - {name: label_lat, data_type: double precision, description: "The latitude of the label point. Empty where the unit has no geometry."}
           - {name: frame_col, data_type: integer, description: "The unit's column in the frame file."}
       - name: station_typical
-        description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Filled by db/pub/load_station_typical.py from the same hourly export as the series."
+        description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Written by dbt's pub_station_typical (target pub) from the run's pub.station_series, after the series are loaded."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
