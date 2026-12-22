@@ -19,6 +19,8 @@ Every listener on ESI binds 127.0.0.1 except production's proxy, which publishes
 each loopback service has its own login. People reach a loopback port with `ssh -L` over the VPN. Each account runs this repository from
 its clone `~/pgdt/repo`, pinned to a release tag and moved only by `governance/host_tasks.py checkout --target clone` (RUNBOOK, "The clone of
 an ESI account"); `orchestration/host/install_user_env.sh --role <role>` writes its units from `conf/deploy/host_tasks.yaml`.
+On `pgdt-svc`, the task `host_drift` of the DAG `pgdt_verify` runs `install_user_env.sh --role svc --check` daily, so drift between deploys
+fails the run, and the Airflow rule `PgdtAirflowDagRunFailed` opens an issue; `pgdt-stg` and `pgdt-prd` have no Airflow and no such check yet.
 
 | Account | Role | Services (user units, `conf/deploy/host_tasks.yaml`) | Listeners |
 |---|---|---|---|

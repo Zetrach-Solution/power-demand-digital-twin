@@ -1,6 +1,6 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Four tasks. Three run in order, and a red task skips the ones after it; dbt_contracts runs beside check_contracts. They run the clone
+Five tasks. Three run in order, and a red task skips the ones after it; dbt_contracts and host_drift run beside them. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
@@ -14,6 +14,11 @@ no task moves the clone.
    and compares it with the frozen golden reference.
 3. **verify**: `governance/verify.py --no-contracts`, the handover check: environment, host,
    role permissions, the unit test suite (pytest), published figures and a live engine run.
+
+**host_drift**, beside them: `orchestration/host/install_user_env.sh --role svc --check`, the installer's report mode (decision 0079). It
+compares what the release tag declares (the units and their enable states, the tool pins, the layout and the administrator items) with
+the account, and changes nothing. A red run means the host has drifted from git, or the deploy did not converge it. The fix is a deploy,
+or a change that makes git say what is wanted; never a hand edit on the host. `DOCKER_HOST` comes from orchestration/wsl/airflow_env.sh.
 
 **How a night is judged.** By the run's state alone: Airflow's StatsD metrics carry it to the metrics store, whose `pgdt-airflow` rules open an
 issue for a failed run or for no success within the DAG's window (decision 0086, conf/observability/rules.yaml). The DAG sends nothing itself.
@@ -84,13 +89,13 @@ from pgdt_pins import (  # noqa: E402,F401
 )
 
 
-def step(task_id, script, minutes, role=None):
+def step(task_id, script, minutes, role=None, shell=False):
     """One script from the checkout's root, judged by its exit code. `role`, when given, is the docker exec login it runs as: DT_DB_ROLE
     on its command line alone, as pgdt_pipeline's script() sets it; ENV keeps DT_DB_ROLE pinned empty. The tables the script reads are its
-    inlets (pgdt_loaders.SCRIPTS)."""
+    inlets (pgdt_loaders.SCRIPTS). `shell`: `script` is a shell command line, run as it is, not a Python script."""
     path = script.split()[0]
     lineage = pgdt_loaders.lineage(Asset, path) if path in pgdt_loaders.SCRIPTS else {}
-    run = f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
+    run = script if shell else f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
     if REFUSED:
         return BashOperator(
             task_id=task_id,
@@ -146,5 +151,7 @@ with DAG(
     dbt_contracts = BashOperator(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
     )
+    # the host against the release tag's declared state (#1390), beside the chain; it reads only
+    step("host_drift", "bash orchestration/host/install_user_env.sh --role svc --check", 15, shell=True)
     contracts >> golden >> verify
     enable(dag)

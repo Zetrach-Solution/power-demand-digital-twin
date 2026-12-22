@@ -3603,6 +3603,9 @@ account's own socket; a host setting comes from the account's host env file (`~/
 **What an administrator does, once**: the account, then the lines `install_user_env.sh --role svc --check` prints (subordinate ids,
 linger).
 
+The same `--check` runs every day as the task `host_drift` of `pgdt_verify`: a difference fails the run, and the rule
+`PgdtAirflowDagRunFailed` opens an issue. The fix is a deploy, or a change that makes git say what is wanted, never a hand edit.
+
 **As `pgdt-svc`**, once rootless Docker answers (`dockerd-rootless-setuptool.sh install`) and `~/pgdt/repo` is a clone:
 
 ```bash
