@@ -225,7 +225,6 @@ repos:
             dt/ingest/ingest_dwelling_mesh\.py$|
             dt/ingest/ingest_econ_mesh_national\.py$|
             dt/ingest/ingest_egc_voltage\.py$|
-            dt/ingest/ingest_fit_setsubi_national\.py$|
             dt/ingest/ingest_flow_measured_fy2024\.py$|
             dt/ingest/ingest_flow_measured_rest\.py$|
             dt/ingest/ingest_flow_measured_tepco\.py$|
