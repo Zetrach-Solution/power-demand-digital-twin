@@ -531,7 +531,8 @@ def test_no_hook_stops_reading_a_file_its_base_read():
     assert base is not None, ".pre-commit-config.yaml is not at the merge base"
     base_hooks = {h["id"]: h for r in yaml.safe_load(base)["repos"] for h in r["hooks"]}
     was = renamed_from()
-    joined = {hid: sorted(p for p in TRACKED if reads(base_hooks[hid], was.get(p, p)) and not reads(HOOKS[hid], p))
+    archived = {p for p in was if re.search(r"(^|/)archive/", p)}       # a finished unit of work moved to its archive/ is history (CLAUDE.md discipline 7)
+    joined = {hid: sorted(p for p in TRACKED if p not in archived and reads(base_hooks[hid], was.get(p, p)) and not reads(HOOKS[hid], p))
               for hid in set(HOOKS) & set(base_hooks)}
     assert not any(joined.values()), {hid: paths[:20] for hid, paths in joined.items() if paths}
 
