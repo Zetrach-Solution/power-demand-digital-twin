@@ -2921,28 +2921,33 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
-## Building pub.key_number and pub.product_copy with dbt (#1439, #1483)
+## Building pub.key_number, pub.product_copy and pub.station's primary voltage with dbt (#1439, #1483, #1504)
 
 dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number` and
-`pub.product_copy`, for one publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to
-`pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`). `dbt/macros/guards.sql` refuses any command but
+`pub.product_copy`, and sets `pub.station.primary_kv`, for one publication run, logged in as `pub_build_w`
+(`db/pub/migrate_pub_202612212000_build_role.sql`, extended to `pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`
+and to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
-The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert or delete
-in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-It is the only fill of both tables: their Python loaders are retired. The copy's stage, `stg_pub__product_text`, is a Python model over the one
-reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on `origin/main` with
-`docs/product/copy` committed. No unsealed run is built by it until steps 1 to 3 have run clean for each table.
-The Operator's steps, once per table, in this order:
+The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
+or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
+It is the only fill of the two tables and of the column: their Python loaders are retired. The copy's stage, `stg_pub__product_text`, is a Python
+model over the one reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on
+`origin/main` with `docs/product/copy` committed. The primary voltage's stage, `stg_pub__station_primary_kv`, reads the export of
+`db/pub/station_primary_kv_input.sql` (dbt source `pub_inputs.station_primary_kv`), the file `PGDT_PUB_PRIMARY_KV_INPUT` names; its model merges
+into the run's rows `load_station_roster.py` wrote, sets that one column and inserts nothing. No unsealed run is built by it until steps 1 to 3
+have run clean for each table. The Operator's steps, once per table, in this order:
 
 ```bash
 # 1. Flyway applies the role's migrations (Migrations through Flyway); then set pub_build_w's password out of band and write its DSN file (mode 0600)
-# 2. the stage and its tests alone, which write nothing: they read the files and may name the latest sealed run
+# 2. the stages and their tests alone, which write nothing: they read the files and may name the latest sealed run (that run's primary-voltage export)
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PUB_RUN_ID=<the latest sealed run> \
-  .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text
+  PGDT_PUB_PRIMARY_KV_INPUT=<that run's station_primary_kv_input.jsonl> \
+  .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text stg_pub__station_primary_kv
 # 3. read-only: each stage's rows against that run's table (symmetric difference, count, and the fingerprint line of that
 #    release's expected.tsv). All must match before dbt builds an unsealed run.
-# 4. each run after that, after the build record (load_build_record.py) and before the seal:
-cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> .venv/bin/dbt build --target pub --select tag:pub_build
+# 4. each run after that, after the build record (load_build_record.py) and the roster (load_station_roster.py), and before the seal:
+cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
+  PGDT_PUB_PRIMARY_KV_INPUT=<the run's station_primary_kv_input.jsonl> .venv/bin/dbt build --target pub --select tag:pub_build
 ```
 
 ## Warehouse of record on ESI (2026-12-03)

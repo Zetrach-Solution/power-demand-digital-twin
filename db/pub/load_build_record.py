@@ -36,7 +36,7 @@ from dt.publish import build_record  # noqa: E402
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KEY_NUMBERS = HERE.parents[1] / "docs" / "key_numbers.json"
 TAB = chr(9)
-OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # the names the frames, primary-voltage and service-area loaders write into the same run
+OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # the names the frames and service-area loaders write into the same run, and those the retired primary-voltage loader wrote into sealed runs
 
 
 def script(run_id, info, definitions, areas, commit):
