@@ -1,10 +1,11 @@
--- Read-only: the input of the primary-voltage loader (db/pub/load_station_primary_kv.py), on the published 5,968 register basis.
--- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
+-- Read-only: the primary-voltage export, dbt's source pub_inputs.station_primary_kv (dbt/models/pub_build/pub_build.yml), on the published 5,968 register basis.
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where dbt's target pub can read it (PGDT_state, never a
+-- served folder); PGDT_PUB_PRIMARY_KV_INPUT names that file to dbt (RUNBOOK.md, the pub build):
 --   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < station_primary_kv_input.sql > station_primary_kv_input.jsonl
 -- One JSON object per line, one per REGISTER station, in unit order (utility, then station id, byte order): {"key", "pri_kv"}.
 --   key    : UTILITY/station_id, the register's own station id (the bridge's src_name), the same key the service-area input uses.
 --   pri_kv : the roster's primary-voltage TEXT as it is (canonical.haihen_roster.pri_kv), or null. It is NOT parsed here: "110kV/66kV" and the roster's words for
---            unknown are the loader's to turn into a number or a null (dt/publish/station_search.parse_primary_kv), so that the rule lives in one tested place.
+--            unknown are the stage's to turn into a number or a null (dt/publish/station_search.parse_primary_kv), so that the rule lives in one tested place.
 -- Never substation_master.voltage_kv: for 2,060 stations it holds 6 or 7 where the roster's primary is 22 kV or more (Validator, Zetrach-Solution/power-grid-dt-history#821).
 -- Basis: est -> validation.station_key_map (kind = 'master') -> lab_data.substation_master (node_type = 'haihen'), exactly as the 5,968 count is made. The roster
 -- is reached the way the engine and build_values.sql reach it: name_norm = the estimate's station_id; where several roster rows share a key, the one with the

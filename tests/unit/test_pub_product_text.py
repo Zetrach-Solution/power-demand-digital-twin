@@ -264,9 +264,12 @@ FLAT = " ".join(CODE.split())
 FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
 
 
-def test_the_migration_is_the_newest_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612221200" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+def test_the_migration_is_the_newest_below_the_primary_voltages_and_runs_only_in_pgdt_pub_without_transaction_control():
+    # a later migration's pull request bounds this to the versions below its own: pub_202612221500 (#1504) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612221200" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612221500"][-1]
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612221500_station_primary_kv_build.sql") - 1
+    assert migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", CODE)
@@ -288,7 +291,7 @@ def test_it_grants_the_table_and_replaces_the_one_function_with_messages_that_na
 def test_the_closing_assertions_read_the_roles_exact_holdings_and_both_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    held = {(t, p.upper()) for p in ("select", "insert", "delete") for t in role[p]}
+    held = {(t, p.upper()) for p in ("select", "insert", "delete") for t in role[p]} - {("pub.station", "SELECT")}    # pub.station: migrate_pub_202612221500
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     assert "unnest(ARRAY['key_number', 'product_copy'])" in tail and "tgname = t || '_build_refuses_sealed_run' AND tgenabled = 'O'" in tail
     reversal = MIGRATION.read_text(encoding="utf-8").split("Reversal", 1)[1].split("\n\n", 1)[0]

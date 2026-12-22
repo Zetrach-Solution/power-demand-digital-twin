@@ -3,8 +3,8 @@
 For every statement this part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by
 interpolation, for recorded-looking run ids. The old builders are copied below from the code before the change. Where the text changes on purpose,
 the test names the change:
-- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list, load_lens's and
-  load_station_primary_kv's rollback), and load_build_record's committed read-back passes its names as `'{a,b}'::text[]` instead of `ARRAY['a', 'b']::text[]`;
+- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list, load_lens's
+  rollback), and load_build_record's committed read-back passes its names as `'{a,b}'::text[]` instead of `ARRAY['a', 'b']::text[]`;
 - a table name read from the catalogue is now a quoted identifier, `"pub"."station"` for pub.station (make_snapshot's fingerprints, other-run counts and
   COPY, restore_drill's row count, load_build_record's rollback guard).
 Those statements are the ones the pull request lists for the Lead's level-2 and level-3 proof. No database."""
@@ -25,7 +25,6 @@ import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
 import load_lens as llens  # noqa: E402
-import load_station_primary_kv as lkv  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 import make_snapshot as ms  # noqa: E402
 import record_legend_scale as rls  # noqa: E402
@@ -221,33 +220,6 @@ def test_the_lens_load_is_the_old_text_and_its_rollback_names_the_definitions_as
         llens.main(["--run-id", run, "--export", str(tmp_path), "--tier-notes", str(notes), "--inputs", "x", "--geometry", "x"])
     assert p.sql == [f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'", f"SELECT station_key FROM pub.station WHERE run_id = '{run}'",
                      f"SELECT station_key || chr(9) || md5(gross) || chr(9) || md5(pv) || chr(9) || md5(net) FROM pub.station_series WHERE run_id = '{run}'"]
-
-
-# ---- db/pub/load_station_primary_kv.py -----------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_primary_voltage_load_is_the_old_text_and_its_rollback_names_the_definitions_as_an_array(run, pub):
-    values = {"A/1": 66, "A/2": None, "B/1": 154}
-    for commit in (False, True):
-        assert lkv.update_script(run, values, commit) == (
-            "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
-            "CREATE TEMP TABLE kv_in (station_key text PRIMARY KEY, primary_kv integer) ON COMMIT DROP;\n"
-            "COPY kv_in (station_key, primary_kv) FROM STDIN;\n" + lkv.copy_block(values) + "\\.\n"
-            f"UPDATE pub.station s SET primary_kv = i.primary_kv FROM kv_in i WHERE s.run_id = '{run}' AND s.station_key = i.station_key;\n"
-            "INSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES "
-            f"('{run}', 'station_primary_kv_nulls', '1', 'stations'), ('{run}', 'station_primary_kv_source', '{lkv.SOURCE}', '') "
-            "ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-            f"SELECT 'readback' || chr(9) || station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = '{run}' ORDER BY station_key COLLATE \"C\";\n"
-            + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    old = (f"BEGIN;\nUPDATE pub.station SET primary_kv = NULL WHERE run_id = '{run}';\n"
-           f"DELETE FROM metadata.build_definition WHERE run_id = '{run}' AND name {in_list(lkv.DEFINITIONS)};\nCOMMIT;\n")
-    assert lkv.rollback_script(run) == old.replace(in_list(lkv.DEFINITIONS), any_of(lkv.DEFINITIONS))
-    p = pub("A/1", "A/1\t66", "0")
-    lkv.run_keys("pgdt_pub", run)
-    lkv.committed("pgdt_pub", run)
-    lkv.main(["--run-id", run, "--rollback"])
-    assert p.sql == [f"SELECT station_key FROM pub.station WHERE run_id = '{run}' ORDER BY station_key COLLATE \"C\"",
-                     f"SELECT station_key || chr(9) || coalesce(primary_kv::text, 'NULL') FROM pub.station WHERE run_id = '{run}'",
-                     f"SELECT count(*) FROM pub.station WHERE run_id = '{run}' AND primary_kv IS NOT NULL"]
 
 
 # ---- db/pub/load_build_record.py -----------------------------------------------------------------------------------------------------------------

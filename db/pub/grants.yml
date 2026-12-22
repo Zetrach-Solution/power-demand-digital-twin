@@ -89,12 +89,13 @@ roles:
              {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]},   # column-level SELECT: no validation_tier, no rank_eligible_strict
              scenario.scenario_result_kpi]
     insert: [scenario.scenario_result_kpi]
-    update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE: the one role that holds any, and only these four
-  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000 and 202612221200): replaces one unsealed run's rows of the tables it
-    login: true        # builds, and reads the run's build record and seal; DELETE is this role's alone
+    update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE, and only these four
+  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200 and 202612221500): replaces one unsealed run's rows of
+    login: true        # the tables it builds, sets the run's pub.station.primary_kv, and reads the run's build record and seal; DELETE is this role's alone
     usage: [pub, metadata]
-    select: [pub.key_number, pub.product_copy, metadata.build_info, metadata.build_definition]
-    insert: [pub.key_number, pub.product_copy]   # INSERT and DELETE stop at the seal in the database: each table's trigger <table>_build_refuses_sealed_run
+    select: [pub.key_number, pub.product_copy, pub.station, metadata.build_info, metadata.build_definition]
+    insert: [pub.key_number, pub.product_copy]   # INSERT, DELETE and UPDATE stop at the seal in the database: each table's trigger <table>_build_refuses_sealed_run
     delete: [pub.key_number, pub.product_copy]   # refuses this role's write into a sealed run, and its INSERT into a run missing from metadata.build_info
+    update: {pub.station: [primary_kv]}          # column-level UPDATE: the one column the roster loader leaves to the build
 
 absent_schemas: [proprietary, validation, lab_data, grid, canonical]    # the closing assertion: none of these exists in this database

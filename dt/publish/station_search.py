@@ -1,8 +1,9 @@
 """The build's check for the station search's one derived field: the primary voltage.
 
 `pub.station.primary_kv` is filled from the canonical roster (`canonical.haihen_roster.pri_kv`), never from `substation_master.voltage_kv`: for 2,060 stations
-the register column holds 6 or 7 where the roster's primary is 22 kV or more (the Validator's comparison on Zetrach-Solution/power-grid-dt-history#821). The loader reads both sides keyed by the
-register key and calls `primary_kv_problems` before it commits; any problem stops the load.
+the register column holds 6 or 7 where the roster's primary is 22 kV or more (the Validator's comparison on Zetrach-Solution/power-grid-dt-history#821). dbt's target pub sets it
+(dbt/models/pub_build/: the stage stg_pub__station_primary_kv loads this file by path, and the error-severity tests of dbt/tests/pub_build/ carry
+`primary_kv_problems`'s checks); any problem stops the build before the column is written.
 """
 
 
@@ -40,8 +41,8 @@ def primary_kv_problems(loaded, roster, register_keys):
 def parse_primary_kv(text):
     """The roster's `pri_kv` is text, not a number: "66kV", but also compounds ("110kV/66kV", "66kV/22kV", "154kV/6kV") and non-values (the roster's own
     words for unknown or to-be-checked). Rule (the Validator's, on Zetrach-Solution/power-grid-dt-history#821): a single whole number of kV, written NNkV, is that integer; a compound, a decimal or
-    anything else is None. Never the first token of a compound: a station fed from two levels has no one primary voltage to name. The loader records how
-    many stations come out None with the build."""
+    anything else is None. Never the first token of a compound: a station fed from two levels has no one primary voltage to name. How many stations
+    come out None is a count of the run's pub.station."""
     import re
 
     found = re.fullmatch(r"\s*([0-9]+)\s*[kK][vV]\s*", str(text or "").replace("\u3000", " "))

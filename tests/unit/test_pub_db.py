@@ -57,8 +57,10 @@ def end_state(g=GRANTS):
     expand = {"pub.*": [f"pub.{t}" for t in tables], "pub_internal.*": [f"pub_internal.{t}" for t in internal]}
     out = {}
     for role, spec in g["roles"].items():
-        # column-level UPDATE is the scenario runner's alone, and only of a run's progress (migrate_pub_202612152230); DELETE is the build role's alone
-        allowed = {"login", "usage", "select", "insert"} | ({"update"} if role == "pub_scenario_runner" else set()) | ({"delete"} if role == "pub_build_w" else set())
+        # column-level UPDATE is the scenario runner's, of a run's progress (migrate_pub_202612152230), and the build role's, of pub.station.primary_kv
+        # (migrate_pub_202612221500); DELETE is the build role's alone
+        allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_build_w") else set())
+                   | ({"delete"} if role == "pub_build_w" else set()))
         assert not set(spec) - allowed, role
         # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's alone (migrate_pub_202612211300): the table is listed, its columns kept apart
         columns = {t: cs for rel in spec.get("select", []) if isinstance(rel, dict) for t, cs in rel.items()}
@@ -85,10 +87,12 @@ def end_state(g=GRANTS):
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
-    # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, reads the run's record and seal, nothing else
-    assert out["pub_build_w"] == {"usage": ["pub", "metadata"], "select": ["pub.key_number", "pub.product_copy", "metadata.build_info", "metadata.build_definition"],
-                                  "insert": ["pub.key_number", "pub.product_copy"]}
+    # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, sets a run's primary voltage, reads the run's
+    # record and seal, nothing else
+    assert out["pub_build_w"] == {"usage": ["pub", "metadata"], "select": ["pub.key_number", "pub.product_copy", "pub.station", "metadata.build_info",
+                                                                         "metadata.build_definition"], "insert": ["pub.key_number", "pub.product_copy"]}
     assert g["roles"]["pub_build_w"]["delete"] == out["pub_build_w"]["insert"]
+    assert g["roles"]["pub_build_w"]["update"] == {"pub.station": ["primary_kv"]}
     return tables, internal, out
 
 
@@ -295,7 +299,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert apply_pub.container() == "pgdt_pub_rehearsal"
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
-                                                                      "pub_202612212000", "pub_202612212359", "pub_202612221200"]
+                                                                      "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -461,4 +465,5 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
             readers = sorted(r for r, spec in out.items() if table in spec["select"] and r != project["login"])
             assert {k: sorted(v) for k, v in m["config"]["grants"].items()} == {"select": readers}, m["name"]
             built[table] = m["name"]
-    assert built and set(built) == set(out[project["login"]]["insert"]) == {t for t in out[project["login"]]["select"] if t.startswith("pub.")}
+    written = set(out[project["login"]]["insert"]) | set(GRANTS["roles"][project["login"]].get("update", {}))
+    assert built and set(built) == written == {t for t in out[project["login"]]["select"] if t.startswith("pub.")}
