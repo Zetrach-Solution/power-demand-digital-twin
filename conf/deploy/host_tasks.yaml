@@ -403,8 +403,9 @@ stg_host_services:
 # Python, conf/deploy/host_env.sh for a shell, never through the unit's text. Each unit sets DOCKER_HOST.
 #
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
-# writes each file and reloads systemd, and never enables or starts one (RUNBOOK, "The data platform on ESI", has the step for each).
-# The three MLflow units are enabled by hand (RUNBOOK, "MLflow on ESI"), and so are Marquez's three (RUNBOOK, "Lineage on ESI (Marquez)"). The metrics store and the gateway
+# writes each file and reloads systemd, and enables and starts only an entry's units declared `enabled: true` (Marquez's three, RUNBOOK
+# "Lineage on ESI (Marquez)"); RUNBOOK, "The data platform on ESI", has the step for each other one.
+# The three MLflow units are enabled by hand (RUNBOOK, "MLflow on ESI"). The metrics store and the gateway
 # collector and its diagnosis surface (decision 0058, E28) are written disabled too: the operator enables them once their binaries and the web
 # config file are in place.
 svc_host_services:

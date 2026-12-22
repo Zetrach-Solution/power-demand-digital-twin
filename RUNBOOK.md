@@ -1106,10 +1106,9 @@ What was checked before choosing loopback (all read-only, or on a throwaway cont
 
 ## Lineage on ESI (Marquez)
 
-Marquez, the OpenLineage backend of decisions 0049 and 0082, is defined for the data platform account `pgdt-svc` (#1319), and runs there
-once the Lead's host steps below are done, as three user units of
-`conf/deploy/host_tasks.yaml` (`svc_host_services`, lineage), each a container on the Docker network `pgdt-lineage`, its images pinned by
-tag and digest in the unit and never pulled by a start:
+Marquez, the OpenLineage backend of decisions 0049 and 0082, runs on the data platform account `pgdt-svc` (#1319, #1543) as three user
+units of `conf/deploy/host_tasks.yaml` (`svc_host_services`, lineage, declared `enabled: true`), each a container on the Docker network
+`pgdt-lineage`, its image pinned by tag and digest in the unit and pulled by its first start when missing (`--pull missing`):
 
 | unit | what | reached at |
 |---|---|---|
@@ -1118,10 +1117,21 @@ tag and digest in the unit and never pulled by a start:
 | `pgdt-marquez-web.service` | `pgdt-marquez-web`, the Marquez UI | `127.0.0.1:13000` |
 
 Marquez has no sign-in, so every port is on the loopback (`tests/unit/test_install_user_env.py` checks it); on a shared server a loopback
-port is open to every account of the server. Airflow on the same account runs with `PGDT_LINEAGE=off` until those steps turn it on; then it
-sends its events to `127.0.0.1:15000` (`conf/deploy/host.env.template`). The one secret is `db.password` (one line, the role `marquez`) in the folder the host setting
-`PGDT_LINEAGE_SECRETS_DIR` names (mode 0700, the file 0600, outside every repository): the database's password file, and read into the
-API's environment, never onto a command line. Owner: Control Plane.
+port is open to every account of the server. Airflow on the same account sends its events to `127.0.0.1:15000`: its unit sets
+`PGDT_LINEAGE=on`, which wins over any `PGDT_LINEAGE` line of `host.env` (`conf/deploy/host.env.template`). The one secret is `db.password`
+(one line, the role `marquez`) in the folder the host setting `PGDT_LINEAGE_SECRETS_DIR` names, else `~/.config/pgdt/lineage` (mode 0700,
+the file 0600, outside every repository): the database's password file, and read into the API's environment, never onto a command line.
+Owner: Control Plane.
+
+**The deploy does this.** Each deploy's `install_user_env.sh --role svc` (`promote.yml`, job `deploy`) converges the account to git:
+- it makes `db.password` once (`openssl rand -hex 24`, never printed or overwritten), only while neither the file nor the volume
+  `pgdt_marquez_data` exists; a volume without the file is `not done` and the deploy fails, because a new password would lock the API out
+  of its database: put the old file back;
+- it writes the three units and enables and starts them (`systemctl --user enable --now`, from `host_tasks.py render --enabled svc`); the
+  database's start makes its volume (`docker volume create`), and each first start pulls its pinned image;
+- then the deploy restarts Airflow, which reads `PGDT_LINEAGE=on` from its unit.
+
+A unit that does not start is `not done` with its `journalctl --user -u <unit>` line, and the deploy fails.
 
 **Retention.** None: Marquez keeps every job, run, dataset version and lineage event. Its own retention job (`dbRetention` in
 `marquez.yml`) is left out, because what it deletes cannot be restored; it is turned on only with the project lead's recorded approval of a
@@ -1133,22 +1143,11 @@ repository's forget policy, and is written disabled until the Lead's first run b
 text at `127.0.0.1:15001/metrics` (the job `marquez` of `conf/observability/prometheus.yml`), so `PgdtTargetDown` pages when Marquez stops
 answering for 10 minutes. Cost: one scrape a minute; harm it guards against: lineage lost in silence; owner: the platform role; it goes with Marquez.
 
-**The Lead's host steps, once, in order**, as `pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"),
-after a deploy of a release with this change (its `install_user_env.sh --role svc` writes the units):
+**Read after the first such deploy, changing nothing**: the scrape job `marquez` is up (`PgdtTargetDown` clear) and a `pgdt_*` DAG run
+appears in Marquez (`curl -fsS http://127.0.0.1:15000/api/v1/namespaces`). The backup's first run stays the Lead's, by hand, as
+`pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"):
 
 ```bash
-docker pull marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
-docker pull marquezproject/marquez-web:0.51.1@sha256:7312112ca0e611b0a37b00d3da6a677485ae4a97622b23d3ae24d849a927868b
-docker volume create pgdt_marquez_data                    # the postgres:16 digest is already present for MLflow
-install -d -m 700 ~/.config/pgdt/lineage
-(umask 077; openssl rand -hex 24 > ~/.config/pgdt/lineage/db.password)
-# ~/.config/pgdt/host.env: PGDT_LINEAGE_SECRETS_DIR=<that folder, an absolute path>, and PGDT_LINEAGE=on (or the line removed)
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc
-systemctl --user enable --now pgdt-marquez-db.service pgdt-marquez.service pgdt-marquez-web.service
-curl -fsS http://127.0.0.1:15001/healthcheck
-systemctl --user restart pgdt-airflow.service              # Airflow reads the host settings at its start
-curl -fsS http://127.0.0.1:15001/metrics | grep -m 1 '^# TYPE'   # Prometheus text, not JSON: else the job marquez reads as down
-systemctl --user reload pgdt-prometheus.service            # the job marquez; with the clone at a release with it
 cd ~/pgdt/repo && ~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --name lineage backup   # the first run by hand
 .venv/bin/python governance/check_backup_fresh.py --restic lineage                                         # exit 0: a fresh snapshot
 ```
@@ -3597,8 +3596,7 @@ bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh                        # A
 systemctl --user enable --now pgdt-airflow.service                           # every DAG starts paused on a new Airflow
 ```
 
-This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_LINEAGE=off` (until "Lineage on ESI
-(Marquez)" turns it on), `PGDT_DBT_PASSWORD_FILE`,
+This account's values that differ from the WSL host's: `PGDT_AIRFLOW_API_PORT=18080`, `PGDT_DBT_PASSWORD_FILE`,
 the full path of the file `dbt_runner` in `~/.config/pgdt/db` (the password `record restore` set), and the off-site copy's settings
 with `PGDT_OFFSITE_KINDS=warehouse,airflow` ("Off-site copy (OneDrive)", the one-time setup on ESI). `PGDT_DBT_PORT` stays empty:
 the DAG `pgdt_dbt` then connects to 15432, the port the warehouse of record publishes and dbt's `pinned_port`.

@@ -95,7 +95,7 @@
 <text x="745.0" y="705.0" font-size="10" fill="#E3ECF5" text-anchor="middle">[Container: Marquez]</text>
 <text x="745.0" y="720.4" font-size="11" fill="#FFFFFF" text-anchor="middle">127.0.0.1:13000,</text>
 <text x="745.0" y="734.2" font-size="11" fill="#FFFFFF" text-anchor="middle">:15000-15001 · no sign-in;</text>
-<text x="745.0" y="747.9" font-size="11" fill="#FFFFFF" text-anchor="middle">enabled by hand</text>
+<text x="745.0" y="747.9" font-size="11" fill="#FFFFFF" text-anchor="middle">started by the deploy</text>
 <rect x="830" y="670" width="140" height="90" rx="8" fill="#FFFFFF" stroke="#5B6B7A" stroke-width="1"/>
 <text x="900.0" y="692.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Deploy runner</text>
 <text x="900.0" y="705.6" font-size="10" fill="#4A6380" text-anchor="middle">[Infrastructure: Actions</text>
