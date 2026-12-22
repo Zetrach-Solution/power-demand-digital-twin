@@ -41,7 +41,6 @@ WORKBOOKS = tuple(f"{seq:02d}.xlsx" for seq in range(47))
 SHEET = "\u8a8d\u5b9a\u8a2d\u5099"  # the certified-facility sheet, "certified facilities"
 HEADER = "\u8a2d\u5099ID"  # the header cell, "facility ID"
 SOLAR = "\u592a\u967d\u5149"  # the generation type, "solar"
-TOKYO = ZoneInfo("Asia/Tokyo")
 MODIFIED = re.compile(rb"<dcterms:modified[^>]*>([^<]+)</dcterms:modified>")
 COPY_SQL = (
     "COPY public_data.fit_setsubi_pv(setsubi_id,pref_seq,output_kw,pv_total_kw,address,nintei_date,fiscal_year,edition) "
@@ -67,7 +66,8 @@ def saved(path):
     if m is None:
         raise Refused(f"{pathlib.Path(path).name}: no dcterms:modified in its core properties")
     when = dt.datetime.fromisoformat(m.group(1).decode().strip().replace("Z", "+00:00"))
-    return (when.astimezone(TOKYO) if when.tzinfo else when).date()
+    # the zone is looked up here, not at import: ZoneInfo reads the tz database, and an import of a loader reads nothing
+    return (when.astimezone(ZoneInfo("Asia/Tokyo")) if when.tzinfo else when).date()
 
 
 def _list(folder):
