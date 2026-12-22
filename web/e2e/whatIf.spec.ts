@@ -188,6 +188,50 @@ for (const lang of ["en", "ja"] as const)
     expect(page.url()).not.toContain("compare=");
   });
 
+// Ending a comparison unmounts the button that had focus: focus returns to the second run's tick, never to the page body (WCAG 2.4.3), as it does when the
+// view was resumed by a reload on ?compare= and nothing in this page's life invoked it.
+for (const lang of ["en", "ja"] as const)
+  test(`ending a comparison returns focus to the second run's tick: ${lang}`, async ({ page }) => {
+    test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    const ids: string[] = [];
+    for (const size of ["2000", "4000"]) {
+      await page.getByTestId("whatif-size_kw").fill(size);
+      await page.getByTestId("whatif-submit").click();
+      await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+      ids.push(/[?&]run=([0-9a-f-]{36})/.exec(page.url())![1]!);
+    }
+    const tick = (id: string) =>
+      page.getByTestId("whatif-runs").locator(`[data-testid="whatif-run-select"][data-run="${id}"]`);
+    const tickBoth = async () => {
+      for (const id of ids) {
+        await tick(id).focus();
+        await page.keyboard.press("Space");
+      }
+      await expect(page.getByTestId("whatif-compare-runs")).toBeVisible({ timeout: 30_000 });
+    };
+    const end = async () => {
+      await page.getByTestId("whatif-compare-end").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("whatif-compare-runs")).toHaveCount(0);
+      await expect(tick(ids[1]!)).toBeFocused();
+    };
+    await tickBoth();
+    await end();
+
+    // A reload resumes the view on ?compare=: ending it focuses the same tick.
+    await tickBoth();
+    await page.reload();
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    await expect(page.getByTestId("whatif-compare-runs")).toBeVisible({ timeout: 30_000 });
+    await end();
+  });
+
 // A combined project (#1493): added PV and then storage at one station, run as one scenario in the order entered. The result shows the scenario's KPIs and one block
 // per part with that part's own KPIs; each part's share is shown on the headroom sides its kind bears on.
 for (const lang of ["en", "ja"] as const)
