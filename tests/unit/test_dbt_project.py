@@ -68,7 +68,8 @@ def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
     assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci",
-                                                                              "lake": "scenario", "pub": "pub"}     # lake, pub: pgdt_pub's schemas, through DuckDB (below)
+                                                                              "lake": "scenario", "pub": "pub",    # lake, pub: pgdt_pub's schemas, through DuckDB (below)
+                                                                              "estimate": "estimate_outputs"}   # a DuckDB file (test_estimate_outputs.py)
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
     assert pins["target_schemas"] == {"dev": "dbt_dev", "prod": "dbt_prod"}       # the guard's pins say the same: the two targets that build
     assert pins["ci_target"]["schema"] == "dbt_ci"                                 # the ci target builds nothing (below)
@@ -126,7 +127,7 @@ def test_the_ci_targets_pins_are_the_read_only_role_and_the_copys_mark_of_their_
 
 def test_the_profile_password_has_dbts_secret_prefix_so_dbt_scrubs_it_from_its_logs():
     for name, out in yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"].items():
-        if name not in ("ci", "ci_read", "lake", "pub"):                # the read-only targets have none: libpq reads PGPASSFILE (above); lake and pub: a DSN
+        if name not in ("ci", "ci_read", "lake", "pub", "estimate"):   # the read-only targets have none: libpq reads PGPASSFILE (above); lake and pub: a DSN; estimate: no server
             assert "env_var('DBT_ENV_SECRET_PASSWORD')" in out["password"]  # dbt hides DBT_ENV_SECRET_* values in its own output
 
 
@@ -1320,6 +1321,7 @@ PACKAGE_KEYS = {
     "substation_load_capacity_tables": ["utility", "official_code"], "substation_load_area_pv_potential": ["utility", "hour"],
     "substation_load_area_pv_curtailment": ["utility", "hour"], "dim_substation": ["utility", "register_station_id"],
     "table_catalog": ["schema_name", "table_name"],
+    "estimate_run_hourly": ["utility", "substation", "hour"], "estimate_run_area_totals": ["run_id", "utility"],
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
@@ -1355,17 +1357,27 @@ def _elementary_tests():
     return [(m["name"], name, body) for m in _models() for t in m.get("data_tests") or [] for name, body in t.items() if name.startswith("elementary.")]
 
 
-def test_elementary_is_one_switch_off_until_its_schemas_exist_and_each_test_names_its_harm():
-    """#1115: elementary's models in their own schema, and at most six of its tests, each with the harm it prevents in a comment above it. The models
-    and the tests share one switch, off until a migration creates dbt_dev_elementary and dbt_prod_elementary (neither dbt login may create a schema)."""
+ESTIMATE_SWITCH = "{{ (target.name == 'estimate') | as_bool }}"
+ESTIMATE_MODELS = {"estimate_run_hourly", "estimate_run_area_totals"}
+
+
+def test_elementary_is_on_for_the_estimate_target_alone_and_each_test_names_its_harm():
+    """#1115, #1389: elementary's models in their own schema, and at most six of its tests, each with the harm it prevents in a comment above it.
+    Its models are on for the estimate target alone, a DuckDB file dbt may write; its tests on warehouse models stay off until a migration creates
+    dbt_dev_elementary and dbt_prod_elementary (neither dbt login may create a schema), and its test on the estimate run's totals carries the switch.
+    Its test materialization is adopted for DuckDB alone (macros/elementary.sql), never by the project-wide flag, so Postgres tests run on dbt's own."""
     project = yaml.safe_load(_text("dbt_project.yml"))
-    assert project["models"]["elementary"] == {"+schema": "elementary", "+enabled": False}
-    assert "require_explicit_package_overrides_for_builtin_materializations" not in project["flags"]     # set when the switch turns on
+    assert project["models"]["elementary"] == {"+schema": "elementary", "+enabled": ESTIMATE_SWITCH}
+    assert project["models"]["pgdt"]["estimate_outputs"]["+enabled"] == ESTIMATE_SWITCH
+    assert "require_explicit_package_overrides_for_builtin_materializations" not in project["flags"]
+    adopted = re.sub(r"\{#.*?#\}", "", _text("macros/elementary.sql"), flags=re.S)
+    assert re.findall(r"\{%-?\s*materialization\s+(\w+),\s*adapter='(\w+)'", adopted) == [("test", "duckdb")]
     tests = _elementary_tests()
     assert 0 < len(tests) <= 6
-    assert {name for _m, name, _b in tests} == {"elementary.schema_changes", "elementary.volume_anomalies"}
+    assert {name for _m, name, _b in tests} == {"elementary.schema_changes", "elementary.volume_anomalies", "elementary.all_columns_anomalies"}
     for model, name, body in tests:
-        assert body["config"] == {"enabled": project["models"]["elementary"]["+enabled"], "severity": "warn"}, (model, name)
+        switch = ESTIMATE_SWITCH if model in ESTIMATE_MODELS else False
+        assert body["config"] == {"enabled": switch, "severity": "warn"}, (model, name)
         assert body["description"].strip(), (model, name)
     for path in _model_files():
         lines = path.read_text(encoding="utf-8").splitlines()

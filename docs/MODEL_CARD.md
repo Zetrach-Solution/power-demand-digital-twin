@@ -367,6 +367,18 @@ data with no generator.
   parameters named `lab_data.pv_regional_gen` ([Zetrach-Solution/power-grid-dt-history#27](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/27)), and they change only on a
   re-persist, which IWA-125 holds.
 
+## Monitoring
+
+Every run of the batch inference DAG `estimate_run` tests its own output before the run is
+recorded. The task `check_outputs` runs dbt's tests in `dbt/models/estimate_outputs/`, in three
+groups. The physical invariants (`not_null`, `dbt_utils.accepted_range`,
+`dbt_utils.expression_is_true` and `estimate_run_hourly_has_every_hour_of_every_station`) cover
+every hour. `pv_shape_is_station_specific_<area>` checks that each area's stations do not all
+carry one PV shape, the defect of 2026-12-16. `elementary.all_columns_anomalies` on
+`estimate_run_area_totals` compares each area's annual totals and reverse-flow hours with past runs
+and only warns. A failing test of severity error fails the run, and the DAG-failure alert opens
+an incident issue.
+
 ## Ethical and governance considerations
 
 - **The answer key stays out of the estimate.** Outside the calibration area no

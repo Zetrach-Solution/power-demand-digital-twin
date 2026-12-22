@@ -24,8 +24,9 @@
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
     The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below.
-    The lake target (var lake_target) is the other exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below.
-    The pub target (var pub_target) is a DuckDB session of the same kind, for the publication database's read models: pgdt_assert_pub_target below. -#}
+    The lake target (var lake_target) is another exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below.
+    The pub target (var pub_target) is a DuckDB session of the same kind, for the publication database's read models: pgdt_assert_pub_target below.
+    The estimate target (var estimate_target) is the last, a DuckDB file of the state folder that reads one estimate run's files: pgdt_assert_estimate_target. -#}
 
 {% macro pgdt_assert_safe_target() %}
   {% if target.name in ('ci', 'ci_read') %}
@@ -34,6 +35,8 @@
     {{ pgdt_assert_lake_target() }}
   {% elif target.name == 'pub' %}
     {{ pgdt_assert_pub_target() }}
+  {% elif target.name == 'estimate' %}
+    {{ pgdt_assert_estimate_target() }}
   {% else %}
   {% if target.host not in ('127.0.0.1', 'localhost', '::1') %}
     {{ exceptions.raise_compiler_error("refusing to run: host '" ~ target.host ~ "' is not local (127.0.0.1 only)") }}
@@ -213,6 +216,53 @@
   {% endif %}
 {% endmacro %}
 
+{#- The estimate target (#1389): dbt-duckdb on a file of the state folder, the checks of one estimate run's output before the run is recorded. It writes
+    that file alone (the run's area totals and elementary's history) and reads the run's hourly files, so it holds:
+      1. the command is `dbt build` (var estimate_target.command), with no --full-refresh: the area totals of past runs are the history the
+         run-over-run test reads, appended to and never replaced;
+      2. it runs only inside the Airflow DAG estimate_run (estimate_target.dag_id; the same fence as the other targets', not a lock), with the state
+         folder set (PGDT_STATE_DIR), which the file and the run's files are under;
+      3. its schema is estimate_outputs;
+      4. when it executes, every selected resource carries the tag estimate_outputs or is elementary's own, or is a test whose every parent is one. -#}
+{% macro pgdt_assert_estimate_target() %}
+  {% set est = var('estimate_target') %}
+  {% if flags.WHICH != est.command or flags.FULL_REFRESH %}
+    {{ exceptions.raise_compiler_error("refusing to run: the estimate target runs `dbt " ~ est.command ~ "` alone, never --full-refresh, not `dbt " ~ flags.WHICH ~ "`" ~ (" --full-refresh" if flags.FULL_REFRESH else "")) }}
+  {% endif %}
+  {% if env_var('AIRFLOW_CTX_DAG_ID', '') != est.dag_id %}
+    {{ exceptions.raise_compiler_error("refusing to run: the estimate target runs only in the Airflow DAG " ~ est.dag_id) }}
+  {% endif %}
+  {% if not env_var('PGDT_STATE_DIR', '') %}
+    {{ exceptions.raise_compiler_error("refusing to run: PGDT_STATE_DIR is not set; the estimate target's file and the run's files are under it") }}
+  {% endif %}
+  {% if target.schema != est.schema %}
+    {{ exceptions.raise_compiler_error("refusing to run: the estimate target writes only " ~ est.schema ~ ", not " ~ target.schema) }}
+  {% endif %}
+  {% if execute %}
+    {% set ns = namespace(others=[]) %}
+    {% for uid in selected_resources %}
+      {% set node = graph.nodes.get(uid) %}
+      {% set ok = node is not none and (est.tag in node.tags or node.package_name == 'elementary') %}
+      {% if node is not none and not ok and node.resource_type == 'test' %}
+        {% set parents = namespace(all=(node.depends_on.nodes | length) > 0) %}
+        {% for p in node.depends_on.nodes %}
+          {% set parent = graph.nodes.get(p) %}
+          {% if parent is none or not (est.tag in parent.tags or parent.package_name == 'elementary') %}
+            {% set parents.all = false %}
+          {% endif %}
+        {% endfor %}
+        {% set ok = parents.all %}
+      {% endif %}
+      {% if not ok %}
+        {% set ns.others = ns.others + [uid] %}
+      {% endif %}
+    {% endfor %}
+    {% if ns.others %}
+      {{ exceptions.raise_compiler_error("refusing to run: the estimate target builds only tag:" ~ est.tag ~ " and elementary's models, not " ~ (ns.others | join(', '))) }}
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
     dbt_prod) and nowhere else, but for the views readers read under their own names (below). A test's default custom schema (dbt_test__audit,
     used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
@@ -238,6 +288,8 @@
     {{ var('lake_target').schema }}
   {%- elif target.name == 'pub' -%}
     {{ var('pub_target').schema }}
+  {%- elif target.name == 'estimate' -%}
+    {{ var('estimate_target').schema }}{{ '_elementary' if is_elementary else '' }}
   {%- elif target.name in ('ci', 'ci_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}

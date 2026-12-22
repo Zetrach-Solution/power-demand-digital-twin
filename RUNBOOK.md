@@ -158,11 +158,12 @@ value. So run step 2 every time step 1 has run, and trigger `pgdt_dbt` after it.
 
 **Freshness and elementary in dbt** (#1115). Source freshness is `dbt source freshness`, the `source_freshness` task of `pgdt_dbt`, on every
 source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). `orchestration/freshness.py` checks no age: it draws the
-freshness page and the years file. elementary (`dbt/packages.yml`) is installed but off: its models (in `dbt_dev_elementary` and
-`dbt_prod_elementary`) and its five tests (`schema_changes` and `volume_anomalies`, severity warn) share one switch, `models.elementary.+enabled`
-in `dbt/dbt_project.yml`. Neither dbt login may create a schema, and neither may Flyway's `pgdt_migrator`: the superuser creates the two once by
+freshness page and the years file. elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
+`estimate_run`, below "A shadow run"), whose DuckDB file holds its history. On the warehouse it is off: its models (in `dbt_dev_elementary` and
+`dbt_prod_elementary`) and its five tests on warehouse models (`schema_changes` and `volume_anomalies`, severity warn, each `enabled: false`) wait for
+those two schemas. Neither dbt login may create a schema, and neither may Flyway's `pgdt_migrator`: the superuser creates the two once by
 running `db/migrate_202612211200_elementary_schemas.sql` (its header has the command line; Flyway's own run of it changes nothing and says so
-in a notice). The switch is turned on after that run.
+in a notice). `models.elementary.+enabled` in `dbt/dbt_project.yml` and those five tests are turned on after that run.
 
 Full national run: roughly 25–40 minutes, ~55 million rows.
 
@@ -4003,9 +4004,13 @@ the provider pins in Airflow's venv (`bash ~/pgdt/repo/orchestration/wsl/install
 `PGDT_ENGINE_TRUTH_DIR`, the truth folder; `~/.mlflow/credentials` holding the `airflow` account's MLflow login (mounted read-only into the
 container, never passed through Airflow); and what plan needs: the reader role for `dbt_prod`, a complete input export and a version at
 `substation-load-candidates@challenger`. Unpause it and trigger it with `model=substation-load`, `alias=challenger` (the default; the
-areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, and record logs every
+areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, `check_outputs` runs
+dbt's tests on the run's files (`dbt build --select tag:estimate_outputs package:elementary --target estimate`, `dbt/models/estimate_outputs/`;
+the DuckDB file `<PGDT_DAG_STATE_DIR>/estimate_run/observability.duckdb` keeps the area totals of past runs and elementary's history, so never
+delete it by hand; a failing test fails the run, and the task's log names the failing test, whose name names the area), and record logs every
 area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly/` artifacts, with `outputs.json`, and tags it
-`estimate_outputs=complete`; a failed run is tagged `failed`. That output stays in MLflow: only `challenger compare --estimate-run` (above)
+`estimate_outputs=complete`. A run that is not recorded (a task failed, or an area was skipped and so nothing was tested) is tagged
+`failed` and ended by `fail` or `close_skipped`, which then fail, so the DAG run fails and its alert fires. That output stays in MLflow: only `challenger compare --estimate-run` (above)
 reads it, no table is written and the DAG has no outlets.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,

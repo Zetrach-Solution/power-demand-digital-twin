@@ -1,0 +1,141 @@
+version: 2
+
+# The checks of one estimate run's output (#1389), run by the estimate target (profiles.yml) as the task check_outputs of the DAG estimate_run, after
+# the model's image has scored every area and before the run is recorded: `dbt build --select tag:estimate_outputs package:elementary`. A failing
+# test of severity error fails that task, the run is tagged failed, and the DAG-failure alert (conf/observability/rules.yaml, PgdtAirflowDagRunFailed)
+# opens the incident issue. Off on every other target (dbt_project.yml): none of them reaches the run's files. docs/MODEL_CARD.md, "Monitoring",
+# names the three groups of tests; their thresholds are here and in macros/estimate_outputs.sql, nowhere else.
+sources:
+  - name: estimate_run
+    description: "One estimate run's hourly output files, as the model's image wrote them to the run's scratch folder, read in place by DuckDB."
+    config:
+      enabled: "{{ (target.name == 'estimate') | as_bool }}"
+    tables:
+      - name: hourly
+        description: "Every area's hourly_<AREA>.parquet of the run: one row per substation and hour, with the run id and the model version."
+        config:
+          meta:
+            external_location: "read_parquet('{{ env_var('PGDT_STATE_DIR', '') }}/estimate_run/current/out/hourly_*.parquet', union_by_name = true)"
+
+models:
+  - name: estimate_run_hourly
+    description: "One estimate run's hourly output, every area it scored, read from the run's files: the relation the output tests read."
+    config:
+      meta:                    # the run's own files, never a table of the catalogue
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utility, substation, hour]
+          description: "(utility, substation, hour) is the key: one value per substation and hour. Any row returned is a key held by more than one row."
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "abs(net_load_mw - (gross_demand_mw - pv_mw)) <= 1.5 * power(10, -{{ var('estimate_target').output_decimals }})"
+          description: "Net flow is total demand less PV in every hour, within the rounding of the three values the engine writes (half a unit of the last decimal each)."
+          config: {severity: error}
+      # One instance per area (substation_load.config.AREAS; tests/unit/test_estimate_outputs.py holds the list equal), so a failure names the area.
+      - pv_shape_is_station_specific: &pv_shape
+          name: pv_shape_is_station_specific_tepco
+          arguments: {area: TEPCO}
+          description: "Fails when the area's stations with PV all carry one PV shape: the 2026-12-16 defect, an area-wide shape given to every station."
+          config: {severity: error}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_kansai, arguments: {area: KANSAI}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_chubu, arguments: {area: CHUBU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_tohoku, arguments: {area: TOHOKU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_kyushu, arguments: {area: KYUSHU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_chugoku, arguments: {area: CHUGOKU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_hokkaido, arguments: {area: HOKKAIDO}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_hokuriku, arguments: {area: HOKURIKU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_shikoku, arguments: {area: SHIKOKU}}
+      - pv_shape_is_station_specific: {<<: *pv_shape, name: pv_shape_is_station_specific_okinawa, arguments: {area: OKINAWA}}
+    columns:
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the run's files hold no rows: an empty output passes every not_null test."
+      - name: substation
+        description: "The substation's key, as the engine names it."
+        data_tests: [not_null]
+      - name: hour
+        description: "The start of the hour, in Japan time."
+        data_tests: [not_null]
+      - name: net_load_mw
+        description: "Estimated net flow in the hour, in MW: total demand less PV. Below zero is reverse flow, which is counted, never dropped."
+        data_tests: [not_null]
+      - name: gross_demand_mw
+        description: "Estimated total demand in the hour, in MW."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+              description: "Total demand is never below zero."
+      - name: pv_mw
+        description: "Estimated PV generation in the hour, in MW."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+              description: "PV generation is never below zero."
+      - name: run_id
+        description: "The MLflow run of the estimate run."
+        data_tests: [not_null]
+      - name: model_version
+        description: "The registered model version the run scored."
+        data_tests: [not_null]
+
+  - name: estimate_run_area_totals
+    description: "Each checked estimate run's annual totals by area: total demand, PV and net flow, and the hours of reverse flow. The history of runs the run-over-run test reads."
+    config:
+      meta:                    # the estimate target's own history, never a table of the catalogue
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [run_id, utility]
+          description: "(run_id, utility) is the key: one row per run and area. Any row returned is a key held by more than one row."
+      # Harm prevented: a run whose totals of an area move far from the runs before it (a lost area, a PV scale gone wrong, reverse-flow hours that
+      # vanish) passes every invariant above; this test warns, with the band computed from past runs and never a fixed percentage.
+      - elementary.all_columns_anomalies:
+          description: "Each area's annual total demand, PV, net flow, station count and reverse-flow hours against the runs before it (elementary's anomaly band): warns when this run's value is outside it."
+          arguments:
+            timestamp_column: recorded_at
+            column_anomalies: [average]
+            dimensions: [utility]
+            exclude_regexp: "^(run_id|utility|model_version|recorded_at)$"
+            time_bucket: {period: day, count: 1}
+            training_period: {period: day, count: 365}
+          config: {enabled: "{{ (target.name == 'estimate') | as_bool }}", severity: warn}
+    columns:
+      - name: run_id
+        description: "The MLflow run of the estimate run."
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when no run has been recorded: the anomaly test then has no history to read."
+      - name: utility
+        description: "The utility area, as an upper-case code."
+        data_tests: [not_null]
+      - name: model_version
+        description: "The registered model version the run scored."
+      - name: recorded_at
+        description: "When the run's totals were recorded, the anomaly test's time axis."
+      - name: stations
+        description: "The substations of the area in the run."
+      - name: total_demand_mwh
+        description: "Estimated total demand over the fiscal year, in MWh."
+      - name: pv_mwh
+        description: "Estimated PV generation over the fiscal year, in MWh."
+      - name: net_flow_mwh
+        description: "Estimated net flow over the fiscal year, in MWh."
+      - name: reverse_flow_hours
+        description: "The station-hours of the area with net flow below zero."
