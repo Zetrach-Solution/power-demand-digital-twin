@@ -49,18 +49,7 @@ BANNER = {
     "en": "Internal preview, not for publication: figures are build outputs, not published key numbers",
     "ja": "内部プレビュー(公表不可):数値は作成処理による計算値であり、公表値ではない",  # cjk-ok: ja-ui
 }
-AREA_NAMES = {
-    "HOKKAIDO": ("Hokkaido area", "北海道エリア"),  # cjk-ok: ja-ui
-    "TOHOKU": ("Tohoku area", "東北エリア"),  # cjk-ok: ja-ui
-    "TEPCO": ("Tokyo area", "東京エリア"),  # cjk-ok: ja-ui
-    "CHUBU": ("Chubu area", "中部エリア"),  # cjk-ok: ja-ui
-    "HOKURIKU": ("Hokuriku area", "北陸エリア"),  # cjk-ok: ja-ui
-    "KANSAI": ("Kansai area", "関西エリア"),  # cjk-ok: ja-ui
-    "CHUGOKU": ("Chugoku area", "中国エリア"),  # cjk-ok: ja-ui
-    "SHIKOKU": ("Shikoku area", "四国エリア"),  # cjk-ok: ja-ui
-    "KYUSHU": ("Kyushu area", "九州エリア"),  # cjk-ok: ja-ui
-    "OKINAWA": ("Okinawa area", "沖縄エリア"),  # cjk-ok: ja-ui
-}
+AREA_NAMES = al.AREA_NAMES  # the ten areas' names live beside their order (dt/publish/area_lines.py), which pub.area's stage reads by path
 ROW_LIMIT = 400
 COPY_FILE = "docs/product/copy/register.md"
 SOURCES_FILE = "docs/product/copy/register-sources.md"

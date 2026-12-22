@@ -2920,17 +2920,19 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
-## Building pub.key_number, pub.product_copy and the station roster with dbt (#1439, #1483, #1504, #1524)
+## Building pub.key_number, pub.product_copy, the station roster and pub.area with dbt (#1439, #1483, #1504, #1524, #1549)
 
 dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number`,
-`pub.product_copy`, `pub.station` and `pub_internal.station_internal`, for one publication run, logged in as `pub_build_w`
+`pub.product_copy`, `pub.station`, `pub_internal.station_internal` and `pub.area`, for one publication run, logged in as `pub_build_w`
 (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to `pub.product_copy` by `migrate_pub_202612221200_product_text_build.sql`,
-to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql` and to the roster by
-`migrate_pub_202612222000_station_roster_build.sql`). `dbt/macros/guards.sql` refuses any command but
+to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_build.sql`, to the roster by
+`migrate_pub_202612222000_station_roster_build.sql` and to the areas by `migrate_pub_202612222200_area_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-It is the only fill of the four tables: their Python loaders are retired. The copy's stage, `stg_pub__product_text`, is a Python
+It is the only fill of the five tables: their Python loaders are retired, and `load_build_record.py` writes `metadata.build_info` and
+`metadata.build_definition` alone. The areas' stage, `stg_pub__area`, is a Python model over `dt/publish/area_lines.py` (`area_rows`);
+`pub_area` merges the ten areas into the run's rows, deleting none, and the roster's stops test reads that model. The copy's stage, `stg_pub__product_text`, is a Python
 model over the one reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on
 `origin/main` with `docs/product/copy` committed. The roster's stage, `stg_pub__station_roster`, is a Python model over
 `dt/publish/station_roster.py` and `register_municipality.py`; it reads the facts export of `db/pub/station_roster_input.sql`
@@ -2946,10 +2948,11 @@ have run clean for each table. The Operator's steps, once per table, in this ord
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PUB_RUN_ID=<the latest sealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<that run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<that run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<that run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<that run's register_municipality.json> \
-  .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text stg_pub__station_primary_kv stg_pub__station_roster
+  .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text stg_pub__station_primary_kv stg_pub__station_roster stg_pub__area
 # 3. read-only: each stage's rows against that run's table (symmetric difference, count, and the fingerprint line of that
 #    release's expected.tsv). All must match before dbt builds an unsealed run.
-# 4. each run after that, after the build record (load_build_record.py), before the other loaders, and before the seal:
+# 4. each run after that, after the build record (load_build_record.py), before the other loaders, and before the seal; it builds
+#    the run's ten areas (pub_area) before the roster that reads them:
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<the run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<the run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<the run's register_municipality.json> \

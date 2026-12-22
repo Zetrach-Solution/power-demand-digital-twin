@@ -7,13 +7,14 @@ from key_numbers.json. No number is typed here. The build stops, rather than sho
   - a placeholder names a key that is not in the file, or whose value is not a number;
   - a filled value is zero (the lines carry a clause only for a non-zero count, so a zero means a tier changed and the copy is stale);
   - a placeholder is left unfilled, an area has no line in one language, or there is a line for an area that is not one of the ten.
+
+The ten areas themselves (AREAS, north to south, and AREA_NAMES) are the standard library alone at import, so dbt's stage of pub.area,
+dbt/models/pub_build/stg_pub__area.py, loads this file by path (#1549): product_text is imported where the copy is read, in load_blocks.
 """
 
 import json
 import pathlib
 import re
-
-from dt.publish import product_text  # noqa: E402
 
 COPY_FILE = (
     "docs/product/copy/area-lines.md"  # in the repository; the card reads no copy from outside it
@@ -31,6 +32,19 @@ AREAS = (
     "KYUSHU",
     "OKINAWA",
 )
+# each area's name in English and Japanese, as the register page and pub.area name it (the Japanese as escapes: this file is ASCII)
+AREA_NAMES = {
+    "HOKKAIDO": ("Hokkaido area", "\u5317\u6d77\u9053\u30a8\u30ea\u30a2"),
+    "TOHOKU": ("Tohoku area", "\u6771\u5317\u30a8\u30ea\u30a2"),
+    "TEPCO": ("Tokyo area", "\u6771\u4eac\u30a8\u30ea\u30a2"),
+    "CHUBU": ("Chubu area", "\u4e2d\u90e8\u30a8\u30ea\u30a2"),
+    "HOKURIKU": ("Hokuriku area", "\u5317\u9678\u30a8\u30ea\u30a2"),
+    "KANSAI": ("Kansai area", "\u95a2\u897f\u30a8\u30ea\u30a2"),
+    "CHUGOKU": ("Chugoku area", "\u4e2d\u56fd\u30a8\u30ea\u30a2"),
+    "SHIKOKU": ("Shikoku area", "\u56db\u56fd\u30a8\u30ea\u30a2"),
+    "KYUSHU": ("Kyushu area", "\u4e5d\u5dde\u30a8\u30ea\u30a2"),
+    "OKINAWA": ("Okinawa area", "\u6c96\u7e04\u30a8\u30ea\u30a2"),
+}
 KEYS = ("area_lines_en", "area_lines_ja")
 PLACEHOLDER = re.compile(r"\{kn:([^}]*)\}")
 
@@ -43,8 +57,23 @@ def stop(msg):
     raise AreaLinesStop(f"stop: {msg}")
 
 
+def area_rows():
+    """The rows of pub.area (sans run id), north to south: the order the register page and the area lines already use."""
+    return [
+        {
+            "utility": a,
+            "name_en": AREA_NAMES[a][0],
+            "name_ja": AREA_NAMES[a][1],
+            "north_south": i,
+        }
+        for i, a in enumerate(AREAS, 1)
+    ]
+
+
 def load_blocks(text):
     """The copy file -> {"area_lines_en": {AREA: text}, "area_lines_ja": {...}}, read through product_text. Both languages must have rows."""
+    from dt.publish import product_text
+
     c = product_text.parse(text, "area-lines.md")
     for lang, d in (("area_lines_en", c.en), ("area_lines_ja", c.ja)):
         if not d:

@@ -1,6 +1,7 @@
 """The build record of the publication database (dt/publish/build_record.py) and its loader (db/pub/load_build_record.py).
 The SQL is run on a real Postgres by PGDT_state/platform/record_rehearse.py; here the database is a recorder."""
 import pathlib
+import re
 import sys
 
 import pytest
@@ -57,12 +58,6 @@ def test_the_definitions_add_the_named_choice_in_byte_order_and_a_name_in_both_s
         br.definitions([("opening_finding_margin_pp", "3", "pp")])
 
 
-def test_the_ten_areas_run_north_to_south_with_the_names_the_register_page_uses():
-    rows = br.areas()
-    assert [r["north_south"] for r in rows] == list(range(1, 11)) and rows[0]["utility"] == "HOKKAIDO" and rows[-1]["utility"] == "OKINAWA"
-    assert rows[2] == {"utility": "TEPCO", "name_en": "Tokyo area", "name_ja": "\u6771\u4eac\u30a8\u30ea\u30a2", "north_south": 3}
-
-
 VERSION = "national_estimate.3"  # what champion_provenance gives: the registered model's name and version
 
 
@@ -77,10 +72,10 @@ def test_the_info_checks_its_hashes_and_version():
 class Db:
     """Answers the loader's questions; the read-back is whatever `lines` is (the rule's lines, or a tampered copy)."""
 
-    def __init__(self, lines=None, existing=None, stray=(), busy=(), defs=None):
-        """`lines` None: the table holds what the last script sent (read from its COPY blocks and its info row), so a fault in what is sent shows in the read-back."""
+    def __init__(self, lines=None, existing=None, busy=(), defs=None):
+        """`lines` None: the table holds what the last script sent (read from its COPY block and its info row), so a fault in what is sent shows in the read-back."""
         self.defs, self.echo = defs, lines is None
-        self.lines, self.existing, self.stray, self.busy, self.scripts = lines or [], existing, list(stray), list(busy), []
+        self.lines, self.existing, self.busy, self.scripts = lines or [], existing, list(busy), []
 
     @staticmethod
     def sent(text):
@@ -88,7 +83,7 @@ class Db:
             body = text.split(f"COPY {table} ", 1)[1].split("FROM STDIN;\n", 1)[1].split("\\.\n", 1)[0]
             return [line.split("\t") for line in body.split("\n") if line]
         info = text.split("VALUES (", 1)[1].split(", now())", 1)[0].replace("'", "").split(", ")
-        return (["info\t" + "\t".join(info)] + ["definition\t" + "\t".join(r) for r in block("bd_in")] + ["area\t" + "\t".join(r) for r in block("ar_in")])
+        return ["info\t" + "\t".join(info)] + ["definition\t" + "\t".join(r) for r in block("bd_in")]
 
     def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
         sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
@@ -102,12 +97,11 @@ class Db:
             return "\n".join(held) + "\n"
         if "name = ANY" in sql:
             return "\n".join(self.lines) + "\n"                             # the committed read-back
-        if "SELECT utility FROM pub.area WHERE" in sql:
-            return "\n".join(self.stray) + "\n"
         if "FROM metadata.build_info WHERE" in sql:
             return (self.existing or "") + "\n"
         if "information_schema.columns" in sql:
-            return "pub\tstation\npub\tstation_series\n"
+            assert "<> 'area'" not in sql                                       # pub.area is dbt's (#1549): its rows of the run count as busy
+            return "pub\tarea\npub\tstation\npub\tstation_series\n"
         if sql.startswith("SELECT count(*)"):
             return ("1" if any('"' + b.replace(".", '"."') + '"' in sql for b in self.busy) else "0") + "\n"      # the table as a quoted identifier
         raise AssertionError(sql)
@@ -125,7 +119,7 @@ def files(tmp_path, monkeypatch):
     args = ["--run-id", "r1", "--values", str(tmp_path / "values.txt"), "--tier-notes", str(tmp_path / "tier.json"), "--key-numbers", str(tmp_path / "kn.json"),
             "--changelog", str(tmp_path / "changelog.md")]                    # the engine: the registry's champion, national_estimate
     info = br.info("r1", SHA, VERSION, br.file_sha256(tmp_path / "tier.json"), br.file_sha256(tmp_path / "kn.json", "lf"))
-    want = loader.expected_lines(info, br.definitions(br.parse_values(VALUES), CHANGELOG), br.areas())
+    want = loader.expected_lines(info, br.definitions(br.parse_values(VALUES), CHANGELOG))
     return args, info, want
 
 
@@ -136,9 +130,9 @@ def test_the_dry_run_rehearses_in_one_transaction_that_it_rolls_back(files, monk
     assert loader.main(args) == 0
     (script,) = db.scripts
     assert script.rstrip().endswith("ROLLBACK;") and "COMMIT;\n" not in script.replace("ON COMMIT DROP;\n", "") and script.startswith("BEGIN;")
-    assert "COPY bd_in (name, value, unit) FROM STDIN;" in script and "COPY ar_in" in script
+    assert "COPY bd_in (name, value, unit) FROM STDIN;" in script and "pub.area" not in script          # the areas are dbt's (#1549)
     out = capsys.readouterr().out
-    assert "10 build definitions (5 named, 2 from the changelog), 10 areas" in out and "dry run: nothing was written" in out
+    assert "10 build definitions (5 named, 2 from the changelog), main" in out and "dry run: nothing was written" in out
 
 
 def test_the_apply_commits_and_reads_the_committed_rows_back(files, monkeypatch, capsys):
@@ -170,18 +164,14 @@ def test_a_read_back_that_differs_stops_in_the_rehearsal_and_after_the_commit(fi
         loader.main(args + ["--apply"])
 
 
-def test_a_run_already_recorded_with_different_content_or_a_stray_area_stops_before_any_write(files, monkeypatch):
+def test_a_run_already_recorded_with_different_content_stops_before_any_write(files, monkeypatch):
     args, info, want = files
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     other = Db(None, existing="\t".join(["r1", "c" * 40, VERSION, info["tier_notes_sha256"], info["key_numbers_sha256"]]))
     monkeypatch.setattr(apply_pub, "psql", other)
     with pytest.raises(SystemExit, match="different content"):
         loader.main(args + ["--apply"])
-    stray = Db(None, stray=["MARS"])
-    monkeypatch.setattr(apply_pub, "psql", stray)
-    with pytest.raises(SystemExit, match="not among the ten"):
-        loader.main(args + ["--apply"])
-    assert not other.scripts and not stray.scripts
+    assert not other.scripts
     same = Db(None, existing="\t".join(info[c] for c in ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")))
     monkeypatch.setattr(apply_pub, "psql", same)
     assert loader.main(args + ["--apply"]) == 0
@@ -209,16 +199,18 @@ def test_writing_modes_need_the_opt_in_the_container_and_a_strict_run_id(files, 
 def test_the_rollback_is_refused_while_any_other_table_of_the_run_holds_rows(monkeypatch):
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    busy = Db([], busy=["pub.station_series"])
-    monkeypatch.setattr(apply_pub, "psql", busy)
-    with pytest.raises(SystemExit, match=r"pub\.station_series"):
-        loader.main(["--run-id", "r1", "--rollback"])
-    assert not busy.scripts
+    for table in ("pub.station_series", "pub.area"):                                # the run's areas too: dbt merges them, and nothing here deletes them
+        busy = Db([], busy=[table])
+        monkeypatch.setattr(apply_pub, "psql", busy)
+        with pytest.raises(SystemExit, match=re.escape(table)):
+            loader.main(["--run-id", "r1", "--rollback"])
+        assert not busy.scripts
     free = Db([])
     monkeypatch.setattr(apply_pub, "psql", free)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = free.scripts
     assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and "DELETE FROM metadata.build_info WHERE run_id = 'r1'" in script
+    assert "pub.area" not in script
 
 
 def test_a_re_run_that_would_leave_a_definition_the_new_values_lack_or_change_another_stops(files, monkeypatch):
@@ -241,15 +233,6 @@ def test_a_definition_value_changed_in_what_is_sent_stops_the_rehearsal(files, m
     args, _, _ = files
     real = loader.apply_pub.copy_block
     monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "value": "1"} if r.get("name") == "long_feeder_stations" else r for r in rows], cols))
-    monkeypatch.setattr(apply_pub, "psql", Db())
-    with pytest.raises(SystemExit, match="rehearsal read back"):
-        loader.main(args)
-
-
-def test_an_area_name_changed_in_what_is_sent_stops_the_rehearsal(files, monkeypatch):
-    args, _, _ = files
-    real = loader.apply_pub.copy_block
-    monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "name_en": "X"} if r.get("utility") == "TEPCO" else r for r in rows], cols))
     monkeypatch.setattr(apply_pub, "psql", Db())
     with pytest.raises(SystemExit, match="rehearsal read back"):
         loader.main(args)

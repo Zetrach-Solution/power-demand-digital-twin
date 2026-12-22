@@ -22,6 +22,12 @@ def _copy(en=None, ja=None):
     return copy_text(en, ja, heading="## EN")
 
 
+def test_the_ten_areas_run_north_to_south_with_the_names_the_register_page_uses():
+    rows = al.area_rows()
+    assert [r["north_south"] for r in rows] == list(range(1, 11)) and rows[0]["utility"] == "HOKKAIDO" and rows[-1]["utility"] == "OKINAWA"
+    assert rows[2] == {"utility": "TEPCO", "name_en": "Tokyo area", "name_ja": "".join(map(chr, (0x6771, 0x4EAC, 0x30A8, 0x30EA, 0x30A2))), "north_south": 3}
+
+
 def test_every_placeholder_is_filled_from_the_key_numbers_with_counts_grouped_and_whole_percentages_plain():
     out = al.build(_copy(), KN)
     assert list(out) == list(al.AREAS)

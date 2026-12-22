@@ -1,5 +1,5 @@
-"""The record a build leaves in the publication database before anything else is loaded: metadata.build_info (one row per run), metadata.build_definition (named
-definitions and counts the run was built with) and pub.area (the ten areas, north to south).
+"""The record a build leaves in the publication database before anything else is loaded: metadata.build_info (one row per run) and metadata.build_definition (named
+definitions and counts the run was built with). The ten areas of pub.area are dbt's (dt/publish/area_lines.py area_rows, dbt/models/pub_build/pub_area.sql; #1549).
 
 Nothing here touches a database. A figure is never typed here: the counts come from the Operator's output of db/pub/build_values.sql (`name|value|unit` lines), the two
 hashes are of the files themselves, the commit and the estimate version are the champion's (`champion_provenance`: the run behind `models:/<engine>@champion`, decision
@@ -18,8 +18,6 @@ dbt/models/pub_build/stg_pub__key_number.sql restates "lf" in SQL for docs/key_n
 import hashlib
 import pathlib
 import re
-
-from dt.publish import area_lines, register_page
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,99}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -128,19 +126,6 @@ def definitions(values, changelog_text=None):
         {"name": n, "value": v, "unit": u} for n, (v, u) in sorted(named.items())
     ]
     return sorted(rows, key=lambda r: r["name"].encode("utf-8"))
-
-
-def areas():
-    """The rows of pub.area (sans run id), north to south: the order the register page and the area lines already use."""
-    return [
-        {
-            "utility": a,
-            "name_en": register_page.AREA_NAMES[a][0],
-            "name_ja": register_page.AREA_NAMES[a][1],
-            "north_south": i,
-        }
-        for i, a in enumerate(area_lines.AREAS, 1)
-    ]
 
 
 def content_bytes(data, rule=DEFAULT_RULE):
