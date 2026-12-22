@@ -355,7 +355,8 @@ its batch, which stays `partial`. A year on hold in `data/flow_sources.yaml` is 
 1. `audit` runs `dbt test --select source:public_data_audit.flow_measured_audit tag:audit` on the prod target, read only: the key is unique,
    the key, `ts`, `source_sha256` and `load_batch_id` are not null, each row's fiscal year is its declared year or an adjacent one, every
    device covers 90 % of its year's hours, and half the devices of each staged year are in the utility's latest published year
-   (`dbt/tests/audit/`). It runs when one loader staged and none failed;
+   (`dbt/tests/audit/`). It runs whenever no loader failed, every loader skipped included (`none_failed`, #1473), so a clock run that
+   loads nothing still audits, and publishes, what an earlier run staged; on an empty audit table the tests pass and `publish` skips;
 2. `publish` runs `dt/ingest/flow_publish.py` while the lock is FREE. For each staged year still on hold it prints the hold and writes
    nothing; any other it reads back, checks against the digest, and reloads into `flow_measured` through `flow_reload.run_reload` (the
    flags, the `validation.flow_truth_year` check and the spill as before), deleting the staged rows and marking the batch `success` in the
@@ -364,7 +365,7 @@ its batch, which stays `partial`. A year on hold in `data/flow_sources.yaml` is 
 Only `publish` has `flow_measured` as its asset outlet, so `pgdt_dbt` starts after a publish that wrote a year, and never after a red
 `audit` (which leaves `publish` not run). A red `audit`: look at the failing test's rows (`dbt test ... --store-failures` on the dev
 target), fix the file or the parser, and run the DAG again for the year; the next stage replaces the staged rows. A held year sits in the
-audit table, audited, until a pull request lifts its hold and the DAG runs again. By hand, without `--stage`, a loader writes
+audit table, audited, until a pull request lifts its hold; the next run of the DAG, the daily clock run included, publishes it. By hand, without `--stage`, a loader writes
 `flow_measured` directly, as it always did.
 
 ## The release watcher, `pgdt_release_check`

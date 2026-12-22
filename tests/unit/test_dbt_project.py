@@ -2539,3 +2539,81 @@ def test_the_ci_selector_selects_c36s_tests_and_they_read_the_feature_tables_and
         assert features <= deps <= features | parents, name
     assert {"source.pgdt.public_data_fit_census.census_mesh_1km", "source.pgdt.grid.cell_500m"} <= set(c36["c36_census_conserves_the_1km_totals"]["depends_on"]["nodes"])
     assert "source.pgdt.public_data_climate.climate_mesh_1km" in c36["c36_climate_copies_the_parent"]["depends_on"]["nodes"]
+
+
+# ---- every reader of the measured flows is year-scoped (#1473; docs/DATA_CONTRACT.md section 1) -------------------------------------------------
+# A year added to public_data.flow_measured constrains every consumer, so each SQL text under these folders that reads the table, or the estimation
+# input view over it, names fiscal_year in a predicate or groups by it. A reader that cannot is listed below with its reason.
+FLOW_READER_DIRS = ("dbt/models", "dbt/tests", "dt/engine", "dt/foundation", "dt/publish")
+FLOW_READ = re.compile(r"\b(?:from|join)\s+(?:public_data\.(?:flow_measured|flow_estimation_input)"
+                       r"|\{\{\s*source\(\s*'public_data'\s*,\s*'(?:flow_measured|flow_estimation_input)'\s*\)\s*\}\})(?![\w.])", re.I)
+YEAR_SCOPED = re.compile(r"\bfiscal_year\s*(?:=|<|>|in\b|between\b)|group\s+by[^;]*?\bfiscal_year\b", re.I | re.S)
+FLOW_READER_ALLOWED = {
+    "dbt/tests/label_contracts/retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql":
+        "a retirement check: every hour of the legacy TEPCO series, of whatever year, must be in flow_measured",
+}
+
+
+def _sql_texts(path):
+    """The SQL a file holds: a .sql file without its -- comments; a .py file's string literals that are not docstrings, an f-string joined
+    with {} for each value it formats."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".sql":
+        return [re.sub(r"--[^\n]*", "", text)]
+    import ast
+    tree, skip, out = ast.parse(text), set(), []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body \
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+            skip.add(id(node.body[0].value))
+        if isinstance(node, ast.JoinedStr):
+            skip.update(id(v) for v in node.values)
+            out.append("".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values))
+    out += [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
+    return out
+
+
+def _unscoped_flow_readers(files):
+    """{path: the first unscoped read} of the files that read the measured flows in a SQL text with no fiscal_year predicate or group by."""
+    out = {}
+    for rel, path in files:
+        for text in _sql_texts(path):
+            m = FLOW_READ.search(text)
+            if m and not YEAR_SCOPED.search(text):
+                out.setdefault(rel, m.group(0))
+    return out
+
+
+def _flow_reader_files():
+    return [(p.relative_to(REPO).as_posix(), p) for d in FLOW_READER_DIRS for p in sorted((REPO / d).rglob("*"))
+            if p.suffix in (".sql", ".py") and p.is_file() and "dbt_packages" not in p.parts]
+
+
+def test_every_reader_of_the_measured_flows_is_year_scoped_or_listed_with_its_reason():
+    files = _flow_reader_files()
+    readers = {rel for rel, path in files for text in _sql_texts(path) if FLOW_READ.search(text)}
+    # the readers the hold on new years waited for (#885, #887): the engine's inputs, the coverage the freshness rows read, the contracts
+    for rel in ("dbt/models/engine_inputs/substation_load/substation_load_line_flows.sql", "dbt/models/input_coverage.sql",
+                "dt/engine/estimate/v6_5/engine.py", "dt/foundation/tepco_amatrix_kcl.py",
+                "dbt/tests/contracts/c02_fy2024_fill_rate_is_at_least_99_5_in_ten_areas.sql"):
+        assert rel in readers, rel                                                       # the scan sees them: it is not looking at nothing
+    assert set(FLOW_READER_ALLOWED) <= readers                                           # a listed reader that went is taken off the list
+    unscoped = _unscoped_flow_readers(files)
+    assert set(unscoped) == set(FLOW_READER_ALLOWED), {k: v for k, v in unscoped.items() if k not in FLOW_READER_ALLOWED}
+
+
+def test_a_reader_of_the_measured_flows_with_no_year_predicate_is_named(tmp_path):
+    cases = {
+        "unscoped.sql": "select utility, flow_mw from public_data.flow_measured where utility = 'CHUBU'",
+        "unscoped_source.sql": "select * from {{ source('public_data', 'flow_estimation_input') }} -- where fiscal_year = 2024",
+        "unscoped.py": 'Q = f"SELECT flow_mw FROM public_data.flow_estimation_input WHERE utility=\'{U}\'"\n',
+        "scoped.sql": "select * from public_data.flow_measured f where f.fiscal_year = 2024",
+        "grouped.sql": "select utility, fiscal_year, count(*) from {{ source('public_data', 'flow_estimation_input') }} group by utility, fiscal_year",
+        "scoped.py": 'Q = f"SELECT flow_mw FROM public_data.flow_estimation_input WHERE utility=\'{U}\' AND fiscal_year=2024"\n',
+        "audit.sql": "select * from public_data.flow_measured_audit",                               # another table
+        "prose.py": '"""Read from public_data.flow_measured, whole."""\nX = 1\n',                    # a docstring is not SQL
+    }
+    for name, text in cases.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    got = _unscoped_flow_readers([(name, tmp_path / name) for name in cases])
+    assert set(got) == {"unscoped.sql", "unscoped_source.sql", "unscoped.py"}, got
