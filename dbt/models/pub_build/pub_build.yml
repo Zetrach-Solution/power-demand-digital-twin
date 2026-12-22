@@ -185,6 +185,42 @@ models:
       - {name: run_id, description: "The run the areas were built for."}
       - {name: utility, description: "The utility area's code."}
 
+  - name: stg_pub__legend_scale
+    description: >-
+      The run's legend scale as a build definition: dt/publish/legend_scale.py applied, by file path, to the net series of pub.station_series for
+      the stations pub_station marks ranking-eligible, read in key order. A Python model: a stop of the rule fails the build here. It reads the series,
+      so it runs after they are loaded (tag pub_after_series). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      legend_scale_file: "{{ var('pub_target').legend_scale_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name: legend_scale_mw."}
+      - {name: value, description: "The scale in MW, as text with four decimals."}
+      - {name: unit, description: "The scale's unit: MW."}
+
+  - name: pub_build_definition
+    description: >-
+      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, merged on (run_id, name). A
+      definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after the
+      run's series are loaded (tag pub_after_series); the table's other writers are the build record's and the loaders' and the seal's.
+    config:
+      schema: metadata
+      tags: [pub_after_series]
+      # dbt-duckdb's merge: nothing when matched (the recorded definition stays), an insert by name of a definition the run does not hold yet
+      merge_clauses:
+        when_matched:
+          - {action: do_nothing}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives metadata.build_definition: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro, pub_scenario_runner]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the definition was recorded for."}
+      - {name: name, description: "The definition's name."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."
