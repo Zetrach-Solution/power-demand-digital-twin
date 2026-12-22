@@ -47,14 +47,12 @@ test("single clicks on the splitter step the inspector through its widths, and t
   await page.goto("/__slots?dock=1");
   const splitter = page.getByTestId("dock-splitter");
   expect(await inspectorWidth(page)).toBe(288);
-  const seen: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    // A click whose position is read again each time: the splitter moves with the width.
+  // Each click is read where the splitter is now (it moves with the width); the step lands once the double-click interval has passed.
+  for (const want of [560, 280, 288]) {
     const box = (await splitter.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    seen.push(await inspectorWidth(page));
+    await expect.poll(() => inspectorWidth(page)).toBe(want);
   }
-  expect(seen).toEqual([560, 280, 288]);
   await expect(splitter).toHaveAttribute("aria-valuenow", "288");
   const dock = Math.round((await page.getByTestId("inspector-dock").boundingBox())!.width);
   const map = Math.round((await page.getByTestId("dock-map").boundingBox())!.width);
@@ -70,5 +68,18 @@ test("a press that jitters less than 4 px is still a click, not a drag", async (
   await page.mouse.down();
   await page.mouse.move(x - 2, y);
   await page.mouse.up();
+  await expect.poll(() => inspectorWidth(page)).toBe(560);
+});
+
+test("a double-click still resets to the default, and does not step the width first", async ({ page }) => {
+  await page.goto("/__slots?dock=1");
+  const splitter = page.getByTestId("dock-splitter");
+  await splitter.focus();
+  await page.keyboard.press("End");
   expect(await inspectorWidth(page)).toBe(560);
+  await splitter.dblclick();
+  expect(await inspectorWidth(page)).toBe(288);
+  // No step is left pending to land after the reset.
+  await page.waitForTimeout(400);
+  expect(await inspectorWidth(page)).toBe(288);
 });

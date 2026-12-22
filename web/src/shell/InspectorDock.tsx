@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { drawerWidth, SHEET_SNAPS, useBand } from "./band";
 import {
+  CLICK_STEP_DELAY,
   INSPECTOR,
   dockWidth,
   loadInspector,
@@ -117,6 +118,24 @@ export function InspectorDock({
     change({ ...state, width: next });
   };
   // A press that moves the pointer the drag slop or more drags the splitter; one released before that is a single click, which steps the width (WCAG 2.2 SC 2.5.7: no dragging needed).
+  // The step waits out the double-click interval: a second click inside it cancels the step, and the double-click resets to the default as before (the splitter has not moved under the pointer).
+  const step = useRef<() => void>(() => {});
+  useEffect(() => {
+    step.current = () => change({ ...state, width: widthAfterClick(width, available, viewport) });
+  });
+  const pendingStep = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelStep = () => {
+    if (pendingStep.current !== null) clearTimeout(pendingStep.current);
+    pendingStep.current = null;
+  };
+  useEffect(() => cancelStep, []);
+  const onClickUp = () => {
+    if (pendingStep.current !== null) return cancelStep();
+    pendingStep.current = setTimeout(() => {
+      pendingStep.current = null;
+      step.current();
+    }, CLICK_STEP_DELAY);
+  };
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     press.current = { x: e.clientX, dragged: false };
@@ -135,7 +154,7 @@ export function InspectorDock({
     press.current = null;
     if (!p) return;
     e.currentTarget.releasePointerCapture(e.pointerId);
-    if (!p.dragged) change({ ...state, width: widthAfterClick(width, available, viewport) });
+    if (!p.dragged) onClickUp();
   };
   const onPointerCancel = () => {
     press.current = null;
@@ -381,7 +400,10 @@ export function InspectorDock({
             className="group relative w-[7px] shrink-0 cursor-col-resize focus-visible:outline-hidden"
             style={{ touchAction: "none" }}
             onKeyDown={onSplitterKey}
-            onDoubleClick={() => change({ ...state, width: null })}
+            onDoubleClick={() => {
+              cancelStep();
+              change({ ...state, width: null });
+            }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}

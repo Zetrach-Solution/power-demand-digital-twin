@@ -68,6 +68,9 @@ export function widthAfterClick(width: number, available: number, viewport: numb
   return presets.find((p) => p > width) ?? presets[0]!;
 }
 
+/** A single click steps the width this many ms after it, so that a second click inside the double-click interval makes it a double-click, which resets to the default, instead. */
+export const CLICK_STEP_DELAY = 300;
+
 /** A press on the splitter that moves less than this many px before it is released is a click, not a drag. */
 export const DRAG_SLOP = 4;
 
