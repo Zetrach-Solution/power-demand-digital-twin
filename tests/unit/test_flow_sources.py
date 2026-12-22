@@ -95,6 +95,9 @@ def changed(**kw):
 
 unheld = copy.deepcopy(yr)
 del unheld["sources"][0]["hold"]
+unheld_years = copy.deepcopy(y)                                  # the two years, neither held nor named by a load authority
+for s in unheld_years["sources"]:
+    del s["hold"]
 # a lifted year (load_authority, no hold), loaded: its own files, the previous year's last hour (an hour-ending file's
 # 1 April 00:00, written here by spill_plan), and the rows of another year's files it declares exactly
 lifted_decl = copy.deepcopy(yr)
@@ -131,7 +134,7 @@ PROBLEM_CASES = [
     ("a declared entry of another year's rows passes the declaration check", yr, ym, yl, None),
     ("an entry without an accepted ruling is named", changed(validator_ruling="pending"), ym, yl,
      "not accepted by the Validator"),
-    ("an entry on a year that is not held is named", unheld, ym, yl, "not held"),
+    ("an entry on a year that is not held passes the declaration check (#1511)", unheld, ym, yl, None),
     ("an hour range outside the leaf's fiscal year is named", changed(ts_to="2023-04-01 00:00"), ym, yl,
      "lies outside FY2022"),
     ("an entry naming the leaf's own year is named", changed(from_fiscal_year=2022), ym, yl, "another fiscal year"),
@@ -169,6 +172,12 @@ DB_CASES = [
     ("a previous year's file whose first row is before 1 April 00:00 is named", lifted,
      leaf(own + [(spilled[0], "2022-03-31 23:00", spilled[2], "163"), a, b]), "loaded but not declared"),
     ("the FY2024 leaf with its own files only passes", fy24, leaf24(own24), None),
+    ("an empty FY2024 leaf is named", fy24, dbq3, "nothing is loaded"),
+    # #1511: a year other than FY2024 loads when it is released and published, so an unheld year may hold nothing yet
+    ("an unheld year with nothing loaded yet passes", unheld_years, dbq3, None),
+    ("an unheld year holding only its declared rows from another year passes", unheld, leaf([a, b]), None),
+    ("an unheld year holding one of its own files but not the other is named", unheld_years, leaf(own[:1]),
+     "declared but not loaded"),
     ("a previous year's last hour in the FY2024 leaf is named", fy24,
      leaf24(own24 + [("prev.xlsx", "2024-04-01 00:00", "2024-04-01 00:00", "186")]), "loaded but not declared"),
 ]

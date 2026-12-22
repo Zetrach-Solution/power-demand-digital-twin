@@ -42,10 +42,11 @@
 # is loaded from <utility>/raw/fy2024: a per-year load from an archive filters on time, and never counts FY2024 twice. A file's
 # own download_base is used where the publisher serves one year from two directories. `same_bytes_as` names a copy that
 # was already on disk under another name with the same bytes; it is not declared and nothing loads it, and the entry
-# is its provenance. Each of these years carries a `hold`: it is collected, logged and pinned, and
-# dt/ingest/flow_declaration.files_for refuses to load it until a pull request lifts the hold. A lifted year names the
-# authority for its load in `load_authority` instead. That lifts the load hold only: whether a loaded year opens to
-# the engine is the Validator's declaration, and needs the year's device crosswalk first (the Lead, 2026-10-30).
+# is its provenance. A declared year is loaded, audited and published when it is released (#1511): every reader of
+# public_data.flow_measured scopes by fiscal_year. A year loaded before then by a pull request's GO names it in `load_authority`.
+# Whether a loaded year opens to the engine is the Validator's declaration (validation.flow_truth_year), and needs the
+# year's device crosswalk first (the Lead, 2026-10-30); public_data.flow_estimation_input returns declared years alone.
+# A `hold` on a year still keeps it from publish, with its reason; no year carries one today.
 version: 1
 sources:
   - utility: HOKURIKU
@@ -80,7 +81,6 @@ sources:
     download_base: https://nw.tohoku-epco.co.jp/consignment/system/demand/data/
     raw_dir: tohoku/raw/fy2020
     fetch_dir: tohoku/raw/fy2020
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^ju-sohai_0[23]-02[.]csv$'
     files:
       - {filename: ju-sohai_02-02.csv}
@@ -93,7 +93,6 @@ sources:
     download_base: https://nw.tohoku-epco.co.jp/consignment/system/demand/data/
     raw_dir: tohoku/raw/fy2021
     fetch_dir: tohoku/raw/fy2021
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^ju-sohai_0[23]-2021[.]csv$'
     files:
       - {filename: ju-sohai_02-2021.csv}
@@ -106,7 +105,6 @@ sources:
     download_base: https://nw.tohoku-epco.co.jp/consignment/system/demand/data/
     raw_dir: tohoku/raw/fy2022
     fetch_dir: tohoku/raw/fy2022
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^jisseki_(kikan|local)[0-9]{2}_(line|tr)_2022_[0-9]{2}[.]csv$'
     files:
       - {filename: jisseki_kikan01_line_2022_02.csv}
@@ -133,7 +131,6 @@ sources:
     download_base: https://nw.tohoku-epco.co.jp/consignment/system/demand/data/
     raw_dir: tohoku/raw/fy2023
     fetch_dir: tohoku/raw/fy2023
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^jisseki_(kikan|local)[0-9]{2}_(line|tr)_2023_[0-9]{2}[.]csv$'
     files:
       - {filename: jisseki_kikan01_line_2023_02.csv}
@@ -160,7 +157,6 @@ sources:
     download_base: https://nw.tohoku-epco.co.jp/consignment/system/demand/data/
     raw_dir: tohoku/raw/fy2025
     fetch_dir: tohoku/raw/fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     rows_from_other_years:
       - from_fiscal_year: 2024
         ts_from: "2025-04-01 00:00"
@@ -211,7 +207,6 @@ sources:
     download_base: https://www.rikuden.co.jp/nw_notification/attach/
     raw_dir: hokuriku/raw/fy2019
     fetch_dir: hokuriku/raw/fy2019
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(choryu|juyou)2019[.]csv$'
     files:
       - {filename: choryu2019.csv}
@@ -224,7 +219,6 @@ sources:
     download_base: https://www.rikuden.co.jp/nw_notification/attach/
     raw_dir: hokuriku/raw/fy2020
     fetch_dir: hokuriku/raw/fy2020
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(choryu|juyou)2020[.]csv$'
     files:
       - {filename: choryu2020.csv}
@@ -237,7 +231,6 @@ sources:
     download_base: https://www.rikuden.co.jp/nw_notification/attach/
     raw_dir: hokuriku/raw/fy2021
     fetch_dir: hokuriku/raw/fy2021
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(choryu|juyou)2021[.]csv$'
     files:
       - {filename: choryu2021.csv}
@@ -250,7 +243,6 @@ sources:
     download_base: https://www.rikuden.co.jp/nw_notification/attach/
     raw_dir: hokuriku/raw/fy2022
     fetch_dir: hokuriku/raw/fy2022
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(choryu|juyou)2022[.]csv$'
     files:
       - {filename: choryu2022.csv}
@@ -263,7 +255,6 @@ sources:
     download_base: https://www.rikuden.co.jp/nw_notification/attach/
     raw_dir: hokuriku/raw/fy2023
     fetch_dir: hokuriku/raw/fy2023
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^jisseki_(154ijou|local_(fukui|ishikawa|toyama))_(line|tr)_2023[.]csv$'
     files:
       - {filename: jisseki_154ijou_line_2023.csv}
@@ -303,7 +294,6 @@ sources:
     download_base: https://www.yonden.co.jp/nw/assets/line_access/main/
     raw_dir: shikoku/raw/fy2019
     fetch_dir: shikoku/raw/fy2019
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(line|tr)_chouryu_2019[.]csv$'
     files:
       - {filename: line_chouryu_2019.csv}
@@ -316,7 +306,6 @@ sources:
     download_base: https://www.yonden.co.jp/nw/assets/line_access/main/
     raw_dir: shikoku/raw/fy2020
     fetch_dir: shikoku/raw/fy2020
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(line|tr)_chouryu_2020[.]csv$'
     files:
       - {filename: line_chouryu_2020.csv}
@@ -329,7 +318,6 @@ sources:
     download_base: https://www.yonden.co.jp/nw/assets/line_access/main/
     raw_dir: shikoku/raw/fy2021
     fetch_dir: shikoku/raw/fy2021
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(line|tr)_chouryu_2021[.]csv$'
     files:
       - {filename: line_chouryu_2021.csv}
@@ -342,7 +330,6 @@ sources:
     download_base: https://www.yonden.co.jp/nw/assets/line_access/main/
     raw_dir: shikoku/raw/fy2022
     fetch_dir: shikoku/raw/fy2022
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^(line|tr)_chouryu(_(kagawa|ehime|tokushima|kochi))?_2022(04-11|12-03)?[.]csv$'
     files:
       - {filename: line_chouryu_2022.csv}
@@ -406,7 +393,6 @@ sources:
     download_base: https://www.yonden.co.jp/nw/assets/line_access/main/
     raw_dir: shikoku/raw/fy2023
     fetch_dir: shikoku/raw/fy2023
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     rows_from_other_years:
       - from_fiscal_year: 2024
         ts_from: "2023-04-01 00:00"
@@ -457,7 +443,6 @@ sources:
     download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/
     raw_dir: okinawa/raw/fy2019
     fetch_dir: okinawa/raw/fy2019
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyoryujisseki_[0-9]{6}[.]xlsx$'
     files:
       - {filename: tyoryujisseki_200501.xlsx}
@@ -469,7 +454,6 @@ sources:
     download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/
     raw_dir: okinawa/raw/fy2020
     fetch_dir: okinawa/raw/fy2020
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyoryujisseki_2020[.]xlsx$'
     files:
       - {filename: tyoryujisseki_2020.xlsx}
@@ -481,7 +465,6 @@ sources:
     download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/
     raw_dir: okinawa/raw/fy2021
     fetch_dir: okinawa/raw/fy2021
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyoryujisseki_2021[.]xlsx$'
     files:
       - {filename: tyoryujisseki_2021.xlsx}
@@ -493,7 +476,6 @@ sources:
     download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/
     raw_dir: okinawa/raw/fy2022
     fetch_dir: okinawa/raw/fy2022
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyoryu(jisseki)?_2022[.]xlsx$'
     files:
       - {filename: tyoryu_2022.xlsx, download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/local-jisseki/, same_bytes_as: okinawa/raw/tyoryu_2022.xlsx}
@@ -506,7 +488,6 @@ sources:
     download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/
     raw_dir: okinawa/raw/fy2023
     fetch_dir: okinawa/raw/fy2023
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyoryu(jisseki)?_2023[.]xlsx$'
     files:
       - {filename: tyoryu_2023.xlsx, download_base: https://www.okiden.co.jp/shared/xls/business-support/service/juyo-and-sohaiden/local-jisseki/, same_bytes_as: okinawa/raw/tyoryu_2023.xlsx}
@@ -534,7 +515,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2018
     fetch_dir: chubu/raw/fy2018
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_29.xlsx}
@@ -547,7 +527,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2019
     fetch_dir: chubu/raw/fy2019
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_41.xlsx}
@@ -560,7 +539,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2020
     fetch_dir: chubu/raw/fy2020
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_44.xlsx}
@@ -573,7 +551,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2021
     fetch_dir: chubu/raw/fy2021
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_48.xlsx}
@@ -586,7 +563,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2022
     fetch_dir: chubu/raw/fy2022
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_59.xlsx}
@@ -599,7 +575,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2023
     fetch_dir: chubu/raw/fy2023
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_71.xlsx, same_bytes_as: chubu/raw/rule_71_trunk_line_FY2023.xlsx}
@@ -614,7 +589,6 @@ sources:
     download_base: https://powergrid.chuden.co.jp/resource/goannai/hatsuden_kouri/takuso_kyokyu/rule/
     raw_dir: chubu/raw/fy2025
     fetch_dir: chubu/raw/fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^rule_[0-9]{2}[.](xlsx|xlsm)$'
     files:
       - {filename: rule_88.xlsm}
@@ -630,7 +604,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -643,7 +616,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -656,7 +628,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -669,7 +640,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -682,7 +652,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -705,7 +674,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2018-fy2024
     fetch_dir: chugoku/raw/fy2018-fy2024
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tyouryuujisseki2024_(line|tr)(_(tori|shima|oka|hiro|yama))?[.]csv$'
     files:
       - {filename: tyouryuujisseki2024_line.csv}
@@ -730,7 +698,6 @@ sources:
     download_base: https://www.energia.co.jp/nw/service/retailer/keitou/access/csv/
     raw_dir: chugoku/raw/fy2025
     fetch_dir: chugoku/raw/fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     rows_from_other_years:
       - from_fiscal_year: 2024
         ts_from: "2025-04-01 00:00"
@@ -773,7 +740,6 @@ sources:
     download_base: https://www.hepco.co.jp/network/con_service/public_document/zip/
     raw_dir: hokkaido/raw/fy2021-fy2025
     fetch_dir: hokkaido/raw/fy2021-fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tide_results_(transmission|transformer|trans_[0-9]{2})[.]zip$'
     files:
       - {filename: tide_results_transformer.zip, same_bytes_as: hokkaido/raw/tide_results_transformer.zip}
@@ -786,7 +752,6 @@ sources:
     download_base: https://www.hepco.co.jp/network/con_service/public_document/zip/
     raw_dir: hokkaido/raw/fy2021-fy2025
     fetch_dir: hokkaido/raw/fy2021-fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tide_results_(transmission|transformer|trans_[0-9]{2})[.]zip$'
     files:
       - {filename: tide_results_transformer.zip, same_bytes_as: hokkaido/raw/tide_results_transformer.zip}
@@ -799,7 +764,6 @@ sources:
     download_base: https://www.hepco.co.jp/network/con_service/public_document/zip/
     raw_dir: hokkaido/raw/fy2021-fy2025
     fetch_dir: hokkaido/raw/fy2021-fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tide_results_(transmission|transformer|trans_[0-9]{2})[.]zip$'
     files:
       - {filename: tide_results_trans_01.zip, same_bytes_as: hokkaido/raw/tide_results_trans_01.zip}
@@ -836,7 +800,6 @@ sources:
     download_base: https://www.hepco.co.jp/network/con_service/public_document/zip/
     raw_dir: hokkaido/raw/fy2021-fy2025
     fetch_dir: hokkaido/raw/fy2021-fy2025
-    hold: "not loaded: a fiscal year other than FY2024 enters public_data.flow_measured only after every consumer filters on it (charter section 3; #885, #887)"
     naming: '^tide_results_(transmission|transformer|trans_[0-9]{2})[.]zip$'
     files:
       - {filename: tide_results_trans_01.zip, same_bytes_as: hokkaido/raw/tide_results_trans_01.zip}

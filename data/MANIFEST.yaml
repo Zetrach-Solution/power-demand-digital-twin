@@ -3,12 +3,12 @@
 # Regenerate with: python governance/data_manifest.py --write
 as_of: '2026-12-01 09:24:59'
 file_count: 4106
-total_bytes: 7417134232
+total_bytes: 7417128245
 sources:
   (root):
     files: 3
-    bytes: 192568
-    sha256: bee355924fce1ebbca52ee8c98051e17c9e6b38c225b954bc96d91497859d780
+    bytes: 186581
+    sha256: 11cf16897e69a3dac2626816900a7d46f05293cf6e603fdced5c9d2f1c1fe1dd
   PV:
     files: 3
     bytes: 142561497
@@ -3250,7 +3250,7 @@ files:
   flow_fy2024/tier1_profiles_fy2024.npz: [17322, 1f1c4d5aab8b0c17fa2ae02a198d0f7435dc841038a67017a0a7f6ff78c81ef9]
   flow_fy2024_manifest.csv: [2715, a54f290d21e8e1281496820b1c0263fba1c80d1fe2f2389130479e858a3692d0]
   flow_retrievals.csv: [107066, 6f75ad73ece0479a5ed547db91a228ec31b99cde67e8f51f3d58b24529d439fc]
-  flow_sources.yaml: [82787, de00341b31efb3a1a00a81e05c48b6278a667e355b0de10112025888c8e4806e]
+  flow_sources.yaml: [76800, 60e4c0535b58eda566b29c1dd823bb6f60060b7d0bceaaa656f972c23404b92f]
   hokkaido/integrated/hokkaido_deliverable.parquet: [172757, 3a994ff21f0eb3e777ceb713b1f2d4494f182e4eb8f6d8e7c101431ef3f62083]
   hokkaido/matsuo/matsuo_hokkaido.kml: [2233172, e9e956c3512b4ac7ae98a449c2aa45355285bc192331706316a3c10071c8d80a]
   hokkaido/published/sys_capa_local01.zip: [2951, 6569ab7c7f55854c63b9791e96d22ae32b841c70ede5de9053218bcd962a77c3]

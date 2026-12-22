@@ -49,16 +49,14 @@ def accepted(entry):
 def other_year_entry_problems(s):
     """The declaration side of `rows_from_other_years`: rows of another year's files that a held leaf already holds
     (a FY2024 file's last hour, stamped 24:00 and kept as the next year's first; a publisher's mislabelled year, which
-    migrate_004's precedent leaves as written in the raw layer). Allowed on a held block, and on a block whose hold a
-    pull request lifted (`load_authority`): the rows stay in the leaf when the year's own files load beside them
-    (KYUSHU FY2023, the Lead's GO of 2026-11-01). Each entry names the other year, its files, an hour range inside this
-    leaf's fiscal year, the exact row count, its evidence and an accepted Validator ruling."""
+    migrate_004's precedent leaves as written in the raw layer). Allowed on any block: the rows stay in the leaf when the
+    year's own files load beside them (KYUSHU FY2023, the Lead's GO of 2026-11-01; every year since #1511). Each entry names
+    the other year, its files, an hour range inside this leaf's fiscal year, the exact row count, its evidence and an
+    accepted Validator ruling."""
     out, tag = [], f"{s.get('utility')} FY{s.get('fiscal_year')}"
     entries = s.get("rows_from_other_years")
     if entries is None:
         return out
-    if not s.get("hold") and not s.get("load_authority"):
-        return [f"{tag}: rows_from_other_years is declared on a year that is not held and names no load authority"]
     fy, seen = s.get("fiscal_year"), set()
     for i, e in enumerate(entries if isinstance(entries, list) else [None]):
         label = f"{tag}: rows_from_other_years[{i}]"
@@ -292,8 +290,8 @@ def db_problems(declared, run):
         spill = {f for f, (lo, hi, _) in per_file.items()
                  if fy != LEGACY_YEAR and f in prev_names and f not in verbatim | held and lo == hi == first}
         loaded = set(per_file) - claimed - spill
-        if not loaded:
-            out.append(f"{u} FY{fy}: nothing is loaded")
+        if not loaded:      # a year other than FY2024 loads when it is released and published (#1511); until then its leaf may be empty
+            out += [f"{u} FY{fy}: nothing is loaded"] if fy == LEGACY_YEAR else []
             continue
         missing = sorted(verbatim - loaded) if loaded <= verbatim else sorted(held - loaded)
         extra = sorted(loaded - (verbatim if loaded <= verbatim else held))

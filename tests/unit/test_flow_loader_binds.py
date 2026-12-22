@@ -27,28 +27,8 @@ H1, H2 = "0123456789abcdef" * 4, "fedcba9876543210" * 4
 GIT = "0f2be5c"
 
 
-# ---- the old builders, verbatim (dt/ingest/flow_reload.py before #345's slice 3a) ------------------------------------
-def old_declared_year_sql(util, years, declaration=fr.TRUTH_YEAR):
-    if not years:
-        return ""
-    if not re.fullmatch(r"[a-z_]+\.[a-z_]+", declaration):
-        raise ValueError(f"flow_reload: {declaration!r} is not a plain schema.table name")
-    arr = ",".join(str(int(y)) for y in sorted(set(years)))
-    return f"""DO $declared$
-DECLARE missing text;
-BEGIN
-  IF to_regclass('{declaration}') IS NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: {declaration} does not exist, so no year other than FY{fr.LEGACY_YEAR} is declared by the Validator; nothing loaded';
-  END IF;
-  SELECT string_agg(y::text, ', ' ORDER BY y) INTO missing FROM unnest(ARRAY[{arr}]) AS y
-   WHERE NOT EXISTS (SELECT 1 FROM {declaration} d WHERE d.utility = '{util}' AND d.fiscal_year = y);
-  IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: fiscal year % has no row in {declaration} (the Validator has not declared its answer key); nothing loaded', missing;
-  END IF;
-END $declared$;
-"""
-
-
+# ---- the old builders, verbatim (dt/ingest/flow_reload.py before #345's slice 3a), less the load-time declaration check
+# ($declared$) that #1511 removed: a released year loads whether or not the Validator has declared it ---------------------
 def old_require_sql(util, years, schema=fr.SCHEMA):
     ys = fr._check(util, years, schema)
     needed = [f"{schema}.flow_measured_{util.lower()}"] + [fr.leaf(util, y, schema) for y in ys]
@@ -113,15 +93,10 @@ END $others$;"""
 
 
 def old_build_script(util, fiscal_year, csv_text, spill=None, schema=fr.SCHEMA, transaction=True, after_sql="",
-                     declaration=fr.TRUTH_YEAR, meta_schema="metadata"):
+                     meta_schema="metadata"):
     fiscal_year, spill = int(fiscal_year), dict(spill or {})
     ys = fr._check(util, [fiscal_year] + [int(y) for y in spill], schema)
     ylist = ",".join(str(y) for y in ys)
-    guard = (
-        old_declared_year_sql(util, [y for y in ys if y != fr.LEGACY_YEAR], declaration)
-        if fiscal_year != fr.LEGACY_YEAR
-        else ""
-    )
     spill_sql = "".join(
         f"\nDELETE FROM {fr.leaf(util, int(y), schema)} WHERE utility = '{util}' AND (source_file, source_sha256) IN ("
         + ", ".join(f"('{n}', '{h}')" for n, h in files)
@@ -132,7 +107,7 @@ def old_build_script(util, fiscal_year, csv_text, spill=None, schema=fr.SCHEMA, 
         replace_sql, others_check = f"TRUNCATE {fr.leaf(util, fiscal_year, schema)};", ""
     else:
         replace_sql, others_check = old_own_year_sql(util, fiscal_year, schema, meta_schema)
-    body = f"""{guard}{old_require_sql(util, ys, schema)}
+    body = f"""{old_require_sql(util, ys, schema)}
 CREATE TEMP TABLE _flagged ON COMMIT DROP AS
   SELECT DISTINCT fiscal_year, equipment_id FROM {schema}.flow_measured
    WHERE utility = '{util}' AND fiscal_year IN ({ylist}) AND is_lt_truth;
@@ -172,9 +147,6 @@ SCHEMAS = [{}, {"schema": "fr_test", "meta_schema": "fr_test"}]
 @pytest.mark.parametrize(("util", "fy"), LOADS)
 def test_the_guard_blocks_bind_to_the_old_text(util, fy):
     years = sorted({fy, *(y for y in (fy - 1, fy + 1) if y in fr.LEAF_YEARS)})
-    for declaration in (fr.TRUTH_YEAR, "fr_test.flow_truth_year"):
-        assert fr.declared_year_sql(util, years, declaration) == old_declared_year_sql(util, years, declaration)
-    assert fr.declared_year_sql(util, [], fr.TRUTH_YEAR) == ""
     for schema in (fr.SCHEMA, "fr_test"):
         assert fr.require_sql(util, years, schema) == old_require_sql(util, years, schema)
         assert fr.flagged_query(util, years, schema) == old_flagged_query(util, years, schema)
@@ -219,12 +191,12 @@ CSV = 'TEPCO,2024,line,66kV/a_line#1,2024-04-01 01:00:00,1.5,1,"x, y",66,,,s,f.c
 def test_the_whole_reload_script_binds_to_the_old_text(util, fy):
     sid = f"tso_flow_{util.lower()}_fy{fy}"
     for spill in _spills(fy):
-        for kw in ({}, {"schema": "fr_test", "meta_schema": "fr_test", "declaration": "fr_test.flow_truth_year",
-                        "transaction": False}):
+        for kw in ({}, {"schema": "fr_test", "meta_schema": "fr_test", "transaction": False}):
             meta = {k: v for k, v in kw.items() if k in ("schema", "meta_schema")}
             after = fr.finish_sql(sid, 4182, util, **meta)
             new = fr.build_script(util, fy, CSV, spill, after_sql=after, **kw)
             assert new == old_build_script(util, fy, CSV, spill, after_sql=after, **kw), (util, fy, spill, kw)
+            assert "flow_truth_year" not in new and "$declared$" not in new                 # no year waits on a declaration (#1511)
 
 
 def test_the_inline_copy_data_is_never_parsed_for_placeholders():
@@ -243,10 +215,8 @@ def test_the_exit_handler_marks_a_batch_failed_with_the_old_text():
 
 
 def test_a_do_block_refuses_a_utility_that_could_close_its_body():
-    # inside $declared$ ... $declared$ a bound literal is still body text: only a plain code reaches it
-    for util in ("TEPCO$declared$", "TEPCO'", "tepco"):
-        with pytest.raises(ValueError):
-            fr.declared_year_sql(util, [2025])
+    # inside $others$ ... $others$ a bound literal is still body text: only a plain code reaches it
+    for util in ("TEPCO$others$", "TEPCO'", "tepco"):
         with pytest.raises(ValueError):
             fr.own_year_sql(util, 2025)
 

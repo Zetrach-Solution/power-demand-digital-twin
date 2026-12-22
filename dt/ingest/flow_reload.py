@@ -36,16 +36,10 @@ name alone is not enough: some publishers reuse a year-less name every year (Chu
 local10_tr.csv), so a FY2024 reload would otherwise delete FY2025's rows from its own file of the same
 name (the Reviewer on Zetrach-Solution/power-grid-dt-history#870). A spill row without a sha256 is refused.
 
-A year waits for its answer key (2026-10-24, the Validator's ruling on Zetrach-Solution/power-grid-dt-history#870). The estimation input is
-flow_measured minus the answer-key devices of `validation.flow_truth_membership`, so a year with no
-membership rows passes whole, its answer-key devices included. A year other than FY2024 is therefore
-loaded only after the Validator has declared it: the script's first statement looks for a row of
-(utility, fiscal year) in `validation.flow_truth_year` for the declared year and for every spill year
-other than FY2024, and raises, rolling the whole load back, while the table does not exist or the row
-is missing. The check sits inside the reload's transaction, so no loader can skip it and nothing can
-change between the check and the rows. It reads that a declaration exists, never which devices it
-names. FY2024 is exempt and its script is unchanged: its membership was written by migrate_028
-before the per-year declaration existed.
+Availability is not usage (#1511, the Lead's ruling of 2026-12-22). A released year is loaded, and published after its audit,
+whether or not the Validator has declared it in `validation.flow_truth_year`: the reload reads no `validation` table. Whether a
+year is used is its consumers' job: `public_data.flow_estimation_input` returns only declared years (migrate_041, contract C1),
+and every reader of `flow_measured` scopes by `fiscal_year` (tests/unit/test_dbt_project.py).
 
 Values are bound, never formatted into the SQL (#345): the utility, the source id, the batch id, the source files and
 their sha256 and the messages go in as psycopg binds them (`dt.db.bind`), which is the text the old f-strings wrote for
@@ -93,7 +87,6 @@ def _check(util, years, schema):
 
 _FILE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-TRUTH_YEAR = "validation.flow_truth_year"  # the Validator's per-year declaration (written by the Validator, never a loader)
 _NAME = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
 
 
@@ -115,40 +108,6 @@ def _plain_util(util):
 def _ints(values):
     """A comma-separated list of integers, each a psycopg literal (the digits), for an ARRAY[...] or an IN (...)."""
     return sql.SQL(",").join(sql.Literal(int(v)) for v in values)
-
-
-def declared_year_sql(util, years, declaration=TRUTH_YEAR):
-    """A DO block that raises unless `declaration` exists and holds a (utility, fiscal_year) row for each of
-    `years`; empty when `years` is empty."""
-    if not years:
-        return ""
-    _plain_util(util)
-    if not re.fullmatch(r"[a-z_]+\.[a-z_]+", declaration):
-        raise ValueError(f"flow_reload: {declaration!r} is not a plain schema.table name")
-    query = sql.SQL("""DO $declared$
-DECLARE missing text;
-BEGIN
-  IF to_regclass(%(declaration)s) IS NULL THEN
-    RAISE EXCEPTION %(absent)s;
-  END IF;
-  SELECT string_agg(y::text, ', ' ORDER BY y) INTO missing FROM unnest(ARRAY[{years}]) AS y
-   WHERE NOT EXISTS (SELECT 1 FROM {declaration} d WHERE d.utility = %(util)s AND d.fiscal_year = y);
-  IF missing IS NOT NULL THEN
-    RAISE EXCEPTION %(undeclared)s, missing;
-  END IF;
-END $declared$;
-""").format(years=_ints(sorted(set(years))), declaration=plain_name(declaration))
-    return bind(
-        query,
-        {
-            "declaration": declaration,
-            "util": util,
-            "absent": f"flow reload of {util}: {declaration} does not exist, so no year other than "
-            f"FY{LEGACY_YEAR} is declared by the Validator; nothing loaded",
-            "undeclared": f"flow reload of {util}: fiscal year % has no row in {declaration} "
-            "(the Validator has not declared its answer key); nothing loaded",
-        },
-    )
 
 
 def spill_plan(fiscal_year, rows):
@@ -344,15 +303,13 @@ def build_script(
     schema=SCHEMA,
     transaction=True,
     after_sql="",
-    declaration=TRUTH_YEAR,
     meta_schema="metadata",
 ):
     """The whole reload as one psql script: the declared `fiscal_year`'s leaf is replaced whole; in each
     adjacent year of `spill` ({year: [(source file name, sha256)]}, from spill_plan) only that load's own
     files' rows are deleted. With transaction=False the caller supplies BEGIN/COMMIT (the tests wrap it in a
     transaction they roll back). `after_sql` runs inside the transaction after the flagged set is
-    verified, so it commits or rolls back with the rows. A declared year other than FY2024 first needs
-    its row, and each spill year other than FY2024 its own, in `declaration` (declared_year_sql), and replaces
+    verified, so it commits or rolls back with the rows. A declared year other than FY2024 replaces
     only its own earlier rows in its leaf (own_year_sql)."""
     fiscal_year, spill = int(fiscal_year), dict(spill or {})
     if any(abs(int(y) - fiscal_year) != 1 for y in spill):
@@ -366,11 +323,6 @@ def build_script(
             )
     ys = _check(util, [fiscal_year] + [int(y) for y in spill], schema)
     flows, years = plain_name(f"{schema}.flow_measured"), _ints(ys)
-    guard = (
-        declared_year_sql(util, [y for y in ys if y != LEGACY_YEAR], declaration)
-        if fiscal_year != LEGACY_YEAR
-        else ""
-    )
     spill_sql = "".join(
         bind(
             sql.SQL(
@@ -430,7 +382,6 @@ END $verify$;
     # psql's to read, never parsed for placeholders, and nor is after_sql, which its own builder bound.
     body = "".join(
         [
-            guard,
             require_sql(util, ys, schema),
             capture,
             replace_sql,
@@ -537,8 +488,8 @@ def staged_digest(rows):
 
 def stage_script(util, fiscal_year, rows, schema=SCHEMA, transaction=True, meta_schema="metadata"):
     """The stage as one psql script: the staged rows of (utility, declared year) are deleted, `rows` are copied into AUDIT with the declared
-    year, and each batch the rows name records their staged_digest in its load_spec. No flag capture, no declaration check and no DDL of
-    flow_measured: the publish runs those, through run_reload."""
+    year, and each batch the rows name records their staged_digest in its load_spec. No flag capture and no DDL of flow_measured: the
+    publish runs the flag capture, through run_reload."""
     _plain_util(util)
     fiscal_year = int(fiscal_year)
     audit = plain_name(f"{schema}.{AUDIT}")
@@ -628,7 +579,6 @@ def run_reload(
     fiscal_year,
     schema=SCHEMA,
     after_sql="",
-    declaration=TRUTH_YEAR,
     meta_schema="metadata",
     stage=False,
 ):
@@ -669,7 +619,6 @@ def run_reload(
         spill,
         schema,
         after_sql=after_sql,
-        declaration=declaration,
         meta_schema=meta_schema,
     )
     p = db.psql(["-v", "ON_ERROR_STOP=1", "-q"], input=script.encode("utf-8"), capture_output=True)
