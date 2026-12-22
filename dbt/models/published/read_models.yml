@@ -99,7 +99,7 @@ sources:
           - {name: basis, data_type: text, description: "The basis marker: built on a published flow, or model estimate. Empty where the substation shows no value."}
           - {name: reason, data_type: text, description: "Why the substation shows no value on this side, where it shows none: no published flow, no capacity, a shared series or an hour of negative demand."}
       - name: lens_unit
-        description: "The units of the municipality and prefecture lenses: each unit's column in the lens frame, its public name, its prefecture, its grain, its coverage, a label point and its polygon. A lens value is an allocation of estimated substation values by public weights, never a measurement. Filled by db/pub/load_lens.py."
+        description: "The units of the municipality and prefecture lenses: each unit's column in the lens frame, its public name, its prefecture, its grain, its coverage, a label point and its polygon. A lens value is an allocation of estimated substation values by public weights, never a measurement. Built by dbt (target pub, pub_lens_unit) from the run's roster and series and the two lens input files."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: lens, data_type: text, description: "The lens: municipality or prefecture."}
@@ -114,7 +114,7 @@ sources:
           - {name: centre_lat, data_type: double precision, description: "The latitude of the unit's label point."}
           - {name: geometry, data_type: jsonb, description: "The unit's polygon as GeoJSON, simplified with its topology preserved. Empty where the polygon file does not carry the unit."}
       - name: lens_frame
-        description: "The frame of a lens and variable: hourly values of every unit, allocated from the substation series by public weights (dt/publish/lens.py). Filled by db/pub/load_lens.py."
+        description: "The frame of a lens and variable: hourly values of every unit, allocated from the substation series by public weights (dt/publish/lens.py). Built by dbt (target pub, pub_lens_frame) from the run's roster and series and the two lens input files."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the frame was built from."}
           - {name: lens, data_type: text, description: "The lens: municipality or prefecture."}
