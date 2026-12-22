@@ -77,7 +77,7 @@ describe("the scenario routes over the contract mock", () => {
     ).toEqual(["AREA_A/S01", "AREA_A/S02"]);
   });
 
-  it("lists the member's runs newest first, each once across pages, with the project as entered", async () => {
+  it("lists the member's runs newest first, each once across pages, with the project and base case as entered", async () => {
     const seen: string[] = [];
     let token: string | undefined;
     let pages = 0;
@@ -93,7 +93,9 @@ describe("the scenario routes over the contract mock", () => {
     expect(first.run_id).toBe(seen[0]);
     expect(seen).toEqual([...seen].sort().reverse()); // the fixture's ids rise with its times: newest first
     expect(first.modifications).toEqual(spec(800).modifications);
+    expect(first.base_case).toEqual(spec(800).base_case);
     expect(Object.keys(first).sort()).toEqual([
+      "base_case",
       "created_at",
       "modifications",
       "run_id",

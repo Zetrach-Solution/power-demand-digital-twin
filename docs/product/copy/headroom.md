@@ -514,6 +514,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
   "What-if, kind" row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"); a row re-opens its run.
   "What-if, my scenarios, more" loads the next page; "What-if, my scenarios, none" is the list with no run.
+- **Scenario comparison** ([#1488](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1488)): a
+  succeeded run of the list that names the selected substation has a "What-if, compare, select" box; ticking two
+  opens "What-if, compare", the two runs side by side, never a ranking. The headroom shows once, with "What-if, share"
+  under each project's "What-if, my scenarios, project" row; the table is "What-if, column, base", the two runs, each
+  headed by its project row in the order ticked, and "What-if, compare, difference", the second less the first. A KPI
+  one run lacks is empty on that side and in the difference, never zero. No mark picks the smaller value. Two runs on
+  different base cases read "What-if, compare, different base case" and no table. "What-if, compare, end" closes it.
 
 | Key | EN |
 |---|---|
@@ -571,6 +578,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, my scenarios, project | {kind} at {station}, {size} {unit} |
 | What-if, my scenarios, more | Show earlier runs |
 | What-if, my scenarios, none | You have not run a project yet. |
+| What-if, compare | Two of my runs side by side |
+| What-if, compare, select | Compare |
+| What-if, compare, difference | Difference, second run less first |
+| What-if, compare, different base case | These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them. |
+| What-if, compare, end | Stop comparing |
 
 JA UI copy:
 
@@ -629,6 +641,11 @@ JA UI copy:
 | What-if, my scenarios, project | {station}の{kind}、{size} {unit} |
 | What-if, my scenarios, more | それより前の試算を表示 |
 | What-if, my scenarios, none | まだ試算した事業はありません。 |
+| What-if, compare | 試算の比較 |
+| What-if, compare, select | 比較する |
+| What-if, compare, difference | 差(後の試算から先の試算を引いた値) |
+| What-if, compare, different base case | もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。 |
+| What-if, compare, end | 比較を終える |
 ```
 
 ## Open before it ships

@@ -192,7 +192,8 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
     assert work == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_FIRST, ("sub-1", 21)),
                     (store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_AFTER, ("sub-1", *after, 3))]
     for sql in (store.SCENARIO_LIST_FIRST, store.SCENARIO_LIST_AFTER):
-        assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications FROM")
+        assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
+                              "spec_json->'base_case' AS base_case FROM")                                  # the base case beside the project (#1488)
         assert "WHERE subject = %s" in sql and sql.endswith("ORDER BY created_at DESC, run_id DESC LIMIT %s")
         assert "organisation" not in sql and ORG not in sql and "sub-1" not in sql                       # bound; RLS bounds the organisation
         for column in ("subject,", "dag_run_id", "error", "organisation"):

@@ -135,3 +135,55 @@ for (const lang of ["en", "ja"] as const)
       .analyze();
     expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });
+
+// A scenario comparison (#1488): two succeeded runs at one station, ticked under my scenarios, side by side with their difference beside the headroom; a reload
+// resumes the view through ?compare=, and ending it drops the parameter.
+for (const lang of ["en", "ja"] as const)
+  test(`a member ticks two of their runs at one station and reads both and the difference: ${lang}`, async ({
+    page,
+  }) => {
+    test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    const rows = SERVED_COPY.headroom![lang]!;
+    await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    const ids: string[] = [];
+    for (const size of ["2000", "4000"]) {
+      await page.getByTestId("whatif-size_kw").fill(size);
+      await page.getByTestId("whatif-submit").click();
+      await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+      ids.push(/[?&]run=([0-9a-f-]{36})/.exec(page.url())![1]!);
+    }
+    const mine = page.getByTestId("whatif-runs");
+    for (const id of ids) {
+      const tick = mine.locator(`[data-testid="whatif-run-select"][data-run="${id}"]`);
+      await expect(tick).toHaveAccessibleName(new RegExp(rows["What-if, compare, select"]!));
+      await tick.focus();
+      await page.keyboard.press("Space");
+    }
+    await expect(page).toHaveURL(new RegExp(`[?&]compare=${ids[1]}`));
+    const view = page.getByTestId("whatif-compare-runs");
+    await expect(view).toContainText(rows["What-if, compare"]!);
+    await expect(view.getByTestId("whatif-share")).toHaveCount(2);
+    await expect(view).toContainText(rows["What-if, compare, difference"]!);
+    const overload = view.locator('[data-testid="whatif-runs-kpi"][data-kpi="overload_hours"]');
+    for (const cell of ["whatif-base", "whatif-first", "whatif-second", "whatif-difference"])
+      await expect(overload.getByTestId(cell)).toContainText(rows["What-if, unit, hours"]!);
+
+    // A reload resumes the view; ending it drops ?compare= and leaves the runs.
+    await page.reload();
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    await expect(page.getByTestId("whatif-compare-runs")).toBeVisible({ timeout: 30_000 });
+    const result = await new AxeBuilder({ page })
+      .include('[data-testid="whatif"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    await page.getByTestId("whatif-compare-end").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("whatif-compare-runs")).toHaveCount(0);
+    expect(page.url()).not.toContain("compare=");
+  });

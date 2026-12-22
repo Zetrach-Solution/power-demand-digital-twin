@@ -226,7 +226,7 @@ def add_routes(
         request: Request, page_size: str | None = None, page_token: str | None = None
     ) -> Any:  # as text: runs_page reads them, so a bad one is the fixed 400
         """The caller's own runs (the token's subject, within its organisation), newest first, a page at a time: runs, each the status route's five
-        fields and the spec's modifications, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other
+        fields, the spec's modifications and its base_case, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other
         parameter, a repeat, a page_size outside 1 to RUNS_PAGE_MAX or a page_token this route did not give."""
         organisation, subject = request.scope.get("organisation"), request.scope.get("subject")
         if (
@@ -248,7 +248,14 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         more, rows = len(rows) > size, rows[:size]
         return {
-            "runs": [{**run_answer(r), "modifications": modifications_of(r)} for r in rows],
+            "runs": [
+                {
+                    **run_answer(r),
+                    "modifications": modifications_of(r),
+                    "base_case": base_case_of(r),
+                }
+                for r in rows
+            ],
             "next_page_token": page_token_of(rows[-1]) if more else None,
         }
 
@@ -450,6 +457,13 @@ def modifications_of(row: dict[str, Any]) -> list[Any]:
     found = row.get("modifications")
     found = json.loads(found) if isinstance(found, str | bytes) else found
     return found if isinstance(found, list) else []
+
+
+def base_case_of(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The base case the run's spec names (`spec_json->'base_case'`, #1488), an object; none written is null."""
+    found = row.get("base_case")
+    found = json.loads(found) if isinstance(found, str | bytes) else found
+    return found if isinstance(found, dict) else None
 
 
 def page_token_of(row: dict[str, Any]) -> str:
