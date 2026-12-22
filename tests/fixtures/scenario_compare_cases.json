@@ -127,6 +127,26 @@
         { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
       ],
       "parts": [{ "position": 1, "type": "add_pv", "kpi": "added_energy_kwh", "scenario": 200 }]
+    },
+    {
+      "name": "a run's sensitivity curve rows (sweep.<percent>.<kpi>, pddt_scenarios.engine.sweep) change neither the compare rows nor the part rows",
+      "station": "A/1",
+      "rows": [
+        ["A/1", "overload_hours_base", 2],
+        ["A/1", "overload_hours", 5],
+        ["A/1", "curtailed_energy_kwh", 0],
+        ["A/1", "0.add_load.added_energy_kwh", 100],
+        ["A/1", "sweep.25.overload_hours", 3],
+        ["A/1", "sweep.400.overload_hours", 40],
+        ["A/1", "sweep.400.curtailed_energy_kwh", 7],
+        ["A/1", "sweep.400.reverse_flow_hours", 1]
+      ],
+      "want": [
+        { "kpi": "overload_hours", "base": 2, "scenario": 5 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 100 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ],
+      "parts": []
     }
   ]
 }

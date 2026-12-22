@@ -1,6 +1,7 @@
-import { compareRows } from "../regions/whatif/compare";
+import { SWEEP_KPIS, SWEEP_PERCENT, compareRows } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
+import BOUNDS from "./scenarioBounds.json";
 import { decodeUnits } from "./stationScope";
 import { SERVED_COPY } from "./strings.served";
 import type {
@@ -319,6 +320,8 @@ const hashOf = (text: string) => {
 
 type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 const countBelow = (a: ArrayLike<number>, v: number) => Array.from(a).filter((x) => x < v).length;
+/** The API's bound on one modification's size in kW, the same for every type (src/data/scenarioBounds.json). */
+const SIZE_KW_MAX = BOUNDS.add_load.size_kw.maximum;
 
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
 function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
@@ -360,6 +363,32 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
  * A spec over several stations, which only the fixture's paging tests write, stays one set of rows per modification at its own station.
  */
 function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+  return [...runKpisOf(mods, yearOf), ...sweepKpisOf(mods, yearOf)];
+}
+
+/** A modification at `factor` times its size (a store's power; its hours at full power stay). */
+const scaled = (m: Modification, factor: number): Modification =>
+  m.type === "add_storage" ? { ...m, power_kw: m.power_kw * factor } : { ...m, size_kw: m.size_kw * factor };
+
+/**
+ * The sensitivity curve's rows as pddt_scenarios.engine.sweep names them, `sweep.<percent>.<kpi>`: the spec run again with every part scaled, keeping the
+ * scenario KPIs of `SWEEP_KPIS` it gives. A step over the API's size bound is left out; a spec over several stations, only the paging tests', has none.
+ */
+function sweepKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+  const station_id = mods[0]?.station_id;
+  if (!station_id || mods.some((m) => m.station_id !== station_id)) return [];
+  const bound = (m: Modification) => (m.type === "add_storage" ? m.power_kw : m.size_kw) <= SIZE_KW_MAX;
+  const kept = new Set<string>(SWEEP_KPIS);
+  return SWEEP_PERCENT.flatMap((p) => {
+    const at = mods.map((m) => scaled(m, p / 100));
+    if (!at.every(bound)) return [];
+    return runKpisOf(at, yearOf)
+      .filter((r) => kept.has(r.kpi))
+      .map((r) => ({ ...r, kpi: `sweep.${p}.${r.kpi}` }));
+  });
+}
+
+function runKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
   const station_id = mods[0]?.station_id ?? "";
   if (mods.length < 2 || mods.some((m) => m.station_id !== station_id))
     return mods.flatMap((m) => scenarioKpisOf(m, yearOf(m.station_id)));
