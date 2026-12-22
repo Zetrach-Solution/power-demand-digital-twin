@@ -185,7 +185,9 @@ def run_area(
         logged = tracking.find_run(run_id, client)
         resolved = ResolvedBaseCase.from_run(logged)
         with tracking.resume(logged):  # a station that raises ends the MLflow run FAILED as well
-            deltas = [_with_curve(source.base_case(resolved, s), station_spec(spec, s)) for s in here]
+            deltas = [
+                _with_curve(source.base_case(resolved, s), station_spec(spec, s)) for s in here
+            ]
             snapshot = lake.write_result(catalog, spec_hash(spec), run_id, deltas)
             tracking.log_snapshots({HOURLY: snapshot})
         return len(here)
