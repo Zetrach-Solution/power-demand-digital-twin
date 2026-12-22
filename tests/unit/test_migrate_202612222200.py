@@ -40,6 +40,8 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 def test_its_version_is_unique_and_after_every_migration_of_both_databases():
     # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request bounds
     # this to the versions below its own.
+    # One version sequence covers the warehouse and pgdt_pub (RUNBOOK.md, "Migrations through Flyway"): a collision renumbers the
+    # unapplied file, as #1563 renumbered pgdt_pub's area build to 202612222201, so this version is counted across both.
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     assert numbers.count(int(ID)) == 1 and max(n for n in numbers if n < int(ID)) == 202612222100
 
