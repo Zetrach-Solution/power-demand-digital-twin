@@ -38,6 +38,18 @@ def test_freshness_main_writes_one_row_per_utility(tmp_path, monkeypatch):
     assert len(rows) == 1 and rows[0]["source"] == "freshness"
 
 
+@pytest.mark.parametrize("worst, code", [(4, 1), (3, 0), (0, 0)])
+def test_freshness_main_writes_every_row_then_exits_1_on_a_fail_row(tmp_path, monkeypatch, capsys, worst, code):
+    block = {"KYUSHU": {"status": 1, "loaded_through_fy": 2024, "published_through_fy": 2024}, "TEPCO": {"status": worst, "loaded_through_fy": 2024}}
+    monkeypatch.setattr(freshness_rows, "load", lambda *a, **k: (block, None))
+    out = tmp_path / "f.jsonl"
+    assert freshness_rows.main(["--results-jsonl", str(out)]) == code
+    rows = check_result.loads(out.read_text(encoding="utf-8"))
+    assert sorted(r["scope"]["area"] for r in rows) == ["KYUSHU", "TEPCO"]       # every row lands, a fail one too
+    err = capsys.readouterr().err
+    assert ("TEPCO" in err and "KYUSHU" not in err) if code else err == ""
+
+
 def test_freshness_main_requires_the_output_path():
     with pytest.raises(SystemExit):
         freshness_rows.main([])

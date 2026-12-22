@@ -48,6 +48,14 @@ def test_a_row_that_breaks_a_rule_is_refused_with_the_rule_named(bad):
         row(**bad)
 
 
+@pytest.mark.parametrize(
+    "statuses, code",
+    [((), 0), (("pass",), 0), (("pass", "warn", "skipped"), 0), (("pass", "fail"), 1), (("fail", "warn"), 1)],
+)
+def test_a_producer_exits_1_only_when_a_row_it_wrote_is_fail(statuses, code):
+    assert cr.exit_code([row(status=s) for s in statuses]) == code
+
+
 def test_area_and_year_are_scope_not_subject():
     assert cr.problems({**row(), "subject": "flow_measured.kyushu.2024"}) == []          # the subject pattern allows dots, but see below
     r = cr.freshness_results({"KYUSHU": {"status": 1, "loaded_through_fy": 2024, "published_through_fy": 2024}}, "freshness_rows@abc")[0]

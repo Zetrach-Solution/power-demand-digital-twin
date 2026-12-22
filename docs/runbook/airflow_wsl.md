@@ -170,7 +170,8 @@ account `pgdt-prd`, which owns it, loads the folder into `metadata.check_result`
 (RUNBOOK, "Production on ESI", "Check results"). One task, `freshness`: `dt/publish/freshness_rows.py --results-jsonl`, one row per
 utility, reading `pgdt-db` as the default read-only role. A red or missed run opens an `incident/alert` issue,
 `[ticket] PgdtAirflowDagRunFailed on pgdt_check_results` or `[ticket] PgdtAirflowDagStale on pgdt_check_results` (RUNBOOK, "Airflow's
-DAGs"); the Airflow UI's task log says why.
+DAGs"); the Airflow UI's task log says why. A red run means the producer failed, or a row it wrote is `fail` (no whole FY2024 flow for
+a utility): the producer writes every row first, so the rows still land, and the task log names the utility. A `warn` row leaves the run green.
 
 The producer writes its rows to a temporary name in the landing folder and renames the file to `freshness_<UTC stamp>_<run id>.jsonl`,
 so the intake never reads half a file; the task's exit code is the producer's, and an unset landing folder makes it refuse, naming

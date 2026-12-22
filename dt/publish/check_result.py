@@ -2,6 +2,8 @@
 
 A producer (the freshness rows, the publication-integrity checks, the pipeline's hand-back, later the contracts, dbt tests and probes) builds rows with `result()`, writes them as JSON lines (`dumps`), and
 db/pub/load_check_results.py appends them to the table. The monitoring page and the data catalogue read the table through GET /v1/checks and compute nothing themselves.
+A producer writes every row, then exits 1 if any row it wrote is `fail` (`exit_code()`), so its run turns red and the run's alert opens the incident; `warn`, `skipped`
+and `pass` exit 0, as dbt treats a `warn` (a data-quality circuit breaker; decisions 0076, 0077).
 
 The columns, and the rules a row must keep (the table's CHECK constraints say the same, so a row accepted here is accepted there):
 
@@ -207,6 +209,11 @@ def dumps(rows: Iterable[Mapping[str, Any]]) -> str:
             json.dumps({c: row.get(c) for c in COLUMNS}, ensure_ascii=False, sort_keys=False)
         )
     return "".join(line + "\n" for line in lines)
+
+
+def exit_code(rows: Iterable[Mapping[str, Any]]) -> int:
+    """The producer's exit code once its rows are written: 1 when any row's status is `fail`, else 0 (the module's docstring)."""
+    return 1 if any(row.get("status") == "fail" for row in rows) else 0
 
 
 def loads(text: str) -> list[Row]:
