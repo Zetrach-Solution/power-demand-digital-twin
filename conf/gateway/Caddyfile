@@ -26,20 +26,21 @@ https://{$GATEWAY_HOST}:8443 {
 
 	# The two public documents, by design (the UI copy and the published key numbers): exactly these two GETs pass without a bearer token, so the page can
 	# load its text before anyone signs in. Every other path under /api keeps the refusal below.
+	# Each rate-limit setting carries its default here, so a runner that passes none (the ESI units) runs these; a value set but empty fails to adapt, which no compose default can be.
 	@public_api {
 		method GET
 		path /api/v1/copy /api/v1/key-numbers
 	}
 	handle @public_api {
 		# Rate limits (#1131; caddy-ratelimit, built into the image): a request over a zone's limit is answered 429 with Retry-After and never reaches the API.
-		# With no token there is no subject, so the public documents are limited per client address. The windows and limits come from the env file (env.template).
+		# With no token there is no subject, so the public documents are limited per client address. A runner's GATEWAY_RATE_* setting overrides a zone's default.
 		# rate_limit is a third-party directive with no place in Caddy's directive order, so it may appear only inside a route: one route, the steps in the order written.
 		route {
 			rate_limit {
 				zone api_public {
 					key {client_ip}
-					window {$GATEWAY_RATE_PUBLIC_WINDOW}
-					events {$GATEWAY_RATE_PUBLIC_EVENTS}
+					window {$GATEWAY_RATE_PUBLIC_WINDOW:1m}
+					events {$GATEWAY_RATE_PUBLIC_EVENTS:300}
 				}
 			}
 			uri strip_prefix /api
@@ -73,16 +74,16 @@ https://{$GATEWAY_HOST}:8443 {
 						path /api/v1/scenarios /api/v1/scenarios/*
 					}
 					key {http.auth.user.id}
-					window {$GATEWAY_RATE_WRITE_WINDOW}
-					events {$GATEWAY_RATE_WRITE_EVENTS}
+					window {$GATEWAY_RATE_WRITE_WINDOW:1m}
+					events {$GATEWAY_RATE_WRITE_EVENTS:30}
 				}
 				zone api_read {
 					match {
 						path /api /api/*
 					}
 					key {http.auth.user.id}
-					window {$GATEWAY_RATE_READ_WINDOW}
-					events {$GATEWAY_RATE_READ_EVENTS}
+					window {$GATEWAY_RATE_READ_WINDOW:1m}
+					events {$GATEWAY_RATE_READ_EVENTS:600}
 				}
 			}
 			uri strip_prefix /api            # the API serves /v1/...; the origin's /api is only the door to it

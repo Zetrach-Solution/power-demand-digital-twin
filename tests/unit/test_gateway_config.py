@@ -4,6 +4,7 @@ is shown to fail on the broken variants it exists to catch, or it proves nothing
 import base64
 import copy
 import hashlib
+import itertools
 import json
 import pathlib
 import re
@@ -456,8 +457,8 @@ def problems_rate_limit(t):
         out.append("zone api_write does not cover /api/v1/scenarios and everything under it")
     for var, zone in {"PUBLIC": public, "READ": read, "WRITE": write}.items():
         name = RATE_ZONES[var]
-        if not (line(zone, rf"window \{{\$GATEWAY_RATE_{var}_WINDOW\}}") and line(zone, rf"events \{{\$GATEWAY_RATE_{var}_EVENTS\}}")):
-            out.append(f"zone {name} does not take its window and events from GATEWAY_RATE_{var}_WINDOW and GATEWAY_RATE_{var}_EVENTS")
+        if not (line(zone, rf"window \{{\$GATEWAY_RATE_{var}_WINDOW:[1-9]\d*[smh]\}}") and line(zone, rf"events \{{\$GATEWAY_RATE_{var}_EVENTS:[1-9]\d*\}}")):
+            out.append(f"zone {name} does not take its window and events from GATEWAY_RATE_{var}_WINDOW and GATEWAY_RATE_{var}_EVENTS, each with its default")
     return out
 
 
@@ -486,15 +487,16 @@ def test_the_rate_limit_checks_bite():
         "write_counts_reads": base.replace("method POST PUT PATCH DELETE", "method GET POST PUT PATCH DELETE"),
         "write_misses_put": base.replace("method POST PUT PATCH DELETE", "method POST"),
         "write_elsewhere": base.replace("path /api/v1/scenarios /api/v1/scenarios/*", "path /api/v1/scenario"),
-        "literal_limit": base.replace("events {$GATEWAY_RATE_WRITE_EVENTS}", "events 1000"),
-        "swapped_settings": base.replace("window {$GATEWAY_RATE_READ_WINDOW}", "window {$GATEWAY_RATE_WRITE_WINDOW}", 1),
+        "literal_limit": base.replace("events {$GATEWAY_RATE_WRITE_EVENTS:30}", "events 1000"),
+        "swapped_settings": base.replace("window {$GATEWAY_RATE_READ_WINDOW:1m}", "window {$GATEWAY_RATE_WRITE_WINDOW:1m}", 1),
+        "no_default": base.replace("events {$GATEWAY_RATE_PUBLIC_EVENTS:300}", "events {$GATEWAY_RATE_PUBLIC_EVENTS}"),
     }
     wants = {"public_unlimited": "per client address", "public_static_key": "per client address", "public_no_route": "public steps are not in one route",
              "public_limit_after_proxy": "public route does not limit", "limit_outside_route": "outside the public and /api routes", "no_route": "/api steps are not in one route", "limit_before_verify": "in that order",
              "unverified": "signature", "other_realm": "signature", "no_audience": "audience", "claims": "sub, then azp", "read_by_header": "api_read is not keyed",
              "write_by_address": "api_write is not keyed", "read_narrowed": "every authenticated", "write_counts_reads": "write methods alone",
              "write_misses_put": "write methods alone", "write_elsewhere": "/api/v1/scenarios", "literal_limit": "GATEWAY_RATE_WRITE_EVENTS",
-             "swapped_settings": "GATEWAY_RATE_READ_WINDOW"}
+             "swapped_settings": "GATEWAY_RATE_READ_WINDOW", "no_default": "GATEWAY_RATE_PUBLIC_EVENTS, each with its default"}
     for k, text in bad.items():
         assert text != base, f"the mutation {k} changed nothing"
         assert any(wants[k] in p for p in problems_rate_limit(text)), (k, problems_rate_limit(text))
@@ -510,7 +512,7 @@ def template_values():
 
 def test_the_rate_limit_settings_are_declared_once_with_the_compose_defaults():
     """Every {$GATEWAY_RATE_...} the Caddyfile reads is named in env.template with a value, and both compose files pass it to the proxy with that value as the default."""
-    used = set(re.findall(r"\{\$(GATEWAY_RATE_[A-Z_]+)\}", load_caddy()))
+    used = {n for n in caddy_settings(load_caddy()) if n.startswith("GATEWAY_RATE_")}
     assert used == {f"GATEWAY_RATE_{z}_{k}" for z in RATE_ZONES for k in ("WINDOW", "EVENTS")}, used
     template = template_values()
     for name in sorted(used):
@@ -526,11 +528,55 @@ def test_the_rate_limit_settings_are_declared_once_with_the_compose_defaults():
     assert per_minute("WRITE") < per_minute("READ"), "the write zone is the stricter one"
 
 
+WEB_UNITS = ("pgdt-stg-web", "pgdt-prd-web")
+
+
+def caddy_settings(t):
+    """{name: default, or None where some {$NAME} of the Caddyfile has none}."""
+    out: dict[str, str | None] = {}
+    for name, default in re.findall(r"\{\$([A-Z_]+)(?::([^}]*))?\}", t):
+        out[name] = None if name in out and out[name] is None else (default or None)
+    return out
+
+
+def runner_settings():
+    """{runner: {setting: value}} for every runner of the web image: each compose file's caddy environment, and each ESI unit's --env flags (host_tasks.yaml)."""
+    import shlex
+    runners = {f: yaml.safe_load((GW / f).read_text(encoding="utf-8"))["services"]["caddy"]["environment"] for f in ("compose.yaml", "compose.lan.yaml")}
+    tasks = (ROOT / "conf" / "deploy" / "host_tasks.yaml").read_text(encoding="utf-8")
+    for unit in WEB_UNITS:
+        start = re.search(rf"^\s+{unit}\.service: \|\n(?:[^\n]*\n)*?\s+ExecStart=([^\n]*)$", tasks, re.M)
+        assert start, f"no ExecStart for {unit} in host_tasks.yaml"
+        words = shlex.split(shlex.split(start.group(1))[-1])             # /bin/sh -c '<the docker run line>'
+        runners[unit] = {k: v for k, _, v in (w.partition("=") for flag, w in itertools.pairwise(words) if flag == "--env")}
+    return runners
+
+
+def problems_settings(caddy, runners):
+    out = []
+    settings = caddy_settings(caddy)
+    for runner, env in runners.items():
+        out += [f"{runner} does not pass {n}, which the Caddyfile reads with no default" for n, d in sorted(settings.items()) if d is None and n not in env]
+        if runner.endswith(".yaml"):
+            out += [f"{runner} defaults {n} to {env[n]!r}, not the Caddyfile's {d!r}" for n, d in sorted(settings.items()) if d is not None and env.get(n) != "${" + n + ":-" + d + "}"]
+    return out
+
+
 def test_every_setting_the_caddyfile_reads_is_passed_to_the_proxy_by_both_compose_files():
-    used = set(re.findall(r"\{\$([A-Z_]+)\}", load_caddy()))
-    for f in ("compose.yaml", "compose.lan.yaml"):
-        env = yaml.safe_load((GW / f).read_text(encoding="utf-8"))["services"]["caddy"]["environment"]
-        assert used <= set(env), (f, used - set(env))
+    """Four runners: the two compose files and the two ESI units. A setting the Caddyfile reads with no default is passed by every one; a default is the compose files' too."""
+    runners = runner_settings()
+    assert set(runners) == {"compose.yaml", "compose.lan.yaml", *WEB_UNITS} and all(runners.values()), runners
+    assert problems_settings(load_caddy(), runners) == []
+
+
+def test_the_settings_checks_bite():
+    base, runners = load_caddy(), runner_settings()
+    drift = copy.deepcopy(runners)
+    drift["compose.lan.yaml"]["GATEWAY_RATE_READ_EVENTS"] = "${GATEWAY_RATE_READ_EVENTS:-6000}"
+    assert any("compose.lan.yaml defaults GATEWAY_RATE_READ_EVENTS" in p for p in problems_settings(base, drift))
+    unpassed = base.replace("\tencode zstd gzip\n", "\tencode zstd gzip\n\timport {$GATEWAY_EXTRA}\n")
+    for unit in WEB_UNITS:
+        assert any(f"{unit} does not pass GATEWAY_EXTRA" in p for p in problems_settings(unpassed, runners)), unit
 
 
 def _caddy_with_the_image_modules():
@@ -543,19 +589,95 @@ def _caddy_with_the_image_modules():
     return exe if listed.returncode == 0 and {"http.handlers.rate_limit", "http.authentication.providers.jwt"} <= set(listed.stdout.split()) else None
 
 
-def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
-    """`caddy adapt` parses the committed Caddyfile with the template's settings, and the zones it makes are the three named here with the template's values. It needs a caddy on
-    PATH built like the image (xcaddy with caddy-ratelimit and caddy-jwt, Dockerfile.web); where there is none, or a plain one, it skips and the text checks above still hold."""
+def _caddy(env, args, publish=False):
+    """Run the image's Caddy on the committed Caddyfile with exactly `env` as its GATEWAY_* settings: a caddy on PATH with both modules, else the image PGDT_WEB_IMAGE
+    names, through docker and never pulled or built. (returncode, stdout, stderr, the running process or container when published). A published run is left started."""
     import os
+    import shutil
     import subprocess
-    exe = _caddy_with_the_image_modules()
-    if exe is None:
-        pytest.skip("no caddy with caddy-ratelimit and caddy-jwt on PATH")
-    template = template_values()
-    env = dict(os.environ, GATEWAY_HOST="localhost", GATEWAY_TLS="internal", GATEWAY_API_UPSTREAM="api:8000",
-               **{k: v for k, v in template.items() if k.startswith("GATEWAY_RATE_")})
-    adapted = subprocess.run([exe, "adapt", "--config", str(GW / "Caddyfile"), "--adapter", "caddyfile"], capture_output=True, text=True, env=env, timeout=120)
-    assert adapted.returncode == 0, adapted.stderr[-2000:]
+    import uuid
+    exe, image = _caddy_with_the_image_modules(), os.environ.get("PGDT_WEB_IMAGE")
+    if exe:
+        base = {k: v for k, v in os.environ.items() if not k.startswith("GATEWAY_")}
+        cmd = [exe, *args, "--config", str(GW / "Caddyfile"), "--adapter", "caddyfile"]
+        if publish:
+            return 0, "", "", subprocess.Popen(cmd, env=dict(base, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=dict(base, **env), timeout=120)
+        return r.returncode, r.stdout, r.stderr, None
+    assert image and shutil.which("docker"), "no caddy with the image modules and no PGDT_WEB_IMAGE"
+    name = f"pgdt_caddy_test_{uuid.uuid4().hex[:12]}"
+    flags = [x for k, v in env.items() for x in ("--env", f"{k}={v}")] + (["--publish", "127.0.0.1::8443"] if publish else [])
+    subprocess.run(["docker", "create", "--pull", "never", "--name", name, "--entrypoint", "caddy", *flags, image, *args,
+                    "--config", "/tmp/Caddyfile", "--adapter", "caddyfile"], capture_output=True, text=True, check=True, timeout=120)
+    subprocess.run(["docker", "cp", str(GW / "Caddyfile"), f"{name}:/tmp/Caddyfile"], capture_output=True, check=True, timeout=120)
+    r = subprocess.run(["docker", "start", *([] if publish else ["--attach"]), name], capture_output=True, text=True, timeout=120)
+    if not publish:
+        subprocess.run(["docker", "rm", "--force", name], capture_output=True, timeout=60)
+    return r.returncode, r.stdout, r.stderr, name if publish else None
+
+
+def unit_env(unit):
+    """The GATEWAY_* settings an ESI unit passes, each $$<host setting> stood in for by a name of the example domain."""
+    return {k: re.sub(r"\$\$[A-Z_]+", "members.example", v) for k, v in runner_settings()[unit].items() if k.startswith("GATEWAY_")}
+
+
+def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
+    """`caddy adapt` parses the committed Caddyfile with the template's settings and with exactly each ESI unit's, and the zones it makes are the three named here with the
+    Caddyfile's defaults. Then a flood is cut at the edge: Caddy runs with the production unit's settings plus GATEWAY_RATE_PUBLIC_EVENTS=5 (the TLS and host are the staging
+    unit's, as the production certificate is a file of the host) and a dead upstream; five GETs of a public document pass the limiter to a 502, the sixth is refused 429 with
+    Retry-After. It needs a caddy on PATH built like the image (xcaddy with caddy-ratelimit and caddy-jwt, Dockerfile.web), or PGDT_WEB_IMAGE and docker; else it skips."""
+    import os
+    import shutil
+    import socket
+    import ssl
+    import subprocess
+    import time
+    import urllib.error
+    import urllib.request
+    if not (_caddy_with_the_image_modules() or (os.environ.get("PGDT_WEB_IMAGE") and shutil.which("docker"))):
+        pytest.skip("no caddy with caddy-ratelimit and caddy-jwt on PATH, and no PGDT_WEB_IMAGE")
+    defaults = caddy_settings(load_caddy())
+    template = {k: v for k, v in template_values().items() if k.startswith("GATEWAY_RATE_")}
+    envs = {"template": dict(GATEWAY_HOST="localhost", GATEWAY_TLS="internal", GATEWAY_API_UPSTREAM="api:8000", **template), **{u: unit_env(u) for u in WEB_UNITS}}
+    for runner, env in envs.items():
+        code, out, err, _ = _caddy(env, ["adapt"])
+        assert code == 0, (runner, err[-2000:])
+        zones = _zones(json.loads(out))
+        assert set(zones) == set(RATE_ZONES.values()), (runner, sorted(zones))
+        for var, name in RATE_ZONES.items():
+            assert zones[name]["max_events"] == int(defaults[f"GATEWAY_RATE_{var}_EVENTS"]), (runner, name, zones[name])
+        assert "client_ip" in zones["api_public"]["key"] and zones["api_read"]["key"] == zones["api_write"]["key"] == "{http.auth.user.id}", zones
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        dead = s.getsockname()[1]
+    env = unit_env("pgdt-prd-web") | {"GATEWAY_HOST": "localhost", "GATEWAY_TLS": "internal", "GATEWAY_API_UPSTREAM": f"127.0.0.1:{dead}", "GATEWAY_RATE_PUBLIC_EVENTS": "5"}
+    _, _, _, running = _caddy(env, ["run"], publish=True)
+    try:
+        port = "8443" if not isinstance(running, str) else subprocess.run(["docker", "port", running, "8443/tcp"], capture_output=True, text=True, check=True, timeout=30).stdout.split()[0].rsplit(":", 1)[1]
+        tls = ssl._create_unverified_context()                                             # Caddy's internal CA: the limit, not the certificate, is under test
+        answers = []
+        while len(answers) < 6:
+            for _ in range(60):
+                try:
+                    r = urllib.request.urlopen(f"https://127.0.0.1:{port}/api/v1/copy", context=tls, timeout=10)
+                    answers.append((r.status, r.headers.get("Retry-After")))
+                    break
+                except urllib.error.HTTPError as e:
+                    answers.append((e.code, e.headers.get("Retry-After")))
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                raise AssertionError("caddy did not answer")
+        assert [a[0] for a in answers] == [502] * 5 + [429] and answers[5][1], answers
+    finally:
+        if isinstance(running, str):
+            subprocess.run(["docker", "rm", "--force", running], capture_output=True, timeout=60)
+        else:
+            running.kill()
+
+
+def _zones(adapted):
     zones = {}
 
     def walk(node):
@@ -567,11 +689,8 @@ def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
         elif isinstance(node, list):
             for v in node:
                 walk(v)
-    walk(json.loads(adapted.stdout))
-    assert set(zones) == set(RATE_ZONES.values()), sorted(zones)
-    for var, name in RATE_ZONES.items():
-        assert zones[name]["max_events"] == int(template[f"GATEWAY_RATE_{var}_EVENTS"]), (name, zones[name])
-    assert "client_ip" in zones["api_public"]["key"] and zones["api_read"]["key"] == zones["api_write"]["key"] == "{http.auth.user.id}", zones
+    walk(adapted)
+    return zones
 
 
 # ---- the done-check's own helpers ---------------------------------------------------------------------------------------------------
