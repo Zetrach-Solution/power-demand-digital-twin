@@ -65,7 +65,7 @@ vars:
   # pgdt_pub's schema pub for one unsealed publication run, logged in as pub_build_w (db/pub/migrate_pub_202612212000_build_role.sql). The run id is
   # `run_id_var` in the environment, of seal.RUN_ID's form (`run_id_pattern`; tests/unit/test_pub_db.py holds the two equal); macros/guards.sql
   # holds the target to all of it. `key_number_file` is docs/key_numbers.json and `copy_dir` docs/product/copy, read from dbt/, where every dbt
-  # command runs; a Python model reads no var, so pub_build.yml hands copy_dir to stg_pub__product_copy as a config value.
+  # command runs; a Python model reads no var, so pub_build.yml hands copy_dir to stg_pub__product_text as a config value.
   pub_target: {database: pgdt_pub, schema: pub, login: pub_build_w, command: build, tag: pub_build, run_id_var: PGDT_PUB_RUN_ID,
                run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
                copy_dir: ../docs/product/copy}

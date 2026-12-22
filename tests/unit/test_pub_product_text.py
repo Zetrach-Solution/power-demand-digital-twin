@@ -1,5 +1,5 @@
-"""pub.product_copy built by dbt (#1483, epic #1395): the stage dbt/models/pub_build/stg_pub__product_copy.py (a Python model over the one reader,
-dt/publish/product_text.py), the model pub_product_copy, the tests of dbt/tests/pub_build/ and the migration that extends pub_build_w to the table.
+"""pub.product_copy built by dbt (#1483, epic #1395): the stage dbt/models/pub_build/stg_pub__product_text.py (a Python model over the one reader,
+dt/publish/product_text.py), the model pub_product_text, the tests of dbt/tests/pub_build/ and the migration that extends pub_build_w to the table.
 dbt is not in the engine's lock, so the SQL files are compiled here the way dbt renders them and run in DuckDB, and the Python model is called with a
 DuckDB session, as dbt-duckdb calls it.
 
@@ -33,11 +33,11 @@ from dt.core import disclosure_rules as rules  # noqa: E402
 from dt.publish import product_text  # noqa: E402
 
 DBT = REPO / "dbt"
-STAGE = DBT / "models" / "pub_build" / "stg_pub__product_copy.py"
-MODEL = DBT / "models" / "pub_build" / "pub_product_copy.sql"
-SERVED = DBT / "tests" / "pub_build" / "pub_product_copy_is_the_stage.sql"
-ROWS = DBT / "tests" / "pub_build" / "pub_product_copy_rows.sql"
-MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612221200_product_copy_build.sql"
+STAGE = DBT / "models" / "pub_build" / "stg_pub__product_text.py"
+MODEL = DBT / "models" / "pub_build" / "pub_product_text.sql"
+SERVED = DBT / "tests" / "pub_build" / "pub_product_text_is_the_stage.sql"
+ROWS = DBT / "tests" / "pub_build" / "pub_product_text_rows.sql"
+MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612221200_product_text_build.sql"
 COPY_DIR = REPO / "docs" / "product" / "copy"
 VARS = yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
 SHA = "a" * 40
@@ -45,7 +45,7 @@ JA_HELLO = "".join(chr(c) for c in (0x3053, 0x3093, 0x306B, 0x3061, 0x306F))
 
 
 def _stage():
-    spec = importlib.util.spec_from_file_location("stg_pub__product_copy", STAGE)
+    spec = importlib.util.spec_from_file_location("stg_pub__product_text", STAGE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -125,7 +125,7 @@ def test_the_python_model_returns_the_rows_as_a_relation_from_its_config_value(m
     relation = stage.model(dbt, duckdb.connect())
     assert relation.fetchall() == [("a.B", "en", "x"), ("a.B", "ja", "y")] and seen == {"materialized": "table", "database": "memory"}
     props = yaml.safe_load((DBT / "models" / "pub_build" / "pub_build.yml").read_text(encoding="utf-8"))
-    cfg = next(m["config"] for m in props["models"] if m["name"] == "stg_pub__product_copy")
+    cfg = next(m["config"] for m in props["models"] if m["name"] == "stg_pub__product_text")
     assert cfg["copy_dir"] == "{{ var('pub_target').copy_dir }}" and (DBT / VARS["pub_target"]["copy_dir"]).resolve() == COPY_DIR
     assert "database='memory'" in STAGE.read_text(encoding="utf-8")                                         # the stage never reaches pgdt_pub
 
@@ -233,9 +233,9 @@ def compiled(path, refs, run="r1"):
 
 def test_the_model_serves_the_stage_for_the_run_and_the_tests_catch_a_difference_a_duplicate_and_an_empty_text():
     con = duckdb.connect()
-    con.execute("create table stg_pub__product_copy (key varchar, lang varchar, text varchar)")
-    con.executemany("insert into stg_pub__product_copy values (?, ?, ?)", stage.rows(COPY_DIR, order=(7, SHA)))
-    refs = {"stg_pub__product_copy": "stg_pub__product_copy", "pub_product_copy": "product_copy"}
+    con.execute("create table stg_pub__product_text (key varchar, lang varchar, text varchar)")
+    con.executemany("insert into stg_pub__product_text values (?, ?, ?)", stage.rows(COPY_DIR, order=(7, SHA)))
+    refs = {"stg_pub__product_text": "stg_pub__product_text", "pub_product_text": "product_copy"}
     con.execute("create table product_copy as " + compiled(MODEL, refs))
     con.execute("insert into product_copy values ('r0', 'shell.Title', 'en', 'another run')")
     served, whole = compiled(SERVED, refs), compiled(ROWS, refs)
@@ -252,7 +252,7 @@ def test_the_model_replaces_one_run_under_an_enforced_contract_and_is_never_full
     for fragment in ("incremental_strategy='delete+insert'", "unique_key='run_id'", "full_refresh=false", "on_schema_change='fail'", "alias='product_copy'"):
         assert fragment in text, fragment
     props = yaml.safe_load((DBT / "models" / "pub_build" / "pub_build.yml").read_text(encoding="utf-8"))
-    model = next(m for m in props["models"] if m["name"] == "pub_product_copy")
+    model = next(m for m in props["models"] if m["name"] == "pub_product_text")
     assert model["config"]["contract"] == {"enforced": True} and model["config"]["on_schema_change"] == "fail"
     assert [(c["name"], c["data_type"]) for c in model["columns"]] == [(c, "varchar") for c in ("run_id", "key", "lang", "text")]
 

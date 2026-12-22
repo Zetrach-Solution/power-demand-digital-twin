@@ -3,11 +3,11 @@
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
 
 with served as (
-    select key, lang, text from {{ ref('pub_product_copy') }} where run_id = '{{ run_id }}'
+    select key, lang, text from {{ ref('pub_product_text') }} where run_id = '{{ run_id }}'
 ),
 
 staged as (
-    select key, lang, text from {{ ref('stg_pub__product_copy') }}
+    select key, lang, text from {{ ref('stg_pub__product_text') }}
 ),
 
 served_only as (select * from served except select * from staged),

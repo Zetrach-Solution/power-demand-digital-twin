@@ -187,7 +187,7 @@ COPY_CONFIRMED_KEYS = (
 )  # labels and the four tier names; no value
 
 
-# The load's own record of which copy commit it loaded: two reserved rows of pub.product_copy, one per language, built by dbt's stg_pub__product_copy (meta_rows) and never read from a copy file.
+# The load's own record of which copy commit it loaded: two reserved rows of pub.product_copy, one per language, built by dbt's stg_pub__product_text (meta_rows) and never read from a copy file.
 # `order` is the number of commits that touched docs/product/copy (dt/publish/product_text.copy_order), `commit` the last of them. /v1/copy sends the order in a header and never in its body.
 COPY_META_STEM = "_copy"
 COPY_META_ROWS = ("order", "commit")

@@ -1,6 +1,6 @@
 """The copy files (docs/product/copy/*.md) as pub.product_copy's rows (#1483, epic #1395): (key, lang, text) for every row the disclosure rules let out,
 and the four reserved rows of the copy order and its commit. A table of the pub target's in-memory catalog (database memory): nothing of it reaches
-pgdt_pub; pub_product_copy serves it for the run.
+pgdt_pub; pub_product_text serves it for the run.
 
 The rule is not restated here: the one reader, dt/publish/product_text.py (published_rows, meta_rows, copy_order), is loaded by file path with the
 disclosure lists of dt/core/disclosure_rules.py, as dbt's lock has neither numpy nor the dt package. A stop of the reader raises, so `dbt build` fails
@@ -35,6 +35,6 @@ def rows(copy_dir, repo=None, order=None):
 
 def model(dbt, session):
     dbt.config(materialized='table', database='memory')
-    session.execute("create or replace temp table stg_pub__product_copy_rows (key varchar, lang varchar, text varchar)")
-    session.executemany("insert into stg_pub__product_copy_rows values (?, ?, ?)", rows(dbt.config.get("copy_dir")))
-    return session.table("stg_pub__product_copy_rows")
+    session.execute("create or replace temp table stg_pub__product_text_rows (key varchar, lang varchar, text varchar)")
+    session.executemany("insert into stg_pub__product_text_rows values (?, ?, ?)", rows(dbt.config.get("copy_dir")))
+    return session.table("stg_pub__product_text_rows")

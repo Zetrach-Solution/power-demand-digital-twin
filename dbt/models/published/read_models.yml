@@ -34,7 +34,7 @@ sources:
           - {name: frame, data_type: bytea, description: "The frame: float16 values, hour-major, one column per unit in the order of service_area.frame_col."}
           - {name: column_order, data_type: "text[]", description: "The units in column order, as the frame was built."}
       - name: product_copy
-        description: "The product's interface text, in English and Japanese: the rows of the copy files that the disclosure rules let out, with their placeholders left for each page to fill. Built by dbt build --target pub --select tag:pub_build (dbt/models/pub_build/, model pub_product_copy)."
+        description: "The product's interface text, in English and Japanese: the rows of the copy files that the disclosure rules let out, with their placeholders left for each page to fill. Built by dbt build --target pub --select tag:pub_build (dbt/models/pub_build/, model pub_product_text)."
         columns:
           - {name: run_id, data_type: text, description: "The run the text was loaded for."}
           - {name: key, data_type: text, description: "The row's key: the copy file's stem and the row's name, joined by a dot."}

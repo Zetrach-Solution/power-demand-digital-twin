@@ -200,7 +200,7 @@ def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grant
     first = code.index("DO $$")
     assert code[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in code[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", code) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", code)
-    later = REPO / "db" / "pub" / "migrate_pub_202612221200_product_copy_build.sql"                       # pub.product_copy's grants (#1483)
+    later = REPO / "db" / "pub" / "migrate_pub_202612221200_product_text_build.sql"                       # pub.product_copy's grants (#1483)
     code += "\n".join(re.sub(r"--.*$", "", line) for line in later.read_text(encoding="utf-8").splitlines())
     grants = re.findall(r"^GRANT ([A-Z, ]+) ON (?:SCHEMA |DATABASE )?([a-z_., ]+) TO pub_build_w;", code, re.M)
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]

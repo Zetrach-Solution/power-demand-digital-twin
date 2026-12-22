@@ -1,4 +1,4 @@
--- pgdt_pub's pub.product_copy for one publication run (#1483, epic #1395): the rows of stg_pub__product_copy, the copy files' published rows and the
+-- pgdt_pub's pub.product_copy for one publication run (#1483, epic #1395): the rows of stg_pub__product_text, the copy files' published rows and the
 -- four reserved rows of the copy order. Built by the pub target alone (macros/guards.sql, pgdt_assert_pub_target), for the unsealed run whose id is in
 -- the environment (var pub_target.run_id_var). Incremental, delete+insert on run_id, never fully refreshed, as pub_key_number: the table belongs to its
 -- migration (migrate_pub_002) and pub_build_w may only select, insert and delete in it.
@@ -15,4 +15,4 @@ select
     s.key,
     s.lang,
     s.text
-from {{ ref('stg_pub__product_copy') }} as s
+from {{ ref('stg_pub__product_text') }} as s

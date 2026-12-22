@@ -3,7 +3,7 @@
     python web/scripts/bundle_rows.py              # one JSON on stdout: {"published": [...], "held": [...], "loaderHeld": n}
     python web/scripts/bundle_rows.py --texts      # {name: file text} as JSON on stdin; {name: {"en": {key: text}, "ja": {key: text}}} on stdout
 
-`published` is exactly what dt/publish/product_text.py published_rows() gives pub.product_copy (dbt's stg_pub__product_copy): the rows dt/core/disclosure_rules.py
+`published` is exactly what dt/publish/product_text.py published_rows() gives pub.product_copy (dbt's stg_pub__product_text): the rows dt/core/disclosure_rules.py
 copy_class() calls "published", after the reader's stops (a copy file in neither stem list, a held-back or confirmed row no file has, an unconfirmed risk word, an empty text, a text calling the site an internal preview).
 Wherever the reader stops, this stops with the reader's message and a non-zero exit, so the build stops. Nothing here restates the rule: it calls published_rows().
 

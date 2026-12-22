@@ -1,6 +1,6 @@
 -- migrate_pub_202612221200: the publication build writes pub.product_copy (issue #1483, epic #1395)
 --
--- Hand-written. dbt's target pub builds pub.product_copy (dbt/models/pub_build/pub_product_copy.sql) for one unsealed publication run, logging in as
+-- Hand-written. dbt's target pub builds pub.product_copy (dbt/models/pub_build/pub_product_text.sql) for one unsealed publication run, logging in as
 -- pub_build_w, as it builds pub.key_number (migrate_pub_202612212000); db/pub/load_product_text.py is retired.
 --
 -- What it does, extending what migrate_pub_202612212000 created (no second role, no second function):

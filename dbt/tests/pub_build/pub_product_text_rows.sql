@@ -2,7 +2,7 @@
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
 
 with served as (
-    select key, lang, text from {{ ref('pub_product_copy') }} where run_id = '{{ run_id }}'
+    select key, lang, text from {{ ref('pub_product_text') }} where run_id = '{{ run_id }}'
 )
 
 select 'a key held twice in a language' as problem, key, lang from served group by key, lang having count(*) > 1

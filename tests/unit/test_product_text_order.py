@@ -2,7 +2,7 @@
 
 Four things are held here, each from the Validator's conditions of 2026-11-17:
 - `_copy` is a META stem of exactly two rows. It is not a published or a held-back stem, a copy file with that name stops the load, and the files' rows never include it.
-- A run holds four reserved rows (two keys, two languages) from git (product_text.meta_rows, which dbt's stg_pub__product_copy adds), and nothing else under the stem.
+- A run holds four reserved rows (two keys, two languages) from git (product_text.meta_rows, which dbt's stg_pub__product_text adds), and nothing else under the stem.
 - /v1/copy never carries `_copy` in a body, on any language or run path, and sends the order in `X-Copy-Order`; no other reader of pub.product_copy can return it.
 - copy_order() reads git and stops on every state in which the number would not name the copy that is loaded.
 """
