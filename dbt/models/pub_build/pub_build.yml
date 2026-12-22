@@ -152,6 +152,69 @@ models:
       - {name: run_id, description: "The run the facts were built for."}
       - {name: station_key, description: "The station's register key."}
 
+  - name: stg_pub__station_series
+    description: >-
+      The run's hourly series: dt/publish/station_series.py (plan), loaded by file path with the modules it imports, applied to the hourly export of
+      dt/publish/hourly_export.py (PGDT_PUB_EXPORT), each file checked against the manifest's size and SHA-256 hash, and the tier file read as bytes
+      (source pub_inputs.tier_notes_bytes). One row per register station whose card draws a line, in byte order of the key. A Python model: the run not
+      in metadata.build_info, a tier file that is not the export's, the run's pub.station not the tier file's stations, and every stop of the rule fail
+      the build here. It reads pub_station, so step 4 builds it after the roster. A table of the pub target's in-memory catalog: nothing of it reaches
+      pgdt_pub.
+    config:
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      export_dir: "{{ env_var('PGDT_PUB_EXPORT', '') }}"
+      product_text_file: "{{ var('pub_target').product_text_file }}"
+      station_card_file: "{{ var('pub_target').station_card_file }}"
+      hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      station_series_file: "{{ var('pub_target').station_series_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: station_key, description: "The station's register key."}
+      - {name: net, description: "The net flow, 8,760 little-endian float16 values in MW, hour 0 first."}
+      - {name: gross, description: "The gross demand, 8,760 little-endian float16 values in MW, hour 0 first."}
+      - {name: pv, description: "The PV output, 8,760 little-endian float16 values in MW, hour 0 first."}
+      - {name: md5, description: "The MD5 hash of net, gross and pv joined, as the export's files give them."}
+      - {name: mean_net_mw, description: "The mean of the net run, taken in float64 and stored as a 4-byte real."}
+      - {name: mean_pv_mw, description: "The mean of the PV run, taken in float64 and stored as a 4-byte real."}
+
+  - name: pub_station_series
+    description: >-
+      A run's hourly series in pub.station_series: the three runs of stg_pub__station_series, merged on (run_id, station_key). A matched station takes
+      the stage's net, gross and pv, a new one is inserted, and no row is deleted. Built by dbt (target pub) in step 4; step 5's models read the table.
+    config:
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {net: DBT_INTERNAL_SOURCE.net, gross: DBT_INTERNAL_SOURCE.gross, pv: DBT_INTERNAL_SOURCE.pv}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.station_series, the scenario runner's base-case read among them: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro, pub_scenario_runner]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the series were built for."}
+      - {name: station_key, description: "The station's register key."}
+
+  - name: pub_station_mean
+    description: >-
+      A run's mean net flow and PV per station in pub.station_mean: the means of stg_pub__station_series, merged on (run_id, station_key). A matched
+      station takes the stage's two means, a new one is inserted, and no row is deleted. Built by dbt (target pub) in step 4, with pub_station_series.
+    config:
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {mean_net_mw: DBT_INTERNAL_SOURCE.mean_net_mw, mean_pv_mw: DBT_INTERNAL_SOURCE.mean_pv_mw}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.station_mean: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the means were built for."}
+      - {name: station_key, description: "The station's register key."}
+
   - name: stg_pub__area
     description: >-
       The ten utility areas, north to south, with their English and Japanese names: dt/publish/area_lines.py area_rows, loaded by file path. A Python
@@ -612,6 +675,15 @@ sources:
             external_location: "read_text('{{ env_var('PGDT_PUB_TIER_NOTES', '') }}')"
         columns:
           - {name: content, description: "The file's text."}
+      - name: tier_notes_bytes
+        description: >-
+          The same tier file, PGDT_PUB_TIER_NOTES, read whole as bytes, so the series' stage compares the SHA-256 hash of the file itself with the
+          tier_notes_sha256 of the hourly export's manifest.
+        config:
+          meta:
+            external_location: "read_blob('{{ env_var('PGDT_PUB_TIER_NOTES', '') }}')"
+        columns:
+          - {name: content, description: "The file's bytes."}
       - name: register_municipality
         description: >-
           The municipality file of the run (the output of dt/publish/register_municipality.py): each station's municipality name and 5-digit code.
