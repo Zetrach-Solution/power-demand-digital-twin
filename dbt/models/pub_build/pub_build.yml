@@ -262,6 +262,53 @@ models:
       - {name: run_id, description: "The run the typical days were built for."}
       - {name: station_key, description: "The station's register key."}
 
+  - name: stg_pub__service_area
+    description: >-
+      The run's service areas, one per register station in the export's line order: dt/publish/service_areas.py (parse_input, build), loaded by file
+      path, applied to the export of db/pub/service_area_input.sql (source pub_inputs.service_area) with the register coverage of stg_pub__key_number.
+      A Python model: a stop of the rule fails the build here. It also leaves the rule's build definitions for stg_pub__service_area_definition. A
+      table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      service_areas_file: "{{ var('pub_target').service_areas_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: station_key, description: "The station's register key."}
+      - {name: geometry, description: "The service area as GeoJSON, a Point where the station has no polygon, or the JSON value null where it has no coordinates either."}
+      - {name: label_lon, description: "The label point's longitude, or null."}
+      - {name: label_lat, description: "The label point's latitude, or null."}
+      - {name: frame_col, description: "The unit's place in the export, 0 to n-1: its column in the frame file."}
+
+  - name: stg_pub__service_area_definition
+    description: >-
+      The run's service-area build definitions (service_area_*), as dt/publish/service_areas.py's build returns them with the rows of
+      stg_pub__service_area. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub; pub_build_definition records them.
+    config:
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name."}
+      - {name: value, description: "The definition's value, as text."}
+      - {name: unit, description: "The definition's unit, or null."}
+
+  - name: pub_service_area
+    description: >-
+      A run's service areas in pub.service_area: the rows of stg_pub__service_area, merged on (run_id, station_key). A matched station takes the
+      stage's geometry, label point and frame column, a new one is inserted, and no row is deleted. Built by dbt (target pub).
+    config:
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {geometry: DBT_INTERNAL_SOURCE.geometry, label_lon: DBT_INTERNAL_SOURCE.label_lon, label_lat: DBT_INTERNAL_SOURCE.label_lat,
+                     frame_col: DBT_INTERNAL_SOURCE.frame_col}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.service_area: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the service areas were built for."}
+      - {name: station_key, description: "The station's register key."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."
@@ -287,6 +334,17 @@ sources:
             external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_ROSTER_INPUT', '') }}')"
         columns:
           - {name: json, description: "One line of the export, as JSON text."}
+      - name: service_area
+        description: >-
+          The output of db/pub/service_area_input.sql, run read-only by the Operator's read slot as pgdt_ops_ro: one JSON object per line and
+          register station, {"key", "g", "c", "lon", "lat"}, in unit order. The file is PGDT_PUB_SERVICE_AREA_INPUT. Each line is read as its JSON
+          text with the reader's row number (ordinality), so the stage keeps the file's order.
+        config:
+          meta:
+            external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_SERVICE_AREA_INPUT', '') }}') with ordinality"
+        columns:
+          - {name: json, description: "One line of the export, as JSON text."}
+          - {name: ordinality, description: "The line's number in the file, from 1."}
       - name: tier_notes
         description: >-
           The tier file of the run (output/tier_notes.json): each register station's series basis and tier code, read at build time and never served.

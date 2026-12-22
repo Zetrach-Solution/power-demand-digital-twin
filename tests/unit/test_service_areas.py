@@ -34,6 +34,11 @@ def test_the_build_returns_a_row_per_unit_in_unit_order_with_a_point_for_a_unit_
     assert defs["service_area_vertices_total"][0] == "10" and defs["service_area_overlap_pairs"][0] == "0"
 
 
+def test_the_tolerance_recorded_is_the_grid_the_query_snaps_to():
+    sql = (REPO / "db" / "pub" / "service_area_input.sql").read_text(encoding="utf-8")
+    assert f"ST_SnapToGrid(v.geom, {sa.TOLERANCE_DEG})" in sql
+
+
 def test_a_unit_with_neither_polygon_nor_coordinates_keeps_its_feature_with_geometry_null_and_is_counted():
     units = UNITS + [{"key": "A/4", "lon": None, "lat": None}]
     rows, defs = sa.build(GEO, units, 0.003, expected_units=len(units))

@@ -34,6 +34,7 @@ LON_SCALE = math.cos(
 # therefore true to within about +15% (Okinawa) and -10% (Hokkaido)
 PART_FLOOR_DEG2 = 1e-8  # square degrees (about 100 square metres): a part below this is not a place at the simplification parameter's scale, and a zero-area part makes the coverage pass fail
 OUTPUT_GRID_DEG = 0.0001  # the 4-decimal output
+TOLERANCE_DEG = 0.003  # the grid db/pub/service_area_input.sql snaps to, recorded as service_area_tolerance_deg (a test holds the two equal)
 OVERLAP_FLOOR = 1e-8  # square degrees (about 0.001 square km): below this two polygons only touch
 OVERLAP_SHARE_LIMIT = 0.20  # the build stops when two areas overlap by more than this share of the smaller one. The real register geometry (2026-10-22, Validator's
 # read of Zetrach-Solution/power-grid-dt-history#814) has 52 overlapping pairs, median 0.07% and largest 15.4%, the next largest 10.3%: rounding slivers of the 4-decimal output
