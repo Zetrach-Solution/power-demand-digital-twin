@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { HOURS, type Lang } from "@/data/types";
 import { hourParts, windowEnds, windowTicks } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { isWholeYear, MIN_WINDOW_HOURS, useGrid } from "@/state/store";
+import { isWholeYear, MIN_WINDOW_HOURS, nearerEnd, useGrid, windowWithEnd } from "@/state/store";
 
 /**
  * The time window in words and the way back to the whole year (docs/design/spec-time-mode.md, item 4): "Window: 23 Jun – 10 Jul 2024" and one ghost button. The
@@ -114,15 +114,12 @@ export function WindowTrack({
   const cursor = useGrid((s) => s.cursor);
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef<"from" | "to" | null>(null);
-  // The brush: a drag across the track sets the window to the span it covers (a drag under 5 px is a click and sets nothing).
+  // The brush: a drag across the track sets the window to the span it covers. A press that moves under 5 px is a tap, which moves the window's nearer end to the tapped hour,
+  // so the window is set by a single pointer without dragging (WCAG 2.2 SC 2.5.7).
   const [brush, setBrush] = useState<{ x0: number; from: number; to: number; moved: boolean } | null>(null);
 
   const pct = (h: number) => (h / (HOURS - 1)) * 100;
-  const move = (edge: "from" | "to", hour: number) => {
-    const h = Math.max(0, Math.min(HOURS - 1, Math.round(hour)));
-    if (edge === "from") setTimeWindow([Math.min(h, to - MIN_WINDOW_HOURS + 1), to]);
-    else setTimeWindow([from, Math.max(h, from + MIN_WINDOW_HOURS - 1)]);
-  };
+  const move = (edge: "from" | "to", hour: number) => setTimeWindow(windowWithEnd([from, to], edge, hour));
   // The track's box as it was when the press began: a gesture maps the pointer through it to its end. Setting a window can resize the track under the pointer (in a short window's one
   // time row the way back appears beside the bar and narrows it), and read afresh the box threw a dragged handle to the year's end (#1409).
   const frame = useRef<DOMRect | null>(null);
@@ -197,7 +194,12 @@ export function WindowTrack({
       </div>
     );
   return (
-    <div className="relative mx-1.5 flex h-6 items-center max-desk:h-11" data-testid="window-track">
+    // A double-click returns the whole year. It is caught here, around the bed and the handles: its first click is a tap that moves an end under the pointer, so the second lands on that handle.
+    <div
+      className="relative mx-1.5 flex h-6 items-center max-desk:h-11"
+      data-testid="window-track"
+      onDoubleClick={() => setTimeWindow([0, HOURS - 1])}
+    >
       <div
         ref={track}
         className="absolute inset-x-0 h-6 cursor-crosshair touch-none select-none rounded-[3px] bg-line/60"
@@ -228,11 +230,14 @@ export function WindowTrack({
           if (brush?.moved) {
             const lo = Math.max(0, Math.min(brush.from, HOURS - MIN_WINDOW_HOURS));
             setTimeWindow([lo, Math.max(brush.to, lo + MIN_WINDOW_HOURS - 1)]);
+          } else if (brush) {
+            // The press's hour through the box frozen when it began (#1409).
+            const h = hourAt(brush.x0);
+            move(nearerEnd([from, to], h), h);
           }
           setBrush(null);
           frame.current = null;
         }}
-        onDoubleClick={() => setTimeWindow([0, HOURS - 1])}
       />
       {spark && <TrackLine spark={spark} />}
       {note && (

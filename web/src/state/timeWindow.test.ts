@@ -6,9 +6,11 @@ import {
   initialState,
   isWholeYear,
   MIN_WINDOW_HOURS,
+  nearerEnd,
   nextPlayHour,
   normaliseWindow,
   useGrid,
+  windowWithEnd,
 } from "./store";
 import { fromParams, fromParamsFull, toParams } from "./url";
 
@@ -56,6 +58,31 @@ describe("setting the window", () => {
     useGrid.getState().setCursor(-3);
     expect(useGrid.getState().cursor).toBe(1000);
     expect(clampToWindow(1100.4, [1000, 1200])).toBe(1100);
+  });
+});
+
+// A handle drag, an arrow key and a tap on the year track (WCAG 2.2 SC 2.5.7, #1592) move one end of the window by one rule.
+describe("moving one end of the window", () => {
+  it("moves the nearer end: the start outside on the left, the end outside on the right, either inside, and the start on a tie", () => {
+    expect(nearerEnd([3000, 5000], 100)).toBe("from");
+    expect(nearerEnd([3000, 5000], 8000)).toBe("to");
+    expect(nearerEnd([3000, 5000], 3900)).toBe("from");
+    expect(nearerEnd([3000, 5000], 4100)).toBe("to");
+    expect(nearerEnd([3000, 5000], 4000)).toBe("from");
+  });
+  it("holds the moved end inside the year and leaves the other where it is", () => {
+    expect(windowWithEnd([3000, 5000], "from", -40)).toEqual([0, 5000]);
+    expect(windowWithEnd([3000, 5000], "to", 99_999)).toEqual([3000, HOURS - 1]);
+    expect(windowWithEnd([0, HOURS - 1], "to", HOURS - 1)).toEqual([0, HOURS - 1]);
+  });
+  it("stops a day short of the other end", () => {
+    expect(windowWithEnd([3000, 3030], "from", 3020)).toEqual([3030 - MIN_WINDOW_HOURS + 1, 3030]);
+    expect(windowWithEnd([3000, 3030], "to", 2000)).toEqual([3000, 3000 + MIN_WINDOW_HOURS - 1]);
+    expect(windowWithEnd([3000, 5000], "to", 3000 + MIN_WINDOW_HOURS - 1)).toEqual([3000, 3023]);
+  });
+  it("rounds a fractional hour", () => {
+    expect(windowWithEnd([3000, 5000], "from", 1234.4)).toEqual([1234, 5000]);
+    expect(windowWithEnd([3000, 5000], "to", 6000.6)).toEqual([3000, 6001]);
   });
 });
 
