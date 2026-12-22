@@ -18,13 +18,16 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
 - D2, added load (`pddt_scenarios.d2_added_load`, entry point `add_load`): a flat load or one shaped by the base case's demand, with
   forward overload hours and energy above the operating margin (`OPERATING_MARGIN` in `pddt_scenarios.base_case`, shared with D1).
 - D3, added storage (`pddt_scenarios.d3_added_storage`, entry point `add_storage`): a power in kW at a stated duration and round-trip
-  efficiency, dispatched by a stated rule (charge from reverse flow, discharge into forward flow in hours without PV, in layers of power
-  so that a larger store charges at least as much in every hour); `dispatch` gives its hourly flow and state of charge. It changes the
-  net flow only.
+  efficiency, dispatched by a stated rule in one of two modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
+  flow, discharge into forward flow in hours without PV, in layers of power so that a larger store charges at least as much in every
+  hour; `dispatch` gives its hourly flow and state of charge), or `peak_shave` (discharge above the operating margin, charge from the
+  grid below it: the sizing hint's rule with a finite store; `peak_shave`). It changes the net flow only. A spec lists every `add_pv`
+  before a peak-shaving store.
 - The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a
   frame's year at or under the operating margin by a stated rule (discharge the excess, charge from the grid below the margin), at
   D3's default round-trip efficiency (`sizing.EFFICIENCY`). Its KPIs: `storage_hint.power_kw`, `storage_hint.energy_kwh` and
   `storage_hint.round_trip_efficiency`, or `storage_hint.recharge_short_kwh` and no sizes when the year's room cannot recharge the store.
+  A run with D3 at the hinted sizes in `peak_shave` mode, listed last, reproduces the hint within rounding (`sizing.ROUNDING`).
 
 The package has no `pyproject.toml` of its own: the repository's root `pyproject.toml` lists `src/` among its package roots, so the
 repository's `-e .` install (CLAUDE.md, the CI action setup-pgdt) installs `pddt_scenarios` from source with its dependencies from
