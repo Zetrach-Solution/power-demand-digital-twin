@@ -415,6 +415,61 @@ models:
       - {name: run_id, description: "The run the ranks were built for."}
       - {name: station_key, description: "The station's register key."}
 
+  - name: stg_pub__finding
+    description: >-
+      The run's findings of both audiences: dt/publish/findings.py, loaded by file path, applied to the run's pub.station (utility, rank_eligible_member)
+      and pub_internal.station_internal (rank_eligible_strict), its pub.area order, the float16 net of pub.station_series, read in key order, and its
+      three named build definitions. A Python model: the run not in metadata.build_info, no area, a missing or malformed definition, a strict station
+      outside the member set, a member station with no series, a member body holding a key only the strict side may carry (dt/api/disclose.py's
+      MEMBER_HIDDEN among them), and every stop of the rule fail the build here. It reads the series, so it runs after they are loaded (tag
+      pub_after_series). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      findings_file: "{{ var('pub_target').findings_file }}"
+      disclose_file: "{{ var('pub_target').disclose_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: audience, description: "Whose set the finding is built on: member (pub.finding) or internal, the strict set (pub_internal.finding)."}
+      - {name: key, description: "Which finding: opening_finding, peak_finder or share_below_zero."}
+      - {name: body, description: "The finding as JSON text, each object's keys in jsonb's order."}
+
+  - name: pub_finding
+    description: >-
+      A run's member findings in pub.finding: the member rows of stg_pub__finding, merged on (run_id, key). A matched key takes the stage's body, a new
+      one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {body: DBT_INTERNAL_SOURCE.body}}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.finding: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the findings were built for."}
+      - {name: key, description: "Which finding the body is."}
+
+  - name: pub_finding_internal
+    description: >-
+      A run's strict findings in pub_internal.finding: the internal rows of stg_pub__finding, merged on (run_id, key) as pub_finding is. Built by dbt
+      (target pub), after the run's series are loaded (tag pub_after_series). It declares no grants, as pub_station_rank_strict does not: the table's
+      one reader, pub_api_internal, holds it by the schema-wide grant of its migrations (pub_internal.*).
+    config:
+      schema: pub_internal
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {body: DBT_INTERNAL_SOURCE.body}}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the findings were built for."}
+      - {name: key, description: "Which finding the body is."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."
