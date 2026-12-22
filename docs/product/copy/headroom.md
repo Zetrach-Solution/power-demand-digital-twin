@@ -521,6 +521,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   headed by its project row in the order ticked, and "What-if, compare, difference", the second less the first. A KPI
   one run lacks is empty on that side and in the difference, never zero. No mark picks the smaller value. Two runs on
   different base cases read "What-if, compare, different base case" and no table. "What-if, compare, end" closes it.
+- **Combined project** ([#1493](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1493)): "What-if,
+  add part" appends a part and "What-if, remove part" drops one; each part is headed "What-if, part" (`{n}`, its place
+  in the order). "What-if, order" states the composition rule in one line. The result keeps the scenario's KPIs in the
+  table and adds one block per part, headed by its "What-if, my scenarios, project" row, with that part's own KPIs;
+  "What-if, share" is shown per part on the sides its kind bears on. In the file a part's KPI is labelled "What-if,
+  file, part" (`{n}`, `{kind}` a "What-if, kind" row, `{kpi}` a "What-if, kpi" row). A part's KPI a run lacks is
+  empty, never zero. No figure is typed and no part is ranked.
 
 | Key | EN |
 |---|---|
@@ -583,6 +590,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, compare, difference | Difference, second run less first |
 | What-if, compare, different base case | These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them. |
 | What-if, compare, end | Stop comparing |
+| What-if, part | Part {n} |
+| What-if, add part | Add a part |
+| What-if, remove part | Remove part {n} |
+| What-if, order | The parts run in the order shown: each is screened on the year the parts above it leave, and an added PV listed later is curtailed first. |
+| What-if, file, part | Part {n}, {kind}: {kpi} |
 
 JA UI copy:
 
@@ -646,6 +658,11 @@ JA UI copy:
 | What-if, compare, difference | 差(後の試算から先の試算を引いた値) |
 | What-if, compare, different base case | もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。 |
 | What-if, compare, end | 比較を終える |
+| What-if, part | 要素{n} |
+| What-if, add part | 要素を追加 |
+| What-if, remove part | 要素{n}を除く |
+| What-if, order | 要素は表示の順に試算します。各要素は、上の要素を加えた後の1年間に対して試算し、後に並ぶ太陽光発電の追加から先に出力を抑制します。 |
+| What-if, file, part | 要素{n}({kind}):{kpi} |
 ```
 
 ## Open before it ships
