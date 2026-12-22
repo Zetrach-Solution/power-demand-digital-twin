@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useHeadroom, useMyScenarioRuns, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
@@ -27,6 +27,7 @@ import {
   compareRows,
   compareRunParts,
   compareRuns,
+  focusAfterCompare,
   outOfRange,
   partOf,
   partRows,
@@ -35,6 +36,7 @@ import {
   refusalRow,
   sameBaseCase,
   specOf,
+  tickable,
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
@@ -171,12 +173,24 @@ export function WhatIfTab() {
       writeRun(next[0]!, next[1]!);
     } else if (runId) writeRun(runId);
   };
+  const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
+  const pair = picks.flatMap((x) => all.filter((r) => r.run_id === x));
+  // Where focus goes once an ended comparison's view, its focused button with it, is gone: a run's tick, null for the "My scenarios" heading, undefined
+  // when no comparison has just ended (WCAG 2.4.3).
+  const refocus = useRef<string | null | undefined>(undefined);
   const endCompare = () => {
+    refocus.current = focusAfterCompare(picks, all, focus);
     setPicks([]);
     if (runId) writeRun(runId);
   };
-  const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
-  const pair = picks.flatMap((x) => all.filter((r) => r.run_id === x));
+  useEffect(() => {
+    const target = refocus.current;
+    if (target === undefined) return;
+    refocus.current = undefined;
+    const runs = document.querySelector('[data-testid="whatif-runs"]');
+    const tick = target && runs?.querySelector<HTMLElement>(`[data-testid="whatif-run-select"][data-run="${target}"]`);
+    (tick || runs?.querySelector<HTMLElement>("h3"))?.focus();
+  }, [picks]);
   const mine = <MyScenarios onOpen={reopen} lang={lang} station={focus} picks={picks} onPick={pick} />;
 
   if (!focus)
@@ -523,7 +537,8 @@ function MyScenarios({
   const when = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
   return (
     <section className="space-y-1" data-testid="whatif-runs" aria-labelledby={heading}>
-      <h3 id={heading} className="font-semibold">
+      {/* tabIndex -1: the heading takes focus when an ended comparison leaves no tick to return to, without entering the tab order. */}
+      <h3 id={heading} className="font-semibold" tabIndex={-1}>
         {t("What-if, my scenarios")}
       </h3>
       {list.error != null && (
@@ -536,7 +551,7 @@ function MyScenarios({
         <ul className="space-y-1">
           {runs.map((r) => (
             <li key={r.run_id} className="flex items-start gap-2">
-              {r.status === "succeeded" && projectsAt(r, station).length > 0 && (
+              {tickable(r, station) && (
                 <label className="flex shrink-0 items-center gap-1 py-1 text-xs max-desk:min-h-11">
                   <input
                     type="checkbox"
