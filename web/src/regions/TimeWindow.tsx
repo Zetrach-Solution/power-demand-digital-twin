@@ -105,7 +105,8 @@ export function WindowTrack({
   marker = false,
   spark,
   note,
-}: { marker?: boolean; spark?: TrackSpark; note?: string } = {}) {
+  readOnly = false,
+}: { marker?: boolean; spark?: TrackSpark; note?: string; readOnly?: boolean } = {}) {
   const { t, i18n } = useTranslation("workbench-controls");
   const lang = i18n.language as Lang;
   const [from, to] = useGrid((s) => s.timeWindow);
@@ -122,8 +123,8 @@ export function WindowTrack({
     if (edge === "from") setTimeWindow([Math.min(h, to - MIN_WINDOW_HOURS + 1), to]);
     else setTimeWindow([from, Math.max(h, from + MIN_WINDOW_HOURS - 1)]);
   };
-  // The track's box as it was when the press began: a gesture maps the pointer through it to its end. Setting a window can resize the track under the pointer (on a phone the time
-  // row's way back appears beside the bar and narrows it), and read afresh the box threw a dragged handle to the year's end (#1409).
+  // The track's box as it was when the press began: a gesture maps the pointer through it to its end. Setting a window can resize the track under the pointer (in a short window's one
+  // time row the way back appears beside the bar and narrows it), and read afresh the box threw a dragged handle to the year's end (#1409).
   const frame = useRef<DOMRect | null>(null);
   const begin = () => {
     frame.current = track.current!.getBoundingClientRect();
@@ -181,6 +182,20 @@ export function WindowTrack({
       </span>
     );
   };
+  // Read-only (the phone row's year indicator, #1461): the span and the cursor only, with no handles and no brush; the window is brushed on the expanded panel's track.
+  if (readOnly)
+    return (
+      <div className="relative mx-1.5 flex h-6 items-center max-desk:h-11">
+        <div className="absolute inset-x-0 h-6 rounded-[3px] bg-line/60" />
+        <div
+          className="absolute h-6 bg-accent/35"
+          style={{ left: `${pct(from)}%`, width: `${Math.max(0.3, pct(to) - pct(from))}%` }}
+        />
+        {marker && (
+          <div className="absolute h-6 w-0.5 -translate-x-1/2 bg-ink/70" style={{ left: `${pct(cursor)}%` }} />
+        )}
+      </div>
+    );
   return (
     <div className="relative mx-1.5 flex h-6 items-center max-desk:h-11" data-testid="window-track">
       <div
@@ -257,7 +272,8 @@ export function WindowTrack({
  * The month bar under the time card's track (docs/design/spec-one-fact-one-place.md section 3): the months of the whole fiscal year as labels, and under them the window's overview
  * track, where a drag across it sets the window (the brush) and the handles move its ends. The labels stay at the year's months whatever the window is. `every` thins the labels
  * where the bar is narrow (the phone's row shows every third month). Escape on the bar, once it has the focus, returns the window to the whole year. Without `months` the
- * row of labels is left out: the time dock does so while its chart above the bar already names the year's months, so the months are written once.
+ * row of labels is left out: the time dock does so while its chart above the bar already names the year's months, so the months are written once. `readOnly` draws it as the
+ * phone row's year indicator: the months, the window's span and the cursor, with nothing to drag (spec-shell-control.md section 8).
  */
 export function MonthBar({
   every = 1,
@@ -265,12 +281,17 @@ export function MonthBar({
   spark,
   note,
   months = true,
+  readOnly,
+  testId = "month-bar",
 }: {
   every?: number;
   marker?: boolean;
   spark?: TrackSpark;
   note?: string;
   months?: boolean;
+  /** An indicator, not a control (the phone row's, #1461): hidden from assistive technology, and a tap on it calls this, as a tap on the row's hour does. */
+  readOnly?: { onTap?: () => void };
+  testId?: string;
 }) {
   const { i18n } = useTranslation("workbench-controls");
   const lang = i18n.language as Lang;
@@ -279,17 +300,23 @@ export function MonthBar({
   const pct = (h: number) => (h / (HOURS - 1)) * 100;
   return (
     <div
-      className="min-w-0 outline-hidden"
-      tabIndex={-1}
+      className={cn("min-w-0 outline-hidden", readOnly?.onTap && "cursor-pointer")}
+      tabIndex={readOnly ? undefined : -1}
+      aria-hidden={readOnly ? true : undefined}
+      onClick={readOnly?.onTap}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || isWholeYear(timeWindow)) return;
+        if (readOnly || e.key !== "Escape" || isWholeYear(timeWindow)) return;
         e.stopPropagation();
         resetTimeWindow();
       }}
-      data-testid="month-bar"
+      data-testid={testId}
     >
       {months && (
-        <div className="relative mx-1.5 h-3 text-[10px] leading-3 text-mute" aria-hidden data-testid="year-months">
+        <div
+          className="relative mx-1.5 h-3 text-[10px] leading-3 text-mute"
+          aria-hidden
+          data-testid={readOnly ? undefined : "year-months"}
+        >
           {windowTicks([0, HOURS - 1], lang)
             .filter((_, i) => i % every === 0)
             .map((m) => (
@@ -303,7 +330,7 @@ export function MonthBar({
             ))}
         </div>
       )}
-      <WindowTrack marker={marker} spark={spark} note={note} />
+      <WindowTrack marker={marker} spark={spark} note={note} readOnly={!!readOnly} />
     </div>
   );
 }

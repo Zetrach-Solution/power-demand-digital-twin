@@ -8,9 +8,10 @@ import { isWholeYear, useGrid } from "@/state/store";
 import { usePlayback } from "@/state/usePlayback";
 
 /**
- * The phone sheet's time row (docs/design/spec-shell-control.md section 8): play and pause, the month bar (the year's months and the window's track, with the cursor marked on it), and the hour between a day back and a day forward.
- * It is the shared time control kept within reach at the sheet's peek; the full time panel (the grain, the slider, the window's label) opens in place under this row on a
- * tap of the hour. A drag across the bar sets the window as the time card's bar does, and while a window is set the row carries the way back to the whole year. It runs
+ * The phone sheet's time row (docs/design/spec-shell-control.md section 8): play and pause, the month bar (the year's months and the window's span, with the cursor marked on it), and the hour between a day back and a day forward.
+ * It is the shared time control kept within reach at the sheet's peek; the full time panel (the grain, the slider, the window's track and label) opens in place under this row on a
+ * tap of the hour or the bar. In the sheet the bar is a read-only indicator and the window is brushed on the panel's track (#1461); the short window's one row, which has no panel, keeps
+ * the brushable track. While a window is set the row carries the way back to the whole year. It runs
  * the player while it is mounted, and the full panel opened under it leaves out its own play, hour and text reset (TimeInSheet).
  */
 export function PhoneTimeRow({
@@ -67,7 +68,12 @@ export function PhoneTimeRow({
         {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
       </button>
       <div className="min-w-0 flex-1">
-        <MonthBar every={3} marker />
+        {/* In the phone's sheet the bar is a read-only year indicator and a tap on it opens the panel, where the window is brushed at full width (#1461); the short window's row keeps the track. */}
+        {onToggle ? (
+          <MonthBar every={3} marker readOnly={{ onTap: onToggle }} testId="phone-year-indicator" />
+        ) : (
+          <MonthBar every={3} marker />
+        )}
       </div>
       {steps && dayButton(-1)}
       {onToggle ? (
