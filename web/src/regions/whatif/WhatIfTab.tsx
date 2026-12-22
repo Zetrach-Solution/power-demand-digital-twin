@@ -19,6 +19,7 @@ import {
   NEW_PART,
   PARTS_MAX,
   alreadyRun,
+  blockers,
   boundOf,
   compareRows,
   compareRunParts,
@@ -26,7 +27,6 @@ import {
   outOfRange,
   partOf,
   partRows,
-  partsValid,
   projectOf,
   projectsAt,
   refusalRow,
@@ -136,6 +136,8 @@ export function WhatIfTab() {
   // The modifications of the run shown, in the order entered: what its result and its headroom shares are read against.
   const [submitted, setSubmitted] = useState<Modification[] | null>(null);
   const [again, setAgain] = useState(false);
+  // Set by a Run tried while a field blocks it: from then on every blocking field shows its range, an empty one included (#1632).
+  const [tried, setTried] = useState(false);
   // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
   const [picks, setPicks] = useState(() => picksOf(new URLSearchParams(window.location.search)));
   const listed = useMyScenarioRuns();
@@ -193,7 +195,15 @@ export function WhatIfTab() {
       </div>
     );
 
-  const valid = partsValid(parts);
+  const blocked = blockers(parts);
+  const combined = parts.length > 1;
+  const inputId = (position: number, f: Field) => `${id}-${position}-${f}`;
+  // Why Run cannot run: each blocking field's row, after its part's row in a combined project, joined as the page's language joins a list.
+  const reason = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" }).format(
+    blocked.map(({ position, field }) =>
+      combined ? `${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(FIELD_ROW[field])}` : t(FIELD_ROW[field]),
+    ),
+  );
   const refused = base.error ?? submit.error ?? run.error ?? kpis.error;
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
@@ -205,7 +215,14 @@ export function WhatIfTab() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!base.data || !valid) return;
+    const first = blocked[0];
+    if (first) {
+      setTried(true);
+      document.getElementById(inputId(first.position, first.field))?.focus();
+      return;
+    }
+    if (!base.data) return;
+    setTried(false);
     const spec = specOf(base.data, focus, parts);
     setSubmitted(spec.modifications ?? []);
     submit.mutate(spec);
@@ -224,7 +241,8 @@ export function WhatIfTab() {
             id={`${id}-${i}`}
             position={i}
             part={p}
-            combined={parts.length > 1}
+            combined={combined}
+            tried={tried}
             lang={lang}
             onChange={(q) => setPart(i, q)}
             onRemove={() => setParts(parts.filter((_, j) => j !== i))}
@@ -241,14 +259,22 @@ export function WhatIfTab() {
             {t("What-if, add part")}
           </button>
         )}
+        {/* A blocking field leaves Run focusable and described, never a silent `disabled` (WAI-ARIA APG on aria-disabled). */}
         <button
           type="submit"
-          className={button(true)}
-          disabled={!base.data || !valid || submit.isPending}
+          className={`${button(true)} aria-disabled:opacity-50`}
+          disabled={!base.data || submit.isPending}
+          aria-disabled={blocked.length > 0 || undefined}
+          aria-describedby={blocked.length > 0 ? `${id}-reason` : undefined}
           data-testid="whatif-submit"
         >
           {t("What-if, submit")}
         </button>
+        {blocked.length > 0 && (
+          <p id={`${id}-reason`} className="text-xs text-mute" data-testid="whatif-submit-reason">
+            {t("What-if, submit, blocked", { fields: reason })}
+          </p>
+        )}
       </form>
       <div aria-live="polite" className="space-y-1">
         {refused != null && (
@@ -311,6 +337,7 @@ function PartFields({
   position,
   part,
   combined,
+  tried,
   lang,
   onChange,
   onRemove,
@@ -319,6 +346,7 @@ function PartFields({
   position: number;
   part: Part;
   combined: boolean;
+  tried: boolean;
   lang: Lang;
   onChange: (p: Partial<Part>) => void;
   onRemove: () => void;
@@ -348,7 +376,8 @@ function PartFields({
       {FIELDS[kind].map((f: Field) => {
         const b = boundOf(kind, f);
         const problem = outOfRange(values[f], b);
-        const shown = problem !== null && values[f] !== "";
+        // A value out of range says so as typed; an empty one once Run has been tried.
+        const shown = problem !== null && (tried || values[f] !== "");
         return (
           <div key={f}>
             <label className="block" htmlFor={`${id}-${f}`}>

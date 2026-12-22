@@ -132,9 +132,22 @@ export function specOf(base: ScenarioBaseCase, station_id: string, parts: Part[]
   return { base_case: base, modifications: parts.map((p) => modificationOf(station_id, p)) };
 }
 
-/** True when every field of every part is a number within its bound: a part out of range blocks the run. */
-export const partsValid = (parts: Part[]) =>
-  parts.every((p) => FIELDS[p.kind].every((f) => outOfRange(p.values[f], boundOf(p.kind, f)) === null));
+/** A field that blocks the run: its part's place in the order (from 0) and the field. */
+export interface Blocker {
+  position: number;
+  field: Field;
+}
+
+/** Every field of every part that `outOfRange` refuses, an empty one included, in the order the form draws them (#1632). */
+export const blockers = (parts: Part[]): Blocker[] =>
+  parts.flatMap((p, position) =>
+    FIELDS[p.kind]
+      .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f)) !== null)
+      .map((field) => ({ position, field })),
+  );
+
+/** True when no field blocks the run: the one rule that also names the fields (`blockers`). */
+export const partsValid = (parts: Part[]) => blockers(parts).length === 0;
 
 /** The project's size in kW, the figure set against the headroom: a store's power. */
 export const sizeKw = (kind: Kind, v: Values) => Number(kind === "add_storage" ? v.power_kw : v.size_kw);

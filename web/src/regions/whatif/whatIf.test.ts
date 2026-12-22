@@ -18,6 +18,7 @@ import {
   PARTS_MAX,
   type PartRow,
   alreadyRun,
+  blockers,
   boundOf,
   compareRows,
   compareRunParts,
@@ -156,6 +157,25 @@ describe("the spec the tab submits", () => {
     expect(partsValid([part("add_pv"), { ...part("add_storage"), values: { ...values, power_kw: "-1" } }])).toBe(false);
     expect(partsValid([part("add_pv"), NEW_PART])).toBe(false); // a new part's fields are empty until typed
     expect(PARTS_MAX).toBeGreaterThan(1);
+  });
+  it("names every field that blocks the run, an empty one included, in form order (#1632)", () => {
+    const store = (v: Partial<Values>) => ({ ...part("add_storage"), values: { ...values, ...v } });
+    expect(blockers([NEW_PART])).toEqual([{ position: 0, field: "size_kw" }]);
+    expect(blockers([part("add_load")])).toEqual([]);
+    expect(blockers([store({ power_kw: "-1" })])).toEqual([{ position: 0, field: "power_kw" }]);
+    expect(blockers([store({ round_trip_efficiency: "0" })])).toEqual([
+      { position: 0, field: "round_trip_efficiency" },
+    ]);
+    // A number input holding text the browser cannot parse ("1e") reports its value as "".
+    expect(blockers([store({ duration_h: "" })])).toEqual([{ position: 0, field: "duration_h" }]);
+    expect(blockers([store({ power_kw: "", duration_h: "-1" }), NEW_PART])).toEqual([
+      { position: 0, field: "power_kw" },
+      { position: 0, field: "duration_h" },
+      { position: 1, field: "size_kw" },
+    ]);
+    expect(blockers([part("add_pv"), part("add_storage"), part("add_load")])).toEqual([]);
+    for (const lang of ["en", "ja"] as const)
+      expect(SERVED_COPY.headroom![lang]!["What-if, submit, blocked"], lang).toContain("{fields}");
   });
   it("reads each kind against the headroom it bears on", () => {
     expect(HEADROOM_KINDS).toEqual({ add_load: ["load"], add_storage: ["load", "reverse"], add_pv: ["reverse"] });
