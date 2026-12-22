@@ -24,8 +24,9 @@ score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run 
    physical invariants of every hour, a PV shape that is the same for every station of an area, and each area's annual totals against the runs
    before it (elementary, severity warn). A failing test of severity error fails the task, so the run is tagged failed and never complete, and
    the DAG run fails, which the DAG-failure alert turns into an incident issue. It runs before record, because record empties the folder.
-5. **record** (trigger rule none_failed): `estimate_job:record_main` checks every area's files and logs them to the MLflow run under
-   `hourly/`, tagged `estimate_outputs=complete`. No outlets: nothing consumes a shadow run.
+5. **record** (trigger rule all_success, Airflow's default): `estimate_job:record_main` checks every area's files and logs them to the MLflow
+   run under `hourly/`, tagged `estimate_outputs=complete`. It runs only after check_outputs succeeded: a skipped area skips check_outputs and
+   so record, and the run is never tagged complete untested. No outlets: nothing consumes a shadow run.
 6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record): `estimate_job:fail_main` tags the run
    `failed` and ends it.
 
@@ -254,9 +255,8 @@ with (
             "check_outputs", CHECK_OUTPUTS, MINUTES["check_outputs"], target=DBT_ESTIMATE_TARGET
         )
     )
-    record = BashOperator(
-        **step("record", 'echo "plan printed no run id" >&2; exit 1'), trigger_rule="none_failed"
-    )
+    # all_success, Airflow's default: record runs only after check_outputs succeeded, never after a skip (#1389)
+    record = BashOperator(**step("record", 'echo "plan printed no run id" >&2; exit 1'))
     fail = BashOperator(
         **step("fail", 'echo "plan opened no run: nothing to mark failed"; exit 0'),
         trigger_rule="one_failed",

@@ -60,9 +60,37 @@ def test_the_tasks_and_their_order(monkeypatch):
     assert tasks["check_outputs"].upstream == ["score_area"]  # before record, which empties the scratch folder the tests read
     assert tasks["record"].upstream == ["check_outputs"]
     assert sorted(tasks["fail"].upstream) == ["check_outputs", "plan", "record", "score_area"]
-    assert tasks["record"].kw["trigger_rule"] == "none_failed" and tasks["fail"].kw["trigger_rule"] == "one_failed"
+    assert tasks["fail"].kw["trigger_rule"] == "one_failed"
     assert "trigger_rule" not in tasks["check_outputs"].kw     # all_success: a failed area is never tested, and a failed test fails the run
+    assert "trigger_rule" not in tasks["record"].kw            # all_success: recorded only after the tests passed
     assert all("outlets" not in t.kw for t in tasks.values())   # nothing consumes a shadow run
+
+
+# Airflow's trigger rules the DAG uses, over the states of a task's upstream tasks: "run", "skipped" or "upstream_failed".
+def _trigger(rule, upstream):
+    if rule == "all_success":
+        if "failed" in upstream or "upstream_failed" in upstream:
+            return "upstream_failed"
+        return "skipped" if "skipped" in upstream else "run"
+    if rule == "one_failed":
+        return "run" if {"failed", "upstream_failed"} & set(upstream) else "skipped"
+    raise AssertionError(rule)
+
+
+@pytest.mark.parametrize("score_area", ["skipped", "failed", "success"])
+def test_record_runs_only_after_the_output_tests_passed(monkeypatch, score_area):
+    """#1389: a skipped or failed area never reaches record without check_outputs having run and passed, so no run is tagged
+    `estimate_outputs=complete` untested."""
+    tasks, _ = _load(monkeypatch)
+    state = {"plan": "success", "areas": "success", "score_area": score_area}
+    for name in ("check_outputs", "record"):
+        rule = tasks[name].kw.get("trigger_rule", "all_success")
+        verdict = _trigger(rule, [state[u] for u in tasks[name].upstream])
+        state[name] = "success" if verdict == "run" else verdict
+    assert (state["record"] == "success") == (state["check_outputs"] == "success")
+    assert state["record"] == ("success" if score_area == "success" else {"skipped": "skipped", "failed": "upstream_failed"}[score_area])
+    fail = _trigger(tasks["fail"].kw["trigger_rule"], [state[u] for u in tasks["fail"].upstream])
+    assert fail == ("run" if score_area == "failed" else "skipped")
 
 
 def test_check_outputs_builds_the_output_tests_on_the_estimate_target_with_no_password_and_no_lock(monkeypatch):
