@@ -49,6 +49,9 @@ web/package-lock.json linguist-generated
 # vendored: a change to a pin is an ordinary reviewed diff.
 docs/security/vendor/** linguist-vendored
 docs/security/vendor/README.md -linguist-vendored
+# The hand-copied map libraries in output/vendor/ (MapLibre GL JS, deck.gl) are vendored too. They have no README pin, so a change to them that
+# the API serves no patch for still stops the review; only their removal (PR #1686, after #1677) is listed as removed and not read line by line.
+output/vendor/** linguist-vendored
 
 # The C4 .drawio files are written by docs/architecture/diagrams/make_diagrams.py from docs/architecture/model.yaml, each as one long line
 # GitHub's API serves no patch for, so the AI review leaves them out. They cannot carry unreviewed content: the required unit job's
