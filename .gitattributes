@@ -47,3 +47,8 @@ web/package-lock.json linguist-generated
 # tests/unit/test_architecture_model.py::test_every_committed_view_is_a_render_of_the_model fails when a committed .drawio is not a fresh
 # render of the model. The .svg files have one element per line and stay in the reviewed diff.
 docs/architecture/diagrams/*.drawio linguist-generated
+
+# The PV potential parity fixture's recorded weather is a synthetic input too large for the API's patch (#1522), so the AI review
+# lists it instead of reading it. It cannot carry unreviewed content: tests/unit/test_compute_pv_regional.py builds from it and must
+# reproduce the reviewed expected.csv byte for byte.
+tests/fixtures/pv_potential_fy2024/weather.csv linguist-generated
