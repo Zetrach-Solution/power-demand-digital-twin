@@ -10,10 +10,11 @@
 # The revision loop (decision 0078 (amends 0066); RUNBOOK.md, "Revise one"), the job `revise`: when the review has blocking findings, or when a run of gates.yml
 # fails on a pull request (`workflow_run`, main's copy), and the pull request is an agent's (author pgdt-agents[bot], branch claude/... of
 # this repository), the reviewer App posts a comment that begins `@claude`, with the review's body or the failed jobs' names and the last 80
-# lines of their logs; claude.yml takes it as a revision run of the agent pipeline (claude_admit.yml admits the reviewer App on an agent
-# pull request only). One request per head, at most three rounds per pull request, counted as the reviewer App's comments that begin
-# `@claude`; at the cap the label `needs-human` and no more (governance/review_decision.py, `revision`). An App's comment starts workflows;
-# the job's own token's would not, which is why the App posts it.
+# lines of their logs, after their pytest `FAILED` and `E ` lines; claude.yml takes it as a revision run of the agent pipeline (claude_admit.yml
+# admits the reviewer App on an agent pull request only). One request per head, at most three rounds per pull request, counted as the
+# reviewer App's comments that begin `@claude`; at the cap the label `needs-human` and no more (governance/review_decision.py, `revision`).
+# A failed job whose log cannot be read asks for nothing: the label `needs-human` and a note with the run's link (issue #1437). An App's
+# comment starts workflows; the job's own token's would not, which is why the App posts it.
 # Product: anthropics/claude-code-action, triggered by GitHub review and check events; the retry budget is three rounds with per-head deduplication.
 # Searched and rejected (decision 0078): GitHub's coding agent (Copilot) review loop — another vendor's agent; a scheduled poller (decision 0070 section 2).
 #
@@ -294,8 +295,16 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # What to revise, as data: the reviewer App's findings review at this head (its body), or each failed job's name and the last 80 lines
-      # of its log, before the runner's own clean-up and without the timestamps. Then the pull request and its comments, and the decision.
+      # What to revise, as data: the reviewer App's findings review at this head (its body), or each failed job's name and an excerpt of its
+      # log, read through the job-log endpoint. `--allow-escape-sequences`: pytest colours its output, and gh refuses to print a response that
+      # holds terminal escapes without it, which left every request without its log (#1437). A read that fails is tried once more at once.
+      # The excerpt, with sed, grep and tail: the log without its timestamps (and the byte-order mark), terminal escapes, trailing blanks and the
+      # runner's clean-up, each line cut at 500 characters; its last 80 lines, after at most 100 of pytest's `FAILED`, `E ` and test-header lines
+      # from before them; at most the job's share of 28000 characters (GitHub's comment limit is 65536), the earliest cut first, cut by bash
+      # itself (`tail -c` on a pipe let a log past its share on the ubuntu-26.04 runner, whose coreutils are uutils); in a code
+      # fence longer than any run of backticks in it. A job whose log holds nothing was not read: `--unread`, and review_decision.py asks a
+      # person instead (action `unreadable`), as it does when the jobs API lists no failed job. Then the pull request and its comments, and
+      # the decision.
       - name: the pull request, its comments and what to revise, read from GitHub; the decision
         id: read
         env:
@@ -312,37 +321,57 @@ jobs:
             reason=review; pr="$PR_NUMBER"; head="$PR_HEAD"
             gh api --paginate "repos/${REPO}/pulls/${pr}/reviews?per_page=100" --jq '.[]' | jq -rs --arg sha "$head" \
               '[.[] | select(.user.login == "pgdt-reviewer[bot]" and .commit_id == $sha and .state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings")))] | last | .body // ""' > "$t/what.md"
+            what=(--instruction "$t/what.md")
           else
             reason=check; head="$RUN_HEAD"
             pr="$(gh api "repos/${REPO}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${RUN_BRANCH}" --jq '.[0].number // empty')"
             if [ -z "$pr" ]; then echo "no open pull request of ${RUN_BRANCH}: nothing to revise"; echo "action=skip" >> "$GITHUB_OUTPUT"; exit 0; fi
             gh api --paginate "repos/${REPO}/actions/runs/${RUN}/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)"' > "$t/failed.tsv"
+            jobs="$(grep -c . "$t/failed.tsv" || true)"; budget=$((28000 / (jobs > 0 ? jobs : 1))); unread=()
+            if [ "$jobs" -eq 0 ]; then unread=(--unread "the run's failed jobs (the jobs API listed none)"); fi
+            : > "$t/what.md"
             while IFS=$'\t' read -r id name; do
-              log="$(gh api "repos/${REPO}/actions/jobs/${id}/logs" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' | sed '/Post job cleanup\./,$d' | tail -n 80)" \
-                || log="(the job's log could not be read)"
-              # shellcheck disable=SC2016  # the backticks are a Markdown code fence, printed as they are
-              printf '### %s\n\n```text\n%s\n```\n\n' "$name" "$log"
-            done < "$t/failed.tsv" > "$t/what.md"
+              for try in 1 2; do
+                gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${id}/logs" > "$t/log" && break
+                : > "$t/log"; echo "::warning::the log of job ${id} could not be read (try ${try} of 2)"
+              done
+              sed -E 's/^(\xef\xbb\xbf)?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s|\x1b\[[0-?]*[ -/]*[@-~]||g; s/[[:space:]]+$//; s/^(.{500}).+/\1/; /^Post job cleanup\./,$d' \
+                "$t/log" > "$t/clean"
+              n="$(grep -n '[^[:space:]]' "$t/clean" | tail -n 1 | cut -d: -f1 || true)"
+              if [ -z "$n" ]; then unread+=(--unread "$name"); continue; fi
+              excerpt="$(
+                if [ "$n" -gt 80 ]; then
+                  head -n "$((n - 80))" "$t/clean" | grep -E '^((FAILED|E) |_{3,} \S.* _{3,}$)' | head -n 100 > "$t/kept" || true
+                  echo "[the first $((n - 80)) lines of the log are cut; $(wc -l < "$t/kept") pytest failure lines of them follow]"
+                  cat "$t/kept"; echo "[the last lines of the log]"
+                fi
+                head -n "$n" "$t/clean" | tail -n 80
+              )"
+              if [ "${#excerpt}" -gt "$budget" ]; then excerpt="${excerpt: -$budget}"; fi
+              fence='```'; while [[ "$excerpt" == *"$fence"* ]]; do fence+='`'; done
+              printf '### %s\n\n%stext\n%s\n%s\n\n' "$name" "$fence" "$excerpt" "$fence" >> "$t/what.md"
+            done < "$t/failed.tsv"
+            what=(--instruction "$t/what.md" "${unread[@]}" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")
           fi
           gh api "repos/${REPO}/pulls/${pr}" > "$t/pr.json"
           gh api --paginate "repos/${REPO}/issues/${pr}/comments?per_page=100" --jq '.[]' | jq -s . > "$t/comments.json"
           { echo "pr=${pr}"; echo "head=${head}"
             python3 -I -S -c 'import sys; sys.path.insert(0, "governance"); import review_decision; sys.exit(review_decision.revision_main())' \
-              --pr "$t/pr.json" --comments "$t/comments.json" --head "$head" --reason "$reason" --instruction "$t/what.md" --out "$t/comment.md"
+              --pr "$t/pr.json" --comments "$t/comments.json" --head "$head" --reason "$reason" "${what[@]}" --out "$t/comment.md"
           } >> "$GITHUB_OUTPUT"
 
       # The reviewer App's token, made only now and only for pull-request writes: a comment of the job's own token would start no workflow.
       - name: a token for the reviewer App (the key is an input, never written to disk)
         id: app
-        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' }}
+        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' || steps.read.outputs.action == 'unreadable' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
         with:
           app-id: ${{ vars.PGDT_REVIEWER_APP_ID || '4954199' }}
           private-key: ${{ secrets.PGDT_REVIEWER_KEY_PEM }}
           permission-pull-requests: write
 
-      - name: the request, which begins `@claude` (claude.yml starts the revision); at the cap the label needs-human and a note
-        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' }}
+      - name: the request, which begins `@claude` (claude.yml starts the revision); at the cap or on an unread log the label needs-human and a note
+        if: ${{ steps.read.outputs.action == 'request' || steps.read.outputs.action == 'cap' || steps.read.outputs.action == 'unreadable' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ steps.read.outputs.pr }}
@@ -352,6 +381,6 @@ jobs:
           set -euo pipefail
           now="$(gh api "repos/${REPO}/pulls/${PR}" --jq .head.sha)"
           if [ "$now" != "$AT" ]; then echo "the head is now ${now}, not ${AT}: a later run decides; nothing posted"; exit 0; fi
-          if [ "$ACTION" = "cap" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human" > /dev/null; fi
+          if [ "$ACTION" != "request" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human" > /dev/null; fi
           gh api "repos/${REPO}/issues/${PR}/comments" -F "body=@${RUNNER_TEMP}/revise/comment.md" > /dev/null
           echo "${ACTION} for #${PR} at ${AT}"

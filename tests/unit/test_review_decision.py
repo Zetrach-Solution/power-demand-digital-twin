@@ -1,5 +1,6 @@
 """The approval decision (governance/review_decision.py): empty findings, only at the head that was reviewed."""
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -214,6 +215,101 @@ def test_the_request_begins_with_the_trigger_and_carries_the_instruction_and_the
     assert len(rd.revision_comment(d, HEAD, "review", "x" * 100000)) < 31000                         # well under GitHub's comment limit
 
 
+def _log(*lines):
+    """A job's log as the job-log endpoint returns it: a byte-order mark, a timestamp on every line, pytest's colours, the runner's clean-up."""
+    return "\ufeff" + "".join(f"2026-12-21T07:21:43.7279306Z {line}\n" for line in lines + ("Post job cleanup.", "after the clean-up"))
+
+
+def _red_run(tmp_path, jobs):
+    """Run the revise job's step `read` on a red gates run under bash, as reviewer.yml has it: `gh` serves `jobs` ({id: (name, log, or
+    None for a read that fails)}) and the pull request, `jq` an empty list of comments, `python3` is this interpreter. (output, comment)."""
+    from bash_support import usable_bash
+    bash = usable_bash()
+    if not bash:
+        pytest.skip("no usable bash")
+    step = next(s for s in yaml.safe_load((ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8"))["jobs"]["revise"]["steps"]
+                if s.get("id") == "read")
+    srv = tmp_path / "srv"
+    srv.mkdir()
+    (srv / "failed.tsv").write_bytes("".join(f"{i}\t{name}\n" for i, (name, _) in jobs.items()).encode("utf-8"))
+    for i, (_, text) in jobs.items():
+        if text is not None:
+            (srv / f"{i}.log").write_bytes(text.encode("utf-8"))
+    (srv / "pr.json").write_text(json.dumps(_pr()), encoding="utf-8")
+    fake = (f'S="{srv.as_posix()}"\n'
+            'gh() { case "$*" in\n'
+            '  *"pulls?state=open"*) echo 7 ;;\n'
+            '  *"/runs/9/jobs"*) cat "$S/failed.tsv" ;;\n'
+            '  *"/actions/jobs/"*) id="${3##*/jobs/}"; id="${id%/logs}"; [ -f "$S/$id.log" ] && cat "$S/$id.log" ;;\n'
+            '  *"/pulls/7") cat "$S/pr.json" ;;\n'
+            'esac; }\n'
+            'jq() { echo "[]"; }\n'
+            f'python3() {{ "{pathlib.Path(sys.executable).as_posix()}" "$@"; }}\n')
+    env = {**os.environ, "GITHUB_EVENT_NAME": "workflow_run", "REPO": "o/r", "RUN": "9", "RUN_HEAD": HEAD, "RUN_BRANCH": "claude/issue-7-123",
+           "GITHUB_REPOSITORY_OWNER": "o", "GITHUB_SERVER_URL": "https://github.com", "RUNNER_TEMP": tmp_path.as_posix(),
+           "GITHUB_OUTPUT": (tmp_path / "out").as_posix(), "GH_TOKEN": "x"}
+    r = subprocess.run([bash, "-c", fake + step["run"]], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = (tmp_path / "out").read_text(encoding="utf-8").splitlines()
+    assert out[:2] == ["pr=7", f"head={HEAD}"]
+    return out[2], (tmp_path / "revise" / "comment.md").read_text(encoding="utf-8")
+
+
+def test_a_red_run_s_request_carries_the_log_s_tail_after_pytest_s_failure_lines_without_stamps_escapes_or_clean_up(tmp_path):
+    early = ("============================= test session starts ==============================",
+             "\x1b[31m\x1b[1m________ test_one ________\x1b[0m", "    def test_one():", "\x1b[1m\x1b[31mE       assert 1 == 2\x1b[0m",
+             "E         + where 1 = f()", "Evaluating something else")
+    action, body = _red_run(tmp_path, {11: ("unit tests (no database)", _log(*early, "```", *(f"line {i}" for i in range(79)), "", "  ")),
+                                       12: ("web", _log("\x1b[31mFAILED\x1b[0m tests/unit/test_x.py::test_one - assert 1 == 2", "1 failed"))})
+    assert action == "action=request" and body.startswith("@claude a check of gates.yml failed at `" + HEAD + "`")
+    got = body.split("### unit tests (no database)\n\n````text\n", 1)[1].split("\n````\n", 1)[0].splitlines()  # a fence the log cannot close
+    assert got[0] == "[the first 6 lines of the log are cut; 3 pytest failure lines of them follow]"
+    assert got[1:4] == ["________ test_one ________", "E       assert 1 == 2", "E         + where 1 = f()"]
+    assert got[4] == "[the last lines of the log]" and got[5:] == ["```", *(f"line {i}" for i in range(79))]  # trailing blanks are no lines
+    assert "### web\n\n```text\nFAILED tests/unit/test_x.py::test_one - assert 1 == 2\n1 failed\n```\n" in body  # a short log is whole
+    assert "\x1b" not in body and "2026-12-21T" not in body and "clean-up" not in body and "\ufeff" not in body
+
+
+def test_a_red_run_s_log_keeps_to_its_share_of_the_budget_and_to_its_last_line(tmp_path):
+    text = _log(*(f"E   {i:04d} " + "x" * 200 for i in range(300)), *(f"tail {i} " + "y" * 600 for i in range(79)), "1 failed")
+    action, body = _red_run(tmp_path, {11: ("unit tests (no database)", text)})
+    assert action == "action=request" and len(body) < 29000 and body.rstrip().endswith("1 failed\n```\n\n<!-- " + rd.ROUND + f" head={HEAD} round=1 -->")
+    assert "E   0000" not in body and "\ntail 78 " + "y" * 492 + "\n" in body and "y" * 493 not in body    # a line is cut at 500 characters
+
+
+def test_a_red_run_whose_log_was_not_read_asks_a_person_with_the_run_s_link(tmp_path):
+    action, body = _red_run(tmp_path, {11: ("unit tests (no database)", _log("E       assert 1 == 2", "1 failed")), 12: ("web", None),
+                                       13: ("lint", _log("", "  "))})
+    assert action == "action=unreadable" and not body.startswith("@claude") and "assert" not in body
+    assert "`web`, `lint`" in body and body.rstrip().endswith("https://github.com/o/r/actions/runs/9.")
+    (tmp_path / "none").mkdir()
+    action, body = _red_run(tmp_path / "none", {})
+    assert action == "action=unreadable" and "the jobs API listed none" in body
+
+
+def test_a_log_that_was_not_read_asks_for_no_revision_and_labels_the_pull_request():
+    d = rd.revision(_pr(), [_asked(OTHER, 1)], HEAD, "check", "", ["unit tests (no database)"])
+    assert d == {"action": "unreadable", "why": "the log of unit tests (no database) could not be read", "round": 1,
+                 "unread": ["unit tests (no database)"]}
+    assert rd.revision(_pr(), [], HEAD, "check", "### web\n\n```text\nE x\n```", ["unit tests (no database)"])["action"] == "unreadable"
+    body = rd.revision_comment(d, HEAD, "check", "", "https://github.com/o/r/actions/runs/9")
+    assert not body.startswith("@claude") and rd.ROUND not in body                               # no request, no round, no run of the agent
+    assert "`unit tests (no database)`" in body and "`needs-human`" in body and body.rstrip().endswith("https://github.com/o/r/actions/runs/9.")
+    assert rd.rounds([_comment(body)]) == []
+    for over in ({"labels": [{"name": "needs-human"}]}, {"state": "closed"}):                 # labelled once: the next red run skips
+        assert rd.revision(_pr(**over), [], HEAD, "check", "", ["x"])["action"] == "skip"
+    assert rd.revision(_pr(), [_asked(HEAD, 1)], HEAD, "check", "", ["x"])["action"] == "skip"
+
+
+def test_revision_cli_takes_the_jobs_whose_log_was_not_read(tmp_path, capsys):
+    out = tmp_path / "comment.md"
+    argv = ["--pr", _write(tmp_path, "pr.json", _pr()), "--comments", _write(tmp_path, "c.json", []), "--head", HEAD, "--reason", "check",
+            "--instruction", _write(tmp_path, "what.md", ""), "--unread", "web", "--unread", "lint",
+            "--run-url", "https://github.com/o/r/actions/runs/9", "--out", str(out)]
+    assert rd.revision_main(argv) == 0 and capsys.readouterr().out.strip() == "action=unreadable"
+    assert "`web`, `lint`" in out.read_text(encoding="utf-8") and "https://github.com/o/r/actions/runs/9" in out.read_text(encoding="utf-8")
+
+
 def test_revision_cli_prints_the_action_and_writes_the_comment(tmp_path, capsys):
     def run(pr, comments, instruction="- blocking: x"):
         out = tmp_path / "comment.md"
@@ -247,13 +343,19 @@ def test_the_revise_job_asks_as_the_reviewer_app_on_a_review_or_a_red_gates_run_
     steps = {s.get("id"): s for s in job["steps"]}
     read = steps["read"]["run"]
     assert "sys.exit(review_decision.revision_main())" in read and '--reason "$reason"' in read and "${{" not in read
-    assert '.state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings"))' in read and "tail -n 80" in read and "/logs" in read
+    assert '.state == "COMMENTED" and ((.body // "") | startswith("Automatic review: findings"))' in read
+    # Each failed job's log is read through the job-log endpoint, escapes allowed (#1437), and cut in the step (sed, grep, tail; _red_run).
+    assert 'gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${id}/logs" > "$t/log"' in read and "tail -n 80" in read
+    assert 'what=(--instruction "$t/what.md" "${unread[@]}" --run-url "${GITHUB_SERVER_URL}/${REPO}/actions/runs/${RUN}")' in read
+    assert "could not be read)" not in read                                                  # no fallback text: an unread log asks for nothing
     # The App posts, so the comment starts claude.yml; the job's own token would start nothing.
     app = steps["app"]
     assert app["with"]["private-key"] == "${{ secrets.PGDT_REVIEWER_KEY_PEM }}" and app["with"]["permission-pull-requests"] == "write"
     post = job["steps"][-1]
+    for step in (app, post):
+        assert all(f"steps.read.outputs.action == '{a}'" in step["if"] for a in ("request", "cap", "unreadable")), step["name"]
     assert post["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
-    assert 'if [ "$ACTION" = "cap" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human"' in post["run"]
+    assert 'if [ "$ACTION" != "request" ]; then gh api "repos/${REPO}/issues/${PR}/labels" -f "labels[]=needs-human"' in post["run"]
     assert 'if [ "$now" != "$AT" ]' in post["run"]                                              # a head that moved on is left to the next run
     # claude.yml takes a comment of the reviewer App that begins @claude on a pull request as a revision run.
     claude = yaml.safe_load((ROOT / ".github" / "workflows" / "claude.yml").read_text(encoding="utf-8"))

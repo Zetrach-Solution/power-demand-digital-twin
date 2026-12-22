@@ -6,7 +6,7 @@
         --out decision.json --comment comment.md --review review.md [--truncated-at LINES]
     python3 -I -S -c "...; sys.exit(r.reviewed_main())" --reviews reviews.json --head SHA     # one review per head: reviewed=true|false
     python3 -I -S -c "...; sys.exit(r.revision_main())" --pr pr.json --comments comments.json --head SHA \
-        --reason review|check --instruction what.md --out comment.md                         # the revision loop: action=request|cap|skip
+        --reason review|check --instruction what.md [--unread JOB --run-url URL] --out comment.md  # action=request|cap|unreadable|skip
 
 The workflow `reviewer.yml` reads the diff once, the model reviews it once, and this file turns the model's findings and the changed paths into
 one action. It reads no network and runs nothing; it uses the standard library alone, because the runner image's `python3 -I -S` runs it.
@@ -39,7 +39,7 @@ CAP = 3                                 # automatic revision rounds per pull req
 NEEDS_HUMAN = "needs-human"             # the label at the cap; while a pull request carries it, nothing is asked automatically
 ROUND = "pgdt-revision-request"         # the marker of an automatic request, with its head: one request per head
 LEADS = {"review": "the automatic review found blocking findings at `{head}`. Change the pull request so that nothing below blocks.",
-         "check": "a check of gates.yml failed at `{head}`. Fix its cause; the failed job's name and the last 80 lines of its log follow."}
+         "check": "a check of gates.yml failed at `{head}`. Fix its cause; each failed job's name, pytest failures and last 80 log lines follow."}
 
 
 def blocking_of(findings):
@@ -99,8 +99,8 @@ def rounds(comments, login=REVIEWER):
             and str(c.get("body") or "").startswith("@claude")] if isinstance(comments, list) else []
 
 
-def revision(pr, comments, head, reason, instruction):
-    """{action: request | cap | skip, why, round}: whether to ask the agent to revise `pr` at `head`. Pure; anything unread is a skip."""
+def revision(pr, comments, head, reason, instruction, unread=()):
+    """{action: request|cap|unreadable|skip, why, round}: whether to revise `pr` at `head`. Pure; unread input skips, `unread` logs label (#1437)."""
     pr = pr if isinstance(pr, dict) else {}
     h, base = pr.get("head") or {}, pr.get("base") or {}
     labels = {x.get("name") for x in pr.get("labels") or [] if isinstance(x, dict)}
@@ -113,19 +113,24 @@ def revision(pr, comments, head, reason, instruction):
          "its head is not a branch of this repository"),
         (not re.fullmatch(r"[0-9a-f]{40}", head or "") or h.get("sha") != head, f"its head is not {head}"),
         (reason not in LEADS, f"'{reason}' is not a reason"),
-        (not (instruction or "").strip(), "nothing to revise was read"),
+        (not unread and not (instruction or "").strip(), "nothing to revise was read"),
         (NEEDS_HUMAN in labels, f"it carries {NEEDS_HUMAN}"),
         (any(f"<!-- {ROUND} head={head} " in str(c.get("body")) for c in done), "a revision was asked for at this head already"),
     ) if bad]
     if skip:
         return {"action": "skip", "why": skip[0], "round": len(done)}
+    if unread:
+        return {"action": "unreadable", "why": f"the log of {', '.join(unread)} could not be read", "round": len(done), "unread": list(unread)}
     if len(done) >= CAP:
         return {"action": "cap", "why": f"{len(done)} automatic rounds, the cap", "round": len(done)}
     return {"action": "request", "why": reason, "round": len(done) + 1}
 
 
-def revision_comment(d, head, reason, instruction):
-    """The comment to post: the request, which begins `@claude` and ends with the marker, or the note at the cap."""
+def revision_comment(d, head, reason, instruction, run_url=None):
+    """The comment to post: the request, which begins `@claude` and ends with the marker, or a note (the cap, an unread log), which never does."""
+    if d["action"] == "unreadable":
+        return (f"No automatic revision at `{head}`: the log of {', '.join(f'`{n}`' for n in d['unread'])} could not be read, and a request without it "
+                f"would leave the agent guessing. It carries `{NEEDS_HUMAN}` now; a person reads the run{': ' + run_url if run_url else ''}.\n")
     if d["action"] == "cap":
         return (f"The automatic revision loop stopped: {CAP} rounds were asked for and this pull request still needs changes. It carries "
                 f"`{NEEDS_HUMAN}` now; a person decides. A comment that begins `@claude` still asks the agent for a revision by hand.\n")
@@ -133,18 +138,17 @@ def revision_comment(d, head, reason, instruction):
 
 
 def revision_main(argv=None):
-    """Prints `action=request|cap|skip` (a line for $GITHUB_OUTPUT) and writes the comment for a request or the cap. Unread input skips."""
+    """Prints `action=request|cap|unreadable|skip` (a line for $GITHUB_OUTPUT) and writes the comment for any but a skip. Unread input skips."""
     ap = argparse.ArgumentParser(description=revision.__doc__.split("\n")[0])
     for flag in ("--pr", "--comments", "--head", "--reason", "--instruction", "--out"):
         ap.add_argument(flag, required=True)
+    ap.add_argument("--unread", action="append", default=[], help="a failed job whose log could not be read, by name (repeated)")
+    ap.add_argument("--run-url", help="the red run's link, for the note on a log that could not be read")
     a = ap.parse_args(argv)
-    try:
-        instruction = pathlib.Path(a.instruction).read_text(encoding="utf-8")
-    except OSError:
-        instruction = ""
-    d = revision(_load_or_none(a.pr), _load_or_none(a.comments), a.head, a.reason, instruction)
+    instruction = _load_or_none(a.instruction, parse=str) or ""
+    d = revision(_load_or_none(a.pr), _load_or_none(a.comments), a.head, a.reason, instruction, a.unread)
     if d["action"] != "skip":
-        pathlib.Path(a.out).write_text(revision_comment(d, a.head, a.reason, instruction), encoding="utf-8")
+        pathlib.Path(a.out).write_text(revision_comment(d, a.head, a.reason, instruction, a.run_url), encoding="utf-8")
     print(f"action={d['action']}")
     print(f"revision at {a.head}: {d['action']} ({d['why']}; round {d['round']} of {CAP})", file=sys.stderr)
     return 0
@@ -187,14 +191,10 @@ def request_body(decision):
     return "\n".join([head, ""] + [f"- {r}" for r in decision["reasons"]]) + "\n"
 
 
-def _load(path):
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-
-
-def _load_or_none(path):
-    """Findings the model wrote: a missing or unparsable file is None, which blocks."""
+def _load_or_none(path, parse=json.loads):
+    """A file the workflow wrote, parsed: a missing or unparsable one is None, which blocks an approval and skips a revision."""
     try:
-        return _load(path)
+        return parse(pathlib.Path(path).read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
 
