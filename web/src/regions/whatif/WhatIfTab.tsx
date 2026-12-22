@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useHeadroom, useMyScenarioRuns, useScenarioRun } from "@/data/hooks";
+import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
-import { SCENARIO_RUNS } from "@/data/scenario";
+import { SCENARIO_RUNS, notServed } from "@/data/scenario";
 import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
@@ -325,7 +325,7 @@ export function WhatIfTab() {
       {!comparing && status === "succeeded" && kpis.data && (
         <StorageHint rows={kpis.data} station={focus} lang={lang} />
       )}
-      {!comparing && status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
+      {!comparing && status === "succeeded" && runId && <Download runId={runId} station={focus} lang={lang} />}
       {!comparing && status === "succeeded" && (
         <Headroom
           station={focus}
@@ -776,15 +776,23 @@ function CompareRunsView({
   );
 }
 
-/** The result as a file the data side makes (#1467), saved under the name it gives, as the station export saves its file. */
-function Download({ runId, lang }: { runId: string; lang: Lang }) {
+/**
+ * The result as a file the data side makes (#1467), saved under the name it gives, as the station export saves its file; and every served station's hours
+ * (#1650), offered once the station's hours have answered and not with `not_served` (the run is over the serving bound).
+ */
+function Download({ runId, station, lang }: { runId: string; station: string | null; lang: Lang }) {
   const { t } = useTranslation("headroom");
   const [failed, setFailed] = useState(false);
-  const save = async (format: StationExportFormat) => {
+  const hourly = useScenarioHourly(runId, station, true);
+  const served = hourly.isSuccess || (hourly.isError && !notServed(hourly.error));
+  const save = async (format: StationExportFormat | "hourly") => {
     setFailed(false);
     try {
-      const file = await gridData.getScenarioExport(runId, format, lang);
-      downloadFile(file.filename, file.text, format === "csv" ? "text/csv" : "application/geo+json");
+      const file =
+        format === "hourly"
+          ? await gridData.getScenarioRunHourlyExport(runId, lang)
+          : await gridData.getScenarioExport(runId, format, lang);
+      downloadFile(file.filename, file.text, format === "geojson" ? "application/geo+json" : "text/csv");
     } catch {
       setFailed(true);
     }
@@ -803,6 +811,16 @@ function Download({ runId, lang }: { runId: string; lang: Lang }) {
             {t(`What-if, download, ${format}`)}
           </button>
         ))}
+        {served && (
+          <button
+            type="button"
+            className={button()}
+            onClick={() => void save("hourly")}
+            data-testid="whatif-download-hourly"
+          >
+            {t("What-if, download, hourly")}
+          </button>
+        )}
       </div>
       {failed && (
         <p role="alert" data-testid="whatif-download-failed">

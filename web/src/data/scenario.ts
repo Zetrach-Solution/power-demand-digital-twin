@@ -18,6 +18,9 @@ export const isTerminal = (status: ScenarioRun["status"] | undefined) => status 
 
 /** 409 not_ready: the KPIs are not served yet, which is a state to wait through and not a failure. */
 const notReady = (e: unknown) => e instanceof ApiError && e.status === 409;
+/** The hourly routes' 404 `not_served`: the run holds more stations than its hours are served for. */
+export const notServed = (e: unknown) =>
+  e instanceof ApiError && e.status === 404 && (e.body as { code?: unknown } | undefined)?.code === "not_served";
 /** A refusal (403, 404, 422, 429) does not change by asking again; a 503 or a network failure may. */
 const retryable = (n: number, e: unknown) => n < 3 && !(e instanceof ApiError && e.status < 500);
 

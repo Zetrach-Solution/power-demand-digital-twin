@@ -1,4 +1,4 @@
-import { SWEEP_KPIS, SWEEP_PERCENT, compareRows } from "../regions/whatif/compare";
+import { SWEEP_KPIS, SWEEP_PERCENT, compareRows, sameBaseCase } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
@@ -566,13 +566,43 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
     return r;
   };
+  // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
+  const baseCase = {
+    model_name: "fixture-estimate",
+    alias: "champion" as const,
+    weather_year: new Date(opening.asOf).getUTCFullYear(),
+  };
+  // The run's own hourly delta at a station it names, in kW, from the fixture's series as `runKpisOf` reads them (storage moves no flow here), and the
+  // margin the fixture's engine reads it against. A station the run does not name is the route's 404.
+  const hourlyAt = async (id: string, key: string) => {
+    const r = runOf(id);
+    if (r.run.status !== "succeeded")
+      throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+    const mods = (r.spec.modifications ?? []).filter((m) => m.station_id === key);
+    if (mods.length === 0) throw new ApiError(404, { code: "not_found", message: "Not found" });
+    const y = years[at(key)]!;
+    const [demandPeak, pvPeak] = [Math.max(...y.gross) || 1, Math.max(...y.pv) || 1];
+    const demand_kw = Array.from(y.gross, (v) =>
+      mods.reduce(
+        (s, m) => s + (m.type !== "add_load" ? 0 : m.profile === "demand" ? (v / demandPeak) * m.size_kw : m.size_kw),
+        0,
+      ),
+    );
+    const pv_kw = Array.from(y.pv, (v) =>
+      mods.reduce((s, m) => s + (m.type === "add_pv" ? (v / pvPeak) * m.size_kw : 0), 0),
+    );
+    return {
+      run_id: id,
+      spec_hash: r.run.spec_hash,
+      station_id: key,
+      net_flow_kw: demand_kw.map((d, h) => d - pv_kw[h]!),
+      demand_kw,
+      pv_kw,
+      operating_margin: FIXTURE_OPERATING_MARGIN,
+    };
+  };
   return {
-    // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
-    getScenarioBaseCase: async () => ({
-      model_name: "fixture-estimate",
-      alias: "champion",
-      weather_year: new Date(opening.asOf).getUTCFullYear(),
-    }),
+    getScenarioBaseCase: async () => baseCase,
     submitScenario: async (spec) => {
       const spec_hash = hashOf(JSON.stringify(spec));
       const old = [...runs.values()].find((r) => r.run.spec_hash === spec_hash && r.run.status !== "failed");
@@ -634,34 +664,31 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         next: more ? String(from + 2) : null,
       };
     },
-    // The run's own hourly delta at a station it names, in kW, from the fixture's series as `runKpisOf` reads them (storage moves no flow here), and the
-    // margin the fixture's engine reads it against. A station the run does not name is the route's 404.
-    getScenarioHourly: async (id, key) => {
+    getScenarioHourly: hourlyAt,
+    // A stand-in for the data side's hourly file: the title row, the column row, then every hour of each station the run names, in register order; without
+    // and with only on the fixture's base case, empty otherwise; the name as the route gives it.
+    getScenarioRunHourlyExport: async (id, lang) => {
       const r = runOf(id);
-      if (r.run.status !== "succeeded")
-        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
-      const mods = (r.spec.modifications ?? []).filter((m) => m.station_id === key);
-      if (mods.length === 0) throw new ApiError(404, { code: "not_found", message: "Not found" });
-      const y = years[at(key)]!;
-      const [demandPeak, pvPeak] = [Math.max(...y.gross) || 1, Math.max(...y.pv) || 1];
-      const demand_kw = Array.from(y.gross, (v) =>
-        mods.reduce(
-          (s, m) => s + (m.type !== "add_load" ? 0 : m.profile === "demand" ? (v / demandPeak) * m.size_kw : m.size_kw),
-          0,
-        ),
-      );
-      const pv_kw = Array.from(y.pv, (v) =>
-        mods.reduce((s, m) => s + (m.type === "add_pv" ? (v / pvPeak) * m.size_kw : 0), 0),
-      );
-      return {
-        run_id: id,
-        spec_hash: r.run.spec_hash,
-        station_id: key,
-        net_flow_kw: demand_kw.map((d, h) => d - pv_kw[h]!),
-        demand_kw,
-        pv_kw,
-        operating_margin: FIXTURE_OPERATING_MARGIN,
-      };
+      const day = "2024-04-01";
+      const keys = [...new Set((r.spec.modifications ?? []).map((m) => m.station_id))].sort((a, b) => at(a) - at(b));
+      const hours = await Promise.all(keys.map((k) => hourlyAt(id, k)));
+      const same = sameBaseCase(r.spec.base_case ?? null, baseCase);
+      const station = (r.spec.modifications?.[0]?.station_id ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_");
+      const filename = `pddt_whatif_hourly_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.csv`;
+      const title = SERVED_COPY["headroom"]![lang]!["What-if, file, title"]!.replace("{built}", day);
+      const eol = String.fromCharCode(13, 10);
+      const head =
+        "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw";
+      const lines = hours.flatMap((d) => {
+        const net = years[at(d.station_id)]!.net;
+        return d.net_flow_kw.map((change, h) => {
+          const without = same ? net[h]! * 1000 : null;
+          const stamp = `${new Date(Date.UTC(2024, 3, 1, h)).toISOString().slice(0, 19)}+09:00`;
+          const cells = [without, without === null ? null : without + change, change, d.demand_kw[h]!, d.pv_kw[h]!];
+          return [d.station_id, stamp, ...cells.map((v) => (v === null ? "" : String(v)))].join(",");
+        });
+      });
+      return { filename, text: `# ${title}${eol}${head}${eol}${lines.join(eol)}${eol}` };
     },
     // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
     getScenarioExport: async (id, format, lang) => {
