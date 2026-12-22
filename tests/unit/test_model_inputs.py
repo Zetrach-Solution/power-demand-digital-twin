@@ -191,6 +191,33 @@ def test_a_year_bearing_file_with_no_rows_for_the_year_is_not_exported(tmp_path)
     assert "area_pv_curtailment.parquet" in _by_file(manifest, "exported")            # a year that has rows is written as before
 
 
+def test_an_empty_duplicate_series_list_is_exported_not_refused(tmp_path):
+    """No Tokyo duplicate series in a year is a valid answer, not a missing input: the file is written empty and the engine reads it."""
+    assert M.ROWS_REQUIRED == {M.LINE_FLOWS, "area_pv_potential.parquet"}
+    duplicates = next(m for m in M.models() if m.name == "substation_load_tokyo_duplicate_line_series")
+    rows = _rows(duplicates)
+    manifest, _ = _export(tmp_path, override={duplicates.name: rows.iloc[0:0]})
+    written = _by_file(manifest, "exported")[duplicates.engine_input]
+    assert written["rows"] == 0 and duplicates.engine_input not in _by_file(manifest, "not_exported")
+    assert pd.read_parquet(tmp_path / "out" / duplicates.engine_input).empty
+
+
+def test_the_export_writes_the_requested_areas_line_flows_only(tmp_path):
+    """#1510: plan exports the areas it scores; an unrequested area's missing flows refuse nothing, and its file is listed as not requested."""
+    flows = next(m for m in M.models() if m.name == "substation_load_line_flows")
+    rows = _rows(flows)
+    rows = rows[~((rows.fiscal_year == 2025) & (rows.utility == "OKINAWA"))]
+    reader = Reader(_warehouse(M.models(), override={flows.name: rows}))
+    manifest = M.export(tmp_path / "out", fiscal_year=2025, areas=["KANSAI", "TEPCO"], read=reader, commit={"commit": "test"})
+    assert [p[0] for t, p in reader.calls if flows.name in t] == ["TEPCO", "KANSAI"]          # the engine's order
+    assert manifest["areas"] == ["TEPCO", "KANSAI"] and set(manifest["line_flow_rows"]) == {"TEPCO", "KANSAI"}
+    assert manifest["not_exported"] == [] and manifest["failed"] == 0
+    assert sorted(manifest["not_requested"]) == sorted(f"line_flows/{a}.parquet" for a in AREAS if a not in ("TEPCO", "KANSAI"))
+    assert sorted(p.name for p in (tmp_path / "out" / "line_flows").iterdir()) == ["KANSAI.parquet", "TEPCO.parquet"]
+    with pytest.raises(ValueError, match="unknown or no areas"):
+        M.export(tmp_path / "other", fiscal_year=2025, areas=["MARS"], read=reader, commit={"commit": "test"})
+
+
 def test_the_hash_does_not_depend_on_the_batch_size_and_content_hash_reads_it_back(tmp_path):
     hashes = []
     for i, (batch, chunk) in enumerate([(None, M.CHUNK_ROWS), (7, 5), (1, 1)]):

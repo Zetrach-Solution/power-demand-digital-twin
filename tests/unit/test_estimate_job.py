@@ -108,7 +108,7 @@ def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys,
     (text, params), = asked
     assert '"fiscal_year"' in text and '"utility" = ANY(%s)' in text and f'FROM "{M.prod_schema()}"."substation_load_line_flows"' in text
     assert params == [["KANSAI", "TEPCO"], 2]
-    assert exports["argv"][-1][-2:] == ["--fiscal-year", "2025"]
+    assert exports["argv"][-1][-4:] == ["--fiscal-year", "2025", "--areas", "TEPCO,KANSAI"]  # the areas whose flows it checked
     run = client.get_run(json.loads(line)["run_id"])
     assert run.data.params["fiscal_year"] == "2025" and run.data.tags["mlflow.runName"] == "m-challenger-fy2025"
     monkeypatch.setattr(db, "text", lambda statement, params=None: "")

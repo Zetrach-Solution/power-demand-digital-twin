@@ -127,10 +127,14 @@ def newest_year(areas: list[str]) -> int:
     return int(found)
 
 
-def _export(inputs: pathlib.Path, fiscal_year: int) -> None:
+def _export(inputs: pathlib.Path, fiscal_year: int, areas: list[str]) -> None:
+    """Export the year with the line flows of `areas` only; any file of those not exported refuses the run."""
     try:
         code = model_inputs.main(
-            ["export", "--out", str(inputs), "--fiscal-year", str(fiscal_year)]
+            [
+                *("export", "--out", str(inputs), "--fiscal-year", str(fiscal_year)),
+                *("--areas", ",".join(areas)),
+            ]
         )
     except SystemExit as e:
         raise Refused(f"the input export stopped: {e}") from None
@@ -166,7 +170,7 @@ def plan(
     year = newest_year(areas) if fiscal_year is None else fiscal_year
     folder = current()
     _empty(folder)
-    _export(folder / "inputs", year)
+    _export(folder / "inputs", year, areas)
     (folder / "out").mkdir()
     hashes = challenger.input_hashes(InputLocation(inputs=folder / "inputs", truth=truth))
     inputs = [

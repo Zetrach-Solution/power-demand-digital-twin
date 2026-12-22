@@ -11,8 +11,12 @@ guard (the entry-point hook of .pre-commit-config.yaml), so `main` is the callab
 
 One folder is one fiscal year. A model with the column `fiscal_year` is year-bearing: its query adds `fiscal_year = %s`, bound to N, and
 the column is left out of the file, so each file's columns are the engine's (and its key, without the year, its row order). The line
-flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is any other
-year-bearing file with no rows for the year ("no rows of <model> for FY<N>"): the engine would read a missing PV potential as zero.
+flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is a PV potential
+with no rows for the year ("no rows of <model> for FY<N>"): the engine would read it as zero PV. Only these two are `ROWS_REQUIRED`;
+any other year-bearing file is written as it is, empty included (an empty Tokyo duplicate-series list means no duplicate that year).
+
+`--areas A,B` (default: every area) exports the line flows of those areas only; the other areas' files are listed under `not_requested`,
+since the engine reads an area's flows only when it estimates that area.
 
 The models come from `_substation_load__models.yml` and nowhere else: every model with `meta.engine_input` is exported to that file, its
 columns in contract order, its rows in the order of its key (the columns of its `dbt_utils.unique_combination_of_columns` test, or of
@@ -81,6 +85,8 @@ MANIFEST = "MANIFEST.json"
 LINE_FLOWS = "line_flows/<AREA>.parquet"
 AREA_COLUMN = "utility"
 YEAR_COLUMN = "fiscal_year"
+# the year-bearing inputs where no rows means "not computed for the year", never "none that year"
+ROWS_REQUIRED = frozenset({LINE_FLOWS, "area_pv_potential.parquet"})
 CHUNK_ROWS = 200_000
 # The reader of the prod target's schema is a ruling of the project lead's (the design note, "For the Lead", step 4).
 READER_ROLE = "the model platform's reader role for the prod target's schema"
@@ -320,10 +326,10 @@ def _write(
     return rows, str(digest.hexdigest())
 
 
-def _files(model: Model) -> list[tuple[str, str | None]]:
-    """(file, area) for each file the model stands for: one per area for the line flows, else its own file."""
+def _files(model: Model, areas: Sequence[str] = AREAS) -> list[tuple[str, str | None]]:
+    """(file, area) for each file the model stands for: one per requested area for the line flows, else its own file."""
     if model.engine_input == LINE_FLOWS:
-        return [(LINE_FLOWS.replace("<AREA>", a), a) for a in AREAS]
+        return [(LINE_FLOWS.replace("<AREA>", a), a) for a in AREAS if a in areas]
     return [(model.engine_input, None)]
 
 
@@ -367,14 +373,19 @@ def export(
     out_dir: pathlib.Path | str,
     *,
     fiscal_year: int,
+    areas: Sequence[str] = AREAS,
     read: Read = read_warehouse,
     models_file: pathlib.Path = MODELS_FILE,
     project_file: pathlib.Path = PROJECT_FILE,
     chunk_rows: int = CHUNK_ROWS,
     commit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Export every contracted model, for `fiscal_year`, to `out_dir/<engine_input>`, write `out_dir/MANIFEST.json` and return the
-    manifest."""
+    """Export every contracted model, for `fiscal_year` and the line flows of `areas`, to `out_dir/<engine_input>`, write
+    `out_dir/MANIFEST.json` and return the manifest."""
+    unknown = [a for a in areas if a not in AREAS]
+    if unknown or not areas:
+        raise ValueError(f"unknown or no areas {unknown}; the areas are {list(AREAS)}")
+    not_requested = [LINE_FLOWS.replace("<AREA>", a) for a in AREAS if a not in areas]
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     schema = prod_schema(project_file)
@@ -384,7 +395,7 @@ def export(
     absent: list[dict[str, Any]] = []
     line_flow_rows: dict[str, int] = {}
     for model in models(models_file):
-        files = _files(model)
+        files = _files(model, areas)
         reason = _refusal(model, expected)
         file_model = model.in_file()
         if reason is None:
@@ -413,7 +424,7 @@ def export(
                 continue
             if area is not None:
                 line_flow_rows[area] = rows
-            if model.by_year and rows == 0:
+            if model.by_year and rows == 0 and model.engine_input in ROWS_REQUIRED:
                 (out / file).unlink()
                 what = "line flows" if area is not None else f"rows of {model.name}"
                 reason = f"no {what} for FY{fiscal_year}"
@@ -430,7 +441,7 @@ def export(
                     "sha256": digest,
                 }
             )
-    covered = {e["file"] for e in exported + failed + absent}
+    covered = {e["file"] for e in exported + failed + absent} | set(not_requested)
     not_built = [
         {
             "file": f,
@@ -445,6 +456,7 @@ def export(
     manifest = {
         "engine": "substation_load",
         "fiscal_year": fiscal_year,
+        "areas": [a for a in AREAS if a in areas],
         "schema": schema,
         "commit": commit,
         "hash": {
@@ -454,6 +466,7 @@ def export(
         "line_flow_rows": line_flow_rows,
         "exported": exported,
         "not_exported": failed + absent + not_built,
+        "not_requested": not_requested,
         "failed": len(failed),
     }
     (out / MANIFEST).write_text(
@@ -490,14 +503,22 @@ def main(
     run.add_argument(
         "--fiscal-year", required=True, type=int, help="the one fiscal year the folder holds"
     )
+    run.add_argument(
+        "--areas",
+        default=",".join(AREAS),
+        help="comma-separated areas whose line flows to export (default: every area)",
+    )
     args = parser.parse_args(argv)
+    areas = [a for a in args.areas.split(",") if a]
+    if not areas or any(a not in AREAS for a in areas):
+        parser.error(f"--areas {args.areas!r}: the areas are {','.join(AREAS)}")
     schema = prod_schema()
     if not reader(schema):
         sys.exit(
             f"[model_inputs] this connection cannot read {schema}: it needs {READER_ROLE}, which does not exist yet "
             f"({DESIGN_NOTE}, For the Lead, step 4); not falling back to another role."
         )
-    manifest = export(args.out, fiscal_year=args.fiscal_year, read=read)
+    manifest = export(args.out, fiscal_year=args.fiscal_year, areas=areas, read=read)
     for e in manifest["exported"]:
         print(f"exported {e['file']}: {e['rows']} rows, sha256 {e['sha256']}")
     for e in manifest["not_exported"]:
