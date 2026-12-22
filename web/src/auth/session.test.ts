@@ -158,7 +158,7 @@ describe("an expired session", () => {
           addSilentRenewError() {},
           addAccessTokenExpired: (cb: () => void) => void (expire = cb),
         };
-        getUser = async () => ({ expired: false, access_token: partner, profile: { name: "Test User" } });
+        getUser = async () => ({ expired: false, access_token: "a.e30.sig", profile: { name: "Test User" } });
         signinRedirect = signinRedirect;
       },
     }));
