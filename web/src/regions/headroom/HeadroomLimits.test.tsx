@@ -13,7 +13,8 @@ const COPY = {
   ...SERVED_COPY,
   claims: {
     en: { ...SERVED_COPY.claims?.en, [`${TEST_CLAIM}.text`]: "The test claim's text." },
-    ja: { ...SERVED_COPY.claims?.ja, [`${TEST_CLAIM}.text`]: "試験用の主張の本文。" }, // cjk-ok: ja-ui
+    // A tracked test may hold no Japanese (the language rule), so the ja copy is a distinct English stand-in.
+    ja: { ...SERVED_COPY.claims?.ja, [`${TEST_CLAIM}.text`]: "The test claim's text, in the ja bundle." },
   },
 };
 
