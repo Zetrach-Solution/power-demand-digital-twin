@@ -18,8 +18,10 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
 
 The hourly file (#1650, GET .../hourly/export, `render_hourly`) is every served station's year, one row per station and hour: the run's delta as
-stored (an added load's served part, after any curtailment) and, only on the served base case, net flow without and with the project. Its header
-is the same block with workbench's "Series export, sign", and "What-if, hourly, different base case" where the without and with columns are empty.
+stored (an added load's served part, after any curtailment), the curtailment profiles (#1704: each hour's curtailed kW of an added PV and of a
+flexible added load, empty for a run served before them) and, only on the served base case, net flow without and with the project. Its header is
+the same block with workbench's "Series export, sign", "What-if, hourly, curtailed", and "What-if, hourly, different base case" where the without
+and with columns are empty.
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
@@ -95,9 +97,16 @@ HOURLY_COLUMNS = (
     "net_flow_change_kw",
     "demand_change_kw",
     "pv_change_kw",
+    "pv_curtailed_kw",
+    "load_curtailed_kw",
 )
 DIFFERENT_BASE_CASE = "What-if, hourly, different base case"
-HOURLY_COPY_KEYS = COPY_KEYS + (f"headroom.{DIFFERENT_BASE_CASE}", "workbench.Series export, sign")
+CURTAILED = "What-if, hourly, curtailed"
+HOURLY_COPY_KEYS = COPY_KEYS + (
+    f"headroom.{DIFFERENT_BASE_CASE}",
+    f"headroom.{CURTAILED}",
+    "workbench.Series export, sign",
+)
 KW_PER_MW = 1000.0
 
 
@@ -331,11 +340,14 @@ def render_hourly(
     register: Sequence[Mapping[str, Any]],
 ) -> tuple[bytes, int]:
     """(the hourly file's bytes, its row count): every hour of the year at every station of `hourly_rows`, in the register's order as `stations` gives
-    it. The change columns are the run's delta as stored. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
+    it. The change and curtailed columns are the run's as stored, a null (a run served before the curtailment profiles) an empty cell. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
     the run's base case is the served one, else None: the without and with columns are then empty and the header says why (#1488). A missing hour, or
     a station without a served year, is an empty cell, never zero. Rows are made a station at a time into the station list's one CSV writer."""
     block = header(copy, spec, built, digest)
-    extra = [("sign", sle.fill(copy["Series export, sign"]))]
+    extra = [
+        ("sign", sle.fill(copy["Series export, sign"])),
+        ("curtailed", sle.fill(copy[CURTAILED])),
+    ]
     if base is None:
         extra.append(("base case", sle.fill(copy[DIFFERENT_BASE_CASE])))
     at = next(i for i, (k, _) in enumerate(block) if k == "caveat") + 1
@@ -364,6 +376,8 @@ def render_hourly(
                     change,
                     r.get("demand_kw"),
                     r.get("pv_kw"),
+                    r.get("pv_curtailed_kw"),
+                    r.get("load_curtailed_kw"),
                 ]
 
     return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * HOURS
