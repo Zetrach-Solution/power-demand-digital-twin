@@ -60,8 +60,9 @@ def test_a_unit_carries_the_fields_the_screens_read_and_leaves_out_what_it_does_
     _, b = get("partner")
     first, second = b["units"]
     assert first == {"key": "A/1", "name": "Alpha", "area": "A", "municipality": "M", "municipalityCode": "20213", "centre": [139.5, 35.5], "hasSeries": True, "rankingEligible": True,
-                     "loadHeadroomEligible": True, "reverseHeadroomEligible": True, "capacity": 40.0, "capacitySource": "opcap_mva", "basis": "model estimate"}
-    assert second["centre"] is None and second["capacity"] is None and second["hasSeries"] is False and second["flagReason"] == "no-capacity"
+                     "loadHeadroomEligible": True, "reverseHeadroomEligible": True, "operatingCapacityMw": 40.0, "operatingCapacitySource": "opcap_mva",
+                     "capacity": 40.0, "capacitySource": "opcap_mva", "basis": "model estimate"}
+    assert second["centre"] is None and second["operatingCapacityMw"] is None and second["capacity"] is None and second["hasSeries"] is False and second["flagReason"] == "no-capacity"
     assert second["municipalityCode"] is None, "a station with no code (every station of a run loaded before migrate_pub_010) serves null, never a missing key"
     assert second["reverseHeadroomEligible"] is False and "basis" not in second
 

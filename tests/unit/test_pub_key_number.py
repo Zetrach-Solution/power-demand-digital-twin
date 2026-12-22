@@ -173,8 +173,12 @@ def test_the_run_id_rule_is_seal_run_id_and_the_model_replaces_one_run_and_is_ne
 
 
 def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grants_what_grants_yml_declares():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612212000" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    # a later migration's pull request bounds this to the versions below its own: pub_202612212359 (#1452) came after it
+    versions = [apply_pub.version_of(p) for p in apply_pub.files()]
+    assert apply_pub.version_of(MIGRATION) == "pub_202612212000" == [v for v in versions if v < "pub_202612212359"][-1]
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612212359_operating_capacity_names.sql") - 1
+    assert migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     code = "\n".join(re.sub(r"--.*$", "", line) for line in MIGRATION.read_text(encoding="utf-8").splitlines())
     first = code.index("DO $$")
     assert code[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in code[first:first + 300]

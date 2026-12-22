@@ -185,7 +185,7 @@ def _values(r: Mapping[str, Any], caveat: str, copy: Mapping[str, str]) -> list[
         r["name"],
         r["utility"],
         r["municipality"],
-        r["capacity_mw"],
+        r["operating_capacity_mw"],
         r["load_mw"],
         r["generation_mw"],
         note,

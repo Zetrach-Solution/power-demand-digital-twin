@@ -26,8 +26,8 @@ class ManyUnitsDB(FakeDB):
     def __call__(self, view, sql, params=()):
         if sql.startswith("SELECT s.station_key, s.utility, s.name, s.municipality"):
             self.calls.append((view, sql))
-            base = {"municipality": "M", "capacity_source": "opcap_mva", "rank_eligible_member": True, "reverse_eligible": True, "has_series": True, "load_eligible": False,
-                    "flag_reason": None, "basis": "model estimate", "placed": True, "label_lon": 139.5, "label_lat": 35.5, "capacity_mw": 40.0}
+            base = {"municipality": "M", "operating_capacity_source": "opcap_mva", "rank_eligible_member": True, "reverse_eligible": True, "has_series": True, "load_eligible": False,
+                    "flag_reason": None, "basis": "model estimate", "placed": True, "label_lon": 139.5, "label_lat": 35.5, "operating_capacity_mw": 40.0}
             return [dict(base, station_key=f"A/{i}", utility="A", name=f"S{i}", frame_col=i) for i in range(self.n)]
         return super().__call__(view, sql, params)
 

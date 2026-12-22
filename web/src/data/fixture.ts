@@ -161,7 +161,7 @@ function makeUnits(): Unit[] {
             }
           : {}),
         // Invented capacities and layers: area A is layer z1, B is z1s, C is z2; the last unit of C has no operating capacity.
-        capacity: a === 2 && i === PER_AREA - 1 ? null : 8 + ((i * 5) % 13),
+        operatingCapacityMw: a === 2 && i === PER_AREA - 1 ? null : 8 + ((i * 5) % 13),
         layer: LAYER_OF_AREA[a]!,
         // Invented, like the layers: area C is a model estimate, the others rest on a published flow.
         basis: a === 2 ? "model estimate" : "built on a published flow",
@@ -275,10 +275,10 @@ const isLongFeeder = (unit: Unit) => Number(unit.key.slice(-2)) % 6 === 5 || uni
 
 /** Headroom of one unit, as the data side would build it. Exported for the rule tests. */
 export function headroomOf(unit: Unit, net: Float32Array, kind: HeadroomKind): Headroom | null {
-  if (unit.capacity === null) return null;
+  if (unit.operatingCapacityMw === null) return null;
   if (kind === "load" && ((unit.layer ?? layerOf(unit)) !== "z1" || !unit.loadHeadroomEligible)) return null;
   if (kind === "reverse" && !unit.reverseHeadroomEligible) return null;
-  const c = unit.capacity;
+  const c = unit.operatingCapacityMw;
   const raw = Float32Array.from(net, (v) => (kind === "load" ? c - v : c + v));
   const sorted = Float32Array.from(raw).sort();
   const reached = sorted[Math.floor(HOURS * (1 - REACHED_SHARE))] ?? 0;
@@ -294,8 +294,8 @@ export function headroomOf(unit: Unit, net: Float32Array, kind: HeadroomKind): H
     kind,
     ...(unit.layer ? { layer: unit.layer } : {}),
     longFeederLikely: isLongFeeder(unit),
-    capacity: c,
-    capacitySource: "opcap_mva",
+    operatingCapacityMw: c,
+    operatingCapacitySource: "opcap_mva",
     reached90: floor0(reached),
     exceedsCapacity: reached < 0,
     aboveCapacity: reached > c,
@@ -572,7 +572,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
           return h.reached90;
         }
         const why: NoValueReason =
-          u.capacity === null
+          u.operatingCapacityMw === null
             ? "no-capacity"
             : kind === "load" && layerOf(u) !== "z1"
               ? "no-published-flow"
@@ -607,8 +607,8 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     },
     getHeadroomSeries: async (key, kind) => {
       const u = units[at(key)]!;
-      if (u.capacity === null) return null;
-      const c = u.capacity;
+      if (u.operatingCapacityMw === null) return null;
+      const c = u.operatingCapacityMw;
       return Float32Array.from(years[at(key)]!.net, (v) => Math.max(0, kind === "load" ? c - v : c + v));
     },
     // The file the data side serves: one row per unit that shows a value, with the build date, the claim, the basis marker and the caveat; no run id for a member.
@@ -624,9 +624,9 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
                 u.area,
                 kind,
                 h.reached90,
-                h.capacity,
-                h.capacity,
-                h.capacitySource ?? "",
+                h.operatingCapacityMw,
+                h.operatingCapacityMw,
+                h.operatingCapacitySource ?? "",
                 isLongFeeder(u),
                 "2026-10-20",
                 h.asOf,

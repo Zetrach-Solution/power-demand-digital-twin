@@ -144,7 +144,7 @@ def test_the_rows_built_are_the_ones_worked_out_here(export, monkeypatch, capsys
     rev = percentile_values(200.0, net1, +1)
     row = pub[("TEPCO/t1", "reverse")]
     assert float(row["reached90"]) == pytest.approx(rev[876], rel=1e-6) and float(row["median"]) == pytest.approx(rev[4380], rel=1e-6)          # C + net: above C here, so nothing is floored
-    assert row["exceeds_capacity"] == "f" and row["hours_above"] == "0" and row["long_feeder_likely"] == "t" and row["capacity_source"] == "opcap_mva" and row["capacity_mw"] == "200"
+    assert row["exceeds_capacity"] == "f" and row["hours_above"] == "0" and row["long_feeder_likely"] == "t" and row["operating_capacity_source"] == "opcap_mva" and row["operating_capacity_mw"] == "200"
     assert row["as_of"] == "2026-10-23" and row["claim_id"] == "headroom-indicative" and row["member_reason"] == "\\N"
     lo = pub[("TEPCO/t1", "reverse")]["lowest_hour"]
     assert int(lo) == 0 and float(row["lowest_value"]) == pytest.approx(rev[0], rel=1e-6)
@@ -284,7 +284,7 @@ def test_a_stored_column_that_differs_stops_the_rehearsal_and_after_a_commit_nam
 
 def test_a_row_missing_from_the_read_back_or_one_that_should_not_exist_is_caught():
     flags = [{"station_key": "A/1", "kind": k, "basis": "model estimate", "reason": None} for k in ("load", "reverse")]
-    entry = {"pub": {"station_key": "A/1", "kind": "reverse", "capacity_mw": 5.0, "capacity_source": "opcap_mva", "reached90": 1.0, "exceeds_capacity": False, "long_feeder_likely": False,
+    entry = {"pub": {"station_key": "A/1", "kind": "reverse", "operating_capacity_mw": 5.0, "operating_capacity_source": "opcap_mva", "reached90": 1.0, "exceeds_capacity": False, "long_feeder_likely": False,
                      "median": 2.0, "hours_above": 0, "lowest_hour": 3, "lowest_value": 0.5, "duration_curve": b"\x00\x3c", "member_reason": None, "as_of": "2026-10-23", "claim_id": "c"},
              "load": None, "flags": flags}
     tab = chr(9)
@@ -334,7 +334,7 @@ def test_the_rollback_removes_the_runs_rows_from_the_three_tables(monkeypatch):
 
 
 def roster_row(key, capacity, layer, basis, member, reason):
-    return {"key": key, "area": key.split("/")[0], "capacity_mw": capacity, "capacity_source": "opcap_mva", "member": member, "reverse_eligible": member and capacity is not None,
+    return {"key": key, "area": key.split("/")[0], "operating_capacity_mw": capacity, "operating_capacity_source": "opcap_mva", "member": member, "reverse_eligible": member and capacity is not None,
             "load_eligible": member and layer == "z1", "layer": layer, "series_basis": basis, "ineligible_reason": reason}
 
 

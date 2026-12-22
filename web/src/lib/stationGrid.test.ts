@@ -14,7 +14,7 @@ import {
   windowRange,
 } from "./stationGrid";
 
-const unit = (key: string, name: string, area: string, municipality: string | null, capacity: number | null): Unit => ({
+const unit = (key: string, name: string, area: string, municipality: string | null, operatingCapacityMw: number | null): Unit => ({
   key,
   name,
   area,
@@ -24,7 +24,7 @@ const unit = (key: string, name: string, area: string, municipality: string | nu
   rankingEligible: true,
   loadHeadroomEligible: true,
   reverseHeadroomEligible: true,
-  capacity,
+  operatingCapacityMw,
 });
 const AREAS = ["A", "B", "C"];
 const units = [

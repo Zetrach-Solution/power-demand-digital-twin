@@ -49,7 +49,7 @@ class FakeStore:
         self._run = run
         self.tables = {
             "station": [
-                {"station_key": k, "name": f"name {k}", "utility": a, "capacity_mw": 10.0 + i, "capacity_source": "opcap_mva", "primary_kv": 66}
+                {"station_key": k, "name": f"name {k}", "utility": a, "operating_capacity_mw": 10.0 + i, "operating_capacity_source": "opcap_mva", "primary_kv": 66}
                 for i, (k, a) in enumerate(STATIONS)
             ],
             "area": [{"utility": "HOKKAIDO", "name_en": "Hokkaido"}, {"utility": "TEPCO", "name_en": "Tokyo"}],
@@ -76,7 +76,7 @@ class FakeStore:
         return {k: NOTES[k] for k in keys if k in NOTES}
 
     def headroom_export(self, kind, lang, run, view="member"):
-        rows = [{"station_key": "HOKKAIDO/0001", "utility": "HOKKAIDO", "name": "name 1", "capacity_mw": 10.0, "capacity_source": "opcap_mva", "reached90": 3.5,
+        rows = [{"station_key": "HOKKAIDO/0001", "utility": "HOKKAIDO", "name": "name 1", "operating_capacity_mw": 10.0, "operating_capacity_source": "opcap_mva", "reached90": 3.5,
                  "long_feeder_likely": False, "as_of": datetime.date(2026, 11, 15), "claim_id": "headroom-indicative", "basis": "model estimate"}]
         return {"kind": kind, "built": BUILT, "asOf": "2026-11-15", "note": NOTES["headroom.Download, file note, member"][lang],
                 "rows": rows if kind == "reverse" else [dict(rows[0], reached90=1.25)]}
@@ -102,7 +102,7 @@ PV = source("estimated_pv", "station_series", [column("station_key", "text"), co
             variable="pv", order=20)
 REGISTER = source("station_register", "station",
                   [column("station_key", "text"), column("station_name", "text", **{"from": "name"}), column("area", "text", **{"from": "utility"}),
-                   column("operating_capacity_mw", "real", **{"from": "capacity_mw"})],
+                   column("operating_capacity_mw", "real", **{"from": "operating_capacity_mw"})],
                   group="register_grid", unit=None, grain="station", period="built", shape="table", variable=None, order_by=["utility", "station_key"],
                   disclosure_grain="station_summary", csv="file", file_notes=["workbench.Series export, terms"])
 HEADROOM = source("indicative_headroom", "station_headroom", [column(c, t) for c, t in zip(dataset_export.HEADROOM_COLUMNS, (

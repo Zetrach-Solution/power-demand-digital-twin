@@ -446,7 +446,7 @@ def test_a_run_goes_end_to_end_on_the_published_build_source(
     keys = ("TEPCO/A1", "TEPCO/A2", "KYUSHU/B1")
     conn = FakePub(
         builds={"m.1": BUILD_RUN},
-        stations={k: {**series(i), "capacity_mw": 20.0} for i, k in enumerate(keys)},
+        stations={k: {**series(i), "operating_capacity_mw": 20.0} for i, k in enumerate(keys)},
     )
     source = PubBaseCaseSource("dsn", connect=lambda dsn: conn)
     spec = ScenarioSpec.model_validate(

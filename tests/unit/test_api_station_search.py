@@ -196,7 +196,7 @@ def test_a_store_that_returned_one_more_column_would_not_widen_the_answer():
         def __call__(self, view, sql, params=()):
             rows = super().__call__(view, sql, params)
             if "FROM pub.station s" in sql:
-                return [{**r, "capacity_mw": 40.0, "rank_eligible_member": True, "mean_net_mw": -3.0} for r in rows]
+                return [{**r, "operating_capacity_mw": 40.0, "rank_eligible_member": True, "mean_net_mw": -3.0} for r in rows]
             return rows
     app = api.create_app(pubstore.PubStore(Wide(), "0.4.1"), resolve=resolve)
     assert all(set(r) == ALLOWED_RESULT for r in search(app, "partner", "q=TEPCO")[1]["results"])

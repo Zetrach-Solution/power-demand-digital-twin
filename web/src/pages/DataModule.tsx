@@ -718,7 +718,7 @@ export function Table({
               </td>
               <td className="px-3">{areaName(r.unit.area)}</td>
               <td className="px-3">{r.unit.municipality ?? ""}</td>
-              <td className="px-3 tabular-nums">{r.unit.capacity !== null ? nf(r.unit.capacity, lang, 1) : ""}</td>
+              <td className="px-3 tabular-nums">{r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1) : ""}</td>
               <td className="px-3 tabular-nums">
                 <Value v={r.load} lang={lang} t={t} />
               </td>
@@ -846,9 +846,9 @@ function CardList({
                 {r.unit.municipality ? ` · ${r.unit.municipality}` : ""}
               </span>
               <span className="mt-1 block truncate text-xs">
-                {has("Grid, column, operating capacity") && r.unit.capacity !== null && (
+                {has("Grid, column, operating capacity") && r.unit.operatingCapacityMw !== null && (
                   <>
-                    {t("Grid, column, operating capacity")}: {nf(r.unit.capacity, lang, 1)}
+                    {t("Grid, column, operating capacity")}: {nf(r.unit.operatingCapacityMw, lang, 1)}
                   </>
                 )}
               </span>

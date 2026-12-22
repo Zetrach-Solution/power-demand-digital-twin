@@ -68,8 +68,8 @@ HEADROOM_FROM = {
     "station_name": "name",
     "area": "utility",
     "reached90_mw": "reached90",
-    "operating_capacity_mw": "capacity_mw",  # the conformed name; capacity_mw is deprecated (indicative_headroom.yml)
-    "capacity_field": "capacity_source",
+    "capacity_mw": "operating_capacity_mw",  # deprecated: the same value under the old name (indicative_headroom.yml)
+    "capacity_field": "operating_capacity_source",
 }  # file column -> PubStore.headroom_export row key
 HOURLY_FIXED = ("station_key", "hour_jst")
 ARROW = {

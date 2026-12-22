@@ -31,7 +31,7 @@ UNITS = {"A/01": (40.0, True, True), "A/02": (20.0, True, True), "A/03": (19.99,
 class Units(FakeDB):
     def __call__(self, view, sql, params=()):
         if sql.startswith("SELECT s.station_key, s.utility, s.name, s.municipality"):
-            return [dict(station_key=k, utility="A", name=k, municipality="M", capacity_mw=cap, capacity_source="opcap_mva", rank_eligible_member=True, reverse_eligible=True,
+            return [dict(station_key=k, utility="A", name=k, municipality="M", operating_capacity_mw=cap, operating_capacity_source="opcap_mva", rank_eligible_member=True, reverse_eligible=True,
                          has_series=series, load_eligible=False, frame_col=i, label_lon=139.5 if placed else None, label_lat=35.5 if placed else None, placed=placed,
                          flag_reason=None, basis=None) for i, (k, (cap, series, placed)) in enumerate(UNITS.items())]
         return super().__call__(view, sql, params)
