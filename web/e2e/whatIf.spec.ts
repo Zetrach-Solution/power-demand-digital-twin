@@ -93,3 +93,44 @@ for (const lang of ["en", "ja"] as const)
       .analyze();
     expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });
+
+// A run is found again without its address (#1478): a reload without ?run= lists the member's runs, and a row re-opens the run's compare view.
+for (const lang of ["en", "ja"] as const)
+  test(`a member's run is listed under my scenarios after a reload and a row re-opens it: ${lang}`, async ({ page }) => {
+    test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    test.fail(true, "#1478: the What-if tab lists no runs yet");
+    const rows = SERVED_COPY.headroom![lang]!;
+    const at = `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`;
+    await open(page, at);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    await page.getByTestId("whatif-size_kw").fill("4000");
+    await page.getByTestId("whatif-submit").click();
+    await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+    const runId = /[?&]run=([0-9a-f-]{36})/.exec(page.url())![1]!;
+
+    // The address no longer names the run: the list does.
+    await open(page, at);
+    expect(page.url()).not.toContain("run=");
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+    await expect(page.getByTestId("whatif-status")).toHaveCount(0);
+    const mine = page.getByTestId("whatif-runs");
+    await expect(mine).toContainText(rows["What-if, my scenarios"]!);
+    const row = mine.locator(`[data-testid="whatif-run"][data-run="${runId}"]`);
+    await expect(row).toHaveAttribute("data-status", "succeeded");
+    await expect(row).toContainText(rows["What-if, kind, demand"]!);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`[?&]run=${runId}`));
+    await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+    await expect(page.locator('[data-testid="whatif-kpi"][data-kpi="overload_hours"]')).toBeVisible();
+
+    const result = await new AxeBuilder({ page })
+      .include('[data-testid="whatif"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(result.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  });
