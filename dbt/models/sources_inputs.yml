@@ -1823,6 +1823,9 @@ sources:
   # pgdt_ci_ro, 2026-12-18 and 2026-12-21), in English: a fact the catalogue holds in Japanese is composed in English here, and a count or measured
   # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
   # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds.
+  # canonical_catalogued and grid_catalogued stay here, not folded into canonical and grid of sources.yml, until stage 3 renames the retired
+  # stored value of sensitivity some of their rows hold (docs/architecture/model.yaml, names, retired): the retired-names hook of
+  # .pre-commit-config.yaml reads sources.yml, this file is on its exclude list, and that list may only shrink (#1494).
   - name: canonical_catalogued
     schema: canonical
     description: "Catalogued relations of canonical that dbt does not read: declared for the catalogue and contract C43 alone."
