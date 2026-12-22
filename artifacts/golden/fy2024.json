@@ -15,7 +15,8 @@
     "key_numbers_extended_small_count_below": "2026-11-10: key_numbers.validation_panel gained small_count_below = 20 (one value, additive, PR #1262; the Validator's ruling on #1249, a constant declared in dt/publish/panel_key_numbers.py); every value already in the reference is unchanged. Needs the project lead's approval (decision 0008 section 2) before merge.",
     "key_numbers_extended_freshness": "2026-11-20: key_numbers gained freshness.<UTILITY>.{loaded_through_fy, loaded_on, published_through_fy, checked_on, status} (50 values: 10 utilities by 5; additive, PR #1596; made by dt/publish/freshness_rows.py from public_data.input_coverage and orchestration/freshness_published.yaml; held back in dt/core/disclosure_rules.py); 50 added, 0 changed, 0 removed, every value already in the reference is unchanged. Needs the project lead's approval (decision 0008 section 2) before merge.",
     "blind_monthly_hokuriku": "2026-11-28: blind_monthly.HOKURIKU.month_cv moved from 0.113 to 0.115 (one value; ratio_med 0.781 unchanged; every other value is as frozen). The Validator traced it to the publisher's corrected Hokuriku line file (ruling D1 of 2026-10-06) and the substation PV rebuild of 2026-10-15. The blind monthly table was rerun at main b286dbd3 after migrate_068 held the ten Chubu backbone lines, so Chubu reproduces its frozen 0.977 and 0.127. Merges on the reviewer's approval with the Validator's READY at the head (decision 0047).",
-    "key_numbers_note_english": "2026-12-04: key_numbers.capture_fy2024.note is the English sentence dt/publish/gen_key_numbers.py writes, in place of the Japanese one it wrote before (one string; no number moves, and every other value is as frozen). Contract C15 compared the file with the generator and found only this string. Merges on the reviewer's approval with the Validator's READY at the head (decision 0047)."
+    "key_numbers_note_english": "2026-12-04: key_numbers.capture_fy2024.note is the English sentence dt/publish/gen_key_numbers.py writes, in place of the Japanese one it wrote before (one string; no number moves, and every other value is as frozen). Contract C15 compared the file with the generator and found only this string. Merges on the reviewer's approval with the Validator's READY at the head (decision 0047).",
+    "fit_seed_transferred_columns": "2026-12-23: inputs_sha256 of artifacts/fit/fit_regional_capacity_202409.csv moved (one input hash; every value is as frozen). dt/foundation/build_fit_regional.py read ANRE Table B's transferred sheet with the new sheet's column positions, one column to the right of its bands; the seed is regenerated from fit_pv_installed_capacity's FY2024 sums, which read each sheet with the loader's columns (#1648, epic #1397). The values the reference holds come from a run on the old seed and stay until the FY2024 rerun. Needs the project lead's approval (decision 0008 section 2) before merge."
   },
   "regions": {
     "CHUBU": {
@@ -159,7 +160,7 @@
     "artifacts/out/monthly_factor_tepco.json": "dfc3b582b372610ab96b646f69f039fa98d0f120eb07ccc75c8721c0135b89cb",
     "artifacts/out/hourshape_factor_tepco.json": "5fb8d195129a72c6649190a0f5c32b763ed08751cf90d897821d005a75196909",
     "artifacts/out/tepco_edges_raw.csv": "8f48ba7ea1526fe9e53ddfdf483019d4c7f2cc7218a6572a31581747636a6ef0",
-    "artifacts/fit/fit_regional_capacity_202409.csv": "3a40da05c4a8c1026fc8a2e7fd9d34320172243434e9a745e26a24b5d0b87584"
+    "artifacts/fit/fit_regional_capacity_202409.csv": "519e2b57b14e0ce17ddd9902d0edecc8abc5c98dc2317629af304c476e3ce481"
   },
   "key_numbers": {
     "stations": {
