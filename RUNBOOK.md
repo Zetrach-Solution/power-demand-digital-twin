@@ -4009,7 +4009,8 @@ dbt's tests on the run's files (`dbt build --select tag:estimate_outputs package
 the DuckDB file `<PGDT_DAG_STATE_DIR>/estimate_run/observability.duckdb` keeps the area totals of past runs and elementary's history, so never
 delete it by hand; a failing test fails the run, and the task's log names the failing test, whose name names the area), and record logs every
 area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly/` artifacts, with `outputs.json`, and tags it
-`estimate_outputs=complete`; a failed run is tagged `failed`. That output stays in MLflow: only `challenger compare --estimate-run` (above)
+`estimate_outputs=complete`. A run that is not recorded (a task failed, or an area was skipped and so nothing was tested) is tagged
+`failed` and ended by `fail` or `close_skipped`, which then fail, so the DAG run fails and its alert fires. That output stays in MLflow: only `challenger compare --estimate-run` (above)
 reads it, no table is written and the DAG has no outlets.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,

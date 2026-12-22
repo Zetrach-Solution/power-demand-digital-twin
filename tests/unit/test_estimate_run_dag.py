@@ -54,13 +54,14 @@ def test_one_triggered_dag_with_the_four_params(monkeypatch):
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"plan", "areas", "score_area", "check_outputs", "record", "fail"}
+    assert set(tasks) == {"plan", "areas", "score_area", "check_outputs", "record", "fail", "close_skipped"}
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["score_area"].upstream == ["areas"]
     assert tasks["check_outputs"].upstream == ["score_area"]  # before record, which empties the scratch folder the tests read
     assert tasks["record"].upstream == ["check_outputs"]
     assert sorted(tasks["fail"].upstream) == ["check_outputs", "plan", "record", "score_area"]
-    assert tasks["fail"].kw["trigger_rule"] == "one_failed"
+    assert tasks["close_skipped"].upstream == ["record"]
+    assert tasks["fail"].kw["trigger_rule"] == "one_failed" and tasks["close_skipped"].kw["trigger_rule"] == "all_skipped"
     assert "trigger_rule" not in tasks["check_outputs"].kw     # all_success: a failed area is never tested, and a failed test fails the run
     assert "trigger_rule" not in tasks["record"].kw            # all_success: recorded only after the tests passed
     assert all("outlets" not in t.kw for t in tasks.values())   # nothing consumes a shadow run
@@ -74,23 +75,50 @@ def _trigger(rule, upstream):
         return "skipped" if "skipped" in upstream else "run"
     if rule == "one_failed":
         return "run" if {"failed", "upstream_failed"} & set(upstream) else "skipped"
+    if rule == "all_skipped":
+        return "run" if set(upstream) == {"skipped"} else "skipped"
     raise AssertionError(rule)
 
 
-@pytest.mark.parametrize("score_area", ["skipped", "failed", "success"])
-def test_record_runs_only_after_the_output_tests_passed(monkeypatch, score_area):
+CLOSING = ("fail", "close_skipped")
+
+
+@pytest.mark.parametrize("plan, score_area, check_outputs", [
+    ("failed", None, None),
+    ("success", "skipped", None),
+    ("success", "failed", None),
+    ("success", "success", "failed"),
+    ("success", "success", "success"),
+])
+def test_every_run_is_recorded_after_its_tests_passed_or_closed_failed_with_the_dag_run_red(monkeypatch, plan, score_area, check_outputs):
     """#1389: a skipped or failed area never reaches record without check_outputs having run and passed, so no run is tagged
-    `estimate_outputs=complete` untested."""
+    `estimate_outputs=complete` untested; and a run that is not recorded is closed by exactly one closing task (tagged failed and ended,
+    a skipped area too), whose failure fails the DAG run, so the DAG-failure alert fires."""
     tasks, _ = _load(monkeypatch)
-    state = {"plan": "success", "areas": "success", "score_area": score_area}
-    for name in ("check_outputs", "record"):
+    given = {"plan": plan, "score_area": score_area, "check_outputs": check_outputs, "record": "success"}
+    state = {}
+    for name in ("plan", "areas", "score_area", "check_outputs", "record", *CLOSING):
         rule = tasks[name].kw.get("trigger_rule", "all_success")
-        verdict = _trigger(rule, [state[u] for u in tasks[name].upstream])
-        state[name] = "success" if verdict == "run" else verdict
-    assert (state["record"] == "success") == (state["check_outputs"] == "success")
-    assert state["record"] == ("success" if score_area == "success" else {"skipped": "skipped", "failed": "upstream_failed"}[score_area])
-    fail = _trigger(tasks["fail"].kw["trigger_rule"], [state[u] for u in tasks["fail"].upstream])
-    assert fail == ("run" if score_area == "failed" else "skipped")
+        verdict = _trigger(rule, [state[u] for u in tasks[name].upstream]) if tasks[name].upstream else "run"
+        state[name] = (given.get(name) or "success") if verdict == "run" else verdict
+        if name in CLOSING and verdict == "run":
+            state[name] = "failed"                          # tags the run failed and ends it, then fails the task
+    recorded = state["record"] == "success"
+    assert recorded == (score_area == check_outputs == "success") and (not recorded or state["check_outputs"] == "success")
+    closed = [name for name in CLOSING if state[name] == "failed"]
+    assert closed == ([] if recorded else ["close_skipped" if score_area == "skipped" else "fail"])
+    leaves = {name for name in tasks if not any(name in t.upstream for t in tasks.values())}
+    assert leaves == set(CLOSING)                           # Airflow judges the DAG run by its leaves
+    assert any(state[name] in {"failed", "upstream_failed"} for name in leaves) == (not recorded)
+
+
+def test_the_closing_tasks_fail_after_closing_the_run(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    for name in CLOSING:
+        cmd = tasks[name].kw["bash_command"]
+        assert cmd.endswith('fail_main())\' --run "$run"; exit 1'), name
+        assert '{ echo "plan opened no run: nothing to mark failed" >&2; exit 1; }' in cmd, name
+        assert tasks[name].kw["execution_timeout"] == tasks["fail"].kw["execution_timeout"]
 
 
 def test_check_outputs_builds_the_output_tests_on_the_estimate_target_with_no_password_and_no_lock(monkeypatch):
@@ -116,21 +144,22 @@ def test_the_dbt_task_refuses_a_target_a_dag_may_not_run(monkeypatch):
 
 def test_the_checkout_steps_take_the_params_and_the_run_from_their_environment_only(monkeypatch):
     tasks, pins = _load(monkeypatch)
-    for name in ("plan", "record", "fail"):              # check_outputs runs dbt, not the checkout's code (above)
+    for name in ("plan", "record", *CLOSING):            # check_outputs runs dbt, not the checkout's code (above)
         t = tasks[name]
         assert isinstance(t, _Bash) and _gaps(t, pins) == (), name
         cmd = t.kw["bash_command"]
-        assert f"from dt.registry.estimate_job import {name}_main; sys.exit({name}_main())" in cmd, name
+        step = "fail" if name in CLOSING else name
+        assert f"from dt.registry.estimate_job import {step}_main; sys.exit({step}_main())" in cmd, name
         assert "{{" not in cmd, name                       # no template in the shell source
     plan_cmd, plan_env = tasks["plan"].kw["bash_command"], tasks["plan"].kw["env"]
     assert plan_cmd.endswith('--model "$PGDT_ESTIMATE_MODEL" --alias "$PGDT_ESTIMATE_ALIAS" --areas "$PGDT_ESTIMATE_AREAS" '
                              '${PGDT_ESTIMATE_KPI_RUN:+--kpi-run "$PGDT_ESTIMATE_KPI_RUN"}')
     assert plan_env["PGDT_DAG_RUN_ID"] == "{{ run_id }}" and plan_env["PGDT_LINEAGE_RUN_ID"] == pins.LINEAGE_RUN_ID
     assert plan_env["PGDT_ESTIMATE_AREAS"] == "{{ params.areas | join(',') }}"
-    for name in ("record", "fail"):
+    for name in ("record", *CLOSING):
         env = tasks[name].kw["env"]
         assert env["PGDT_ESTIMATE_PLAN"] == "{{ ti.xcom_pull(task_ids='plan') or '' }}" and env["PGDT_DAG_RUN_ID"] == ""
-        assert tasks[name].kw["bash_command"].endswith('_main())\' --run "$run"')
+        assert '_main())\' --run "$run"' in tasks[name].kw["bash_command"]
         assert set(env["WSLENV"].split(":")) >= {"PGDT_ESTIMATE_PLAN", "PGDT_DAG_RUN_ID", "PGDT_ESTIMATE_MODEL"}
 
 

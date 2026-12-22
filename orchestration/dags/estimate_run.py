@@ -27,8 +27,9 @@ score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run 
 5. **record** (trigger rule all_success, Airflow's default): `estimate_job:record_main` checks every area's files and logs them to the MLflow
    run under `hourly/`, tagged `estimate_outputs=complete`. It runs only after check_outputs succeeded: a skipped area skips check_outputs and
    so record, and the run is never tagged complete untested. No outlets: nothing consumes a shadow run.
-6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record): `estimate_job:fail_main` tags the run
-   `failed` and ends it.
+6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record) and **close_skipped** (trigger rule
+   all_skipped, downstream of record: an area was skipped, so nothing was tested or recorded): `estimate_job:fail_main` tags the run
+   `failed` and ends it, then the task fails. These two are the DAG's leaves, so every run that is not recorded fails the DAG run.
 
 The Params reach plan only as environment variables, quoted in its command; the run id reaches record and fail only as plan's output in
 their environment, from which the command takes the MLflow run id (32 hex) and nothing else. The container gets its arguments as a list,
@@ -154,6 +155,16 @@ def step(name, on_no_run):
     }
 
 
+def closing(task_id, trigger_rule):
+    """fail_main under `task_id`: tags the run `failed`, ends it, then fails the task. The closing tasks are the DAG's only leaves, so a
+    closed run fails the DAG run, and its alert fires."""
+    kw = step("fail", 'echo "plan opened no run: nothing to mark failed" >&2; exit 1')
+    return BashOperator(
+        **{**kw, "task_id": task_id, "bash_command": f"{kw['bash_command']}; exit 1"},
+        trigger_rule=trigger_rule,
+    )
+
+
 with (
     DAG(
         dag_id=DAG_ID,
@@ -257,12 +268,11 @@ with (
     )
     # all_success, Airflow's default: record runs only after check_outputs succeeded, never after a skip (#1389)
     record = BashOperator(**step("record", 'echo "plan printed no run id" >&2; exit 1'))
-    fail = BashOperator(
-        **step("fail", 'echo "plan opened no run: nothing to mark failed"; exit 0'),
-        trigger_rule="one_failed",
-    )
+    fail = closing("fail", "one_failed")
+    # a skipped area skips check_outputs and record: this closes the run that fail, which fires on failures only, would leave open
+    close_skipped = closing("close_skipped", "all_skipped")
 
-    score_area >> check_outputs >> record
+    score_area >> check_outputs >> record >> close_skipped
     [plan, score_area, check_outputs, record] >> fail
     # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
     enable(dag)
