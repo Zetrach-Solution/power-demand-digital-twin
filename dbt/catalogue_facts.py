@@ -187,6 +187,13 @@ def render_doc(reg, fresh, relation):
     return lines
 
 
+def catalogue_only(source, table):
+    """True for a relation declared for the catalogue and C43 alone (#1172): dbt holds no grant on it and nothing of dbt reads it. The flag is the
+    table's `config.meta.catalogue_only` when it has one, else its source's `meta.catalogue_only`, as dbt's config inheritance resolves it (#1489)."""
+    own = (table.get("config") or {}).get("meta") or {}
+    return (own["catalogue_only"] if "catalogue_only" in own else (source.get("meta") or {}).get("catalogue_only")) is True
+
+
 def inventory():
     """[(source.table, table)] of every dbt source table whose config.meta holds a row of the source inventory (`inventory`), in file order."""
     out = []

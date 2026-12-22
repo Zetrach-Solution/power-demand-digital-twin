@@ -200,7 +200,7 @@ def test_the_audit_table_of_staged_flow_years_is_an_internal_input_never_a_catal
     inventory row (the flow family's row stays on the served table), and no served catalogue file names it."""
     inputs = yaml.safe_load((cf.HERE / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
     (src,) = [s for s in inputs if any(t["name"] == "flow_measured_audit" for t in s.get("tables") or [])]
-    assert src["name"] == "public_data_audit" and src["schema"] == "public_data" and not (src.get("meta") or {}).get("catalogue_only")
+    assert src["name"] == "public_data_audit" and src["schema"] == "public_data" and not cf.catalogue_only(src, src["tables"][0])
     assert "inventory" not in src["tables"][0]["config"]["meta"] and "public_data.flow_measured_audit" not in {r for r, _ in cf.inventory()}
     for path in (cf.REGISTER, cf.SOURCES, cf.DOCS):
         assert "audit" not in path.read_text(encoding="utf-8").lower().replace("audit_scorecard", ""), path.name
@@ -466,9 +466,11 @@ def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is
         if m["update_freq"] == "once":
             assert m["no_freshness"].startswith("once"), relation
     rows = dict(cf.inventory())
-    for relation, t in rows.items():
-        if relation.split(".")[0].endswith("_catalogued"):
-            assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", relation
+    for name in cf.api_exposures.SOURCE_FILES:
+        for s in yaml.safe_load((cf.HERE / "models" / name).read_text(encoding="utf-8"))["sources"]:
+            for t in s["tables"]:
+                if f"{s['name']}.{t['name']}" in rows and cf.catalogue_only(s, t):
+                    assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", (s["name"], t["name"])
 
 
 def test_every_inventory_row_has_a_release_rule_and_the_flow_source_one_per_utility():

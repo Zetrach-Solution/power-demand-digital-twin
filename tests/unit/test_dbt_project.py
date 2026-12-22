@@ -19,6 +19,7 @@ import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dbt"))
 import api_exposures as ax  # noqa: E402
+import catalogue_facts as cf  # noqa: E402
 
 # Settings from the shell that the DAG module reads when it is loaded. A test that runs the DAG's bash command must not reach the real lock, the real
 # password file or the real repository through one of them, so every test starts without them and sets what it needs itself. The two host settings
@@ -463,18 +464,13 @@ def test_every_file_of_sources_under_models_is_one_the_checks_read():
     assert declaring == set(ax.SOURCE_FILES), declaring
 
 
-def _catalogue_only(src):
-    """A source declared for the catalogue and C43 alone (#1172, slice 2b): dbt holds no grant on its relations and nothing of dbt reads it."""
-    return (src.get("meta") or {}).get("catalogue_only") is True
+def _granted_tables(src):
+    """The tables of a source dbt reads and holds a grant on: all but those catalogue_facts.catalogue_only answers true for (#1172, #1489)."""
+    return [t for t in src["tables"] if not cf.catalogue_only(src, t)]
 
 
 def test_the_grants_file_equals_the_declared_sources():
-    declared = set()
-    for src in _all_sources():
-        if _catalogue_only(src):
-            continue
-        for t in src["tables"]:
-            declared.add(f"{src['schema']}.{t['name']}")
+    declared = {f"{src['schema']}.{t['name']}" for src in _all_sources() for t in _granted_tables(src)}
     grants = yaml.safe_load(_text("grants.yml"))
     assert grants["role"] == "dbt_runner" and grants["layer_role"] == "pgdt_transform"   # every privilege below is the layer role's (decision 0065, migrate_079)
     later = {m: set(tables) for m, tables in (grants.get("select_by_migration") or {}).items()}
@@ -492,32 +488,41 @@ def test_the_grants_file_equals_the_declared_sources():
     assert {t.split(".")[0] for t in later.get("034", ())} <= usage            # a schema with a later grant has its USAGE
     for m in later:                                                           # the source's own marker names the same migration
         for src in _all_sources():
-            rels = {f"{src['schema']}.{t['name']}" for t in src["tables"]}
-            if rels and rels <= later[m]:                                     # a source whose every table rides migration m carries its marker; a source that mixes 030's tables and a later one (public_data: 040) has none, grants.yml is the authority
+            rels = {f"{src['schema']}.{t['name']}" for t in _granted_tables(src)}     # a catalogue-only table beside them (estimates) rides no migration
+            if rels and rels <= later[m]:                                    # a source whose every table rides migration m carries its marker; a source that mixes 030's tables and a later one (public_data: 040) has none, grants.yml is the authority
                 assert (src.get("meta") or {}).get("grant_migration") == m, (src["name"], m)
             elif rels & later[m]:
                 assert rels - later[m] <= set(grants["select"]), (src["name"], m)      # the rest of a mixed source is granted by 030
 
 
-def test_a_catalogue_only_source_is_a_catalogue_row_dbt_neither_holds_a_grant_on_nor_reads():
-    """The catalogue-only sources (#1172, slice 2b): each of their relations has a catalogue row (a sensitivity), is declared by no other source,
-    is in no list of grants.yml, and carries no test and no freshness; no SQL of the project names the source, so declaring it never makes dbt
-    read a relation it holds no grant on (validation's among them, #1345)."""
+def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_on_nor_reads():
+    """The catalogue-only relations (#1172, slice 2b), a source's or one table's (#1489): each has a catalogue row (a sensitivity), is declared
+    once, is in no list of grants.yml, and carries no test and no freshness; no SQL of the project calls source() on it, so declaring it never
+    makes dbt read a relation it holds no grant on (validation's among them, #1345)."""
     grants = yaml.safe_load(_text("grants.yml"))
     granted = set(grants["select"]) | {t for rels in grants["select_by_migration"].values() for t in rels}
     granted |= {v for views in grants["views_by_migration"].values() for v in views}
-    only = [s for s in _all_sources() if _catalogue_only(s)]
+    only = [(s, t) for s in _all_sources() for t in s["tables"] if cf.catalogue_only(s, t)]
     assert only
-    others = {f"{s['schema']}.{t['name']}" for s in _all_sources() if not _catalogue_only(s) for t in s["tables"]}
+    others = {f"{s['schema']}.{t['name']}" for s in _all_sources() for t in _granted_tables(s)}
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros", "snapshots", "analyses") for p in (DBT / d).rglob("*.sql"))
-    for src in only:
-        assert not re.search(rf"""source\(\s*['"]{src['name']}['"]""", code), src["name"]
-        for t in src["tables"]:
-            rel = f"{src['schema']}.{t['name']}"
-            assert rel not in granted and rel not in others, rel
-            assert t["config"]["meta"]["sensitivity"] is not None, rel
-            assert not {"data_tests", "tests", "freshness", "loaded_at_field"} & (set(t) | set(t["config"])), rel
-            assert all(not {"data_tests", "tests"} & set(c) for c in t.get("columns") or []), rel
+    by_table = [(s["name"], t["name"]) for s, t in only if not cf.catalogue_only(s, {})]          # the source itself is granted
+    assert ("estimates", "estimation_run") in by_table                       # a table-level flag under a granted source (#1489)
+    for src, t in only:
+        rel = f"{src['schema']}.{t['name']}"
+        assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel
+        assert rel not in granted and rel not in others, rel
+        assert t["config"]["meta"]["sensitivity"] is not None, rel
+        assert not {"data_tests", "tests", "freshness", "loaded_at_field"} & (set(t) | set(t["config"])), rel
+        assert all(not {"data_tests", "tests"} & set(c) for c in t.get("columns") or []), rel
+
+
+def test_a_table_inherits_catalogue_only_from_its_source_and_its_own_flag_wins():
+    """dbt's config inheritance: a table's config.meta overrides its source's meta (#1489)."""
+    flagged, plain = {"meta": {"catalogue_only": True}}, {"meta": {"grant_migration": "047"}}
+    assert cf.catalogue_only(flagged, {"name": "a"}) and not cf.catalogue_only(plain, {"name": "a"})
+    assert cf.catalogue_only(plain, {"name": "a", "config": {"meta": {"catalogue_only": True}}})
+    assert not cf.catalogue_only(flagged, {"name": "a", "config": {"meta": {"catalogue_only": False}}})
 
 
 CATALOGUE_FACTS = ("sensitivity", "usage", "owner", "update_freq", "source")
@@ -1629,7 +1634,6 @@ def test_the_scaffold_proves_its_target_first_as_every_run_does():
 
 
 def test_a_source_gets_freshness_on_its_timestamp_its_grant_line_and_in_the_catalogue_its_markers():
-    import catalogue_facts as cf
 
     stamped = "[{'name': 'utility', 'description': 'U.'}, {'name': 'ingested_at', 'description': 'When the row was loaded.', 'data_type': 'timestamp with time zone'}]"
     out = _scaffold(f"scaffold_source('lab_data', 'loads', 'The loads.', {stamped})")

@@ -17,7 +17,9 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
+sys.path.insert(0, str(REPO / "dbt"))
 import c43_repository as c43  # noqa: E402
+import catalogue_facts as cf  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
@@ -209,6 +211,6 @@ def test_the_declared_tables_leave_the_undeclared_list_and_the_tables_behind_the
     """A table behind a view stays on the list or is declared for the catalogue alone (a catalogue_only source, #1172): never by a source dbt reads."""
     listed = {rel.split(".", 1)[1] for rel in c43.baseline()}
     inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
-    catalogued = {f"{s['schema']}.{t['name']}" for s in inputs if (s.get("meta") or {}).get("catalogue_only") is True for t in s["tables"]}
+    catalogued = {f"{s['schema']}.{t['name']}" for s in inputs for t in s["tables"] if cf.catalogue_only(s, t)}
     assert not set(TABLES) & listed
     assert {spec["from"] for spec in VIEWS.values()} <= listed | catalogued
